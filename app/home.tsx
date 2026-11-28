@@ -7573,9 +7573,9 @@ export default function HomeScreen() {
         {/* The client's header carries four buttons that already have to
             scroll horizontally, so there is no room to put the logo beside
             them — it ended up overlapping them. It keeps its own row here.
-            The cleaner's header has one small button and plenty of space, so
-            there the logo sits centred on the button row itself and saves a
-            band of height above the job list. */}
+            The cleaner's header has one button and room to spare, so there the
+            logo sits on the button row itself (between that button and the
+            menu) and saves a band of height above the job list. */}
         {myRole !== 'cleaner' && (
           <View style={{ alignItems: 'center', paddingTop: 6 }}>
             <Image
@@ -7623,16 +7623,35 @@ export default function HomeScreen() {
                   onPress={() => setFreeSheetOpen(true)}
                   accessibilityRole="button"
                   accessibilityLabel={(t as any).freeBtn ?? 'התפנה לי מקום'}
-                  // Never past the centred logo: half the row, less the logo's
-                  // half (42), the messages button (38) and the gaps. One line
-                  // ran under the logo in en/fr on iPhone (audit 22.11.2026);
-                  // now a longer label wraps to a second line instead.
-                  style={[s.urgentHeaderBtn, { backgroundColor: FREE_TEAL, maxWidth: Math.max(72, (W - 28) / 2 - 42 - 38 - 18) }]}
+                  // One line (Ofek, 28.11.2026): the label takes the width it
+                  // needs, and the logo after it takes what is left. It used to
+                  // be capped at the screen's centre minus the logo, which on a
+                  // 360-point Android left 72 points: "התפנה לי מקום" in two
+                  // lines. Two lines remain only as the fallback on a very
+                  // narrow screen, where flexShrink gives way to the logo.
+                  style={[s.urgentHeaderBtn, { backgroundColor: FREE_TEAL, flexShrink: 1 }]}
                 >
                   <T style={[s.urgentHeaderBtnText, { textAlign: 'center' }]} numberOfLines={2} maxFontSizeMultiplier={1.1}>
                     {(t as any).freeBtnShort ?? (t as any).freeBtn ?? 'התפנה לי מקום'}
                   </T>
                 </TouchableOpacity>
+              )}
+
+              {/* Cleaner only: the logo in the room between that button and the
+                  menu — never under either, whatever the label's length. It was
+                  absolutely centred on the screen, which is what forced the
+                  button to wrap. minWidth keeps the logo whole: past that the
+                  button gives way, not the logo. pointerEvents none so it never
+                  swallows a tap. */}
+              {myRole === 'cleaner' && (
+                <View style={{ flex: 1, minWidth: 90, alignItems: 'center' }} pointerEvents="none">
+                  <Image
+                    source={require('../assets/images/logo-trimmed.png')}
+                    style={{ width: 84, height: 30 }}
+                    contentFit="contain"
+                    accessibilityLabel="A&M Clean"
+                  />
+                </View>
               )}
 
               {myRole === 'client' && (
@@ -7663,25 +7682,6 @@ export default function HomeScreen() {
                 </TouchableOpacity>
               )}
             </View>
-
-            {/* Cleaner only: absolutely centred on the button row, which is a
-                true centre regardless of how wide the buttons either side
-                are, and saves the band of height a row of its own costs at
-                the top of the screen they spend the most time on.
-                pointerEvents none so it can never swallow a tap. */}
-            {myRole === 'cleaner' && (
-              <View
-                style={{ position: 'absolute', start: 0, end: 0, alignItems: 'center' }}
-                pointerEvents="none"
-              >
-                <Image
-                  source={require('../assets/images/logo-trimmed.png')}
-                  style={{ width: 84, height: 30 }}
-                  contentFit="contain"
-                  accessibilityLabel="A&M Clean"
-                />
-              </View>
-            )}
 
             {/* כפתור תפריט — צד ימין. flexShrink:0 כדי שלעולם לא ייחתך/ייעלם. */}
             <TouchableOpacity
