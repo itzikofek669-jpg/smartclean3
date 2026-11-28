@@ -327,7 +327,7 @@ async function addBookingToCalendarInner(
 
     const other = opts.role === 'cleaner' ? b.clientName : b.cleanerName;
     const title = opts.title
-      ?? `🧹 ${b.serviceType || trNow('cleaningDefault')}${other ? ` — ${other}` : ''}`;
+      ?? `${b.serviceType || trNow('cleaningDefault')}${other ? ` — ${other}` : ''}`;
 
     const eventId = await Calendar.createEventAsync(calendarId, {
       title,

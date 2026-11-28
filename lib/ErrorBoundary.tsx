@@ -48,7 +48,6 @@ export default class ErrorBoundary extends Component<Props, State> {
 
     return (
       <View style={s.wrap}>
-        <Text style={s.emoji}>😕</Text>
         <Text style={s.title}>{trNow('errBoundaryTitle')}</Text>
         <Text style={s.body}>
           {trNow('errBoundaryBody')}

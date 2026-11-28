@@ -18,7 +18,7 @@ import {
 import { db, auth } from '../lib/firebase';
 import { logError } from '../lib/logError';
 import { useLanguage, useAppColors, T, type AppColors } from '../lib/LanguageContext';
-import { chevron } from '../lib/trNow';
+import { chevron, trNow } from '../lib/trNow';
 import TextInput from '../lib/DirTextInput';
 import { formatJobDate } from '../lib/jobUtils';
 import {
@@ -222,7 +222,7 @@ export default function DiaryScreen() {
   const card = { backgroundColor: C.white, borderRadius: 16, borderWidth: 1, borderColor: C.blueBorder, padding: 14, gap: 8 } as const;
   const row = { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', gap: 8 } as const;
   const pill = (bg: string, fg: string) => ({ backgroundColor: bg, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3, color: fg, fontSize: 11, fontWeight: '800' as const, overflow: 'hidden' as const });
-  const levelName = (l: 'gold' | 'silver' | null) => l === 'gold' ? `🥇 ${tt.levelGold ?? 'זהב'}` : l === 'silver' ? `🥈 ${tt.levelSilver ?? 'כסף'}` : (tt.levelNone ?? 'עוד אין דרגה');
+  const levelName = (l: 'gold' | 'silver' | null) => l === 'gold' ? `${tt.levelGold ?? 'זהב'}` : l === 'silver' ? `${tt.levelSilver ?? 'כסף'}` : (tt.levelNone ?? 'עוד אין דרגה');
 
   const input = { borderWidth: 1, borderColor: C.blueBorder, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, color: C.textDark, backgroundColor: C.white, textAlign: 'right' } as const;
 
@@ -234,9 +234,9 @@ export default function DiaryScreen() {
       <View style={{ height: Platform.OS === 'ios' ? insets.top : (StatusBar.currentHeight || 0), backgroundColor: C.blueDark }} />
       <View style={{ backgroundColor: C.blueDark, flexDirection: 'row-reverse', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, gap: 8 }}>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={tt.diaryBack ?? 'חזרה'} onPress={() => router.back()} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}>
-          <T style={{ fontSize: 26, color: '#fff', fontWeight: '700' }}>{chevron('›')}</T>
+          <T style={{ fontSize: 13, color: '#fff', fontWeight: '800' }}>{trNow('wordBack')}</T>
         </TouchableOpacity>
-        <T style={{ flex: 1, fontSize: 18, fontWeight: '900', color: '#fff', textAlign: 'right' }}>📒 {tt.diaryTitle ?? 'יומן עבודה'}</T>
+        <T style={{ flex: 1, fontSize: 18, fontWeight: '900', color: '#fff', textAlign: 'right' }}>{tt.diaryTitle ?? 'יומן עבודה'}</T>
       </View>
 
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: insets.bottom + 40 }}>
@@ -282,7 +282,6 @@ export default function DiaryScreen() {
 
         {agenda.days.length === 0 ? (
           <View style={[card, { alignItems: 'center' }]}>
-            <T style={{ fontSize: 30 }}>🗓️</T>
             <T style={{ fontSize: 14, color: C.textSub, textAlign: 'center', lineHeight: 21 }}>
               {tt.diaryEmpty ?? 'אין עבודות בשבועיים הקרובים. אפשר להוסיף כאן גם את הלקוחות הפרטיים שלך.'}
             </T>
@@ -321,7 +320,7 @@ export default function DiaryScreen() {
                   </View>}
                   {it.kind === 'private' && it.visit?.repeat !== 'once' && (
                     <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right' }}>
-                      🔁 {it.visit?.repeat === 'biweekly' ? (tt.diaryBiweekly ?? 'כל שבועיים') : (tt.diaryWeekly ?? 'כל שבוע')}
+                      {it.visit?.repeat === 'biweekly' ? (tt.diaryBiweekly ?? 'כל שבועיים') : (tt.diaryWeekly ?? 'כל שבוע')}
                     </T>
                   )}
                 </TouchableOpacity>
@@ -385,7 +384,7 @@ export default function DiaryScreen() {
                   )}
                   {!!form.id && (
                     <TouchableOpacity accessibilityRole="button" onPress={remove} style={{ paddingVertical: 12, alignItems: 'center' }}>
-                      <T style={{ fontSize: 14, fontWeight: '800', color: C.error }}>🗑️ {tt.diaryDelete ?? 'מחיקה'}</T>
+                      <T style={{ fontSize: 14, fontWeight: '800', color: C.error }}>{tt.diaryDelete ?? 'מחיקה'}</T>
                     </TouchableOpacity>
                   )}
                   <TouchableOpacity accessibilityRole="button" onPress={() => setForm(null)} style={{ paddingVertical: 10, alignItems: 'center' }}>

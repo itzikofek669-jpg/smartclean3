@@ -23,7 +23,7 @@ import TextInput from './DirTextInput';
  */
 // Hebrew only: the admin screens stay in Hebrew (Ofek, 12.11.2026).
 const tx = {
-  title: '⬆️ גרסה מינימלית של האפליקציה (אנדרואיד)',
+  title: 'גרסה מינימלית של האפליקציה (אנדרואיד)',
   android: 'בילד מינימלי לאנדרואיד (למשל 1237 = בילד 237)',
   url: 'קישור להורדת הגרסה החדשה (https)',
   save: 'שמירה',

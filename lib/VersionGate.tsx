@@ -52,7 +52,6 @@ export default function VersionGate() {
 
   return (
     <View style={[s.overlay, { backgroundColor: C.white }]}>
-      <T style={{ fontSize: 52, marginBottom: 10 }}>⬆️</T>
       <T style={[s.title, { color: C.textDark }]}>{tx.title}</T>
       <T style={[s.body, { color: C.textSub }]}>{tx.body}</T>
       {link ? (

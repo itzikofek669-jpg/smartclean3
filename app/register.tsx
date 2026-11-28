@@ -44,7 +44,7 @@ function createTM(c: AppColors) {
   return StyleSheet.create({
     header:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.blueDark, padding: 16 },
     title:       { fontSize: 17, fontWeight: '800', color: c.white },
-    closeBtn:    { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' },
+    closeBtn:    { minWidth: 36, paddingHorizontal: 10, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' },
     body:        { fontSize: 14, color: c.textDark, lineHeight: 24, textAlign: 'right' },
     agreeBtn:    { backgroundColor: c.blue, borderRadius: 14, padding: 16, alignItems: 'center' },
     agreeBtnText:{ fontSize: 16, fontWeight: '800', color: c.white },
@@ -129,23 +129,23 @@ function createS(c: AppColors) {
 }
 
 const SERVICE_TYPES = [
-  { key: 'ניקיון רגיל',              icon: '🏠' },
-  { key: 'ניקוי לפסח',             icon: '🧹' },
-  { key: 'חלונות',                 icon: '🪟' },
-  { key: 'שטיפת רכב',              icon: '🚗' },
-  { key: 'לאחר שיפוץ',             icon: '🔨' },
-  { key: 'ניקיון משרדים',           icon: '🏢' },
-  { key: 'ניקיון אחרי אירוע',       icon: '🎉' },
-  { key: 'מחסן ועליית גג',          icon: '📦' },
-  { key: 'סידורי בגדים וארונות',    icon: '👔' },
-  { key: 'ניקוי חדר מדרגות',       icon: '🪜' },
+  { key: 'ניקיון רגיל',              icon: '' },
+  { key: 'ניקוי לפסח',             icon: '' },
+  { key: 'חלונות',                 icon: '' },
+  { key: 'שטיפת רכב',              icon: '' },
+  { key: 'לאחר שיפוץ',             icon: '' },
+  { key: 'ניקיון משרדים',           icon: '' },
+  { key: 'ניקיון אחרי אירוע',       icon: '' },
+  { key: 'מחסן ועליית גג',          icon: '' },
+  { key: 'סידורי בגדים וארונות',    icon: '' },
+  { key: 'ניקוי חדר מדרגות',       icon: '' },
 ];
 
 const PAYMENT_OPTS = [
-  { key: 'cash',   label: 'מזומן',           icon: '💵' },
-  { key: 'bit',    label: 'Bit',              icon: '📱' },
-  { key: 'paybox', label: 'PayBox',            icon: '🅿️' },
-  { key: 'bank',   label: 'העברה בנקאית',   icon: '🏦' },
+  { key: 'cash',   label: 'מזומן',           icon: '' },
+  { key: 'bit',    label: 'Bit',              icon: '' },
+  { key: 'paybox', label: 'PayBox',            icon: '' },
+  { key: 'bank',   label: 'העברה בנקאית',   icon: '' },
 ];
 
 const LANG_OPTS = [
@@ -172,7 +172,7 @@ function TermsModal({ visible, onClose, closeLabel, title, terms }: { visible: b
         <View style={[tm.header, { direction: 'ltr', flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
           <T style={tm.title}>{title}</T>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('closeBtn')} onPress={onClose} style={tm.closeBtn}>
-            <T style={{ color: C.white, fontSize: 18 }}>✕</T>
+            <T style={{ color: C.white, fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
           </TouchableOpacity>
         </View>
         <ScrollView contentContainerStyle={{ padding: 20 }}>
@@ -197,7 +197,7 @@ function Checkbox({ checked, onPress, label, linkLabel, onLinkPress, error }: {
   return (
     <TouchableOpacity style={s.checkRow} onPress={onPress} activeOpacity={0.7}>
       <View style={[s.checkBox, checked && s.checkBoxOn, error && s.checkBoxError]}>
-        {checked && <T style={s.checkMark}>✓</T>}
+        
       </View>
       <T style={s.checkLabel}>
         {label}{' '}
@@ -214,7 +214,7 @@ function Checkbox({ checked, onPress, label, linkLabel, onLinkPress, error }: {
 function SectionTitle({ children, error }: { children: string; error?: boolean }) {
   const C = useAppColors();
   const s = createS(C);
-  return <T style={[s.sectionTitle, error && s.sectionTitleError]}>{error ? `⚠️ ${children}` : children}</T>;
+  return <T style={[s.sectionTitle, error && s.sectionTitleError]}>{error ? `${children}` : children}</T>;
 }
 
 function TogglePill({ label, active, onPress, devanagari }: { label: string; active: boolean; onPress: () => void; devanagari?: boolean }) {
@@ -552,7 +552,7 @@ export default function RegisterScreen() {
       if (perm.status !== 'granted') {
         setLoading(false);
         return Alert.alert(
-          (t as any).locationRequiredTitle ?? '📍 נדרשת הרשאת מיקום',
+          (t as any).locationRequiredTitle ?? 'נדרשת הרשאת מיקום',
           (t as any).locationRequiredMsg ??
             'האפליקציה מתאימה בין לקוחות לנותני שירות לפי מרחק, ולכן ההרשמה דורשת גישה למיקום. '
             + 'אפשר לאשר עכשיו, או לשנות בהגדרות המכשיר ולנסות שוב.',
@@ -572,7 +572,7 @@ export default function RegisterScreen() {
       logError('register:location', err);
       setLoading(false);
       return Alert.alert(
-        (t as any).locationFailedTitle ?? '📍 לא הצלחנו לקבוע מיקום',
+        (t as any).locationFailedTitle ?? 'לא הצלחנו לקבוע מיקום',
         (t as any).locationFailedMsg ??
           'בדוק/י שהמיקום מופעל במכשיר ונסה/י שוב.',
       );
@@ -803,12 +803,10 @@ export default function RegisterScreen() {
           {/* תפקיד */}
           <View style={s.roleRow}>
             <TouchableOpacity style={[s.roleBtn, role === 'client' && s.roleBtnActive]} onPress={() => setRole('client')}>
-              <T style={s.roleIcon}>👤</T>
               <T style={[s.roleLabel, role === 'client' && s.roleLabelActive]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{t.clientLabel}</T>
               <T style={[s.roleDesc, role === 'client' && { color: C.blue }]}>{t.lookingForCleaner}</T>
             </TouchableOpacity>
             <TouchableOpacity style={[s.roleBtn, role === 'cleaner' && s.roleBtnActive]} onPress={() => setRole('cleaner')}>
-              <T style={s.roleIcon}>✨</T>
               <T style={[s.roleLabel, role === 'cleaner' && s.roleLabelActive]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{t.cleanerLabel}</T>
               <T style={[s.roleDesc, role === 'cleaner' && { color: C.blue }]}>{t.offeringService}</T>
             </TouchableOpacity>
@@ -826,9 +824,9 @@ export default function RegisterScreen() {
           <View style={s.field}>
             <T style={s.label}>{t.passwordLabel}</T>
             <View style={{ position: 'relative', justifyContent: 'center' }}>
-              <TextInput style={[s.input, missPass && s.inputError, { paddingStart: 44 }]} placeholder={t.passwordHint} value={password} onChangeText={setPassword} secureTextEntry={!showPassword} placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
+              <TextInput style={[s.input, missPass && s.inputError, { paddingStart: 84 }]} placeholder={t.passwordHint} value={password} onChangeText={setPassword} secureTextEntry={!showPassword} placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
               <TouchableOpacity onPress={() => setShowPassword(v => !v)} style={{ position: 'absolute', start: 10, padding: 6 }} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} accessibilityLabel={showPassword ? t.a11yHidePassword : t.a11yShowPassword}>
-                <Text style={{ fontSize: 20 }}>{showPassword ? '🙈' : '👁️'}</Text>
+                <Text style={{ fontSize: 13, fontWeight: '800', color: '#185FA5' }}>{showPassword ? trNow('wordHide') : trNow('wordShow')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -871,14 +869,13 @@ export default function RegisterScreen() {
                         style={[s.addrSugRow, i < addrSuggestions.length - 1 && s.addrSugBorder]}
                         onPress={() => { setCity(withTypedHouseNumber(city, sug)); setAddrSuggestions([]); }}
                       >
-                        <Text style={s.addrSugText}>📍 {sug}</Text>
+                        <Text style={s.addrSugText}>{sug}</Text>
                       </TouchableOpacity>
                     ))}
                   </View>
                 )}
                 {/* הערת פרטיות — הכתובת נשמרת מוסתרת עד הזמנת מנקה ספציפי */}
                 <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6, marginTop: 6, backgroundColor: '#EFF6FF', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, borderWidth: 1, borderColor: '#BFDBFE' }}>
-                  <Text style={{ fontSize: 14 }}>🔒</Text>
                   <Text style={{ flex: 1, fontSize: 11.5, color: '#1E40AF', textAlign: 'right', lineHeight: 16 }}>
                     {(t as any).addressPrivateNote ?? 'הפרטיות שלך חשובה לנו: הכתובת המדויקת שלך נשמרת מוסתרת ולא מוצגת לאף נותן שירות. היא נחשפת רק לנותן השירות שתבחר/י להזמין — ורק לצורך אותו ניקיון.'}
                   </Text>
@@ -887,8 +884,8 @@ export default function RegisterScreen() {
 
               {/* סוג מגורים — בית פרטי או בניין דירות */}
               <View style={[s.pillRow, { justifyContent: 'center', marginBottom: 4 }]}>
-                <TogglePill label={`🏠 ${t.privateHouseLabel ?? 'בית פרטי'}`}   active={isPrivateHouse}  onPress={() => setIsPrivateHouse(true)}  devanagari={false} />
-                <TogglePill label={`🏢 ${t.aptBuildingLabel ?? 'בניין דירות'}`} active={!isPrivateHouse} onPress={() => setIsPrivateHouse(false)} devanagari={false} />
+                <TogglePill label={`${t.privateHouseLabel ?? 'בית פרטי'}`}   active={isPrivateHouse}  onPress={() => setIsPrivateHouse(true)}  devanagari={false} />
+                <TogglePill label={`${t.aptBuildingLabel ?? 'בניין דירות'}`} active={!isPrivateHouse} onPress={() => setIsPrivateHouse(false)} devanagari={false} />
               </View>
 
               {/* בבניין דירות — קומה ומספר דירה (חובה) */}
@@ -946,11 +943,9 @@ export default function RegisterScreen() {
                       <Image source={{ uri: photoB64 }} style={s.photoPickerImg} contentFit="cover" />
                     ) : (
                       <View style={[s.photoPickerPlaceholder, missPhoto && { borderColor: '#EF4444', backgroundColor: '#FEF2F2' }]}>
-                        <T style={{ fontSize: 36 }}>📷</T>
                       </View>
                     )}
                     <View style={s.photoPickerBadge}>
-                      <T style={{ fontSize: 14 }}>✏️</T>
                     </View>
                   </TouchableOpacity>
                   <T style={[s.photoPickerLabel, missPhoto && { color: '#EF4444' }]}>
@@ -1095,14 +1090,14 @@ export default function RegisterScreen() {
                 <View style={[s.pillRow, { justifyContent: 'center' }]}>
                   {PAYMENT_OPTS.map(p => (
                     <TogglePill key={p.key}
-                      label={`${p.icon} ${p.key === 'cash' ? t.payCash : p.key === 'bit' ? t.payBit : p.key === 'paybox' ? t.payPaybox : t.payBank}`}
+                      label={`${p.key === 'cash' ? t.payCash : p.key === 'bit' ? t.payBit : p.key === 'paybox' ? t.payPaybox : t.payBank}`}
                       active={payment.includes(p.key)} onPress={() => toggleItem(payment, setPayment, p.key)} />
                   ))}
                 </View>
                 <T style={{ fontSize: 14, color: '#EF4444', fontWeight: '800', textAlign: 'center', marginTop: -2, marginBottom: 16, lineHeight: 19 }}>{t.paymentDirectNote}</T>
 
                 {/* ─── ימי ושעות עבודה ─── */}
-                <SectionTitle>{`🕐 ${t.availTitle}`}</SectionTitle>
+                <SectionTitle>{`${t.availTitle}`}</SectionTitle>
                 <View style={{ backgroundColor: C.blueLight, borderRadius: 14, borderWidth: 1, borderColor: C.blueBorder, overflow: 'hidden', marginBottom: 14 }}>
                   {DAY_KEYS.map((day, idx) => {
                     const dayLabel = t[`avail${day.charAt(0).toUpperCase() + day.slice(1)}` as keyof typeof t] as string;

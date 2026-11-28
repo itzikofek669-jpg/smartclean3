@@ -140,7 +140,6 @@ export default function EmailVerifyGate() {
 
   return (
     <View style={[s.overlay, { backgroundColor: C.white }]}>
-      <T style={{ fontSize: 52, marginBottom: 10 }}>✉️</T>
       <T style={[s.title, { color: C.textDark }]}>{tt.verifyEmailTitle || 'אימות כתובת המייל'}</T>
       <T style={[s.body, { color: C.textSub, marginBottom: 4 }]}>
         {tt.verifyEmailSentTo || 'שלחנו קישור אימות לכתובת:'}
@@ -175,7 +174,7 @@ export default function EmailVerifyGate() {
           — and the address is taken, so registering again with the real one is
           refused too. */}
       <TouchableOpacity style={s.linkBtn} onPress={leave}>
-        <T style={[s.linkText, { color: C.blue }]}>{BACK_ARROW(isRTL)} {tt.backToLogin || 'חזרה להתחברות'}</T>
+        <T style={[s.linkText, { color: C.blue }]}>{tt.backToLogin || 'חזרה להתחברות'}</T>
       </TouchableOpacity>
     </View>
   );

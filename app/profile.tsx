@@ -53,7 +53,6 @@ import BackIcon from '../lib/BackIcon';
 import ServiceInfoBtn from '../lib/ServiceInfoBtn';
 import { Lang } from '../lib/translations';
 import AccessibilityModal from '../lib/AccessibilityModal';
-import { MaterialIcons } from '@expo/vector-icons';
 import { TAB_BAR_CONTENT_HEIGHT } from '../lib/BottomTabBar';
 import { addBookingToCalendar, removeBookingFromCalendar, calendarSyncMessage } from '../lib/calendarSync';
 import { logError } from '../lib/logError';
@@ -124,7 +123,7 @@ function createEP(c: AppColors) {
     sourceBtnText:{ fontSize: 13, fontWeight: '800', color: c.blue, textAlign: 'center' },
     pfGrid:       { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6, marginBottom: 10, justifyContent: 'center' },
     pfImg:        { width: 88, height: 88, borderRadius: 14 },
-    pfDel:        { position: 'absolute', top: 4, start: 4, width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(4,44,83,.75)', alignItems: 'center', justifyContent: 'center' },
+    pfDel:        { position: 'absolute', top: 4, start: 4, minWidth: 24, paddingHorizontal: 6, height: 22, borderRadius: 11, backgroundColor: 'rgba(4,44,83,.75)', alignItems: 'center', justifyContent: 'center' },
     pfDelText:    { color: c.white, fontSize: 12, fontWeight: '800' },
   });
 }
@@ -133,7 +132,7 @@ function createS(c: AppColors) {
   return StyleSheet.create({
     wrap:        { flex: 1, backgroundColor: c.bluePale },
     header:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.blueDark, padding: 16 },
-    backBtn:     { width: 52, height: 52, borderRadius: 26, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' },
+    backBtn:     { minWidth: 52, paddingHorizontal: 12, height: 52, borderRadius: 26, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' },
     headerTitle: { fontSize: 16, fontWeight: '800', color: c.white },
     loader:      { flex: 1, alignItems: 'center', justifyContent: 'center' },
 
@@ -142,7 +141,7 @@ function createS(c: AppColors) {
     avatarImg:      { width: 90, height: 90, borderRadius: 45, borderWidth: 3, borderColor: 'rgba(255,255,255,0.5)' },
     avatarFallback: { width: 90, height: 90, borderRadius: 45, backgroundColor: 'rgba(255,255,255,0.25)', alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: 'rgba(255,255,255,0.4)' },
     avatarText:     { fontSize: 32, fontWeight: '900', color: c.white },
-    cameraBtn:      { position: 'absolute', bottom: 0, end: 0, width: 28, height: 28, borderRadius: 14, backgroundColor: c.blueDark, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: c.white },
+    cameraBtn:      { position: 'absolute', bottom: -4, end: -10, minWidth: 28, paddingHorizontal: 8, height: 26, borderRadius: 13, backgroundColor: c.blueDark, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: c.white },
     name:           { fontSize: 22, fontWeight: '900', color: c.white },
     email:          { fontSize: 13, color: 'rgba(255,255,255,0.75)' },
     roleBadge:          { backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 5, marginTop: 4 },
@@ -281,7 +280,7 @@ function createS(c: AppColors) {
     hoursRow:         { flexDirection: 'row', alignItems: 'center', gap: 6 },
     hourCtrl:         { flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: c.blueLight, borderRadius: 10, paddingHorizontal: 6, paddingVertical: 4, borderWidth: 1, borderColor: c.blueBorder },
     hourArrow:        { padding: 4 },
-    hourArrowText:    { fontSize: 12, color: c.blue, fontWeight: '700' },
+    hourArrowText:    { fontSize: 16, color: c.blue, fontWeight: '800' },
     hourVal:          { fontSize: 13, fontWeight: '900', color: c.textDark, minWidth: 42, textAlign: 'center' },
     hourDash:         { fontSize: 14, color: c.textSub, fontWeight: '600' },
 
@@ -305,7 +304,7 @@ function createS(c: AppColors) {
     chatTextInput:         { flex: 1, backgroundColor: c.bluePale, borderRadius: 10, padding: 10, fontSize: 14, color: c.textDark, borderWidth: 1, borderColor: c.blueBorder },
     chatSendBtn:           { height: 42, paddingHorizontal: 14, backgroundColor: c.blue, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
     chatSendBtnText:       { fontSize: 14, fontWeight: '800', color: c.white },
-    chatMicBtn:            { width: 42, height: 42, backgroundColor: c.blueLight, borderRadius: 21, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: c.blueBorder },
+    chatMicBtn:            { minWidth: 42, paddingHorizontal: 10, height: 42, backgroundColor: c.blueLight, borderRadius: 21, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: c.blueBorder },
     chatMicBtnRecording:   { backgroundColor: '#FEE2E2', borderColor: '#EF4444' },
 
     // Schedule block
@@ -323,7 +322,7 @@ function createS(c: AppColors) {
   });
 }
 
-const PAY_ICONS: Record<string, string> = { bit: '📱', cash: '💵', paybox: '🅿️', bank: '🏦' };
+const PAY_ICONS: Record<string, string> = { bit: '', cash: '', paybox: '', bank: '' };
 // מעקב הזמנות שכבר הוצגו לאישור — ברמת המודול כדי לשרוד טעינות-מחדש של הפרופיל (ניווט מפוש)
 const SHOWN_PENDING = new Set<string>();
 // מעקב הזמנות שכבר אושרו — מונע שליחת פוש/הודעת אישור פעמיים
@@ -341,69 +340,69 @@ const canSuggestTime = (b: any): boolean =>
 
 const SERVICE_DETAIL: Record<string, string[]> = {
   'ניקיון רגיל': [
-    '🫧 שטיפת רצפות וניגוב בכל חדרי הבית',
-    '🪣 ניקוי אבק ממשטחים, רהיטים ופריטי דקורציה',
-    '🚿 ניקוי חדרי רחצה ושירותים — אריחים, כיורים ואסלות',
-    '🛋️ סידור הבית — סדר כללי בחדרים',
+    'שטיפת רצפות וניגוב בכל חדרי הבית',
+    'ניקוי אבק ממשטחים, רהיטים ופריטי דקורציה',
+    'ניקוי חדרי רחצה ושירותים — אריחים, כיורים ואסלות',
+    'סידור הבית — סדר כללי בחדרים',
   ],
   'ניקוי לפסח': [
-    '🔍 ניקוי יסודי של כל פינות הבית',
-    '🍞 בדיקה והסרת חמץ מכל הפינות',
-    '🧴 חיטוי מגירות, מדפים וארונות',
-    '✨ ניקוי תנור, כיריים ומכשירי חשמל',
+    'ניקוי יסודי של כל פינות הבית',
+    'בדיקה והסרת חמץ מכל הפינות',
+    'חיטוי מגירות, מדפים וארונות',
+    'ניקוי תנור, כיריים ומכשירי חשמל',
   ],
   'חלונות': [
-    '🪟 שטיפת זגוגיות מבפנים ומבחוץ',
-    '🧹 ניקוי מסגרות, שולי חלון וסורגים',
-    '💧 ייבוש ומיצוי ללא פסים',
+    'שטיפת זגוגיות מבפנים ומבחוץ',
+    'ניקוי מסגרות, שולי חלון וסורגים',
+    'ייבוש ומיצוי ללא פסים',
   ],
   'שטיפת רכב': [
-    '🚗 שטיפת חיצון הרכב בלחץ מים',
-    '🧽 ניקוי פנים הרכב — ריפוד, שטיח ותא מטען',
-    '✨ ניקוי חלונות ושמשות מבפנים',
+    'שטיפת חיצון הרכב בלחץ מים',
+    'ניקוי פנים הרכב — ריפוד, שטיח ותא מטען',
+    'ניקוי חלונות ושמשות מבפנים',
   ],
   'לאחר שיפוץ': [
-    '🔨 פינוי פסולת, אבק בנייה וחומרי שיפוץ',
-    '🧴 שטיפה עמוקה של כל הרצפות — פרקט, אריחים ושיש',
-    '🪟 ניקוי חלונות ומסגרות — הסרת סיד וכתמי צבע',
-    '🚪 ניקוי דלתות, משקופים וידיות',
-    '🪑 ניקוי ארונות ומדפים מבפנים ומבחוץ',
-    '🚿 ניקוי חדרי רחצה ושירותים — אריחים, כיורים ואסלות',
-    '🍳 ניקוי מטבח — משטחי עבודה, כיור ורצפות',
-    '💡 ניקוי נקודות תאורה, שקעים ומתגים',
-    '✅ ניקוי סופי יסודי — הדירה מוכנה למגורים',
+    'פינוי פסולת, אבק בנייה וחומרי שיפוץ',
+    'שטיפה עמוקה של כל הרצפות — פרקט, אריחים ושיש',
+    'ניקוי חלונות ומסגרות — הסרת סיד וכתמי צבע',
+    'ניקוי דלתות, משקופים וידיות',
+    'ניקוי ארונות ומדפים מבפנים ומבחוץ',
+    'ניקוי חדרי רחצה ושירותים — אריחים, כיורים ואסלות',
+    'ניקוי מטבח — משטחי עבודה, כיור ורצפות',
+    'ניקוי נקודות תאורה, שקעים ומתגים',
+    'ניקוי סופי יסודי — הדירה מוכנה למגורים',
   ],
   'ניקיון משרדים': [
-    '🏢 שטיפת רצפות ומשטחי עבודה',
-    '🗑️ פינוי פסולת ורענון פחים',
-    '🪟 ניקוי חלונות וחלל המשרד',
-    '🧴 חיטוי שירותים ומטבחון',
+    'שטיפת רצפות ומשטחי עבודה',
+    'פינוי פסולת ורענון פחים',
+    'ניקוי חלונות וחלל המשרד',
+    'חיטוי שירותים ומטבחון',
   ],
   'ניקיון אחרי אירוע': [
-    '🎉 פינוי כלים, שיירי אוכל ופסולת',
-    '🧹 שטיפת רצפות וניגוב משטחים',
-    '🗑️ סידור ופינוי כסאות ושולחנות',
-    '✨ החזרת הבית למצב רגיל',
+    'פינוי כלים, שיירי אוכל ופסולת',
+    'שטיפת רצפות וניגוב משטחים',
+    'סידור ופינוי כסאות ושולחנות',
+    'החזרת הבית למצב רגיל',
   ],
   'מחסן ועליית גג': [
-    '📦 מיון וסידור תכולת המחסן',
-    '🧹 שטיפה וניקוי הרצפה והקירות',
-    '🗑️ פינוי פסולת ופריטים ישנים לפי בחירת הלקוח',
+    'מיון וסידור תכולת המחסן',
+    'שטיפה וניקוי הרצפה והקירות',
+    'פינוי פסולת ופריטים ישנים לפי בחירת הלקוח',
   ],
   'סידורי בגדים וארונות': [
-    '👔 מיון בגדים לפי קטגוריות — עליון, תחתון, עונות',
-    '🗂️ סידור ארונות בצורה מסודרת ונגישה',
-    '👗 קיפול וסידור חולצות, מכנסיים ושמלות',
-    '🧦 סידור גרביים ותחתונים בתאים ייעודיים',
-    '🧥 ארגון מעילים, סוודרים ובגדי עונות',
-    '📦 מיון בגדים לתרומה / אחסון עונתי לפי בחירת הלקוח',
-    '✨ סידור אחיד ומרשים שנוח לשימוש יומיומי',
+    'מיון בגדים לפי קטגוריות — עליון, תחתון, עונות',
+    'סידור ארונות בצורה מסודרת ונגישה',
+    'קיפול וסידור חולצות, מכנסיים ושמלות',
+    'סידור גרביים ותחתונים בתאים ייעודיים',
+    'ארגון מעילים, סוודרים ובגדי עונות',
+    'מיון בגדים לתרומה / אחסון עונתי לפי בחירת הלקוח',
+    'סידור אחיד ומרשים שנוח לשימוש יומיומי',
   ],
   'ניקוי חדר מדרגות': [
-    '🪜 טאטוא ושטיפת המדרגות והפודסטים בכל הקומות',
-    '🧽 ניגוב מעקות, דלתות, מתגים ונקודות תאורה',
-    '🚪 ניקוי הלובי, דלת הכניסה ותיבות הדואר',
-    '🪟 ניקוי חלונות חדר המדרגות',
+    'טאטוא ושטיפת המדרגות והפודסטים בכל הקומות',
+    'ניגוב מעקות, דלתות, מתגים ונקודות תאורה',
+    'ניקוי הלובי, דלת הכניסה ותיבות הדואר',
+    'ניקוי חלונות חדר המדרגות',
   ],
 };
 
@@ -680,7 +679,7 @@ export default function ProfileScreen() {
         // deleted, and nothing took its place: say so. It used to clear the
         // overlay and show nothing at all.
         if (!snap || !snap.exists()) {
-          Alert.alert('⚡', (t as any).urgentAlreadyTakenInApp ?? 'ההזמנה הדחופה כבר נלקחה על ידי נותן שירות אחר/ת 🙂 הישאר/י זמין/ה — הבאה בדרך');
+          Alert.alert('', (t as any).urgentAlreadyTakenInApp ?? 'ההזמנה הדחופה כבר נלקחה על ידי נותן שירות אחר/ת. הישאר/י זמין/ה — הבאה בדרך');
           return;
         }
         const data: any = snap.data();
@@ -697,7 +696,7 @@ export default function ProfileScreen() {
           return;
         }
         // הבקשה אינה זמינה (נלקחה ע"י אחר/בוטלה/פגה) — הודעה בתוך האפליקציה
-        Alert.alert('⚡', (t as any).urgentAlreadyTakenInApp ?? 'ההזמנה הדחופה כבר נלקחה על ידי נותן שירות אחר/ת 🙂 הישאר/י זמין/ה — הבאה בדרך!');
+        Alert.alert('', (t as any).urgentAlreadyTakenInApp ?? 'ההזמנה הדחופה כבר נלקחה על ידי נותן שירות אחר/ת. הישאר/י זמין/ה — הבאה בדרך!');
       } catch (_) { setAcceptOverlay(false); }
     })();
   }, [acceptReqId]);
@@ -978,7 +977,7 @@ export default function ProfileScreen() {
 
       // שליחת אימייל לאדמין
       const typeLabel = reportType === 'bug' ? 'באג' : reportType === 'cleaner' ? 'דיווח על נותן שירות' : 'דיווח על לקוח';
-      const subject = encodeURIComponent(`🚨 דיווח חדש — ${typeLabel}`);
+      const subject = encodeURIComponent(`דיווח חדש — ${typeLabel}`);
       const body = encodeURIComponent(
         `סוג: ${typeLabel}\nיעד: ${reportTarget.trim() || 'לא צוין'}\nתיאור: ${reportDesc.trim()}\n\nמשתמש: ${uid}\nתאריך: ${new Date().toLocaleString(LOCALE_MAP[lang] || 'he-IL')}`
       );
@@ -1204,7 +1203,7 @@ export default function ProfileScreen() {
       setUserName(editName.trim());
       setUserPhone(editPhone.trim());
       setEditOpen(false);
-      Alert.alert('✅', t.profileUpdateSuccess);
+      Alert.alert('', t.profileUpdateSuccess);
     } catch (_) {
       Alert.alert(t.error, t.profileSaveError);
     } finally {
@@ -1553,8 +1552,8 @@ export default function ProfileScreen() {
       } catch (e: any) { Alert.alert(t.error, e?.message); }
     };
     Alert.alert(t.addPhotoBtn, '', [
-      { text: `🖼️ ${t.galleryOption}`,   onPress: () => doUpload('gallery') },
-      { text: `📷 ${t.cameraOption}`,   onPress: () => doUpload('camera')  },
+      { text: `${t.galleryOption}`,   onPress: () => doUpload('gallery') },
+      { text: `${t.cameraOption}`,   onPress: () => doUpload('camera')  },
       { text: t.cancel, style: 'cancel' },
     ]);
   };
@@ -1602,8 +1601,8 @@ export default function ProfileScreen() {
 
   const pickPortfolioPhoto = () => {
     Alert.alert(t.portfolioAdd, '', [
-      { text: `🖼️ ${t.galleryOption}`, onPress: () => addPortfolioPhoto('gallery') },
-      { text: `📷 ${t.cameraOption}`,  onPress: () => addPortfolioPhoto('camera') },
+      { text: `${t.galleryOption}`, onPress: () => addPortfolioPhoto('gallery') },
+      { text: `${t.cameraOption}`,  onPress: () => addPortfolioPhoto('camera') },
       { text: t.cancel, style: 'cancel' },
     ]);
   };
@@ -1696,7 +1695,7 @@ export default function ProfileScreen() {
   const pickIdPhoto = () => {
     Alert.alert(t.idVerifyTitle, t.idVerifyInfo, [
       {
-        text: `🖼️ ${t.galleryOption}`,
+        text: `${t.galleryOption}`,
         onPress: async () => {
           const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
           if (!perm.granted) return Alert.alert(t.error, t.galleryPermDenied);
@@ -1708,7 +1707,7 @@ export default function ProfileScreen() {
         },
       },
       {
-        text: `📷 ${t.cameraOption}`,
+        text: `${t.cameraOption}`,
         onPress: async () => {
           const perm = await ImagePicker.requestCameraPermissionsAsync();
           if (!perm.granted) return Alert.alert(t.error, t.cameraPermDenied);
@@ -1746,7 +1745,7 @@ export default function ProfileScreen() {
       batch.set(doc(db, 'users', uid), { idSubmittedAt: now }, { merge: true });
       await batch.commit();
       setIdSubmitted(true);
-      Alert.alert('✅', (t as any).idVerifySubmitted ?? 'התמונה נשלחה לבדיקה. התג יופיע בפרופיל אחרי אישור.');
+      Alert.alert('', (t as any).idVerifySubmitted ?? 'התמונה נשלחה לבדיקה. התג יופיע בפרופיל אחרי אישור.');
     } catch (err) {
       logError('profile:saveIdPhoto', err);
       Alert.alert(t.error, t.saveImageError);
@@ -2016,7 +2015,7 @@ export default function ProfileScreen() {
     const back: 'onway' | 'confirmed' = b.status === 'active' && b.onwayAt ? 'onway' : 'confirmed';
     const label = b.status === 'active' ? t.startCleaningBtn : t.onWayBtn;
     Alert.alert(
-      (t as any).undoProgressTitle ?? '↩️ ביטול הלחיצה',
+      (t as any).undoProgressTitle ?? 'ביטול הלחיצה',
       // The step by its name, without a leading emoji. Dropping "the first
       // word" took the emoji off "🚗 אני בדרך" — and the first word off
       // "התחל ניקיון", which has none: the question read 'לבטל את "ניקיון"?'.
@@ -2024,7 +2023,7 @@ export default function ProfileScreen() {
       [
         { text: t.cancel, style: 'cancel' },
         {
-          text: (t as any).undoProgressBtn ?? '↩️ כן, לבטל',
+          text: (t as any).undoProgressBtn ?? 'כן, לבטל',
           onPress: async () => {
             try {
               const upd: any = b.status === 'active'
@@ -2078,7 +2077,7 @@ export default function ProfileScreen() {
       if (b.payment === 'cash') {
         Alert.alert(t.cashPaymentTitle, `₪${actualTotal} ${b.clientName || ''}?`, [
           { text: t.cancel, style: 'cancel' },
-          { text: '✅ ' + (t.closeBtn || 'אישור'), onPress: () => handlePaymentReceived(b) },
+          { text: '' + (t.closeBtn || 'אישור'), onPress: () => handlePaymentReceived(b) },
         ]);
       } else {
         try {
@@ -2364,12 +2363,12 @@ export default function ProfileScreen() {
 
   const getStatusLabel = (status: string) => {
     if (status === 'pending')   return t.pendingStatus;
-    if (status === 'confirmed') return (t as any).confirmedStatus || '✅ אושרה';
+    if (status === 'confirmed') return (t as any).confirmedStatus || 'אושרה';
     if (status === 'active')    return t.activeStatus;
     if (status === 'onway')     return t.onwayStatus;
     if (status === 'done')      return t.doneStatus;
     if (status === 'cancelled') return t.cancelledStatus;
-    if (status === 'expired')   return (t as any).statusExpired ?? '⌛ פג תוקף';
+    if (status === 'expired')   return (t as any).statusExpired ?? 'פג תוקף';
     return status;
   };
 
@@ -2443,7 +2442,7 @@ export default function ProfileScreen() {
       // אחר כך: השרת מדלג על חשבון כבוי, אז עבודות דחופות המשיכו לקפוץ בתוך
       // האפליקציה — והטלפון לא צלצל ברגע שהיא נסגרה. שואלים, ואומרים מה המחיר.
       Alert.alert(
-        tt.pushOffConfirmTitle ?? '🔕 לכבות התראות פוש?',
+        tt.pushOffConfirmTitle ?? 'לכבות התראות פוש?',
         (userRole === 'cleaner' ? tt.pushOffConfirmCleaner : tt.pushOffConfirmClient)
           ?? 'בלי התראות הטלפון לא יצלצל כשהאפליקציה סגורה.',
         [
@@ -2469,7 +2468,7 @@ export default function ProfileScreen() {
           ],
         );
       } else if (res === 'expo-go') {
-        Alert.alert('⚠️ גרסת פיתוח', 'Push Notifications אינם זמינים ב-Expo Go.\nהם יפעלו לאחר בניית ה-APK הסופי.');
+        Alert.alert('גרסת פיתוח', 'Push Notifications אינם זמינים ב-Expo Go.\nהם יפעלו לאחר בניית ה-APK הסופי.');
       } else {
         Alert.alert(t.error, tt.pushNoTokenMsg ?? 'לא ניתן לקבל טוקן להתראות.');
       }
@@ -2700,10 +2699,10 @@ export default function ProfileScreen() {
   const sourceButtons = (onPick: (source: 'gallery' | 'camera') => void) => (
     <View style={[ep.sourceRow, { flexDirection: 'row-reverse' }]}>
       <TouchableOpacity style={ep.sourceBtn} onPress={() => onPick('camera')}>
-        <T style={ep.sourceBtnText}>📷 {t.cameraOption}</T>
+        <T style={ep.sourceBtnText}>{t.cameraOption}</T>
       </TouchableOpacity>
       <TouchableOpacity style={ep.sourceBtn} onPress={() => onPick('gallery')}>
-        <T style={ep.sourceBtnText}>🖼️ {t.galleryOption}</T>
+        <T style={ep.sourceBtnText}>{t.galleryOption}</T>
       </TouchableOpacity>
     </View>
   );
@@ -2774,9 +2773,9 @@ export default function ProfileScreen() {
                 <View style={getStatusStyle(st)}><T style={getStatusTextStyle(st)}>{getStatusLabel(st)}</T></View>
               </View>
               <T style={{ fontSize: 13, color: C.textSub, textAlign: align, writingDirection: isRTL ? 'rtl' : 'ltr' }}>
-                📅 {b.bookingDate ? formatJobDate(String(b.bookingDate)) : '—'} {(t as any).atHour ?? 'בשעה'} {b.startTime || '--:--'}   ⏱ {hours} {t.hoursUnit}
+                {b.bookingDate ? formatJobDate(String(b.bookingDate)) : '—'} {(t as any).atHour ?? 'בשעה'} {b.startTime || '--:--'}   {hours} {t.hoursUnit}
               </T>
-              {b.address ? <T style={{ fontSize: 13, color: C.textSub, textAlign: align, writingDirection: isRTL ? 'rtl' : 'ltr' }}>📍 {b.address}</T> : null}
+              {b.address ? <T style={{ fontSize: 13, color: C.textSub, textAlign: align, writingDirection: isRTL ? 'rtl' : 'ltr' }}>{b.address}</T> : null}
               <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, textAlign: align }}>₪{total}</T>
             </View>
           );
@@ -2811,8 +2810,8 @@ export default function ProfileScreen() {
           {(b.bookingDate || b.startTime) && (
             <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6 }}>
               <T style={{ fontSize: 13, color: C.textDark, fontWeight: '700' }}>
-                📅 {b.bookingDate ? dateOnly(b.bookingDate).toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { weekday: 'short', day: '2-digit', month: '2-digit', year: '2-digit' }) : ''}
-                {b.startTime ? `  🕐 ${b.startTime}` : ''}
+                {b.bookingDate ? dateOnly(b.bookingDate).toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { weekday: 'short', day: '2-digit', month: '2-digit', year: '2-digit' }) : ''}
+                {b.startTime ? `  ${b.startTime}` : ''}
               </T>
             </View>
           )}
@@ -2828,10 +2827,10 @@ export default function ProfileScreen() {
           {/* שעות + תשלום + סטטוס */}
           <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6 }}>
             <View style={s.detailPill}>
-              <T style={s.detailPillText}>⏱ {hours} {t.hoursUnit}</T>
+              <T style={s.detailPillText}>{hours} {t.hoursUnit}</T>
             </View>
             <View style={s.detailPill}>
-              <T style={s.detailPillText}>{PAY_ICONS[b.payment] || '💳'} {b.payment === 'bit' ? t.payBit : b.payment === 'cash' ? t.payCash : b.payment === 'paybox' ? t.payPaybox : b.payment === 'bank' ? t.payBank : b.payment === 'card' ? t.payCard : b.payment}</T>
+              <T style={s.detailPillText}>{b.payment === 'bit' ? t.payBit : b.payment === 'cash' ? t.payCash : b.payment === 'paybox' ? t.payPaybox : b.payment === 'bank' ? t.payBank : b.payment === 'card' ? t.payCard : b.payment}</T>
             </View>
             <View style={getStatusStyle(overdue ? 'expired' : b.status)}>
               <T style={getStatusTextStyle(overdue ? 'expired' : b.status)}>{getStatusLabel(overdue ? 'expired' : b.status)}</T>
@@ -2846,11 +2845,11 @@ export default function ProfileScreen() {
             const tx = t as any;
             const heb = trLang() === 'he';
             const steps = [
-              { key: 'pending',   label: heb ? '📋 ממתין'  : tx.pendingStatus },
-              { key: 'confirmed', label: heb ? '✅ אושר'   : tx.confirmedStatus },
-              { key: 'onway',     label: heb ? '🚗 בדרך'   : tx.onwayStatus },
-              { key: 'active',    label: heb ? '🧹 פעיל'   : tx.activeStatus },
-              { key: 'done',      label: heb ? '✅ הסתיים' : tx.doneStatus },
+              { key: 'pending',   label: heb ? 'ממתין'  : tx.pendingStatus },
+              { key: 'confirmed', label: heb ? 'אושר'   : tx.confirmedStatus },
+              { key: 'onway',     label: heb ? 'בדרך'   : tx.onwayStatus },
+              { key: 'active',    label: heb ? 'פעיל'   : tx.activeStatus },
+              { key: 'done',      label: heb ? 'הסתיים' : tx.doneStatus },
             ];
             const statusOrder: Record<string, number> = { pending: 0, confirmed: 1, onway: 2, active: 3, done: 4 };
             const currentIdx = statusOrder[b.status] ?? 0;
@@ -2878,7 +2877,6 @@ export default function ProfileScreen() {
                           alignItems: 'center', justifyContent: 'center',
                           borderWidth: i === currentIdx ? 2 : 0, borderColor: C.blueDark,
                         }}>
-                          {i < currentIdx && <T style={{ fontSize: 11, color: C.white }}>✓</T>}
                           {i === currentIdx && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: C.white }} />}
                         </View>
                         {seg(i < currentIdx, i === last)}
@@ -2914,7 +2912,7 @@ export default function ProfileScreen() {
           {b.address ? (
             // LRM in a left-to-right language: a Hebrew address put the 📍 at
             // the end of the line there.
-            <T style={[s.addressText, { fontSize: 13 }]}>{isRtlNow() ? '' : '\u200E'}📍 {b.address}</T>
+            <T style={[s.addressText, { fontSize: 13 }]}>{isRtlNow() ? '' : '\u200E'}{b.address}</T>
           ) : null}
 
           {/* The client's phone, from the booking's private half — readable to
@@ -2922,13 +2920,13 @@ export default function ProfileScreen() {
               (lib/bookingDetails). Tap to call. The client's own card leaves it out. */}
           {forCleaner && b.phone && ['confirmed', 'onway', 'active', 'done'].includes(b.status) ? (
             <TouchableOpacity onPress={() => Linking.openURL(`tel:${String(b.phone).replace(/[^\d+]/g, '')}`).catch(() => {})} accessibilityRole="link">
-              <T style={[s.addressText, { fontSize: 13, marginTop: 0, color: C.blue, textDecorationLine: 'underline' }]}>{isRtlNow() ? '' : '\u200E'}📞 {b.phone}</T>
+              <T style={[s.addressText, { fontSize: 13, marginTop: 0, color: C.blue, textDecorationLine: 'underline' }]}>{isRtlNow() ? '' : '\u200E'}{b.phone}</T>
             </TouchableOpacity>
           ) : null}
 
           {/* What the client wrote about the job — from the private half once she holds it,
               or the public copy an urgent request or a board job carries. */}
-          {(b.notes || b.publicNotes) ? <T style={{ fontSize: 13, color: C.textDark, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>📝 {b.notes || b.publicNotes}</T> : null}
+          {(b.notes || b.publicNotes) ? <T style={{ fontSize: 13, color: C.textDark, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>{b.notes || b.publicNotes}</T> : null}
 
           {/* תשלום אושר */}
           {b.paymentStatus === 'paid' && (
@@ -2973,10 +2971,10 @@ export default function ProfileScreen() {
               {forCleaner && (
                 <View style={{ flexDirection: 'row-reverse', gap: 8, flexWrap: 'wrap' }}>
                   <TouchableOpacity style={s.photoBtn} onPress={() => uploadJobPhoto(b.id, 'before')}>
-                    <T style={s.photoBtnText}>📸 {t.beforePhotosLabel}</T>
+                    <T style={s.photoBtnText}>{t.beforePhotosLabel}</T>
                   </TouchableOpacity>
                   <TouchableOpacity style={[s.photoBtn, { backgroundColor: '#EDE9FE', borderColor: '#7C3AED' }]} onPress={() => uploadJobPhoto(b.id, 'after')}>
-                    <T style={[s.photoBtnText, { color: '#7C3AED' }]}>📸 {t.afterPhotosLabel}</T>
+                    <T style={[s.photoBtnText, { color: '#7C3AED' }]}>{t.afterPhotosLabel}</T>
                   </TouchableOpacity>
                 </View>
               )}
@@ -2985,7 +2983,7 @@ export default function ProfileScreen() {
                   const all = [...(b.beforePhotos || []), ...(b.afterPhotos || [])];
                   overSheet(() => { setPhotoViewerUris(all); setPhotoViewerIdx(0); setPhotoViewerOpen(true); });
                 }}>
-                  <T style={s.photoBtnText}>📸 {t.viewPhotos} ({(b.beforePhotos?.length || 0) + (b.afterPhotos?.length || 0)})</T>
+                  <T style={s.photoBtnText}>{t.viewPhotos} ({(b.beforePhotos?.length || 0) + (b.afterPhotos?.length || 0)})</T>
                 </TouchableOpacity>
               )}
               {b.beforePhotos?.length > 0 && (
@@ -3012,7 +3010,7 @@ export default function ProfileScreen() {
           {/* Review deadline countdown */}
           {isDone && !forCleaner && b.reviewRequired && !b.cleanerRating && b.reviewDeadline && (
             <T style={{ color: '#EF4444', fontSize: 12, textAlign: 'right' }}>
-              ⏰ {t.reviewDeadlineDays}: {trNow('daysCount', { n: Math.max(0, Math.ceil((new Date(b.reviewDeadline).getTime() - nowMs) / 86400000)) })}
+              {t.reviewDeadlineDays}: {trNow('daysCount', { n: Math.max(0, Math.ceil((new Date(b.reviewDeadline).getTime() - nowMs) / 86400000)) })}
             </T>
           )}
 
@@ -3033,16 +3031,16 @@ export default function ProfileScreen() {
           {/* כל הפעולות של הכרטיס בשורה אחת, בסדר של האתר: צ'אט ראשון, ביטול אחרון */}
           <View style={cardActions}>
             {/* בהיסטוריה כמו אצל הלקוח: אין צ'אט על הזמנה שבוטלה */}
-            {forCleaner && !(compact && b.status === 'cancelled') && cardBtn(compact ? t.chatBtn : (t.chatWithClient || "💬 צ'אט"), () => overSheet(() => openCleanerChat(b)), s.cardBtnOutline, s.cardBtnOutlineText)}
+            {forCleaner && !(compact && b.status === 'cancelled') && cardBtn(compact ? t.chatBtn : (t.chatWithClient || "צ'אט"), () => overSheet(() => openCleanerChat(b)), s.cardBtnOutline, s.cardBtnOutlineText)}
             {!forCleaner && canChatWithCleaner(b) && cardBtn(t.chatBtn, () => openBookingChat(b), s.cardBtnOutline, s.cardBtnOutlineText)}
 
             {/* Rating — רק הלקוח מדרג את המנקה (אין דירוג לקוח) */}
-            {isDone && !forCleaner && !alreadyRated && cardBtn(`⭐ ${t.rateTitle}`, () => overSheet(() => handleRate(b)), { backgroundColor: C.blue })}
+            {isDone && !forCleaner && !alreadyRated && cardBtn(`${t.rateTitle}`, () => overSheet(() => handleRate(b)), { backgroundColor: C.blue })}
 
             {/* Edit — the client's own job on the board, while nobody has taken it.
                 Opens "ניקיון בזמן שלך" with its details (home.tsx, editJobId). */}
             {!forCleaner && b.open === true && !b.cleanerId && b.status === 'pending' && !overdue && cardBtn(
-              `✏️ ${(t as any).editJobBtn ?? 'עריכת המודעה'}`,
+              `${(t as any).editJobBtn ?? 'עריכת המודעה'}`,
               () => router.replace({ pathname: '/home', params: { editJobId: b.id } }),
               s.cardBtnOutline, s.cardBtnOutlineText,
             )}
@@ -3057,10 +3055,10 @@ export default function ProfileScreen() {
                 מהלוח קפצה ישר ל-confirmed; מרגע שהיא נשארת ממתינה, זה הפך למסלול
                 אמיתי שמסתיים בלי יומן ובלי שהלקוח ידע שאושר. */}
             {forCleaner && !pastDay && b.status === 'confirmed' && cardBtn(t.onWayBtn, () => handleOnWay(b), { backgroundColor: '#EA580C' })}
-            {forCleaner && !pastDay && (b.status === 'confirmed' || b.status === 'onway') && cardBtn(`✨ ${t.startCleaningBtn}`, () => handleStartCleaning(b), { backgroundColor: C.blue })}
-            {forCleaner && b.status === 'onway' && cardBtn(`↩️ ${(t as any).undoOnWayBtn ?? 'ביטול "אני בדרך"'}`, () => handleUndoProgress(b), s.cardBtnQuiet, s.cardBtnQuietText)}
+            {forCleaner && !pastDay && (b.status === 'confirmed' || b.status === 'onway') && cardBtn(`${t.startCleaningBtn}`, () => handleStartCleaning(b), { backgroundColor: C.blue })}
+            {forCleaner && b.status === 'onway' && cardBtn(`${(t as any).undoOnWayBtn ?? 'ביטול "אני בדרך"'}`, () => handleUndoProgress(b), s.cardBtnQuiet, s.cardBtnQuietText)}
             {forCleaner && (isActive || unclosedPastJob) && cardBtn(
-              `✅ ${t.endCleaningBtn}`,
+              `${t.endCleaningBtn}`,
               () => {
                 // Under 15 minutes since "start": asked whether it is really over.
                 // Either way the amount shown is the agreed one (handleEndCleaning).
@@ -3081,11 +3079,11 @@ export default function ProfileScreen() {
             )}
             {/* The short label, as on the site: the long one takes two lines at this
                 size, and there is no cancel beside it here to confuse it with. */}
-            {forCleaner && isActive && cardBtn(`↩️ ${(t as any).undoShortBtn ?? 'ביטול'}`, () => handleUndoProgress(b), s.cardBtnQuiet, s.cardBtnQuietText)}
+            {forCleaner && isActive && cardBtn(`${(t as any).undoShortBtn ?? 'ביטול'}`, () => handleUndoProgress(b), s.cardBtnQuiet, s.cardBtnQuietText)}
 
             {/* Payment received button */}
             {forCleaner && b.paymentStatus && b.paymentStatus !== 'paid' && ['confirmed', 'onway', 'active', 'done'].includes(b.status) && cardBtn(
-              `${trNow(b.payment === 'bit' ? 'payConfirmBit' : b.payment === 'card' ? 'payConfirmCard' : 'payConfirmCash')} ✓`,
+              `${trNow(b.payment === 'bit' ? 'payConfirmBit' : b.payment === 'card' ? 'payConfirmCard' : 'payConfirmCash')}`,
               () => handlePaymentReceived(b),
               s.cardBtnOutline, s.cardBtnOutlineText,
             )}
@@ -3109,11 +3107,11 @@ export default function ProfileScreen() {
         <T style={s.headerTitle}>{t.myProfileTitle}</T>
         <TouchableOpacity
           onPress={() => setA11yOpen(true)}
-          style={{ backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 22, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+          style={{ backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 22, minWidth: 44, paddingHorizontal: 12, height: 44, alignItems: 'center', justifyContent: 'center' }}
           accessibilityRole="button"
           accessibilityLabel={t.accessibilityTitle || 'נגישות'}
         >
-          <MaterialIcons name="accessibility" size={22} color="#FFFFFF" />
+          <T style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>{t.accessibilityTitle || 'נגישות'}</T>
         </TouchableOpacity>
         <AccessibilityModal visible={a11yOpen} onClose={() => setA11yOpen(false)} />
       </View>
@@ -3126,7 +3124,6 @@ export default function ProfileScreen() {
           25.11.2026). */}
       {acceptOverlay && !pendingConfirmBooking && (
         <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 1000, elevation: 1000, backgroundColor: C.blueDark, alignItems: 'center', justifyContent: 'center', gap: 16 }}>
-          <T style={{ fontSize: 44 }}>⚡</T>
           <ActivityIndicator size="large" color="#fff" />
           <T style={{ fontSize: 16, fontWeight: '900', color: '#fff' }}>{trNow('acceptingUrgent')}</T>
         </View>
@@ -3163,13 +3160,13 @@ export default function ProfileScreen() {
                 {/* ─── כרטיס הזמנה קומפקטי ─── */}
                 <View style={{ backgroundColor: C.blueLight, marginHorizontal: 12, marginTop: 10, borderRadius: 16, padding: 14, gap: 6, borderWidth: 1.5, borderColor: C.blueBorder }}>
                   <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <T style={{ fontSize: 15, fontWeight: '900', color: C.textDark }}>👤 {pendingConfirmBooking.clientName}</T>
+                    <T style={{ fontSize: 15, fontWeight: '900', color: C.textDark }}>{pendingConfirmBooking.clientName}</T>
                     <T style={{ fontSize: 16, fontWeight: '900', color: C.blue }}>₪{pendingConfirmBooking.total}</T>
                   </View>
                   {pendingConfirmBooking.address
-                    ? <T style={{ fontSize: 13, color: C.textDark }}>📍 {cityOf(t, pendingConfirmBooking.address)}</T>
-                    : <T style={{ fontSize: 13, color: C.textDark }}>📍 {cityOf(t, pendingConfirmBooking.addrCity)}{'\n'}<T style={{ fontSize: 12, color: C.textMid }}>🔒 {t.addressAfterApproval}</T></T>}
-                  {(pendingConfirmBooking.notes || pendingConfirmBooking.publicNotes) ? <T style={{ fontSize: 13, color: C.textDark, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>📝 {pendingConfirmBooking.notes || pendingConfirmBooking.publicNotes}</T> : null}
+                    ? <T style={{ fontSize: 13, color: C.textDark }}>{cityOf(t, pendingConfirmBooking.address)}</T>
+                    : <T style={{ fontSize: 13, color: C.textDark }}>{cityOf(t, pendingConfirmBooking.addrCity)}{'\n'}<T style={{ fontSize: 12, color: C.textMid }}>{t.addressAfterApproval}</T></T>}
+                  {(pendingConfirmBooking.notes || pendingConfirmBooking.publicNotes) ? <T style={{ fontSize: 13, color: C.textDark, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>{pendingConfirmBooking.notes || pendingConfirmBooking.publicNotes}</T> : null}
                   {/* Outside the days or hours she set — a booking from a build older
                       than that check, or her hours changed since. */}
                   {(() => {
@@ -3179,7 +3176,7 @@ export default function ProfileScreen() {
                     if (!y || !mo || !dd || !Number.isFinite(h)) return null;
                     const v = workingHoursVerdict(availability, new Date(y, mo - 1, dd).getDay(), h + (mi || 0) / 60, Number(pb.hours) || 2, availabilitySet).verdict;
                     if (v !== 'day-off' && v !== 'outside-hours') return null;
-                    return <T style={{ fontSize: 12.5, fontWeight: '800', color: '#DC2626' }}>{(t as any).offHoursBookingWarn ?? '⚠️ ההזמנה מחוץ לימים או לשעות העבודה שסימנת'}</T>;
+                    return <T style={{ fontSize: 12.5, fontWeight: '800', color: '#DC2626' }}>{(t as any).offHoursBookingWarn ?? 'ההזמנה מחוץ לימים או לשעות העבודה שסימנת'}</T>;
                   })()}
                   {(() => {
                     const svc = (Array.isArray(pendingConfirmBooking.serviceTypes) && pendingConfirmBooking.serviceTypes.length
@@ -3188,10 +3185,10 @@ export default function ProfileScreen() {
                     return svc ? <T style={{ fontSize: 13, fontWeight: '800', color: C.blue }}>{svc}</T> : null;
                   })()}
                   <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 10 }}>
-                    <T style={{ fontSize: 12, color: C.textSub }}>📅 {pendingConfirmBooking.bookingDate}  🕐 {pendingConfirmBooking.startTime}</T>
-                    <T style={{ fontSize: 12, color: C.textSub }}>⏱️ {pendingConfirmBooking.hours} {t.hoursUnit}</T>
+                    <T style={{ fontSize: 12, color: C.textSub }}>{pendingConfirmBooking.bookingDate}  {pendingConfirmBooking.startTime}</T>
+                    <T style={{ fontSize: 12, color: C.textSub }}>{pendingConfirmBooking.hours} {t.hoursUnit}</T>
                     <T style={{ fontSize: 12, color: C.textSub }}>
-                      {PAY_ICONS[pendingConfirmBooking.payment] || '💳'} {pendingConfirmBooking.payment === 'bit' ? t.payBit : pendingConfirmBooking.payment === 'cash' ? t.payCash : pendingConfirmBooking.payment === 'paybox' ? t.payPaybox : pendingConfirmBooking.payment === 'bank' ? t.payBank : pendingConfirmBooking.payment === 'card' ? t.payCard : pendingConfirmBooking.payment}
+                      {pendingConfirmBooking.payment === 'bit' ? t.payBit : pendingConfirmBooking.payment === 'cash' ? t.payCash : pendingConfirmBooking.payment === 'paybox' ? t.payPaybox : pendingConfirmBooking.payment === 'bank' ? t.payBank : pendingConfirmBooking.payment === 'card' ? t.payCard : pendingConfirmBooking.payment}
                     </T>
                   </View>
                 </View>
@@ -3203,9 +3200,7 @@ export default function ProfileScreen() {
                   onPress={() => setShowPendingTimeChange(v => !v)}
                   activeOpacity={0.82}
                 >
-                  <T style={{ fontSize: 18 }}>🕐</T>
                   <T style={{ fontSize: 14, fontWeight: '900', color: '#fff' }}>{t.suggestTimeBtn}</T>
-                  <T style={{ fontSize: 13, color: 'rgba(255,255,255,0.85)' }}>{showPendingTimeChange ? '▲' : '▼'}</T>
                 </TouchableOpacity>
                 )}
 
@@ -3304,7 +3299,6 @@ export default function ProfileScreen() {
                   onContentSizeChange={() => pendingChatScrollRef.current?.scrollToEnd({ animated: true })}
                   ListEmptyComponent={
                     <View style={{ alignItems: 'center', paddingVertical: 20, gap: 6 }}>
-                      <T style={{ fontSize: 28 }}>💬</T>
                       <T style={{ fontSize: 12, color: C.textSub, textAlign: 'center' }}>{t.msgBeforeApproval}</T>
                     </View>
                   }
@@ -3322,8 +3316,8 @@ export default function ProfileScreen() {
                             onPress={() => playCleanerAudio(item, item.id)}
                             style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6, backgroundColor: isMe ? C.blue : C.white, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10, maxWidth: '80%', borderWidth: isMe ? 0 : 1, borderColor: C.blueBorder, elevation: 1 }}
                           >
-                            <T style={{ fontSize: 22 }}>{isPlaying ? '⏸' : '▶️'}</T>
-                            <T style={{ color: isMe ? '#fff' : C.textDark, fontSize: 13 }}>🎤 {isPlaying ? t.recordingAudio ?? trNow('voicePlaying') : trNow('voiceMessageLabel')}</T>
+                            <T style={{ fontSize: 12, fontWeight: '800', color: '#1E40AF', backgroundColor: '#fff', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3, overflow: 'hidden' }}>{isPlaying ? trNow('wordPause') : trNow('wordPlay')}</T>
+                            <T style={{ color: isMe ? '#fff' : C.textDark, fontSize: 13 }}>{isPlaying ? t.recordingAudio ?? trNow('voicePlaying') : trNow('voiceMessageLabel')}</T>
                           </TouchableOpacity>
                           <T style={{ fontSize: 10, color: C.textSub, marginTop: 2 }}>{timeLabel}</T>
                         </View>
@@ -3382,17 +3376,17 @@ export default function ProfileScreen() {
                   ) : (
                     <>
                       <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yAttachPhoto')}
-                        style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: C.blueLight, alignItems: 'center', justifyContent: 'center' }}
+                        style={{ minWidth: 40, paddingHorizontal: 10, height: 40, borderRadius: 20, backgroundColor: C.blueLight, alignItems: 'center', justifyContent: 'center' }}
                         onPress={sendCleanerImage}
                       >
-                        <T style={{ fontSize: 20 }}>📷</T>
+                        <T style={{ fontSize: 13, fontWeight: '800', color: '#1E40AF' }}>{trNow('wordPhoto')}</T>
                       </TouchableOpacity>
                       <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yRecordVoice')}
-                        style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: chatIsRecording ? '#EF4444' : '#25D366', alignItems: 'center', justifyContent: 'center' }}
+                        style={{ minWidth: 40, paddingHorizontal: 10, height: 40, borderRadius: 20, backgroundColor: chatIsRecording ? '#EF4444' : '#25D366', alignItems: 'center', justifyContent: 'center' }}
                         onPressIn={startCleanerRecording}
                         onPressOut={stopAndSendCleanerRecording}
                       >
-                        <MaterialIcons name="mic" size={22} color="#fff" />
+                        <T style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>{trNow('wordRecord')}</T>
                       </TouchableOpacity>
                     </>
                   )}
@@ -3502,7 +3496,7 @@ export default function ProfileScreen() {
 
                     {/* שם מנקה + סטטוס */}
                     <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <T style={{ fontSize: 17, fontWeight: '900', color: C.textDark }}>🧹 {b.cleanerName || trNow('providerWord')}</T>
+                      <T style={{ fontSize: 17, fontWeight: '900', color: C.textDark }}>{b.cleanerName || trNow('providerWord')}</T>
                       <View style={{ backgroundColor: statusColor, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 }}>
                         <T style={{ fontSize: 12, fontWeight: '800', color: '#fff' }}>{getStatusLabel(b.status)}</T>
                       </View>
@@ -3511,21 +3505,21 @@ export default function ProfileScreen() {
                     <View style={{ height: 1, backgroundColor: C.blueBorder }} />
 
                     {/* כתובת */}
-                    <T style={{ fontSize: 15, color: C.textDark, lineHeight: 22 }}>📍 {b.address}</T>
+                    <T style={{ fontSize: 15, color: C.textDark, lineHeight: 22 }}>{b.address}</T>
 
                     {/* תאריך + שעה */}
                     <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <T style={{ fontSize: 15, fontWeight: '700', color: C.textDark }}>
-                        📅 {b.bookingDate ? new Date(b.bookingDate).toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { weekday: 'long', day: '2-digit', month: '2-digit', year: '2-digit' }) : b.bookingDate}
+                        {b.bookingDate ? new Date(b.bookingDate).toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { weekday: 'long', day: '2-digit', month: '2-digit', year: '2-digit' }) : b.bookingDate}
                       </T>
-                      {b.startTime ? <T style={{ fontSize: 15, fontWeight: '700', color: C.textDark }}>🕐 {b.startTime}</T> : null}
+                      {b.startTime ? <T style={{ fontSize: 15, fontWeight: '700', color: C.textDark }}>{b.startTime}</T> : null}
                     </View>
 
                     {/* שעות + תשלום */}
                     <View style={{ flexDirection: 'row-reverse', gap: 16, flexWrap: 'wrap' }}>
-                      <T style={{ fontSize: 15, fontWeight: '700', color: C.textDark }}>⏱️ {b.hours} {t.hoursUnit}</T>
+                      <T style={{ fontSize: 15, fontWeight: '700', color: C.textDark }}>{b.hours} {t.hoursUnit}</T>
                       <T style={{ fontSize: 15, fontWeight: '700', color: C.textDark }}>
-                        {PAY_ICONS[b.payment] || '💳'} {b.payment === 'bit' ? t.payBit : b.payment === 'cash' ? t.payCash : b.payment === 'paybox' ? t.payPaybox : b.payment === 'bank' ? t.payBank : b.payment === 'card' ? t.payCard : b.payment}
+                        {b.payment === 'bit' ? t.payBit : b.payment === 'cash' ? t.payCash : b.payment === 'paybox' ? t.payPaybox : b.payment === 'bank' ? t.payBank : b.payment === 'card' ? t.payCard : b.payment}
                       </T>
                     </View>
 
@@ -3581,23 +3575,19 @@ export default function ProfileScreen() {
                 {/* כרטיס פרטים */}
                 <View style={{ backgroundColor: C.blueLight, borderRadius: 16, padding: 18, gap: 13 }}>
                   <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
-                    <T style={{ fontSize: 20 }}>👤</T>
                     <T style={{ fontSize: 18, fontWeight: '900', color: C.textDark }}>{confirmedBookingView.clientName}</T>
                   </View>
                   <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
-                    <T style={{ fontSize: 18 }}>📍</T>
                     <T style={{ fontSize: 16, color: C.textDark, flex: 1, lineHeight: 22 }}>{confirmedBookingView.address}</T>
                   </View>
                   <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
-                    <T style={{ fontSize: 18 }}>📅</T>
                     <T style={{ fontSize: 17, fontWeight: '700', color: C.textDark }}>{confirmedBookingView.bookingDate}</T>
-                    <T style={{ fontSize: 18 }}>🕐</T>
                     <T style={{ fontSize: 17, fontWeight: '700', color: C.textDark }}>{confirmedBookingView.startTime}</T>
                   </View>
                   <View style={{ flexDirection: 'row-reverse', gap: 20, flexWrap: 'wrap' }}>
-                    <T style={{ fontSize: 16, fontWeight: '700', color: C.textDark }}>⏱️ {confirmedBookingView.hours} {t.hoursUnit}</T>
+                    <T style={{ fontSize: 16, fontWeight: '700', color: C.textDark }}>{confirmedBookingView.hours} {t.hoursUnit}</T>
                     <T style={{ fontSize: 16, fontWeight: '700', color: C.textDark }}>
-                      {PAY_ICONS[confirmedBookingView.payment] || '💳'} {confirmedBookingView.payment === 'bit' ? t.payBit : confirmedBookingView.payment === 'cash' ? t.payCash : confirmedBookingView.payment === 'paybox' ? t.payPaybox : confirmedBookingView.payment === 'bank' ? t.payBank : confirmedBookingView.payment === 'card' ? t.payCard : confirmedBookingView.payment}
+                      {confirmedBookingView.payment === 'bit' ? t.payBit : confirmedBookingView.payment === 'cash' ? t.payCash : confirmedBookingView.payment === 'paybox' ? t.payPaybox : confirmedBookingView.payment === 'bank' ? t.payBank : confirmedBookingView.payment === 'card' ? t.payCard : confirmedBookingView.payment}
                     </T>
                   </View>
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', borderTopWidth: 1.5, borderTopColor: C.blueBorder, paddingTop: 12, marginTop: 2 }}>
@@ -3635,13 +3625,13 @@ export default function ProfileScreen() {
                 </View>
               )}
               <View style={s.cameraBtn}>
-                {uploading ? <ActivityIndicator size="small" color={C.white} /> : <T style={{ fontSize: 14 }}>📷</T>}
+                {uploading ? <ActivityIndicator size="small" color={C.white} /> : <T style={{ fontSize: 12, fontWeight: '800', color: C.white }}>{trNow('wordPhoto')}</T>}
               </View>
             </TouchableOpacity>
             <T style={s.name}>{userName}</T>
             <T style={s.email}>{userEmail}</T>
             {!!userPhone && (
-              <T style={s.email}>📱 {userPhone}</T>
+              <T style={s.email}>{userPhone}</T>
             )}
             <View style={s.roleBadge}>
               <T style={s.roleBadgeText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{isCleaner ? t.cleanerRole : t.clientRole}</T>
@@ -3670,7 +3660,7 @@ export default function ProfileScreen() {
                   ? incomingBks.filter(b => b.status === 'active' && !isPastBooking(b)).length
                   : bookings.filter(b => b.status === 'pending' && !isPastBooking(b)).length}
               </T>
-              <T style={s.statLabel}>{isCleaner ? ((t as any).statActive ?? '🔄 פעיל') : t.pendingLabel}</T>
+              <T style={s.statLabel}>{isCleaner ? ((t as any).statActive ?? 'פעיל') : t.pendingLabel}</T>
             </View>
           </View>
 
@@ -3737,13 +3727,11 @@ export default function ProfileScreen() {
                 ) : showing.length === 0 ? (
                   bookingsTab === 'active' ? (
                     <View style={s.emptyBox}>
-                      <T style={{ fontSize: 32, marginBottom: 6 }}>🧹</T>
                       <T style={s.emptyText}>{t.noActiveCleanings}</T>
                       <T style={s.emptySubText}>{t.newBookingsWillAppear}</T>
                     </View>
                   ) : (
                     <View style={s.emptyBox}>
-                      <T style={{ fontSize: 40, marginBottom: 8 }}>📋</T>
                       <T style={s.emptyText}>{t.noBookingsText}</T>
                       {!isCleaner && <T style={s.emptySubText}>{t.noBookingsSub}</T>}
                     </View>
@@ -3794,9 +3782,9 @@ export default function ProfileScreen() {
                     invisible and unrecoverable from inside the app. */}
                 <View style={{ height: 1, backgroundColor: hasPushToken ? '#A7F3D0' : '#FECACA', marginVertical: 12 }} />
                 <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                  <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark }}>📅 {(t as any).calSectionTitle ?? 'סנכרון עם היומן'}</T>
+                  <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark }}>{(t as any).calSectionTitle ?? 'סנכרון עם היומן'}</T>
                   <T style={{ fontSize: 13, fontWeight: '800', color: calGranted ? '#059669' : '#DC2626' }}>
-                    {calGranted ? ((t as any).notifStatusOn ?? '✅ מופעל') : ((t as any).notifStatusOff ?? '❌ כבוי')}
+                    {calGranted ? ((t as any).notifStatusOn ?? 'מופעל') : ((t as any).notifStatusOff ?? 'כבוי')}
                   </T>
                 </View>
                 <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', marginBottom: 12 }}>
@@ -3810,7 +3798,7 @@ export default function ProfileScreen() {
                   >
                     {calToggleLoading
                       ? <ActivityIndicator size="small" color="#fff" />
-                      : <T style={{ fontSize: 14, fontWeight: '900', color: '#fff' }}>{(t as any).calEnableBtn ?? '📅 אפשר סנכרון יומן'}</T>}
+                      : <T style={{ fontSize: 14, fontWeight: '900', color: '#fff' }}>{(t as any).calEnableBtn ?? 'אפשר סנכרון יומן'}</T>}
                   </TouchableOpacity>
                 )}
               </View>
@@ -3845,20 +3833,20 @@ export default function ProfileScreen() {
                         <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
                           <T style={{ fontSize: 16, fontWeight: '900', color: '#4C1D95' }}>{t.urgentCardTitle}</T>
                           <View style={{ alignItems: 'flex-end', gap: 2 }}>
-                            <T style={{ fontSize: 11, color: '#6D28D9', fontWeight: '700' }}>⏳ {trNow('durMin', { m: expiresIn })}</T>
+                            <T style={{ fontSize: 11, color: '#6D28D9', fontWeight: '700' }}>{trNow('durMin', { m: expiresIn })}</T>
                             {receivedAt ? <T style={{ fontSize: 10, color: '#9CA3AF' }}>{t.receivedAtLabel}{receivedAt}</T> : null}
                           </View>
                         </View>
-                        <T style={{ fontSize: 14, color: C.textDark, fontWeight: '700' }}>👤 {req.clientName}</T>
-                        <T style={{ fontSize: 13, color: C.textDark }}>📍 {req.address || cityOf(t, req.addrCity)}</T>
-                        {req.publicNotes ? <T style={{ fontSize: 13, color: C.textDark, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>📝 {req.publicNotes}</T> : null}
+                        <T style={{ fontSize: 14, color: C.textDark, fontWeight: '700' }}>{req.clientName}</T>
+                        <T style={{ fontSize: 13, color: C.textDark }}>{req.address || cityOf(t, req.addrCity)}</T>
+                        {req.publicNotes ? <T style={{ fontSize: 13, color: C.textDark, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>{req.publicNotes}</T> : null}
                         <View style={{ flexDirection: 'row-reverse', gap: 12 }}>
-                          <T style={{ fontSize: 12, color: C.textSub }}>📅 {urgentDayLabel(req)} {req.startTime}</T>
-                          <T style={{ fontSize: 12, color: C.textSub }}>⏱️ {req.hours} {t.hoursUnit}</T>
+                          <T style={{ fontSize: 12, color: C.textSub }}>{urgentDayLabel(req)} {req.startTime}</T>
+                          <T style={{ fontSize: 12, color: C.textSub }}>{req.hours} {t.hoursUnit}</T>
                           <T style={{ fontSize: 12, color: C.textSub }}>₪{req.total}</T>
                         </View>
                         <T style={{ fontSize: 12, color: C.textSub }}>
-                          {PAY_ICONS[req.paymentMethod] || '💳'} {req.paymentMethod === 'cash' ? t.payCash : req.paymentMethod === 'bit' ? t.payBit : req.paymentMethod === 'paybox' ? t.payPaybox : req.paymentMethod === 'bank' ? t.payBank : req.paymentMethod === 'card' ? t.payCard : req.paymentMethod}
+                          {req.paymentMethod === 'cash' ? t.payCash : req.paymentMethod === 'bit' ? t.payBit : req.paymentMethod === 'paybox' ? t.payPaybox : req.paymentMethod === 'bank' ? t.payBank : req.paymentMethod === 'card' ? t.payCard : req.paymentMethod}
                         </T>
                         <TouchableOpacity
                           style={{ backgroundColor: '#10B981', borderRadius: 10, paddingVertical: 12, alignItems: 'center', marginTop: 4 }}
@@ -3874,7 +3862,7 @@ export default function ProfileScreen() {
               )}
 
               {/* 2. Dashboard */}
-              <T style={[s.sectionTitle, { marginBottom: 10, textAlign: 'center' }]}>📊 {t.dashboardTitle}</T>
+              <T style={[s.sectionTitle, { marginBottom: 10, textAlign: 'center' }]}>{t.dashboardTitle}</T>
               <View style={[s.dashRow, { flexDirection: 'row-reverse' }]}>
                 <View style={s.dashCard}>
                   <T style={s.dashVal}>₪{thisMonthEarned}</T>
@@ -3920,7 +3908,7 @@ export default function ProfileScreen() {
                 </View>
                 {maxMonthly > 1 && (
                   <T style={{ fontSize: 11, color: C.textSub, marginTop: 4 }}>
-                    🏆 {t.bestMonthLabel}: {bestMonthLabel}
+                    {t.bestMonthLabel}: {bestMonthLabel}
                   </T>
                 )}
               </View>
@@ -3934,7 +3922,7 @@ export default function ProfileScreen() {
                 style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', backgroundColor: C.blueLight, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 16, borderWidth: 1, borderColor: C.blueBorder, marginBottom: incomingOpen ? 12 : 0 }}
               >
                 <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8 }}>
-                  <T style={[s.sectionTitle, { textAlign: 'right', marginBottom: 0 }]}>📥 {t.incomingBookings}</T>
+                  <T style={[s.sectionTitle, { textAlign: 'right', marginBottom: 0 }]}>{t.incomingBookings}</T>
                   {incomingBks.length > 0 && (
                     <View style={{ backgroundColor: C.blue, borderRadius: 11, minWidth: 22, height: 22, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' }}>
                       <T style={{ color: C.white, fontSize: 12, fontWeight: '800' }}>{incomingBks.length}</T>
@@ -3942,11 +3930,10 @@ export default function ProfileScreen() {
                   )}
                   {incomingBks.filter(b => (b.status === 'active' || b.status === 'onway') && !isPastBooking(b)).length > 0 && (
                     <View style={s.activeBadge}>
-                      <T style={s.activeBadgeText}>🔄 {trNow('activeCount', { n: incomingBks.filter(b => (b.status === 'active' || b.status === 'onway') && !isPastBooking(b)).length })}</T>
+                      <T style={s.activeBadgeText}>{trNow('activeCount', { n: incomingBks.filter(b => (b.status === 'active' || b.status === 'onway') && !isPastBooking(b)).length })}</T>
                     </View>
                   )}
                 </View>
-                <T style={{ fontSize: 16, color: C.blue, fontWeight: '800' }}>{incomingOpen ? '▲' : '▼'}</T>
               </TouchableOpacity>
               {incomingOpen && (
                 cleanerBksState === 'loading' ? (
@@ -3957,7 +3944,6 @@ export default function ProfileScreen() {
                   </View>
                 ) : incomingBks.length === 0 ? (
                   <View style={s.emptyBox}>
-                    <T style={{ fontSize: 36, marginBottom: 8 }}>📭</T>
                     <T style={s.emptyText}>{t.noBookingsText}</T>
                   </View>
                 ) : (
@@ -4002,14 +3988,13 @@ export default function ProfileScreen() {
               {/* פורטפוליו */}
               <View style={{ marginBottom: 16 }}>
                 <View style={{ alignItems: 'center', marginBottom: 12, gap: 4 }}>
-                  <T style={[s.sectionTitle, { textAlign: 'center' }]}>📸 {t.portfolioTitle}</T>
+                  <T style={[s.sectionTitle, { textAlign: 'center' }]}>{t.portfolioTitle}</T>
                   <TouchableOpacity onPress={pickPortfolioPhoto}>
                     <T style={{ fontSize: 13, color: C.blue, fontWeight: '700' }}>+ {t.portfolioAdd}</T>
                   </TouchableOpacity>
                 </View>
                 {portfolio.length === 0 ? (
                   <View style={s.emptyBox}>
-                    <T style={{ fontSize: 32, marginBottom: 6 }}>🖼️</T>
                     <T style={s.emptyText}>{t.portfolioEmpty}</T>
                   </View>
                 ) : (
@@ -4036,7 +4021,6 @@ export default function ProfileScreen() {
 
               {savedAddrs.length === 0 ? (
                 <View style={s.emptyBox}>
-                  <T style={{ fontSize: 36, marginBottom: 6 }}>📍</T>
                   <T style={s.emptyText}>{t.noSavedAddrs}</T>
                   <T style={s.emptySubText}>{t.savedAddrsHint}</T>
                 </View>
@@ -4143,7 +4127,7 @@ export default function ProfileScreen() {
             <View style={{ backgroundColor: C.blueLight, borderRadius: 12, padding: 14, alignItems: 'center', marginBottom: 16 }}>
               <T style={{ fontSize: 13, color: C.textSub }}>{t.paySheetAmount}</T>
               <T style={{ fontSize: 36, fontWeight: '900', color: C.blue }}>₪{paySheetAmount}</T>
-              {paySheetClientName ? <T style={{ fontSize: 13, color: C.textSub }}>👤 {paySheetClientName}</T> : null}
+              {paySheetClientName ? <T style={{ fontSize: 13, color: C.textSub }}>{paySheetClientName}</T> : null}
             </View>
 
             {/* טאבים */}
@@ -4177,7 +4161,7 @@ export default function ProfileScreen() {
                       }}
                     >
                       <T style={{ fontSize: 11, color: C.textSub, marginBottom: 2 }}>{t.paySheetCopyTooltip}</T>
-                      <T style={{ fontSize: 26, fontWeight: '900', color: C.blue, letterSpacing: 2 }}>💙 {cleanerBitPhone}</T>
+                      <T style={{ fontSize: 26, fontWeight: '900', color: C.blue, letterSpacing: 2 }}>{cleanerBitPhone}</T>
                       {payCopied === 'bit' && <T style={{ fontSize: 12, color: C.green, marginTop: 4 }}>{t.paySheetCopied}</T>}
                     </TouchableOpacity>
                     <TouchableOpacity
@@ -4191,18 +4175,17 @@ export default function ProfileScreen() {
                         else Alert.alert('', t.noClientPhone);
                       }}
                     >
-                      <T style={{ color: '#fff', fontWeight: '900', fontSize: 15 }}>{t.paySheetBitSend} 📱</T>
+                      <T style={{ color: '#fff', fontWeight: '900', fontSize: 15 }}>{t.paySheetBitSend} </T>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={{ backgroundColor: C.blueLight, borderRadius: 14, paddingVertical: 12, alignItems: 'center', borderWidth: 1, borderColor: C.blueBorder }}
                       onPress={() => Linking.openURL('https://www.bitpay.co.il')}
                     >
-                      <T style={{ color: C.blue, fontWeight: '700', fontSize: 14 }}>{t.paySheetBitOpen} →</T>
+                      <T style={{ color: C.blue, fontWeight: '700', fontSize: 14 }}>{t.paySheetBitOpen}</T>
                     </TouchableOpacity>
                   </>
                 ) : (
                   <View style={{ alignItems: 'center', paddingVertical: 20, gap: 8 }}>
-                    <T style={{ fontSize: 32 }}>💙</T>
                     <T style={{ color: C.textSub, textAlign: 'center' }}>{t.paySheetBitNoPhone}</T>
                     <TouchableOpacity onPress={() => { setPaySheetOpen(false); openEditProfile(); }}
                       style={{ backgroundColor: C.blue, borderRadius: 10, paddingHorizontal: 20, paddingVertical: 10 }}>
@@ -4227,7 +4210,7 @@ export default function ProfileScreen() {
                       }}
                     >
                       <T style={{ fontSize: 11, color: '#9333EA', marginBottom: 4 }}>{t.paySheetCopyTooltip}</T>
-                      <T style={{ fontSize: 13, fontWeight: '700', color: '#7C3AED', textAlign: 'center' }} numberOfLines={1}>💜 {cleanerPayboxLink}</T>
+                      <T style={{ fontSize: 13, fontWeight: '700', color: '#7C3AED', textAlign: 'center' }} numberOfLines={1}>{cleanerPayboxLink}</T>
                       {payCopied === 'paybox' && <T style={{ fontSize: 12, color: C.green, marginTop: 4 }}>{t.paySheetCopied}</T>}
                     </TouchableOpacity>
                     <TouchableOpacity
@@ -4243,7 +4226,7 @@ export default function ProfileScreen() {
                         else Linking.openURL(link);
                       }}
                     >
-                      <T style={{ color: '#fff', fontWeight: '900', fontSize: 15 }}>{t.paySheetPayboxSend} 💜</T>
+                      <T style={{ color: '#fff', fontWeight: '900', fontSize: 15 }}>{t.paySheetPayboxSend} </T>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={{ backgroundColor: '#F3E8FF', borderRadius: 14, paddingVertical: 12, alignItems: 'center', borderWidth: 1, borderColor: '#C084FC' }}
@@ -4254,7 +4237,6 @@ export default function ProfileScreen() {
                   </>
                 ) : (
                   <View style={{ alignItems: 'center', paddingVertical: 20, gap: 8 }}>
-                    <T style={{ fontSize: 32 }}>💜</T>
                     <T style={{ color: C.textSub, textAlign: 'center' }}>{t.paySheetPayboxNoLink}</T>
                     <TouchableOpacity onPress={() => { setPaySheetOpen(false); openEditProfile(); }}
                       style={{ backgroundColor: '#7C3AED', borderRadius: 10, paddingHorizontal: 20, paddingVertical: 10 }}>
@@ -4289,8 +4271,8 @@ export default function ProfileScreen() {
                           <T style={{ fontSize: 11, color: C.textSub }}>{row.label}</T>
                           <T style={{ fontSize: 16, fontWeight: '800', color: C.textDark }}>{row.value}</T>
                         </View>
-                        <T style={{ fontSize: 14, color: payCopied === row.key ? C.green : C.textSub }}>
-                          {payCopied === row.key ? '✅' : '📋'}
+                        <T style={{ fontSize: 13, fontWeight: '800', color: payCopied === row.key ? C.green : C.blue }}>
+                          {payCopied === row.key ? trNow('wordCopied') : trNow('wordCopy')}
                         </T>
                       </TouchableOpacity>
                     ))}
@@ -4310,12 +4292,11 @@ export default function ProfileScreen() {
                         else Alert.alert('', t.noClientPhone);
                       }}
                     >
-                      <T style={{ color: '#fff', fontWeight: '900', fontSize: 15 }}>{t.paySheetBankSend} 🏦</T>
+                      <T style={{ color: '#fff', fontWeight: '900', fontSize: 15 }}>{t.paySheetBankSend} </T>
                     </TouchableOpacity>
                   </>
                 ) : (
                   <View style={{ alignItems: 'center', paddingVertical: 20, gap: 8 }}>
-                    <T style={{ fontSize: 32 }}>🏦</T>
                     <T style={{ color: C.textSub, textAlign: 'center' }}>{t.paySheetBankNoDetails}</T>
                     <TouchableOpacity onPress={() => { setPaySheetOpen(false); openEditProfile(); }}
                       style={{ backgroundColor: '#1E3A5F', borderRadius: 10, paddingHorizontal: 20, paddingVertical: 10 }}>
@@ -4355,7 +4336,7 @@ export default function ProfileScreen() {
               <TouchableOpacity onPress={() => { setChatOpen(false); if (chatUnsubRef.current) chatUnsubRef.current(); }} style={s.backBtn}>
                 <BackIcon size={24} color={C.white} />
               </TouchableOpacity>
-              <T style={s.headerTitle}>💬 {chatClientName}</T>
+              <T style={s.headerTitle}>{chatClientName}</T>
               <View style={{ width: 36 }} />
             </View>
           </View>
@@ -4371,9 +4352,9 @@ export default function ProfileScreen() {
                       style={[s.chatAudioBubble, isMe ? s.chatAudioBubbleMe : s.chatAudioBubbleOther]}
                       onPress={() => playCleanerAudio(m, m.id)}
                     >
-                      <T style={{ fontSize: 22 }}>{isPlaying ? '⏸' : '▶️'}</T>
+                      <T style={{ fontSize: 12, fontWeight: '800', color: '#1E40AF', backgroundColor: '#fff', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3, overflow: 'hidden' }}>{isPlaying ? trNow('wordPause') : trNow('wordPlay')}</T>
                       <T style={{ color: isMe ? C.textDark : C.white, fontSize: 13, marginStart: 6 }}>
-                        🎤 {isPlaying ? trNow('voicePlaying') : trNow('voiceMessageLabel')}
+                        {isPlaying ? trNow('voicePlaying') : trNow('voiceMessageLabel')}
                       </T>
                     </TouchableOpacity>
                   </View>
@@ -4422,17 +4403,17 @@ export default function ProfileScreen() {
                   onSubmitEditing={sendCleanerMessage}
                 />
                 <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yAttachPhoto')}
-                  style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: C.blueLight, alignItems: 'center', justifyContent: 'center', marginHorizontal: 4 }}
+                  style={{ minWidth: 40, paddingHorizontal: 10, height: 40, borderRadius: 20, backgroundColor: C.blueLight, alignItems: 'center', justifyContent: 'center', marginHorizontal: 4 }}
                   onPress={sendCleanerImage}
                 >
-                  <T style={{ fontSize: 20 }}>📷</T>
+                  <T style={{ fontSize: 13, fontWeight: '800', color: '#1E40AF' }}>{trNow('wordPhoto')}</T>
                 </TouchableOpacity>
                 <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yRecordVoice')}
                   style={[s.chatMicBtn, chatIsRecording && s.chatMicBtnRecording, { backgroundColor: chatIsRecording ? '#EF4444' : '#25D366', borderWidth: 0 }]}
                   onPressIn={startCleanerRecording}
                   onPressOut={stopAndSendCleanerRecording}
                 >
-                  <MaterialIcons name="mic" size={22} color="#fff" />
+                  <T style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>{trNow('wordRecord')}</T>
                 </TouchableOpacity>
               </View>
             </SafeAreaView>
@@ -4445,7 +4426,7 @@ export default function ProfileScreen() {
       <Modal visible={!!chatViewerUri} transparent animationType="fade" onRequestClose={() => setChatViewerUri(null)}>
         <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', alignItems: 'center', justifyContent: 'center' }} activeOpacity={1} onPress={() => setChatViewerUri(null)}>
           <TouchableOpacity style={{ position: 'absolute', top: 50, end: 20, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20, padding: 10, zIndex: 10 }} onPress={() => setChatViewerUri(null)}>
-            <T style={{ color: C.white, fontSize: 18, fontWeight: '700' }}>✕</T>
+            <T style={{ color: C.white, fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
           </TouchableOpacity>
           {chatViewerUri && (
             <Image source={{ uri: chatViewerUri }} style={{ width: '92%', height: '75%' }} contentFit="contain" />
@@ -4460,7 +4441,7 @@ export default function ProfileScreen() {
             style={{ position: 'absolute', top: 50, end: 20, zIndex: 10, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20, padding: 8 }}
             onPress={() => setPhotoViewerOpen(false)}
           >
-            <T style={{ color: C.white, fontSize: 18, fontWeight: '700' }}>✕</T>
+            <T style={{ color: C.white, fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
           </TouchableOpacity>
           {photoViewerUris.length > 0 && (
             <Image
@@ -4472,11 +4453,11 @@ export default function ProfileScreen() {
           {photoViewerUris.length > 1 && (
             <View style={{ flexDirection: 'row', gap: 12, marginTop: 16 }}>
               <TouchableOpacity onPress={() => setPhotoViewerIdx(i => Math.max(0, i - 1))} style={{ backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20, padding: 10 }}>
-                <T style={{ color: C.white, fontSize: 16 }}>◀</T>
+                <T style={{ color: C.white, fontSize: 14, fontWeight: '800' }}>{trNow('a11yPrev')}</T>
               </TouchableOpacity>
               <T style={{ color: C.white, alignSelf: 'center' }}>{photoViewerIdx + 1} / {photoViewerUris.length}</T>
               <TouchableOpacity onPress={() => setPhotoViewerIdx(i => Math.min(photoViewerUris.length - 1, i + 1))} style={{ backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20, padding: 10 }}>
-                <T style={{ color: C.white, fontSize: 16 }}>▶</T>
+                <T style={{ color: C.white, fontSize: 14, fontWeight: '800' }}>{trNow('a11yNext')}</T>
               </TouchableOpacity>
             </View>
           )}
@@ -4493,7 +4474,6 @@ export default function ProfileScreen() {
               </View>
               {insuranceSent ? (
                 <View style={{ alignItems: 'center', paddingVertical: 24, gap: 12 }}>
-                  <T style={{ fontSize: 48 }}>✅</T>
                   <T style={{ fontSize: 16, fontWeight: '700', color: C.green, textAlign: 'center' }}>{t.insuranceSentMsg}</T>
                   <TouchableOpacity style={[s.insuranceBtnLarge, { marginTop: 8 }]} onPress={() => setInsuranceOpen(false)}>
                     <T style={s.insuranceBtnLargeText}>{t.closeBtn}</T>
@@ -4547,7 +4527,7 @@ export default function ProfileScreen() {
         <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
           <View style={[s.header, { justifyContent: 'space-between' }]}>
             <TouchableOpacity onPress={() => setEditOpen(false)} style={s.backBtn}>
-              <T style={{ color: C.white, fontSize: 18 }}>✕</T>
+              <T style={{ color: C.white, fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
             </TouchableOpacity>
             <T style={s.headerTitle}>{t.editProfileTitle}</T>
             <View style={{ width: 36 }} />
@@ -4610,14 +4590,12 @@ export default function ProfileScreen() {
                       style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: !editAddrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: !editAddrPrivate ? C.blue : C.blueBorder }}
                       onPress={() => setEditAddrPrivate(false)}
                     >
-                      <T style={{ fontSize: 16 }}>{!editAddrPrivate ? '🔵' : '⚪'}</T>
                       <T style={{ fontWeight: '700', color: !editAddrPrivate ? C.white : C.textDark, fontSize: 14 }}>{t.apartmentLabel}</T>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: editAddrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: editAddrPrivate ? C.blue : C.blueBorder }}
                       onPress={() => setEditAddrPrivate(true)}
                     >
-                      <T style={{ fontSize: 16 }}>{editAddrPrivate ? '🔵' : '⚪'}</T>
                       <T style={{ fontWeight: '700', color: editAddrPrivate ? C.white : C.textDark, fontSize: 14 }}>{t.privateHouseLabel}</T>
                     </TouchableOpacity>
                   </View>
@@ -4778,16 +4756,16 @@ export default function ProfileScreen() {
                 <T style={ep.label}>{t.editServicePricingLabel}</T>
                 <View style={{ gap: 8, marginTop: 6 }}>
                   {[
-                    { key: 'ניקיון רגיל',           icon: '🏠' },
-                    { key: 'ניקוי לפסח',           icon: '🧹' },
-                    { key: 'חלונות',               icon: '🪟' },
-                    { key: 'שטיפת רכב',            icon: '🚗' },
-                    { key: 'לאחר שיפוץ',           icon: '🔨' },
-                    { key: 'ניקיון משרדים',         icon: '🏢' },
-                    { key: 'ניקיון אחרי אירוע',     icon: '🎉' },
-                    { key: 'מחסן ועליית גג',        icon: '📦' },
-                    { key: 'סידורי בגדים וארונות',  icon: '👔' },
-                    { key: 'ניקוי חדר מדרגות',     icon: '🪜' },
+                    { key: 'ניקיון רגיל',           icon: '' },
+                    { key: 'ניקוי לפסח',           icon: '' },
+                    { key: 'חלונות',               icon: '' },
+                    { key: 'שטיפת רכב',            icon: '' },
+                    { key: 'לאחר שיפוץ',           icon: '' },
+                    { key: 'ניקיון משרדים',         icon: '' },
+                    { key: 'ניקיון אחרי אירוע',     icon: '' },
+                    { key: 'מחסן ועליית גג',        icon: '' },
+                    { key: 'סידורי בגדים וארונות',  icon: '' },
+                    { key: 'ניקוי חדר מדרגות',     icon: '' },
                   ].map(svc => {
                     const active = editTypes.includes(svc.key);
                     return (
@@ -4825,7 +4803,7 @@ export default function ProfileScreen() {
                 <T style={ep.label}>{t.editPaymentLabel}</T>
                 {/* ארבעה כפתורים קטנים בשורה אחת */}
                 <View style={{ flexDirection: 'row-reverse', gap: 6, marginTop: 6 }}>
-                  {[{ key: 'cash', label: '💵 ' + t.payCash }, { key: 'bit', label: '📱 ' + t.payBit }, { key: 'paybox', label: '💜 ' + t.payPaybox }, { key: 'bank', label: '🏦 ' + t.payBank }].map(p => (
+                  {[{ key: 'cash', label: '' + t.payCash }, { key: 'bit', label: '' + t.payBit }, { key: 'paybox', label: '' + t.payPaybox }, { key: 'bank', label: '' + t.payBank }].map(p => (
                     <TouchableOpacity key={p.key} style={[ep.pill, editPayment.includes(p.key) && ep.pillActive, { flex: 1, alignItems: 'center', paddingHorizontal: 4, paddingVertical: 7 }]} onPress={() => toggleEdit(editPayment, setEditPayment, p.key)}>
                       <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[ep.pillText, { fontSize: 12 }, editPayment.includes(p.key) && ep.pillTextActive]}>{p.label}</T>
                     </TouchableOpacity>
@@ -4836,7 +4814,7 @@ export default function ProfileScreen() {
               {/* תיק עבודות */}
               <View>
                 <T style={[ep.label, { textAlign: 'center', fontSize: 15 }]}>
-                  📸 {t.portfolioTitle} ({portfolio.length}/{MAX_PORTFOLIO_IMAGES})
+                  {t.portfolioTitle} ({portfolio.length}/{MAX_PORTFOLIO_IMAGES})
                 </T>
                 {portfolio.length > 0 && (
                   <View style={ep.pfGrid}>
@@ -4849,7 +4827,7 @@ export default function ProfileScreen() {
                           accessibilityRole="button"
                           accessibilityLabel={t.portfolioDeleteBtn}
                         >
-                          <T style={ep.pfDelText}>✕</T>
+                          <T style={ep.pfDelText}>{trNow('deleteBtn')}</T>
                         </TouchableOpacity>
                       </View>
                     ))}
@@ -4862,18 +4840,16 @@ export default function ProfileScreen() {
 
               {/* אימות זהות */}
               <View>
-                <T style={[ep.label, { textAlign: 'center', fontSize: 15 }]}>🪪 {t.idVerifyTitle}</T>
+                <T style={[ep.label, { textAlign: 'center', fontSize: 15 }]}>{t.idVerifyTitle}</T>
                 <View style={{ backgroundColor: C.white, borderRadius: 12, padding: 14, borderWidth: 1, borderColor: C.blueBorder, gap: 10, marginTop: 6 }}>
                   <T style={{ fontSize: 12, color: C.textSub, lineHeight: 18 }}>{t.idVerifyInfo}</T>
                   {idVerified ? (
                     <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10, backgroundColor: '#DCFCE7', borderRadius: 12, padding: 12 }}>
-                      <T style={{ fontSize: 22 }}>🪪</T>
                       <T style={{ fontSize: 14, fontWeight: '900', color: '#15803D' }}>{t.idVerifyDone}</T>
                     </View>
                   ) : idSubmitted ? (
                     <View style={{ gap: 8 }}>
                       <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10, backgroundColor: '#FEF3C7', borderRadius: 12, padding: 12 }}>
-                        <T style={{ fontSize: 22 }}>⏳</T>
                         <T style={{ flex: 1, fontSize: 14, fontWeight: '800', color: '#92400E' }}>{(t as any).idVerifyPending ?? 'ממתין לאישור'}</T>
                       </View>
                       <TouchableOpacity onPress={pickIdPhoto}>
@@ -4893,7 +4869,7 @@ export default function ProfileScreen() {
 
               {/* ימים ושעות עבודה */}
               <View>
-                <T style={[ep.label, { textAlign: 'center', fontSize: 15 }]}>📅 {t.availTitle}</T>
+                <T style={[ep.label, { textAlign: 'center', fontSize: 15 }]}>{t.availTitle}</T>
                 {/* מימין לשמאל, ראשון מימין — כמו באתר. */}
                 <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
                   {DAYS_KEYS.map((day, i) => {
@@ -4915,15 +4891,15 @@ export default function ProfileScreen() {
                           <T style={s.dayHourLabel}>{DAYS_LABELS[i]}</T>
                           <View style={[s.hoursRow, { flexDirection: 'row-reverse' }]}>
                             <View style={s.hourCtrl}>
-                              <TouchableOpacity onPress={() => updateDayHours(day, 'start', -1)} style={s.hourArrow}><T style={s.hourArrowText}>◀</T></TouchableOpacity>
+                              <TouchableOpacity onPress={() => updateDayHours(day, 'start', -1)} style={s.hourArrow}><T style={s.hourArrowText}>−</T></TouchableOpacity>
                               <T style={s.hourVal}>{String(d.start).padStart(2,'0')}:00</T>
-                              <TouchableOpacity onPress={() => updateDayHours(day, 'start', 1)} style={s.hourArrow}><T style={s.hourArrowText}>▶</T></TouchableOpacity>
+                              <TouchableOpacity onPress={() => updateDayHours(day, 'start', 1)} style={s.hourArrow}><T style={s.hourArrowText}>+</T></TouchableOpacity>
                             </View>
                             <T style={s.hourDash}>—</T>
                             <View style={s.hourCtrl}>
-                              <TouchableOpacity onPress={() => updateDayHours(day, 'end', -1)} style={s.hourArrow}><T style={s.hourArrowText}>◀</T></TouchableOpacity>
+                              <TouchableOpacity onPress={() => updateDayHours(day, 'end', -1)} style={s.hourArrow}><T style={s.hourArrowText}>−</T></TouchableOpacity>
                               <T style={s.hourVal}>{String(d.end).padStart(2,'0')}:00</T>
-                              <TouchableOpacity onPress={() => updateDayHours(day, 'end', 1)} style={s.hourArrow}><T style={s.hourArrowText}>▶</T></TouchableOpacity>
+                              <TouchableOpacity onPress={() => updateDayHours(day, 'end', 1)} style={s.hourArrow}><T style={s.hourArrowText}>+</T></TouchableOpacity>
                             </View>
                           </View>
                         </View>
@@ -4955,9 +4931,9 @@ export default function ProfileScreen() {
         <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
           <View style={[s.header, { justifyContent: 'space-between' }]}>
             <TouchableOpacity onPress={() => setReportOpen(false)} style={s.backBtn}>
-              <T style={{ color: C.white, fontSize: 18 }}>✕</T>
+              <T style={{ color: C.white, fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
             </TouchableOpacity>
-            <T style={s.headerTitle}>🚨 {t.reportTitle}</T>
+            <T style={s.headerTitle}>{t.reportTitle}</T>
             <View style={{ width: 36 }} />
           </View>
           <ScrollView contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: insets.bottom + 16 }}>
@@ -4978,7 +4954,6 @@ export default function ProfileScreen() {
                     borderWidth: 1.5, borderColor: reportType === opt.key ? C.blue : C.blueBorder,
                   }}
                 >
-                  <T style={{ fontSize: 22 }}>{reportType === opt.key ? '🔵' : '⚪'}</T>
                   <T style={{ fontSize: 15, fontWeight: '700', color: reportType === opt.key ? C.white : C.textDark }}>{opt.label}</T>
                 </TouchableOpacity>
               ))}
@@ -5003,7 +4978,7 @@ export default function ProfileScreen() {
 
             {/* פירוט */}
             <View style={{ gap: 6 }}>
-              <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark, textAlign: 'right' }}>📝 {t.reportDescLabel}</T>
+              <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark, textAlign: 'right' }}>{t.reportDescLabel}</T>
               <TextInput
                 style={{ backgroundColor: C.white, borderRadius: 10, padding: 12, fontSize: 14, color: C.textDark, borderWidth: 1, borderColor: C.blueBorder, minHeight: 110, textAlignVertical: 'top' }}
                 placeholder={t.reportDescPlaceholder}

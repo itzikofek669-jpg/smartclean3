@@ -6,7 +6,6 @@
 // (src/components/FreeSlotSheet.tsx).
 import React, { useMemo, useState } from 'react';
 import { View, TouchableOpacity, Modal, Alert, ScrollView } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from './firebase';
@@ -153,10 +152,10 @@ export default function FreeSlotSheet({ visible, onClose, uid, mine }: {
           <T style={{ fontSize: 12, fontWeight: '900', color: FREE_TEAL_TEXT, backgroundColor: '#fff', borderRadius: 10, paddingHorizontal: 7, overflow: 'hidden' }}>{n + 1}</T>
           <T style={{ flex: 1, fontSize: 14, fontWeight: '800', color: FREE_TEAL_TEXT, textAlign: 'right' }}>{freeWhen(t, f)}</T>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={tt.freeEdit ?? 'עריכה'} onPress={() => { setError(''); setDraft({ ...f }); }} hitSlop={8}>
-            <MaterialIcons name="edit" size={20} color={FREE_TEAL_TEXT} />
+            <T style={{ fontSize: 13, fontWeight: '800', color: FREE_TEAL_TEXT }}>{tt.freeEdit ?? 'עריכה'}</T>
           </TouchableOpacity>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={tt.freeDelete ?? 'הסרה'} onPress={() => remove(f)} hitSlop={8}>
-            <MaterialIcons name="delete-outline" size={21} color="#B91C1C" />
+            <T style={{ fontSize: 13, fontWeight: '800', color: '#B91C1C' }}>{tt.freeDelete ?? 'הסרה'}</T>
           </TouchableOpacity>
         </View>
       );
@@ -171,7 +170,6 @@ export default function FreeSlotSheet({ visible, onClose, uid, mine }: {
         style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 10, borderRadius: 12, borderWidth: 1.5, borderStyle: 'dashed', borderColor: isOpen ? FREE_TEAL : C.blueBorder, opacity: n === active.length ? 1 : 0.5 }}
       >
         <T style={{ fontSize: 12, fontWeight: '900', color: C.textSub, backgroundColor: C.grayBg, borderRadius: 10, paddingHorizontal: 7, overflow: 'hidden' }}>{n + 1}</T>
-        <MaterialIcons name="add" size={18} color={C.textSub} />
         {/* "Another" only once there is one: spot 1 with nothing up said "another" (audit 22.11.2026). */}
         <T style={{ fontSize: 14, fontWeight: '700', color: C.textSub }}>{n === 0 ? (tt.freeAddFirst ?? 'מקום פנוי') : (tt.freeAddAnother ?? 'מקום פנוי נוסף')}</T>
       </TouchableOpacity>
@@ -186,10 +184,9 @@ export default function FreeSlotSheet({ visible, onClose, uid, mine }: {
         <View style={{ backgroundColor: C.white, borderTopStartRadius: 24, borderTopEndRadius: 24, maxHeight: '92%' }}>
           <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 20, gap: 12 }}>
             <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8 }}>
-              <MaterialIcons name="edit-calendar" size={24} color={FREE_TEAL} />
               <T style={{ flex: 1, fontSize: 18, fontWeight: '900', color: C.textDark, textAlign: 'right' }}>{tt.freeBtn ?? 'התפנה לי מקום'}</T>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.closeBtn || 'סגור'} onPress={close} hitSlop={10}>
-                <MaterialIcons name="close" size={24} color={C.textSub} />
+                <T style={{ fontSize: 13, fontWeight: '800', color: C.textSub }}>{t.closeBtn || 'סגור'}</T>
               </TouchableOpacity>
             </View>
             <T style={{ fontSize: 13, color: C.textSub, textAlign: 'right', lineHeight: 20 }}>
@@ -225,7 +222,7 @@ export default function FreeSlotSheet({ visible, onClose, uid, mine }: {
                     onMinus={() => set({ s: Math.max(0, editing.s - 60) })}
                     onPlus={() => set({ s: Math.min(editing.e - 60, editing.s + 60) })} />
                   {/* From start to end: ← in he/ar, → where the steppers read left to right (audit 22.11.2026). */}
-                  <MaterialIcons name={isRtlNow() ? 'arrow-back' : 'arrow-forward'} size={18} color={C.textSub} />
+                  <T style={{ fontSize: 16, fontWeight: '800', color: C.textSub }}>–</T>
                   <Stepper C={C} label={tt.freeEnd ?? 'שעת סיום'} value={hhmm(editing.e)}
                     onMinus={() => set({ e: Math.max(editing.s + 60, editing.e - 60) })}
                     onPlus={() => set({ e: Math.min(24 * 60, editing.e + 60) })} />

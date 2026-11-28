@@ -30,7 +30,6 @@ export default function AccessibilityModal({ visible, onClose }: Props) {
     icon: string; label: string; sublabel?: string; right: React.ReactNode
   }) => (
     <View style={[ms.row, { flexDirection: 'row-reverse', backgroundColor: bgRow, borderColor: border, borderWidth: highContrast ? 2 : 1 }]}>
-      <T style={[ms.rowIcon, { fontSize: fs(22) }]}>{icon}</T>
       <View style={{ flex: 1 }}>
         <T style={[ms.rowLabel, { color: txt, fontSize: fs(15) }]}>{label}</T>
         {sublabel ? <T style={[ms.rowSub, { color: sub, fontSize: fs(12) }]}>{sublabel}</T> : null}
@@ -63,13 +62,13 @@ export default function AccessibilityModal({ visible, onClose }: Props) {
         {/* handle */}
         <View style={[ms.handle, { backgroundColor: border }]} />
 
-        <T style={[ms.title, { color: txt, fontSize: fs(18) }]}>♿ {t.accessibilityTitle || 'נגישות'}</T>
+        <T style={[ms.title, { color: txt, fontSize: fs(18) }]}>{t.accessibilityTitle || 'נגישות'}</T>
 
         <ScrollView showsVerticalScrollIndicator={false}>
 
           {/* מצב שמאלי */}
           <Row
-            icon="✋"
+            icon=""
             label={String(t.leftHandedMode || 'מצב שמאלי').replace(/^[^\p{L}]+/u, '')}
             sublabel={t.leftHandedSub || 'מזיז כפתורים לצד שמאל'}
             right={<Toggle value={flipSide} onToggle={() => setFlipSide(!flipSide)} />}
@@ -77,7 +76,7 @@ export default function AccessibilityModal({ visible, onClose }: Props) {
 
           {/* ניגודיות גבוהה */}
           <Row
-            icon="🔲"
+            icon=""
             label={t.highContrastLabel || 'ניגודיות גבוהה'}
             sublabel={t.highContrastSub || 'מגביר ניגוד צבעים לקריאה טובה יותר'}
             right={<Toggle value={highContrast} onToggle={() => setHighContrast(!highContrast)} />}

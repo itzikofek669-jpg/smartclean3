@@ -1,4 +1,4 @@
-import { isRtlNow } from '../lib/trNow';
+import { isRtlNow, trNow } from '../lib/trNow';
 import React, { useState, useEffect, useRef } from 'react';
 import { confirmLangChange } from '../lib/confirmLang';
 import {
@@ -167,7 +167,6 @@ export default function LoginScreen() {
             <TouchableOpacity style={s.langBtn} onPress={() => setShowLangMenu(true)}>
               <T style={s.langBtnFlag}>{currentLang.flag}</T>
               <T style={s.langBtnLabel}>{currentLang.nativeName}</T>
-              <T style={s.langBtnArrow}>▼</T>
             </TouchableOpacity>
           </View>
 
@@ -193,7 +192,7 @@ export default function LoginScreen() {
             <T style={s.label}>{t.passwordLabel}</T>
             <View style={{ position: 'relative', justifyContent: 'center' }}>
               <TextInput
-                style={[s.input, { paddingStart: 48 }]}
+                style={[s.input, { paddingStart: 84 }]}
                 placeholder={t.passwordHint}
                 value={password}
                 onChangeText={setPassword}
@@ -209,7 +208,7 @@ export default function LoginScreen() {
                 style={{ position: 'absolute', start: 8, top: 0, bottom: 0, justifyContent: 'center', paddingHorizontal: 8 }}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
-                <T style={{ fontSize: 20 }}>{showPass ? '🙈' : '👁️'}</T>
+                <T style={{ fontSize: 13, fontWeight: '800', color: '#185FA5' }}>{showPass ? trNow('wordHide') : trNow('wordShow')}</T>
               </TouchableOpacity>
             </View>
           </View>
@@ -217,7 +216,7 @@ export default function LoginScreen() {
           {/* זכור אותי + שכחתי סיסמה */}
           <TouchableOpacity style={s.rememberRow} onPress={() => setRememberMe(v => !v)} activeOpacity={0.7}>
             <View style={[s.checkbox, rememberMe && s.checkboxChecked]}>
-              {rememberMe && <T style={s.checkmark}>✓</T>}
+              
             </View>
             <T style={s.rememberText}>{t.rememberMeText}</T>
           </TouchableOpacity>
@@ -262,7 +261,7 @@ export default function LoginScreen() {
               >
                 <T style={s.langMenuFlag}>{l.flag}</T>
                 <T style={[s.langMenuName, lang === l.code && s.langMenuNameActive]}>{l.nativeName}</T>
-                {lang === l.code && <T style={s.langMenuCheck}>✓</T>}
+                
               </TouchableOpacity>
             ))}
           </View>

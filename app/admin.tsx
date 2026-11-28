@@ -67,7 +67,7 @@ const HC_ADMIN = {
   white:     '#FFFFFF',
 };
 
-const TABS = ['📊 דשבורד', '✨ נותני שירות', '👤 לקוחות', '📋 הזמנות', '🚨 דיווחים', '🛠️ כלים'];
+const TABS = ['דשבורד', 'נותני שירות', 'לקוחות', 'הזמנות', 'דיווחים', 'כלים'];
 // חייב להיות זהה ל-isAdmin() ב-firestore.rules, ל-ADMIN_EMAILS ב-functions/index.js
 // ול-ADMIN_EMAILS בווב. אימייל שמופיע כאן אבל לא בכללים מקבל מסך ניהול מלא
 // שכל פעולה בו נכשלת בשקט.
@@ -83,12 +83,12 @@ const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
   cancelled: { bg: '#FEE2E2', text: '#991B1B' },
 };
 const STATUS_LABELS: Record<string, string> = {
-  pending:   '⏳ ממתין',
-  confirmed: '✅ אושר',
-  onway:     '🚗 בדרך',
-  active:    '🔄 פעיל',
-  done:      '✅ בוצע',
-  cancelled: '❌ בוטל',
+  pending:   'ממתין',
+  confirmed: 'אושר',
+  onway:     'בדרך',
+  active:    'פעיל',
+  done:      'בוצע',
+  cancelled: 'בוטל',
 };
 
 // ─── Main screen ──────────────────────────────────────────────────────────────
@@ -237,7 +237,7 @@ export default function AdminScreen() {
       `למחוק לצמיתות את ${name || roleLabel}?\n\nהפעולה אינה הפיכה — הפרופיל והפרטים האישיים יוסרו, והחשבון ייחסם מלהזמין, לקחת עבודות או לפתוח פרופיל חדש.`,
       [
         { text: 'ביטול', style: 'cancel' },
-        { text: '🗑️ מחק', style: 'destructive', onPress: async () => {
+        { text: 'מחק', style: 'destructive', onPress: async () => {
           try {
             // One write: the profile, its private half and ID photo, and a ban.
             // Deleting the profile alone left the sign-in account able to write
@@ -291,7 +291,7 @@ export default function AdminScreen() {
           ? 'לאף משתמש אין התראות פעילות'
           : 'שליחת ההתראה נכשלה — בדוק חיבור ונסה שוב');
       }
-      Alert.alert('✅ נשלח', `ההתראה נשלחה ל-${sent} משתמשים`);
+      Alert.alert('נשלח', `ההתראה נשלחה ל-${sent} משתמשים`);
       setPushTitle(''); setPushBody('');
     } finally {
       setPushSending(false);
@@ -344,9 +344,9 @@ export default function AdminScreen() {
   };
 
   const REPORT_TYPE_LABEL: Record<string, string> = {
-    bug: '🐛 באג',
-    cleaner: '🧹 דיווח על נותן שירות',
-    client: '👤 דיווח על לקוח',
+    bug: 'באג',
+    cleaner: 'דיווח על נותן שירות',
+    client: 'דיווח על לקוח',
   };
 
   const handleLogout = () => {
@@ -391,7 +391,7 @@ export default function AdminScreen() {
       {/* ── Header ── */}
       <View style={[s.header, { paddingTop: (Platform.OS === 'ios' ? insets.top : (StatusBar.currentHeight || 0)) + 12 }, flipSide && { flexDirection: 'row-reverse' }]}>
         <View>
-          <T style={s.headerTitle}>🛡️ A&M Clean Admin</T>
+          <T style={s.headerTitle}>A&M Clean Admin</T>
           <T style={s.headerSub}>
             {users.length} משתמשים · {bookings.length} הזמנות
           </T>
@@ -441,18 +441,18 @@ export default function AdminScreen() {
 
             {/* Stat cards row 1 */}
             <View style={s.statsGrid}>
-              <StatCard icon="👥" label="סה״כ משתמשים"   value={users.length}    color={C.blue}   />
-              <StatCard icon="✨" label="נותני שירות רשומים"    value={cleaners.length} color={C.green}  />
-              <StatCard icon="👤" label="לקוחות רשומים"  value={clients.length}  color={C.purple} />
-              <StatCard icon="🚫" label="חסומים"         value={users.filter(u => u.blocked).length} color={C.red} />
+              <StatCard icon="" label="סה״כ משתמשים"   value={users.length}    color={C.blue}   />
+              <StatCard icon="" label="נותני שירות רשומים"    value={cleaners.length} color={C.green}  />
+              <StatCard icon="" label="לקוחות רשומים"  value={clients.length}  color={C.purple} />
+              <StatCard icon="" label="חסומים"         value={users.filter(u => u.blocked).length} color={C.red} />
             </View>
 
             {/* Stat cards row 2 */}
             <View style={s.statsGrid}>
-              <StatCard icon="📋" label="הזמנות החודש"   value={thisMonthBookings.length} color={C.orange} />
+              <StatCard icon="" label="הזמנות החודש"   value={thisMonthBookings.length} color={C.orange} />
               <StatCard icon="₪"  label="הכנסה החודש"    value={`₪${thisMonthRevenue.toLocaleString()}`}  color={C.blue}   />
-              <StatCard icon="✅" label="הזמנות בוצעו"   value={bookings.filter(b => b.status === 'done').length} color={C.green} />
-              <StatCard icon="❌" label="הזמנות בוטלו"   value={bookings.filter(b => b.status === 'cancelled').length} color={C.red} />
+              <StatCard icon="" label="הזמנות בוצעו"   value={bookings.filter(b => b.status === 'done').length} color={C.green} />
+              <StatCard icon="" label="הזמנות בוטלו"   value={bookings.filter(b => b.status === 'cancelled').length} color={C.red} />
             </View>
 
             {/* Who comes back — lib/retention. A pair is one client with one
@@ -460,13 +460,13 @@ export default function AdminScreen() {
                 them since, for GONE_AFTER_DAYS. */}
             <View style={s.card}>
               <T style={s.cardTitle}>
-                🔁 חוזרים מול נעלמים{retentionRate !== null ? ` — ${retentionRate}% חוזרים` : ''}
+                חוזרים מול נעלמים{retentionRate !== null ? ` — ${retentionRate}% חוזרים` : ''}
               </T>
               <View style={s.statsGrid}>
-                <StatCard icon="🔁" label="זוגות לקוח–מנקה שחזרו" value={retention.repeat} color={C.green} />
-                <StatCard icon="👋" label={`ניקיון אחד ונעלמו (${GONE_AFTER_DAYS}+ יום)`} value={retention.gone} color={C.red} />
-                <StatCard icon="⭐" label="מתוכם דירגו 4–5 כוכבים" value={retention.goneHappy} color={C.orange} />
-                <StatCard icon="⏳" label="מוקדם לדעת" value={retention.tooEarly} color={C.blue} />
+                <StatCard icon="" label="זוגות לקוח–מנקה שחזרו" value={retention.repeat} color={C.green} />
+                <StatCard icon="" label={`ניקיון אחד ונעלמו (${GONE_AFTER_DAYS}+ יום)`} value={retention.gone} color={C.red} />
+                <StatCard icon="" label="מתוכם דירגו 4–5 כוכבים" value={retention.goneHappy} color={C.orange} />
+                <StatCard icon="" label="מוקדם לדעת" value={retention.tooEarly} color={C.blue} />
               </View>
               <T style={s.statLabel}>
                 לפי {bookings.length} ההזמנות האחרונות. מי שדירג 4–5 ונעלם — הכי סביר שהמשיך בפרטי.
@@ -475,7 +475,7 @@ export default function AdminScreen() {
 
             {/* Revenue banner */}
             <View style={s.revenueBanner}>
-              <T style={s.revenueBannerLabel}>💰 הכנסה כוללת מאז השקה</T>
+              <T style={s.revenueBannerLabel}>הכנסה כוללת מאז השקה</T>
               <T style={s.revenueBannerValue}>₪{allTimeRevenue.toLocaleString()}</T>
               <View style={s.revenueBannerDivider} />
               <View style={s.revenueBannerRow}>
@@ -498,7 +498,7 @@ export default function AdminScreen() {
 
             {/* Revenue chart */}
             <View style={s.card}>
-              <T style={s.cardTitle}>📊 הכנסות — 6 חודשים אחרונים</T>
+              <T style={s.cardTitle}>הכנסות — 6 חודשים אחרונים</T>
               <View style={s.chart}>
                 {chartData.map((d, i) => (
                   <View key={i} style={s.chartCol}>
@@ -519,7 +519,7 @@ export default function AdminScreen() {
 
             {/* Top cleaners */}
             <View style={s.card}>
-              <T style={s.cardTitle}>🏆 נותני שירות מובילים (לפי דירוג)</T>
+              <T style={s.cardTitle}>נותני שירות מובילים (לפי דירוג)</T>
               {topCleaners.length === 0
                 ? <T style={s.emptyText}>אין נתונים עדיין</T>
                 : topCleaners.map((c, i) => (
@@ -534,19 +534,19 @@ export default function AdminScreen() {
                       <T style={s.topName}>{c.name}</T>
                       <T style={s.topSub}>{c.city} · {c.reviewCount || 0} ביקורות</T>
                     </View>
-                    <T style={s.topRating}>⭐ {c.rating?.toFixed(1) || '—'}</T>
+                    <T style={s.topRating}>{c.rating?.toFixed(1) || '—'}</T>
                   </View>
                 ))}
             </View>
 
             {/* Recent bookings */}
             <View style={s.card}>
-              <T style={s.cardTitle}>🕐 הזמנות אחרונות</T>
+              <T style={s.cardTitle}>הזמנות אחרונות</T>
               {bookings.slice(0, 8).map(b => (
                 <View key={b.id} style={s.recentRow}>
                   <View style={{ flex: 1 }}>
                     <T style={s.recentName}>
-                      {b.clientName || 'לקוח'} ← {b.cleanerName || 'נותן שירות'}
+                      {b.clientName || 'לקוח'} — {b.cleanerName || 'נותן שירות'}
                     </T>
                     <T style={s.recentSub}>{b.bookingDate || b.date} · ₪{bookingAmount(b)}</T>
                   </View>
@@ -565,7 +565,7 @@ export default function AdminScreen() {
               style={s.searchInput}
               value={cleanerSearch}
               onChangeText={setCleanerSearch}
-              placeholder="🔍 חפש לפי שם, עיר, אימייל..."
+              placeholder="חפש לפי שם, עיר, אימייל..."
               placeholderTextColor={C.sub}
             />
             <T style={s.listMeta}>
@@ -596,7 +596,7 @@ export default function AdminScreen() {
               style={s.searchInput}
               value={clientSearch}
               onChangeText={setClientSearch}
-              placeholder="🔍 חפש לפי שם, אימייל, טלפון..."
+              placeholder="חפש לפי שם, אימייל, טלפון..."
               placeholderTextColor={C.sub}
             />
             <T style={s.listMeta}>{filteredClients.length} לקוחות</T>
@@ -621,7 +621,7 @@ export default function AdminScreen() {
               style={s.searchInput}
               value={bookingSearch}
               onChangeText={setBookingSearch}
-              placeholder="🔍 חפש לפי לקוח, נותן שירות, כתובת..."
+              placeholder="חפש לפי לקוח, נותן שירות, כתובת..."
               placeholderTextColor={C.sub}
             />
             {/* Booking status filter pills */}
@@ -655,9 +655,9 @@ export default function AdminScreen() {
                       <T style={s.bookingDate}>{b.bookingDate || b.date} {b.startTime || ''}</T>
                     </View>
                     <T style={s.bookingParties}>
-                      👤 {b.clientName || 'לקוח'} ← ✨ {b.cleanerName || 'נותן שירות'}
+                      {b.clientName || 'לקוח'} — {b.cleanerName || 'נותן שירות'}
                     </T>
-                    <T style={s.bookingSub}>📍 {b.address || b.addrCity}</T>
+                    <T style={s.bookingSub}>{b.address || b.addrCity}</T>
                     <T style={s.bookingAmount}>
                       ₪{bookingAmount(b)} · {b.hours} שע׳ · {b.payment || b.paymentMethod || ''}
                     </T>
@@ -667,7 +667,7 @@ export default function AdminScreen() {
                       style={s.cancelBtn}
                       onPress={() => handleCancelBooking(b.id)}
                     >
-                      <T style={s.cancelBtnText}>❌ בטל</T>
+                      <T style={s.cancelBtnText}>בטל</T>
                     </TouchableOpacity>
                   )}
                 </View>
@@ -681,7 +681,7 @@ export default function AdminScreen() {
 
             {/* כותרת */}
             <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <T style={s.cardTitle}>🚨 דיווחים ({reports.length})</T>
+              <T style={s.cardTitle}>דיווחים ({reports.length})</T>
               <View style={{ backgroundColor: reports.filter(r => !r.resolved).length > 0 ? C_DEFAULT.red : C_DEFAULT.green, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4 }}>
                 <T style={{ fontSize: 12, fontWeight: '900', color: '#fff' }}>
                   {reports.filter(r => !r.resolved).length} לא טופלו
@@ -691,7 +691,6 @@ export default function AdminScreen() {
 
             {reports.length === 0 ? (
               <View style={[s.card, { alignItems: 'center', padding: 32 }]}>
-                <T style={{ fontSize: 32, marginBottom: 8 }}>✅</T>
                 <T style={[s.emptyText, { textAlign: 'center' }]}>אין דיווחים</T>
               </View>
             ) : (
@@ -711,7 +710,7 @@ export default function AdminScreen() {
                   {/* יעד */}
                   {!!r.target && (
                     <T style={{ fontSize: 13, fontWeight: '700', color: C_DEFAULT.text, marginBottom: 4 }}>
-                      🎯 {r.target}
+                      {r.target}
                     </T>
                   )}
                   {/* תיאור */}
@@ -725,18 +724,18 @@ export default function AdminScreen() {
                         style={{ flex: 1, backgroundColor: C_DEFAULT.green, borderRadius: 10, paddingVertical: 10, alignItems: 'center' }}
                         onPress={() => handleResolveReport(r.id)}
                       >
-                        <T style={{ fontSize: 13, fontWeight: '800', color: '#fff' }}>✅ סמן כטופל</T>
+                        <T style={{ fontSize: 13, fontWeight: '800', color: '#fff' }}>סמן כטופל</T>
                       </TouchableOpacity>
                     )}
                     <TouchableOpacity
                       style={{ flex: 1, backgroundColor: C_DEFAULT.redBg, borderRadius: 10, paddingVertical: 10, alignItems: 'center', borderWidth: 1, borderColor: C_DEFAULT.red }}
                       onPress={() => handleDeleteReport(r.id)}
                     >
-                      <T style={{ fontSize: 13, fontWeight: '800', color: C_DEFAULT.red }}>🗑️ מחק</T>
+                      <T style={{ fontSize: 13, fontWeight: '800', color: C_DEFAULT.red }}>מחק</T>
                     </TouchableOpacity>
                   </View>
                   {r.resolved && (
-                    <T style={{ fontSize: 11, color: C_DEFAULT.green, fontWeight: '700', textAlign: 'center', marginTop: 6 }}>✅ טופל</T>
+                    <T style={{ fontSize: 11, color: C_DEFAULT.green, fontWeight: '700', textAlign: 'center', marginTop: 6 }}>טופל</T>
                   )}
                 </View>
               ))
@@ -752,7 +751,7 @@ export default function AdminScreen() {
 
             {/* Push notification */}
             <View style={s.card}>
-              <T style={s.cardTitle}>📢 שלח התראה לכל המשתמשים</T>
+              <T style={s.cardTitle}>שלח התראה לכל המשתמשים</T>
               <T style={s.fieldLabel}>כותרת</T>
               <TextInput
                 style={s.input}
@@ -780,14 +779,14 @@ export default function AdminScreen() {
                 <T style={s.bigBtnText}>
                   {pushSending
                     ? 'שולח...'
-                    : `📢 שלח לכל המשתמשים (${users.length})`}
+                    : `שלח לכל המשתמשים (${users.length})`}
                 </T>
               </TouchableOpacity>
             </View>
 
             {/* Demo cleaners */}
             <View style={s.card}>
-              <T style={s.cardTitle}>🤖 מנקי דמו במכשיר הזה</T>
+              <T style={s.cardTitle}>מנקי דמו במכשיר הזה</T>
               <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                 <T style={[s.fieldLabel, { flex: 1, marginTop: 0 }]}>
                   הצג 200 נותני שירות מומצאים ברשימה ובמפה
@@ -811,7 +810,7 @@ export default function AdminScreen() {
 
             {/* App summary */}
             <View style={s.card}>
-              <T style={s.cardTitle}>📈 סיכום כולל האפליקציה</T>
+              <T style={s.cardTitle}>סיכום כולל האפליקציה</T>
               <InfoRow label="סה״כ משתמשים"     value={users.length.toString()} />
               <InfoRow label="נותני שירות רשומים"      value={cleaners.length.toString()} />
               <InfoRow label="לקוחות רשומים"     value={clients.length.toString()} />
@@ -849,9 +848,6 @@ function StatCard({ icon, label, value, color }: {
   const { isRTL } = useLanguage();
   return (
     <View style={[s.statCard, isRTL ? { borderRightColor: color, borderRightWidth: 4 } : { borderLeftColor: color, borderLeftWidth: 4 }]}>
-      <View style={[s.statIconBadge, { backgroundColor: color + '1A' }]}>
-        <T style={{ fontSize: 22 }}>{icon}</T>
-      </View>
       <View style={{ flex: 1 }}>
         <T style={[s.statValue, { color }]} numberOfLines={1}>{value}</T>
         <T style={s.statLabel} numberOfLines={2}>{label}</T>
@@ -878,23 +874,23 @@ function UserCard({ user, isCleaner, onBlock, onDelete, extraBookings }: {
             <T style={s.userName}>{user.name || 'ללא שם'}</T>
             {user.blocked && (
               <View style={s.blockedBadge}>
-                <T style={s.blockedBadgeText}>🚫 חסום</T>
+                <T style={s.blockedBadgeText}>חסום</T>
               </View>
             )}
           </View>
-          <T style={s.userSub}>✉️ {user.email}</T>
-          {user.phone ? <T style={s.userSub}>📞 {user.phone}</T> : null}
+          <T style={s.userSub}>{user.email}</T>
+          {user.phone ? <T style={s.userSub}>{user.phone}</T> : null}
           {isCleaner && (
             <T style={s.userSub}>
-              📍 {user.city || '—'}{user.rating ? ` · ⭐ ${user.rating.toFixed(1)}` : ''}{user.reviewCount ? ` (${user.reviewCount})` : ''}
+              {user.city || '—'}{user.rating ? ` · ${user.rating.toFixed(1)}` : ''}{user.reviewCount ? ` (${user.reviewCount})` : ''}
             </T>
           )}
           {/* 3+ reviews of 1–2 stars: the admins were alerted (worker/notify.js review_posted). */}
           {isCleaner && Number(user.lowReviewCount) >= 3 && (
-            <T style={[s.userSub, { color: '#DC2626', fontWeight: '800' }]}>⚠️ {user.lowReviewCount} ביקורות נמוכות</T>
+            <T style={[s.userSub, { color: '#DC2626', fontWeight: '800' }]}>{user.lowReviewCount} ביקורות נמוכות</T>
           )}
           {extraBookings !== undefined && (
-            <T style={s.userSub}>📋 {extraBookings} הזמנות</T>
+            <T style={s.userSub}>{extraBookings} הזמנות</T>
           )}
         </View>
       </View>
@@ -902,13 +898,13 @@ function UserCard({ user, isCleaner, onBlock, onDelete, extraBookings }: {
         {onBlock && (
           <TouchableOpacity style={[s.blockBtn, user.blocked && s.unblockBtn]} onPress={onBlock}>
             <T style={[s.blockBtnText, user.blocked && s.unblockBtnText]}>
-              {user.blocked ? '🔓 שחרר' : '🚫 חסום'}
+              {user.blocked ? 'שחרר' : 'חסום'}
             </T>
           </TouchableOpacity>
         )}
         {onDelete && (
           <TouchableOpacity style={s.deleteBtn} onPress={onDelete}>
-            <T style={s.deleteBtnText}>🗑️ מחק</T>
+            <T style={s.deleteBtnText}>מחק</T>
           </TouchableOpacity>
         )}
       </View>

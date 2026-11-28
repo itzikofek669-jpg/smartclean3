@@ -92,7 +92,6 @@ export default function LocationGate() {
 
   return (
     <View style={[s.overlay, { backgroundColor: C.white }]}>
-      <T style={{ fontSize: 56, marginBottom: 10 }}>📍</T>
       <T style={[s.title, { color: C.textDark }]}>
         {tt.locationLockTitle || 'נדרשת הרשאת מיקום'}
       </T>

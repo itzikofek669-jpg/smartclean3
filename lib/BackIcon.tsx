@@ -1,5 +1,4 @@
-import { MaterialIcons } from '@expo/vector-icons';
-import { useLanguage } from './LanguageContext';
+import { T, useLanguage } from './LanguageContext';
 
 /**
  * Back points the way the language came from: right in Hebrew and Arabic,
@@ -11,8 +10,14 @@ import { useLanguage } from './LanguageContext';
  * the two products cannot end up disagreeing about which way back is.
  */
 export default function BackIcon({ size = 24, color = '#fff' }: { size?: number; color?: string }) {
-  const { isRTL } = useLanguage();
-  return <MaterialIcons name={isRTL ? 'arrow-forward' : 'arrow-back'} size={size} color={color} />;
+  // The word, not an arrow: the app shows no icons apart from the header's
+  // messages button (Ofek, 28.11.2026). `size` still scales it with the button.
+  const { t } = useLanguage();
+  return (
+    <T style={{ color, fontSize: Math.max(12, Math.min(15, Math.round(size * 0.5))), fontWeight: '800' }} numberOfLines={1}>
+      {(t as any).wordBack ?? 'חזרה'}
+    </T>
+  );
 }
 
 /** The same decision for the places that draw the arrow as text, not an icon. */

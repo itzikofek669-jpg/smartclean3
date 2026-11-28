@@ -13,7 +13,7 @@ const { width: W, height: H } = Dimensions.get('window');
 
 const SLIDES = [
   {
-    emoji: '🧹',
+    emoji: '',
     bg: '#EFF6FF',
     accent: '#185FA5',
     dot: '#185FA5',
@@ -21,7 +21,7 @@ const SLIDES = [
     subKey:   'onboarding1Sub',
   },
   {
-    emoji: '📅',
+    emoji: '',
     bg: '#F0FDF4',
     accent: '#059669',
     dot: '#059669',
@@ -29,7 +29,7 @@ const SLIDES = [
     subKey:   'onboarding2Sub',
   },
   {
-    emoji: '⭐',
+    emoji: '',
     bg: '#FFFBEB',
     accent: '#D97706',
     dot: '#D97706',
@@ -97,7 +97,6 @@ export default function OnboardingScreen() {
 
       {/* Animated content */}
       <Animated.View style={[s.content, { opacity: fadeAnim }]}>
-        <T style={s.emoji}>{slide.emoji}</T>
         <T style={[s.title, { color: slideAccent }]}>{(t as any)[slide.titleKey]}</T>
         <T style={[s.sub, { color: highContrast ? '#1A1A1A' : '#64748B' }]}>{(t as any)[slide.subKey]}</T>
       </Animated.View>
@@ -128,7 +127,7 @@ export default function OnboardingScreen() {
         >
           <T style={s.nextTxt}>
             {/* Forward is → only in a left-to-right language; in he/ar it pointed back. */}
-            {current === SLIDES.length - 1 ? t.onboardingStart : `${t.onboardingNext} ${isRtlNow() ? '←' : '→'}`}
+            {current === SLIDES.length - 1 ? t.onboardingStart : t.onboardingNext}
           </T>
         </TouchableOpacity>
 

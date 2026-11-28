@@ -1,4 +1,4 @@
-import { isRtlNow } from '../lib/trNow';
+import { isRtlNow, trNow } from '../lib/trNow';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity, 
@@ -31,9 +31,9 @@ import { readVoiceNote, voiceNoteSource, VOICE_RECORDING } from '../lib/voiceNot
 import { chatImageUri } from '../lib/photos';
 import { voiceFileName } from '../lib/voiceFile';
 import { Image } from 'expo-image';
+import { chatPreview } from '../lib/chatPreview';
 import { useLanguage, T, useAppColors, AppColors } from '../lib/LanguageContext';
 import BackIcon from '../lib/BackIcon';
-import { MaterialIcons } from '@expo/vector-icons';
 
 // expo-audio — הקלטה והשמעה של הודעות קוליות (SDK 54, מחליף את expo-av)
 import { useAudioRecorder, createAudioPlayer, setAudioModeAsync, AudioModule } from 'expo-audio';
@@ -42,7 +42,7 @@ import { useAudioRecorder, createAudioPlayer, setAudioModeAsync, AudioModule } f
 function createCS(c: AppColors) {
   return StyleSheet.create({
     header:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.blueDark, padding: 16 },
-    closeBtn:    { width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center' },
+    closeBtn:    { minWidth: 42, paddingHorizontal: 12, height: 42, borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center' },
     headerTitle: { fontSize: 16, fontWeight: '800', color: c.white },
     bubble:      { maxWidth: '80%', padding: 12, borderRadius: 16 },
     bubbleMe:    { backgroundColor: c.white, borderWidth: 1, borderColor: c.blueBorder },
@@ -58,7 +58,7 @@ function createS(c: AppColors) {
   return StyleSheet.create({
     wrap:        { flex: 1, backgroundColor: c.bluePale },
     header:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.blueDark, padding: 16 },
-    backBtn:     { width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center' },
+    backBtn:     { minWidth: 42, paddingHorizontal: 12, height: 42, borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center' },
     headerTitle: { fontSize: 18, fontWeight: '900', color: c.white },
     center:      { flex: 1, alignItems: 'center', justifyContent: 'center' },
     empty:       { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
@@ -74,7 +74,7 @@ function createS(c: AppColors) {
     convTime:    { fontSize: 11, color: c.textSub },
     // ה-✕ שמסתיר שיחה. שקט, כי כל שאר השורה פותחת אותה — הוא לא אמור
     // להתחרות בשם ובשורה האחרונה. כמו באתר (.conv-del).
-    convDel:     { width: 28, height: 28, borderRadius: 14, backgroundColor: '#F3F6FA', alignItems: 'center', justifyContent: 'center' },
+    convDel:     { minWidth: 28, paddingHorizontal: 8, height: 28, borderRadius: 14, backgroundColor: '#F3F6FA', alignItems: 'center', justifyContent: 'center' },
     convDelText: { color: '#9AAFC4', fontSize: 13, fontWeight: '700', lineHeight: 15 },
   });
 }
@@ -571,7 +571,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
         {msgSelecting ? (
           <View style={[cs.header, { backgroundColor: '#1E293B' }, flipSide && { flexDirection: 'row-reverse' }]}>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.closeBtn} onPress={cancelSelection} style={cs.closeBtn}>
-              <T style={{ color: '#fff', fontSize: 18 }}>✕</T>
+              <T style={{ color: '#fff', fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
             </TouchableOpacity>
             <T style={cs.headerTitle}>{t.selectedCount.replace('{n}', String(selectedMsgs.size))}</T>
             <TouchableOpacity
@@ -579,7 +579,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
               disabled={deleting || selectedMsgs.size === 0}
               style={[cs.closeBtn, { backgroundColor: selectedMsgs.size > 0 ? '#EF4444' : '#64748B' }]}
             >
-              <T style={{ color: '#fff', fontSize: 16 }}>🗑</T>
+              <T style={{ color: '#fff', fontSize: 14, fontWeight: '800' }}>{trNow('deleteBtn')}</T>
             </TouchableOpacity>
           </View>
         ) : (
@@ -605,7 +605,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
           {pendingBooking && (
             <View style={{ marginHorizontal: 12, marginTop: 8, backgroundColor: '#FFF7ED', borderRadius: 16, borderWidth: 1.5, borderColor: '#FED7AA', padding: 10, gap: 8 }}>
               <T style={{ fontSize: 13, fontWeight: '900', color: '#92400E', textAlign: 'center' }}>
-                📥 {(t as any).pendingApprovalBar ?? 'הזמנה ממתינה לאישורך'}
+                {(t as any).pendingApprovalBar ?? 'הזמנה ממתינה לאישורך'}
               </T>
               {/* The whole job, in the chat, above the two buttons. This bar used to
                   show a date and nothing else — the cleaner had to leave the chat to
@@ -620,14 +620,14 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                   ? workingHoursVerdict(myHours.availability, new Date(y, mo - 1, dd).getDay(), h + (mi || 0) / 60, Number(b.hours) || 2, myHours.set).verdict
                   : 'unset';
                 const offHours = verdict === 'day-off' || verdict === 'outside-hours'
-                  ? <T style={{ fontSize: 12.5, fontWeight: '800', color: '#DC2626', textAlign: 'right' }}>{(t as any).offHoursBookingWarn ?? '⚠️ ההזמנה מחוץ לימים או לשעות העבודה שסימנת'}</T>
+                  ? <T style={{ fontSize: 12.5, fontWeight: '800', color: '#DC2626', textAlign: 'right' }}>{(t as any).offHoursBookingWarn ?? 'ההזמנה מחוץ לימים או לשעות העבודה שסימנת'}</T>
                   : null;
                 // One line while typing, so the conversation keeps the screen.
                 if (kbOpen) {
                   return (
                     <View style={{ gap: 2 }}>
                       <T style={{ fontSize: 13, fontWeight: '800', color: '#1C1917', textAlign: 'right' }} numberOfLines={1}>
-                        👤 {b.clientName || '—'} · 📅 {b.bookingDate || '—'} {b.startTime || ''} · ₪{b.total ?? '—'}
+                        {b.clientName || '—'} · {b.bookingDate || '—'} {b.startTime || ''} · ₪{b.total ?? '—'}
                       </T>
                       {offHours}
                     </View>
@@ -643,22 +643,22 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                   : b.payment === 'bank' ? t.payBank
                   : b.payment === 'card' ? (t as any).payCard
                   : b.payment;
-                const PAY_ICON: Record<string, string> = { bit: '📱', cash: '💵', paybox: '🅿️', bank: '🏦' };
+                const PAY_ICON: Record<string, string> = { bit: '', cash: '', paybox: '', bank: '' };
                 return (
                   <View style={{ backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: '#FED7AA', paddingHorizontal: 10, paddingVertical: 6, gap: 1 }}>
                     <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <T style={{ fontSize: 14, fontWeight: '900', color: '#1C1917' }}>👤 {b.clientName || '—'}</T>
+                      <T style={{ fontSize: 14, fontWeight: '900', color: '#1C1917' }}>{b.clientName || '—'}</T>
                       <T style={{ fontSize: 15, fontWeight: '900', color: '#1D4ED8' }}>₪{b.total ?? '—'}</T>
                     </View>
-                    {!!svc && <T style={{ fontSize: 13, color: '#1C1917', textAlign: 'right' }}>🧽 {svc}</T>}
+                    {!!svc && <T style={{ fontSize: 13, color: '#1C1917', textAlign: 'right' }}>{svc}</T>}
                     <T style={{ fontSize: 13, color: '#44403C', textAlign: 'right' }}>
-                      📅 {b.bookingDate || '—'}  🕐 {b.startTime || '--:--'}  ⏱️ {b.hours ?? '—'} {t.hoursUnit}{pay ? `  ${PAY_ICON[b.payment] || '💳'} ${pay}` : ''}
+                      {b.bookingDate || '—'}  {b.startTime || '--:--'}  {b.hours ?? '—'} {t.hoursUnit}{pay ? `  ${pay}` : ''}
                     </T>
                     <T style={{ fontSize: 13, color: '#1C1917', textAlign: 'right' }} numberOfLines={2}>
-                      📍 {b.address || b.addrCity || '—'}
+                      {b.address || b.addrCity || '—'}
                     </T>
                     {!!b.notes && (
-                      <T style={{ fontSize: 13, color: '#44403C', textAlign: 'right' }} numberOfLines={2}>📝 {b.notes}</T>
+                      <T style={{ fontSize: 13, color: '#44403C', textAlign: 'right' }} numberOfLines={2}>{b.notes}</T>
                     )}
                     {offHours}
                   </View>
@@ -733,7 +733,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                       borderWidth: 2, borderColor: isSelected ? '#EF4444' : '#94A3B8',
                       alignItems: 'center', justifyContent: 'center', zIndex: 1,
                     }}>
-                      {isSelected && <T style={{ color: '#fff', fontSize: 11, fontWeight: '900' }}>✓</T>}
+                      
                     </View>
                   )}
                   {m.type === 'image' ? (
@@ -753,9 +753,9 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                       ]}
                       onPress={() => playAudio(m.audioBase64, m.audioUrl, m.id)}
                     >
-                      <T style={{ fontSize: 22 }}>{playingId === m.id ? '⏸' : '▶️'}</T>
+                      <T style={{ fontSize: 12, fontWeight: '800', color: '#1E40AF', backgroundColor: '#fff', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3, overflow: 'hidden' }}>{playingId === m.id ? trNow('wordPause') : trNow('wordPlay')}</T>
                       <T style={{ color: isMe ? C.textDark : C.white, fontSize: 13 }}>
-                        🎤 {playingId === m.id ? t.voicePlaying : t.voiceMessageLabel}
+                        {playingId === m.id ? t.voicePlaying : t.voiceMessageLabel}
                       </T>
                     </TouchableOpacity>
                   ) : (
@@ -811,20 +811,20 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                 onSubmitEditing={send}
               />
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.a11yAttachPhoto}
-                style={{ width: 42, height: 42, backgroundColor: C.blueLight, borderRadius: 21, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: C.blueBorder }}
+                style={{ minWidth: 42, paddingHorizontal: 10, height: 42, backgroundColor: C.blueLight, borderRadius: 21, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: C.blueBorder }}
                 onPress={sendImage}
               >
-                <T style={{ fontSize: 20 }}>📷</T>
+                <T style={{ fontSize: 13, fontWeight: '800', color: '#1E40AF' }}>{trNow('wordPhoto')}</T>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.a11yRecordVoice}
                 style={{
-                  width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center',
+                  minWidth: 42, paddingHorizontal: 10, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center',
                   backgroundColor: isRecording ? '#EF4444' : '#25D366',
                 }}
                 onPressIn={startRecording}
                 onPressOut={stopAndSendRecording}
               >
-                <MaterialIcons name="mic" size={22} color="#fff" />
+                <T style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>{trNow('wordRecord')}</T>
               </TouchableOpacity>
             </View>
           )}
@@ -834,7 +834,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
         <Modal visible={!!viewerUri} transparent animationType="fade" onRequestClose={() => setViewerUri(null)}>
           <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', alignItems: 'center', justifyContent: 'center' }} activeOpacity={1} onPress={() => setViewerUri(null)}>
             <TouchableOpacity style={{ position: 'absolute', top: 50, end: 20, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20, padding: 10, zIndex: 10 }} onPress={() => setViewerUri(null)}>
-              <T style={{ color: '#fff', fontSize: 18, fontWeight: '700' }}>✕</T>
+              <T style={{ color: '#fff', fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
             </TouchableOpacity>
             {viewerUri && (
               <Image source={{ uri: viewerUri }} style={{ width: '92%', height: '75%' }} contentFit="contain" />
@@ -1038,7 +1038,7 @@ export default function MessagesScreen() {
       {convSelecting ? (
         <View style={[s.header, { paddingTop: (Platform.OS === 'ios' ? insets.top : (StatusBar.currentHeight || 0)) + 12, backgroundColor: '#1E293B' }, flipSide && { flexDirection: 'row-reverse' }]}>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.closeBtn} onPress={cancelConvSelection} style={s.backBtn}>
-            <T style={{ color: C.white, fontSize: 18 }}>✕</T>
+            <T style={{ color: C.white, fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
           </TouchableOpacity>
           <T style={s.headerTitle}>
             {selectedConvs.size > 0 ? t.convsSelected.replace('{n}', String(selectedConvs.size)) : t.selectConvs}
@@ -1050,7 +1050,7 @@ export default function MessagesScreen() {
           >
             {convDeleting
               ? <ActivityIndicator size="small" color="#fff" />
-              : <T style={{ color: '#fff', fontSize: 16 }}>🗑</T>
+              : <T style={{ color: '#fff', fontSize: 14, fontWeight: '800' }}>{trNow('deleteBtn')}</T>
             }
           </TouchableOpacity>
         </View>
@@ -1069,11 +1069,10 @@ export default function MessagesScreen() {
         <View style={s.center}><ActivityIndicator size="large" color={C.blue} /></View>
       ) : conversations.length === 0 ? (
         <View style={s.empty}>
-          <T style={{ fontSize: 52, marginBottom: 14 }}>💬</T>
           <T style={s.emptyTitle}>{t.noMessagesYet}</T>
           <T style={s.emptySub}>{t.noMessagesSub}</T>
           <TouchableOpacity style={s.goHomeBtn} onPress={() => router.push('/home')}>
-            <T style={s.goHomeBtnText}>🗺️ {t.nearbyBtn}</T>
+            <T style={s.goHomeBtnText}>{t.nearbyBtn}</T>
           </TouchableOpacity>
         </View>
       ) : (
@@ -1120,7 +1119,7 @@ export default function MessagesScreen() {
                       borderWidth: 2, borderColor: isSelected ? '#EF4444' : '#94A3B8',
                       alignItems: 'center', justifyContent: 'center',
                     }}>
-                      {isSelected && <T style={{ color: '#fff', fontSize: 13, fontWeight: '900' }}>✓</T>}
+                      
                     </View>
                   )}
                   <View style={[s.convAvatar, isSelected && { backgroundColor: '#EF4444' }]}>
@@ -1128,7 +1127,7 @@ export default function MessagesScreen() {
                   </View>
                   <View style={{ flex: 1 }}>
                     <T style={s.convName}>{item.otherName}</T>
-                    <T style={s.convLast} numberOfLines={1}>{item.lastMessage}</T>
+                    <T style={s.convLast} numberOfLines={1}>{chatPreview(item.lastMessage, lang)}</T>
                   </View>
                   <T style={s.convTime}>{fmtTime(item.lastMessageAt)}</T>
                   {/* ה-✕ נעלם במצב בחירה: שתי דרכים למחוק את אותה שורה בבת
@@ -1144,7 +1143,7 @@ export default function MessagesScreen() {
                     >
                       {removingConv === item.chatId
                         ? <ActivityIndicator size="small" color="#94A3B8" />
-                        : <T style={s.convDelText}>✕</T>}
+                        : <T style={s.convDelText}>{trNow('deleteBtn')}</T>}
                     </TouchableOpacity>
                   )}
                 </TouchableOpacity>

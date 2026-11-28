@@ -35,7 +35,7 @@ export default function ServiceInfoBtn({ serviceKey, inlinePill, label, pillStyl
   const { isRTL, lang, t } = useLanguage();
   const [open, setOpen] = useState(false);
   const desc = SERVICE_DESCRIPTIONS[serviceKey] ? serviceLinesFor(serviceKey, lang) : undefined;
-  const icon = SERVICE_ICONS[serviceKey] || '🧹';
+  const icon = SERVICE_ICONS[serviceKey] || '';
 
   // ─── מצב פיל מובנה ───────────────────────────────────────────────────────
   if (inlinePill) {
@@ -47,7 +47,6 @@ export default function ServiceInfoBtn({ serviceKey, inlinePill, label, pillStyl
           accessibilityRole="button"
           accessibilityLabel={trNow('a11yServiceDetails', { label: label ?? '' })}
         >
-          {desc && !hideInfo && <T style={{ fontSize: 10, color: C.blue, fontWeight: '700' }}>ℹ </T>}
           <T style={pillTextStyle} numberOfLines={1}>{label}</T>
         </TouchableOpacity>
 
@@ -75,7 +74,7 @@ export default function ServiceInfoBtn({ serviceKey, inlinePill, label, pillStyl
         accessibilityRole="button"
         accessibilityLabel={trNow('a11yServiceAbout', { name: serviceName(t, serviceKey) })}
       >
-        <T style={[styles.icon, { color: C.blue }]}>ℹ</T>
+        <T style={[styles.icon, { color: C.blue }]}>{trNow('wordDetails')}</T>
       </TouchableOpacity>
 
       <InfoModal
@@ -130,8 +129,8 @@ function InfoModal({ open, onClose, icon, serviceKey, desc }: {
 }
 
 const styles = StyleSheet.create({
-  btn:          { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  icon:         { fontSize: 14, fontWeight: '700', lineHeight: 16 },
+  btn:          { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  icon:         { fontSize: 12, fontWeight: '800', textDecorationLine: 'underline' },
   backdrop:     { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 24 },
   card:         { width: 300, maxHeight: '100%', borderRadius: 18, overflow: 'hidden', borderWidth: 1, elevation: 12, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 10 },
   cardHeader:   { paddingHorizontal: 16, paddingVertical: 12 },

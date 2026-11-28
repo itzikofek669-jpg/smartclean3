@@ -52,9 +52,9 @@ export default function BottomTabBar() {
   const s = createS(C, insets.bottom + 8);
 
   const tabs = [
-    { route: '/home',     icon: '🏠', label: t.navHome     || 'ראשי'   },
-    { route: '/messages', icon: '💬', label: t.navMessages || 'הודעות' },
-    { route: '/profile',  icon: '👤', label: t.navProfile  || 'פרופיל' },
+    { route: '/home',     icon: '', label: t.navHome     || 'ראשי'   },
+    { route: '/messages', icon: '', label: t.navMessages || 'הודעות' },
+    { route: '/profile',  icon: '', label: t.navProfile  || 'פרופיל' },
   ] as const;
 
   const orderedTabs = flipSide ? [...tabs].reverse() : tabs;
@@ -75,7 +75,6 @@ export default function BottomTabBar() {
             accessibilityLabel={tab.label}
             accessibilityState={{ selected: active }}
           >
-            <T style={[s.icon, active && s.iconActive]}>{tab.icon}</T>
             <T style={[s.label, active && s.labelActive]}>{tab.label}</T>
             {active && <View style={s.dot} />}
           </TouchableOpacity>
