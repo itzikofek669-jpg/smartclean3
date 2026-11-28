@@ -2854,13 +2854,24 @@ export default function ProfileScreen() {
             ];
             const statusOrder: Record<string, number> = { pending: 0, confirmed: 1, onway: 2, active: 3, done: 4 };
             const currentIdx = statusOrder[b.status] ?? 0;
+            const last = steps.length - 1;
+            const seg = (on: boolean, hidden: boolean) => (
+              <View style={{ flex: 1, height: 2, backgroundColor: hidden ? 'transparent' : on ? C.blue : C.grayBorder }} />
+            );
             return (
               <View style={{ marginTop: 10, marginBottom: 2 }}>
-                {/* "ממתין" first from the right in Hebrew, as the rest of the card reads. */}
-                <View style={{ flexDirection: 'row-reverse', alignItems: 'center' }}>
+                {/* "ממתין" first from the right in Hebrew, as the rest of the card reads.
+                    Five equal columns, the line drawn in halves on each side of the dot:
+                    a label gets a fifth of the card, not the ninth it had when the
+                    lines were columns of their own ("Confirmed" broke mid-word). */}
+                <View style={{ flexDirection: 'row-reverse' }}>
                   {steps.map((step, i) => (
-                    <React.Fragment key={step.key}>
-                      <View style={{ alignItems: 'center', flex: 1 }}>
+                    <View key={step.key} style={{ flex: 1, alignItems: 'center' }}>
+                      {/* Same direction as the row, so the first half faces the previous step.
+                          -1 each side: the halves overlap by a point instead of leaving
+                          a hairline gap where two columns meet on a fractional pixel. */}
+                      <View style={{ flexDirection: 'row-reverse', alignItems: 'center', alignSelf: 'stretch', marginHorizontal: -1 }}>
+                        {seg(i <= currentIdx, i === 0)}
                         <View style={{
                           width: 22, height: 22, borderRadius: 11,
                           backgroundColor: i <= currentIdx ? C.blue : C.grayBorder,
@@ -2870,12 +2881,15 @@ export default function ProfileScreen() {
                           {i < currentIdx && <T style={{ fontSize: 11, color: C.white }}>✓</T>}
                           {i === currentIdx && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: C.white }} />}
                         </View>
-                        <T style={{ fontSize: 8, color: i <= currentIdx ? C.textDark : C.textSub, marginTop: 3, textAlign: 'center' }}>{step.label}</T>
+                        {seg(i < currentIdx, i === last)}
                       </View>
-                      {i < steps.length - 1 && (
-                        <View style={{ flex: 1, height: 2, backgroundColor: i < currentIdx ? C.blue : C.grayBorder, marginBottom: 14 }} />
-                      )}
-                    </React.Fragment>
+                      <T
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.7}
+                        style={{ fontSize: 8, color: i <= currentIdx ? C.textDark : C.textSub, marginTop: 3, textAlign: 'center', alignSelf: 'stretch', paddingHorizontal: 2 }}
+                      >{step.label}</T>
+                    </View>
                   ))}
                 </View>
               </View>
