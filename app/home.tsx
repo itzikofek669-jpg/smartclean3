@@ -8123,14 +8123,24 @@ export default function HomeScreen() {
       {/* מציג תמונת מנקה במסך מלא */}
       {/* The board legend — drawn like the service detail (lib/ServiceInfoBtn). */}
       <Modal visible={boardHelpOpen} transparent animationType="fade" onRequestClose={() => setBoardHelpOpen(false)}>
-        <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 24 }} activeOpacity={1} onPress={() => setBoardHelpOpen(false)}>
-          <TouchableOpacity activeOpacity={1}>
-            <View style={{ width: 300, borderRadius: 18, overflow: 'hidden', borderWidth: 1, borderColor: C.blueBorder, backgroundColor: C.white }}>
+        {/* The backdrop sits beside the card, not around it: a ScrollView inside a
+            touchable does not scroll on Android, and the text there was capped at a
+            fixed 420 — so the last section ended under "Close" with no way to reach
+            it. The card now takes the screen's height and scrolls only past that. */}
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 20, paddingTop: Math.max(insets.top, 24) + 12, paddingBottom: Math.max(insets.bottom, 24) + 12 }}>
+          <TouchableOpacity
+            style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.5)' }]}
+            activeOpacity={1}
+            onPress={() => setBoardHelpOpen(false)}
+            accessibilityRole="button"
+            accessibilityLabel={t.closeBtn}
+          />
+          <View style={{ width: '100%', maxWidth: 340, maxHeight: '100%', borderRadius: 18, overflow: 'hidden', borderWidth: 1, borderColor: C.blueBorder, backgroundColor: C.white }}>
               <View style={{ backgroundColor: C.blue, paddingHorizontal: 16, paddingVertical: 12 }}>
                 <T style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>{(t as any).boardHelpBtn ?? 'הסבר'}</T>
               </View>
               {myRole === 'cleaner' ? (
-                <View style={{ padding: 16, gap: 10 }}>
+                <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ padding: 16, gap: 10 }} persistentScrollbar>
                   <T style={{ fontSize: 14, fontWeight: '800', color: '#5B21B6', textAlign: 'center', lineHeight: 22 }}>
                     ⚡ {(t as any).urgentLegend ?? 'הזמנות במסגרת סגולה הן הזמנות דחופות מהיום למחר באזור שלך'}
                   </T>
@@ -8140,9 +8150,9 @@ export default function HomeScreen() {
                   <T style={{ fontSize: 14, fontWeight: '800', color: '#047857', textAlign: 'center', lineHeight: 22 }}>
                     📩 {(t as any).directBookingNote ?? 'לקוחות יכולים להזמין אותך גם ישירות — תקבל התראה, צ\'אט וחלון אישור'}
                   </T>
-                </View>
+                </ScrollView>
               ) : (
-                <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ padding: 16, gap: 14 }}>
+                <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ padding: 16, gap: 14 }} persistentScrollbar>
                   {([
                     [stripEmoji(t.urgentBtn), '#6D28D9', (t as any).helpUrgent ?? 'צריכים ניקיון היום או מחר? הבקשה נשלחת לכל נותני השירות הזמינים ברדיוס 30 ק"מ והראשון שמאשר מתאם איתכם בצ\'אט.'],
                     [stripEmoji((t as any).postJobHomeBtn ?? 'ניקיון בזמן שלך'), C.blue, (t as any).helpPostJob ?? 'מתכננים ניקיון מראש? בוחרים תאריך ושעה והבקשה מתפרסמת לכל נותני השירות באזור בלי צורך לבחור מראש נותן שירות מסוים. מי שלוקח את העבודה מתאם איתכם בצ\'אט.'],
@@ -8162,9 +8172,8 @@ export default function HomeScreen() {
               <TouchableOpacity style={{ margin: 12, marginTop: 4, borderRadius: 12, paddingVertical: 10, alignItems: 'center', backgroundColor: C.blue }} onPress={() => setBoardHelpOpen(false)}>
                 <T style={{ fontSize: 14, fontWeight: '800', color: '#fff' }}>{t.closeBtn}</T>
               </TouchableOpacity>
-            </View>
-          </TouchableOpacity>
-        </TouchableOpacity>
+          </View>
+        </View>
       </Modal>
 
       <Modal visible={!!enlargedPhoto} transparent animationType="fade" onRequestClose={() => setEnlargedPhoto(null)}>

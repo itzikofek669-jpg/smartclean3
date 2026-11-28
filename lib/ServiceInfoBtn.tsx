@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import {
   View, TouchableOpacity, Modal, StyleSheet, ScrollView,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { T, useAppColors, useLanguage } from './LanguageContext';
 import { SERVICE_ICONS, SERVICE_DESCRIPTIONS } from './serviceDescriptions';
 import { serviceLinesFor } from './serviceLines';
@@ -20,9 +21,18 @@ interface Props {
   onPressOverride?: () => void;
 }
 
+// The service's name in the reader's language. The key itself is Hebrew, and
+// the window's title showed it as is: "ניקיון רגיל" over Russian lines.
+const EMOJI = /[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu;
+function serviceName(t: any, key: string): string {
+  const types = t?.types;
+  const v = types && Object.prototype.hasOwnProperty.call(types, key) ? types[key] : key;
+  return String(v ?? key).replace(EMOJI, '').replace(/\s+/g, ' ').trim() || key;
+}
+
 export default function ServiceInfoBtn({ serviceKey, inlinePill, label, pillStyle, pillTextStyle, hideInfo, onPressOverride }: Props) {
   const C = useAppColors();
-  const { isRTL, lang } = useLanguage();
+  const { isRTL, lang, t } = useLanguage();
   const [open, setOpen] = useState(false);
   const desc = SERVICE_DESCRIPTIONS[serviceKey] ? serviceLinesFor(serviceKey, lang) : undefined;
   const icon = SERVICE_ICONS[serviceKey] || '🧹';
@@ -63,7 +73,7 @@ export default function ServiceInfoBtn({ serviceKey, inlinePill, label, pillStyl
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         style={styles.btn}
         accessibilityRole="button"
-        accessibilityLabel={trNow('a11yServiceAbout', { name: serviceKey })}
+        accessibilityLabel={trNow('a11yServiceAbout', { name: serviceName(t, serviceKey) })}
       >
         <T style={[styles.icon, { color: C.blue }]}>ℹ</T>
       </TouchableOpacity>
@@ -86,27 +96,35 @@ function InfoModal({ open, onClose, icon, serviceKey, desc }: {
 }) {
   const C = useAppColors();
   const { t } = useLanguage();
+  const insets = useSafeAreaInsets();
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
-      <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={onClose}>
-        <TouchableOpacity activeOpacity={1}>
-          <View style={[styles.card, { backgroundColor: C.white, borderColor: C.blueBorder }]}>
-            <View style={[styles.cardHeader, { backgroundColor: C.blue }]}>
-              <T style={styles.cardTitle}>{serviceKey}</T>
-            </View>
-            <ScrollView style={{ maxHeight: 280 }} contentContainerStyle={{ padding: 16, gap: 10 }}>
-              {desc.map((line, i) => (
-                <View key={i} style={styles.line}>
-                  <T style={[styles.lineText, { color: C.textDark }]}>{line}</T>
-                </View>
-              ))}
-            </ScrollView>
-            <TouchableOpacity style={[styles.closeBtn, { backgroundColor: C.blue }]} onPress={onClose}>
-              <T style={styles.closeBtnText}>{t.closeBtn}</T>
-            </TouchableOpacity>
+      {/* Backdrop beside the card, not around it: a ScrollView inside a touchable
+          does not scroll on Android, so a list past the old fixed 280 was cut off. */}
+      <View style={[styles.backdrop, { paddingTop: Math.max(insets.top, 24) + 12, paddingBottom: Math.max(insets.bottom, 24) + 12 }]}>
+        <TouchableOpacity
+          style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.5)' }]}
+          activeOpacity={1}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel={t.closeBtn}
+        />
+        <View style={[styles.card, { backgroundColor: C.white, borderColor: C.blueBorder }]}>
+          <View style={[styles.cardHeader, { backgroundColor: C.blue }]}>
+            <T style={styles.cardTitle}>{serviceName(t, serviceKey)}</T>
           </View>
-        </TouchableOpacity>
-      </TouchableOpacity>
+          <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ padding: 16, gap: 10 }} persistentScrollbar>
+            {desc.map((line, i) => (
+              <View key={i} style={styles.line}>
+                <T style={[styles.lineText, { color: C.textDark }]}>{line}</T>
+              </View>
+            ))}
+          </ScrollView>
+          <TouchableOpacity style={[styles.closeBtn, { backgroundColor: C.blue }]} onPress={onClose}>
+            <T style={styles.closeBtnText}>{t.closeBtn}</T>
+          </TouchableOpacity>
+        </View>
+      </View>
     </Modal>
   );
 }
@@ -114,8 +132,8 @@ function InfoModal({ open, onClose, icon, serviceKey, desc }: {
 const styles = StyleSheet.create({
   btn:          { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   icon:         { fontSize: 14, fontWeight: '700', lineHeight: 16 },
-  backdrop:     { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 24 },
-  card:         { width: 300, borderRadius: 18, overflow: 'hidden', borderWidth: 1, elevation: 12, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 10 },
+  backdrop:     { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 24 },
+  card:         { width: 300, maxHeight: '100%', borderRadius: 18, overflow: 'hidden', borderWidth: 1, elevation: 12, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 10 },
   cardHeader:   { paddingHorizontal: 16, paddingVertical: 12 },
   cardTitle:    { fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' },
   line:         { flexDirection: 'row', justifyContent: 'center' },
