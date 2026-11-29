@@ -7029,5 +7029,53 @@ for (const L of Object.keys(FILTER_ANY)) if ((translations as any)[L]) (translat
 // "Discuter avec le client" was cut to "Discuter avec le cli…" on the job card.
 (translations as any).fr.chatBeforeBtn = 'Écrire au client';
 
+// The alerts card (Ofek, 29.11.2026): push on and off as two buttons, and for a
+// provider, alerts outside her working hours — allowed or not.
+const ALERT_WORDS: Record<string, Record<string, string>> = {
+  he: {
+    notifOnBtn: 'הפעלה', notifOffBtn: 'כיבוי',
+    offHoursTitle: 'התראות מחוץ לשעות העבודה', offHoursOn: 'מאושר', offHoursOff: 'מבוטל',
+    offHoursAllow: 'אישור', offHoursDeny: 'ביטול',
+    offHoursHint: 'כשמבוטל, הזמנות חדשות, הודעות צ׳אט ובקשות דחופות מגיעות בפוש רק בשעות העבודה שהגדרת. כשמאושר — בכל שעה (בקשות דחופות לא נשלחות בין 20:00 ל-08:00). הודעה על הזמנה שבוטלה מגיעה תמיד.',
+  },
+  en: {
+    notifOnBtn: 'Turn on', notifOffBtn: 'Turn off',
+    offHoursTitle: 'Alerts outside working hours', offHoursOn: 'Allowed', offHoursOff: 'Blocked',
+    offHoursAllow: 'Allow', offHoursDeny: 'Block',
+    offHoursHint: 'When blocked, new bookings, chat messages and urgent requests alert you only during the working hours you set. When allowed, at any hour (urgent requests are never sent between 20:00 and 08:00). A cancelled booking always alerts you.',
+  },
+  ru: {
+    notifOnBtn: 'Включить', notifOffBtn: 'Выключить',
+    offHoursTitle: 'Уведомления вне рабочего времени', offHoursOn: 'Разрешено', offHoursOff: 'Запрещено',
+    offHoursAllow: 'Разрешить', offHoursDeny: 'Запретить',
+    offHoursHint: 'Если запрещено, новые заказы, сообщения чата и срочные запросы приходят push-уведомлением только в указанные вами рабочие часы. Если разрешено — в любое время (срочные запросы не отправляются с 20:00 до 08:00). Об отменённом заказе вы узнаете всегда.',
+  },
+  ar: {
+    notifOnBtn: 'تشغيل', notifOffBtn: 'إيقاف',
+    offHoursTitle: 'الإشعارات خارج ساعات العمل', offHoursOn: 'مسموح', offHoursOff: 'ممنوع',
+    offHoursAllow: 'السماح', offHoursDeny: 'منع',
+    offHoursHint: 'عند المنع، تصلك الحجوزات الجديدة ورسائل الدردشة والطلبات العاجلة كإشعار فقط خلال ساعات العمل التي حددتها. عند السماح — في أي وقت (لا تُرسل الطلبات العاجلة بين 20:00 و08:00). يصلك إشعار إلغاء الحجز دائمًا.',
+  },
+  fr: {
+    notifOnBtn: 'Activer', notifOffBtn: 'Désactiver',
+    offHoursTitle: 'Alertes en dehors des heures de travail', offHoursOn: 'Autorisé', offHoursOff: 'Bloqué',
+    offHoursAllow: 'Autoriser', offHoursDeny: 'Bloquer',
+    offHoursHint: 'Si bloqué, les nouvelles réservations, les messages et les demandes urgentes ne vous alertent que pendant les heures de travail que vous avez définies. Si autorisé, à toute heure (les demandes urgentes ne sont jamais envoyées entre 20h00 et 08h00). Une réservation annulée vous alerte toujours.',
+  },
+  hi: {
+    notifOnBtn: 'चालू करें', notifOffBtn: 'बंद करें',
+    offHoursTitle: 'काम के घंटों के बाहर सूचनाएँ', offHoursOn: 'अनुमति है', offHoursOff: 'रोका गया',
+    offHoursAllow: 'अनुमति दें', offHoursDeny: 'रोकें',
+    offHoursHint: 'रोकने पर, नई बुकिंग, चैट संदेश और तत्काल अनुरोधों की सूचना केवल आपके तय किए काम के घंटों में आती है। अनुमति देने पर — किसी भी समय (तत्काल अनुरोध 20:00 से 08:00 के बीच नहीं भेजे जाते)। रद्द हुई बुकिंग की सूचना हमेशा आती है।',
+  },
+  uk: {
+    notifOnBtn: 'Увімкнути', notifOffBtn: 'Вимкнути',
+    offHoursTitle: 'Сповіщення поза робочим часом', offHoursOn: 'Дозволено', offHoursOff: 'Заборонено',
+    offHoursAllow: 'Дозволити', offHoursDeny: 'Заборонити',
+    offHoursHint: 'Якщо заборонено, нові замовлення, повідомлення чату й термінові запити надходять push-сповіщенням лише у вказаний вами робочий час. Якщо дозволено — будь-коли (термінові запити не надсилаються з 20:00 до 08:00). Про скасоване замовлення ви дізнаєтеся завжди.',
+  },
+};
+for (const L of Object.keys(ALERT_WORDS)) if ((translations as any)[L]) Object.assign((translations as any)[L], ALERT_WORDS[L]);
+
 export type Translations = typeof he;
 export default translations;

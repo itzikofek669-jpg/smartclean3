@@ -557,6 +557,10 @@ export default function ProfileScreen() {
   const detailsSeqRef = useRef({ client: 0, cleaner: 0 });
   const [hasPushToken,     setHasPushToken]     = useState<boolean | null>(null);
   const [pushToggleLoading, setPushToggleLoading] = useState(false);
+  // A provider's alerts outside her working hours (users.pushOffHours, Ofek
+  // 29.11.2026): null until her profile is read — never a guessed default.
+  const [pushOffHours, setPushOffHours] = useState<boolean | null>(null);
+  const [offHoursSaving, setOffHoursSaving] = useState(false);
   const [calGranted, setCalGranted] = useState(false);
   const [calToggleLoading, setCalToggleLoading] = useState(false);
   const [availOpen,        setAvailOpen]        = useState(false); // collapsible זמינות — סגור כברירת מחדל
@@ -1233,6 +1237,7 @@ export default function ProfileScreen() {
           setUserName(d.name        || '');
           setUserEmail(d.email      || '');
           setUserRole(d.role        || '');
+          setPushOffHours(d.pushOffHours === true);
           // כיבוי מפורש גובר על קיום הטוקן: pushOptOut הוא מה ש-registerPushToken
           // מכבד, אז זה מה שהכפתור חייב להציג.
           // …וגם לא "מופעל" כשההרשאה חסומה במכשיר: המסך הראשי כבר מזהיר שההתראות
@@ -2497,6 +2502,21 @@ export default function ProfileScreen() {
       Alert.alert(t.error, e?.message || trNow('actionFailed'));
     }
     setPushToggleLoading(false);
+  };
+
+  // Alerts outside her working hours, allowed or not. The notify server reads it
+  // (worker/notify.js ringsNow), and so do both products before an urgent push.
+  const setOffHours = async (allow: boolean) => {
+    if (!uid || offHoursSaving || pushOffHours === allow) return;
+    setOffHoursSaving(true);
+    try {
+      await updateDoc(doc(db, 'users', uid), { pushOffHours: allow });
+      setPushOffHours(allow);
+    } catch (e: any) {
+      logError('profile:pushOffHours', e);
+      Alert.alert(t.error, e?.message || trNow('actionFailed'));
+    }
+    setOffHoursSaving(false);
   };
 
   // ─── Accept urgent request ───────────────────────────────────────────────────
@@ -3766,15 +3786,30 @@ export default function ProfileScreen() {
                   <T style={{ fontSize: 13, fontWeight: '800', color: hasPushToken ? '#059669' : '#DC2626' }}>{hasPushToken ? t.notifStatusOn : t.notifStatusOff}</T>
                 </View>
                 <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', marginBottom: 12 }}>{t.notifHint}</T>
-                <TouchableOpacity
-                  onPress={handleTogglePush}
-                  disabled={pushToggleLoading}
-                  style={{ backgroundColor: hasPushToken ? '#EF4444' : '#10B981', borderRadius: 12, paddingVertical: 12, alignItems: 'center', opacity: pushToggleLoading ? 0.6 : 1 }}
-                >
-                  {pushToggleLoading
-                    ? <ActivityIndicator size="small" color="#fff" />
-                    : <T style={{ fontSize: 14, fontWeight: '900', color: '#fff' }}>{hasPushToken ? t.notifDisableBtn : t.notifEnableBtn}</T>}
-                </TouchableOpacity>
+                {/* Two buttons, on and off (Ofek, 29.11.2026): the one in force is
+                    filled, the other is the one to press. */}
+                <SegPair
+                  first={{ label: (t as any).notifOnBtn ?? 'הפעלה', on: hasPushToken === true, color: '#10B981' }}
+                  second={{ label: (t as any).notifOffBtn ?? 'כיבוי', on: hasPushToken === false, color: '#EF4444' }}
+                  busy={pushToggleLoading}
+                  onPress={(first) => { if (first !== hasPushToken) handleTogglePush(); }}
+                />
+
+                {/* A provider's alerts outside the working hours she set. */}
+                {isCleaner && pushOffHours !== null && (<>
+                  <View style={{ height: 1, backgroundColor: hasPushToken ? '#A7F3D0' : '#FECACA', marginVertical: 12 }} />
+                  <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, flexShrink: 1, textAlign: 'right' }}>{(t as any).offHoursTitle}</T>
+                    <T style={{ fontSize: 13, fontWeight: '800', color: pushOffHours ? '#059669' : '#475569' }}>{pushOffHours ? (t as any).offHoursOn : (t as any).offHoursOff}</T>
+                  </View>
+                  <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', marginBottom: 12, lineHeight: 18 }}>{(t as any).offHoursHint}</T>
+                  <SegPair
+                    first={{ label: (t as any).offHoursAllow ?? 'אישור', on: pushOffHours === true, color: '#10B981' }}
+                    second={{ label: (t as any).offHoursDeny ?? 'ביטול', on: pushOffHours === false, color: '#475569' }}
+                    busy={offHoursSaving}
+                    onPress={(first) => setOffHours(first)}
+                  />
+                </>)}
 
                 {/* Calendar access, in the same card as push. Both are OS
                     permissions the user grants once and then forgets; having no
@@ -5010,3 +5045,38 @@ export default function ProfileScreen() {
   );
 }
 
+/**
+ * Two buttons side by side, one of them in force (filled in its colour) — the
+ * alerts card's on/off and allow/block (Ofek, 29.11.2026). Right to left, the
+ * first on the right.
+ */
+function SegPair({ first, second, busy, onPress }: {
+  first: { label: string; on: boolean; color: string };
+  second: { label: string; on: boolean; color: string };
+  busy: boolean;
+  onPress: (first: boolean) => void;
+}) {
+  const C = useAppColors();
+  const one = (o: { label: string; on: boolean; color: string }, isFirst: boolean) => (
+    <TouchableOpacity
+      key={isFirst ? 'a' : 'b'}
+      onPress={() => { if (!o.on) onPress(isFirst); }}
+      disabled={busy}
+      accessibilityRole="button"
+      accessibilityState={{ selected: o.on, disabled: busy }}
+      style={{
+        flex: 1, borderRadius: 12, paddingVertical: 11, alignItems: 'center', justifyContent: 'center',
+        backgroundColor: o.on ? o.color : C.white, borderWidth: 1.5, borderColor: o.on ? o.color : C.grayBorder,
+        opacity: busy ? 0.6 : 1,
+      }}
+    >
+      <T style={{ fontSize: 14, fontWeight: '900', color: o.on ? '#fff' : C.textSub }} numberOfLines={1} adjustsFontSizeToFit>{o.label}</T>
+    </TouchableOpacity>
+  );
+  return (
+    <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
+      {one(first, true)}
+      {one(second, false)}
+    </View>
+  );
+}

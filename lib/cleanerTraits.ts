@@ -254,6 +254,20 @@ export function isOnShiftNow(
   return h >= (v.start ?? 0) && h < (v.end ?? 24);
 }
 
+/**
+ * May a push ring this provider now? Inside the hours she set for today — or at
+ * any hour, if she allowed alerts outside her working hours in her profile
+ * (`pushOffHours`, Ofek 29.11.2026). What both products ask before ringing her
+ * about urgent work; the notify server asks the same (worker/notify.js ringsNow).
+ */
+export function ringsNow(
+  c: { availability?: unknown; availabilitySet?: unknown; pushOffHours?: unknown } | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  if (c?.pushOffHours === true) return true;
+  return isOnShiftNow(true, c?.availability, c?.availabilitySet === true, now);
+}
+
 /** Minutes from midnight of one day; `s < e`, and `e` may run past 1440. */
 export interface DayWindow { s: number; e: number }
 

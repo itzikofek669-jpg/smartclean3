@@ -83,7 +83,7 @@ import FreeSlotSheet, { FREE_TEAL, FREE_TEAL_BG, FREE_TEAL_TEXT, freeWhen, freeD
 import { cityFromAddress } from '../lib/cityFromAddress';
 import {
   LANGUAGE_FLAGS, groupConsecutiveDays, normalizeLanguages, workDaysFromAvailability,
-  workingHoursVerdict, worksAt, bookableStarts, busyWindowsOn, isOnShiftNow,
+  workingHoursVerdict, worksAt, bookableStarts, busyWindowsOn, isOnShiftNow, ringsNow,
 } from '../lib/cleanerTraits';
 import { filterBoard, nearestCity } from '../lib/jobSearch';
 import { notify } from '../lib/notify';
@@ -4657,7 +4657,7 @@ export default function HomeScreen() {
   const [myCleanerCoords, setMyCleanerCoords] = useState<{ lat: number; lng: number } | null>(null);
   // מה שהחלון הקופץ של בקשה דחופה צריך לדעת על המנקה עצמה. ref ולא state: המאזין
   // לבקשות מוקם פעם אחת, ו-state בתוכו היה נשאר בערך של רגע ההקמה.
-  const myUrgentProfileRef = useRef<{ availability: unknown; availabilitySet: boolean; coords: { lat: number; lng: number } | null; maxKm: number; price: number }>(
+  const myUrgentProfileRef = useRef<{ availability: unknown; availabilitySet: boolean; pushOffHours?: boolean; coords: { lat: number; lng: number } | null; maxKm: number; price: number }>(
     { availability: undefined, availabilitySet: false, coords: null, maxKm: 30, price: 0 },
   );
   const myNameRef = useRef('');
@@ -5486,7 +5486,8 @@ export default function HomeScreen() {
           if (!worksAt(cData.availability, targetDate.getDay(), urgentHour, urgentHours, cData.availabilitySet === true)) continue;
           // וגם לא מי שלא עובד/ת עכשיו — יום שלא עובדים בו, או לפני/אחרי השעות שהוגדרו
           // להיום (אופק, 5.11.2026). הטלפון שקט, והבקשה מחכה בלוח. בלי שעות = עובד/ת.
-          if (!isOnShiftNow(true, cData.availability, cData.availabilitySet === true, new Date())) continue;
+          // …unless she allowed alerts outside her hours in her profile (29.11.2026).
+          if (!ringsNow(cData, new Date())) continue;
 
           ring.push(cd.id);
         }
@@ -6326,6 +6327,7 @@ export default function HomeScreen() {
           myUrgentProfileRef.current = {
             availability: data.availability,
             availabilitySet: data.availabilitySet === true,
+            pushOffHours: data.pushOffHours === true,
             coords,
             maxKm: Number(data.maxDistance) > 0 ? Number(data.maxDistance) : 30,
             price: Number(data.price || 0),
@@ -7020,7 +7022,7 @@ export default function HomeScreen() {
         // is on her board, where she sees it (lib/urgentRequest urgentPushQuiet).
         if (urgentPushQuiet(israelNow())) return false;
         // ומחוץ לשעות שהיא הגדירה להיום — כמו הפוש.
-        if (!isOnShiftNow(true, me.availability, me.availabilitySet, new Date())) return false;
+        if (!ringsNow(me, new Date())) return false;
         const start = hourOfTime(r.startTime);
         if (r.dateStr && Number.isFinite(start)) {
           if (!urgentStartAllowed(start)) return false;

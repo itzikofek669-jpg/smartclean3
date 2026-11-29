@@ -20,7 +20,7 @@ import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../.t
 import { matchJob, jobOnBoard, jobCityOf, nearestCity, filterBoard } from '../.tsbuild/jobSearch.mjs';
 import { normText, resolvePlace, textMatches, servesPlace, searchCleaners, servicesAsked } from '../.tsbuild/search.mjs';
 import { CITY_NAMES, cityNamesFor } from '../.tsbuild/cityNames.mjs';
-import { workingHoursVerdict, workDaysFromAvailability, normalizeAvailability, worksAt, bookableStarts, busyWindowsOn, isOnShiftNow } from '../.tsbuild/cleanerTraits.mjs';
+import { workingHoursVerdict, workDaysFromAvailability, normalizeAvailability, worksAt, bookableStarts, busyWindowsOn, isOnShiftNow, ringsNow } from '../.tsbuild/cleanerTraits.mjs';
 import { declinedByCleaner, claimUpdate, rejectionUpdate, rejectionReleasesToBoard, awaitsMyApproval, occupiesCleanerTime, busyWindowOf, busyFieldsOf, pendingSlotMissed, isBoardJobOfferable, pendingSlotExpired, expiryUpdate } from '../.tsbuild/bookingActions.mjs';
 
 // Every case here is a bug that reached a real user. They are regression tests,
@@ -1859,6 +1859,20 @@ test('the dot beside a cleaner turns red when her day is over, and green when th
   assert.equal(isOnShiftNow(true, {}, false, at(1, 3)), true);
   // Set them, to no days at all: never at work.
   assert.equal(isOnShiftNow(true, {}, true, at(1, 10)), false);
+});
+
+test('a push rings her inside her hours — or at any hour if she allowed it (Ofek, 29.11.2026)', () => {
+  const week = { sun: { active: true, start: 9, end: 18 }, mon: { active: false, start: 9, end: 18 } };
+  const at = (d, h, m = 0) => new Date(2026, 10, d, h, m);
+  const her = (o = {}) => ({ availability: week, availabilitySet: true, ...o });
+  assert.equal(ringsNow(her(), at(1, 10)), true, 'inside her hours');
+  assert.equal(ringsNow(her(), at(1, 19)), false, 'after her day');
+  assert.equal(ringsNow(her(), at(2, 10)), false, 'a day she does not work');
+  assert.equal(ringsNow(her({ pushOffHours: true }), at(1, 19)), true, 'allowed: after her day');
+  assert.equal(ringsNow(her({ pushOffHours: true }), at(2, 3)), true, 'allowed: a day off, at night');
+  // Only `true` allows it — not a string a broken write left, nor a missing field.
+  assert.equal(ringsNow(her({ pushOffHours: 'true' }), at(1, 19)), false);
+  assert.equal(ringsNow(null, at(1, 10)), true, 'no profile read: as never having set hours');
 });
 
 test('the phone never wipes the website\'s browser token from the shared private document', () => {
