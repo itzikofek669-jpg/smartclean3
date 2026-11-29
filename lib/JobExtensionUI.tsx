@@ -58,20 +58,20 @@ export function ExtensionAnswerBox({ b, req, onAnswered, onLater }: {
   };
   const btn = { flex: 1, borderRadius: 12, paddingVertical: 11, alignItems: 'center' as const, opacity: busy ? 0.6 : 1 };
   return (
-    <View style={{ backgroundColor: '#FFF7ED', borderWidth: 1, borderColor: '#FDBA74', borderRadius: 14, padding: 12, gap: 6 }}>
-      <T style={{ fontSize: 14, fontWeight: '900', color: '#9A3412', ...dir }}>{trNow('extAskTitle')}</T>
-      <T style={{ fontSize: 13, color: '#7C2D12', ...dir }}>
+    <View style={{ backgroundColor: C.blueLight, borderWidth: 1, borderColor: C.blueBorder, borderRadius: 14, padding: 12, gap: 6 }}>
+      <T style={{ fontSize: 14, fontWeight: '900', color: C.textDark, ...dir }}>{trNow('extAskTitle')}</T>
+      <T style={{ fontSize: 13, color: C.textDark, ...dir }}>
         {trNow('extAskBody', { name: b.cleanerName || trNow('extProviderWord'), h: hoursText(req.hours) })}
       </T>
-      <T style={{ fontSize: 13, fontWeight: '800', color: '#7C2D12', ...dir }}>
+      <T style={{ fontSize: 13, fontWeight: '800', color: C.textDark, ...dir }}>
         {trNow('extAskTotals', { total: req.total, was: Number(b.total) || 0 })}
       </T>
       <View style={{ flexDirection: 'row-reverse', gap: 8, marginTop: 4 }}>
         <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => answer(true)} style={[btn, { backgroundColor: C.green }]}>
           <T style={{ fontSize: 14, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{trNow('extApproveBtn')}</T>
         </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => answer(false)} style={[btn, { backgroundColor: C.white, borderWidth: 1, borderColor: '#FDBA74' }]}>
-          <T style={{ fontSize: 14, fontWeight: '700', color: '#9A3412', textAlign: 'center' }}>{trNow('extDeclineBtn')}</T>
+        <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => answer(false)} style={[btn, { backgroundColor: C.white, borderWidth: 1, borderColor: C.blueBorder }]}>
+          <T style={{ fontSize: 14, fontWeight: '700', color: C.blue, textAlign: 'center' }}>{trNow('extDeclineBtn')}</T>
         </TouchableOpacity>
       </View>
       {onLater && (
@@ -192,13 +192,13 @@ export function ExtensionStrip({ b, forCleaner, allowAsk = true }: { b: any; for
       {answer?.status === 'declined' && note(trNow('extDeclinedNote', { total: answer.total }), '#FEE2E2', '#991B1B')}
       {pending && !forCleaner && <ExtensionAnswerBox b={b} req={pending} />}
       {pending && forCleaner && (
-        <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: '#FEF3C7', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7 }}>
-          <T style={{ flex: 1, fontSize: 12, fontWeight: '700', color: '#92400E', ...dir }}>
+        <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: C.blueLight, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7 }}>
+          <T style={{ flex: 1, fontSize: 12, fontWeight: '700', color: C.textDark, ...dir }}>
             {trNow('extPendingCleaner', { h: hoursText(pending.hours), total: pending.total })}
           </T>
           <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={withdraw}
-            style={{ borderWidth: 1, borderColor: '#D97706', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5, opacity: busy ? 0.5 : 1 }}>
-            <T style={{ fontSize: 12, fontWeight: '700', color: '#92400E' }}>{trNow('extWithdrawBtn')}</T>
+            style={{ borderWidth: 1, borderColor: C.blue, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5, opacity: busy ? 0.5 : 1 }}>
+            <T style={{ fontSize: 12, fontWeight: '700', color: C.blue }}>{trNow('extWithdrawBtn')}</T>
           </TouchableOpacity>
         </View>
       )}

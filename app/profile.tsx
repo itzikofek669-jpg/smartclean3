@@ -3148,8 +3148,8 @@ export default function ProfileScreen() {
           <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={0}>
 
             {/* ─── Header ─── (insets.top because SafeAreaView is 0 inside a Modal) */}
-            <View style={{ backgroundColor: '#FFF7ED', paddingHorizontal: 16, paddingTop: insets.top + 12, paddingBottom: 12, borderBottomWidth: 1.5, borderBottomColor: '#FED7AA' }}>
-              <T style={{ fontSize: 16, fontWeight: '900', color: '#92400E', textAlign: 'center' }}>
+            <View style={{ backgroundColor: C.blueLight, paddingHorizontal: 16, paddingTop: insets.top + 12, paddingBottom: 12, borderBottomWidth: 1.5, borderBottomColor: C.blueBorder }}>
+              <T style={{ fontSize: 16, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
                 {trNow('newBookingAwaiting')}
               </T>
             </View>
@@ -3197,7 +3197,7 @@ export default function ProfileScreen() {
                 {/* ─── כפתור שינוי שעה ─── רק בהזמנה ישירה (canSuggestTime) */}
                 {canSuggestTime(pendingConfirmBooking) && (
                 <TouchableOpacity
-                  style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8, marginHorizontal: 12, marginTop: 10, backgroundColor: '#F59E0B', borderRadius: 14, paddingHorizontal: 18, paddingVertical: 13, alignSelf: 'flex-end', elevation: 3, shadowColor: '#92400E', shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 3 } }}
+                  style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8, marginHorizontal: 12, marginTop: 10, backgroundColor: C.blue, borderRadius: 14, paddingHorizontal: 18, paddingVertical: 13, alignSelf: 'flex-end', elevation: 3, shadowColor: C.blueDark, shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 3 } }}
                   onPress={() => setShowPendingTimeChange(v => !v)}
                   activeOpacity={0.82}
                 >
@@ -3207,7 +3207,7 @@ export default function ProfileScreen() {
 
                 {/* ─── פאנל שינוי שעה ─── */}
                 {showPendingTimeChange && canSuggestTime(pendingConfirmBooking) && (
-                  <View style={{ marginHorizontal: 12, marginTop: 6, backgroundColor: C.white, borderRadius: 16, padding: 14, gap: 12, borderWidth: 1.5, borderColor: '#FED7AA' }}>
+                  <View style={{ marginHorizontal: 12, marginTop: 6, backgroundColor: C.white, borderRadius: 16, padding: 14, gap: 12, borderWidth: 1.5, borderColor: C.blueBorder }}>
                     <T style={{ fontSize: 13, fontWeight: '800', color: C.textDark, textAlign: 'center' }}>{t.altTimeForClient}</T>
 
                     {/* בחירת תאריך */}
@@ -3278,7 +3278,7 @@ export default function ProfileScreen() {
 
                     {/* כפתור שליחה */}
                     <TouchableOpacity
-                      style={{ backgroundColor: '#F59E0B', borderRadius: 12, paddingVertical: 13, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8 }}
+                      style={{ backgroundColor: C.blue, borderRadius: 12, paddingVertical: 13, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8 }}
                       onPress={suggestTimeChange}
                     >
                       <T style={{ color: '#fff', fontWeight: '900', fontSize: 14 }}>{t.sendProposalToClient}</T>

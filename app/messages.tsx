@@ -604,8 +604,8 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
               docked under the input, where it pushed the typing row up into
               the middle of the screen.) One line while the keyboard is up. */}
           {pendingBooking && (
-            <View style={{ marginHorizontal: 12, marginTop: 8, backgroundColor: '#FFF7ED', borderRadius: 16, borderWidth: 1.5, borderColor: '#FED7AA', padding: 10, gap: 8 }}>
-              <T style={{ fontSize: 13, fontWeight: '900', color: '#92400E', textAlign: 'center' }}>
+            <View style={{ marginHorizontal: 12, marginTop: 8, backgroundColor: C.blueLight, borderRadius: 16, borderWidth: 1.5, borderColor: C.blueBorder, padding: 10, gap: 8 }}>
+              <T style={{ fontSize: 13, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
                 {(t as any).pendingApprovalBar ?? 'הזמנה ממתינה לאישורך'}
               </T>
               {/* The whole job, in the chat, above the two buttons. This bar used to
@@ -646,7 +646,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                   : b.payment;
                 const PAY_ICON: Record<string, string> = { bit: '', cash: '', paybox: '', bank: '' };
                 return (
-                  <View style={{ backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: '#FED7AA', paddingHorizontal: 10, paddingVertical: 6, gap: 1 }}>
+                  <View style={{ backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: C.blueBorder, paddingHorizontal: 10, paddingVertical: 6, gap: 1 }}>
                     <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
                       <T style={{ fontSize: 14, fontWeight: '900', color: '#1C1917' }}>{b.clientName || '—'}</T>
                       <T style={{ fontSize: 15, fontWeight: '900', color: '#1D4ED8' }}>₪{b.total ?? '—'}</T>
