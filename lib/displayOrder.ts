@@ -69,8 +69,10 @@ export interface OrderableCleaner {
   /** Absent counts as available — every profile predating the flag travelled. */
   available?: boolean;
   rating?: number;
-  /** Reviews from jobs done through the app — with `rating`, her level (lib/retention). */
+  /** Reviews from jobs done through the app. */
   reviewCount?: number;
+  /** Her level, as the notify server wrote it (lib/retention cleanerLevel). */
+  level?: unknown;
   distKm?: number | null;
 }
 

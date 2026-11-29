@@ -102,6 +102,7 @@ const SHARED_PAIRS = [
   ['lib/retention.ts',     'src/lib/retention.ts'],
   ['lib/workDiary.ts',     'src/lib/workDiary.ts'],
   ['lib/freeSlots.ts',     'src/lib/freeSlots.ts'],
+  ['lib/addressText.ts',   'src/lib/addressText.ts'],
   ['scripts/shared-hash.mjs', 'scripts/shared-hash.mjs'],
   ['firestore.rules',      'firestore.rules'],
 ];

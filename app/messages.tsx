@@ -1,4 +1,5 @@
-import { isRtlNow, trNow } from '../lib/trNow';
+import { addressText } from '../lib/addressText';
+import { isRtlNow, trNow, trLang } from '../lib/trNow';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity, 
@@ -655,7 +656,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                       {b.bookingDate || '—'}  {b.startTime || '--:--'}  {b.hours ?? '—'} {t.hoursUnit}{pay ? `  ${pay}` : ''}
                     </T>
                     <T style={{ fontSize: 13, color: '#1C1917', textAlign: 'right' }} numberOfLines={2}>
-                      {b.address || b.addrCity || '—'}
+                      {(b.address ? addressText(b.address, trLang()) : '') || b.addrCity || '—'}
                     </T>
                     {!!b.notes && (
                       <T style={{ fontSize: 13, color: '#44403C', textAlign: 'right' }} numberOfLines={2}>{b.notes}</T>

@@ -18,13 +18,13 @@ import {
 import { db, auth } from '../lib/firebase';
 import { logError } from '../lib/logError';
 import { useLanguage, useAppColors, T, type AppColors } from '../lib/LanguageContext';
-import { chevron, trNow } from '../lib/trNow';
+import { chevron, trNow, trLang } from '../lib/trNow';
 import TextInput from '../lib/DirTextInput';
 import { formatJobDate } from '../lib/jobUtils';
 import {
   diaryAgenda, diaryEntryProblem, todayYmd, addDays, prunedSkip, type DiaryEntry, type DiaryItem, type DiaryRepeat,
 } from '../lib/workDiary';
-import { levelProgress, LEVELS } from '../lib/retention';
+import { levelProgress, levelName as levelNameIn, levelNeedsText, levelExplain } from '../lib/retention';
 import { activeFreeSlots } from '../lib/freeSlots';
 import { FREE_TEAL_BG, FREE_TEAL_TEXT } from '../lib/FreeSlotSheet';
 
@@ -222,7 +222,8 @@ export default function DiaryScreen() {
   const card = { backgroundColor: C.white, borderRadius: 16, borderWidth: 1, borderColor: C.blueBorder, padding: 14, gap: 8 } as const;
   const row = { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', gap: 8 } as const;
   const pill = (bg: string, fg: string) => ({ backgroundColor: bg, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3, color: fg, fontSize: 11, fontWeight: '800' as const, overflow: 'hidden' as const });
-  const levelName = (l: 'gold' | 'silver' | null) => l === 'gold' ? `${tt.levelGold ?? 'זהב'}` : l === 'silver' ? `${tt.levelSilver ?? 'כסף'}` : (tt.levelNone ?? 'עוד אין דרגה');
+  const levelName = (l: ReturnType<typeof levelProgress>['level']) => (l ? levelNameIn(l, trLang()) : (tt.levelNone ?? 'עוד אין דרגה'));
+  const needs = levelNeedsText(progress, trLang());
 
   const input = { borderWidth: 1, borderColor: C.blueBorder, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, color: C.textDark, backgroundColor: C.white, textAlign: 'right' } as const;
 
@@ -233,7 +234,7 @@ export default function DiaryScreen() {
           background the white clock and battery were invisible (25.11.2026). */}
       <View style={{ height: Platform.OS === 'ios' ? insets.top : (StatusBar.currentHeight || 0), backgroundColor: C.blueDark }} />
       <View style={{ backgroundColor: C.blueDark, flexDirection: 'row-reverse', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, gap: 8 }}>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={tt.diaryBack ?? 'חזרה'} onPress={() => router.back()} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={tt.diaryBack ?? 'חזרה'} onPress={() => router.back()} style={{ minWidth: 40, paddingHorizontal: 8, height: 40, alignItems: 'center', justifyContent: 'center' }}>
           <T style={{ fontSize: 13, color: '#fff', fontWeight: '800' }}>{trNow('wordBack')}</T>
         </TouchableOpacity>
         <T style={{ flex: 1, fontSize: 18, fontWeight: '900', color: '#fff', textAlign: 'right' }}>{tt.diaryTitle ?? 'יומן עבודה'}</T>
@@ -246,18 +247,14 @@ export default function DiaryScreen() {
             <T style={{ fontSize: 13, color: C.textSub, fontWeight: '700' }}>{tt.levelYours ?? 'הדרגה שלך'}</T>
             <T style={{ fontSize: 16, fontWeight: '900', color: C.textDark }}>{levelName(progress.level)}</T>
           </View>
-          <T style={{ fontSize: 13, color: C.textDark, textAlign: 'right', lineHeight: 20 }}>
-            {progress.next === null
-              ? (tt.levelTop ?? 'הגעת לדרגה הגבוהה ביותר.')
-              : [
-                progress.reviewsToGo > 0
-                  ? String(progress.next === 'gold' ? (tt.levelToGold ?? 'עוד {n} עבודות מדורגות לדרגת זהב') : (tt.levelToSilver ?? 'עוד {n} עבודות מדורגות לדרגת כסף')).replace('{n}', String(progress.reviewsToGo))
-                  : String(progress.next === 'gold' ? (tt.levelGoldRating ?? 'לדרגת זהב חסר רק ממוצע של {r} ומעלה') : (tt.levelSilverRating ?? 'לדרגת כסף חסר רק ממוצע של {r} ומעלה')).replace('{r}', String(LEVELS[progress.next].rating)),
-                progress.reviewsToGo > 0 && progress.ratingNeeded !== null
-                  ? String(tt.levelAndRating ?? 'וממוצע של {r} ומעלה').replace('{r}', String(progress.ratingNeeded))
-                  : '',
-              ].filter(Boolean).join(' ')}
-          </T>
+          {/* What the next level still needs, one line each (Ofek, 28.11.2026). */}
+          <T style={{ fontSize: 13, color: C.textDark, textAlign: 'right', lineHeight: 20, fontWeight: '700' }}>{needs.head}</T>
+          {needs.lines.map((line) => (
+            <T key={line} style={{ fontSize: 13, color: C.textDark, textAlign: 'right', lineHeight: 20 }}>· {line}</T>
+          ))}
+          {!!progress.next && (
+            <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', lineHeight: 18 }}>{levelExplain(progress.next, trLang())}</T>
+          )}
           <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', lineHeight: 18 }}>
             {tt.levelExplain ?? 'הדרגה נבנית רק מעבודות שבוצעו ודורגו דרך האפליקציה. לקוחות רואים אותה בכרטיס שלך, והיא מקדמת אותך בחיפוש לפני נותני שירות בדירוג דומה.'}
           </T>

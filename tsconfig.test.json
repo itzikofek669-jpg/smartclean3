@@ -33,6 +33,7 @@
     "lib/versionRule.ts",
     "lib/retention.ts",
     "lib/workDiary.ts",
-    "lib/freeSlots.ts"
+    "lib/freeSlots.ts",
+    "lib/addressText.ts"
   ]
 }

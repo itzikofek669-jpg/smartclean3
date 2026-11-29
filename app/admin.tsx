@@ -1,3 +1,5 @@
+import { trLang } from '../lib/trNow';
+import { addressText } from '../lib/addressText';
 import React, { useEffect, useRef, useState } from 'react';
 import { signOutOfDevice } from '../lib/signOutDevice';
 import {
@@ -657,7 +659,7 @@ export default function AdminScreen() {
                     <T style={s.bookingParties}>
                       {b.clientName || 'לקוח'} — {b.cleanerName || 'נותן שירות'}
                     </T>
-                    <T style={s.bookingSub}>{b.address || b.addrCity}</T>
+                    <T style={s.bookingSub}>{(b.address ? addressText(b.address, trLang()) : '') || b.addrCity}</T>
                     <T style={s.bookingAmount}>
                       ₪{bookingAmount(b)} · {b.hours} שע׳ · {b.payment || b.paymentMethod || ''}
                     </T>

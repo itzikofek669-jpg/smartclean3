@@ -277,7 +277,9 @@ service cloud.firestore {
         && request.resource.data.get('role', 'client') in ['client', 'cleaner']
         && !request.resource.data.keys().hasAny([
           'rating', 'reviewCount', 'reviews', 'reviewsCount',
-          'blocked', 'blockedUntilReview', 'identityVerified', 'idVerified', 'adminNote', 'lowReviewCount'
+          'blocked', 'blockedUntilReview', 'identityVerified', 'idVerified', 'adminNote', 'lowReviewCount',
+          // Her level: worked out by the notify server alone (lib/retention).
+          'level', 'levelStats'
         ])
         && emailVerifiedIsHonest()
         && bioSane()
@@ -294,7 +296,9 @@ service cloud.firestore {
             // which the admin screen flags — not hers to reset.
             // idVerified: an old spelling of the badge the website still honoured —
             // anyone could award it to themselves (security review, 7.11.2026).
-            && !changed().hasAny(['blocked', 'blockedUntilReview', 'identityVerified', 'idVerified', 'adminNote', 'role', 'lowReviewCount'])
+            // level / levelStats: the notify server's count of her rated jobs, cancellations
+            // and months, and the level they earn (worker/notify.js updateLevel, 28.11.2026).
+            && !changed().hasAny(['blocked', 'blockedUntilReview', 'identityVerified', 'idVerified', 'adminNote', 'role', 'lowReviewCount', 'level', 'levelStats'])
             && (!changed().hasAny(['emailVerified']) || emailVerifiedIsHonest())
             && (!changed().hasAny(['bio']) || bioSane())
             && (!changed().hasAny(['freeSlots']) || freeSlotsSane()))

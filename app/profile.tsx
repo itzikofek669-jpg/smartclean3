@@ -1,3 +1,4 @@
+import { addressText } from '../lib/addressText';
 import React, { useEffect, useRef, useState } from 'react';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import {
@@ -2775,7 +2776,7 @@ export default function ProfileScreen() {
               <T style={{ fontSize: 13, color: C.textSub, textAlign: align, writingDirection: isRTL ? 'rtl' : 'ltr' }}>
                 {b.bookingDate ? formatJobDate(String(b.bookingDate)) : '—'} {(t as any).atHour ?? 'בשעה'} {b.startTime || '--:--'}   {hours} {t.hoursUnit}
               </T>
-              {b.address ? <T style={{ fontSize: 13, color: C.textSub, textAlign: align, writingDirection: isRTL ? 'rtl' : 'ltr' }}>{b.address}</T> : null}
+              {b.address ? <T style={{ fontSize: 13, color: C.textSub, textAlign: align, writingDirection: isRTL ? 'rtl' : 'ltr' }}>{addressText(b.address, trLang())}</T> : null}
               <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, textAlign: align }}>₪{total}</T>
             </View>
           );
@@ -2912,7 +2913,7 @@ export default function ProfileScreen() {
           {b.address ? (
             // LRM in a left-to-right language: a Hebrew address put the 📍 at
             // the end of the line there.
-            <T style={[s.addressText, { fontSize: 13 }]}>{isRtlNow() ? '' : '\u200E'}{b.address}</T>
+            <T style={[s.addressText, { fontSize: 13 }]}>{isRtlNow() ? '' : '\u200E'}{addressText(b.address, trLang())}</T>
           ) : null}
 
           {/* The client's phone, from the booking's private half — readable to
@@ -3505,7 +3506,7 @@ export default function ProfileScreen() {
                     <View style={{ height: 1, backgroundColor: C.blueBorder }} />
 
                     {/* כתובת */}
-                    <T style={{ fontSize: 15, color: C.textDark, lineHeight: 22 }}>{b.address}</T>
+                    <T style={{ fontSize: 15, color: C.textDark, lineHeight: 22 }}>{addressText(b.address, trLang())}</T>
 
                     {/* תאריך + שעה */}
                     <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -3578,7 +3579,7 @@ export default function ProfileScreen() {
                     <T style={{ fontSize: 18, fontWeight: '900', color: C.textDark }}>{confirmedBookingView.clientName}</T>
                   </View>
                   <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
-                    <T style={{ fontSize: 16, color: C.textDark, flex: 1, lineHeight: 22 }}>{confirmedBookingView.address}</T>
+                    <T style={{ fontSize: 16, color: C.textDark, flex: 1, lineHeight: 22 }}>{addressText(confirmedBookingView.address, trLang())}</T>
                   </View>
                   <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
                     <T style={{ fontSize: 17, fontWeight: '700', color: C.textDark }}>{confirmedBookingView.bookingDate}</T>
@@ -3838,7 +3839,7 @@ export default function ProfileScreen() {
                           </View>
                         </View>
                         <T style={{ fontSize: 14, color: C.textDark, fontWeight: '700' }}>{req.clientName}</T>
-                        <T style={{ fontSize: 13, color: C.textDark }}>{req.address || cityOf(t, req.addrCity)}</T>
+                        <T style={{ fontSize: 13, color: C.textDark }}>{(req.address ? addressText(req.address, trLang()) : '') || cityOf(t, req.addrCity)}</T>
                         {req.publicNotes ? <T style={{ fontSize: 13, color: C.textDark, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>{req.publicNotes}</T> : null}
                         <View style={{ flexDirection: 'row-reverse', gap: 12 }}>
                           <T style={{ fontSize: 12, color: C.textSub }}>{urgentDayLabel(req)} {req.startTime}</T>
@@ -4039,7 +4040,7 @@ export default function ProfileScreen() {
                         {a.isPrimary && (
                           <T style={{ fontSize: 10, fontWeight: '800', color: C.blue, textAlign: 'right' }}>{t.primaryAutoFill}</T>
                         )}
-                        <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark, textAlign: 'right' }}>{a.address}</T>
+                        <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark, textAlign: 'right' }}>{addressText(a.address, trLang())}</T>
                         <T style={{ fontSize: 10, color: C.textSub, textAlign: 'right' }}>
                           {t.lastUsedLabel}: {new Date(a.lastUsed).toLocaleDateString(LOCALE_MAP[lang] || 'he-IL')}
                         </T>
@@ -4056,7 +4057,7 @@ export default function ProfileScreen() {
                         )}
                         <TouchableOpacity
                           style={{ backgroundColor: '#FEE2E2', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 }}
-                          onPress={() => Alert.alert(t.deleteAddressTitle, `${t.deleteAddressTitle} "${a.address}"?`, [
+                          onPress={() => Alert.alert(t.deleteAddressTitle, `${t.deleteAddressTitle} "${addressText(a.address, trLang())}"?`, [
                             { text: t.cancel, style: 'cancel' },
                             { text: t.portfolioDeleteBtn, style: 'destructive', onPress: () => handleDeleteAddr(a.id) },
                           ])}
@@ -4635,7 +4636,7 @@ export default function ProfileScreen() {
                     <View style={{ backgroundColor: C.bluePale, borderRadius: 10, padding: 10, borderWidth: 1, borderColor: C.blueBorder }}>
                       <T style={{ fontSize: 11, color: C.textSub, marginBottom: 2, textAlign: 'right' }}>{t.fullAddrLabel}</T>
                       <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark, textAlign: 'right' }}>
-                        {[editStreet.trim(), editCity.trim(), editAddrPrivate ? 'בית פרטי' : (editFloor ? `קומה ${editFloor}` : ''), (!editAddrPrivate && editApt) ? `דירה ${editApt}` : ''].filter(Boolean).join(', ')}
+                        {addressText([editStreet.trim(), editCity.trim(), editAddrPrivate ? 'בית פרטי' : (editFloor ? `קומה ${editFloor}` : ''), (!editAddrPrivate && editApt) ? `דירה ${editApt}` : ''].filter(Boolean).join(', '), trLang())}
                       </T>
                     </View>
                   )}
