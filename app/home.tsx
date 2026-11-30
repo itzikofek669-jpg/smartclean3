@@ -9087,7 +9087,6 @@ function createS(c: AppColors) {
   actionBtnText:     { fontSize: 13, fontWeight: '800', color: c.blue, textAlign: 'center' },
   actionBtnPrimary:  { ...BTN_SM, flex: 1, backgroundColor: c.green, paddingHorizontal: 4 },
   actionBtnPrimaryText: { fontSize: 13, fontWeight: '800', color: c.white, textAlign: 'center' },
-  darkModeToggle:   { backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 10, paddingHorizontal: 9, paddingVertical: 6, alignItems: 'center', justifyContent: 'center' },
   // Every header button: one size and shape (Ofek, 30.11.2026). minHeight, not
   // height: a label that needs two lines (a narrow screen, Russian) grows its
   // button, and the row stretches the others to match.
