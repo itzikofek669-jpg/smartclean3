@@ -9,9 +9,11 @@ import { View, TouchableOpacity, Modal, Alert, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from './firebase';
+import HeaderButton from './HeaderButton';
 import { isRtlNow } from './trNow';
 import { logError } from './logError';
 import { useLanguage, useAppColors, T } from './LanguageContext';
+import { BTN } from './buttonStyles';
 import {
   activeFreeSlots, freeSlotDays, freeSlotProblem, suggestFreeSlot, FREE_SLOT_MAX, hhmm, type FreeSlot,
 } from './freeSlots';
@@ -185,9 +187,7 @@ export default function FreeSlotSheet({ visible, onClose, uid, mine }: {
           <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 20, gap: 12 }}>
             <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8 }}>
               <T style={{ flex: 1, fontSize: 18, fontWeight: '900', color: C.textDark, textAlign: 'right' }}>{tt.freeBtn ?? 'התפנה לי מקום'}</T>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.closeBtn || 'סגור'} onPress={close} hitSlop={10}>
-                <T style={{ fontSize: 13, fontWeight: '800', color: C.textSub }}>{t.closeBtn || 'סגור'}</T>
-              </TouchableOpacity>
+              <HeaderButton label={t.closeBtn || 'סגור'} onDark={false} onPress={close} />
             </View>
             <T style={{ fontSize: 13, color: C.textSub, textAlign: 'right', lineHeight: 20 }}>
               {tt.freeSheetExplain ?? 'לקוחות באזור יראו שהתפנה לך מקום השבוע, ויוכלו להזמין אותך ישר לשעה הזאת.'}
@@ -232,9 +232,9 @@ export default function FreeSlotSheet({ visible, onClose, uid, mine }: {
                   accessibilityRole="button"
                   disabled={saving}
                   onPress={save}
-                  style={{ backgroundColor: saving ? C.textSub : FREE_TEAL, borderRadius: 14, paddingVertical: 14, alignItems: 'center' }}
+                  style={{ ...BTN, backgroundColor: saving ? C.textSub : FREE_TEAL }}
                 >
-                  <T style={{ fontSize: 16, fontWeight: '900', color: '#fff' }}>
+                  <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>
                     {saving ? '…' : editing.id
                       ? (tt.freeSave ?? 'שמירה')
                       : String(tt.freePublish ?? 'פרסום מקום {n}').replace('{n}', String(spotNumber))}

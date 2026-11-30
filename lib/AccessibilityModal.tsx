@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLanguage, TextScale, HC, T } from './LanguageContext';
+import { BTN, BTN_SM } from './buttonStyles';
 
 interface Props {
   visible: boolean;
@@ -144,8 +145,8 @@ const ms = StyleSheet.create({
   thumb:        { width: 21, height: 21, borderRadius: 11, backgroundColor: '#FFF', alignSelf: 'flex-start', elevation: 2 },
   thumbOn:      { alignSelf: 'flex-end' },
   scaleBtns:    { flexDirection: 'row', gap: 6 },
-  scaleBtn:     { width: 44, height: 40, borderRadius: 10, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  scaleBtn:     { ...BTN_SM, width: 48, paddingHorizontal: 0, borderWidth: 1.5 },
   scaleBtnText: { fontWeight: '800' },
-  closeBtn:     { marginTop: 8, borderRadius: 14, borderWidth: 2, paddingVertical: 14, alignItems: 'center' },
-  closeBtnText: { fontSize: 15, fontWeight: '700' },
+  closeBtn:     { ...BTN, marginTop: 8, borderWidth: 2 },
+  closeBtnText: { fontSize: 15, fontWeight: '800' },
 });

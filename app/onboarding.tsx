@@ -8,6 +8,7 @@ import { useRouter } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import { useLanguage, T, useAppColors } from '../lib/LanguageContext';
 import { isRtlNow } from '../lib/trNow';
+import { BTN } from '../lib/buttonStyles';
 
 const { width: W, height: H } = Dimensions.get('window');
 
@@ -151,7 +152,7 @@ const s = StyleSheet.create({
   dot:     { height: 8, borderRadius: 4 },
   dotActive:  { width: 24 },
   dotInactive:{ width: 8, backgroundColor: '#CBD5E1' },
-  nextBtn: { width: '100%', borderRadius: 16, paddingVertical: 16, alignItems: 'center', elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } },
+  nextBtn: { ...BTN, width: '100%', elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } },
   nextTxt: { fontSize: 17, fontWeight: '900', color: '#fff', letterSpacing: 0.3 },
   brand:   { fontSize: 13, color: '#94A3B8', fontWeight: '600', marginTop: -8 },
 });

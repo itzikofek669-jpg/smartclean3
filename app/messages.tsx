@@ -34,24 +34,24 @@ import { voiceFileName } from '../lib/voiceFile';
 import { Image } from 'expo-image';
 import { chatPreview } from '../lib/chatPreview';
 import { useLanguage, T, useAppColors, AppColors } from '../lib/LanguageContext';
-import BackIcon from '../lib/BackIcon';
+import HeaderButton, { CHAT_BTN, CHAT_BTN_TEXT, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 
 // expo-audio — הקלטה והשמעה של הודעות קוליות (SDK 54, מחליף את expo-av)
 import { useAudioRecorder, createAudioPlayer, setAudioModeAsync, AudioModule } from 'expo-audio';
+import { BTN, BTN_SM } from '../lib/buttonStyles';
 
 
 function createCS(c: AppColors) {
   return StyleSheet.create({
     header:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.blueDark, padding: 16 },
-    closeBtn:    { minWidth: 42, paddingHorizontal: 12, height: 42, borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center' },
     headerTitle: { fontSize: 16, fontWeight: '800', color: c.white },
     bubble:      { maxWidth: '80%', padding: 12, borderRadius: 16 },
     bubbleMe:    { backgroundColor: c.white, borderWidth: 1, borderColor: c.blueBorder },
     bubbleOther: { backgroundColor: c.blue },
     inputRow:    { flexDirection: 'row', gap: 8, padding: 12, backgroundColor: c.white, borderTopWidth: 1, borderColor: c.blueBorder },
-    input:       { flex: 1, backgroundColor: c.bluePale, borderRadius: 10, padding: 10, fontSize: 14, color: c.textDark, borderWidth: 1, borderColor: c.blueBorder },
-    sendBtn:     { height: 42, paddingHorizontal: 14, backgroundColor: c.blue, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-    sendBtnText: { fontSize: 14, fontWeight: '800', color: c.white },
+    input:       { flex: 1, minHeight: 40, backgroundColor: c.bluePale, borderRadius: CHAT_FIELD_RADIUS, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, color: c.textDark, borderWidth: 1, borderColor: c.blueBorder },
+    sendBtn:     { ...CHAT_BTN, backgroundColor: c.blue },
+    sendBtnText: { ...CHAT_BTN_TEXT, color: c.white },
   });
 }
 
@@ -59,13 +59,12 @@ function createS(c: AppColors) {
   return StyleSheet.create({
     wrap:        { flex: 1, backgroundColor: c.bluePale },
     header:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.blueDark, padding: 16 },
-    backBtn:     { minWidth: 42, paddingHorizontal: 12, height: 42, borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center' },
     headerTitle: { fontSize: 18, fontWeight: '900', color: c.white },
     center:      { flex: 1, alignItems: 'center', justifyContent: 'center' },
     empty:       { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
     emptyTitle:  { fontSize: 18, fontWeight: '800', color: c.textDark, marginBottom: 8 },
     emptySub:    { fontSize: 14, color: c.textSub, textAlign: 'center', marginBottom: 24 },
-    goHomeBtn:   { backgroundColor: c.blue, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 28, alignItems: 'center', justifyContent: 'center' },
+    goHomeBtn:   { ...BTN, backgroundColor: c.blue, paddingHorizontal: 28 },
     goHomeBtnText:{ color: c.white, fontWeight: '800', fontSize: 15, textAlign: 'center' },
     convRow:     { backgroundColor: c.white, borderRadius: 14, padding: 14, flexDirection: 'row-reverse', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: c.blueBorder, elevation: 2 },
     convAvatar:  { width: 50, height: 50, borderRadius: 25, backgroundColor: c.blue, alignItems: 'center', justifyContent: 'center' },
@@ -75,8 +74,8 @@ function createS(c: AppColors) {
     convTime:    { fontSize: 11, color: c.textSub },
     // ה-✕ שמסתיר שיחה. שקט, כי כל שאר השורה פותחת אותה — הוא לא אמור
     // להתחרות בשם ובשורה האחרונה. כמו באתר (.conv-del).
-    convDel:     { minWidth: 28, paddingHorizontal: 8, height: 28, borderRadius: 14, backgroundColor: '#F3F6FA', alignItems: 'center', justifyContent: 'center' },
-    convDelText: { color: '#9AAFC4', fontSize: 13, fontWeight: '700', lineHeight: 15 },
+    convDel:     { ...BTN_SM, minWidth: 56, backgroundColor: '#F3F6FA' },
+    convDelText: { color: '#7C93AB', fontSize: 13, fontWeight: '800' },
   });
 }
 
@@ -571,25 +570,20 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
         {/* ── Header ── */}
         {msgSelecting ? (
           <View style={[cs.header, { backgroundColor: '#1E293B' }, flipSide && { flexDirection: 'row-reverse' }]}>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.closeBtn} onPress={cancelSelection} style={cs.closeBtn}>
-              <T style={{ color: '#fff', fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
-            </TouchableOpacity>
+            <HeaderButton label={trNow('closeBtn')} onPress={cancelSelection} />
             <T style={cs.headerTitle}>{t.selectedCount.replace('{n}', String(selectedMsgs.size))}</T>
-            <TouchableOpacity
+            <HeaderButton
+              label={deleting ? '…' : trNow('deleteBtn')}
               onPress={deleteSelected}
               disabled={deleting || selectedMsgs.size === 0}
-              style={[cs.closeBtn, { backgroundColor: selectedMsgs.size > 0 ? '#EF4444' : '#64748B' }]}
-            >
-              <T style={{ color: '#fff', fontSize: 14, fontWeight: '800' }}>{trNow('deleteBtn')}</T>
-            </TouchableOpacity>
+              tint={selectedMsgs.size > 0 ? '#EF4444' : undefined}
+            />
           </View>
         ) : (
           <View style={[cs.header, flipSide && { flexDirection: 'row-reverse' }]}>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.a11yBack} onPress={onClose} style={cs.closeBtn}>
-              <BackIcon size={24} color={C.white} />
-            </TouchableOpacity>
+            <HeaderButton label={trNow('wordBack')} accessibilityLabel={t.a11yBack} onPress={onClose} />
             <T style={cs.headerTitle}>{t.chatWithPrefix}{otherName}</T>
-            <View style={{ width: 36 }} />
+            <View style={{ width: 72 }} />
           </View>
         )}
 
@@ -670,16 +664,16 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                   disabled={deciding}
                   accessibilityRole="button"
                   accessibilityLabel={t.approveBookingBtn}
-                  style={{ flex: 1, backgroundColor: deciding ? '#9CA3AF' : '#16A34A', borderRadius: 12, paddingVertical: 11, alignItems: 'center' }}
+                  style={{ ...BTN, flex: 1, backgroundColor: deciding ? '#9CA3AF' : '#16A34A' }}
                   onPress={() => decide(true)}
                 >
-                  <T style={{ fontSize: 14, fontWeight: '900', color: '#fff' }}>{t.approveBookingBtn}</T>
+                  <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{t.approveBookingBtn}</T>
                 </TouchableOpacity>
                 <TouchableOpacity
                   disabled={deciding}
                   accessibilityRole="button"
                   accessibilityLabel={t.rejectBtn}
-                  style={{ flex: 1, backgroundColor: '#FEE2E2', borderRadius: 12, paddingVertical: 11, alignItems: 'center', borderWidth: 1.5, borderColor: '#FCA5A5', opacity: deciding ? 0.6 : 1 }}
+                  style={{ ...BTN, flex: 1, backgroundColor: '#FEE2E2', borderWidth: 1.5, borderColor: '#FCA5A5', opacity: deciding ? 0.6 : 1 }}
                   onPress={() => {
                     // עבודה מהלוח חוזרת ללוח ולא נמחקת — ההודעה אומרת מה יקרה.
                     const backToBoard = rejectionReleasesToBoard(pendingBooking);
@@ -695,7 +689,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                     );
                   }}
                 >
-                  <T style={{ fontSize: 14, fontWeight: '900', color: '#EF4444' }}>{t.rejectBtn}</T>
+                  <T style={{ fontSize: 15, fontWeight: '800', color: '#EF4444' }}>{t.rejectBtn}</T>
                 </TouchableOpacity>
               </View>
             </View>
@@ -772,8 +766,8 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
           {/* ── שורת כתיבה / מחיקה ── */}
           {msgSelecting ? (
             <View style={[cs.inputRow, { justifyContent: 'space-between', backgroundColor: '#FEF2F2', borderColor: '#FCA5A5' }]}>
-              <TouchableOpacity onPress={cancelSelection} style={{ paddingHorizontal: 16, paddingVertical: 10 }}>
-                <T style={{ color: '#64748B', fontWeight: '700', fontSize: 14 }}>{t.cancel}</T>
+              <TouchableOpacity onPress={cancelSelection} style={{ ...BTN_SM, paddingHorizontal: 16, backgroundColor: '#fff', borderWidth: 1, borderColor: '#FCA5A5' }}>
+                <T style={{ color: '#64748B', fontWeight: '800', fontSize: 13 }}>{t.cancel}</T>
               </TouchableOpacity>
               <T style={{ color: '#64748B', fontSize: 13, fontWeight: '600' }}>
                 {selectedMsgs.size > 0 ? `${selectedMsgs.size} ${t.msgsSelectedSuffix}` : t.tapToSelectMsg}
@@ -781,14 +775,12 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
               <TouchableOpacity
                 onPress={deleteSelected}
                 disabled={deleting || selectedMsgs.size === 0}
-                style={{
-                  backgroundColor: selectedMsgs.size > 0 ? '#EF4444' : '#E2E8F0',
-                  paddingHorizontal: 16, paddingVertical: 10, borderRadius: 10,
-                }}
+                style={{ ...BTN_SM, backgroundColor: selectedMsgs.size > 0 ? '#EF4444' : '#E2E8F0',
+ paddingHorizontal: 16 }}
               >
                 {deleting
                   ? <ActivityIndicator size="small" color="#fff" />
-                  : <T style={{ color: selectedMsgs.size > 0 ? '#fff' : '#94A3B8', fontWeight: '800', fontSize: 14 }}>{t.deleteBtn}</T>
+                  : <T style={{ color: selectedMsgs.size > 0 ? '#fff' : '#94A3B8', fontWeight: '800', fontSize: 13 }}>{t.deleteBtn}</T>
                 }
               </TouchableOpacity>
             </View>
@@ -812,20 +804,17 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                 onSubmitEditing={send}
               />
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.a11yAttachPhoto}
-                style={{ minWidth: 42, paddingHorizontal: 10, height: 42, backgroundColor: C.blueLight, borderRadius: 21, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: C.blueBorder }}
+                style={[CHAT_BTN, { backgroundColor: C.blueLight, borderWidth: 1.5, borderColor: C.blueBorder }]}
                 onPress={sendImage}
               >
-                <T style={{ fontSize: 13, fontWeight: '800', color: '#1E40AF' }}>{trNow('wordPhoto')}</T>
+                <T style={[CHAT_BTN_TEXT, { color: '#1E40AF' }]} numberOfLines={1}>{trNow('wordPhoto')}</T>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.a11yRecordVoice}
-                style={{
-                  minWidth: 42, paddingHorizontal: 10, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center',
-                  backgroundColor: isRecording ? '#EF4444' : '#25D366',
-                }}
+                style={[CHAT_BTN, { backgroundColor: isRecording ? '#EF4444' : '#25D366' }]}
                 onPressIn={startRecording}
                 onPressOut={stopAndSendRecording}
               >
-                <T style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>{trNow('wordRecord')}</T>
+                <T style={[CHAT_BTN_TEXT, { color: '#fff' }]} numberOfLines={1}>{trNow('wordRecord')}</T>
               </TouchableOpacity>
             </View>
           )}
@@ -834,9 +823,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
         {/* מציג תמונה במסך מלא */}
         <Modal visible={!!viewerUri} transparent animationType="fade" onRequestClose={() => setViewerUri(null)}>
           <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', alignItems: 'center', justifyContent: 'center' }} activeOpacity={1} onPress={() => setViewerUri(null)}>
-            <TouchableOpacity style={{ position: 'absolute', top: 50, end: 20, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20, padding: 10, zIndex: 10 }} onPress={() => setViewerUri(null)}>
-              <T style={{ color: '#fff', fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
-            </TouchableOpacity>
+            <HeaderButton label={trNow('closeBtn')} onPress={() => setViewerUri(null)} style={{ position: 'absolute', top: 50, end: 20, zIndex: 10 }} />
             {viewerUri && (
               <Image source={{ uri: viewerUri }} style={{ width: '92%', height: '75%' }} contentFit="contain" />
             )}
@@ -1038,30 +1025,22 @@ export default function MessagesScreen() {
       {/* ── Header ── */}
       {convSelecting ? (
         <View style={[s.header, { paddingTop: (Platform.OS === 'ios' ? insets.top : (StatusBar.currentHeight || 0)) + 12, backgroundColor: '#1E293B' }, flipSide && { flexDirection: 'row-reverse' }]}>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.closeBtn} onPress={cancelConvSelection} style={s.backBtn}>
-            <T style={{ color: C.white, fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
-          </TouchableOpacity>
+          <HeaderButton label={trNow('closeBtn')} onPress={cancelConvSelection} />
           <T style={s.headerTitle}>
             {selectedConvs.size > 0 ? t.convsSelected.replace('{n}', String(selectedConvs.size)) : t.selectConvs}
           </T>
-          <TouchableOpacity
+          <HeaderButton
+            label={convDeleting ? '…' : trNow('deleteBtn')}
             onPress={deleteSelectedConvs}
             disabled={convDeleting || selectedConvs.size === 0}
-            style={[s.backBtn, { backgroundColor: selectedConvs.size > 0 ? '#EF4444' : 'rgba(255,255,255,0.15)' }]}
-          >
-            {convDeleting
-              ? <ActivityIndicator size="small" color="#fff" />
-              : <T style={{ color: '#fff', fontSize: 14, fontWeight: '800' }}>{trNow('deleteBtn')}</T>
-            }
-          </TouchableOpacity>
+            tint={selectedConvs.size > 0 ? '#EF4444' : undefined}
+          />
         </View>
       ) : (
         <View style={[s.header, { paddingTop: (Platform.OS === 'ios' ? insets.top : (StatusBar.currentHeight || 0)) + 12 }, flipSide && { flexDirection: 'row-reverse' }]}>
-          <TouchableOpacity onPress={() => { if (router.canGoBack()) router.back(); else router.replace('/home'); }} style={s.backBtn}>
-            <BackIcon size={24} color={C.white} />
-          </TouchableOpacity>
+          <HeaderButton label={trNow('wordBack')} onPress={() => { if (router.canGoBack()) router.back(); else router.replace('/home'); }} />
           <T style={s.headerTitle}>{t.messagesTitle}</T>
-          <View style={{ width: 36 }} />
+          <View style={{ width: 72 }} />
         </View>
       )}
 
@@ -1158,11 +1137,11 @@ export default function MessagesScreen() {
               <TouchableOpacity
                 onPress={deleteSelectedConvs}
                 disabled={convDeleting}
-                style={{ backgroundColor: '#EF4444', borderRadius: 14, paddingVertical: 14, alignItems: 'center' }}
+                style={{ ...BTN, backgroundColor: '#EF4444' }}
               >
                 {convDeleting
                   ? <ActivityIndicator color="#fff" />
-                  : <T style={{ color: '#fff', fontWeight: '900', fontSize: 16 }}>{t.deleteConvsBtn.replace('{n}', String(selectedConvs.size))}</T>
+                  : <T style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>{t.deleteConvsBtn.replace('{n}', String(selectedConvs.size))}</T>
                 }
               </TouchableOpacity>
             </View>

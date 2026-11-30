@@ -13,6 +13,7 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
 import { Lang } from '../lib/translations';
+import { BTN, BTN_SM } from '../lib/buttonStyles';
 
 function createS(c: AppColors) {
   return StyleSheet.create({
@@ -22,7 +23,7 @@ function createS(c: AppColors) {
     title:        { fontSize: 32, fontWeight: '900', color: c.white, letterSpacing: -1 },
     subtitle:     { fontSize: 13, color: 'rgba(255,255,255,0.7)', marginTop: 4 },
 
-    langBtn:      { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14, backgroundColor: c.blueLight, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8, borderWidth: 1.5, borderColor: c.blueBorder },
+    langBtn:      { ...BTN_SM, flexDirection: 'row', gap: 8, marginTop: 14, backgroundColor: c.blueLight, paddingHorizontal: 16, borderWidth: 1.5, borderColor: c.blueBorder },
     langBtnFlag:  { fontSize: 18 },
     langBtnLabel: { fontSize: 14, fontWeight: '700', color: c.blue },
     langBtnArrow: { fontSize: 10, color: c.textSub, marginStart: 2 },
@@ -42,8 +43,8 @@ function createS(c: AppColors) {
     field:        { marginBottom: 16 },
     label:        { fontSize: 13, fontWeight: '700', color: c.textDark, marginBottom: 8, textAlign: 'right' },
     input:        { backgroundColor: c.blueLight, borderRadius: 12, padding: 14, fontSize: 15, color: c.textDark, borderWidth: 1, borderColor: c.blueBorder },
-    btn:          { backgroundColor: c.blue, borderRadius: 14, padding: 16, alignItems: 'center', marginTop: 8 },
-    btnText:      { fontSize: 16, fontWeight: '800', color: c.white },
+    btn:          { ...BTN, backgroundColor: c.blue, marginTop: 8 },
+    btnText:      { fontSize: 15, fontWeight: '800', color: c.white },
     divider:      { flexDirection: 'row', alignItems: 'center', marginVertical: 20, gap: 12 },
     dividerLine:  { flex: 1, height: 1, backgroundColor: c.blueBorder },
     dividerText:  { fontSize: 13, color: c.textSub, fontWeight: '600' },
@@ -52,12 +53,10 @@ function createS(c: AppColors) {
     checkboxChecked:  { backgroundColor: c.blue, borderColor: c.blue },
     checkmark:        { color: c.white, fontSize: 13, fontWeight: '900', lineHeight: 16 },
     rememberText:     { fontSize: 13, color: c.textDark, fontWeight: '600', flex: 1, textAlign: 'right' },
-    registerBtn:  { borderRadius: 14, padding: 16, alignItems: 'center', borderWidth: 1.5, borderColor: c.blue, marginBottom: 12 },
-    registerBtnText: { fontSize: 16, fontWeight: '700', color: c.blue },
+    registerBtn:  { ...BTN, borderWidth: 1.5, borderColor: c.blue, marginBottom: 12 },
+    registerBtnText: { fontSize: 15, fontWeight: '800', color: c.blue },
 
     socialRow:         { flexDirection: 'row', gap: 12, marginBottom: 16 },
-    socialBtnGoogle:   { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 12, paddingVertical: 11, paddingHorizontal: 8, borderWidth: 1.5, borderColor: '#DADCE0', backgroundColor: c.white, elevation: 2 },
-    socialBtnFacebook: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 12, paddingVertical: 11, paddingHorizontal: 8, backgroundColor: '#1877F2' },
     socialBtnTextGoogle:   { fontSize: 13, fontWeight: '700', color: '#3C4043' },
     socialBtnTextFacebook: { fontSize: 13, fontWeight: '700', color: c.white },
     googleIcon:   { fontSize: 16, fontWeight: '900', color: '#4285F4' },

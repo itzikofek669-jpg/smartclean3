@@ -1,5 +1,5 @@
 import { trNow } from '../lib/trNow';
-import BackIcon from '../lib/BackIcon';
+import HeaderButton, { CHAT_BTN, CHAT_BTN_TEXT, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { botReplyI18n, botWelcomeI18n, isBotLang, pickRelevantBooking } from '../lib/supportBotI18n';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -18,6 +18,7 @@ import { bookingAmount } from '../lib/bookingAmount';
 import { useRouter } from 'expo-router';
 import { useLanguage, T, rtlRows } from '../lib/LanguageContext';
 import { TAB_BAR_CONTENT_HEIGHT } from '../lib/BottomTabBar';
+import { BTN_SM } from '../lib/buttonStyles';
 
 const NAV_BAR_HEIGHT = Platform.OS === 'android'
   ? Math.max(0, Dimensions.get('screen').height - Dimensions.get('window').height - (StatusBar.currentHeight || 0))
@@ -1306,10 +1307,7 @@ export default function SupportScreen() {
 
       {/* Header */}
       <View style={[s.header, flipSide && { flexDirection: 'row-reverse' }]}>
-        <TouchableOpacity onPress={() => router.back()} style={s.backBtn}>
-          {/* The back arrow every other screen draws (lib/BackIcon); ‹ here pointed the other way. */}
-          <BackIcon size={26} color="#fff" />
-        </TouchableOpacity>
+        <HeaderButton label={trNow('wordBack')} onPress={() => router.back()} />
         <View style={s.headerCenter}>
           <View style={s.headerAvatar}>
           </View>
@@ -1375,8 +1373,6 @@ function createS(c: typeof C_DEFAULT) { return StyleSheet.create({
 
   // Header
   header:        { backgroundColor: c.blueDark, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, gap: 8 },
-  backBtn:       { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  backBtnText:   { color: '#fff', fontSize: 30, fontWeight: '300', marginTop: -3 },
   headerCenter:  { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
   headerAvatar:  { width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' },
   headerName:    { color: '#fff', fontSize: 16, fontWeight: '800' },
@@ -1404,8 +1400,8 @@ function createS(c: typeof C_DEFAULT) { return StyleSheet.create({
 
   // Quick replies
   qrWrap:        { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
-  qrChip:        { backgroundColor: c.white, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 6, borderWidth: 1.5, borderColor: c.blue },
-  qrChipText:    { fontSize: 12, fontWeight: '700', color: c.blue },
+  qrChip:        { ...BTN_SM, backgroundColor: c.white, paddingHorizontal: 12, borderWidth: 1.5, borderColor: c.blue },
+  qrChipText:    { fontSize: 13, fontWeight: '800', color: c.blue },
 
   // Typing
   typingWrap:    { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 6 },
@@ -1414,9 +1410,9 @@ function createS(c: typeof C_DEFAULT) { return StyleSheet.create({
 
   // Input bar
   inputBar:      { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.white, paddingHorizontal: 14, paddingVertical: 10, borderTopWidth: 1, borderTopColor: c.border },
-  textInput:     { flex: 1, backgroundColor: c.bg, borderRadius: 22, paddingHorizontal: 16, paddingVertical: 10, fontSize: 14, color: c.text, maxHeight: 80, borderWidth: 1, borderColor: c.border, textAlign: 'right' },
-  sendBtn:       { height: 44, paddingHorizontal: 14, borderRadius: 12, backgroundColor: c.blue, alignItems: 'center', justifyContent: 'center' },
-  sendBtnText:   { color: '#fff', fontSize: 14, fontWeight: '800' },
+  textInput:     { flex: 1, minHeight: 40, backgroundColor: c.bg, borderRadius: CHAT_FIELD_RADIUS, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: c.text, maxHeight: 80, borderWidth: 1, borderColor: c.border, textAlign: 'right' },
+  sendBtn:       { ...CHAT_BTN, backgroundColor: c.blue },
+  sendBtnText:   { ...CHAT_BTN_TEXT, color: '#fff' },
 }); }
 
 

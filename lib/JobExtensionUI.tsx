@@ -8,6 +8,7 @@ import {
   pendingExtension, type ExtensionRequest,
 } from './bookingAmount';
 import { answerExtension, ExtensionChangedError, requestExtension, withdrawExtension } from './jobExtension';
+import { BTN, BTN_SM } from './buttonStyles';
 
 /**
  * More time, with the client's approval — what each side sees of it.
@@ -137,9 +138,9 @@ function ExtensionPicker({ b, open, onClose }: { b: any; open: boolean; onClose:
             accessibilityRole="button"
             disabled={pick == null || busy}
             onPress={send}
-            style={{ backgroundColor: C.blue, borderRadius: 14, paddingVertical: 14, alignItems: 'center', opacity: pick == null || busy ? 0.5 : 1 }}
+            style={{ ...BTN, backgroundColor: C.blue, opacity: pick == null || busy ? 0.5 : 1 }}
           >
-            <T style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>{busy ? '…' : trNow('extSendBtn')}</T>
+            <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{busy ? '…' : trNow('extSendBtn')}</T>
           </TouchableOpacity>
           <TouchableOpacity accessibilityRole="button" onPress={close} style={{ alignItems: 'center', paddingVertical: 6 }}>
             <T style={{ fontSize: 14, color: C.textSub, textAlign: 'center' }}>{trNow('cancel')}</T>
@@ -197,8 +198,8 @@ export function ExtensionStrip({ b, forCleaner, allowAsk = true }: { b: any; for
             {trNow('extPendingCleaner', { h: hoursText(pending.hours), total: pending.total })}
           </T>
           <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={withdraw}
-            style={{ borderWidth: 1, borderColor: C.blue, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5, opacity: busy ? 0.5 : 1 }}>
-            <T style={{ fontSize: 12, fontWeight: '700', color: C.blue }}>{trNow('extWithdrawBtn')}</T>
+            style={{ ...BTN_SM, borderWidth: 1, borderColor: C.blue, paddingHorizontal: 10, opacity: busy ? 0.5 : 1 }}>
+            <T style={{ fontSize: 13, fontWeight: '800', color: C.blue }}>{trNow('extWithdrawBtn')}</T>
           </TouchableOpacity>
         </View>
       )}

@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { T, useAppColors, useLanguage } from './LanguageContext';
 import { SERVICE_ICONS, SERVICE_DESCRIPTIONS } from './serviceDescriptions';
 import { serviceLinesFor } from './serviceLines';
+import { BTN } from './buttonStyles';
 
 interface Props {
   serviceKey: string;
@@ -137,6 +138,6 @@ const styles = StyleSheet.create({
   cardTitle:    { fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' },
   line:         { flexDirection: 'row', justifyContent: 'center' },
   lineText:     { fontSize: 13, lineHeight: 22, textAlign: 'center' },
-  closeBtn:     { margin: 12, marginTop: 4, borderRadius: 12, paddingVertical: 10, alignItems: 'center' },
-  closeBtnText: { fontSize: 14, fontWeight: '800', color: '#fff' },
+  closeBtn:     { ...BTN, margin: 12, marginTop: 4 },
+  closeBtnText: { fontSize: 15, fontWeight: '800', color: '#fff' },
 });

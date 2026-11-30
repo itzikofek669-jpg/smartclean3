@@ -5,6 +5,7 @@ import {
   Alert, ScrollView, Modal, ActivityIndicator, Animated, Keyboard,
  Image as RNImage } from 'react-native';
 import TextInput from '../lib/DirTextInput';
+import HeaderButton from '../lib/HeaderButton';
 import { useAnimatedValue } from '../lib/useAnimatedValue';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -24,7 +25,6 @@ import {
 } from '../lib/validate';
 import { trNow } from '../lib/trNow';
 import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
-import BackIcon from '../lib/BackIcon';
 import { Lang } from '../lib/translations';
 import { TERMS_BY_LANG } from '../lib/terms';
 import ServiceInfoBtn from '../lib/ServiceInfoBtn';
@@ -35,6 +35,7 @@ import { sendVerificationEmail } from '../lib/emailVerification';
 import { confirmLangChange } from '../lib/confirmLang';
 import { cityFromAddress } from '../lib/cityFromAddress';
 import { CITY_COORDS } from '../lib/jobUtils';
+import { BTN, BTN_SM } from '../lib/buttonStyles';
 
 const NAV_BAR_HEIGHT = Platform.OS === 'android'
   ? Math.max(0, Dimensions.get('screen').height - Dimensions.get('window').height - (StatusBar.currentHeight || 0))
@@ -44,10 +45,9 @@ function createTM(c: AppColors) {
   return StyleSheet.create({
     header:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.blueDark, padding: 16 },
     title:       { fontSize: 17, fontWeight: '800', color: c.white },
-    closeBtn:    { minWidth: 36, paddingHorizontal: 10, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' },
     body:        { fontSize: 14, color: c.textDark, lineHeight: 24, textAlign: 'right' },
-    agreeBtn:    { backgroundColor: c.blue, borderRadius: 14, padding: 16, alignItems: 'center' },
-    agreeBtnText:{ fontSize: 16, fontWeight: '800', color: c.white },
+    agreeBtn:    { ...BTN, backgroundColor: c.blue },
+    agreeBtnText:{ fontSize: 15, fontWeight: '800', color: c.white },
   });
 }
 
@@ -55,7 +55,7 @@ function createS(c: AppColors) {
   return StyleSheet.create({
     wrap:            { flex: 1, backgroundColor: c.white },
     hero:            { alignItems: 'center', paddingTop: 8, paddingBottom: 4, position: 'relative', backgroundColor: c.white },
-    backBtn:         { position: 'absolute', top: 16, start: 16, width: 48, height: 48, borderRadius: 24, backgroundColor: c.blueLight, borderWidth: 1.5, borderColor: c.blueBorder, alignItems: 'center', justifyContent: 'center', zIndex: 10 },
+    backBtn:         { position: 'absolute', top: 16, start: 16, zIndex: 2 },
     logo:            { fontSize: 44, marginBottom: 8 },
     title:           { fontSize: 22, fontWeight: '800', color: c.white },
     card:            { backgroundColor: c.white, borderTopStartRadius: 32, borderTopEndRadius: 32, flex: 1 },
@@ -80,7 +80,7 @@ function createS(c: AppColors) {
     sectionTitle:    { fontSize: 13, fontWeight: '800', color: c.textDark, marginBottom: 10, marginTop: 4, textAlign: 'right' },
     pillRow:         { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
     availRow:        { flexDirection: 'row-reverse', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 10, borderBottomWidth: 1, borderBottomColor: c.blueBorder },
-    availDayBtn:     { minWidth: 56, height: 38, borderRadius: 10, paddingHorizontal: 8, backgroundColor: c.white, borderWidth: 1.5, borderColor: c.blueBorder, alignItems: 'center', justifyContent: 'center' },
+    availDayBtn:     { ...BTN_SM, minWidth: 56, paddingHorizontal: 8, backgroundColor: c.white, borderWidth: 1.5, borderColor: c.blueBorder },
     availDayBtnActive: { backgroundColor: c.blue, borderColor: c.blue },
     availDayText:    { fontSize: 12, fontWeight: '800', color: c.textDark },
     availDayTextActive: { color: c.white },
@@ -93,9 +93,9 @@ function createS(c: AppColors) {
     availTimeChipActive: { backgroundColor: c.blue, borderColor: c.blue },
     availTimeChipText: { fontSize: 12, fontWeight: '600', color: c.textDark },
     availTimeChipTextActive: { color: c.white },
-    pill:            { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, backgroundColor: c.white, borderWidth: 1.5, borderColor: c.blueBorder },
+    pill:            { ...BTN_SM, paddingHorizontal: 12, backgroundColor: c.white, borderWidth: 1.5, borderColor: c.blueBorder },
     pillActive:      { backgroundColor: c.blue, borderColor: c.blue },
-    pillText:        { fontSize: 12, fontWeight: '700', color: c.textDark, fontFamily: 'sans-serif' },
+    pillText:        { fontSize: 13, fontWeight: '800', color: c.textDark, fontFamily: 'sans-serif' },
     pillTextActive:  { color: c.white },
     termsBox:        { backgroundColor: c.blueLight, borderRadius: 14, padding: 14, marginBottom: 16, gap: 12, borderWidth: 1, borderColor: c.blueBorder },
     checkRow:        { flexDirection: 'row-reverse', alignItems: 'flex-start', gap: 10 },
@@ -104,9 +104,9 @@ function createS(c: AppColors) {
     checkMark:       { color: c.white, fontSize: 13, fontWeight: '900' },
     checkLabel:      { flex: 1, fontSize: 13, color: c.textDark, lineHeight: 20, textAlign: 'right' },
     checkLink:       { color: c.blue, fontWeight: '700', textDecorationLine: 'underline' },
-    btn:             { backgroundColor: c.blue, borderRadius: 14, padding: 16, alignItems: 'center', marginTop: 4 },
+    btn:             { ...BTN, backgroundColor: c.blue, marginTop: 4 },
     btnDisabled:     { backgroundColor: c.blueBorder },
-    btnText:         { fontSize: 16, fontWeight: '800', color: c.white },
+    btnText:         { fontSize: 15, fontWeight: '800', color: c.white },
     // Photo picker
     photoPickerWrap:        { alignItems: 'center', marginBottom: 20, gap: 8 },
     photoPickerBtn:         { width: 110, height: 110, borderRadius: 55, position: 'relative' },
@@ -171,9 +171,7 @@ function TermsModal({ visible, onClose, closeLabel, title, terms }: { visible: b
             the start of the line, ✕ at the end, in every language. */}
         <View style={[tm.header, { direction: 'ltr', flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
           <T style={tm.title}>{title}</T>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('closeBtn')} onPress={onClose} style={tm.closeBtn}>
-            <T style={{ color: C.white, fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
-          </TouchableOpacity>
+          <HeaderButton label={trNow('closeBtn')} onPress={onClose} />
         </View>
         <ScrollView contentContainerStyle={{ padding: 20 }}>
           <T style={tm.body}>{terms}</T>
@@ -781,9 +779,7 @@ export default function RegisterScreen() {
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
 
         <View style={s.hero}>
-          <TouchableOpacity style={s.backBtn} onPress={() => router.back()}>
-            <BackIcon size={28} color={C.blue} />
-          </TouchableOpacity>
+          <HeaderButton label={trNow('wordBack')} onDark={false} onPress={() => router.back()} style={s.backBtn} />
           <RNImage
             source={require('../assets/images/logo-ui.png')}
             style={kbOpen ? { width: 0, height: 0 } : { width: 280, height: 280, marginBottom: -40 }}

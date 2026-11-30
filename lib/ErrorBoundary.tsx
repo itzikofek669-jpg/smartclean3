@@ -3,6 +3,7 @@ import React, { Component, type ErrorInfo, type ReactNode } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
 import { logError } from './logError';
 import { router } from 'expo-router';
+import { BTN } from './buttonStyles';
 
 /**
  * Catches render-time crashes and shows a recoverable screen.
@@ -91,8 +92,8 @@ const s = StyleSheet.create({
   emoji: { fontSize: 44 },
   title: { fontSize: 20, fontWeight: '800', color: '#111' },
   body: { fontSize: 14, color: '#666', textAlign: 'center', maxWidth: 320, lineHeight: 20 },
-  btn: { marginTop: 10, backgroundColor: '#0D4F96', paddingHorizontal: 28, paddingVertical: 12, borderRadius: 12 },
-  btnText: { color: '#fff', fontWeight: '700', fontSize: 15 },
+  btn: { ...BTN, marginTop: 10, backgroundColor: '#0D4F96', paddingHorizontal: 28 },
+  btnText: { color: '#fff', fontWeight: '800', fontSize: 15 },
   stackBox: { marginTop: 18, maxHeight: 200, alignSelf: 'stretch' },
   stack: { fontSize: 10, color: '#999', writingDirection: 'ltr' },
 });

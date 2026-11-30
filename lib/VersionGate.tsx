@@ -6,6 +6,7 @@ import { db } from './firebase';
 import { useLanguage, T, useAppColors } from './LanguageContext';
 import { logError } from './logError';
 import { outdatedBuild, updateLinkFor, type AppVersionConfig } from './versionRule';
+import { BTN } from './buttonStyles';
 
 /**
  * "A new version is out — update to keep going." Covers every screen when this
@@ -75,6 +76,6 @@ const s = StyleSheet.create({
   },
   title:   { fontSize: 22, fontWeight: '900', textAlign: 'center', marginBottom: 12 },
   body:    { fontSize: 15, lineHeight: 22, textAlign: 'center', marginBottom: 18 },
-  btn:     { borderRadius: 14, paddingVertical: 14, paddingHorizontal: 28, minWidth: 250, alignItems: 'center' },
-  btnText: { color: '#fff', fontSize: 16, fontWeight: '800' },
+  btn:     { ...BTN, paddingHorizontal: 28, minWidth: 250 },
+  btnText: { color: '#fff', fontSize: 15, fontWeight: '800' },
 });

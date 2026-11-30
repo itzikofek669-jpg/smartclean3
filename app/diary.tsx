@@ -16,6 +16,7 @@ import {
   collection, query, where, onSnapshot, doc, addDoc, updateDoc, deleteDoc,
 } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
+import HeaderButton from '../lib/HeaderButton';
 import { logError } from '../lib/logError';
 import { useLanguage, useAppColors, T, type AppColors } from '../lib/LanguageContext';
 import { chevron, trNow, trLang } from '../lib/trNow';
@@ -27,6 +28,7 @@ import {
 import { levelProgress, levelName as levelNameIn, levelNeedsText, levelExplain } from '../lib/retention';
 import { activeFreeSlots } from '../lib/freeSlots';
 import { FREE_TEAL_BG, FREE_TEAL_TEXT } from '../lib/FreeSlotSheet';
+import { BTN } from '../lib/buttonStyles';
 
 /** A city key in the screen's language — own keys only, so typed text such as
  *  "__proto__" can't come back as an object and crash the render (review 26.11.2026). */
@@ -234,9 +236,7 @@ export default function DiaryScreen() {
           background the white clock and battery were invisible (25.11.2026). */}
       <View style={{ height: Platform.OS === 'ios' ? insets.top : (StatusBar.currentHeight || 0), backgroundColor: C.blueDark }} />
       <View style={{ backgroundColor: C.blueDark, flexDirection: 'row-reverse', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, gap: 8 }}>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={tt.diaryBack ?? 'חזרה'} onPress={() => router.back()} style={{ minWidth: 40, paddingHorizontal: 8, height: 40, alignItems: 'center', justifyContent: 'center' }}>
-          <T style={{ fontSize: 13, color: '#fff', fontWeight: '800' }}>{trNow('wordBack')}</T>
-        </TouchableOpacity>
+        <HeaderButton label={trNow('wordBack')} accessibilityLabel={tt.diaryBack ?? 'חזרה'} onPress={() => router.back()} />
         <T style={{ flex: 1, fontSize: 18, fontWeight: '900', color: '#fff', textAlign: 'right' }}>{tt.diaryTitle ?? 'יומן עבודה'}</T>
       </View>
 
@@ -269,8 +269,8 @@ export default function DiaryScreen() {
           </View>
         </View>
 
-        <TouchableOpacity accessibilityRole="button" onPress={openNew} style={{ backgroundColor: C.blue, borderRadius: 14, paddingVertical: 14, alignItems: 'center' }}>
-          <T style={{ fontSize: 16, fontWeight: '900', color: '#fff' }}>＋ {tt.diaryAddBtn ?? 'עבודה פרטית'}</T>
+        <TouchableOpacity accessibilityRole="button" onPress={openNew} style={{ ...BTN, backgroundColor: C.blue }}>
+          <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>＋ {tt.diaryAddBtn ?? 'עבודה פרטית'}</T>
         </TouchableOpacity>
 
         {loadError && (
@@ -369,12 +369,12 @@ export default function DiaryScreen() {
                   <Label C={C}>{tt.diaryNotes ?? 'הערות (לא חובה)'}</Label>
                   <TextInput style={[input, { minHeight: 64, textAlignVertical: 'top' }]} multiline value={form.notes} maxLength={500} onChangeText={v => setForm(f => f && { ...f, notes: v })} />
                   {!!formError && <T style={{ fontSize: 13, color: C.error, textAlign: 'right', marginTop: 6 }} accessibilityLiveRegion="polite">{formError}</T>}
-                  <TouchableOpacity accessibilityRole="button" disabled={saving} onPress={save} style={{ backgroundColor: saving ? C.textSub : C.blue, borderRadius: 14, paddingVertical: 14, alignItems: 'center', marginTop: 12 }}>
-                    <T style={{ fontSize: 16, fontWeight: '900', color: '#fff' }}>{saving ? '…' : (tt.diarySave ?? 'שמירה')}</T>
+                  <TouchableOpacity accessibilityRole="button" disabled={saving} onPress={save} style={{ ...BTN, backgroundColor: saving ? C.textSub : C.blue, marginTop: 12 }}>
+                    <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{saving ? '…' : (tt.diarySave ?? 'שמירה')}</T>
                   </TouchableOpacity>
                   {!!form.id && form.repeat !== 'once' && !!form.occurrence && (
-                    <TouchableOpacity accessibilityRole="button" onPress={skipOne} style={{ borderRadius: 14, borderWidth: 1.5, borderColor: C.blueBorder, paddingVertical: 12, alignItems: 'center', marginTop: 6 }}>
-                      <T style={{ fontSize: 14, fontWeight: '800', color: C.textDark }}>
+                    <TouchableOpacity accessibilityRole="button" onPress={skipOne} style={{ ...BTN, borderWidth: 1.5, borderColor: C.blueBorder, marginTop: 6 }}>
+                      <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark }}>
                         {String(tt.diarySkipOne ?? 'רק הביקור של {date} לא מתקיים').replace('{date}', formatJobDate(form.occurrence))}
                       </T>
                     </TouchableOpacity>

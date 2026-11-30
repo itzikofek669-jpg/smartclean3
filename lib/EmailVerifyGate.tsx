@@ -9,6 +9,7 @@ import { mustVerifyEmail, sendVerificationEmail } from './emailVerification';
 import { useLanguage, T, useAppColors } from './LanguageContext';
 import { BACK_ARROW } from './BackIcon';
 import { logError } from './logError';
+import { BTN } from './buttonStyles';
 
 /**
  * מחזיק חשבון שלא אומת בפתח — בלי לנתק אותו.
@@ -190,8 +191,8 @@ const s = StyleSheet.create({
   body:     { fontSize: 15, lineHeight: 22, textAlign: 'center', marginBottom: 18 },
   email:    { fontSize: 16, fontWeight: '800', textAlign: 'center', marginBottom: 16 },
   note:     { fontSize: 14, textAlign: 'center', marginBottom: 14 },
-  btn:      { borderRadius: 14, paddingVertical: 14, paddingHorizontal: 28, minWidth: 250, alignItems: 'center' },
-  btnText:  { color: '#fff', fontSize: 16, fontWeight: '900' },
+  btn:      { ...BTN, paddingHorizontal: 28, minWidth: 250 },
+  btnText:  { color: '#fff', fontSize: 15, fontWeight: '800' },
   linkBtn:  { marginTop: 14, padding: 6 },
   linkText: { fontSize: 15, fontWeight: '700' },
 });

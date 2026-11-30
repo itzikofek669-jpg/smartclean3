@@ -27,6 +27,7 @@ import { replacedByEdit } from '../lib/bookingOrigin';
 import { bookingAmount } from '../lib/bookingAmount';
 import { pairRetention, repeatRate, GONE_AFTER_DAYS } from '../lib/retention';
 import { logError } from '../lib/logError';
+import { BTN, BTN_SM } from '../lib/buttonStyles';
 
 // ─── Palette ──────────────────────────────────────────────────────────────────
 const C_DEFAULT = {
@@ -723,14 +724,14 @@ export default function AdminScreen() {
                   <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', gap: 8 }}>
                     {!r.resolved && (
                       <TouchableOpacity
-                        style={{ flex: 1, backgroundColor: C_DEFAULT.green, borderRadius: 10, paddingVertical: 10, alignItems: 'center' }}
+                        style={{ ...BTN_SM, flex: 1, backgroundColor: C_DEFAULT.green }}
                         onPress={() => handleResolveReport(r.id)}
                       >
                         <T style={{ fontSize: 13, fontWeight: '800', color: '#fff' }}>סמן כטופל</T>
                       </TouchableOpacity>
                     )}
                     <TouchableOpacity
-                      style={{ flex: 1, backgroundColor: C_DEFAULT.redBg, borderRadius: 10, paddingVertical: 10, alignItems: 'center', borderWidth: 1, borderColor: C_DEFAULT.red }}
+                      style={{ ...BTN_SM, flex: 1, backgroundColor: C_DEFAULT.redBg, borderWidth: 1, borderColor: C_DEFAULT.red }}
                       onPress={() => handleDeleteReport(r.id)}
                     >
                       <T style={{ fontSize: 13, fontWeight: '800', color: C_DEFAULT.red }}>מחק</T>
@@ -948,15 +949,15 @@ function createS(c: typeof C_DEFAULT) { return StyleSheet.create({
   header:           { backgroundColor: c.blueDark, paddingHorizontal: 20, paddingVertical: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   headerTitle:      { fontSize: 19, fontWeight: '900', color: '#fff' },
   headerSub:        { fontSize: 12, color: 'rgba(255,255,255,0.65)', marginTop: 3 },
-  logoutBtn:        { backgroundColor: 'rgba(255,255,255,0.18)', borderRadius: 10, paddingHorizontal: 16, paddingVertical: 9, alignItems: 'center', justifyContent: 'center' },
+  logoutBtn:        { ...BTN_SM, minWidth: 72, backgroundColor: 'rgba(255,255,255,0.18)', paddingHorizontal: 14 },
   logoutBtnText:    { color: '#fff', fontWeight: '800', fontSize: 13, textAlign: 'center' },
 
   // Tabs
-  tabsScroll:       { backgroundColor: c.card, maxHeight: 54, borderBottomWidth: 1, borderBottomColor: c.border },
+  tabsScroll:       { backgroundColor: c.card, maxHeight: 60, borderBottomWidth: 1, borderBottomColor: c.border },
   tabsWrap:         { paddingHorizontal: 12, paddingVertical: 9, gap: 8, flexDirection: 'row', alignItems: 'center' },
-  tabBtn:           { paddingHorizontal: 16, paddingVertical: 7, borderRadius: 20, backgroundColor: c.bg, alignItems: 'center', justifyContent: 'center' },
+  tabBtn:           { ...BTN_SM, paddingHorizontal: 16, backgroundColor: c.bg },
   tabBtnActive:     { backgroundColor: c.blue },
-  tabBtnText:       { fontSize: 13, fontWeight: '700', color: c.sub },
+  tabBtnText:       { fontSize: 13, fontWeight: '800', color: c.sub },
   tabBtnTextActive: { color: '#fff' },
 
   // Layout
@@ -1035,12 +1036,12 @@ function createS(c: typeof C_DEFAULT) { return StyleSheet.create({
   userSub:          { fontSize: 12, color: c.sub },
   blockedBadge:     { backgroundColor: c.redBg, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2 },
   blockedBadgeText: { fontSize: 11, fontWeight: '700', color: c.red },
-  blockBtn:         { backgroundColor: c.redBg, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1.5, borderColor: c.red, alignItems: 'center', justifyContent: 'center' },
-  blockBtnText:     { fontSize: 12, fontWeight: '800', color: c.red, textAlign: 'center' },
+  blockBtn:         { ...BTN_SM, backgroundColor: c.redBg, paddingHorizontal: 12, borderWidth: 1.5, borderColor: c.red },
+  blockBtnText:     { fontSize: 13, fontWeight: '800', color: c.red, textAlign: 'center' },
   unblockBtn:       { backgroundColor: c.greenBg, borderColor: c.green },
   unblockBtnText:   { color: c.green },
-  deleteBtn:        { backgroundColor: c.red, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, alignItems: 'center', justifyContent: 'center' },
-  deleteBtnText:    { fontSize: 12, fontWeight: '800', color: '#fff', textAlign: 'center' },
+  deleteBtn:        { ...BTN_SM, backgroundColor: c.red, paddingHorizontal: 12 },
+  deleteBtnText:    { fontSize: 13, fontWeight: '800', color: '#fff', textAlign: 'center' },
 
   // Booking card
   bookingCard:      { backgroundColor: c.card, borderRadius: 14, padding: 14, flexDirection: 'row', alignItems: 'flex-start', gap: 10, elevation: 2, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 4, shadowOffset: { width: 0, height: 1 } },
@@ -1048,16 +1049,14 @@ function createS(c: typeof C_DEFAULT) { return StyleSheet.create({
   bookingParties:   { fontSize: 14, fontWeight: '700', color: c.text },
   bookingSub:       { fontSize: 12, color: c.sub },
   bookingAmount:    { fontSize: 13, color: c.blue, fontWeight: '700' },
-  cancelBtn:        { backgroundColor: c.redBg, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1.5, borderColor: c.red, alignItems: 'center', justifyContent: 'center' },
-  cancelBtnText:    { fontSize: 12, fontWeight: '800', color: c.red, textAlign: 'center' },
+  cancelBtn:        { ...BTN_SM, backgroundColor: c.redBg, paddingHorizontal: 12, borderWidth: 1.5, borderColor: c.red },
+  cancelBtnText:    { fontSize: 13, fontWeight: '800', color: c.red, textAlign: 'center' },
 
   // Tools
   fieldLabel:       { fontSize: 13, fontWeight: '700', color: c.text },
   input:            { backgroundColor: c.bg, borderRadius: 10, borderWidth: 1.5, borderColor: c.border, paddingHorizontal: 14, paddingVertical: 12, fontSize: 14, color: c.text, marginBottom: 12, textAlign: 'right' },
-  bigBtn:           { backgroundColor: c.blue, borderRadius: 14, paddingVertical: 15, alignItems: 'center', marginTop: 4 },
-  bigBtnText:       { color: '#fff', fontWeight: '900', fontSize: 15 },
-  addBtn:           { backgroundColor: c.blue, borderRadius: 10, width: 48, alignItems: 'center', justifyContent: 'center' },
-  addBtnText:       { color: '#fff', fontWeight: '900', fontSize: 24 },
+  bigBtn:           { ...BTN, backgroundColor: c.blue, marginTop: 4 },
+  bigBtnText:       { color: '#fff', fontWeight: '800', fontSize: 15 },
   promoRow:         { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: c.border },
   promoChip:        { backgroundColor: c.blueLight, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 5, borderWidth: 1.5, borderColor: c.blue },
   promoChipText:    { fontSize: 13, fontWeight: '900', color: c.blue, letterSpacing: 1 },

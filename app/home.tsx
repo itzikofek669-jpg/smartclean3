@@ -1,7 +1,7 @@
 import { addressText } from '../lib/addressText';
+import HeaderButton, { CHAT_BTN, CHAT_BTN_TEXT, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import BackIcon from '../lib/BackIcon';
 import { signOutOfDevice } from '../lib/signOutDevice';
 import { pushSilence } from '../lib/pushState';
 import { turnPushOn, pushPermission } from '../lib/pushSwitch';
@@ -130,6 +130,7 @@ import { voiceFileName } from '../lib/voiceFile';
 import { logError } from '../lib/logError';
 import { pendingExtension, bookingAmount, termsBeforeExtension } from '../lib/bookingAmount';
 import { ExtensionAskSheet } from '../lib/JobExtensionUI';
+import { BTN, BTN_SM } from '../lib/buttonStyles';
 
 /** A city key in the screen's language — own keys only, so typed text such as
  *  "__proto__" can't come back as an object and crash the render (review 26.11.2026). */
@@ -983,9 +984,9 @@ function ReviewsModal({ cleaner, visible, onClose }: any) {
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
         <View style={s.modalHeader}>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('closeBtn')} onPress={onClose} style={s.closeBtn}><T style={{ color: C.white, fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T></TouchableOpacity>
+          <HeaderButton label={trNow('closeBtn')} onPress={onClose} />
           <T style={s.modalTitle}>{t.reviewsSuffix} — {cleaner.name}</T>
-          <View style={{ width: 36 }} />
+          <View style={{ width: 72 }} />
         </View>
         <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
           <View style={s.ratingBigCard}>
@@ -1149,9 +1150,9 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
         <View style={s.profileHeader}>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yBack')} onPress={onClose} style={s.closeBtn}><BackIcon size={24} color={C.white} /></TouchableOpacity>
+          <HeaderButton label={trNow('wordBack')} accessibilityLabel={trNow('a11yBack')} onPress={onClose} />
           <T style={s.profileHeaderTitle}>{t.cleanerProfileTitle}</T>
-          <View style={{ width: 36 }} />
+          <View style={{ width: 72 }} />
         </View>
         <ScrollView ref={scrollRef} contentContainerStyle={{ paddingBottom: insets.bottom + 100 }}>
           <View style={s.profileHero}>
@@ -1596,7 +1597,7 @@ function CalendarPicker({ visible, value, onChange, onClose }: {
 
             {/* Close */}
             <TouchableOpacity onPress={onClose}
-              style={{ marginTop:14, backgroundColor:'#F1F5F9', borderRadius:12, padding:12, alignItems:'center' }}>
+              style={{ ...BTN, marginTop:14, backgroundColor:'#F1F5F9' }}>
               <T style={{ color:'#64748B', fontWeight:'700' }}>{t.closeBtn}</T>
             </TouchableOpacity>
         </View>
@@ -2065,11 +2066,9 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: C.blueDark, padding: 16 }}>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('closeBtn')} onPress={onClose} style={{ minWidth: 36, paddingHorizontal: 10, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' }}>
-            <T style={{ color: '#fff', fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
-          </TouchableOpacity>
+          <HeaderButton label={trNow('closeBtn')} onPress={onClose} />
           <T style={{ fontSize: 17, fontWeight: '900', color: '#fff' }}>{editJob?.id ? `${(t as any).editJobTitle ?? 'עריכת מודעה'}` : `${(t as any).postJobTitle ?? 'פרסם עבודה פתוחה'}`}</T>
-          <View style={{ width: 36 }} />
+          <View style={{ width: 72 }} />
         </View>
         {/* הפער נמדד: ה-pageSheet מתחיל מתחת לשורת המצב, ובלעדיו המקלדת מכסה את
             הכפתור הקבוע שבתחתית. */}
@@ -2267,8 +2266,8 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
           ) : tried && !!missing && (
             <T style={{ color: '#B45309', fontSize: 13, fontWeight: '800', textAlign: 'center' }}>{missing}</T>
           )}
-          <TouchableOpacity disabled={busy || photoBusy} onPress={pressPublish} style={{ backgroundColor: !busy && !photoBusy ? C.green : C.grayBorder, borderRadius: 14, paddingVertical: 14, alignItems: 'center' }}>
-            <T style={{ color: '#fff', fontWeight: '900', fontSize: 15 }}>{busy ? '…' : editJob?.id ? `${(t as any).saveChangesBtn ?? 'שמור שינויים'}` : `${(t as any).postJobBtn ?? 'פרסם עבודה'}`}</T>
+          <TouchableOpacity disabled={busy || photoBusy} onPress={pressPublish} style={{ ...BTN, backgroundColor: !busy && !photoBusy ? C.green : C.grayBorder }}>
+            <T style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>{busy ? '…' : editJob?.id ? `${(t as any).saveChangesBtn ?? 'שמור שינויים'}` : `${(t as any).postJobBtn ?? 'פרסם עבודה'}`}</T>
           </TouchableOpacity>
         </View>
         </KeyboardAvoidingView>
@@ -2436,13 +2435,13 @@ function InlineBookingChat({ open, onToggle, messages, text, onChangeText, onSen
           <KeyboardAvoidingView behavior="padding">
             <View style={{ flexDirection: 'row', gap: 6, padding: 10, borderTopWidth: 1, borderColor: '#F3F4F6', alignItems: 'center' }}>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn}
-                style={{ height: 38, paddingHorizontal: 12, borderRadius: 11, backgroundColor: accentColor, alignItems: 'center', justifyContent: 'center', opacity: text.trim() ? 1 : 0.5 }}
+                style={[CHAT_BTN, { backgroundColor: accentColor, opacity: text.trim() ? 1 : 0.5 }]}
                 onPress={onSend}
               >
-                <T style={{ color: '#fff', fontSize: 13, fontWeight: '800' }} numberOfLines={1}>{(t as any).sendBtn}</T>
+                <T style={[CHAT_BTN_TEXT, { color: '#fff' }]} numberOfLines={1}>{(t as any).sendBtn}</T>
               </TouchableOpacity>
               <TextInput
-                style={{ flex: 1, backgroundColor: '#F9FAFB', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, color: '#1F2937', borderWidth: 1, borderColor: '#E5E7EB' }}
+                style={{ flex: 1, minHeight: 40, backgroundColor: '#F9FAFB', borderRadius: CHAT_FIELD_RADIUS, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, color: '#1F2937', borderWidth: 1, borderColor: '#E5E7EB' }}
                 placeholder={t.chatInputPh}
                 value={text}
                 onChangeText={onChangeText}
@@ -2454,21 +2453,21 @@ function InlineBookingChat({ open, onToggle, messages, text, onChangeText, onSen
               {/* תמונה */}
               {onSendImage && (
                 <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yAttachPhoto')}
-                  style={{ minWidth: 38, paddingHorizontal: 10, height: 38, borderRadius: 19, backgroundColor: '#EEF2FF', borderWidth: 1, borderColor: '#C7D2FE', alignItems: 'center', justifyContent: 'center' }}
+                  style={[CHAT_BTN, { backgroundColor: '#EEF2FF', borderWidth: 1.5, borderColor: '#C7D2FE' }]}
                   onPress={onSendImage}
                 >
-                  <T style={{ fontSize: 12, fontWeight: '800', color: '#3730A3' }}>{trNow('wordPhoto')}</T>
+                  <T style={[CHAT_BTN_TEXT, { color: '#3730A3' }]} numberOfLines={1}>{trNow('wordPhoto')}</T>
                 </TouchableOpacity>
               )}
               {/* הקלטה קולית — לחיצה ארוכה */}
               {onStartRecording && onStopRecording && (
                 <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yRecordVoice')}
-                  style={{ minWidth: 38, paddingHorizontal: 10, height: 38, borderRadius: 19, backgroundColor: isRecording ? '#EF4444' : '#25D366', alignItems: 'center', justifyContent: 'center' }}
+                  style={[CHAT_BTN, { backgroundColor: isRecording ? '#EF4444' : '#25D366' }]}
                   onPressIn={onStartRecording}
                   onPressOut={onStopRecording}
                   activeOpacity={0.8}
                 >
-                  <T style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>{trNow('wordRecord')}</T>
+                  <T style={[CHAT_BTN_TEXT, { color: '#fff' }]} numberOfLines={1}>{trNow('wordRecord')}</T>
                 </TouchableOpacity>
               )}
             </View>
@@ -3342,26 +3341,26 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
           <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: insets.bottom + 12, gap: 8 }}>
             {/* כפתור ביטול */}
             <TouchableOpacity
-              style={{ backgroundColor: cancellingBooking ? '#D1D5DB' : '#FEE2E2', borderRadius: 14, paddingVertical: 12, width: '100%', alignItems: 'center', borderWidth: 1.5, borderColor: '#FCA5A5' }}
+              style={{ ...BTN, backgroundColor: cancellingBooking ? '#D1D5DB' : '#FEE2E2', width: '100%', borderWidth: 1.5, borderColor: '#FCA5A5' }}
               onPress={handleCancelPending}
               disabled={cancellingBooking}
             >
-              <T style={{ fontSize: 16, fontWeight: '800', color: cancellingBooking ? '#9CA3AF' : '#DC2626' }}>
+              <T style={{ fontSize: 15, fontWeight: '800', color: cancellingBooking ? '#9CA3AF' : '#DC2626' }}>
                 {cancellingBooking ? t.cancellingText : t.cancelBookingBtn}
               </T>
             </TouchableOpacity>
 
             {/* כפתור ההזמנות שלי */}
             <TouchableOpacity
-              style={{ backgroundColor: '#fff', borderRadius: 14, paddingVertical: 11, width: '100%', alignItems: 'center', borderWidth: 1, borderColor: '#D1D5DB' }}
+              style={{ ...BTN, backgroundColor: '#fff', width: '100%', borderWidth: 1, borderColor: '#D1D5DB' }}
               onPress={() => { handleClose(); pushAfterSheet(router, '/profile'); }}
             >
-              <T style={{ fontSize: 14, fontWeight: '700', color: '#6B7280' }}>{t.viewMyBookings}</T>
+              <T style={{ fontSize: 15, fontWeight: '800', color: '#6B7280' }}>{t.viewMyBookings}</T>
             </TouchableOpacity>
 
             {/* כפתור חזרה למסך הבית */}
             <TouchableOpacity
-              style={{ backgroundColor: '#fff', borderRadius: 14, paddingVertical: 11, width: '100%', alignItems: 'center', borderWidth: 1, borderColor: '#D1D5DB', flexDirection: 'row', justifyContent: 'center', gap: 8 }}
+              style={{ ...BTN, backgroundColor: '#fff', width: '100%', borderWidth: 1, borderColor: '#D1D5DB', flexDirection: 'row', gap: 8 }}
               onPress={handleClose}
             >
               <Text style={{ fontSize: 15, fontWeight: '700', color: '#374151' }}>{t.backToHome || 'חזור למסך הבית'}</Text>
@@ -3439,18 +3438,18 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
           <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: insets.bottom + 12, gap: 8 }}>
             {/* כפתור ההזמנות שלי */}
             <TouchableOpacity
-              style={{ backgroundColor: '#2563EB', borderRadius: 14, paddingVertical: 12, paddingHorizontal: 32, width: '100%', alignItems: 'center' }}
+              style={{ ...BTN, backgroundColor: '#2563EB', paddingHorizontal: 32, width: '100%' }}
               onPress={() => { handleClose(); pushAfterSheet(router, '/profile'); }}
             >
-              <T style={{ fontSize: 16, fontWeight: '900', color: '#fff' }}>{t.viewMyBookings}</T>
+              <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{t.viewMyBookings}</T>
             </TouchableOpacity>
 
             {/* כפתור חזרה למסך הבית */}
             <TouchableOpacity
-              style={{ backgroundColor: '#fff', borderRadius: 14, paddingVertical: 11, paddingHorizontal: 32, width: '100%', alignItems: 'center', borderWidth: 1, borderColor: '#D1D5DB', flexDirection: 'row', justifyContent: 'center', gap: 8 }}
+              style={{ ...BTN, backgroundColor: '#fff', paddingHorizontal: 32, width: '100%', borderWidth: 1, borderColor: '#D1D5DB', flexDirection: 'row', gap: 8 }}
               onPress={handleClose}
             >
-              <T style={{ fontSize: 15, fontWeight: '700', color: '#6B7280' }}>{t.closeBtn}</T>
+              <T style={{ fontSize: 15, fontWeight: '800', color: '#6B7280' }}>{t.closeBtn}</T>
             </TouchableOpacity>
           </View>
         </SafeAreaView>
@@ -3470,9 +3469,9 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
         <View style={s.modalHeader}>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('closeBtn')} onPress={handleClose} style={s.closeBtn}><T style={{ color: C.white, fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T></TouchableOpacity>
+          <HeaderButton label={trNow('closeBtn')} onPress={handleClose} />
           <T style={s.modalTitle}>{(t as any).bookingCleaningTitle ?? 'הזמנת ניקיון'}</T>
-          <View style={{ width: 36 }} />
+          <View style={{ width: 72 }} />
         </View>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={Platform.OS === 'android' ? 0 : 0}>
         <ScrollView ref={bookingScrollRef} contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: insets.bottom + 40 }} keyboardShouldPersistTaps="handled">
@@ -3732,11 +3731,11 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
 
             {/* אשר הזמנה / ביטול — זה לצד זה */}
             <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
-              <TouchableOpacity accessibilityRole="button" style={{ flex: 1, minHeight: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: C.blue, opacity: saving ? 0.7 : 1 }} onPress={handleBook} disabled={saving}>
-                <T style={{ fontSize: 16, fontWeight: '900', color: C.white }}>{saving ? t.savingText : t.confirmBtnText}</T>
+              <TouchableOpacity accessibilityRole="button" style={{ ...BTN, flex: 1, backgroundColor: C.blue, opacity: saving ? 0.7 : 1 }} onPress={handleBook} disabled={saving}>
+                <T style={{ fontSize: 15, fontWeight: '800', color: C.white }}>{saving ? t.savingText : t.confirmBtnText}</T>
               </TouchableOpacity>
-              <TouchableOpacity accessibilityRole="button" style={{ flex: 1, minHeight: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue }} onPress={handleClose} disabled={saving}>
-                <T style={{ fontSize: 16, fontWeight: '800', color: C.blue }}>{t.cancel}</T>
+              <TouchableOpacity accessibilityRole="button" style={{ ...BTN, flex: 1, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue }} onPress={handleClose} disabled={saving}>
+                <T style={{ fontSize: 15, fontWeight: '800', color: C.blue }}>{t.cancel}</T>
               </TouchableOpacity>
             </View>
           </ScrollView>
@@ -3975,9 +3974,9 @@ function ChatModal({ cleaner, visible, onClose }: any) {
         {/* safe-area-context insets are 0 inside a Modal — use insets.top directly */}
         <View style={{ backgroundColor: C.blueDark, paddingTop: insets.top }}>
           <View style={s.modalHeader}>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('closeBtn')} onPress={onClose} style={s.closeBtn}><T style={{ color: C.white, fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T></TouchableOpacity>
+            <HeaderButton label={trNow('closeBtn')} onPress={onClose} />
             <T style={s.modalTitle}>{t.chatWithPrefix}{cleaner.name}</T>
-            <View style={{ width: 36 }} />
+            <View style={{ width: 72 }} />
           </View>
         </View>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
@@ -4062,17 +4061,17 @@ function ChatModal({ cleaner, visible, onClose }: any) {
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn} style={[s.sendBtn, !text.trim() && { opacity: 0.5 }]} onPress={send}><T style={s.sendBtnText} numberOfLines={1}>{(t as any).sendBtn}</T></TouchableOpacity>
               <TextInput style={s.chatInput} placeholder={t.chatPlaceholder} value={text} onChangeText={setText} placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} onSubmitEditing={send} />
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yAttachPhoto')}
-                style={{ minWidth: 40, paddingHorizontal: 10, height: 40, borderRadius: 20, backgroundColor: C.blueLight, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: C.blueBorder }}
+                style={[CHAT_BTN, { backgroundColor: C.blueLight, borderWidth: 1.5, borderColor: C.blueBorder }]}
                 onPress={sendImage}
               >
-                <T style={{ fontSize: 13, fontWeight: '800', color: '#1E40AF' }}>{trNow('wordPhoto')}</T>
+                <T style={[CHAT_BTN_TEXT, { color: '#1E40AF' }]} numberOfLines={1}>{trNow('wordPhoto')}</T>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yRecordVoice')}
                 style={[s.micBtn, isRecording && s.micBtnRecording, { backgroundColor: isRecording ? '#EF4444' : '#25D366', borderWidth: 0 }]}
                 onPressIn={startRecording}
                 onPressOut={stopAndSendRecording}
               >
-                <T style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>{trNow('wordRecord')}</T>
+                <T style={[CHAT_BTN_TEXT, { color: '#fff' }]} numberOfLines={1}>{trNow('wordRecord')}</T>
               </TouchableOpacity>
             </View>
           </View>
@@ -4081,9 +4080,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
         {/* מציג תמונה במסך מלא */}
         <Modal visible={!!viewerUri} transparent animationType="fade" onRequestClose={() => setViewerUri(null)}>
           <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', alignItems: 'center', justifyContent: 'center' }} activeOpacity={1} onPress={() => setViewerUri(null)}>
-            <TouchableOpacity style={{ position: 'absolute', top: 50, end: 20, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20, padding: 10, zIndex: 10 }} onPress={() => setViewerUri(null)}>
-              <T style={{ color: '#fff', fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
-            </TouchableOpacity>
+            <HeaderButton label={trNow('closeBtn')} onPress={() => setViewerUri(null)} style={{ position: 'absolute', top: 50, end: 20, zIndex: 10 }} />
             {viewerUri && (
               <Image source={{ uri: viewerUri }} style={{ width: '92%', height: '75%' }} contentFit="contain" />
             )}
@@ -4362,11 +4359,9 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
       <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
         {/* Header */}
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#1E5FA8', padding: 16 }}>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('closeBtn')} onPress={onClose} style={{ minWidth: 36, paddingHorizontal: 10, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.25)', alignItems: 'center', justifyContent: 'center' }}>
-            <T style={{ color: '#fff', fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
-          </TouchableOpacity>
+          <HeaderButton label={trNow('closeBtn')} onPress={onClose} />
           <T style={{ fontSize: 17, fontWeight: '900', color: '#fff' }}>{t.prevBookingsTitle}</T>
-          <View style={{ width: 36 }} />
+          <View style={{ width: 72 }} />
         </View>
 
         <ScrollView contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: insets.bottom + 24 }}>
@@ -4383,8 +4378,8 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
               <T style={{ fontSize: 14, color: C.textSub, textAlign: 'center', lineHeight: 22 }}>{t.noPrevBookingsSub}</T>
               {/* A client whose bookings were all cancelled still has the banner,
                   and this is their way back to who worked for them. */}
-              <TouchableOpacity accessibilityRole="button" onPress={onHistory} style={{ borderRadius: 12, borderWidth: 1.5, borderColor: C.blue, paddingHorizontal: 18, paddingVertical: 10 }}>
-                <T style={{ fontSize: 14, fontWeight: '800', color: C.blue }}>{t.historyTitle}</T>
+              <TouchableOpacity accessibilityRole="button" onPress={onHistory} style={{ ...BTN_SM, borderWidth: 1.5, borderColor: C.blue, paddingHorizontal: 18 }}>
+                <T style={{ fontSize: 13, fontWeight: '800', color: C.blue }}>{t.historyTitle}</T>
               </TouchableOpacity>
             </View>
           ) : (
@@ -4435,10 +4430,10 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
                       {bookingAmount(b) ? <T style={{ fontSize: 13, color: C.blue, fontWeight: '700' }}>₪{bookingAmount(b)}</T> : null}
                     </View>
                     <TouchableOpacity
-                      style={{ backgroundColor: '#1E6FB8', borderRadius: 12, paddingVertical: 13, alignItems: 'center', marginTop: 2 }}
+                      style={{ ...BTN, backgroundColor: '#1E6FB8', marginTop: 2 }}
                       onPress={() => handleRebook(b)}
                     >
-                      <T style={{ fontSize: 14, fontWeight: '900', color: '#fff' }}>{t.rebookSameCleaner}</T>
+                      <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{t.rebookSameCleaner}</T>
                     </TouchableOpacity>
                   </View>
                 );
@@ -7851,15 +7846,14 @@ export default function HomeScreen() {
             activeOpacity={0.8}
             accessibilityRole="button"
             accessibilityLabel={t.myLocationBtn ?? 'המיקום שלי'}
-            style={{
-              position: 'absolute', bottom: 14, start: 14,
-              minWidth: 44, height: 36, paddingHorizontal: 12, borderRadius: 18,
-              backgroundColor: '#FF8A00', alignItems: 'center', justifyContent: 'center',
-              borderWidth: 2, borderColor: '#fff',
-              elevation: 5, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4,
+            style={{ ...BTN_SM, position: 'absolute', bottom: 14, start: 14,
+ minWidth: 44, paddingHorizontal: 12, 
+ backgroundColor: '#FF8A00', 
+ borderWidth: 2, borderColor: '#fff',
+ elevation: 5, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4,
             }}
           >
-            <T style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>{trNow('wordMyLocation')}</T>
+            <T style={{ color: '#fff', fontSize: 13, fontWeight: '800' }}>{trNow('wordMyLocation')}</T>
           </TouchableOpacity>
         </View>
         <FlatList
@@ -8123,8 +8117,8 @@ export default function HomeScreen() {
                   </T>
                 </ScrollView>
               )}
-              <TouchableOpacity style={{ margin: 12, marginTop: 4, borderRadius: 12, paddingVertical: 10, alignItems: 'center', backgroundColor: C.blue }} onPress={() => setBoardHelpOpen(false)}>
-                <T style={{ fontSize: 14, fontWeight: '800', color: '#fff' }}>{t.closeBtn}</T>
+              <TouchableOpacity style={{ ...BTN, margin: 12, marginTop: 4, backgroundColor: C.blue }} onPress={() => setBoardHelpOpen(false)}>
+                <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{t.closeBtn}</T>
               </TouchableOpacity>
           </View>
         </View>
@@ -8132,9 +8126,7 @@ export default function HomeScreen() {
 
       <Modal visible={!!enlargedPhoto} transparent animationType="fade" onRequestClose={() => setEnlargedPhoto(null)}>
         <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', alignItems: 'center', justifyContent: 'center' }} activeOpacity={1} onPress={() => setEnlargedPhoto(null)}>
-          <TouchableOpacity style={{ position: 'absolute', top: 50, end: 20, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20, padding: 10, zIndex: 10 }} onPress={() => setEnlargedPhoto(null)}>
-            <T style={{ color: '#fff', fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
-          </TouchableOpacity>
+          <HeaderButton label={trNow('closeBtn')} onPress={() => setEnlargedPhoto(null)} style={{ position: 'absolute', top: 50, end: 20, zIndex: 10 }} />
           {enlargedPhoto && (
             <Image source={{ uri: enlargedPhoto }} style={{ width: '90%', height: '70%', borderRadius: 16 }} contentFit="contain" />
           )}
@@ -8176,18 +8168,10 @@ export default function HomeScreen() {
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.closeBtn} activeOpacity={1} style={{ flex: 1 }} onPress={() => setFilterVisible(false)} />
           <View style={{ maxHeight: '92%', backgroundColor: C.white, borderTopStartRadius: 24, borderTopEndRadius: 24, paddingTop: 16, paddingBottom: insets.bottom }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, marginBottom: 6 }}>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.closeBtn} onPress={() => setFilterVisible(false)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} style={{ width: 36, alignItems: 'flex-start' }}>
-                <T style={{ color: C.textSub, fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
-              </TouchableOpacity>
+              <HeaderButton label={trNow('closeBtn')} accessibilityLabel={t.closeBtn} onDark={false} onPress={() => setFilterVisible(false)} />
               <T style={{ flex: 1, fontSize: 18, fontWeight: '900', color: C.blue, textAlign: 'center' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{t.filterTitle}</T>
-              <TouchableOpacity
-                accessibilityRole="button"
-                onPress={() => { setFilterMinRating(0); setFilterMaxPrice(999); setFilterAvailOnly(false); setFilterTypes([]); setFilterCity(''); setRegion('all'); setFreeOnly(false); showToast(t.filterReset, 'info'); }}
-                activeOpacity={0.85}
-                style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 4, backgroundColor: '#FF8A00', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20 }}>
-                <T style={{ color: '#fff', fontSize: 13 }}>↺</T>
-                <T style={{ color: '#fff', fontSize: 13, fontWeight: '800' }}>{t.filterReset}</T>
-              </TouchableOpacity>
+              {/* The same shape as "סגור" opposite it (30.11.2026); the ↺ was the last icon here. */}
+              <HeaderButton label={t.filterReset} onDark={false} onPress={() => { setFilterMinRating(0); setFilterMaxPrice(999); setFilterAvailOnly(false); setFilterTypes([]); setFilterCity(''); setRegion('all'); setFreeOnly(false); showToast(t.filterReset, 'info'); }} />
             </View>
             <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16, gap: 18 }} keyboardShouldPersistTaps="handled">
 
@@ -8291,8 +8275,8 @@ export default function HomeScreen() {
                   : ((t as any).noCleanersInFilter ?? 'אין נותני שירות בסינון הנוכחי')}
               </T>
             </View>
-            <TouchableOpacity accessibilityRole="button" style={{ backgroundColor: C.blue, borderRadius: 14, minHeight: 52, alignItems: 'center', justifyContent: 'center' }} onPress={() => setFilterVisible(false)}>
-              <T style={{ color: C.white, fontSize: 16, fontWeight: '900' }}>{(t as any).showLabel ?? 'הצג'} {filtered.length}</T>
+            <TouchableOpacity accessibilityRole="button" style={{ ...BTN, backgroundColor: C.blue }} onPress={() => setFilterVisible(false)}>
+              <T style={{ color: C.white, fontSize: 15, fontWeight: '800' }}>{(t as any).showLabel ?? 'הצג'} {filtered.length}</T>
             </TouchableOpacity>
             </ScrollView>
           </View>
@@ -8302,12 +8286,7 @@ export default function HomeScreen() {
       {/* Photo Viewer Modal */}
       <Modal visible={photoViewerOpen} transparent animationType="fade">
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.93)', justifyContent: 'center', alignItems: 'center' }}>
-          <TouchableOpacity
-            style={{ position: 'absolute', top: 50, end: 20, zIndex: 10, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20, padding: 8 }}
-            onPress={() => setPhotoViewerOpen(false)}
-          >
-            <T style={{ color: C.white, fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
-          </TouchableOpacity>
+          <HeaderButton label={trNow('closeBtn')} onPress={() => setPhotoViewerOpen(false)} style={{ position: 'absolute', top: 50, end: 20, zIndex: 10 }} />
           {photoViewerUris.length > 0 && (
             <Image
               source={{ uri: photoViewerUris[photoViewerIdx] }}
@@ -8319,23 +8298,9 @@ export default function HomeScreen() {
             <View style={{ flexDirection: 'row', gap: 12, marginTop: 16 }}>
               {/* Wraps around rather than clamping, so the two platforms
                   behave the same — the web viewer does too. */}
-              <TouchableOpacity
-                onPress={() => setPhotoViewerIdx(i => (i - 1 + photoViewerUris.length) % photoViewerUris.length)}
-                style={{ backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20, padding: 10 }}
-                accessibilityRole="button"
-                accessibilityLabel={trNow('a11yPrev')}
-              >
-                <T style={{ color: C.white, fontSize: 14, fontWeight: '800' }}>{trNow('a11yPrev')}</T>
-              </TouchableOpacity>
+              <HeaderButton label={trNow('a11yPrev')} onPress={() => setPhotoViewerIdx(i => (i - 1 + photoViewerUris.length) % photoViewerUris.length)} />
               <T style={{ color: C.white, alignSelf: 'center' }}>{photoViewerIdx + 1} / {photoViewerUris.length}</T>
-              <TouchableOpacity
-                onPress={() => setPhotoViewerIdx(i => (i + 1) % photoViewerUris.length)}
-                style={{ backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20, padding: 10 }}
-                accessibilityRole="button"
-                accessibilityLabel={trNow('a11yNext')}
-              >
-                <T style={{ color: C.white, fontSize: 14, fontWeight: '800' }}>{trNow('a11yNext')}</T>
-              </TouchableOpacity>
+              <HeaderButton label={trNow('a11yNext')} onPress={() => setPhotoViewerIdx(i => (i + 1) % photoViewerUris.length)} />
             </View>
           )}
         </View>
@@ -8378,16 +8343,16 @@ export default function HomeScreen() {
             })()}
             <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
               <TouchableOpacity
-                style={{ flex: 1, backgroundColor: '#10B981', borderRadius: 12, paddingVertical: 13, alignItems: 'center' }}
+                style={{ ...BTN, flex: 1, backgroundColor: '#10B981' }}
                 onPress={() => { const id = urgentPopupReq?.id; setUrgentPopupReq(null); if (id) router.push({ pathname: '/profile', params: { tab: 'urgent', acceptReqId: id } }); }}
               >
-                <T style={{ color: '#fff', fontWeight: '900', fontSize: 14 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{trNow('enterChatApprove')}</T>
+                <T style={{ color: '#fff', fontWeight: '800', fontSize: 15 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{trNow('enterChatApprove')}</T>
               </TouchableOpacity>
               <TouchableOpacity
-                style={{ flex: 1, backgroundColor: '#FEE2E2', borderRadius: 12, paddingVertical: 13, alignItems: 'center', borderWidth: 1.5, borderColor: '#FCA5A5' }}
+                style={{ ...BTN, flex: 1, backgroundColor: '#FEE2E2', borderWidth: 1.5, borderColor: '#FCA5A5' }}
                 onPress={() => setUrgentPopupReq(null)}
               >
-                <T style={{ color: '#DC2626', fontWeight: '900', fontSize: 15 }}>{t.rejectBtn}</T>
+                <T style={{ color: '#DC2626', fontWeight: '800', fontSize: 15 }}>{t.rejectBtn}</T>
               </TouchableOpacity>
             </View>
           </View>
@@ -8422,16 +8387,16 @@ export default function HomeScreen() {
             })()}
             <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
               <TouchableOpacity
-                style={{ flex: 1, backgroundColor: '#10B981', borderRadius: 12, paddingVertical: 13, alignItems: 'center' }}
+                style={{ ...BTN, flex: 1, backgroundColor: '#10B981' }}
                 onPress={() => { const id = newBookingModal?.id; setNewBookingModal(null); markPendingSeen(); if (id) router.push({ pathname: '/profile', params: { tab: 'bookings', confirmBookingId: id } }); }}
               >
-                <T style={{ color: '#fff', fontWeight: '900', fontSize: 14 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{`${trNow('enterChatApprove')}`}</T>
+                <T style={{ color: '#fff', fontWeight: '800', fontSize: 15 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{`${trNow('enterChatApprove')}`}</T>
               </TouchableOpacity>
               <TouchableOpacity
-                style={{ flex: 0.6, backgroundColor: '#EEF4FB', borderRadius: 12, paddingVertical: 13, alignItems: 'center', borderWidth: 1.5, borderColor: C.blueBorder }}
+                style={{ ...BTN, flex: 0.6, backgroundColor: '#EEF4FB', borderWidth: 1.5, borderColor: C.blueBorder }}
                 onPress={() => setNewBookingModal(null)}
               >
-                <T style={{ color: C.blueDark, fontWeight: '900', fontSize: 15 }}>{t.closeBtn || 'סגור'}</T>
+                <T style={{ color: C.blueDark, fontWeight: '800', fontSize: 15 }}>{t.closeBtn || 'סגור'}</T>
               </TouchableOpacity>
             </View>
           </View>
@@ -8476,11 +8441,11 @@ export default function HomeScreen() {
               multiline
             />
             <TouchableOpacity
-              style={{ backgroundColor: mandatoryStars > 0 ? C.blue : C.grayBorder, borderRadius: 14, padding: 16, alignItems: 'center' }}
+              style={{ ...BTN, backgroundColor: mandatoryStars > 0 ? C.blue : C.grayBorder }}
               onPress={handleMandatoryReviewSubmit}
               disabled={mandatoryStars === 0 || mandatorySubmitting}
             >
-              <T style={{ fontSize: 16, fontWeight: '800', color: C.white }}>
+              <T style={{ fontSize: 15, fontWeight: '800', color: C.white }}>
                 {mandatorySubmitting ? '...' : t.reviewSubmitNow}
               </T>
             </TouchableOpacity>
@@ -8541,7 +8506,7 @@ export default function HomeScreen() {
             )}
             {/* כפתורים */}
             <TouchableOpacity
-              style={{ backgroundColor: '#2563EB', borderRadius: 14, paddingVertical: 15, width: '100%', alignItems: 'center' }}
+              style={{ ...BTN, backgroundColor: '#2563EB', width: '100%' }}
               onPress={() => { setConfirmedPopup(null); pushAfterSheet(router, '/profile'); }}
             >
               <Text style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>{t.viewMyBookings || 'ההזמנות שלי'}</Text>
@@ -8623,7 +8588,7 @@ export default function HomeScreen() {
                 out by itself. See lib/bookingOrigin canRepost. */}
             {canRepost(cancelledPopup) && (
               <TouchableOpacity
-                style={{ backgroundColor: reposting ? '#94A3B8' : '#2563EB', borderRadius: 14, paddingVertical: 15, width: '100%', alignItems: 'center' }}
+                style={{ ...BTN, backgroundColor: reposting ? '#94A3B8' : '#2563EB', width: '100%' }}
                 disabled={reposting}
                 onPress={() => cancelledPopup && repostCancelledBooking(cancelledPopup)}
               >
@@ -8662,7 +8627,7 @@ export default function HomeScreen() {
             </Text>
             <TouchableOpacity
               accessibilityRole="button"
-              style={{ backgroundColor: C.blue, borderRadius: 14, paddingVertical: 15, width: '100%', alignItems: 'center', marginTop: 4 }}
+              style={{ ...BTN, backgroundColor: C.blue, width: '100%', marginTop: 4 }}
               onPress={acceptRebookOffer}
             >
               <Text style={{ fontSize: 16, fontWeight: '900', color: '#fff' }}>
@@ -8688,10 +8653,10 @@ export default function HomeScreen() {
             {t.blockedMsg}
           </T>
           <TouchableOpacity
-            style={{ backgroundColor: C.blue, borderRadius: 14, paddingVertical: 16, paddingHorizontal: 40 }}
+            style={{ ...BTN, backgroundColor: C.blue, paddingHorizontal: 40 }}
             onPress={() => setShowMandatoryReview(true)}
           >
-            <T style={{ fontSize: 16, fontWeight: '800', color: C.white }}>{t.reviewSubmitNow}</T>
+            <T style={{ fontSize: 15, fontWeight: '800', color: C.white }}>{t.reviewSubmitNow}</T>
           </TouchableOpacity>
         </View>
       )}
@@ -8702,11 +8667,9 @@ export default function HomeScreen() {
           {/* Header */}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#7C3AED', padding: 16 }}>
             {/* ✕ תמיד, גם כשהבקשה ממתינה: הסגירה לא נוגעת בבקשה, היא נשארת בחוץ */}
-            <TouchableOpacity onPress={closeUrgentSheet} accessibilityRole="button" accessibilityLabel={t.closeBtn} style={{ minWidth: 36, paddingHorizontal: 10, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.25)', alignItems: 'center', justifyContent: 'center' }}>
-              <T style={{ color: C.white, fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
-            </TouchableOpacity>
+            <HeaderButton label={trNow('closeBtn')} accessibilityLabel={t.closeBtn} onPress={closeUrgentSheet} />
             <T style={{ fontSize: 17, fontWeight: '900', color: C.white }}>{t.urgentTitle}</T>
-            <View style={{ width: 36 }} />
+            <View style={{ width: 72 }} />
           </View>
 
           <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}>
@@ -8753,17 +8716,17 @@ export default function HomeScreen() {
                 <T style={{ fontSize: 14, color: '#065F46', textAlign: 'center' }}>{(t as any).urgentChangeInChat ?? 'רוצה לשנות משהו? מעכשיו זה בצ\'אט מול נותן השירות.'}</T>
                 {urgentFoundUid !== '' && (
                   <TouchableOpacity
-                    style={{ backgroundColor: C.white, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 30, borderWidth: 1.5, borderColor: C.green }}
+                    style={{ ...BTN, backgroundColor: C.white, paddingHorizontal: 30, borderWidth: 1.5, borderColor: C.green }}
                     onPress={() => { const uid2 = urgentFoundUid, name2 = urgentFoundName; setUrgentOpen(false); setUrgentFoundName(''); setUrgentFoundUid(''); setUrgentRequestId(null); setUrgentAddress(''); setUrgentServiceTypes([]); setUrgentServiceDropOpen(false); setUrgentPhotos([]); setUrgentNotes(''); setTimeout(() => openClientChat(uid2, name2), 400); }}
                   >
-                    <T style={{ fontSize: 15, fontWeight: '900', color: '#065F46' }}>{t.chatBtn}</T>
+                    <T style={{ fontSize: 15, fontWeight: '800', color: '#065F46' }}>{t.chatBtn}</T>
                   </TouchableOpacity>
                 )}
                 <TouchableOpacity
-                  style={{ backgroundColor: C.green, borderRadius: 12, paddingVertical: 14, paddingHorizontal: 36, marginTop: 6 }}
+                  style={{ ...BTN, backgroundColor: C.green, paddingHorizontal: 36, marginTop: 6 }}
                   onPress={() => { setUrgentOpen(false); setUrgentFoundName(''); setUrgentRequestId(null); setUrgentAddress(''); setUrgentServiceTypes([]); setUrgentServiceDropOpen(false); setUrgentPhotos([]); setUrgentNotes(''); }}
                 >
-                  <T style={{ fontSize: 15, fontWeight: '900', color: C.white }}>{t.closeBtn}</T>
+                  <T style={{ fontSize: 15, fontWeight: '800', color: C.white }}>{t.closeBtn}</T>
                 </TouchableOpacity>
               </View>
             )}
@@ -8938,13 +8901,13 @@ export default function HomeScreen() {
                 <T style={{ fontSize: 17, fontWeight: '900', color: '#7C3AED' }}>₪{urgentHours * urgentMaxPrice}</T>
               </View>
               <TouchableOpacity
-                style={{ backgroundColor: (urgentSending || urgentPhotoBusy) ? '#94A3B8' : '#7C3AED', borderRadius: 14, paddingVertical: 14, alignItems: 'center', elevation: 4, shadowColor: '#7C3AED', shadowOpacity: 0.4, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } }}
+                style={{ ...BTN, backgroundColor: (urgentSending || urgentPhotoBusy) ? '#94A3B8' : '#7C3AED', elevation: 4, shadowColor: '#7C3AED', shadowOpacity: 0.4, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } }}
                 onPress={pressSendUrgent}
                 disabled={urgentSending || urgentPhotoBusy}
               >
                 {urgentSending
                   ? <ActivityIndicator color="#fff" />
-                  : <T style={{ fontSize: 15, fontWeight: '900', color: C.white }}>{t.urgentSendBtn}</T>
+                  : <T style={{ fontSize: 15, fontWeight: '800', color: C.white }}>{t.urgentSendBtn}</T>
                 }
               </TouchableOpacity>
             </View>
@@ -8957,11 +8920,9 @@ export default function HomeScreen() {
       <Modal visible={reportOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setReportOpen(false)}>
         <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: C.blueDark, padding: 16 }}>
-            <TouchableOpacity onPress={() => setReportOpen(false)} style={{ minWidth: 36, paddingHorizontal: 10, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center' }}>
-              <T style={{ color: C.white, fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
-            </TouchableOpacity>
+            <HeaderButton label={trNow('closeBtn')} onPress={() => setReportOpen(false)} />
             <T style={{ fontSize: 16, fontWeight: '800', color: C.white }}>{t.reportTitle}</T>
-            <View style={{ width: 36 }} />
+            <View style={{ width: 72 }} />
           </View>
           <ScrollView contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: insets.bottom + 16 }}>
             <View style={{ gap: 8 }}>
@@ -8999,7 +8960,7 @@ export default function HomeScreen() {
               multiline
             />
             <TouchableOpacity
-              style={{ backgroundColor: reportDesc.trim() ? '#EF4444' : C.grayBorder, borderRadius: 12, padding: 16, alignItems: 'center' }}
+              style={{ ...BTN, backgroundColor: reportDesc.trim() ? '#EF4444' : C.grayBorder }}
               onPress={handleSendReport}
               disabled={!reportDesc.trim() || reportSending}
             >
@@ -9049,22 +9010,18 @@ function createS(c: AppColors) {
   headerLogoRow:{ marginBottom: 0, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   headerTitle:  { fontSize: 24, fontWeight: '900', color: c.white, letterSpacing: -0.5, flex: 1, textAlign: 'center' },
   headerSub:    { fontSize: 11, color: c.blueBorder, width: 48, textAlign: 'left' },
-  hamburgerBtn: { backgroundColor: '#EEF4FB', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6, alignItems: 'center', justifyContent: 'center' },
   hamburgerText:{ fontSize: 13, color: c.blueDark, fontWeight: '800' },
   // Messages icon
-  msgIconBtn:   { backgroundColor: '#EEF4FB', borderRadius: 10, width: 38, height: 32, alignItems: 'center', justifyContent: 'center' },
   msgIconText:  { fontSize: 18 },
   msgBadge:     { position: 'absolute', top: -5, end: -5, backgroundColor: '#EF4444', borderRadius: 9, minWidth: 18, height: 18, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3, borderWidth: 1.5, borderColor: c.blueDark },
   msgBadgeText: { color: c.white, fontSize: 10, fontWeight: '800' },
-  nearbyBtn:         { backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6, alignItems: 'center', justifyContent: 'center' },
   nearbyBtnActive:   { backgroundColor: c.white },
-  nearbyBtnText:     { fontSize: 14, color: c.white, fontWeight: '700', textAlign: 'center' },
   nearbyBtnTextActive: { color: c.blue },
   searchWrap:      { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F1F6FC', borderWidth: 1, borderColor: '#E1EAF5', borderRadius: 12, paddingHorizontal: 12, height: 40, gap: 8 },
   searchInput:     { flex: 1, fontSize: 13, color: c.textDark, padding: 0 },
   // Solid blue, so it stands out beside the search (as on the website).
-  boardHelpBtn:    { backgroundColor: c.blue, borderRadius: 14, height: 42, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', elevation: 3, shadowColor: '#185FA5', shadowOpacity: 0.3, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
-  boardHelpBtnText:{ fontSize: 14, fontWeight: '900', color: '#fff' },
+  boardHelpBtn:    { ...BTN_SM, backgroundColor: c.blue, paddingHorizontal: 14, elevation: 3, shadowColor: '#185FA5', shadowOpacity: 0.3, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
+  boardHelpBtnText:{ fontSize: 13, fontWeight: '800', color: '#fff' },
   searchDropdown:  { position: 'absolute', top: 44, start: 0, end: 0, backgroundColor: c.white, borderRadius: 14, elevation: 12, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.18, shadowRadius: 10, zIndex: 9999, overflow: 'hidden' },
   searchSuggItem:  { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 11 },
   searchSuggText:  { flex: 1, fontSize: 14, color: c.textDark, textAlign: 'right', fontWeight: '500' },
@@ -9089,7 +9046,7 @@ function createS(c: AppColors) {
   jobFact:          { backgroundColor: c.blueLight, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
   jobFactText:      { fontSize: 12.5, fontWeight: '600', color: c.blue, lineHeight: 16 },
   jobNote:          { fontSize: 13, color: c.textSub, textAlign: 'right', lineHeight: 19 },
-  jobBtn:           { flex: 1, borderRadius: 10, height: 34, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+  jobBtn:           { ...BTN_SM, flex: 1, paddingHorizontal: 6 },
   jobBtnPrimary:    { backgroundColor: c.green },
   jobBtnPrimaryText:{ color: '#fff', fontWeight: '800', fontSize: 13 },
   jobBtnGhost:      { backgroundColor: c.white, borderWidth: 1.5, borderColor: c.blueBorder },
@@ -9126,14 +9083,11 @@ function createS(c: AppColors) {
   cardExpanded: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderColor: c.blueBorder },
   payChip:      { backgroundColor: c.grayBg, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, borderWidth: 1, borderColor: c.grayBorder },
   payChipText:  { fontSize: 10, fontWeight: '600', color: c.textDark },
-  actionBtn:         { flex: 1, backgroundColor: c.blueLight, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: c.blueBorder, minHeight: 40 },
-  actionBtnText:     { fontSize: 14, fontWeight: '700', color: c.blue, textAlign: 'center' },
-  actionBtnPrimary:  { flex: 1, backgroundColor: c.green, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', minHeight: 40 },
-  actionBtnPrimaryText: { fontSize: 14, fontWeight: '800', color: c.white, textAlign: 'center' },
-  urgentHeaderBtn:  { backgroundColor: '#7C3AED', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 6, alignItems: 'center', justifyContent: 'center' },
+  actionBtn:         { ...BTN_SM, flex: 1, backgroundColor: c.blueLight, paddingHorizontal: 4, borderWidth: 1, borderColor: c.blueBorder },
+  actionBtnText:     { fontSize: 13, fontWeight: '800', color: c.blue, textAlign: 'center' },
+  actionBtnPrimary:  { ...BTN_SM, flex: 1, backgroundColor: c.green, paddingHorizontal: 4 },
+  actionBtnPrimaryText: { fontSize: 13, fontWeight: '800', color: c.white, textAlign: 'center' },
   darkModeToggle:   { backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 10, paddingHorizontal: 9, paddingVertical: 6, alignItems: 'center', justifyContent: 'center' },
-  a11yBtn:          { backgroundColor: '#EEF4FB', borderRadius: 10, width: 36, height: 32, alignItems: 'center', justifyContent: 'center' },
-  urgentHeaderBtnText: { fontSize: 13, color: c.white, fontWeight: '900' },
   // Every header button: one size and shape (Ofek, 30.11.2026). minHeight, not
   // height: a label that needs two lines (a narrow screen, Russian) grows its
   // button, and the row stretches the others to match.
@@ -9149,7 +9103,6 @@ function createS(c: AppColors) {
   headerBtnLabel:   { fontSize: 12.5, textAlign: 'center' },
   empty:        { textAlign: 'center', color: c.textSub, fontSize: 14, marginTop: 40 },
   modalHeader:  { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.blueDark, padding: 16 },
-  closeBtn:     { minWidth: 42, paddingHorizontal: 12, height: 42, borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center' },
   modalTitle:   { fontSize: 16, fontWeight: '800', color: c.white },
   profileHeader:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.blueDark, padding: 16 },
   profileHeaderTitle:{ fontSize: 16, fontWeight: '800', color: c.white },
@@ -9200,14 +9153,14 @@ function createS(c: AppColors) {
   payPill:      { backgroundColor: c.blue, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6 },
   payPillText:  { fontSize: 12, fontWeight: '600', color: c.white },
   seeAllBtn:    { fontSize: 13, color: c.blue, fontWeight: '700' },
-  allReviewsBtn:     { backgroundColor: c.blueLight, borderRadius: 10, padding: 12, alignItems: 'center', marginTop: 8, borderWidth: 1, borderColor: c.blueBorder },
-  allReviewsBtnText: { fontSize: 13, fontWeight: '700', color: c.blue },
+  allReviewsBtn:     { ...BTN_SM, backgroundColor: c.blueLight, marginTop: 8, borderWidth: 1, borderColor: c.blueBorder },
+  allReviewsBtnText: { fontSize: 13, fontWeight: '800', color: c.blue },
   profileFooter:     { flexDirection: 'row', gap: 10, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 6, backgroundColor: c.bluePale, borderTopWidth: 1, borderColor: c.blueBorder },
-  footerChat:   { flex: 1, backgroundColor: c.blueLight, borderRadius: 12, padding: 14, alignItems: 'center', borderWidth: 1, borderColor: c.blueBorder },
-  footerChatText: { fontSize: 14, fontWeight: '700', color: c.blue },
+  footerChat:   { ...BTN, flex: 1, backgroundColor: c.blueLight, borderWidth: 1, borderColor: c.blueBorder },
+  footerChatText: { fontSize: 15, fontWeight: '800', color: c.blue },
   // Green, like "take the job": the one action each screen is there for.
-  footerBook:   { flex: 2, backgroundColor: c.green, borderRadius: 12, padding: 14, alignItems: 'center' },
-  footerBookText: { fontSize: 14, fontWeight: '700', color: c.white },
+  footerBook:   { ...BTN, flex: 2, backgroundColor: c.green },
+  footerBookText: { fontSize: 15, fontWeight: '800', color: c.white },
   availBadge:   { backgroundColor: c.greenBg, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6 },
   availBadgeOff:{ backgroundColor: 'rgba(255,255,255,0.15)' },
   availBadgeText: { fontSize: 12, fontWeight: '700', color: c.green },
@@ -9232,14 +9185,12 @@ function createS(c: AppColors) {
   hourBtnText:  { fontSize: 16, fontWeight: '700', color: c.textDark },
   input:        { backgroundColor: c.white, borderRadius: 10, padding: 13, fontSize: 14, color: c.textDark, borderWidth: 1, borderColor: c.blueBorder },
   payRow:       { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
-  payBtn:       { flex: 1, minWidth: 60, backgroundColor: c.white, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 4, alignItems: 'center', borderWidth: 1, borderColor: c.blueBorder },
   payBtnActive: { backgroundColor: c.blueLight, borderColor: c.blue },
   payIcon:      { fontSize: 20, marginBottom: 4 },
   payLabel:     { fontSize: 11, fontWeight: '600', color: c.textDark, textAlign: 'center' },
   summaryCard:  { backgroundColor: c.white, borderRadius: 14, padding: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderWidth: 1, borderColor: c.blueBorder },
   summaryLabel: { fontSize: 14, color: c.textMid },
   summaryTotal: { fontSize: 24, fontWeight: '900', color: c.blue },
-  confirmBtn:   { backgroundColor: c.blue, borderRadius: 12, padding: 15, alignItems: 'center' },
   confirmBtnText: { fontSize: 15, fontWeight: '800', color: c.white },
   successWrap:  { alignItems: 'center', padding: 32 },
   successTitle: { fontSize: 24, fontWeight: '900', color: c.textDark, marginBottom: 10, marginTop: 16 },
@@ -9247,37 +9198,28 @@ function createS(c: AppColors) {
   nextStepsCard:   { backgroundColor: c.white, borderRadius: 16, padding: 18, borderWidth: 1, borderColor: c.blueBorder, width: '100%', marginBottom: 20, gap: 10 },
   nextStepsTitle:  { fontSize: 15, fontWeight: '800', color: c.textDark, marginBottom: 4 },
   nextStepItem:    { fontSize: 14, color: c.textMid, lineHeight: 22 },
-  myBookingsBtn:   { backgroundColor: c.blueLight, borderRadius: 12, padding: 14, alignItems: 'center', width: '100%', marginBottom: 0, borderWidth: 1.5, borderColor: c.blue },
-  myBookingsBtnText: { fontSize: 15, fontWeight: '800', color: c.blue },
   bubble:       { maxWidth: '80%', padding: 12, borderRadius: 16 },
   bubbleClient: { backgroundColor: c.white, borderWidth: 1, borderColor: c.blueBorder },
   bubbleCleaner:{ backgroundColor: c.blue },
   bitCard:      { backgroundColor: '#EEF6FF', borderRadius: 14, padding: 14, marginVertical: 4, borderWidth: 1.5, borderColor: '#3B82F6', minWidth: 160, alignItems: 'center' },
   bitCardTitle: { fontSize: 13, fontWeight: '700', color: '#1D4ED8', marginBottom: 4 },
   bitCardAmount:{ fontSize: 24, fontWeight: '900', color: '#1D4ED8', marginBottom: 10 },
-  bitBtn:       { backgroundColor: '#2563EB', borderRadius: 10, paddingHorizontal: 20, paddingVertical: 10, alignItems: 'center', justifyContent: 'center' },
-  bitBtnText:   { fontSize: 14, fontWeight: '800', color: '#FFFFFF', textAlign: 'center' },
+  bitBtn:       { ...BTN, backgroundColor: '#2563EB', paddingHorizontal: 20 },
+  bitBtnText:   { fontSize: 15, fontWeight: '800', color: '#FFFFFF', textAlign: 'center' },
   chatRow:      { flexDirection: 'row', gap: 8, padding: 12, backgroundColor: c.white, borderTopWidth: 1, borderColor: c.blueBorder, alignItems: 'center' },
-  chatInput:    { flex: 1, backgroundColor: c.bluePale, borderRadius: 10, padding: 10, fontSize: 14, color: c.textDark, borderWidth: 1, borderColor: c.blueBorder },
-  sendBtn:      { height: 42, paddingHorizontal: 14, backgroundColor: c.blue, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  sendBtnText:  { fontSize: 14, fontWeight: '800', color: c.white },
-  micBtn:       { minWidth: 42, paddingHorizontal: 10, height: 42, backgroundColor: c.blueLight, borderRadius: 21, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: c.blueBorder },
+  chatInput:    { flex: 1, minHeight: 40, backgroundColor: c.bluePale, borderRadius: CHAT_FIELD_RADIUS, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, color: c.textDark, borderWidth: 1, borderColor: c.blueBorder },
+  sendBtn:      { ...CHAT_BTN, backgroundColor: c.blue },
+  sendBtnText:  { ...CHAT_BTN_TEXT, color: c.white },
+  micBtn:       { ...CHAT_BTN, backgroundColor: c.blueLight, borderWidth: 1.5, borderColor: c.blueBorder },
   micBtnRecording: { backgroundColor: '#FEE2E2', borderColor: '#EF4444' },
   audioBubble:  { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, maxWidth: W * 0.65 },
   audioBubbleClient: { backgroundColor: c.blueLight, borderWidth: 1, borderColor: c.blueBorder },
   audioBubbleCleaner: { backgroundColor: c.blue },
   // Date / Time / Recurring / Promo
-  dateBtn:       { backgroundColor: c.white, borderRadius: 10, padding: 13, borderWidth: 1, borderColor: c.blueBorder, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  dateBtnText:   { fontSize: 15, fontWeight: '700', color: c.textDark },
-  timeSlotBtn:   { paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10, backgroundColor: c.white, borderWidth: 1, borderColor: c.blueBorder, alignItems: 'center', justifyContent: 'center' },
   timeSlotBtnActive: { backgroundColor: c.blue, borderColor: c.blue },
   timeSlotText:  { fontSize: 12, fontWeight: '700', color: c.textDark },
-  recurBtn:      { flex: 1, backgroundColor: c.white, borderRadius: 10, padding: 10, alignItems: 'center', borderWidth: 1, borderColor: c.blueBorder },
   recurBtnActive:{ backgroundColor: c.blue, borderColor: c.blue },
-  recurBtnText:  { fontSize: 12, fontWeight: '700', color: c.textDark },
   promoRow:      { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  promoBtn:      { backgroundColor: c.blue, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 13, alignItems: 'center', justifyContent: 'center' },
-  promoBtnText:  { fontSize: 13, fontWeight: '800', color: c.white, textAlign: 'center' },
   // Badges
   freeBanner:      { backgroundColor: '#ECFDF5', borderRadius: 12, marginHorizontal: 0, marginBottom: 6, height: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: '#6EE7B7' },
   freeBannerTitle: { fontSize: 13, fontWeight: '900', color: '#065F46', textAlign: 'center' },

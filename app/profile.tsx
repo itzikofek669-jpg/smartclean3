@@ -50,7 +50,7 @@ import { useAudioRecorder, createAudioPlayer, setAudioModeAsync, AudioModule } f
 import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
 import { bookingTabs, unansweredPast } from '../lib/bookingTabs';
 import { formatJobDate } from '../lib/jobUtils';
-import BackIcon from '../lib/BackIcon';
+import HeaderButton, { CHAT_BTN, CHAT_BTN_TEXT, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import ServiceInfoBtn from '../lib/ServiceInfoBtn';
 import { Lang } from '../lib/translations';
 import AccessibilityModal from '../lib/AccessibilityModal';
@@ -74,6 +74,7 @@ import { cityFromAddress } from '../lib/cityFromAddress';
 import { bookingOrigin, replacedByEdit } from '../lib/bookingOrigin';
 import { bookingBusyWindow, windowsOverlap, CITY_COORDS } from '../lib/jobUtils';
 import { releaseUrgentRequest } from '../lib/urgentRelease';
+import { BTN, BTN_SM } from '../lib/buttonStyles';
 
 /** A city key in the screen's language — own keys only, so typed text such as
  *  "__proto__" can't come back as an object and crash the render (review 26.11.2026). */
@@ -113,15 +114,15 @@ function createEP(c: AppColors) {
     traitChipOn:  { backgroundColor: c.blue, borderColor: c.blue },
     traitChipTxt: { fontSize: 13, fontWeight: '600', color: c.textDark },
     traitChipTxtOn:{ color: c.white, fontWeight: '700' },
-    saveBtn:      { backgroundColor: c.blue, borderRadius: 14, padding: 16, alignItems: 'center', marginTop: 8, marginBottom: 20 },
-    saveBtnText:  { fontSize: 16, fontWeight: '800', color: c.white },
+    saveBtn:      { ...BTN, backgroundColor: c.blue, marginTop: 8, marginBottom: 20 },
+    saveBtnText:  { fontSize: 15, fontWeight: '800', color: c.white },
     // Profile photo, and the camera / gallery pair it shares with the portfolio.
     avatar:       { width: 96, height: 96, borderRadius: 48, borderWidth: 3, borderColor: c.blueBorder },
     avatarEmpty:  { width: 96, height: 96, borderRadius: 48, backgroundColor: c.blue, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: c.blueBorder },
     avatarLetter: { fontSize: 34, fontWeight: '900', color: c.white },
     sourceRow:    { gap: 10, alignSelf: 'stretch' },
-    sourceBtn:    { flex: 1, backgroundColor: c.white, borderRadius: 12, paddingVertical: 10, alignItems: 'center', borderWidth: 1.5, borderColor: c.blue },
-    sourceBtnText:{ fontSize: 13, fontWeight: '800', color: c.blue, textAlign: 'center' },
+    sourceBtn:    { ...BTN, flex: 1, backgroundColor: c.white, borderWidth: 1.5, borderColor: c.blue },
+    sourceBtnText:{ fontSize: 15, fontWeight: '800', color: c.blue, textAlign: 'center' },
     pfGrid:       { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6, marginBottom: 10, justifyContent: 'center' },
     pfImg:        { width: 88, height: 88, borderRadius: 14 },
     pfDel:        { position: 'absolute', top: 4, start: 4, minWidth: 24, paddingHorizontal: 6, height: 22, borderRadius: 11, backgroundColor: 'rgba(4,44,83,.75)', alignItems: 'center', justifyContent: 'center' },
@@ -133,7 +134,6 @@ function createS(c: AppColors) {
   return StyleSheet.create({
     wrap:        { flex: 1, backgroundColor: c.bluePale },
     header:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.blueDark, padding: 16 },
-    backBtn:     { minWidth: 52, paddingHorizontal: 12, height: 52, borderRadius: 26, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' },
     headerTitle: { fontSize: 16, fontWeight: '800', color: c.white },
     loader:      { flex: 1, alignItems: 'center', justifyContent: 'center' },
 
@@ -147,8 +147,8 @@ function createS(c: AppColors) {
     email:          { fontSize: 13, color: 'rgba(255,255,255,0.75)' },
     roleBadge:          { backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 5, marginTop: 4 },
     roleBadgeText:      { fontSize: 13, fontWeight: '700', color: c.white },
-    editProfileBtn:     { backgroundColor: c.white, borderRadius: 24, paddingHorizontal: 32, paddingVertical: 12, marginTop: 16, elevation: 4, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 3 }, alignItems: 'center', justifyContent: 'center' },
-    editProfileBtnText: { fontSize: 18, fontWeight: '900', color: c.blueDark, textAlign: 'center' },
+    editProfileBtn:     { ...BTN, backgroundColor: c.white, paddingHorizontal: 32, marginTop: 16, elevation: 4, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 3 } },
+    editProfileBtnText: { fontSize: 15, fontWeight: '800', color: c.blueDark, textAlign: 'center' },
 
     statsRow:    { flexDirection: 'row', backgroundColor: c.white, marginHorizontal: 16, marginTop: 16, borderRadius: 16, paddingVertical: 18, borderWidth: 1, borderColor: c.blueBorder },
     statBox:     { flex: 1, alignItems: 'center' },
@@ -215,7 +215,7 @@ function createS(c: AppColors) {
     // Booking card actions: one small size, two across, as the site's .btn-sm. The
     // border is on every button so outlined and solid ones come out the same height.
     cardActions:        { flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8 },
-    cardBtn:            { width: '48.5%', borderRadius: 10, borderWidth: 1.5, borderColor: 'transparent', paddingVertical: 8, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
+    cardBtn:            { ...BTN_SM, width: '48.5%', borderWidth: 1.5, borderColor: 'transparent', paddingHorizontal: 6 },
     cardBtnText:        { fontSize: 13, fontWeight: '800', color: c.white, textAlign: 'center' },
     cardBtnOutline:     { borderColor: c.blue },
     cardBtnOutlineText: { color: c.blue },
@@ -229,8 +229,8 @@ function createS(c: AppColors) {
     ratedLabel:  { fontSize: 12, color: c.textSub },
 
     // Photos
-    photoBtn:     { backgroundColor: c.blueLight, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7, borderWidth: 1, borderColor: c.blueBorder, alignItems: 'center', justifyContent: 'center' },
-    photoBtnText: { fontSize: 11, fontWeight: '700', color: c.blue },
+    photoBtn:     { ...BTN_SM, backgroundColor: c.blueLight, paddingHorizontal: 10, borderWidth: 1, borderColor: c.blueBorder },
+    photoBtnText: { fontSize: 13, fontWeight: '800', color: c.blue },
 
     // Dashboard
     dashRow:  { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
@@ -243,9 +243,6 @@ function createS(c: AppColors) {
     referralBonus:       { fontSize: 13, color: c.textMid, marginBottom: 12, lineHeight: 20 },
     referralCodeRow:     { flexDirection: 'row', alignItems: 'center', gap: 10 },
     referralCodeText:    { fontSize: 24, fontWeight: '900', color: c.blue, letterSpacing: 3, flex: 1 },
-    referralShareBtn:    { backgroundColor: c.blue, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 10, alignItems: 'center', justifyContent: 'center' },
-    referralShareBtnText:{ fontSize: 13, fontWeight: '800', color: c.white, textAlign: 'center' },
-
     // Active / history tabs, as the site's .seg
     seg:          { gap: 6, backgroundColor: c.blueLight, borderRadius: 12, padding: 4, marginBottom: 12 },
     segBtn:       { flex: 1, borderRadius: 9, paddingVertical: 9, alignItems: 'center' },
@@ -257,16 +254,11 @@ function createS(c: AppColors) {
     insuranceCard:        { backgroundColor: '#EFF6FF', borderRadius: 14, padding: 16, borderWidth: 1.5, borderColor: '#BFDBFE', alignItems: 'center' },
     insuranceCardTitle:   { fontSize: 15, fontWeight: '800', color: '#1E3A8A', marginBottom: 4, textAlign: 'center' },
     insuranceCardSub:     { fontSize: 13, color: '#3B82F6', marginBottom: 14, lineHeight: 20, textAlign: 'center' },
-    insuranceBtnLarge:    { backgroundColor: '#2563EB', borderRadius: 12, paddingVertical: 12, alignItems: 'center', width: '100%' },
-    insuranceBtnLargeText:{ fontSize: 14, fontWeight: '800', color: '#FFFFFF' },
-
-    areaBtn:          { flex: 1, paddingVertical: 10, borderRadius: 10, backgroundColor: c.white, borderWidth: 1.5, borderColor: c.blueBorder, alignItems: 'center' },
+    insuranceBtnLarge:    { ...BTN, backgroundColor: '#2563EB', width: '100%' },
+    insuranceBtnLargeText:{ fontSize: 15, fontWeight: '800', color: '#FFFFFF' },
     areaBtnActive:    { backgroundColor: c.blue, borderColor: c.blue },
-    areaBtnText:      { fontSize: 13, fontWeight: '700', color: c.textDark },
     areaBtnTextActive:{ color: c.white },
-    langBtn:          { width: '30%', minHeight: 46, paddingVertical: 8, borderRadius: 10, backgroundColor: c.white, borderWidth: 1.5, borderColor: c.blueBorder, alignItems: 'center', justifyContent: 'center' },
     langBtnActive:    { backgroundColor: c.blue, borderColor: c.blue },
-    langBtnText:      { fontSize: 12, fontWeight: '700', color: c.textDark, textAlign: 'center' },
     langBtnTextActive:{ color: c.white },
     // Devanagari stands taller than the line the system font leaves for it, and
     // on Android the top of it was cut off.
@@ -274,9 +266,9 @@ function createS(c: AppColors) {
 
     dayRow:           { flexDirection: 'row', alignItems: 'center', gap: 10 },
     dayHourLabel:     { fontSize: 13, fontWeight: '800', color: c.blue, minWidth: 42, textAlign: 'right' },
-    dayBtn:           { paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10, backgroundColor: c.white, borderWidth: 1.5, borderColor: c.blueBorder, minWidth: 52, alignItems: 'center' },
+    dayBtn:           { ...BTN_SM, paddingHorizontal: 12, backgroundColor: c.white, borderWidth: 1.5, borderColor: c.blueBorder, minWidth: 52 },
     dayBtnActive:     { backgroundColor: c.blue, borderColor: c.blue },
-    dayBtnText:       { fontSize: 12, fontWeight: '700', color: c.textDark },
+    dayBtnText:       { fontSize: 13, fontWeight: '800', color: c.textDark },
     dayBtnTextActive: { color: c.white },
     hoursRow:         { flexDirection: 'row', alignItems: 'center', gap: 6 },
     hourCtrl:         { flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: c.blueLight, borderRadius: 10, paddingHorizontal: 6, paddingVertical: 4, borderWidth: 1, borderColor: c.blueBorder },
@@ -302,23 +294,21 @@ function createS(c: AppColors) {
     chatAudioBubbleMe:     { backgroundColor: c.blueLight, borderWidth: 1, borderColor: c.blueBorder },
     chatAudioBubbleOther:  { backgroundColor: c.blue },
     chatInputRow:          { flexDirection: 'row', gap: 8, padding: 12, backgroundColor: c.white, borderTopWidth: 1, borderColor: c.blueBorder },
-    chatTextInput:         { flex: 1, backgroundColor: c.bluePale, borderRadius: 10, padding: 10, fontSize: 14, color: c.textDark, borderWidth: 1, borderColor: c.blueBorder },
-    chatSendBtn:           { height: 42, paddingHorizontal: 14, backgroundColor: c.blue, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-    chatSendBtnText:       { fontSize: 14, fontWeight: '800', color: c.white },
-    chatMicBtn:            { minWidth: 42, paddingHorizontal: 10, height: 42, backgroundColor: c.blueLight, borderRadius: 21, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: c.blueBorder },
+    chatTextInput:         { flex: 1, minHeight: 40, backgroundColor: c.bluePale, borderRadius: CHAT_FIELD_RADIUS, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, color: c.textDark, borderWidth: 1, borderColor: c.blueBorder },
+    chatSendBtn:           { ...CHAT_BTN, backgroundColor: c.blue },
+    chatSendBtnText:       { ...CHAT_BTN_TEXT, color: c.white },
+    chatMicBtn:            { ...CHAT_BTN, backgroundColor: c.blueLight, borderWidth: 1.5, borderColor: c.blueBorder },
     chatMicBtnRecording:   { backgroundColor: '#FEE2E2', borderColor: '#EF4444' },
 
     // Schedule block
     scheduleBlock: { backgroundColor: c.blueLight, borderRadius: 6, padding: 4, width: '100%', borderWidth: 1, borderColor: c.blueBorder, marginBottom: 2 },
 
     // Tab buttons (cleaner)
-    tabBtn:          { flex: 1, paddingVertical: 9, borderRadius: 10, backgroundColor: c.white, borderWidth: 1.5, borderColor: c.blueBorder, alignItems: 'center' },
     tabBtnActive:    { backgroundColor: c.blue, borderColor: c.blue },
-    tabBtnText:      { fontSize: 10, fontWeight: '700', color: c.textDark },
     tabBtnTextActive:{ color: c.white },
 
     // Report button (bottom of page)
-    reportBtn:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#FEE2E2', borderRadius: 14, paddingVertical: 14, borderWidth: 1.5, borderColor: '#FCA5A5' },
+    reportBtn:     { ...BTN, flexDirection: 'row', gap: 8, backgroundColor: '#FEE2E2', borderWidth: 1.5, borderColor: '#FCA5A5' },
     reportBtnText: { fontSize: 15, fontWeight: '800', color: '#DC2626' },
   });
 }
@@ -2857,9 +2847,13 @@ export default function ProfileScreen() {
             <View style={s.detailPill}>
               <T style={s.detailPillText}>{hours} {t.hoursUnit}</T>
             </View>
-            <View style={s.detailPill}>
-              <T style={s.detailPillText}>{b.payment === 'bit' ? t.payBit : b.payment === 'cash' ? t.payCash : b.payment === 'paybox' ? t.payPaybox : b.payment === 'bank' ? t.payBank : b.payment === 'card' ? t.payCard : b.payment}</T>
-            </View>
+            {/* No payment on the booking (an old one, or one written without it): no
+                pill, rather than an empty one between the hours and the status. */}
+            {!!b.payment && (
+              <View style={s.detailPill}>
+                <T style={s.detailPillText}>{b.payment === 'bit' ? t.payBit : b.payment === 'cash' ? t.payCash : b.payment === 'paybox' ? t.payPaybox : b.payment === 'bank' ? t.payBank : b.payment === 'card' ? t.payCard : b.payment}</T>
+              </View>
+            )}
             <View style={getStatusStyle(overdue ? 'expired' : b.status)}>
               <T style={getStatusTextStyle(overdue ? 'expired' : b.status)}>{getStatusLabel(overdue ? 'expired' : b.status)}</T>
             </View>
@@ -3129,18 +3123,11 @@ export default function ProfileScreen() {
       <StatusBar barStyle="light-content" backgroundColor={C.blueDark} />
 
       <View style={[s.header, { paddingTop: (Platform.OS === 'ios' ? insets.top : (StatusBar.currentHeight || 0)) + 12 }, flipSide && { flexDirection: 'row-reverse' }]}>
-        <TouchableOpacity onPress={() => { if (router.canGoBack()) router.back(); else router.replace('/home'); }} style={s.backBtn}>
-          <BackIcon size={30} color="#FFFFFF" />
-        </TouchableOpacity>
+        {/* One size and shape for both (Ofek, 30.11.2026): "חזרה" was a 52-point
+            circle and "נגישות" a 44-point pill. lib/HeaderButton. */}
+        <HeaderButton label={trNow('wordBack')} onPress={() => { if (router.canGoBack()) router.back(); else router.replace('/home'); }} />
         <T style={s.headerTitle}>{t.myProfileTitle}</T>
-        <TouchableOpacity
-          onPress={() => setA11yOpen(true)}
-          style={{ backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 22, minWidth: 44, paddingHorizontal: 12, height: 44, alignItems: 'center', justifyContent: 'center' }}
-          accessibilityRole="button"
-          accessibilityLabel={t.accessibilityTitle || 'נגישות'}
-        >
-          <T style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>{t.accessibilityTitle || 'נגישות'}</T>
-        </TouchableOpacity>
+        <HeaderButton label={t.accessibilityTitle || 'נגישות'} onPress={() => setA11yOpen(true)} />
         <AccessibilityModal visible={a11yOpen} onClose={() => setA11yOpen(false)} />
       </View>
 
@@ -3224,11 +3211,11 @@ export default function ProfileScreen() {
                 {/* ─── כפתור שינוי שעה ─── רק בהזמנה ישירה (canSuggestTime) */}
                 {canSuggestTime(pendingConfirmBooking) && (
                 <TouchableOpacity
-                  style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8, marginHorizontal: 12, marginTop: 10, backgroundColor: C.blue, borderRadius: 14, paddingHorizontal: 18, paddingVertical: 13, alignSelf: 'flex-end', elevation: 3, shadowColor: C.blueDark, shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 3 } }}
+                  style={{ ...BTN, flexDirection: 'row-reverse', gap: 8, marginHorizontal: 12, marginTop: 10, backgroundColor: C.blue, paddingHorizontal: 18, alignSelf: 'flex-end', elevation: 3, shadowColor: C.blueDark, shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 3 } }}
                   onPress={() => setShowPendingTimeChange(v => !v)}
                   activeOpacity={0.82}
                 >
-                  <T style={{ fontSize: 14, fontWeight: '900', color: '#fff' }}>{t.suggestTimeBtn}</T>
+                  <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{t.suggestTimeBtn}</T>
                 </TouchableOpacity>
                 )}
 
@@ -3305,10 +3292,10 @@ export default function ProfileScreen() {
 
                     {/* כפתור שליחה */}
                     <TouchableOpacity
-                      style={{ backgroundColor: C.blue, borderRadius: 12, paddingVertical: 13, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8 }}
+                      style={{ ...BTN, backgroundColor: C.blue, flexDirection: 'row', gap: 8 }}
                       onPress={suggestTimeChange}
                     >
-                      <T style={{ color: '#fff', fontWeight: '900', fontSize: 14 }}>{t.sendProposalToClient}</T>
+                      <T style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>{t.sendProposalToClient}</T>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -3404,17 +3391,17 @@ export default function ProfileScreen() {
                   ) : (
                     <>
                       <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yAttachPhoto')}
-                        style={{ minWidth: 40, paddingHorizontal: 10, height: 40, borderRadius: 20, backgroundColor: C.blueLight, alignItems: 'center', justifyContent: 'center' }}
+                        style={[CHAT_BTN, { backgroundColor: C.blueLight, borderWidth: 1.5, borderColor: C.blueBorder }]}
                         onPress={sendCleanerImage}
                       >
-                        <T style={{ fontSize: 13, fontWeight: '800', color: '#1E40AF' }}>{trNow('wordPhoto')}</T>
+                        <T style={[CHAT_BTN_TEXT, { color: '#1E40AF' }]} numberOfLines={1}>{trNow('wordPhoto')}</T>
                       </TouchableOpacity>
                       <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yRecordVoice')}
-                        style={{ minWidth: 40, paddingHorizontal: 10, height: 40, borderRadius: 20, backgroundColor: chatIsRecording ? '#EF4444' : '#25D366', alignItems: 'center', justifyContent: 'center' }}
+                        style={[CHAT_BTN, { backgroundColor: chatIsRecording ? '#EF4444' : '#25D366' }]}
                         onPressIn={startCleanerRecording}
                         onPressOut={stopAndSendCleanerRecording}
                       >
-                        <T style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>{trNow('wordRecord')}</T>
+                        <T style={[CHAT_BTN_TEXT, { color: '#fff' }]} numberOfLines={1}>{trNow('wordRecord')}</T>
                       </TouchableOpacity>
                     </>
                   )}
@@ -3433,8 +3420,8 @@ export default function ProfileScreen() {
                             <T style={{ fontSize: 14, fontWeight: '900', color: '#DC2626' }}>{trNow('urgentTakenByOther')}</T>
                           </View>
                         )}
-                        <TouchableOpacity style={{ backgroundColor: C.blue, borderRadius: 14, paddingVertical: 14, alignItems: 'center' }} onPress={() => setPendingConfirmBooking(null)}>
-                          <T style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>{(t as any).understoodClose ?? 'סגור'}</T>
+                        <TouchableOpacity style={{ ...BTN, backgroundColor: C.blue }} onPress={() => setPendingConfirmBooking(null)}>
+                          <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{(t as any).understoodClose ?? 'סגור'}</T>
                         </TouchableOpacity>
                       </View>
                     );
@@ -3442,13 +3429,13 @@ export default function ProfileScreen() {
                   return (
                 <View style={{ flexDirection: 'row-reverse', gap: 10, paddingHorizontal: 12, paddingTop: 10, paddingBottom: keyboardOpen ? 8 : insets.bottom + 10, backgroundColor: C.white, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
                   <TouchableOpacity
-                    style={{ flex: 1, backgroundColor: '#10B981', borderRadius: 14, paddingVertical: 14, alignItems: 'center' }}
+                    style={{ ...BTN, flex: 1, backgroundColor: '#10B981' }}
                     onPress={() => handleConfirmBooking(pendingConfirmBooking)}
                   >
-                    <T style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>{t.approveBookingBtn}</T>
+                    <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{t.approveBookingBtn}</T>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    style={{ flex: 1, backgroundColor: '#FEE2E2', borderRadius: 14, paddingVertical: 14, alignItems: 'center', borderWidth: 1.5, borderColor: '#FCA5A5' }}
+                    style={{ ...BTN, flex: 1, backgroundColor: '#FEE2E2', borderWidth: 1.5, borderColor: '#FCA5A5' }}
                     onPress={() => {
                       // דחוף שעדיין לא נתפס — סגירה מיידית בלי אישור כפול (אין מה לבטל)
                       if (pendingConfirmBooking?.urgentUnclaimed) { setPendingConfirmBooking(null); return; }
@@ -3484,7 +3471,7 @@ export default function ProfileScreen() {
                       ]);
                     }}
                   >
-                    <T style={{ fontSize: 15, fontWeight: '900', color: '#EF4444' }}>{t.rejectBtn}</T>
+                    <T style={{ fontSize: 15, fontWeight: '800', color: '#EF4444' }}>{t.rejectBtn}</T>
                   </TouchableOpacity>
                 </View>
                   );
@@ -3571,10 +3558,10 @@ export default function ProfileScreen() {
 
                   {/* כפתור סגירה */}
                   <TouchableOpacity
-                    style={{ backgroundColor: C.blue, borderRadius: 14, paddingVertical: 14, alignItems: 'center' }}
+                    style={{ ...BTN, backgroundColor: C.blue }}
                     onPress={() => setActiveBookingDetail(null)}
                   >
-                    <T style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>{t.closeBtn}</T>
+                    <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{t.closeBtn}</T>
                   </TouchableOpacity>
                 </>
               );
@@ -3626,10 +3613,10 @@ export default function ProfileScreen() {
 
                 {/* כפתור סגירה */}
                 <TouchableOpacity
-                  style={{ backgroundColor: C.blue, borderRadius: 14, paddingVertical: 14, alignItems: 'center' }}
+                  style={{ ...BTN, backgroundColor: C.blue }}
                   onPress={() => setConfirmedBookingView(null)}
                 >
-                  <T style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>{t.understoodClose}</T>
+                  <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{t.understoodClose}</T>
                 </TouchableOpacity>
               </>
             )}
@@ -3839,11 +3826,11 @@ export default function ProfileScreen() {
                   <TouchableOpacity
                     onPress={handleEnableCalendar}
                     disabled={calToggleLoading}
-                    style={{ backgroundColor: '#10B981', borderRadius: 12, paddingVertical: 12, alignItems: 'center', opacity: calToggleLoading ? 0.6 : 1 }}
+                    style={{ ...BTN, backgroundColor: '#10B981', opacity: calToggleLoading ? 0.6 : 1 }}
                   >
                     {calToggleLoading
                       ? <ActivityIndicator size="small" color="#fff" />
-                      : <T style={{ fontSize: 14, fontWeight: '900', color: '#fff' }}>{(t as any).calEnableBtn ?? 'אפשר סנכרון יומן'}</T>}
+                      : <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{(t as any).calEnableBtn ?? 'אפשר סנכרון יומן'}</T>}
                   </TouchableOpacity>
                 )}
               </View>
@@ -3894,10 +3881,10 @@ export default function ProfileScreen() {
                           {req.paymentMethod === 'cash' ? t.payCash : req.paymentMethod === 'bit' ? t.payBit : req.paymentMethod === 'paybox' ? t.payPaybox : req.paymentMethod === 'bank' ? t.payBank : req.paymentMethod === 'card' ? t.payCard : req.paymentMethod}
                         </T>
                         <TouchableOpacity
-                          style={{ backgroundColor: '#10B981', borderRadius: 10, paddingVertical: 12, alignItems: 'center', marginTop: 4 }}
+                          style={{ ...BTN, backgroundColor: '#10B981', marginTop: 4 }}
                           onPress={() => handleAcceptUrgent(req)}
                         >
-                          <T style={{ fontSize: 14, fontWeight: '900', color: '#fff' }}>{t.urgentAcceptBtn}</T>
+                          <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{t.urgentAcceptBtn}</T>
                         </TouchableOpacity>
                       </View>
                     );
@@ -4093,20 +4080,20 @@ export default function ProfileScreen() {
                       <View style={{ gap: 6 }}>
                         {!a.isPrimary && (
                           <TouchableOpacity
-                            style={{ backgroundColor: C.blueLight, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 }}
+                            style={{ ...BTN_SM, backgroundColor: C.blueLight, paddingHorizontal: 10 }}
                             onPress={() => handleSetPrimary(a.id)}
                           >
-                            <T style={{ fontSize: 11, fontWeight: '700', color: C.blue }}>{t.primaryShort}</T>
+                            <T style={{ fontSize: 13, fontWeight: '800', color: C.blue }}>{t.primaryShort}</T>
                           </TouchableOpacity>
                         )}
                         <TouchableOpacity
-                          style={{ backgroundColor: '#FEE2E2', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 }}
+                          style={{ ...BTN_SM, backgroundColor: '#FEE2E2', paddingHorizontal: 10 }}
                           onPress={() => Alert.alert(t.deleteAddressTitle, `${t.deleteAddressTitle} "${addressText(a.address, trLang())}"?`, [
                             { text: t.cancel, style: 'cancel' },
                             { text: t.portfolioDeleteBtn, style: 'destructive', onPress: () => handleDeleteAddr(a.id) },
                           ])}
                         >
-                          <T style={{ fontSize: 11, fontWeight: '700', color: '#EF4444' }}>{t.deleteX}</T>
+                          <T style={{ fontSize: 13, fontWeight: '800', color: '#EF4444' }}>{t.deleteX}</T>
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -4131,10 +4118,10 @@ export default function ProfileScreen() {
                     onSubmitEditing={handleAddAddr}
                   />
                   <TouchableOpacity
-                    style={{ backgroundColor: C.blue, borderRadius: 12, padding: 12, alignItems: 'center' }}
+                    style={{ ...BTN, backgroundColor: C.blue }}
                     onPress={handleAddAddr}
                   >
-                    <T style={{ fontSize: 14, fontWeight: '800', color: C.white }}>
+                    <T style={{ fontSize: 15, fontWeight: '800', color: C.white }}>
                       {savedAddrs.length > 0 ? ((t as any).addAnotherAddrBtn ?? '+ הוסף כתובת נוספת') : t.addAddressBtn}
                     </T>
                   </TouchableOpacity>
@@ -4198,7 +4185,7 @@ export default function ProfileScreen() {
                 {cleanerBitPhone ? (
                   <>
                     <TouchableOpacity
-                      style={{ backgroundColor: C.blueLight, borderRadius: 14, padding: 16, alignItems: 'center', borderWidth: 1.5, borderColor: C.blueBorder }}
+                      style={{ ...BTN, backgroundColor: C.blueLight, borderWidth: 1.5, borderColor: C.blueBorder }}
                       onPress={() => {
                         Clipboard.setString(cleanerBitPhone);
                         setPayCopied('bit');
@@ -4210,7 +4197,7 @@ export default function ProfileScreen() {
                       {payCopied === 'bit' && <T style={{ fontSize: 12, color: C.green, marginTop: 4 }}>{t.paySheetCopied}</T>}
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={{ backgroundColor: '#2563EB', borderRadius: 14, paddingVertical: 14, alignItems: 'center' }}
+                      style={{ ...BTN, backgroundColor: '#2563EB' }}
                       onPress={() => {
                         const phone = cleanerBitPhone.replace(/\D/g, '').replace(/^0/, '');
                         const msg = encodeURIComponent(
@@ -4220,13 +4207,13 @@ export default function ProfileScreen() {
                         else Alert.alert('', t.noClientPhone);
                       }}
                     >
-                      <T style={{ color: '#fff', fontWeight: '900', fontSize: 15 }}>{t.paySheetBitSend} </T>
+                      <T style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>{t.paySheetBitSend} </T>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={{ backgroundColor: C.blueLight, borderRadius: 14, paddingVertical: 12, alignItems: 'center', borderWidth: 1, borderColor: C.blueBorder }}
+                      style={{ ...BTN, backgroundColor: C.blueLight, borderWidth: 1, borderColor: C.blueBorder }}
                       onPress={() => Linking.openURL('https://www.bitpay.co.il')}
                     >
-                      <T style={{ color: C.blue, fontWeight: '700', fontSize: 14 }}>{t.paySheetBitOpen}</T>
+                      <T style={{ color: C.blue, fontWeight: '800', fontSize: 15 }}>{t.paySheetBitOpen}</T>
                     </TouchableOpacity>
                   </>
                 ) : (
@@ -4247,7 +4234,7 @@ export default function ProfileScreen() {
                 {cleanerPayboxLink ? (
                   <>
                     <TouchableOpacity
-                      style={{ backgroundColor: '#F3E8FF', borderRadius: 14, padding: 14, alignItems: 'center', borderWidth: 1.5, borderColor: '#C084FC' }}
+                      style={{ ...BTN, backgroundColor: '#F3E8FF', borderWidth: 1.5, borderColor: '#C084FC' }}
                       onPress={() => {
                         Clipboard.setString(cleanerPayboxLink);
                         setPayCopied('paybox');
@@ -4259,7 +4246,7 @@ export default function ProfileScreen() {
                       {payCopied === 'paybox' && <T style={{ fontSize: 12, color: C.green, marginTop: 4 }}>{t.paySheetCopied}</T>}
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={{ backgroundColor: '#7C3AED', borderRadius: 14, paddingVertical: 14, alignItems: 'center' }}
+                      style={{ ...BTN, backgroundColor: '#7C3AED' }}
                       onPress={() => {
                         const link = cleanerPayboxLink.includes('?')
                           ? `${cleanerPayboxLink}&amount=${paySheetAmount}`
@@ -4271,13 +4258,13 @@ export default function ProfileScreen() {
                         else Linking.openURL(link);
                       }}
                     >
-                      <T style={{ color: '#fff', fontWeight: '900', fontSize: 15 }}>{t.paySheetPayboxSend} </T>
+                      <T style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>{t.paySheetPayboxSend} </T>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={{ backgroundColor: '#F3E8FF', borderRadius: 14, paddingVertical: 12, alignItems: 'center', borderWidth: 1, borderColor: '#C084FC' }}
+                      style={{ ...BTN, backgroundColor: '#F3E8FF', borderWidth: 1, borderColor: '#C084FC' }}
                       onPress={() => Linking.openURL(cleanerPayboxLink)}
                     >
-                      <T style={{ color: '#7C3AED', fontWeight: '700', fontSize: 14 }}>{t.openPaybox}</T>
+                      <T style={{ color: '#7C3AED', fontWeight: '800', fontSize: 15 }}>{t.openPaybox}</T>
                     </TouchableOpacity>
                   </>
                 ) : (
@@ -4322,7 +4309,7 @@ export default function ProfileScreen() {
                       </TouchableOpacity>
                     ))}
                     <TouchableOpacity
-                      style={{ backgroundColor: '#1E3A5F', borderRadius: 14, paddingVertical: 14, alignItems: 'center', marginTop: 4 }}
+                      style={{ ...BTN, backgroundColor: '#1E3A5F', marginTop: 4 }}
                       onPress={() => {
                         const details =
                           trNow('payReqHello', { name: paySheetClientName }) + '\n\n' +
@@ -4337,7 +4324,7 @@ export default function ProfileScreen() {
                         else Alert.alert('', t.noClientPhone);
                       }}
                     >
-                      <T style={{ color: '#fff', fontWeight: '900', fontSize: 15 }}>{t.paySheetBankSend} </T>
+                      <T style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>{t.paySheetBankSend} </T>
                     </TouchableOpacity>
                   </>
                 ) : (
@@ -4378,11 +4365,9 @@ export default function ProfileScreen() {
               insets.top directly to clear the notch */}
           <View style={{ backgroundColor: C.blue, paddingTop: insets.top }}>
             <View style={s.header}>
-              <TouchableOpacity onPress={() => { setChatOpen(false); if (chatUnsubRef.current) chatUnsubRef.current(); }} style={s.backBtn}>
-                <BackIcon size={24} color={C.white} />
-              </TouchableOpacity>
+              <HeaderButton label={trNow('wordBack')} onPress={() => { setChatOpen(false); if (chatUnsubRef.current) chatUnsubRef.current(); }} />
               <T style={s.headerTitle}>{chatClientName}</T>
-              <View style={{ width: 36 }} />
+              <View style={{ width: 72 }} />
             </View>
           </View>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
@@ -4448,17 +4433,17 @@ export default function ProfileScreen() {
                   onSubmitEditing={sendCleanerMessage}
                 />
                 <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yAttachPhoto')}
-                  style={{ minWidth: 40, paddingHorizontal: 10, height: 40, borderRadius: 20, backgroundColor: C.blueLight, alignItems: 'center', justifyContent: 'center', marginHorizontal: 4 }}
+                  style={[CHAT_BTN, { backgroundColor: C.blueLight, borderWidth: 1.5, borderColor: C.blueBorder }]}
                   onPress={sendCleanerImage}
                 >
-                  <T style={{ fontSize: 13, fontWeight: '800', color: '#1E40AF' }}>{trNow('wordPhoto')}</T>
+                  <T style={[CHAT_BTN_TEXT, { color: '#1E40AF' }]} numberOfLines={1}>{trNow('wordPhoto')}</T>
                 </TouchableOpacity>
                 <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yRecordVoice')}
                   style={[s.chatMicBtn, chatIsRecording && s.chatMicBtnRecording, { backgroundColor: chatIsRecording ? '#EF4444' : '#25D366', borderWidth: 0 }]}
                   onPressIn={startCleanerRecording}
                   onPressOut={stopAndSendCleanerRecording}
                 >
-                  <T style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>{trNow('wordRecord')}</T>
+                  <T style={[CHAT_BTN_TEXT, { color: '#fff' }]} numberOfLines={1}>{trNow('wordRecord')}</T>
                 </TouchableOpacity>
               </View>
             </SafeAreaView>
@@ -4470,9 +4455,7 @@ export default function ProfileScreen() {
       {/* Chat Image Viewer */}
       <Modal visible={!!chatViewerUri} transparent animationType="fade" onRequestClose={() => setChatViewerUri(null)}>
         <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', alignItems: 'center', justifyContent: 'center' }} activeOpacity={1} onPress={() => setChatViewerUri(null)}>
-          <TouchableOpacity style={{ position: 'absolute', top: 50, end: 20, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20, padding: 10, zIndex: 10 }} onPress={() => setChatViewerUri(null)}>
-            <T style={{ color: C.white, fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
-          </TouchableOpacity>
+          <HeaderButton label={trNow('closeBtn')} onPress={() => setChatViewerUri(null)} style={{ position: 'absolute', top: 50, end: 20, zIndex: 10 }} />
           {chatViewerUri && (
             <Image source={{ uri: chatViewerUri }} style={{ width: '92%', height: '75%' }} contentFit="contain" />
           )}
@@ -4482,12 +4465,7 @@ export default function ProfileScreen() {
       {/* Photo Viewer Modal */}
       <Modal visible={photoViewerOpen} transparent animationType="fade" onRequestClose={() => setPhotoViewerOpen(false)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.93)', justifyContent: 'center', alignItems: 'center' }}>
-          <TouchableOpacity
-            style={{ position: 'absolute', top: 50, end: 20, zIndex: 10, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20, padding: 8 }}
-            onPress={() => setPhotoViewerOpen(false)}
-          >
-            <T style={{ color: C.white, fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
-          </TouchableOpacity>
+          <HeaderButton label={trNow('closeBtn')} onPress={() => setPhotoViewerOpen(false)} style={{ position: 'absolute', top: 50, end: 20, zIndex: 10 }} />
           {photoViewerUris.length > 0 && (
             <Image
               source={{ uri: photoViewerUris[photoViewerIdx] }}
@@ -4497,13 +4475,10 @@ export default function ProfileScreen() {
           )}
           {photoViewerUris.length > 1 && (
             <View style={{ flexDirection: 'row', gap: 12, marginTop: 16 }}>
-              <TouchableOpacity onPress={() => setPhotoViewerIdx(i => Math.max(0, i - 1))} style={{ backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20, padding: 10 }}>
-                <T style={{ color: C.white, fontSize: 14, fontWeight: '800' }}>{trNow('a11yPrev')}</T>
-              </TouchableOpacity>
+              {/* Wraps around, as the home screen's viewer and the website's do. */}
+              <HeaderButton label={trNow('a11yPrev')} onPress={() => setPhotoViewerIdx(i => (i - 1 + photoViewerUris.length) % photoViewerUris.length)} />
               <T style={{ color: C.white, alignSelf: 'center' }}>{photoViewerIdx + 1} / {photoViewerUris.length}</T>
-              <TouchableOpacity onPress={() => setPhotoViewerIdx(i => Math.min(photoViewerUris.length - 1, i + 1))} style={{ backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20, padding: 10 }}>
-                <T style={{ color: C.white, fontSize: 14, fontWeight: '800' }}>{trNow('a11yNext')}</T>
-              </TouchableOpacity>
+              <HeaderButton label={trNow('a11yNext')} onPress={() => setPhotoViewerIdx(i => (i + 1) % photoViewerUris.length)} />
             </View>
           )}
         </View>
@@ -4546,13 +4521,13 @@ export default function ProfileScreen() {
                   </View>
                   <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
                     <TouchableOpacity
-                      style={{ flex: 1, backgroundColor: C.grayBg, borderRadius: 12, paddingVertical: 13, alignItems: 'center', borderWidth: 1, borderColor: C.grayBorder }}
+                      style={{ ...BTN, flex: 1, backgroundColor: C.grayBg, borderWidth: 1, borderColor: C.grayBorder }}
                       onPress={() => setInsuranceOpen(false)}
                     >
                       <T style={{ fontWeight: '700', color: C.textSub }}>{t.cancel}</T>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={[{ flex: 2, borderRadius: 12, paddingVertical: 13, alignItems: 'center' }, s.insuranceBtnLarge, (!insuranceMsg.trim() || insuranceSending) && { opacity: 0.5 }]}
+                      style={[{ ...BTN, flex: 2 }, s.insuranceBtnLarge, (!insuranceMsg.trim() || insuranceSending) && { opacity: 0.5 }]}
                       onPress={handleInsuranceSubmit}
                       disabled={!insuranceMsg.trim() || insuranceSending}
                     >
@@ -4571,11 +4546,9 @@ export default function ProfileScreen() {
       <Modal visible={editOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setEditOpen(false)}>
         <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
           <View style={[s.header, { justifyContent: 'space-between' }]}>
-            <TouchableOpacity onPress={() => setEditOpen(false)} style={s.backBtn}>
-              <T style={{ color: C.white, fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
-            </TouchableOpacity>
+            <HeaderButton label={trNow('closeBtn')} onPress={() => setEditOpen(false)} />
             <T style={s.headerTitle}>{t.editProfileTitle}</T>
-            <View style={{ width: 36 }} />
+            <View style={{ width: 72 }} />
           </View>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
             <ScrollView contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: insets.bottom + 16 }}>
@@ -4975,11 +4948,9 @@ export default function ProfileScreen() {
       <Modal visible={reportOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setReportOpen(false)}>
         <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
           <View style={[s.header, { justifyContent: 'space-between' }]}>
-            <TouchableOpacity onPress={() => setReportOpen(false)} style={s.backBtn}>
-              <T style={{ color: C.white, fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
-            </TouchableOpacity>
+            <HeaderButton label={trNow('closeBtn')} onPress={() => setReportOpen(false)} />
             <T style={s.headerTitle}>{t.reportTitle}</T>
-            <View style={{ width: 36 }} />
+            <View style={{ width: 72 }} />
           </View>
           <ScrollView contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: insets.bottom + 16 }}>
             {/* סוג דיווח */}
@@ -5037,7 +5008,7 @@ export default function ProfileScreen() {
 
             {/* שליחה */}
             <TouchableOpacity
-              style={{ backgroundColor: reportDesc.trim() ? C.error : C.blueBorder, borderRadius: 12, padding: 16, alignItems: 'center' }}
+              style={{ ...BTN, backgroundColor: reportDesc.trim() ? C.error : C.blueBorder }}
               onPress={handleSendReport}
               disabled={!reportDesc.trim() || reportSending}
             >
