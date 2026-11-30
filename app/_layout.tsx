@@ -128,6 +128,24 @@ async function registerPushToken(uid: string, waitedForProfile = false, quiet = 
       // user who declined notifications still gets a cancelled booking removed
       // from their calendar in the background.
       await registerCalendarPushTask().catch(() => {});
+      // Alerts off still lets one push through — a cancelled booking (Ofek,
+      // 30.11.2026; the notification server filters the rest by pushOptOut) —
+      // so the address it goes to is kept current. Never a permission prompt
+      // here, and the opt-out itself is left as it is.
+      const { status } = await Notifications.getPermissionsAsync();
+      if (status !== 'granted') return;
+      const projectId =
+        Constants.expoConfig?.extra?.eas?.projectId ??
+        (Constants as any).easConfig?.projectId ??
+        Constants.expoConfig?.slug;
+      if (!projectId) return;
+      const offToken = (await Notifications.getExpoPushTokenAsync({ projectId }))?.data;
+      if (!offToken) return;
+      const mine = await getDoc(pushTokenRef(uid)).catch(() => null);
+      if (!mine?.exists() || mine.data()?.token !== offToken) {
+        await setDoc(pushTokenRef(uid), pushTokenDoc(offToken), { merge: true })
+          .catch(err => logError('layout:pushTokenOff', err));
+      }
       return;
     }
     const { status: existing } = await Notifications.getPermissionsAsync();

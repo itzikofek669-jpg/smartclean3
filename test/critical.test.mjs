@@ -1891,7 +1891,18 @@ test('the phone never wipes the website\'s browser token from the shared private
   const store = src('lib/pushTokenStore.ts');
   assert.match(store, /runTransaction\(db, async \(tx\) => \{[\s\S]*if \(d\?\.webToken\) tx\.update\(ref, \{ token: deleteField\(\), platform: deleteField\(\) \}\);\s*else tx\.delete\(ref\);/, 'only the phone\'s fields go, atomically');
   assert.match(src('lib/signOutDevice.ts'), /clearPhoneToken\(uid, token\)/, 'sign-out removes only this phone\'s token');
-  assert.match(src('app/profile.tsx'), /await clearPhoneToken\(uid\)/, 'switching off removes only the phone\'s token');
+  // Switching off keeps the phone's token and marks the account (Ofek,
+  // 30.11.2026): the notification server lets a cancelled booking through and
+  // nothing else — with no token, not even that could arrive.
+  const profile = src('app/profile.tsx');
+  assert.doesNotMatch(profile, /clearPhoneToken\(/, 'switching off keeps the phone\'s token');
+  assert.match(profile, /pushOptOut: true/, 'and marks the account as switched off');
+  // While off, the token is kept current — quietly, never a permission prompt.
+  const layout = src('app/_layout.tsx');
+  const offBranch = layout.slice(layout.indexOf("meSnap.data()?.pushOptOut === true) {"), layout.indexOf('const { status: existing }'));
+  assert.match(offBranch, /getPermissionsAsync\(\)/);
+  assert.doesNotMatch(offBranch, /requestPermissionsAsync/);
+  assert.match(offBranch, /setDoc\(pushTokenRef\(uid\), pushTokenDoc\(offToken\), \{ merge: true \}\)/);
 });
 
 test('an outdated build is asked to update; anything unreadable never locks anyone out', async () => {

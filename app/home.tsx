@@ -3048,7 +3048,11 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
         // The handler stays the app's own (app/_layout.tsx). One was installed
         // here on every booking, replacing it for the rest of the session — and
         // with it the rules about chat messages and the open conversation.
-        const { status } = await Notifs.requestPermissionsAsync();
+        // Alerts switched off: no reminder either — the only push that still
+        // comes is a cancelled booking (Ofek, 30.11.2026).
+        const me = await getDoc(doc(db, 'users', auth.currentUser?.uid || '_')).catch(() => null);
+        const optedOut = me?.data()?.pushOptOut === true;
+        const { status } = optedOut ? { status: 'off' } : await Notifs.requestPermissionsAsync();
         if (status === 'granted') {
           const reminderDate = new Date(bookingDate);
           reminderDate.setDate(reminderDate.getDate() - 1);

@@ -16,7 +16,7 @@ import {
   doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, deleteField,
   collection, query, where, getDocs, orderBy, arrayRemove, arrayUnion, onSnapshot, runTransaction, writeBatch,
 } from 'firebase/firestore';
-import { pushTokenRef, clearPhoneToken } from '../lib/pushTokenStore';
+import { pushTokenRef } from '../lib/pushTokenStore';
 import { turnPushOn, pushPermission } from '../lib/pushSwitch';
 import { auth, db } from '../lib/firebase';
 import {
@@ -2494,9 +2494,16 @@ export default function ProfileScreen() {
       // ההתראות חזרו, והכפתור המשיך להציג "כבוי". לא הייתה שום דרך לכבות
       // התראות מתוך האפליקציה.
       await updateDoc(doc(db, 'users', uid), { pushToken: '', pushOptOut: true });
-      // והעותק הפרטי — שרת ההתראות קורא ממנו. ראה lib/pushTokenStore.
-      // רק הטוקן של הטלפון — webToken של האתר באותו מסמך נשאר.
-      await clearPhoneToken(uid).catch(err => logError('profile:pushTokenDelete', err));
+      // The phone's address stays in the private copy (lib/pushTokenStore): with
+      // alerts off the notification server still sends one thing — a cancelled
+      // booking (Ofek, 30.11.2026) — and filters everything else by pushOptOut.
+      // It was deleted here, and a client with alerts off waited at home for a
+      // cleaner who had cancelled.
+      // The day-before reminders this phone scheduled go too: off means off.
+      try {
+        const Notifs = require('expo-notifications');
+        await Notifs.cancelAllScheduledNotificationsAsync();
+      } catch (err) { logError('profile:cancelReminders', err); }
       setHasPushToken(false);
     } catch (e: any) {
       Alert.alert(t.error, e?.message || trNow('actionFailed'));
@@ -3785,7 +3792,9 @@ export default function ProfileScreen() {
                   <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark }}>{t.notifSectionTitle}</T>
                   <T style={{ fontSize: 13, fontWeight: '800', color: hasPushToken ? '#059669' : '#DC2626' }}>{hasPushToken ? t.notifStatusOn : t.notifStatusOff}</T>
                 </View>
-                <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', marginBottom: 12 }}>{t.notifHint}</T>
+                <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', marginBottom: 4 }}>{t.notifHint}</T>
+                {/* Off still lets a cancelled booking through (30.11.2026). */}
+                <T style={{ fontSize: 12, color: C.textDark, fontWeight: '700', textAlign: 'right', marginBottom: 12 }}>{(t as any).notifOffCancelNote}</T>
                 {/* Two buttons, on and off (Ofek, 29.11.2026): the one in force is
                     filled, the other is the one to press. */}
                 <SegPair
