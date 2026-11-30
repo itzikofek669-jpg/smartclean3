@@ -7542,7 +7542,13 @@ export default function HomeScreen() {
           </View>
         )}
         <View style={s.header}>
-          <View style={[s.headerLogoRow, { gap: 6 }, flipSide && { flexDirection: 'row-reverse' }]}>
+          {/* Every header button the same size and shape (Ofek, 30.11.2026): one
+              style (s.hdrBtn), each the height of the tallest, and on a client's
+              row five equal widths — the inner row grows 4 to the menu's 1, its
+              three gaps (18) as basis, so the menu is exactly as wide as the rest.
+              "ניקיון בזמן שלך" and "ניקיון דחוף" were taller, wider, bolder and
+              shadowed. */}
+          <View style={[s.headerLogoRow, { gap: 6, alignItems: 'stretch' }, flipSide && { flexDirection: 'row-reverse' }]}>
             {/* כפתורי אמצע (הנגישות עברה לתפריט הצד).
                 פעם זו הייתה גלילה אופקית, כדי שהכפתורים לא ידחפו את ההמבורגר
                 מהמסך. באייפון השורה הייתה רחבה מהמסך, ו"ניקיון בזמן שלך" נחתך
@@ -7553,12 +7559,14 @@ export default function HomeScreen() {
                 ל-6–7 נקודות. שתי שורות קריאות תמיד; הטקסט המוגדל של המערכת
                 מוגבל ל-1.2 כדי שגם הן ייכנסו. */}
             <View
-              style={{ flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', paddingVertical: 2 }}
+              style={myRole === 'client'
+                ? { flexGrow: 4, flexShrink: 1, flexBasis: 18, flexDirection: 'row', gap: 6, alignItems: 'stretch', paddingVertical: 2 }
+                : { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'stretch', paddingVertical: 2 }}
             >
               {/* הודעות */}
               <TouchableOpacity
                 onPress={() => router.push('/messages')}
-                style={s.msgIconBtn}
+                style={[s.hdrBtn, s.hdrBtnLight, myRole === 'client' ? { flex: 1 } : { width: 46 }]}
                 accessibilityRole="button"
                 accessibilityLabel={unreadCount > 0 ? trNow('a11yMessagesUnread', { n: unreadCount }) : trNow('a11yMessages')}
               >
@@ -7584,9 +7592,9 @@ export default function HomeScreen() {
                   // 360-point Android left 72 points: "התפנה לי מקום" in two
                   // lines. Two lines remain only as the fallback on a very
                   // narrow screen, where flexShrink gives way to the logo.
-                  style={[s.urgentHeaderBtn, { backgroundColor: FREE_TEAL, flexShrink: 1 }]}
+                  style={[s.hdrBtn, { backgroundColor: FREE_TEAL, flexShrink: 1, paddingHorizontal: 10 }]}
                 >
-                  <T style={[s.urgentHeaderBtnText, { textAlign: 'center' }]} numberOfLines={2} maxFontSizeMultiplier={1.1}>
+                  <T style={s.hdrBtnText} numberOfLines={2} maxFontSizeMultiplier={1.1}>
                     {(t as any).freeBtnShort ?? (t as any).freeBtn ?? 'התפנה לי מקום'}
                   </T>
                 </TouchableOpacity>
@@ -7612,11 +7620,11 @@ export default function HomeScreen() {
               {myRole === 'client' && (
                 <TouchableOpacity
                   onPress={() => setFilterVisible(true)}
-                  style={[s.urgentHeaderBtn, { backgroundColor: activeFilterCount > 0 ? C.blue : '#EEF4FB' }]}
+                  style={[s.hdrBtn, activeFilterCount > 0 ? { backgroundColor: C.blue } : s.hdrBtnLight, { flex: 1 }]}
                   accessibilityRole="button"
                   accessibilityLabel={activeFilterCount > 0 ? trNow('a11yFiltersActive', { label: t.filterBtn, n: activeFilterCount }) : t.filterBtn}
                 >
-                  <T style={[s.urgentHeaderBtnText, { color: activeFilterCount > 0 ? '#fff' : C.blueDark }]} numberOfLines={1}>
+                  <T style={[s.hdrBtnText, { color: activeFilterCount > 0 ? '#fff' : C.blueDark }]} numberOfLines={2} maxFontSizeMultiplier={1.2}>
                     {stripEmoji(t.filterBtn)}{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
                   </T>
                 </TouchableOpacity>
@@ -7624,16 +7632,16 @@ export default function HomeScreen() {
               {/* סגול זהה לאתר ולמסך המנקה — "דחוף" צריך להיות אותו צבע בכל
                   האפליקציה, לא אדום בצד הלקוח וסגול בצד המנקה. */}
               {myRole === 'client' && (
-                <TouchableOpacity onPress={() => setUrgentOpen(true)} activeOpacity={0.85} style={{ flex: 1, alignSelf: 'stretch', borderRadius: 12, overflow: 'hidden', shadowColor: '#7C3AED', shadowOpacity: 0.4, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 4 }}>
+                <TouchableOpacity onPress={() => setUrgentOpen(true)} activeOpacity={0.85} style={{ flex: 1, borderRadius: 12, overflow: 'hidden' }}>
                   {/* השניים הארוכים מתרחבים וממלאים את השורה: בלי רווח ריק לפני התפריט */}
-                  <LinearGradient colors={['#8B5CF6', '#7C3AED']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[s.urgentHeaderBtn, { flex: 1 }]}>
-                    <T style={[s.urgentHeaderBtnText, s.headerBtnLabel]} numberOfLines={2} maxFontSizeMultiplier={1.2}>{stripEmoji(t.urgentBtn)}</T>
+                  <LinearGradient colors={['#8B5CF6', '#7C3AED']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[s.hdrBtn, { flex: 1 }]}>
+                    <T style={s.hdrBtnText} numberOfLines={2} maxFontSizeMultiplier={1.2}>{stripEmoji(t.urgentBtn)}</T>
                   </LinearGradient>
                 </TouchableOpacity>
               )}
               {myRole === 'client' && (
-                <TouchableOpacity onPress={openNewPostJob} activeOpacity={0.85} style={[s.urgentHeaderBtn, { backgroundColor: C.blue, flex: 1, alignSelf: 'stretch' }]}>
-                  <T style={[s.urgentHeaderBtnText, s.headerBtnLabel]} numberOfLines={2} maxFontSizeMultiplier={1.2}>{stripEmoji((t as any).postJobHomeBtn ?? 'ניקיון בזמן שלך')}</T>
+                <TouchableOpacity onPress={openNewPostJob} activeOpacity={0.85} style={[s.hdrBtn, { backgroundColor: C.blue, flex: 1 }]}>
+                  <T style={s.hdrBtnText} numberOfLines={2} maxFontSizeMultiplier={1.2}>{stripEmoji((t as any).postJobHomeBtn ?? 'ניקיון בזמן שלך')}</T>
                 </TouchableOpacity>
               )}
             </View>
@@ -7641,12 +7649,12 @@ export default function HomeScreen() {
             {/* כפתור תפריט — צד ימין. flexShrink:0 כדי שלעולם לא ייחתך/ייעלם. */}
             <TouchableOpacity
               onPress={() => setDrawer(true)}
-              style={[s.hamburgerBtn, { flexShrink: 0 }]}
+              style={[s.hdrBtn, s.hdrBtnLight, myRole === 'client' ? { flexGrow: 1, flexShrink: 1, flexBasis: 0, marginVertical: 2 } : { flexShrink: 0, paddingHorizontal: 12, marginVertical: 2 }]}
               accessibilityRole="button"
               accessibilityLabel={trNow('a11yOpenMenu')}
               accessibilityHint={trNow('a11yNavMenu')}
             >
-              <T style={s.hamburgerText}>{trNow('wordMenu')}</T>
+              <T style={[s.hdrBtnText, { color: C.blueDark }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{trNow('wordMenu')}</T>
             </TouchableOpacity>
           </View>
 
@@ -7715,8 +7723,8 @@ export default function HomeScreen() {
                 the header's buttons and the cleaner cards are. */}
             <View style={{ flexDirection: flipSide ? 'row-reverse' : 'row', alignItems: 'center', gap: 8 }}>
             {!!myRole && (
-              <TouchableOpacity onPress={() => setBoardHelpOpen(true)} style={s.boardHelpBtn} accessibilityRole="button">
-                <T style={s.boardHelpBtnText}>{(t as any).boardHelpBtn ?? 'הסבר'}</T>
+              <TouchableOpacity onPress={() => setBoardHelpOpen(true)} style={[s.hdrBtn, { backgroundColor: C.blue, paddingHorizontal: 16 }]} accessibilityRole="button">
+                <T style={s.hdrBtnText} numberOfLines={1} maxFontSizeMultiplier={1.2}>{(t as any).boardHelpBtn ?? 'הסבר'}</T>
               </TouchableOpacity>
             )}
             <View style={[s.searchWrap, { flex: 1 }, flipSide && { flexDirection: 'row-reverse' }]}>
@@ -9052,7 +9060,7 @@ function createS(c: AppColors) {
   nearbyBtnActive:   { backgroundColor: c.white },
   nearbyBtnText:     { fontSize: 14, color: c.white, fontWeight: '700', textAlign: 'center' },
   nearbyBtnTextActive: { color: c.blue },
-  searchWrap:      { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F1F6FC', borderWidth: 1, borderColor: '#E1EAF5', borderRadius: 14, paddingHorizontal: 12, height: 42, gap: 8 },
+  searchWrap:      { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F1F6FC', borderWidth: 1, borderColor: '#E1EAF5', borderRadius: 12, paddingHorizontal: 12, height: 40, gap: 8 },
   searchInput:     { flex: 1, fontSize: 13, color: c.textDark, padding: 0 },
   // Solid blue, so it stands out beside the search (as on the website).
   boardHelpBtn:    { backgroundColor: c.blue, borderRadius: 14, height: 42, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', elevation: 3, shadowColor: '#185FA5', shadowOpacity: 0.3, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
@@ -9126,6 +9134,15 @@ function createS(c: AppColors) {
   darkModeToggle:   { backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 10, paddingHorizontal: 9, paddingVertical: 6, alignItems: 'center', justifyContent: 'center' },
   a11yBtn:          { backgroundColor: '#EEF4FB', borderRadius: 10, width: 36, height: 32, alignItems: 'center', justifyContent: 'center' },
   urgentHeaderBtnText: { fontSize: 13, color: c.white, fontWeight: '900' },
+  // Every header button: one size and shape (Ofek, 30.11.2026). minHeight, not
+  // height: a label that needs two lines (a narrow screen, Russian) grows its
+  // button, and the row stretches the others to match.
+  // No horizontal padding on the button itself: Yoga counts it into a flex
+  // item's basis, so padding on some and not others (the gradient one carries it
+  // a layer down) made the "equal" widths unequal. The label carries it instead.
+  hdrBtn:           { minHeight: 40, borderRadius: 12, paddingHorizontal: 0, paddingVertical: 4, alignItems: 'center', justifyContent: 'center' },
+  hdrBtnLight:      { backgroundColor: '#EEF4FB' },
+  hdrBtnText:       { fontSize: 13, fontWeight: '800', color: c.white, textAlign: 'center', paddingHorizontal: 4 },
   // A label that may take two lines inside a header button. No fixed
   // lineHeight: T scales fontSize for the larger-text setting but not
   // lineHeight, and a fixed one would stack the two lines on top of each other.
