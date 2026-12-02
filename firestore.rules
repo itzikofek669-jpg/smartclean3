@@ -269,6 +269,18 @@ service cloud.firestore {
           || request.auth.token.get('email_verified', false) == true;
       }
 
+      // A new service provider is listed to clients only once her email is
+      // confirmed (Ofek, 2.12.2026). Both sign-up forms write emailVerified:
+      // false and the boards hide that; written around the forms, the field
+      // could be left out — or removed later — and an unconfirmed account was
+      // listed. So a cleaner profile from an unconfirmed token must carry the
+      // false, and only a confirmed token may change the field at all.
+      function newCleanerMarkedUnverified() {
+        return request.resource.data.get('role', 'client') != 'cleaner'
+          || request.auth.token.get('email_verified', false) == true
+          || request.resource.data.get('emailVerified', null) == false;
+      }
+
       allow create: if signedIn() && uid() == userId
         // A banned account does not get to start over with a clean profile.
         && !exists(/databases/$(database)/documents/bans/$(userId))
@@ -282,6 +294,7 @@ service cloud.firestore {
           'level', 'levelStats'
         ])
         && emailVerifiedIsHonest()
+        && newCleanerMarkedUnverified()
         && bioSane()
         && (!request.resource.data.keys().hasAny(['freeSlots']) || freeSlotsSane());
 
@@ -299,7 +312,11 @@ service cloud.firestore {
             // level / levelStats: the notify server's count of her rated jobs, cancellations
             // and months, and the level they earn (worker/notify.js updateLevel, 28.11.2026).
             && !changed().hasAny(['blocked', 'blockedUntilReview', 'identityVerified', 'idVerified', 'adminNote', 'role', 'lowReviewCount', 'level', 'levelStats'])
-            && (!changed().hasAny(['emailVerified']) || emailVerifiedIsHonest())
+            // Set to false (sign-up, in either order of writes) or, with a
+            // confirmed token, anything; never removed by an unconfirmed one.
+            && (!changed().hasAny(['emailVerified'])
+                || request.resource.data.get('emailVerified', null) == false
+                || request.auth.token.get('email_verified', false) == true)
             && (!changed().hasAny(['bio']) || bioSane())
             && (!changed().hasAny(['freeSlots']) || freeSlotsSane()))
         || (signedIn() && uid() != userId && isValidRatingUpdate(userId));

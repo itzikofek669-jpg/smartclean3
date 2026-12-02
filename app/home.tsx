@@ -1800,11 +1800,17 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   const hhmm = (h: number) => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
   const [types, setTypes]       = useState<string[]>(() =>
     !ej ? [] : Array.isArray(ej.serviceTypes) && ej.serviceTypes.length ? ej.serviceTypes : String(ej.serviceType || '').split(' + ').filter(Boolean));
+  // 20:00, the latest start of any cleaning in both products (Ofek, 2.12.2026);
+  // it was 22 here and 23:30 on the website.
+  const POST_LAST_HOUR = 20;
   // ברירת מחדל: מסונכרן עם השעה הנוכחית (השעה הבאה), כדי שלא ייפול בעבר
   const defaultSlot = (() => {
     const n = new Date(); const d = new Date(n);
     let h = n.getHours() + 1;
-    if (h > 22) { d.setDate(d.getDate() + 1); h = 8; }   // אחרי 22:00 → מחר 08:00
+    // Tomorrow 08:00 once the next half-hour slot is past the last start: at
+    // 20:00–22:59 it opened on today 21:00 or 22:00, clamped and in the past.
+    const closed = Math.ceil((n.getHours() * 60 + n.getMinutes() + 30) / 30) * 30 / 60 > POST_LAST_HOUR;
+    if (closed || h > POST_LAST_HOUR) { d.setDate(d.getDate() + 1); h = 8; }
     if (h < 6) h = 8;
     d.setHours(h, 0, 0, 0);
     return { d, h };
@@ -1938,7 +1944,6 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
 
   // התאריך: שדה אחד, ולחיצה פותחת את החודש שלו בלוח שנה (CalendarPicker). השעה
   // על − / + כמו ב"ניקיון דחוף".
-  const POST_LAST_HOUR = 22;
   const dayOffset = (() => {
     const a = new Date(date); a.setHours(0, 0, 0, 0);
     const b = new Date(); b.setHours(0, 0, 0, 0);
@@ -2699,6 +2704,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       earliest: isTodayDate ? rawMinHour : 0,
       fallback: { min: 7, max: MAX_BOOKING_HOUR, first: 9 },
       busy: busyWindowsOn(cleanerSlots ?? [], ymd(d)),
+      cap: MAX_BOOKING_HOUR,
     },
   );
   const bookWindow = windowFor(bookingDate, isToday);
@@ -2817,6 +2823,11 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       if (!addrStreet.trim() && !addrCity.trim()) return Alert.alert(t.error, t.fillStreetRequired ?? 'יש לבחור כתובת');
     }
     const address = buildFullAddress(addrCity, addrStreet, addrFloor, addrApt, addrPrivate);
+    // The town the provider sees before she approves (Ofek, 2.12.2026: "at least
+    // the city, so she can choose"). Read from the whole address: an older saved
+    // address is one line in addrStreet with addrCity empty, and the booking
+    // reached her with no place at all.
+    const placeForCleaner = cityFromAddress(address, CITY_COORDS) || addrCity.trim();
 
     // ── ולידציה: אמצעי תשלום שנותן השירות מקבל ───────────────────────────
     // הטופס זוכר את אמצעי התשלום מהפעם הקודמת — אולי כזה שנותן השירות הזה לא
@@ -2956,7 +2967,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       bookingBatch.set(bookingRef, {
         cleanerId: cleaner.id, cleanerName: cleaner.name,
         clientUid, clientName, hours, payment, paymentStatus, total,
-        addrCity, addrPrivate,
+        addrCity: placeForCleaner, addrPrivate,
         // Client picked this cleaner by name — no advert behind it, so no
         // re-post offer if they later pull out. See lib/bookingOrigin.
         origin: 'direct',

@@ -1956,3 +1956,33 @@ test('israelNow reads the wall clock in Israel', () => {
   assert.equal(urgentPushQuiet(summer), true);
   assert.equal(urgentPushQuiet(winter), false);
 });
+
+// A booking sent to a provider names the client's town, so she can decide
+// before she approves (Ofek, 2.12.2026). An older saved address is one line,
+// in the street field, with the city field empty: the town is read from the
+// whole address, and a place nobody listed still comes through.
+test('the provider sees the town of a booking before she approves it', () => {
+  const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
+  assert.match(home, /const placeForCleaner = cityFromAddress\(address, CITY_COORDS\) \|\| addrCity\.trim\(\);/);
+  assert.match(home, /addrCity: placeForCleaner, addrPrivate,/);
+  const known = { 'תל אביב': 1, 'חיפה': 1 };
+  assert.equal(cityFromAddress('הרצל 5, תל אביב, קומה 2, דירה 3', known), 'תל אביב');
+  assert.equal(cityFromAddress('הרצל 5, כפר תבור, בית פרטי', known), 'כפר תבור');
+  assert.equal(cityFromAddress('הרצל 5, קומה 2, דירה 3', known), '');
+  const profile = readFileSync(new URL('../app/profile.tsx', import.meta.url), 'utf8');
+  assert.match(profile, /\) : forCleaner && b\.addrCity \? \(/, 'her booking card shows the town while the street is hidden');
+});
+
+// 20:00 is the latest start in both products (Ofek, 2.12.2026), whatever her
+// own day runs to: a day ending at 23:00 offered 21:00 for a two-hour job.
+test('no booking starts after 20:00, even when her day runs later', async () => {
+  const { bookableStarts } = await import('../.tsbuild/cleanerTraits.mjs');
+  const late = { sun: { active: true, start: 8, end: 23 } };
+  const w = bookableStarts(late, 0, 2, true, { earliest: 0, fallback: { min: 7, max: 20, first: 9 }, cap: 20 });
+  assert.equal(w.max, 20);
+  const early = { sun: { active: true, start: 8, end: 16 } };
+  assert.equal(bookableStarts(early, 0, 2, true, { earliest: 0, fallback: { min: 7, max: 20, first: 9 }, cap: 20 }).max, 14);
+  const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
+  assert.match(home, /busy: busyWindowsOn\(cleanerSlots \?\? \[\], ymd\(d\)\),\n\s*cap: MAX_BOOKING_HOUR,/);
+  assert.match(home, /const POST_LAST_HOUR = 20;/);
+});

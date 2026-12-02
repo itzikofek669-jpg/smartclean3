@@ -75,6 +75,9 @@ import { bookingOrigin, replacedByEdit } from '../lib/bookingOrigin';
 import { bookingBusyWindow, windowsOverlap, CITY_COORDS } from '../lib/jobUtils';
 import { releaseUrgentRequest } from '../lib/urgentRelease';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
+import * as SecureStore from 'expo-secure-store';
+import { deleteMyAccount } from '../lib/deleteAccount';
+import { signOutOfDevice } from '../lib/signOutDevice';
 
 /** A city key in the screen's language — own keys only, so typed text such as
  *  "__proto__" can't come back as an object and crash the render (review 26.11.2026). */
@@ -489,6 +492,35 @@ function slotIsPast(date: string, time: string): boolean {
 
 export default function ProfileScreen() {
   const router = useRouter();
+
+  // ─── Deleting the account ─────────────────────────────────────────────────
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const runDeleteAccount = async () => {
+    setDeletingAccount(true);
+    const r = await deleteMyAccount();
+    setDeletingAccount(false);
+    const tx = t as any;
+    if (r === 'active') return Alert.alert('', tx.deleteAccountActive);
+    if (r === 'failed') return Alert.alert(t.error, tx.deleteAccountFailed);
+    await SecureStore.deleteItemAsync('remember_email').catch(() => {});
+    await SecureStore.deleteItemAsync('remember_pass').catch(() => {});
+    // The account is gone on the server; this device only forgets it.
+    await signOutOfDevice().catch(() => {});
+    router.replace('/');
+    Alert.alert('', tx.deleteAccountDone);
+  };
+  const confirmDeleteAccount = () => {
+    const tx = t as any;
+    Alert.alert(tx.deleteAccountTitle, tx.deleteAccountMsg, [
+      { text: t.cancel, style: 'cancel' },
+      { text: tx.deleteAccountBtn, style: 'destructive', onPress: () => {
+        Alert.alert(tx.deleteAccountSure, '', [
+          { text: t.cancel, style: 'cancel' },
+          { text: tx.deleteAccountYes, style: 'destructive', onPress: () => { void runDeleteAccount(); } },
+        ]);
+      } },
+    ]);
+  };
   const { tab, requestId, section, acceptReqId, confirmBookingId } = useLocalSearchParams<{ tab?: string; requestId?: string; section?: string; acceptReqId?: string; confirmBookingId?: string }>();
   const { t, lang, setLang, flipSide, isRTL } = useLanguage();
   const C = useAppColors();
@@ -2935,6 +2967,13 @@ export default function ProfileScreen() {
             // LRM in a left-to-right language: a Hebrew address put the 📍 at
             // the end of the line there.
             <T style={[s.addressText, { fontSize: 13 }]}>{isRtlNow() ? '' : '\u200E'}{addressText(b.address, trLang())}</T>
+          ) : forCleaner && b.addrCity ? (
+            // Before she approves: the town alone, so she can decide (Ofek,
+            // 2.12.2026); the street, flat and phone come once she confirms.
+            <T style={[s.addressText, { fontSize: 13 }]}>
+              {cityOf(t, b.addrCity)}{'\n'}
+              <T style={{ fontSize: 12, color: C.textMid }}>{t.addressAfterApproval}</T>
+            </T>
           ) : null}
 
           {/* The client's phone, from the booking's private half — readable to
@@ -4140,9 +4179,21 @@ export default function ProfileScreen() {
 
 
           {/* כפתור דיווח — סוף הדף */}
-          <View style={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 32 }}>
+          <View style={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 32, gap: 12 }}>
             <TouchableOpacity style={s.reportBtn} onPress={() => setReportOpen(true)}>
               <T style={s.reportBtnText}>{t.reportBtn}</T>
+            </TouchableOpacity>
+            {/* Deleting the account (Ofek, 2.12.2026; the App Store requires it):
+                last on the page, quiet, and asked twice. */}
+            <TouchableOpacity
+              accessibilityRole="button"
+              disabled={deletingAccount}
+              style={{ ...BTN_SM, alignSelf: 'center', backgroundColor: 'transparent', opacity: deletingAccount ? 0.5 : 1 }}
+              onPress={confirmDeleteAccount}
+            >
+              <T style={{ fontSize: 13, fontWeight: '800', color: '#DC2626', textDecorationLine: 'underline' }}>
+                {deletingAccount ? '…' : ((t as any).deleteAccountBtn ?? 'מחיקת חשבון')}
+              </T>
             </TouchableOpacity>
           </View>
 

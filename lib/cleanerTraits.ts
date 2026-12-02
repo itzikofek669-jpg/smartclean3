@@ -334,13 +334,17 @@ export function busyWindowsOn(slots: unknown, date: string): DayWindow[] {
  * offer for someone who never set her hours, not the suggestion. `null` when
  * the day cannot take this job: a day off, or less of her day left than the
  * job needs.
+ *
+ * `cap`: the latest start either product allows at all (20:00 since 2.12.2026,
+ * MAX_BOOKING_HOUR), whatever her own day runs to — a day ending at 23:00
+ * offered 21:00 for a two-hour job.
  */
 export function bookableStarts(
   availability: unknown,
   day: number,
   hours: number,
   daysChosen: boolean,
-  opts: { earliest: number; fallback: { min: number; max: number; first?: number }; busy?: DayWindow[] },
+  opts: { earliest: number; fallback: { min: number; max: number; first?: number }; busy?: DayWindow[]; cap?: number },
 ): { min: number; max: number; first: number; allBusy: boolean; fromProfile: boolean } | null {
   const up = (h: number) => Math.ceil(h * 2 - 1e-9) / 2;
   const down = (h: number) => Math.floor(h * 2 + 1e-9) / 2;
@@ -361,6 +365,7 @@ export function bookableStarts(
     min = up(Math.max(d.start, opts.earliest));
     max = down(d.end - len);
   }
+  if (typeof opts.cap === 'number') max = Math.min(max, down(opts.cap));
   if (!(max >= min)) return null;
 
   const busy = opts.busy ?? [];
