@@ -7705,10 +7705,10 @@ export default function HomeScreen() {
 
           {/* באנר הזמנות ממתינות למנקה */}
           {myRole === 'cleaner' && cleanerPendingCount > 0 && hasUnseenPending && (
-            <View style={{ backgroundColor: '#F59E0B', borderRadius: 12, padding: 12, marginBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <TouchableOpacity onPress={markPendingSeen} style={{ padding: 2 }} accessibilityLabel={trNow('closeBtn')}>
-                <T style={{ color: '#fff', fontSize: 13, fontWeight: '800' }}>{trNow('closeBtn')}</T>
-              </TouchableOpacity>
+            // Blue, not orange (Ofek, 29.11.2026: the provider's orange cards blue;
+            // this banner was missed). Its close is the small button every top bar has.
+            <View style={{ backgroundColor: C.blue, borderRadius: 12, padding: 12, marginBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <HeaderButton label={trNow('closeBtn')} onPress={markPendingSeen} />
               <TouchableOpacity style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }} onPress={() => { markPendingSeen(); router.push('/profile'); }}>
                 <View style={{ flex: 1 }}>
                   <T style={{ color: '#fff', fontSize: 14, fontWeight: '900' }}>
