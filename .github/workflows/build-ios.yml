@@ -28,6 +28,24 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # Xcode 26, not whatever macos-latest moves to (8.12.2026). Built with
+      # Xcode 27's SDK the app crashes at launch on iOS 27 — "UIScene lifecycle
+      # is required for apps built with this SDK" — and Expo 57's template has
+      # no scene delegate. An Xcode 26 build runs on iOS 27 and the App Store
+      # takes it until Apple requires the iOS 27 SDK; the scene move comes with
+      # the Expo upgrade before then. Fails loudly once the runner carries no
+      # Xcode 26, rather than producing an app that does not open.
+      - name: Use Xcode 26
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$X" ]; then
+            echo "::error::No Xcode 26 on this runner (macos-latest moved on). Pin runs-on to a macOS image that still has it, or finish the UIScene move with the Expo upgrade."
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
+          sudo xcode-select -s "$X/Contents/Developer"
+          echo "Using $X"
+
       - name: Show toolchain
         run: |
           xcodebuild -version

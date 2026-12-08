@@ -248,3 +248,40 @@ jobs:
           name: ${{ steps.apk.outputs.name }}
           path: ${{ steps.apk.outputs.name }}
           retention-days: 30
+
+      # Google Play takes an app bundle (.aab), not an APK (8.12.2026: before
+      # going public). Built only with the private keystore: Play refuses a
+      # bundle signed with the template's debug key, and the key a listing is
+      # first uploaded with stays its upload key. Without the secrets this step
+      # says so and the run still succeeds — the APK above is unaffected.
+      # versionCode is the same 1000 + run number as the APK's, so every upload
+      # to Play is higher than the last.
+      - name: Build release bundle (AAB) for Google Play
+        id: aab
+        run: |
+          if [ -z "$KEYSTORE_PASS" ]; then
+            echo "::notice title=No AAB::No private signing key (ANDROID_KEYSTORE_* secrets), so no bundle for Google Play. Run scripts/setup-signing-key.sh once."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          cd android
+          ./gradlew bundleRelease --no-daemon
+          SHA=$(git rev-parse --short HEAD)
+          NAME="AM-Clean-${SHA}-build${GITHUB_RUN_NUMBER}.aab"
+          cp app/build/outputs/bundle/release/app-release.aab "../$NAME"
+          ls -lh "../$NAME"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "built=true" >> "$GITHUB_OUTPUT"
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g"
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS:     ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS:      ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+      - name: Upload AAB
+        if: steps.aab.outputs.built == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.aab.outputs.name }}
+          path: ${{ steps.aab.outputs.name }}
+          retention-days: 30

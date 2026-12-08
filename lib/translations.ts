@@ -7101,3 +7101,18 @@ const DELETE_ACCOUNT_EXTRA: Record<string, Record<string, string>> = {
 for (const L of Object.keys(DELETE_ACCOUNT_EXTRA)) {
   Object.assign((translations as any)[L], DELETE_ACCOUNT_EXTRA[L]);
 }
+
+// Links to the public privacy policy and terms (8.12.2026; the app stores ask
+// for both, and the app must reach them too).
+const LEGAL_LINKS_EXTRA: Record<string, Record<string, string>> = {
+  he: { privacyLink: 'מדיניות פרטיות', termsLink: 'תנאי שימוש' },
+  en: { privacyLink: 'Privacy Policy', termsLink: 'Terms of Use' },
+  ru: { privacyLink: 'Политика конфиденциальности', termsLink: 'Условия использования' },
+  ar: { privacyLink: 'سياسة الخصوصية', termsLink: 'شروط الاستخدام' },
+  fr: { privacyLink: 'Politique de confidentialité', termsLink: "Conditions d'utilisation" },
+  hi: { privacyLink: 'गोपनीयता नीति', termsLink: 'उपयोग की शर्तें' },
+  uk: { privacyLink: 'Політика конфіденційності', termsLink: 'Умови використання' },
+};
+for (const L of Object.keys(LEGAL_LINKS_EXTRA)) {
+  Object.assign((translations as any)[L], LEGAL_LINKS_EXTRA[L]);
+}

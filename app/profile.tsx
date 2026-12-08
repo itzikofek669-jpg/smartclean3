@@ -4183,6 +4183,16 @@ export default function ProfileScreen() {
             <TouchableOpacity style={s.reportBtn} onPress={() => setReportOpen(true)}>
               <T style={s.reportBtnText}>{t.reportBtn}</T>
             </TouchableOpacity>
+            {/* The privacy policy and the terms, on the website (8.12.2026: the
+                stores ask that the app reach them too). */}
+            <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 16 }}>
+              <TouchableOpacity accessibilityRole="link" onPress={() => Linking.openURL('https://smartclean1-db1fb.web.app/privacy').catch(() => {})}>
+                <T style={{ fontSize: 13, fontWeight: '700', color: C.blue }}>{(t as any).privacyLink ?? 'מדיניות פרטיות'}</T>
+              </TouchableOpacity>
+              <TouchableOpacity accessibilityRole="link" onPress={() => Linking.openURL('https://smartclean1-db1fb.web.app/terms').catch(() => {})}>
+                <T style={{ fontSize: 13, fontWeight: '700', color: C.blue }}>{(t as any).termsLink ?? 'תנאי שימוש'}</T>
+              </TouchableOpacity>
+            </View>
             {/* Deleting the account (Ofek, 2.12.2026; the App Store requires it):
                 last on the page, quiet, and asked twice. */}
             <TouchableOpacity
