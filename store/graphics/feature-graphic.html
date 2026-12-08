@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<!-- Google Play feature graphic, 1024×500. Render: node render.mjs -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;600;800&display=swap">
+<style>
+  html, body { margin: 0; width: 1024px; height: 500px; overflow: hidden; }
+  body {
+    font-family: 'Heebo', 'Arial Hebrew', sans-serif;
+    background: linear-gradient(120deg, #0A2766 0%, #0040CC 58%, #0E8FB8 100%);
+    color: #fff; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 72px; box-sizing: border-box; position: relative;
+  }
+  .glow { position: absolute; inset: auto -120px -220px auto; width: 520px; height: 520px;
+    border-radius: 50%; background: radial-gradient(circle, rgba(19,181,200,.35), transparent 65%); }
+  .copy { position: relative; max-width: 520px; display: flex; flex-direction: column; gap: 18px; }
+  h1 { margin: 0; font-size: 58px; line-height: 1.08; font-weight: 800; letter-spacing: -0.5px; }
+  h1 span { color: #7FE3F0; }
+  p { margin: 0; font-size: 25px; line-height: 1.4; font-weight: 400; opacity: .92; }
+  .chips { display: flex; gap: 10px; margin-top: 6px; }
+  .chip { font-size: 19px; font-weight: 600; padding: 7px 16px; border-radius: 999px;
+    background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.28); }
+  .logo { position: relative; width: 300px; height: 300px; border-radius: 40px; background: #fff;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 24px 60px rgba(4,20,60,.35); }
+  .logo img { width: 250px; }
+</style>
+</head>
+<body>
+  <div class="glow"></div>
+  <div class="copy">
+    <h1>ניקיון בית ומשרד<br><span>בלי עמלה</span></h1>
+    <p>מוצאים נותן שירות באזור שלכם, לפי מחיר ודירוג, ומזמינים ישירות.</p>
+    <div class="chips"><span class="chip">הזמנה ישירה</span><span class="chip">ניקוי דחוף</span><span class="chip">צ׳אט</span></div>
+  </div>
+  <div class="logo"><img src="../../assets/images/logo-trimmed.png" alt="A&M Clean"></div>
+</body>
+</html>

@@ -127,5 +127,7 @@ Contact Info (Name, Email, Phone, Physical Address) · Location (Precise, Coarse
 
 - Apple: לפחות 3 צילומים ב-6.9" (‏1320×2868, iPhone 17 Pro Max) — עברית; אנגלית רשות.
 - Play: לפחות 2 צילומי טלפון (1080×1920 ומעלה) + Feature graphic ‏1024×500 + אייקון 512×512.
+- מוכן: `store/graphics/play-feature-graphic-1024x500.png` ו-`store/graphics/play-icon-512.png` (מקור: `feature-graphic.html`, `render.mjs`).
+- נתוני הדמו לצילומים (אמולטור מקומי בלבד, שמות ודירוגים בדויים): `store/seed-store-demo.mjs`.
 - מסכים מוצעים: מפה ורשימת נותני שירות · כרטיס נותן שירות · טופס הזמנה · צ'אט · לוח עבודות (נותן שירות) · יומן עבודה.
 - נתוני הדמה מהאמולטור (scripts/seed-emulator.mjs), לא נתונים אמיתיים.
