@@ -7550,12 +7550,17 @@ export default function HomeScreen() {
           </View>
         )}
         <View style={s.header}>
-          {/* Every header button the same size and shape (Ofek, 30.11.2026): one
-              style (s.hdrBtn), each the height of the tallest, and on a client's
-              row five equal widths — the inner row grows 4 to the menu's 1, its
-              three gaps (18) as basis, so the menu is exactly as wide as the rest.
-              "ניקיון בזמן שלך" and "ניקיון דחוף" were taller, wider, bolder and
-              shadowed. */}
+          {/* Every header button the same shape (Ofek, 30.11.2026): one style
+              (s.hdrBtn), each the height of the tallest. "ניקיון בזמן שלך" and
+              "ניקיון דחוף" were taller, wider, bolder and shadowed.
+              Widths (Ofek, 9.12.2026: both labels on one line): on a client's
+              row each button starts at its own label's width and the room left
+              is shared equally — the inner row grows 4 to the menu's 1, so each
+              of the five gets the same extra. Five equal widths left 61 points
+              a button on a 360-point Android, and "ניקיון בזמן שלך" (80) broke
+              in two. Only the two long ones may shrink: on a narrower screen or
+              a larger system font they fall back to two lines, never the menu,
+              filter or messages. */}
           <View style={[s.headerLogoRow, { gap: 6, alignItems: 'stretch' }, flipSide && { flexDirection: 'row-reverse' }]}>
             {/* כפתורי אמצע (הנגישות עברה לתפריט הצד).
                 פעם זו הייתה גלילה אופקית, כדי שהכפתורים לא ידחפו את ההמבורגר
@@ -7568,13 +7573,13 @@ export default function HomeScreen() {
                 מוגבל ל-1.2 כדי שגם הן ייכנסו. */}
             <View
               style={myRole === 'client'
-                ? { flexGrow: 4, flexShrink: 1, flexBasis: 18, flexDirection: 'row', gap: 6, alignItems: 'stretch', paddingVertical: 2 }
+                ? { flexGrow: 4, flexShrink: 1, flexDirection: 'row', gap: 6, alignItems: 'stretch', paddingVertical: 2 }
                 : { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'stretch', paddingVertical: 2 }}
             >
               {/* הודעות */}
               <TouchableOpacity
                 onPress={() => router.push('/messages')}
-                style={[s.hdrBtn, s.hdrBtnLight, myRole === 'client' ? { flex: 1 } : { width: 46 }]}
+                style={[s.hdrBtn, s.hdrBtnLight, myRole === 'client' ? { flexGrow: 1, flexShrink: 0, minWidth: 44 } : { width: 46 }]}
                 accessibilityRole="button"
                 accessibilityLabel={unreadCount > 0 ? trNow('a11yMessagesUnread', { n: unreadCount }) : trNow('a11yMessages')}
               >
@@ -7628,7 +7633,7 @@ export default function HomeScreen() {
               {myRole === 'client' && (
                 <TouchableOpacity
                   onPress={() => setFilterVisible(true)}
-                  style={[s.hdrBtn, activeFilterCount > 0 ? { backgroundColor: C.blue } : s.hdrBtnLight, { flex: 1 }]}
+                  style={[s.hdrBtn, activeFilterCount > 0 ? { backgroundColor: C.blue } : s.hdrBtnLight, { flexGrow: 1, flexShrink: 0 }]}
                   accessibilityRole="button"
                   accessibilityLabel={activeFilterCount > 0 ? trNow('a11yFiltersActive', { label: t.filterBtn, n: activeFilterCount }) : t.filterBtn}
                 >
@@ -7640,15 +7645,15 @@ export default function HomeScreen() {
               {/* סגול זהה לאתר ולמסך המנקה — "דחוף" צריך להיות אותו צבע בכל
                   האפליקציה, לא אדום בצד הלקוח וסגול בצד המנקה. */}
               {myRole === 'client' && (
-                <TouchableOpacity onPress={() => setUrgentOpen(true)} activeOpacity={0.85} style={{ flex: 1, borderRadius: 12, overflow: 'hidden' }}>
-                  {/* השניים הארוכים מתרחבים וממלאים את השורה: בלי רווח ריק לפני התפריט */}
+                <TouchableOpacity onPress={() => setUrgentOpen(true)} activeOpacity={0.85} style={{ flexGrow: 1, flexShrink: 1, borderRadius: 12, overflow: 'hidden' }}>
+                  {/* Starts at its label's width on one line; shrinks (two lines) only when the row runs out */}
                   <LinearGradient colors={['#8B5CF6', '#7C3AED']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[s.hdrBtn, { flex: 1 }]}>
                     <T style={s.hdrBtnText} numberOfLines={2} maxFontSizeMultiplier={1.2}>{stripEmoji(t.urgentBtn)}</T>
                   </LinearGradient>
                 </TouchableOpacity>
               )}
               {myRole === 'client' && (
-                <TouchableOpacity onPress={openNewPostJob} activeOpacity={0.85} style={[s.hdrBtn, { backgroundColor: C.blue, flex: 1 }]}>
+                <TouchableOpacity onPress={openNewPostJob} activeOpacity={0.85} style={[s.hdrBtn, { backgroundColor: C.blue, flexGrow: 1, flexShrink: 1 }]}>
                   <T style={s.hdrBtnText} numberOfLines={2} maxFontSizeMultiplier={1.2}>{stripEmoji((t as any).postJobHomeBtn ?? 'ניקיון בזמן שלך')}</T>
                 </TouchableOpacity>
               )}
@@ -7657,7 +7662,7 @@ export default function HomeScreen() {
             {/* כפתור תפריט — צד ימין. flexShrink:0 כדי שלעולם לא ייחתך/ייעלם. */}
             <TouchableOpacity
               onPress={() => setDrawer(true)}
-              style={[s.hdrBtn, s.hdrBtnLight, myRole === 'client' ? { flexGrow: 1, flexShrink: 1, flexBasis: 0, marginVertical: 2 } : { flexShrink: 0, paddingHorizontal: 12, marginVertical: 2 }]}
+              style={[s.hdrBtn, s.hdrBtnLight, myRole === 'client' ? { flexGrow: 1, flexShrink: 0, marginVertical: 2 } : { flexShrink: 0, paddingHorizontal: 12, marginVertical: 2 }]}
               accessibilityRole="button"
               accessibilityLabel={trNow('a11yOpenMenu')}
               accessibilityHint={trNow('a11yNavMenu')}
