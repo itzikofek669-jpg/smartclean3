@@ -1,6 +1,7 @@
 import { addressText } from '../lib/addressText';
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
+import { ChatField } from '../lib/ChatField';
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { MaterialIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -2447,8 +2448,10 @@ function InlineBookingChat({ open, onToggle, messages, text, onChangeText, onSen
               >
                 <ChatIcon name="send" color="#fff" />
               </TouchableOpacity>
-              <TextInput
-                style={{ flex: 1, minHeight: 40, backgroundColor: '#F9FAFB', borderRadius: CHAT_FIELD_RADIUS, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, color: '#1F2937', borderWidth: 1, borderColor: '#E5E7EB' }}
+              {/* תמונה והקלטה (לחיצה ארוכה) — בתוך שורת הכתיבה */}
+              <ChatField
+                fieldStyle={{ backgroundColor: '#F9FAFB', borderRadius: CHAT_FIELD_RADIUS, borderWidth: 1, borderColor: '#E5E7EB' }}
+                inputStyle={{ color: '#1F2937' }}
                 placeholder={t.chatInputPh}
                 value={text}
                 onChangeText={onChangeText}
@@ -2456,27 +2459,11 @@ function InlineBookingChat({ open, onToggle, messages, text, onChangeText, onSen
                 textAlign={isRtlNow() ? 'right' : 'left'}
                 onSubmitEditing={onSend}
                 returnKeyType="send"
+                onPhoto={onSendImage}
+                onRecordStart={onStartRecording}
+                onRecordEnd={onStopRecording}
+                recording={isRecording}
               />
-              {/* תמונה */}
-              {onSendImage && (
-                <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yAttachPhoto')}
-                  style={[CHAT_BTN, { backgroundColor: '#EEF2FF', borderWidth: 1.5, borderColor: '#C7D2FE' }]}
-                  onPress={onSendImage}
-                >
-                  <ChatIcon name="photo" color="#3730A3" />
-                </TouchableOpacity>
-              )}
-              {/* הקלטה קולית — לחיצה ארוכה */}
-              {onStartRecording && onStopRecording && (
-                <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yRecordVoice')}
-                  style={[CHAT_BTN, { backgroundColor: isRecording ? '#EF4444' : '#25D366' }]}
-                  onPressIn={onStartRecording}
-                  onPressOut={onStopRecording}
-                  activeOpacity={0.8}
-                >
-                  <ChatIcon name="record" color="#fff" />
-                </TouchableOpacity>
-              )}
             </View>
           </KeyboardAvoidingView>
         </View>
@@ -4072,20 +4059,8 @@ function ChatModal({ cleaner, visible, onClose }: any) {
                 </View>
               )}
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn} style={[s.sendBtn, !text.trim() && { opacity: 0.5 }]} onPress={send}><ChatIcon name="send" color={C.white} /></TouchableOpacity>
-              <TextInput style={s.chatInput} placeholder={t.chatPlaceholder} value={text} onChangeText={setText} placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} onSubmitEditing={send} />
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yAttachPhoto')}
-                style={[CHAT_BTN, { backgroundColor: C.blueLight, borderWidth: 1.5, borderColor: C.blueBorder }]}
-                onPress={sendImage}
-              >
-                <ChatIcon name="photo" color="#1E40AF" />
-              </TouchableOpacity>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yRecordVoice')}
-                style={[s.micBtn, isRecording && s.micBtnRecording, { backgroundColor: isRecording ? '#EF4444' : '#25D366', borderWidth: 0 }]}
-                onPressIn={startRecording}
-                onPressOut={stopAndSendRecording}
-              >
-                <ChatIcon name="record" color="#fff" />
-              </TouchableOpacity>
+              <ChatField fieldStyle={s.chatField} inputStyle={{ color: C.textDark }} placeholder={t.chatPlaceholder} value={text} onChangeText={setText} placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} onSubmitEditing={send}
+                onPhoto={sendImage} onRecordStart={startRecording} onRecordEnd={stopAndSendRecording} recording={isRecording} />
             </View>
           </View>
         </KeyboardAvoidingView>
@@ -9241,10 +9216,8 @@ function createS(c: AppColors) {
   bitBtn:       { ...BTN, backgroundColor: '#2563EB', paddingHorizontal: 20 },
   bitBtnText:   { fontSize: 15, fontWeight: '800', color: '#FFFFFF', textAlign: 'center' },
   chatRow:      { flexDirection: 'row', gap: 8, padding: 12, backgroundColor: c.white, borderTopWidth: 1, borderColor: c.blueBorder, alignItems: 'center' },
-  chatInput:    { flex: 1, minHeight: 40, backgroundColor: c.bluePale, borderRadius: CHAT_FIELD_RADIUS, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, color: c.textDark, borderWidth: 1, borderColor: c.blueBorder },
+  chatField:    { backgroundColor: c.bluePale, borderRadius: CHAT_FIELD_RADIUS, borderWidth: 1, borderColor: c.blueBorder },
   sendBtn:      { ...CHAT_BTN, backgroundColor: c.blue },
-  micBtn:       { ...CHAT_BTN, backgroundColor: c.blueLight, borderWidth: 1.5, borderColor: c.blueBorder },
-  micBtnRecording: { backgroundColor: '#FEE2E2', borderColor: '#EF4444' },
   audioBubble:  { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, maxWidth: W * 0.65 },
   audioBubbleClient: { backgroundColor: c.blueLight, borderWidth: 1, borderColor: c.blueBorder },
   audioBubbleCleaner: { backgroundColor: c.blue },

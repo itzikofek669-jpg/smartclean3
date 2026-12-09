@@ -13,10 +13,10 @@ import { BTN_SM, BTN_RADIUS } from './buttonStyles';
 export const HEADER_BTN: ViewStyle = { ...BTN_SM, height: BTN_SM.minHeight, minWidth: 72, paddingHorizontal: 14, paddingVertical: 0 };
 export const HEADER_BTN_TEXT: TextStyle = { fontSize: 14, fontWeight: '800' };
 /**
- * The buttons beside a chat's text field — send, photo, record — one size and
- * one shape in every chat (they were 38, 40, 42 and 44 points, half of them
- * circles). They carry an icon (lib/ChatIcon). The field beside them takes
- * CHAT_FIELD_RADIUS.
+ * The send button beside a chat's text field, one size and one shape in every
+ * chat (they were 38, 40, 42 and 44 points, half of them circles). It carries an
+ * icon (lib/ChatIcon). The field takes CHAT_FIELD_RADIUS and holds the photo and
+ * record buttons inside it (lib/ChatField, 9.12.2026).
  */
 export const CHAT_BTN: ViewStyle = { ...BTN_SM, height: BTN_SM.minHeight, minWidth: 56, paddingVertical: 0 };
 export const CHAT_FIELD_RADIUS = BTN_RADIUS;

@@ -36,6 +36,7 @@ import { chatPreview } from '../lib/chatPreview';
 import { useLanguage, T, useAppColors, AppColors } from '../lib/LanguageContext';
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
+import { ChatField } from '../lib/ChatField';
 
 // expo-audio — הקלטה והשמעה של הודעות קוליות (SDK 54, מחליף את expo-av)
 import { useAudioRecorder, createAudioPlayer, setAudioModeAsync, AudioModule } from 'expo-audio';
@@ -50,7 +51,7 @@ function createCS(c: AppColors) {
     bubbleMe:    { backgroundColor: c.white, borderWidth: 1, borderColor: c.blueBorder },
     bubbleOther: { backgroundColor: c.blue },
     inputRow:    { flexDirection: 'row', gap: 8, padding: 12, backgroundColor: c.white, borderTopWidth: 1, borderColor: c.blueBorder },
-    input:       { flex: 1, minHeight: 40, backgroundColor: c.bluePale, borderRadius: CHAT_FIELD_RADIUS, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, color: c.textDark, borderWidth: 1, borderColor: c.blueBorder },
+    field:       { backgroundColor: c.bluePale, borderRadius: CHAT_FIELD_RADIUS, borderWidth: 1, borderColor: c.blueBorder },
     sendBtn:     { ...CHAT_BTN, backgroundColor: c.blue },
   });
 }
@@ -794,28 +795,20 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn} style={[cs.sendBtn, !text.trim() && { opacity: 0.5 }]} onPress={send}>
                 <ChatIcon name="send" color={C.white} />
               </TouchableOpacity>
-              <TextInput
-                style={cs.input}
+              <ChatField
+                fieldStyle={cs.field}
+                inputStyle={{ color: C.textDark }}
                 placeholder={t.chatPlaceholder}
                 value={text}
                 onChangeText={setText}
                 placeholderTextColor={C.textSub}
                 textAlign={isRtlNow() ? 'right' : 'left'}
                 onSubmitEditing={send}
+                onPhoto={sendImage}
+                onRecordStart={startRecording}
+                onRecordEnd={stopAndSendRecording}
+                recording={isRecording}
               />
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.a11yAttachPhoto}
-                style={[CHAT_BTN, { backgroundColor: C.blueLight, borderWidth: 1.5, borderColor: C.blueBorder }]}
-                onPress={sendImage}
-              >
-                <ChatIcon name="photo" color="#1E40AF" />
-              </TouchableOpacity>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.a11yRecordVoice}
-                style={[CHAT_BTN, { backgroundColor: isRecording ? '#EF4444' : '#25D366' }]}
-                onPressIn={startRecording}
-                onPressOut={stopAndSendRecording}
-              >
-                <ChatIcon name="record" color="#fff" />
-              </TouchableOpacity>
             </View>
           )}
         </KeyboardAvoidingView>
