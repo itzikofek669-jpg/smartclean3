@@ -1,4 +1,5 @@
 import { addressText } from '../lib/addressText';
+import { navigationQuery, wazeUrl, googleMapsUrl } from '../lib/navigate';
 import React, { useEffect, useRef, useState } from 'react';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import {
@@ -199,6 +200,8 @@ function createS(c: AppColors) {
     statusPillTextCancelled: { fontSize: 11, fontWeight: '700', color: '#DC2626' },
 
     addressText:       { fontSize: 11, color: c.textSub, marginTop: 8 },
+    navBtn:            { marginTop: 8, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 10, backgroundColor: c.blue },
+    navBtnText:        { fontSize: 13, fontWeight: '800', color: '#fff' },
 
     // Times row
     timesRow:      { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
@@ -763,6 +766,8 @@ export default function ProfileScreen() {
 
   // Booking history modal (client)
   const [bookingsTab, setBookingsTab] = useState<'active' | 'history'>(section === 'history' ? 'history' : 'active');
+  // Opened from the menu's "הזמנות פעילות": the bookings alone, see the screen.
+  const bookingsOnly = section === 'active' || section === 'history';
 
   // Pending booking confirmation modal (pendingConfirmBooking הוכרז למעלה, לפני האפקטים שמשתמשים בו)
   const [confirmedBookingView,  setConfirmedBookingView]  = useState<any>(null);
@@ -2947,10 +2952,13 @@ export default function ProfileScreen() {
             );
           })()}
 
-          {/* סוג שירות + פירוט */}
+          {/* סוג שירות + פירוט. The name over the list only when the card names
+              more than one service above: with one it said "ניקיון רגיל" twice. */}
           {b.serviceType && (
             <View style={{ gap: 4 }}>
-              <T style={{ fontSize: 12, fontWeight: '700', color: C.textDark }}>{t.types[b.serviceType] || b.serviceType}</T>
+              {(Array.isArray(b.serviceTypes) ? b.serviceTypes.length : String(b.serviceType).split(' + ').length) > 1 && (
+                <T style={{ fontSize: 12, fontWeight: '700', color: C.textDark }}>{t.types[b.serviceType] || b.serviceType}</T>
+              )}
               {SERVICE_DETAIL[b.serviceType] && (
                 <View style={{ backgroundColor: C.bluePale, borderRadius: 8, padding: 8, borderWidth: 1, borderColor: C.blueBorder }}>
                   {serviceLinesFor(b.serviceType, lang).map((line: string, i: number) => (
@@ -2963,9 +2971,26 @@ export default function ProfileScreen() {
 
           {/* כתובת */}
           {b.address ? (
-            // LRM in a left-to-right language: a Hebrew address put the 📍 at
-            // the end of the line there.
-            <T style={[s.addressText, { fontSize: 13 }]}>{isRtlNow() ? '' : '\u200E'}{addressText(b.address, trLang())}</T>
+            <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8 }}>
+              {/* LRM in a left-to-right language: a Hebrew address put the 📍 at
+                  the end of the line there. */}
+              <T style={[s.addressText, { fontSize: 13, flex: 1 }]}>{isRtlNow() ? '' : '\u200E'}{addressText(b.address, trLang())}</T>
+              {/* Navigation, for the one who drives there, while the job is
+                  still ahead of her (lib/navigate). */}
+              {forCleaner && ['confirmed', 'onway', 'active'].includes(b.status) && !!navigationQuery(b.address) && (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={s.navBtn}
+                  onPress={() => Alert.alert((t as any).navigateTitle ?? 'ניווט לכתובת', navigationQuery(b.address), [
+                    { text: 'Waze', onPress: () => { Linking.openURL(wazeUrl(b.address)).catch(() => {}); } },
+                    { text: 'Google Maps', onPress: () => { Linking.openURL(googleMapsUrl(b.address)).catch(() => {}); } },
+                    { text: t.cancel, style: 'cancel' },
+                  ])}
+                >
+                  <T style={s.navBtnText}>{(t as any).navigateBtn ?? 'ניווט'}</T>
+                </TouchableOpacity>
+              )}
+            </View>
           ) : forCleaner && b.addrCity ? (
             // Before she approves: the town alone, so she can decide (Ofek,
             // 2.12.2026); the street, flat and phone come once she confirms.
@@ -3164,7 +3189,7 @@ export default function ProfileScreen() {
         {/* One size and shape for both (Ofek, 30.11.2026): "חזרה" was a 52-point
             circle and "נגישות" a 44-point pill. lib/HeaderButton. */}
         <HeaderButton label={trNow('wordBack')} onPress={() => { if (router.canGoBack()) router.back(); else router.replace('/home'); }} />
-        <T style={s.headerTitle}>{t.myProfileTitle}</T>
+        <T style={s.headerTitle}>{bookingsOnly ? ((t as any).myBookingsTitle ?? 'ההזמנות שלי') : t.myProfileTitle}</T>
         <HeaderButton label={t.accessibilityTitle || 'נגישות'} onPress={() => setA11yOpen(true)} />
         <AccessibilityModal visible={a11yOpen} onClose={() => setA11yOpen(false)} />
       </View>
@@ -3658,6 +3683,12 @@ export default function ProfileScreen() {
       ) : (
         <ScrollView ref={profileScrollRef} contentContainerStyle={{ paddingBottom: insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16 }}>
 
+          {/* From the menu's "הזמנות פעילות" (section=active|history) the screen
+              is the bookings alone (9.12.2026). It used to open the whole
+              profile scrolled down to them, titled "הפרופיל שלי", with the push
+              and calendar settings right under the cards. "הפרופיל שלי" in the
+              menu still opens all of it. */}
+          {!bookingsOnly && (<>
           {/* Hero */}
           <View style={s.hero}>
             <TouchableOpacity onPress={pickImage} disabled={uploading} style={s.avatarWrap}>
@@ -3731,6 +3762,8 @@ export default function ProfileScreen() {
             </TouchableOpacity>
           )}
 
+          </>)}
+
           {/* ── הזמנות: פעילות / היסטוריה, בשתי לשוניות כמו באתר ──────────────
               המספרים מחכים לתשובה מהשרת: לפניה הרשימה ריקה, ו-(0) היה ניחוש. */}
           {(() => {
@@ -3793,6 +3826,7 @@ export default function ProfileScreen() {
             );
           })()}
 
+          {!bookingsOnly && (<>
           {/* ── Push + calendar: BOTH roles ──────────────────────────────────
               This card used to sit inside the cleaner-only branch below, so a
               client could not see whether either setting was on, nor switch
@@ -3866,6 +3900,8 @@ export default function ProfileScreen() {
               )}
           </View>
 
+          </>)}
+
           {/* ── CLEANER: דף אחד ─────────────────────────────────────────────── */}
           {isCleaner && (
             <View style={s.section}>
@@ -3922,6 +3958,7 @@ export default function ProfileScreen() {
                 </>
               )}
 
+              {!bookingsOnly && (<>
               {/* 2. Dashboard */}
               <T style={[s.sectionTitle, { marginBottom: 10, textAlign: 'center' }]}>{t.dashboardTitle}</T>
               <View style={[s.dashRow, { flexDirection: 'row-reverse' }]}>
@@ -4031,12 +4068,14 @@ export default function ProfileScreen() {
                 )}
                 <T style={{ fontSize: 10, color: C.textSub, marginTop: 6 }}>{t.longPressDeletePhoto}</T>
               </View>
+              </>)}
 
             </View>
           )}
 
           {/* שפת האפליקציה נבחרת מהתפריט הצדדי, לא כאן. */}
 
+          {!bookingsOnly && (<>
           {/* ── הכתובות שלי (לקוח) ── */}
           {!isCleaner && (
             <View style={s.section}>
@@ -4158,6 +4197,7 @@ export default function ProfileScreen() {
               </T>
             </TouchableOpacity>
           </View>
+          </>)}
 
         </ScrollView>
       )}

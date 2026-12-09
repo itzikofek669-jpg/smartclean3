@@ -30,7 +30,7 @@ const he = {
   confirmedStatus: 'אושרה',
   defaultServiceName: 'ניקיון',
   directBookingNote: 'לקוחות יכולים להזמין אותך גם ישירות — תקבל התראה, צ\'אט וחלון אישור',
-  jobBoardTitle: 'ניקיונות שמחכות לך',
+  jobBoardTitle: 'ניקיונות שמחכים לך',
   jobClaimError: 'שגיאה בתפיסת העבודה — נסה שוב',
   jobClaimedBody: 'ייקח את הניקיון שלך',
   jobClaimedOk: 'תפסת את העבודה! נפתח צ\'אט עם הלקוח',
@@ -774,8 +774,6 @@ const he = {
   chatInputPh: 'הקלד הודעה...',
   savedAddrLabel: 'כתובות שמורות:',
   serviceIncludesTitle: 'מה כולל השירות:',
-  cityOptionalPh: 'עיר (אופציונלי)',
-  streetNumberPh: 'רחוב + מספר בית (לדוג׳: הרצל 15) *',
   apartmentLabel: 'דירה',
   privateHouseLabel: 'בית פרטי',
   aptBuildingLabel: 'בניין דירות',
@@ -1625,8 +1623,6 @@ const en: typeof he = {
   chatInputPh: 'Write a message...',
   savedAddrLabel: 'Saved addresses:',
   serviceIncludesTitle: 'What the service includes:',
-  cityOptionalPh: 'City (optional)',
-  streetNumberPh: 'Street + house number (e.g. Herzl 15) *',
   apartmentLabel: 'Apartment',
   privateHouseLabel: 'Private house',
   aptBuildingLabel: 'Apartment building',
@@ -2475,8 +2471,6 @@ const ru: typeof he = {
   chatInputPh: 'Напишите сообщение...',
   savedAddrLabel: 'Сохранённые адреса:',
   serviceIncludesTitle: 'Что включает услуга:',
-  cityOptionalPh: 'Город (необязательно)',
-  streetNumberPh: 'Улица + номер дома (напр. Герцль 15) *',
   apartmentLabel: 'Квартира',
   privateHouseLabel: 'Частный дом',
   aptBuildingLabel: 'Многоквартирный дом',
@@ -3325,8 +3319,6 @@ const ar: typeof he = {
   chatInputPh: 'اكتب رسالة...',
   savedAddrLabel: 'العناوين المحفوظة:',
   serviceIncludesTitle: 'ما تشمله الخدمة:',
-  cityOptionalPh: 'المدينة (اختياري)',
-  streetNumberPh: 'الشارع + رقم المنزل (مثال: هرتسل 15) *',
   apartmentLabel: 'شقة',
   privateHouseLabel: 'منزل خاص',
   aptBuildingLabel: 'مبنى سكني',
@@ -4114,8 +4106,6 @@ const fr: typeof he = {
   chatInputPh: 'Écrire un message...',
   savedAddrLabel: 'Adresses enregistrées :',
   serviceIncludesTitle: 'Ce que comprend le service :',
-  cityOptionalPh: 'Ville (facultatif)',
-  streetNumberPh: 'Rue + numéro (ex. Herzl 15) *',
   apartmentLabel: 'Appartement',
   privateHouseLabel: 'Maison privée',
   aptBuildingLabel: 'Immeuble',
@@ -4903,8 +4893,6 @@ const hi: typeof he = {
   chatInputPh: 'संदेश लिखें...',
   savedAddrLabel: 'सहेजे गए पते:',
   serviceIncludesTitle: 'सेवा में क्या शामिल है:',
-  cityOptionalPh: 'शहर (वैकल्पिक)',
-  streetNumberPh: 'गली + मकान नंबर (उदा. हर्ज़ल 15) *',
   apartmentLabel: 'अपार्टमेंट',
   privateHouseLabel: 'निजी घर',
   aptBuildingLabel: 'अपार्टमेंट बिल्डिंग',
@@ -5155,7 +5143,7 @@ const translations = { he, en, ru, ar, fr, hi, uk };
 // Cleaner job-board heading — added post-construction so it's localized in every
 // language without tripping the `typeof he` constraint on the typed dictionaries.
 const JOB_BOARD_TITLE: Record<string, string> = {
-  he: 'ניקיונות שמחכות לך',
+  he: 'ניקיונות שמחכים לך',
   en: 'Cleanings waiting for you',
   ru: 'Уборки, ожидающие вас',
   ar: 'تنظيفات في انتظارك',
@@ -6249,7 +6237,6 @@ const ADDED: Record<string, Record<string, string>> = {
   addAnotherAddrBtn: { he: '+ הוסף כתובת נוספת', en: '+ Add another address', ru: '+ Добавить ещё адрес', ar: '+ إضافة عنوان آخر', fr: '+ Ajouter une autre adresse', hi: '+ एक और पता जोड़ें', uk: '+ Додати ще адресу' },
   otherDateShort: { he: 'אחר', en: 'Other', ru: 'Другая', ar: 'آخر', fr: 'Autre', hi: 'अन्य', uk: 'Інша' },
   bookingCleaningTitle: { he: "הזמנת ניקיון", en: "Book a Cleaning", ru: "Заказ уборки", ar: "حجز خدمة تنظيف", fr: "Réserver un nettoyage", hi: "सफाई बुक करें", uk: "Замовлення прибирання" },
-  serviceFeeLabel: { he: "דמי שירות", en: "Service fee", ru: "Сервисный сбор", ar: "رسوم الخدمة", fr: "Frais de service", hi: "सेवा शुल्क", uk: "Комісія сервісу" },
   totalSummaryLabel: { he: "סה״כ", en: "Total", ru: "Итого", ar: "المجموع", fr: "Total", hi: "कुल", uk: "Разом" },
   hoursShort: { he: "שעות", en: "hours", ru: "часов", ar: "ساعات", fr: "heures", hi: "घंटे", uk: "год" },
   foundCleaners: { he: "נמצאו", en: "Found", ru: "Найдено", ar: "تم العثور على", fr: "Trouvé", hi: "मिले", uk: "Знайдено" },
@@ -6941,7 +6928,6 @@ const AUDIT_2211: Record<string, Record<string, string>> = {
   "rebookSameCleaner": {"uk": "Замовити знову в того самого виконавця"},
   "recurRebookTitle": {"fr": "C’est l’heure du ménage !", "ru": "Пора заказать уборку!"},
   "regErrFillFields": {"en": "Enter name, email and password (at least 8 characters, a letter and a digit)", "hi": "नाम, ईमेल और पासवर्ड भरें (कम से कम 8 वर्ण, एक अक्षर और एक अंक)"},
-  "serviceFeeLabel": {"uk": "Сервісний збір"},
   "termsAgreeText": {"hi": "मैंने पढ़कर स्वीकार किया है:"},
   "understoodClose": {"hi": "ठीक है, बंद करें"},
   "undoStartBtn": {"uk": "Скасувати «Роботу розпочато»", "ru": "Отменить «Работа начата»"},
@@ -7087,4 +7073,20 @@ const LEGAL_LINKS_EXTRA: Record<string, Record<string, string>> = {
 };
 for (const L of Object.keys(LEGAL_LINKS_EXTRA)) {
   Object.assign((translations as any)[L], LEGAL_LINKS_EXTRA[L]);
+}
+
+// The UX review's fixes (9.12.2026): the demo tag on a board card, the
+// bookings-only screen, booking for later, the provider's taken hours in the
+// booking form, navigation to a booking, and the provider's next job.
+const UX_REVIEW_EXTRA: Record<string, Record<string, string>> = {
+  he: { demoJobBadge: 'דוגמה', myBookingsTitle: 'ההזמנות שלי', bookLaterBtn: 'הזמנה למועד אחר', cleanerTakenOnDay: 'תפוס ביום הזה:', navigateBtn: 'ניווט', navigateTitle: 'ניווט לכתובת', nextJobLabel: 'העבודה הבאה שלך', nextJobOpen: 'לפרטי ההזמנה ←' },
+  en: { demoJobBadge: 'Sample', myBookingsTitle: 'My bookings', bookLaterBtn: 'Book for later', cleanerTakenOnDay: 'Taken that day:', navigateBtn: 'Navigate', navigateTitle: 'Navigate to the address', nextJobLabel: 'Your next job', nextJobOpen: 'Booking details →' },
+  ru: { demoJobBadge: 'Пример', myBookingsTitle: 'Мои заказы', bookLaterBtn: 'Заказать на другое время', cleanerTakenOnDay: 'Занято в этот день:', navigateBtn: 'Маршрут', navigateTitle: 'Маршрут до адреса', nextJobLabel: 'Ваша следующая работа', nextJobOpen: 'Детали заказа →' },
+  ar: { demoJobBadge: 'نموذج', myBookingsTitle: 'حجوزاتي', bookLaterBtn: 'احجز لموعد آخر', cleanerTakenOnDay: 'محجوز في هذا اليوم:', navigateBtn: 'ملاحة', navigateTitle: 'الملاحة إلى العنوان', nextJobLabel: 'عملك التالي', nextJobOpen: 'تفاصيل الحجز ←' },
+  fr: { demoJobBadge: 'Exemple', myBookingsTitle: 'Mes réservations', bookLaterBtn: 'Réserver pour plus tard', cleanerTakenOnDay: 'Pris ce jour-là :', navigateBtn: 'Itinéraire', navigateTitle: "Itinéraire vers l'adresse", nextJobLabel: 'Votre prochaine mission', nextJobOpen: 'Détails de la réservation →' },
+  hi: { demoJobBadge: 'नमूना', myBookingsTitle: 'मेरी बुकिंग', bookLaterBtn: 'बाद के लिए बुक करें', cleanerTakenOnDay: 'उस दिन व्यस्त:', navigateBtn: 'नेविगेट', navigateTitle: 'पते तक नेविगेट करें', nextJobLabel: 'आपका अगला काम', nextJobOpen: 'बुकिंग विवरण →' },
+  uk: { demoJobBadge: 'Приклад', myBookingsTitle: 'Мої замовлення', bookLaterBtn: 'Замовити на інший час', cleanerTakenOnDay: 'Зайнято цього дня:', navigateBtn: 'Маршрут', navigateTitle: 'Маршрут до адреси', nextJobLabel: 'Ваша наступна робота', nextJobOpen: 'Деталі замовлення →' },
+};
+for (const L of Object.keys(UX_REVIEW_EXTRA)) {
+  Object.assign((translations as any)[L], UX_REVIEW_EXTRA[L]);
 }

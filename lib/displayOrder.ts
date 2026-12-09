@@ -79,8 +79,12 @@ export interface OrderableCleaner {
 export interface OrderableJob {
   id: string;
   distKm?: number | null;
-  /** An invented job the board adds so a quiet area still shows its shape. */
+  /** An invented job the board adds in demo mode, for testing coverage. */
   demo?: boolean;
+  /** An urgent broadcast: it expires within the hour if nobody takes it. */
+  urgent?: boolean;
+  /** Starts today, by the device's calendar. */
+  today?: boolean;
 }
 
 /**
@@ -109,13 +113,20 @@ export function compareCleaners(a: OrderableCleaner, b: OrderableCleaner): numbe
 }
 
 /**
- * Real work first, then distance band, then rotation.
+ * Real work first, then urgent, then today, then distance band, then rotation.
  *
- * Real before demo, whatever the distance. Both boards pad a quiet area with
- * invented jobs — 26 on the web and 6 in the app, even with demo mode off — and
- * used to rank them against real posts on distance and rotation alone. A job a
- * client had just posted landed somewhere among them, and a cleaner looking for
- * it scrolled past cards that do not exist without ever reaching it.
+ * Real before demo, whatever the distance. The boards used to pad a quiet area
+ * with invented jobs even with demo mode off, and ranked them against real
+ * posts on distance and rotation alone. A job a client had just posted landed
+ * somewhere among them, and a cleaner looking for it scrolled past cards that
+ * do not exist without ever reaching it. They appear only in demo mode now,
+ * and still always below the real work.
+ *
+ * Urgent, then today, before the rest (9.12.2026). An urgent request is gone
+ * within the hour if nobody takes it, and a job for today has to be seen this
+ * morning, not after a scroll past next week's. A job for later is not
+ * harmed by waiting one more glance. Distance and rotation still order each
+ * of those groups, so the top of the board is not the same card all day.
  *
  * Newest-first used to break the tie, which meant a job that went unclaimed for
  * a day sank under every later post and stayed there. Every job in the band is
@@ -125,6 +136,10 @@ export function compareCleaners(a: OrderableCleaner, b: OrderableCleaner): numbe
 export function compareJobs(a: OrderableJob, b: OrderableJob): number {
   const byReal = Number(!!a.demo) - Number(!!b.demo);
   if (byReal) return byReal;
+  const byUrgent = Number(!!b.urgent) - Number(!!a.urgent);
+  if (byUrgent) return byUrgent;
+  const byToday = Number(!!b.today) - Number(!!a.today);
+  if (byToday) return byToday;
   const byDistance = distanceBand(a.distKm) - distanceBand(b.distKm);
   if (byDistance) return byDistance;
   return rotationRank(a.id) - rotationRank(b.id);

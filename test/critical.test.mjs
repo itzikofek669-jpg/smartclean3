@@ -771,6 +771,22 @@ test('a real job is never ranked below a demo card', () => {
   assert.ok(sorted.slice(2).every((j) => j.demo), 'every demo card after the real work');
 });
 
+test('urgent work tops the board, then today, then the rest by distance', () => {
+  // The finding (9.12.2026): an urgent request posted an hour ago, the one
+  // card that expires if nobody acts, sat in the middle of the board under
+  // next week's work, because only distance and rotation ordered real jobs.
+  const later = Array.from({ length: 12 }, (_, i) => ({ id: `b_later_${i}`, distKm: i * 3 }));
+  const today = { id: 'b_today', distKm: 25, today: true };
+  const urgentFar = { id: 'u_far', distKm: 28, urgent: true, today: true };
+  const demoUrgent = { id: 'bot_u_0', distKm: 1, urgent: true, today: true, demo: true };
+  const sorted = [...later, demoUrgent, today, urgentFar].sort(compareJobs);
+  assert.deepEqual(sorted.slice(0, 2).map((j) => j.id), ['u_far', 'b_today'],
+    'urgent first even when far, then today\'s job, before nearer work for later');
+  assert.equal(sorted.at(-1).id, 'bot_u_0', 'a demo card stays below real work, urgent or not');
+  const rest = sorted.slice(2, -1).map((j) => Math.floor(j.distKm / 5));
+  assert.deepEqual(rest, [...rest].sort((x, y) => x - y), 'the rest still nearest first by band');
+});
+
 test('a board job is placed in its own city, not one its street is named after', () => {
   // The bug: the longest city name anywhere in a saved address won, so a job on
   // שדרות ירושלים in חריש was posted in ירושלים, 77 km off — out of range for

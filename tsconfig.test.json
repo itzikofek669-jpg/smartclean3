@@ -34,6 +34,9 @@
     "lib/retention.ts",
     "lib/workDiary.ts",
     "lib/freeSlots.ts",
-    "lib/addressText.ts"
+    "lib/addressText.ts",
+    "lib/navigate.ts",
+    "lib/nextJob.ts",
+    "lib/addressLine.ts"
   ]
 }

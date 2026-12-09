@@ -106,6 +106,8 @@ import { sameDayOverlap, bookingHoldsHours, endDateOf, startDateOf } from '../li
 import { unansweredPast } from '../lib/bookingTabs';
 import { claimUpdate, occupiesCleanerTime, pendingSlotMissed, pendingSlotExpired, expiryUpdate, rejectionUpdate, isBoardJobOfferable, busySlotOf, declinedByCleaner } from '../lib/bookingActions';
 import { diaryBusySlots, todayYmd, type DiaryEntry } from '../lib/workDiary';
+import { nextJob, dayWord } from '../lib/nextJob';
+import { splitAddressLine, joinAddressLine } from '../lib/addressLine';
 import { resolveRole } from '../lib/resolveRole';
 import { MAP_STYLE_LIGHT, MAP_STYLE_DARK } from '../lib/mapStyle';
 import { useTheme } from '../lib/ThemeContext';
@@ -567,24 +569,36 @@ export const JOB_NOTES_MAX_WORDS = 15;
  * legitimate booking.
  */
 // `exceptId`: the job being edited, which would otherwise clash with itself.
+/**
+ * The client's own bookings and open urgent requests on a day that still hold
+ * their hours, as start and length. Throws when the read fails.
+ *
+ * A booking holds its hours while it is live (lib/bookingSlot: not once it
+ * is over, and not a pending one nobody took before its time came). An
+ * urgent request only while it is open and has not lapsed: a taken one is
+ * held by the booking the claim made, which ends when the job does.
+ */
+async function clientHeldOn(uid: string, dateStr: string, exceptId?: string): Promise<{ startTime?: string; hours?: unknown }[]> {
+  if (!uid || !dateStr) return [];
+  const [bk, ur] = await Promise.all([
+    getDocs(query(collection(db, 'bookings'), where('clientUid', '==', uid), where('bookingDate', '==', dateStr))),
+    getDocs(query(collection(db, 'urgentRequests'), where('clientUid', '==', uid), where('dateStr', '==', dateStr))),
+  ]);
+  const now = new Date();
+  return [
+    ...bk.docs.filter(d => d.id !== exceptId && bookingHoldsHours(d.data() as any, now)),
+    ...ur.docs.filter(d => String((d.data() as any)?.status) === 'open' && isUrgentRequestLive(d.data() as any, now)),
+  ].map(d => d.data() as any);
+}
+
 async function hasClashingRequest(uid: string, dateStr: string, startTime: string, hours: number, exceptId?: string): Promise<boolean> {
   if (!uid || !dateStr || !startTime) return false;
   try {
-    const [bk, ur] = await Promise.all([
-      getDocs(query(collection(db, 'bookings'), where('clientUid', '==', uid), where('bookingDate', '==', dateStr))),
-      getDocs(query(collection(db, 'urgentRequests'), where('clientUid', '==', uid), where('dateStr', '==', dateStr))),
-    ]);
     // Any shared time, not only the same starting minute: a client with an
     // urgent request out for 12:00–14:00 could send another for 12:30 or
     // 13:00, and two cleaners were sent to one home (lib/bookingSlot).
-    const overlaps = (d: any) => sameDayOverlap(startTime, hours, d?.startTime, d?.hours);
-    const now = new Date();
-    // A booking holds its hours while it is live (lib/bookingSlot: not once it
-    // is over, and not a pending one nobody took before its time came). An
-    // urgent request only while it is open and has not lapsed: a taken one is
-    // held by the booking the claim made, which ends when the job does.
-    return bk.docs.some(d => d.id !== exceptId && bookingHoldsHours(d.data() as any, now) && overlaps(d.data()))
-      || ur.docs.some(d => String((d.data() as any)?.status) === 'open' && isUrgentRequestLive(d.data() as any, now) && overlaps(d.data()));
+    const held = await clientHeldOn(uid, dateStr, exceptId);
+    return held.some(d => sameDayOverlap(startTime, hours, d?.startTime, d?.hours));
   } catch (err) {
     // Fails open on purpose — a read that did not answer must not stop a
     // client ordering — but not silently: without this the guard could be off
@@ -938,7 +952,9 @@ function DrawerMenu({ visible, onClose, onProfile, onLogout, onMessages, onRepor
             accessibilityRole="button"
             accessibilityLabel={t.reportBtn}
           >
-            <T style={[ds.itemText, { flex: 1, color: '#EF4444' }]}>{t.reportBtn}</T>
+            {/* Not red (9.12.2026): reporting a problem is not a danger, and in
+                red beside "התנתקות" it read like one. */}
+            <T style={[ds.itemText, { flex: 1 }]}>{t.reportBtn}</T>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -1353,7 +1369,12 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
             style={[s.footerBook, !cleaner.available && { backgroundColor: C.blueBorder }]}
             disabled={!cleaner.available}
             onPress={() => { onClose(); onBook(cleaner); }}>
-            <T style={s.footerBookText}>{cleaner.available ? t.bookNowBtn : cleaner.busyNow ? ((t as any).busyNowBtn ?? 'תפוס כרגע') : t.notAvailBtn}</T>
+            {/* "Now" only while the badge above says she is at work now: outside
+                today's hours she is still bookable, for later — and "לא זמין"
+                over "הזמן עכשיו" contradicted itself (9.12.2026). */}
+            <T style={s.footerBookText}>{cleaner.available
+              ? ((cleaner.onShift ?? true) ? t.bookNowBtn : ((t as any).bookLaterBtn ?? 'הזמנה למועד אחר'))
+              : cleaner.busyNow ? ((t as any).busyNowBtn ?? 'תפוס כרגע') : t.notAvailBtn}</T>
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -2498,15 +2519,15 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const [addrApt,        setAddrApt]        = useState('');
   const [addrPrivate,    setAddrPrivate]    = useState(false);
   const [selectedAddrId, setSelectedAddrId] = useState('');
-  // The job-post form has offered city suggestions all along; this form, the
-  // one most bookings go through, left the user to spell it themselves — and
-  // a typo here silently drops the booking out of every city-based match.
-  const [addrCitySugg, setAddrCitySugg] = useState<string[]>([]);
+  // What is typed in the one-line address field; null while it shows a saved or
+  // found address, which it then joins from the parts (lib/addressLine).
+  const [addrLine, setAddrLine] = useState<string | null>(null);
   const [addrEditMode,   setAddrEditMode]   = useState(false); // false = הצג סיכום כתובת ראשית; true = עריכה/בחירה
   const [detectingLoc,   setDetectingLoc]   = useState(false);
 
   const fillFromSaved = (a: SavedAddress) => {
     setSelectedAddrId(a.id);
+    setAddrLine(null);
     setAddrCity(a.city || '');
     setAddrStreet(a.street || a.address || '');
     setAddrFloor(a.floor || '');
@@ -2548,6 +2569,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
         // reverse geocode → fill fields automatically
         const rev = await Location.reverseGeocodeAsync({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
         if (rev[0]) {
+          setAddrLine(null);
           setAddrCity(rev[0].city || rev[0].subregion || '');
           setAddrStreet(`${rev[0].street || ''} ${rev[0].streetNumber || ''}`.trim());
           setSelectedAddrId('');
@@ -2570,6 +2592,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     if (prebookData) {
       const known = prefillFromBooking(prebookData);
       setSelectedAddrId('');
+      setAddrLine(null);
       setAddrCity(known.city);
       setAddrStreet(known.street);
       setAddrFloor(known.floor);
@@ -2602,6 +2625,19 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const [recurringDates, setRecurringDates] = useState<string[]>([]);
   const [serviceTypes,  setServiceTypes]  = useState<string[]>([]);
   const toggleServiceType = (tp: string) => setServiceTypes(prev => prev.includes(tp) ? prev.filter(x => x !== tp) : [...prev, tp]);
+  // A service chosen from the start (9.12.2026): nothing was, and "choose a
+  // service" came up only after the whole form was filled and sent. Her only
+  // service when she offers one, otherwise a regular cleaning when she offers
+  // it, otherwise her first. "Book again" brings last time's instead (below).
+  const [typesFor, setTypesFor] = useState('');
+  const typesKey = visible && !prebookData ? String(cleaner?.uid || cleaner?.id || '') : '';
+  if (typesKey && typesFor !== typesKey) {
+    setTypesFor(typesKey);
+    const offered: string[] = Array.isArray(cleaner?.types) ? cleaner.types : [];
+    if (serviceTypes.length === 0 && offered.length > 0) {
+      setServiceTypes([offered.includes('ניקיון רגיל') ? 'ניקיון רגיל' : offered[0]]);
+    }
+  }
   // "Book again": the cleaning booked last time comes back chosen, as on the
   // website (BookingModal repeatOf) — only types this provider still offers, so
   // the form never prices a service she has dropped. Before, nothing was chosen
@@ -2687,6 +2723,21 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   }, [cleanerKey, visible]);
 
   const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  // The client's own bookings that day (clientHeldOn), read when the day is
+  // picked, so a clash with one of them is said beside the clock — it used to
+  // come up only after "book", as "חפיפה בהזמנות". The check when booking
+  // still runs on its own; a read that fails here just says nothing.
+  const pickedDay = ymd(bookingDate);
+  const [myDay, setMyDay] = useState<{ day: string; held: { startTime?: string; hours?: unknown }[] } | null>(null);
+  useEffect(() => {
+    const uid = auth.currentUser?.uid || '';
+    if (!visible || !uid) return;
+    let alive = true;
+    clientHeldOn(uid, pickedDay)
+      .then(held => { if (alive) setMyDay({ day: pickedDay, held }); })
+      .catch(() => { if (alive) setMyDay({ day: pickedDay, held: [] }); });
+    return () => { alive = false; };
+  }, [visible, pickedDay]);
   const windowFor = (d: Date, isTodayDate: boolean) => bookableStarts(
     cleaner?.availability, d.getDay(), hours, cleaner?.availabilitySet === true,
     {
@@ -3205,14 +3256,14 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   };
 
   const handleClose = () => {
-    setAddrCity(''); setAddrStreet(''); setAddrFloor(''); setAddrApt(''); setAddrPrivate(false); setSelectedAddrId('');
+    setAddrLine(null); setAddrCity(''); setAddrStreet(''); setAddrFloor(''); setAddrApt(''); setAddrPrivate(false); setSelectedAddrId('');
     setHours(2);
     setBookingDate(new Date()); setStartHour(9); setRecurring('once');
     // Next opening starts over: her first free hour, and the next working day
     // if today is done.
     resetClock();
     setRecurringDates([]);
-    setServiceTypes([]); setShowSuccess(false); setBookedDetails(null);
+    setServiceTypes([]); setTypesFor(''); setShowSuccess(false); setBookedDetails(null);
     setAnnouncedBooking(null);
     setShowWaiting(false); setPendingBookingId(null);
     // The listener on the booking just left goes with it. Left running, an
@@ -3562,6 +3613,41 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                 </T>
               );
             })()}
+            {/* Her taken hours that day, so the client can see what is free
+                rather than find out by trying (9.12.2026). Only on a day with
+                some of both: a full day says so above. */}
+            {!bookWindow?.allBusy && (() => {
+              // This day's part of each, in order: a job from the night before
+              // can run past midnight into it, and one can start late tonight.
+              const taken = busyWindowsOn(cleanerSlots ?? [], pickedDay)
+                .filter(b => b.e > 0 && b.s < 1440)
+                .map(b => ({ s: Math.max(0, b.s), e: Math.min(1440, b.e) }))
+                .sort((x, y) => x.s - y.s);
+              if (taken.length === 0) return null;
+              const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+              return (
+                <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                  <T style={{ fontSize: 12.5, color: C.textSub, fontWeight: '700' }}>{(t as any).cleanerTakenOnDay ?? 'תפוס ביום הזה:'}</T>
+                  {taken.map((b, i) => (
+                    <View key={i} style={{ backgroundColor: '#FEE2E2', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 }}>
+                      <T style={{ fontSize: 12.5, color: '#991B1B', fontWeight: '700' }}>{'\u200E'}{hm(b.s)}–{hm(b.e)}</T>
+                    </View>
+                  ))}
+                </View>
+              );
+            })()}
+            {/* The client's own cleaning at these hours — said now, not after "book". */}
+            {(() => {
+              if (!myDay || myDay.day !== pickedDay) return null;
+              const pad = (n: number) => String(n).padStart(2, '0');
+              const start = `${pad(Math.floor(startHour))}:${startHour % 1 ? '30' : '00'}`;
+              if (!myDay.held.some(d => sameDayOverlap(start, hours, d?.startTime, d?.hours))) return null;
+              return (
+                <T style={{ fontSize: 12.5, color: '#DC2626', fontWeight: '700', textAlign: 'right', marginTop: 6 }}>
+                  {(t as any).jobDupMsg ?? 'כבר פרסמת/הזמנת ניקיון לתאריך ולשעה האלה — בחר/י שעה אחרת.'}
+                </T>
+              );
+            })()}
 
 
             {/* מספר שעות */}
@@ -3591,39 +3677,18 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
 
             {/* שדות כתובת מובנים */}
             <View style={{ gap: 8 }}>
-              {/* עיר */}
-              <TextInput
-                style={[s.input, { textAlign: 'right' }]}
-                placeholder={t.cityOptionalPh}
-                value={addrCity}
-                onChangeText={txt => {
-                  setAddrCity(txt); setSelectedAddrId('');
-                  const q = txt.trim();
-                  setAddrCitySugg(q ? CITY_KEYS_BY_LEN.filter(c => c.includes(q)).slice(0, 6) : []);
+              {/* Street, number and town in one line with suggestions, as the
+                  urgent form takes it (lib/addressLine). There were two fields
+                  here, town and street; the two forms asked differently for
+                  the same thing. Behind the line they are still kept apart. */}
+              <AddressAutocomplete
+                value={addrLine ?? joinAddressLine(addrStreet, addrCity)}
+                onChange={v => {
+                  setAddrLine(v);
+                  const parts = splitAddressLine(v, CITY_COORDS);
+                  setAddrStreet(parts.street); setAddrCity(parts.city); setSelectedAddrId('');
                 }}
-                onBlur={() => setTimeout(() => setAddrCitySugg([]), 180)}
-                placeholderTextColor={C.textSub}
-              />
-              {addrCitySugg.length > 0 && (
-                <View style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1.5, borderColor: C.blueBorder, overflow: 'hidden' }}>
-                  {addrCitySugg.map((c, i) => (
-                    <TouchableOpacity
-                      key={c}
-                      onPress={() => { setAddrCity(c); setAddrCitySugg([]); setSelectedAddrId(''); }}
-                      style={{ paddingVertical: 11, paddingHorizontal: 14, borderBottomWidth: i < addrCitySugg.length - 1 ? 1 : 0, borderBottomColor: C.blueBorder }}
-                    >
-                      <T style={{ textAlign: 'right', color: C.textDark, fontWeight: '600' }}>{c}</T>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              )}
-              {/* רחוב + מספר בית */}
-              <TextInput
-                style={[s.input, { textAlign: 'right' }]}
-                placeholder={t.streetNumberPh}
-                value={addrStreet}
-                onChangeText={t => { setAddrStreet(t); setSelectedAddrId(''); }}
-                placeholderTextColor={C.textSub}
+                placeholder={t.addressPlaceholder}
               />
               {/* סוג דיור */}
               <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
@@ -3717,10 +3782,6 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
                 <T style={{ fontSize: 14, color: C.textDark }}>₪{effectivePrice} × {hours} {(t as any).hoursShort ?? 'שעות'}</T>
                 <T style={{ fontSize: 14, color: C.textDark }}>₪{total}</T>
-              </View>
-              <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                <T style={{ fontSize: 14, color: C.textDark }}>{(t as any).serviceFeeLabel ?? 'דמי שירות'}</T>
-                <T style={{ fontSize: 14, color: C.textDark }}>₪0</T>
               </View>
               <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', borderTopWidth: 1, borderStyle: 'dashed', borderTopColor: C.blueBorder, paddingTop: 8, marginTop: 2 }}>
                 <T style={{ fontSize: 16, fontWeight: '900', color: C.blue }}>{(t as any).totalSummaryLabel ?? 'סה״כ'}</T>
@@ -4157,10 +4218,15 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
                   </T>
                 </View>
               )}
-              {/* The review count in brackets used to sit here. Removed: a bare
-                  number said little on a card this size, and on a new cleaner
-                  it read as (0) — the worst thing to show first. Reviews are
-                  still on the profile. */}
+              {/* Her rating and how many it rests on (9.12.2026) — what a client
+                  choosing from a list decides on most, and it was only inside
+                  the profile. Only once she has one: a bare "(0)" on a new
+                  cleaner was the reason the old count came off this card. */}
+              {Number(cleaner.rating) > 0 && Number(cleaner.reviews) > 0 && (
+                <T style={{ fontSize: fs(12), fontWeight: '800', color: highContrast ? HC.text : C.textDark }}>
+                  {'\u200E'}★ {Number(cleaner.rating).toFixed(1)} <T style={{ fontWeight: '600', color: highContrast ? HC.sub : C.textSub }}>({cleaner.reviews})</T>
+                </T>
+              )}
             </View>
           </View>
           {/* gradient avatar */}
@@ -4658,6 +4724,8 @@ export default function HomeScreen() {
   // busySlots, which end on the booked hour, not on this button.
   // null until her bookings first arrive: that first list is the entry.
   const [myActiveJobs, setMyActiveJobs] = useState<any[] | null>(null);
+  // Her confirmed, on-the-way and started jobs: the next one opens her board (lib/nextJob).
+  const [myCommitted, setMyCommitted] = useState<any[]>([]);
   const activeJobsRef = useRef<any[]>([]);
   activeJobsRef.current = myActiveJobs ?? [];
   const endPromptOpen = useRef(false);
@@ -6380,6 +6448,7 @@ export default function HomeScreen() {
             const count = pendingDocs.length;
             // Started and not closed — the "סיימת את העבודה?" popup above.
             setMyActiveJobs(all.filter(b => b.status === 'active'));
+            setMyCommitted(all.filter(b => ['confirmed', 'onway', 'active'].includes(String(b.status))));
             setCleanerPendingIds(pendingDocs.map(b => b.id));
             // חלונות תפוסים. לא "אושרו" אלא "תופסים את הזמן": עבודה שהמנקה
             // תפסה מהלוח היא ממתינה עד שתאשר, אבל היא כבר ירדה מהלוח ואיש אחר
@@ -6634,24 +6703,21 @@ export default function HomeScreen() {
   }, [myRole]);
 
   // עבודות מאוחדות ללוח (מסתירים "נדחו" מקומית)
-  // עבודות דמה (בוטים) — כדי שהלוח לא יהיה ריק. נוצרות בערים אמיתיות.
+  // עבודות דמה (בוטים) — רק במצב דמו, לבדיקות. נוצרות בערים אמיתיות.
   //
-  // Two sizes, for two different purposes. With demo mode off a handful of
-  // jobs sit inside the cleaner's chosen radius, so a quiet board still shows
-  // the shape of the thing. With it on the board fills out across the whole
-  // country, which is what testing coverage needs.
-  //
-  // The large set is behind the same switch as the demo cleaners, and for the
-  // same reason: a hundred invented jobs in front of a real cleaner is a
-  // hundred pieces of work that do not exist, and their time is real.
+  // Demo mode only (9.12.2026). With it off, six invented jobs used to sit
+  // inside the cleaner's radius "so a quiet board still shows the shape of
+  // the thing". They looked exactly like real work — a client's name, a total,
+  // a distance — and a cleaner found out only when "קח את העבודה" said it was
+  // a demo. Her time is real; a quiet board says so instead (noJobsTitle).
+  // With demo mode on the board fills out across the whole country for testing,
+  // and every card says "דוגמה".
   const botJobs = React.useMemo(() => {
-    const wide = demoCleanersEnabled();
-    // Without coordinates there is no radius to filter on and no distance to
-    // sort by, so the small in-range set cannot be built at all. The demo set
-    // can: it is for testing, and a declined location prompt is exactly when
-    // an empty board is least useful. Those cards simply carry no distance.
-    if (!myCleanerCoords && !wide) return [] as any[];
-    const COUNT = wide ? 100 : 6;
+    if (!demoCleanersEnabled()) return [] as any[];
+    // Without coordinates there is no distance to sort by. The demo set is for
+    // testing, and a declined location prompt is exactly when an empty board
+    // is least useful, so those cards simply carry no distance.
+    const COUNT = 100;
 
     // De-duplicated by coordinate: the table carries deliberate aliases
     // (ת"א and תל אביב, נוף הגליל and נצרת עילית) that would otherwise put
@@ -6669,17 +6735,12 @@ export default function HomeScreen() {
         d: myCleanerCoords ? getDistanceKm(myCleanerCoords.lat, myCleanerCoords.lng, c.lat, c.lng) : null,
       }));
 
-    const pool = wide
-      // Every town, nearest first when there is a position to measure from,
-      // so the board opens on what is reachable and the rest scrolls.
-      ? (myCleanerCoords ? [...all].sort((a, b) => (a.d ?? 0) - (b.d ?? 0)) : all)
-      : all.filter(x => x.d != null && x.d > 0.5 && x.d <= myMaxKm)
-           .sort((a, b) => (a.d ?? 0) - (b.d ?? 0))
-           .slice(0, COUNT);
+    // Every town, nearest first when there is a position to measure from,
+    // so the board opens on what is reachable and the rest scrolls.
+    const pool = myCleanerCoords ? [...all].sort((a, b) => (a.d ?? 0) - (b.d ?? 0)) : all;
     if (pool.length === 0) return [] as any[];
 
-    // Cycle when there are fewer towns than jobs, so a cleaner with a tight
-    // radius still gets a full board rather than one card.
+    // Cycle when there are fewer towns than jobs.
     const near = Array.from({ length: COUNT }, (_, i) => pool[i % pool.length]);
     const svcOptions = Object.keys(SERVICE_DESCRIPTIONS);
     const names = ['דנה', 'יוסי', 'מרים', 'אבי', 'נועה', 'רון', 'שירה', 'עידן',
@@ -6726,8 +6787,11 @@ export default function HomeScreen() {
     });
   // demoCleanersEnabled() is a cached module flag, so this picks up a change
   // the next time the screen mounts — the same as the demo cleaners list.
-  }, [myCleanerCoords, myMaxKm]);
+  }, [myCleanerCoords]);
 
+  // The day, off the minute clock: "today" on the board moves at midnight
+  // without waiting for something else on the board to change.
+  const boardDay = todayYmd(new Date(nowMs));
   const jobBoard = React.useMemo(() => {
     const withDist = (j: any) => {
       // עבודה מלפני addrCity לא מציינת שום מקום במסמך הציבורי — רק קואורדינטות.
@@ -6768,11 +6832,22 @@ export default function HomeScreen() {
     // לפי זמן השאיר את אותן עבודות בראש הלוח של כל מנקה כל היום, ועבודה שלא
     // נתפסה שקעה עוד ועוד עם כל פרסום חדש.
     // ועבודה אמיתית תמיד מעל כרטיסי הדמה, בלי קשר למרחק — ראה compareJobs.
+    // דחוף ואז של היום — לפני השאר (compareJobs).
+    const order = (j: any) => ({
+      id: String(j._id), distKm: j._distKm, demo: !!j._bot,
+      urgent: j._kind === 'urgent', today: (j.bookingDate || j.dateStr) === boardDay,
+    });
     return searched.sort((a, b) => compareJobs(
-      { id: String(a._id), distKm: a._distKm, demo: !!a._bot },
-      { id: String(b._id), distKm: b._distKm, demo: !!b._bot },
+      order(a),
+      order(b),
     ));
-  }, [openUrgent, openBookings, botJobs, hiddenJobIds, myCleanerCoords, myMaxKm, cleanerBusy, search, t]);
+  }, [openUrgent, openBookings, botJobs, hiddenJobIds, myCleanerCoords, myMaxKm, cleanerBusy, search, t, boardDay]);
+
+  // Her next job, on the minute clock: one that ends drops off by itself.
+  const upNext = React.useMemo(
+    () => (myRole === 'cleaner' ? nextJob(myCommitted, nowMs) : null),
+    [myRole, myCommitted, nowMs],
+  );
 
   // A pick outlives nothing: once that job leaves the board (taken, hidden,
   // out of range, or a demo list regenerated) nothing is ringed.
@@ -7885,7 +7960,37 @@ export default function HomeScreen() {
           }}
           ListHeaderComponent={myRole === 'cleaner' ? (
             <View style={{ marginBottom: 6 }}>
-              <T style={{ fontSize: 18, fontWeight: '900', color: C.textDark, textAlign: 'right' }}>{(t as any).jobBoardTitle ?? 'ניקיונות שמחכות לך'}</T>
+              {/* Her next job first (lib/nextJob): the one thing on this screen
+                  that is already hers. One tap to the booking itself. */}
+              {!!upNext && (() => {
+                const n: any = upNext;
+                const when = dayWord(n, nowMs);
+                const dayLabel = when === 'today' ? (t.urgentToday)
+                  : when === 'tomorrow' ? (t.urgentTomorrow)
+                  : formatJobDate(String(n.bookingDate || '')).replace(/\/\d{4}$/, '');
+                const svcKeys: string[] = n.serviceTypes || (n.serviceType ? String(n.serviceType).split(' + ') : []);
+                const svcName = svcKeys.map(k => String(t.types[k] || k).replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu, '').trim()).filter(Boolean).join(' + ');
+                const place = n.addrCity ? cityShown(n.addrCity, trLang()) : '';
+                const statusWord = n.status === 'active' ? ((t as any).activeStatus ?? 'פעיל')
+                  : n.status === 'onway' ? ((t as any).onwayStatus ?? 'בדרך') : '';
+                return (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    activeOpacity={0.85}
+                    onPress={() => router.push({ pathname: '/profile', params: { section: 'active' } })}
+                    style={s.nextJobCard}
+                  >
+                    <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <T style={s.nextJobLabel}>{(t as any).nextJobLabel ?? 'העבודה הבאה שלך'}</T>
+                      {!!statusWord && <View style={s.nextJobStatus}><T style={s.nextJobStatusText}>{statusWord}</T></View>}
+                    </View>
+                    <T style={s.nextJobWhen}>{isRtlNow() ? '' : '\u200E'}{dayLabel} · {n.startTime}{n.hours ? ` · ${n.hours} ${(t as any).hoursUnit ?? 'שעות'}` : ''}</T>
+                    <T style={s.nextJobWhat} numberOfLines={1}>{[svcName, place, n.clientName].filter(Boolean).join(' · ')}</T>
+                    <T style={s.nextJobOpen}>{(t as any).nextJobOpen ?? 'לפרטי ההזמנה ←'}</T>
+                  </TouchableOpacity>
+                );
+              })()}
+              <T style={{ fontSize: 18, fontWeight: '900', color: C.textDark, textAlign: 'right' }}>{(t as any).jobBoardTitle ?? 'ניקיונות שמחכים לך'}</T>
               {/* The legend (what purple means, direct bookings) is behind the
                   "הסבר" button beside the search now. */}
             </View>
@@ -7943,6 +8048,11 @@ export default function HomeScreen() {
                 // העיר בלבד, באותה קריאה שממנה נמדד המרחק (lib/cityFromAddress).
                 const area = cityFromAddress(rawArea, CITY_COORDS);
                 const price = j.total ?? j.maxPrice ?? j.pricePerHour ?? null;
+                // What the hour is worth, beside the total: two jobs for ₪300
+                // are not the same job at two hours and at five.
+                const perHour = Number(j.pricePerHour || j.maxPrice) > 0
+                  ? Math.round(Number(j.pricePerHour || j.maxPrice))
+                  : (Number(j.total) > 0 && Number(j.hours) > 0 ? Math.round(Number(j.total) / Number(j.hours)) : null);
                 const isUrgent = j._kind === 'urgent';
                 const isPicked = pickedJobId === j._id;
                 return (
@@ -7967,8 +8077,21 @@ export default function HomeScreen() {
                             <T style={s.jobUrgentBadgeText}>{(t as any).urgentBadge ?? 'דחוף'}</T>
                           </View>
                         )}
+                        {/* Demo mode only, and never mistaken for real work. */}
+                        {!!j._bot && (
+                          <View style={s.jobDemoBadge}>
+                            <T style={s.jobDemoBadgeText}>{(t as any).demoJobBadge ?? 'דוגמה'}</T>
+                          </View>
+                        )}
                       </View>
-                      {price != null && <T style={[s.jobPrice, isUrgent && { color: '#6D28D9' }]}>{(t as any).totalShort ?? 'סה"כ'} ₪{price}</T>}
+                      {price != null && (
+                        <View style={{ alignItems: 'flex-start' }}>
+                          <T style={[s.jobPrice, isUrgent && { color: '#6D28D9' }]}>{(t as any).totalShort ?? 'סה"כ'} ₪{price}</T>
+                          {perHour != null && perHour !== price && (
+                            <T style={s.jobPerHour}>₪{perHour} {t.perHourShort}</T>
+                          )}
+                        </View>
+                      )}
                     </View>
                     <View style={{ marginTop: 7, gap: 5 }}>
                       <View style={s.jobFactRow}>
@@ -9053,6 +9176,16 @@ function createS(c: AppColors) {
   jobPrice:         { fontSize: 15.5, fontWeight: '800', color: c.blue },
   jobUrgentBadge:   { backgroundColor: '#7C3AED', borderRadius: 7, paddingHorizontal: 8, paddingVertical: 2 },
   jobUrgentBadgeText: { color: '#fff', fontSize: 11, fontWeight: '900' },
+  nextJobCard:      { backgroundColor: c.blue, borderRadius: 16, padding: 14, marginBottom: 14, gap: 3 },
+  nextJobLabel:     { fontSize: 13, fontWeight: '800', color: 'rgba(255,255,255,0.85)', textAlign: 'right' },
+  nextJobStatus:    { backgroundColor: '#F59E0B', borderRadius: 7, paddingHorizontal: 8, paddingVertical: 1 },
+  nextJobStatusText: { color: '#fff', fontSize: 11, fontWeight: '900' },
+  nextJobWhen:      { fontSize: 19, fontWeight: '900', color: '#fff', textAlign: 'right' },
+  nextJobWhat:      { fontSize: 14, fontWeight: '600', color: '#fff', textAlign: 'right' },
+  nextJobOpen:      { fontSize: 12, fontWeight: '800', color: 'rgba(255,255,255,0.9)', textAlign: 'left', marginTop: 4 },
+  jobDemoBadge:     { backgroundColor: '#FEF3C7', borderColor: '#F59E0B', borderWidth: 1, borderRadius: 7, paddingHorizontal: 8, paddingVertical: 1 },
+  jobDemoBadgeText: { color: '#92400E', fontSize: 11, fontWeight: '900' },
+  jobPerHour:       { fontSize: 12, fontWeight: '600', color: c.textSub, marginTop: 1 },
   jobFactRow:       { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 5 },
   jobFact:          { backgroundColor: c.blueLight, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
   jobFactText:      { fontSize: 12.5, fontWeight: '600', color: c.blue, lineHeight: 16 },
