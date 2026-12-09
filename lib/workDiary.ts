@@ -53,7 +53,7 @@ export const DIARY_BLOCK_NAME = '—';
 /** The bounds firestore.rules holds a diary entry to — kept in step by hand. */
 export const DIARY_LIMITS = { name: 80, phone: 30, address: 200, notes: 500, skip: 60, maxHours: 12, maxPrice: 100000 };
 
-/** How far ahead private visits are published as busy hours. */
+/** How far ahead diary blocks are published as busy hours. */
 export const DIARY_DAYS_PUBLISHED = 56;
 
 const DATE_RE = /^20\d{2}-[01]\d-[0-3]\d$/;

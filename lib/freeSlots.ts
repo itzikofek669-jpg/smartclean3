@@ -62,7 +62,7 @@ export function freeSlotOver(f: FreeSlot, now: Date = new Date()): boolean {
   return f.date < today || (f.date === today && Math.max(f.s, nextWholeHour(now)) >= f.e);
 }
 
-/** An hour inside it is held by a booking (or by one of her private jobs). */
+/** An hour inside it is held by a booking, or by hours she blocked in her work diary. */
 export function freeSlotTaken(f: FreeSlot, held: readonly (HeldSlot | null | undefined)[]): boolean {
   return held.some((h) => !!h && h.date === f.date && typeof h.s === 'number' && typeof h.e === 'number'
     && h.s < f.e && f.s < h.e);
