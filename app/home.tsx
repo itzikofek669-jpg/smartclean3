@@ -7560,8 +7560,11 @@ export default function HomeScreen() {
               a button on a 360-point Android, and "ניקיון בזמן שלך" (80) broke
               in two. Only the two long ones may shrink: on a narrower screen or
               a larger system font they fall back to two lines, never the menu,
-              filter or messages. */}
-          <View style={[s.headerLogoRow, { gap: 6, alignItems: 'stretch' }, flipSide && { flexDirection: 'row-reverse' }]}>
+              filter or messages.
+              A cleaner's row (Ofek, 9.12.2026: the logo in the middle) is three
+              parts — her buttons, the logo, the menu — and the two sides grow
+              alike from nothing, so the logo sits on the screen's centre. */}
+          <View style={[s.headerLogoRow, { gap: myRole === 'cleaner' ? 4 : 6, alignItems: 'stretch' }, flipSide && { flexDirection: 'row-reverse' }]}>
             {/* כפתורי אמצע (הנגישות עברה לתפריט הצד).
                 פעם זו הייתה גלילה אופקית, כדי שהכפתורים לא ידחפו את ההמבורגר
                 מהמסך. באייפון השורה הייתה רחבה מהמסך, ו"ניקיון בזמן שלך" נחתך
@@ -7574,12 +7577,12 @@ export default function HomeScreen() {
             <View
               style={myRole === 'client'
                 ? { flexGrow: 4, flexShrink: 1, flexDirection: 'row', gap: 6, alignItems: 'stretch', paddingVertical: 2 }
-                : { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'stretch', paddingVertical: 2 }}
+                : { flexGrow: 1, flexShrink: 1, flexBasis: 0, flexDirection: 'row', gap: 4, alignItems: 'stretch', paddingVertical: 2 }}
             >
               {/* הודעות */}
               <TouchableOpacity
                 onPress={() => router.push('/messages')}
-                style={[s.hdrBtn, s.hdrBtnLight, myRole === 'client' ? { flexGrow: 1, flexShrink: 0, minWidth: 44 } : { width: 46 }]}
+                style={[s.hdrBtn, s.hdrBtnLight, myRole === 'client' ? { flexGrow: 1, flexShrink: 0, minWidth: 44 } : { width: 40 }]}
                 accessibilityRole="button"
                 accessibilityLabel={unreadCount > 0 ? trNow('a11yMessagesUnread', { n: unreadCount }) : trNow('a11yMessages')}
               >
@@ -7599,35 +7602,23 @@ export default function HomeScreen() {
                   onPress={() => setFreeSheetOpen(true)}
                   accessibilityRole="button"
                   accessibilityLabel={(t as any).freeBtn ?? 'התפנה לי מקום'}
-                  // One line (Ofek, 28.11.2026): the label takes the width it
-                  // needs, and the logo after it takes what is left. It used to
-                  // be capped at the screen's centre minus the logo, which on a
-                  // 360-point Android left 72 points: "התפנה לי מקום" in two
-                  // lines. Two lines remain only as the fallback on a very
-                  // narrow screen, where flexShrink gives way to the logo.
-                  style={[s.hdrBtn, { backgroundColor: FREE_TEAL, flexShrink: 1, paddingHorizontal: 10 }]}
+                  // One line (Ofek, 28.11.2026) with the logo in the middle
+                  // (9.12.2026). Once before the logo was centred, the button
+                  // was held to the centre minus the logo's whole 84-point box,
+                  // which on a 360-point Android left it 72: two lines. The
+                  // logo now takes only its drawn 36, the button has the other
+                  // header buttons' padding (4 a side, not 14), and messages
+                  // is 40 wide with a gap of 4, so on a 360-point Android
+                  // "התפנה לי מקום" (~83 + 8) fits in the ~100 its half
+                  // leaves; on the narrowest iPhone (375), whose Hebrew runs
+                  // wider (~94 + 8), in ~107. Two lines remain the fallback
+                  // for a narrower screen or a larger system font.
+                  style={[s.hdrBtn, { backgroundColor: FREE_TEAL, flexShrink: 1 }]}
                 >
                   <T style={s.hdrBtnText} numberOfLines={2} maxFontSizeMultiplier={1.1}>
                     {(t as any).freeBtnShort ?? (t as any).freeBtn ?? 'התפנה לי מקום'}
                   </T>
                 </TouchableOpacity>
-              )}
-
-              {/* Cleaner only: the logo in the room between that button and the
-                  menu — never under either, whatever the label's length. It was
-                  absolutely centred on the screen, which is what forced the
-                  button to wrap. minWidth keeps the logo whole: past that the
-                  button gives way, not the logo. pointerEvents none so it never
-                  swallows a tap. */}
-              {myRole === 'cleaner' && (
-                <View style={{ flex: 1, minWidth: 90, alignItems: 'center' }} pointerEvents="none">
-                  <Image
-                    source={require('../assets/images/logo-trimmed.png')}
-                    style={{ width: 84, height: 30 }}
-                    contentFit="contain"
-                    accessibilityLabel="A&M Clean"
-                  />
-                </View>
               )}
 
               {myRole === 'client' && (
@@ -7659,16 +7650,39 @@ export default function HomeScreen() {
               )}
             </View>
 
-            {/* כפתור תפריט — צד ימין. flexShrink:0 כדי שלעולם לא ייחתך/ייעלם. */}
-            <TouchableOpacity
-              onPress={() => setDrawer(true)}
-              style={[s.hdrBtn, s.hdrBtnLight, myRole === 'client' ? { flexGrow: 1, flexShrink: 0, marginVertical: 2 } : { flexShrink: 0, paddingHorizontal: 12, marginVertical: 2 }]}
-              accessibilityRole="button"
-              accessibilityLabel={trNow('a11yOpenMenu')}
-              accessibilityHint={trNow('a11yNavMenu')}
-            >
-              <T style={[s.hdrBtnText, { color: C.blueDark }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{trNow('wordMenu')}</T>
-            </TouchableOpacity>
+            {/* Cleaner only: the logo, between her side and the menu's. Its box
+                is the logo's drawn size (36 x 30 — the image is 489 x 405), so
+                the sides lose no more than the logo itself. pointerEvents none
+                so it never swallows a tap. */}
+            {myRole === 'cleaner' && (
+              <View style={{ width: 36, alignItems: 'center', justifyContent: 'center' }} pointerEvents="none">
+                <Image
+                  source={require('../assets/images/logo-trimmed.png')}
+                  style={{ width: 36, height: 30 }}
+                  contentFit="contain"
+                  accessibilityLabel="A&M Clean"
+                />
+              </View>
+            )}
+
+            {/* כפתור תפריט — צד ימין. flexShrink:0 כדי שלעולם לא ייחתך/ייעלם.
+                A cleaner's sits at the outer end of a side as wide as hers. */}
+            {(() => {
+              const menuBtn = (
+                <TouchableOpacity
+                  onPress={() => setDrawer(true)}
+                  style={[s.hdrBtn, s.hdrBtnLight, myRole === 'client' ? { flexGrow: 1, flexShrink: 0, marginVertical: 2 } : { flexShrink: 0, paddingHorizontal: 12, marginVertical: 2 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={trNow('a11yOpenMenu')}
+                  accessibilityHint={trNow('a11yNavMenu')}
+                >
+                  <T style={[s.hdrBtnText, { color: C.blueDark }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{trNow('wordMenu')}</T>
+                </TouchableOpacity>
+              );
+              return myRole === 'cleaner'
+                ? <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, flexDirection: 'row', justifyContent: flipSide ? 'flex-start' : 'flex-end' }}>{menuBtn}</View>
+                : menuBtn;
+            })()}
           </View>
 
           {/* באנר הזמנה חדשה — מופיע רק כשמגיעה הזמנה בזמן שהמנקה מחובר */}
