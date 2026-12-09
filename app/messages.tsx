@@ -34,7 +34,8 @@ import { voiceFileName } from '../lib/voiceFile';
 import { Image } from 'expo-image';
 import { chatPreview } from '../lib/chatPreview';
 import { useLanguage, T, useAppColors, AppColors } from '../lib/LanguageContext';
-import HeaderButton, { CHAT_BTN, CHAT_BTN_TEXT, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
+import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
+import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
 
 // expo-audio — הקלטה והשמעה של הודעות קוליות (SDK 54, מחליף את expo-av)
 import { useAudioRecorder, createAudioPlayer, setAudioModeAsync, AudioModule } from 'expo-audio';
@@ -51,7 +52,6 @@ function createCS(c: AppColors) {
     inputRow:    { flexDirection: 'row', gap: 8, padding: 12, backgroundColor: c.white, borderTopWidth: 1, borderColor: c.blueBorder },
     input:       { flex: 1, minHeight: 40, backgroundColor: c.bluePale, borderRadius: CHAT_FIELD_RADIUS, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, color: c.textDark, borderWidth: 1, borderColor: c.blueBorder },
     sendBtn:     { ...CHAT_BTN, backgroundColor: c.blue },
-    sendBtnText: { ...CHAT_BTN_TEXT, color: c.white },
   });
 }
 
@@ -748,7 +748,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                       ]}
                       onPress={() => playAudio(m.audioBase64, m.audioUrl, m.id)}
                     >
-                      <T style={{ fontSize: 12, fontWeight: '800', color: '#1E40AF', backgroundColor: '#fff', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3, overflow: 'hidden' }}>{playingId === m.id ? trNow('wordPause') : trNow('wordPlay')}</T>
+                      <ChatPlayIcon playing={playingId === m.id} />
                       <T style={{ color: isMe ? C.textDark : C.white, fontSize: 13 }}>
                         {playingId === m.id ? t.voicePlaying : t.voiceMessageLabel}
                       </T>
@@ -792,7 +792,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                 </View>
               )}
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn} style={[cs.sendBtn, !text.trim() && { opacity: 0.5 }]} onPress={send}>
-                <T style={cs.sendBtnText} numberOfLines={1}>{(t as any).sendBtn}</T>
+                <ChatIcon name="send" color={C.white} />
               </TouchableOpacity>
               <TextInput
                 style={cs.input}
@@ -807,14 +807,14 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                 style={[CHAT_BTN, { backgroundColor: C.blueLight, borderWidth: 1.5, borderColor: C.blueBorder }]}
                 onPress={sendImage}
               >
-                <T style={[CHAT_BTN_TEXT, { color: '#1E40AF' }]} numberOfLines={1}>{trNow('wordPhoto')}</T>
+                <ChatIcon name="photo" color="#1E40AF" />
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.a11yRecordVoice}
                 style={[CHAT_BTN, { backgroundColor: isRecording ? '#EF4444' : '#25D366' }]}
                 onPressIn={startRecording}
                 onPressOut={stopAndSendRecording}
               >
-                <T style={[CHAT_BTN_TEXT, { color: '#fff' }]} numberOfLines={1}>{trNow('wordRecord')}</T>
+                <ChatIcon name="record" color="#fff" />
               </TouchableOpacity>
             </View>
           )}

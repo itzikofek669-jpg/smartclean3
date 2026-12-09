@@ -50,7 +50,8 @@ import { useAudioRecorder, createAudioPlayer, setAudioModeAsync, AudioModule } f
 import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
 import { bookingTabs, unansweredPast } from '../lib/bookingTabs';
 import { formatJobDate } from '../lib/jobUtils';
-import HeaderButton, { CHAT_BTN, CHAT_BTN_TEXT, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
+import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
+import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
 import ServiceInfoBtn from '../lib/ServiceInfoBtn';
 import { Lang } from '../lib/translations';
 import AccessibilityModal from '../lib/AccessibilityModal';
@@ -299,7 +300,6 @@ function createS(c: AppColors) {
     chatInputRow:          { flexDirection: 'row', gap: 8, padding: 12, backgroundColor: c.white, borderTopWidth: 1, borderColor: c.blueBorder },
     chatTextInput:         { flex: 1, minHeight: 40, backgroundColor: c.bluePale, borderRadius: CHAT_FIELD_RADIUS, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, color: c.textDark, borderWidth: 1, borderColor: c.blueBorder },
     chatSendBtn:           { ...CHAT_BTN, backgroundColor: c.blue },
-    chatSendBtnText:       { ...CHAT_BTN_TEXT, color: c.white },
     chatMicBtn:            { ...CHAT_BTN, backgroundColor: c.blueLight, borderWidth: 1.5, borderColor: c.blueBorder },
     chatMicBtnRecording:   { backgroundColor: '#FEE2E2', borderColor: '#EF4444' },
 
@@ -3370,7 +3370,7 @@ export default function ProfileScreen() {
                             onPress={() => playCleanerAudio(item, item.id)}
                             style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6, backgroundColor: isMe ? C.blue : C.white, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10, maxWidth: '80%', borderWidth: isMe ? 0 : 1, borderColor: C.blueBorder, elevation: 1 }}
                           >
-                            <T style={{ fontSize: 12, fontWeight: '800', color: '#1E40AF', backgroundColor: '#fff', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3, overflow: 'hidden' }}>{isPlaying ? trNow('wordPause') : trNow('wordPlay')}</T>
+                            <ChatPlayIcon playing={isPlaying} />
                             <T style={{ color: isMe ? '#fff' : C.textDark, fontSize: 13 }}>{isPlaying ? t.recordingAudio ?? trNow('voicePlaying') : trNow('voiceMessageLabel')}</T>
                           </TouchableOpacity>
                           <T style={{ fontSize: 10, color: C.textSub, marginTop: 2 }}>{timeLabel}</T>
@@ -3425,7 +3425,7 @@ export default function ProfileScreen() {
                       style={s.chatSendBtn}
                       onPress={() => sendPendingChat()}
                     >
-                      <T style={s.chatSendBtnText} numberOfLines={1}>{(t as any).sendBtn}</T>
+                      <ChatIcon name="send" color={C.white} />
                     </TouchableOpacity>
                   ) : (
                     <>
@@ -3433,14 +3433,14 @@ export default function ProfileScreen() {
                         style={[CHAT_BTN, { backgroundColor: C.blueLight, borderWidth: 1.5, borderColor: C.blueBorder }]}
                         onPress={sendCleanerImage}
                       >
-                        <T style={[CHAT_BTN_TEXT, { color: '#1E40AF' }]} numberOfLines={1}>{trNow('wordPhoto')}</T>
+                        <ChatIcon name="photo" color="#1E40AF" />
                       </TouchableOpacity>
                       <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yRecordVoice')}
                         style={[CHAT_BTN, { backgroundColor: chatIsRecording ? '#EF4444' : '#25D366' }]}
                         onPressIn={startCleanerRecording}
                         onPressOut={stopAndSendCleanerRecording}
                       >
-                        <T style={[CHAT_BTN_TEXT, { color: '#fff' }]} numberOfLines={1}>{trNow('wordRecord')}</T>
+                        <ChatIcon name="record" color="#fff" />
                       </TouchableOpacity>
                     </>
                   )}
@@ -4443,7 +4443,7 @@ export default function ProfileScreen() {
                       style={[s.chatAudioBubble, isMe ? s.chatAudioBubbleMe : s.chatAudioBubbleOther]}
                       onPress={() => playCleanerAudio(m, m.id)}
                     >
-                      <T style={{ fontSize: 12, fontWeight: '800', color: '#1E40AF', backgroundColor: '#fff', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3, overflow: 'hidden' }}>{isPlaying ? trNow('wordPause') : trNow('wordPlay')}</T>
+                      <ChatPlayIcon playing={isPlaying} />
                       <T style={{ color: isMe ? C.textDark : C.white, fontSize: 13, marginStart: 6 }}>
                         {isPlaying ? trNow('voicePlaying') : trNow('voiceMessageLabel')}
                       </T>
@@ -4482,7 +4482,7 @@ export default function ProfileScreen() {
                   </View>
                 )}
                 <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn} style={[s.chatSendBtn, !chatInput.trim() && { opacity: 0.5 }]} onPress={sendCleanerMessage}>
-                  <T style={s.chatSendBtnText} numberOfLines={1}>{(t as any).sendBtn}</T>
+                  <ChatIcon name="send" color={C.white} />
                 </TouchableOpacity>
                 <TextInput
                   style={s.chatTextInput}
@@ -4497,14 +4497,14 @@ export default function ProfileScreen() {
                   style={[CHAT_BTN, { backgroundColor: C.blueLight, borderWidth: 1.5, borderColor: C.blueBorder }]}
                   onPress={sendCleanerImage}
                 >
-                  <T style={[CHAT_BTN_TEXT, { color: '#1E40AF' }]} numberOfLines={1}>{trNow('wordPhoto')}</T>
+                  <ChatIcon name="photo" color="#1E40AF" />
                 </TouchableOpacity>
                 <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yRecordVoice')}
                   style={[s.chatMicBtn, chatIsRecording && s.chatMicBtnRecording, { backgroundColor: chatIsRecording ? '#EF4444' : '#25D366', borderWidth: 0 }]}
                   onPressIn={startCleanerRecording}
                   onPressOut={stopAndSendCleanerRecording}
                 >
-                  <T style={[CHAT_BTN_TEXT, { color: '#fff' }]} numberOfLines={1}>{trNow('wordRecord')}</T>
+                  <ChatIcon name="record" color="#fff" />
                 </TouchableOpacity>
               </View>
             </SafeAreaView>

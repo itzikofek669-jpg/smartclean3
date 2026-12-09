@@ -1,6 +1,8 @@
 import { addressText } from '../lib/addressText';
-import HeaderButton, { CHAT_BTN, CHAT_BTN_TEXT, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
+import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
+import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
+import { MaterialIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { signOutOfDevice } from '../lib/signOutDevice';
 import { pushSilence } from '../lib/pushState';
@@ -2443,7 +2445,7 @@ function InlineBookingChat({ open, onToggle, messages, text, onChangeText, onSen
                 style={[CHAT_BTN, { backgroundColor: accentColor, opacity: text.trim() ? 1 : 0.5 }]}
                 onPress={onSend}
               >
-                <T style={[CHAT_BTN_TEXT, { color: '#fff' }]} numberOfLines={1}>{(t as any).sendBtn}</T>
+                <ChatIcon name="send" color="#fff" />
               </TouchableOpacity>
               <TextInput
                 style={{ flex: 1, minHeight: 40, backgroundColor: '#F9FAFB', borderRadius: CHAT_FIELD_RADIUS, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, color: '#1F2937', borderWidth: 1, borderColor: '#E5E7EB' }}
@@ -2461,7 +2463,7 @@ function InlineBookingChat({ open, onToggle, messages, text, onChangeText, onSen
                   style={[CHAT_BTN, { backgroundColor: '#EEF2FF', borderWidth: 1.5, borderColor: '#C7D2FE' }]}
                   onPress={onSendImage}
                 >
-                  <T style={[CHAT_BTN_TEXT, { color: '#3730A3' }]} numberOfLines={1}>{trNow('wordPhoto')}</T>
+                  <ChatIcon name="photo" color="#3730A3" />
                 </TouchableOpacity>
               )}
               {/* הקלטה קולית — לחיצה ארוכה */}
@@ -2472,7 +2474,7 @@ function InlineBookingChat({ open, onToggle, messages, text, onChangeText, onSen
                   onPressOut={onStopRecording}
                   activeOpacity={0.8}
                 >
-                  <T style={[CHAT_BTN_TEXT, { color: '#fff' }]} numberOfLines={1}>{trNow('wordRecord')}</T>
+                  <ChatIcon name="record" color="#fff" />
                 </TouchableOpacity>
               )}
             </View>
@@ -4045,7 +4047,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
                       style={[s.audioBubble, isMe ? s.audioBubbleClient : s.audioBubbleCleaner]}
                       onPress={() => src && playAudio(src, m.id)}
                     >
-                      <T style={{ fontSize: 12, fontWeight: '800', color: '#1E40AF', backgroundColor: '#fff', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3, overflow: 'hidden' }}>{isPlaying ? trNow('wordPause') : trNow('wordPlay')}</T>
+                      <ChatPlayIcon playing={isPlaying} />
                       <T style={{ color: isMe ? C.textDark : C.white, fontSize: 13, marginStart: 6 }}>
                         {isPlaying ? trNow('voicePlaying') : trNow('voiceMessageLabel')}
                       </T>
@@ -4069,20 +4071,20 @@ function ChatModal({ cleaner, visible, onClose }: any) {
                   <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio}</T>
                 </View>
               )}
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn} style={[s.sendBtn, !text.trim() && { opacity: 0.5 }]} onPress={send}><T style={s.sendBtnText} numberOfLines={1}>{(t as any).sendBtn}</T></TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn} style={[s.sendBtn, !text.trim() && { opacity: 0.5 }]} onPress={send}><ChatIcon name="send" color={C.white} /></TouchableOpacity>
               <TextInput style={s.chatInput} placeholder={t.chatPlaceholder} value={text} onChangeText={setText} placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} onSubmitEditing={send} />
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yAttachPhoto')}
                 style={[CHAT_BTN, { backgroundColor: C.blueLight, borderWidth: 1.5, borderColor: C.blueBorder }]}
                 onPress={sendImage}
               >
-                <T style={[CHAT_BTN_TEXT, { color: '#1E40AF' }]} numberOfLines={1}>{trNow('wordPhoto')}</T>
+                <ChatIcon name="photo" color="#1E40AF" />
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yRecordVoice')}
                 style={[s.micBtn, isRecording && s.micBtnRecording, { backgroundColor: isRecording ? '#EF4444' : '#25D366', borderWidth: 0 }]}
                 onPressIn={startRecording}
                 onPressOut={stopAndSendRecording}
               >
-                <T style={[CHAT_BTN_TEXT, { color: '#fff' }]} numberOfLines={1}>{trNow('wordRecord')}</T>
+                <ChatIcon name="record" color="#fff" />
               </TouchableOpacity>
             </View>
           </View>
@@ -7857,14 +7859,15 @@ export default function HomeScreen() {
             activeOpacity={0.8}
             accessibilityRole="button"
             accessibilityLabel={t.myLocationBtn ?? 'המיקום שלי'}
-            style={{ ...BTN_SM, position: 'absolute', bottom: 14, start: 14,
- minWidth: 44, paddingHorizontal: 12, 
- backgroundColor: '#FF8A00', 
- borderWidth: 2, borderColor: '#fff',
- elevation: 5, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4,
+            // An icon again, not the words (Ofek, 9.12.2026); the label above still reads it aloud.
+            style={{ position: 'absolute', bottom: 14, start: 14,
+              width: 44, height: 44, borderRadius: 22,
+              backgroundColor: '#FF8A00', alignItems: 'center', justifyContent: 'center',
+              borderWidth: 2, borderColor: '#fff',
+              elevation: 5, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4,
             }}
           >
-            <T style={{ color: '#fff', fontSize: 13, fontWeight: '800' }}>{trNow('wordMyLocation')}</T>
+            <MaterialIcons name="my-location" size={24} color="#fff" />
           </TouchableOpacity>
         </View>
         <FlatList
@@ -8010,8 +8013,9 @@ export default function HomeScreen() {
                       <TouchableOpacity style={[s.jobBtn, s.jobBtnGhost]} onPress={() => openClientChat(j.clientUid, j.clientName)}>
                         <T style={s.jobBtnGhostText} numberOfLines={1}>{(t as any).chatBeforeBtn ?? 'צ\'אט עם הלקוח'}</T>
                       </TouchableOpacity>
-                      <TouchableOpacity style={[s.jobBtn, s.jobBtnDismiss]} onPress={() => setHiddenJobIds(prev => new Set(prev).add(j._id))} accessibilityLabel={trNow('a11yHide')}>
-                        <T style={s.jobBtnDismissText}>{trNow('wordHide')}</T>
+                      {/* An X, not the word (Ofek, 9.12.2026); the label still says "Hide". */}
+                      <TouchableOpacity style={[s.jobBtn, s.jobBtnDismiss]} onPress={() => setHiddenJobIds(prev => new Set(prev).add(j._id))} accessibilityRole="button" accessibilityLabel={trNow('a11yHide')} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+                        <MaterialIcons name="close" size={20} color={C.textSub} />
                       </TouchableOpacity>
                     </View>
                   </TouchableOpacity>
@@ -9062,8 +9066,7 @@ function createS(c: AppColors) {
   jobBtnPrimaryText:{ color: '#fff', fontWeight: '800', fontSize: 13 },
   jobBtnGhost:      { backgroundColor: c.white, borderWidth: 1.5, borderColor: c.blueBorder },
   jobBtnGhostText:  { color: c.blue, fontWeight: '800', fontSize: 13 },
-  jobBtnDismiss:    { flex: 0, minWidth: 34, paddingHorizontal: 10, backgroundColor: c.grayBg },
-  jobBtnDismissText:{ color: c.textSub, fontWeight: '800', fontSize: 13 },
+  jobBtnDismiss:    { flex: 0, width: 40, paddingHorizontal: 0, backgroundColor: c.grayBg },
   pinHead:      { alignItems: 'center', justifyContent: 'center', borderWidth: 2.5, borderColor: c.white, elevation: 6, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.3, shadowRadius: 3 },
   pinTail:      { width: 0, height: 0, borderStartWidth: 7, borderEndWidth: 7, borderTopWidth: 10, borderStartColor: 'transparent', borderEndColor: 'transparent', marginTop: -1 },
   pinText:      { color: c.white, fontWeight: '900', fontSize: 10 },
@@ -9219,7 +9222,6 @@ function createS(c: AppColors) {
   chatRow:      { flexDirection: 'row', gap: 8, padding: 12, backgroundColor: c.white, borderTopWidth: 1, borderColor: c.blueBorder, alignItems: 'center' },
   chatInput:    { flex: 1, minHeight: 40, backgroundColor: c.bluePale, borderRadius: CHAT_FIELD_RADIUS, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, color: c.textDark, borderWidth: 1, borderColor: c.blueBorder },
   sendBtn:      { ...CHAT_BTN, backgroundColor: c.blue },
-  sendBtnText:  { ...CHAT_BTN_TEXT, color: c.white },
   micBtn:       { ...CHAT_BTN, backgroundColor: c.blueLight, borderWidth: 1.5, borderColor: c.blueBorder },
   micBtnRecording: { backgroundColor: '#FEE2E2', borderColor: '#EF4444' },
   audioBubble:  { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, maxWidth: W * 0.65 },

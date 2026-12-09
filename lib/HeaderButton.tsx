@@ -15,10 +15,10 @@ export const HEADER_BTN_TEXT: TextStyle = { fontSize: 14, fontWeight: '800' };
 /**
  * The buttons beside a chat's text field — send, photo, record — one size and
  * one shape in every chat (they were 38, 40, 42 and 44 points, half of them
- * circles). The field beside them takes CHAT_FIELD_RADIUS.
+ * circles). They carry an icon (lib/ChatIcon). The field beside them takes
+ * CHAT_FIELD_RADIUS.
  */
 export const CHAT_BTN: ViewStyle = { ...BTN_SM, height: BTN_SM.minHeight, minWidth: 56, paddingVertical: 0 };
-export const CHAT_BTN_TEXT: TextStyle = { fontSize: 13, fontWeight: '800' };
 export const CHAT_FIELD_RADIUS = BTN_RADIUS;
 /** On a dark (blue) top bar, and on a light one. */
 export const HEADER_BTN_ON_DARK = 'rgba(255,255,255,0.18)';

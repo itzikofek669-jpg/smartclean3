@@ -1,5 +1,6 @@
 import { trNow } from '../lib/trNow';
-import HeaderButton, { CHAT_BTN, CHAT_BTN_TEXT, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
+import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
+import { ChatIcon } from '../lib/ChatIcon';
 import { botReplyI18n, botWelcomeI18n, isBotLang, pickRelevantBooking } from '../lib/supportBotI18n';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -1348,8 +1349,10 @@ export default function SupportScreen() {
             style={[s.sendBtn, !input.trim() && { opacity: 0.4 }]}
             onPress={() => handleSend(input)}
             disabled={!input.trim()}
+            accessibilityRole="button"
+            accessibilityLabel={trNow('wordSend')}
           >
-            <T style={s.sendBtnText} numberOfLines={1}>{(t as any).sendBtn}</T>
+            <ChatIcon name="send" color="#fff" />
           </TouchableOpacity>
           <TextInput
             style={s.textInput}
@@ -1412,7 +1415,6 @@ function createS(c: typeof C_DEFAULT) { return StyleSheet.create({
   inputBar:      { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.white, paddingHorizontal: 14, paddingVertical: 10, borderTopWidth: 1, borderTopColor: c.border },
   textInput:     { flex: 1, minHeight: 40, backgroundColor: c.bg, borderRadius: CHAT_FIELD_RADIUS, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: c.text, maxHeight: 80, borderWidth: 1, borderColor: c.border, textAlign: 'right' },
   sendBtn:       { ...CHAT_BTN, backgroundColor: c.blue },
-  sendBtnText:   { ...CHAT_BTN_TEXT, color: '#fff' },
 }); }
 
 
