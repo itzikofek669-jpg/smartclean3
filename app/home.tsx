@@ -4839,9 +4839,11 @@ export default function HomeScreen() {
     const prevRef = lastBusySlotsRef.current?.uid === uid ? lastBusySlotsRef.current : null;
     if (prevRef === null || !sameList(prevRef.busy, slots) || !sameList(prevRef.pending, pendingSlots)) {
       lastBusySlotsRef.current = { uid, busy: slots, pending: pendingSlots };
-      // setDoc/merge ולא arrayRemove: התאמת-אובייקט מדויקת של arrayRemove
+      // הרשימה נכתבת שלמה ולא arrayRemove: התאמת-אובייקט מדויקת של arrayRemove
       // נכשלת בשקט אם משהו בשדות שונה, ואז השעה נשארת תפוסה לנצח.
-      const publish = () => setDoc(doc(db, 'users', uid), { busySlots: slots, pendingSlots }, { merge: true }).catch(() => {});
+      // updateDoc ולא setDoc/merge: אחרי מחיקת חשבון הטוקן עוד תקף עד שעה, ו-merge
+      // יצר מחדש את users/{uid} עם השעות בלבד (סקירה 2.12.2026, #11). update נכשל כשאין מסמך.
+      const publish = () => updateDoc(doc(db, 'users', uid), { busySlots: slots, pendingSlots }).catch(() => {});
       if (prevRef !== null) publish();
       else getDoc(doc(db, 'users', uid))
         .then(cur => {

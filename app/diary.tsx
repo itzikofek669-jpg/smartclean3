@@ -1,9 +1,11 @@
 // The cleaner's work diary (Ofek, 18.11.2026): her jobs through the app and the
-// private ones she adds herself, by day, with what the coming week holds — and
-// her level, which only jobs through the app build (lib/retention).
+// hours she blocks herself, by day, with what the coming week holds — and her
+// level, which only jobs through the app build (lib/retention).
 //
-// The private jobs are hers alone (users/{uid}/diary, firestore.rules). Their
-// hours are published as busy by the home screen's listener (app/home.tsx
+// "חסימת שעות" (Ofek, 9.12.2026 — it was "עבודה פרטית", with the client's name,
+// phone, address, price and notes): a date, a start, a length and a repeat,
+// nothing else. The blocks are hers alone (users/{uid}/diary, firestore.rules).
+// Their hours are published as busy by the home screen's listener (app/home.tsx
 // syncBusySlots), so no client books her into one. The website has the same
 // screen (src/pages/Diary.tsx); the logic both use is lib/workDiary.
 import React, { useEffect, useMemo, useState } from 'react';
@@ -20,10 +22,9 @@ import HeaderButton from '../lib/HeaderButton';
 import { logError } from '../lib/logError';
 import { useLanguage, useAppColors, T, type AppColors } from '../lib/LanguageContext';
 import { chevron, trNow, trLang } from '../lib/trNow';
-import TextInput from '../lib/DirTextInput';
 import { formatJobDate } from '../lib/jobUtils';
 import {
-  diaryAgenda, diaryEntryProblem, todayYmd, addDays, prunedSkip, type DiaryEntry, type DiaryItem, type DiaryRepeat,
+  diaryAgenda, diaryEntryProblem, todayYmd, addDays, prunedSkip, DIARY_BLOCK_NAME, type DiaryEntry, type DiaryItem, type DiaryRepeat,
 } from '../lib/workDiary';
 import { levelProgress, levelName as levelNameIn, levelNeedsText, levelExplain } from '../lib/retention';
 import { activeFreeSlots } from '../lib/freeSlots';
@@ -42,13 +43,12 @@ const AGENDA_DAYS = 14;
 const SUMMARY_DAYS = 7;
 
 type Form = {
-  id: string; occurrence: string; clientName: string; phone: string; address: string;
-  date: string; startTime: string; hours: number; price: string; notes: string; repeat: DiaryRepeat; skip: string[];
+  id: string; occurrence: string; date: string; startTime: string; hours: number; repeat: DiaryRepeat; skip: string[];
 };
 
+// Once by default: a block that repeats every week is chosen, not stumbled into.
 const blankForm = (date: string): Form => ({
-  id: '', occurrence: '', clientName: '', phone: '', address: '', date, startTime: '09:00', hours: 3,
-  price: '', notes: '', repeat: 'weekly', skip: [],
+  id: '', occurrence: '', date, startTime: '09:00', hours: 3, repeat: 'once', skip: [],
 });
 
 const shiftTime = (hhmm: string, minutes: number) => {
@@ -67,15 +67,17 @@ const minutesOf = (hhmm: string) => {
   return h * 60 + m;
 };
 
-function Totals({ C, label, v, color, hoursText, jobsText }: {
+function Totals({ C, label, v, color, hoursText, jobsText, hoursOnly }: {
   C: AppColors; label: string; v: { count: number; hours: number; money: number }; color: string;
   hoursText: (h: number) => string; jobsText: (n: number) => string;
+  /** Blocked hours: how many hours, and no money — a block has no price. */
+  hoursOnly?: boolean;
 }) {
   return (
     <View style={{ flex: 1, backgroundColor: C.bluePale, borderRadius: 12, padding: 10, gap: 2 }}>
       <T style={{ fontSize: 12, fontWeight: '800', color, textAlign: 'right' }}>{label}</T>
-      <T style={{ fontSize: 15, fontWeight: '900', color: C.textDark, textAlign: 'right' }}>{jobsText(v.count)}</T>
-      <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right' }}>{hoursText(v.hours)} · ₪{Math.round(v.money).toLocaleString()}</T>
+      <T style={{ fontSize: 15, fontWeight: '900', color: C.textDark, textAlign: 'right' }}>{hoursOnly ? hoursText(v.hours) : jobsText(v.count)}</T>
+      {!hoursOnly && <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right' }}>{hoursText(v.hours)} · ₪{Math.round(v.money).toLocaleString()}</T>}
     </View>
   );
 }
@@ -155,30 +157,27 @@ export default function DiaryScreen() {
     if (!e) return;
     setFormError('');
     setForm({
-      id: String(e.id), occurrence: it.date, clientName: e.clientName || '', phone: e.phone || '', address: e.address || '',
-      date: e.date, startTime: e.startTime, hours: Number(e.hours) || 2, price: e.price == null ? '' : String(e.price),
-      notes: e.notes || '', repeat: e.repeat, skip: Array.isArray(e.skip) ? e.skip : [],
+      id: String(e.id), occurrence: it.date, date: e.date, startTime: e.startTime, hours: Number(e.hours) || 2,
+      repeat: e.repeat, skip: Array.isArray(e.skip) ? e.skip : [],
     });
   };
 
   const problemText = (p: string) => ({
-    name: tt.diaryErrName ?? 'כתבו את שם הלקוח',
     date: tt.diaryErrDate ?? 'התאריך לא תקין',
     time: tt.diaryErrTime ?? 'השעה לא תקינה',
     hours: tt.diaryErrHours ?? 'מספר השעות צריך להיות בין חצי שעה ל-12',
     price: tt.diaryErrPrice ?? 'המחיר לא תקין',
-    end: tt.diaryErrEnd ?? 'העבודה צריכה להסתיים עד חצות',
+    end: tt.diaryErrEnd ?? 'החסימה צריכה להסתיים עד חצות',
     repeat: tt.diaryErrRepeat ?? 'בחרו תדירות',
     text: tt.diaryErrText ?? 'אחד השדות ארוך מדי',
   } as Record<string, string>)[p] || '';
 
   const save = async () => {
     if (!form || saving || !uid) return;
-    const priceNum = form.price.trim() === '' ? null : Number(form.price.replace(/[^\d.]/g, ''));
+    // Only the block's own fields. An entry from before 9.12 keeps its client
+    // fields on an edit (updateDoc merges), shown as they were and never asked for.
     const entry: DiaryEntry = {
-      clientName: form.clientName.trim(), phone: form.phone.trim(), address: form.address.trim(),
-      date: form.date, startTime: form.startTime, hours: form.hours, price: priceNum,
-      notes: form.notes.trim(), repeat: form.repeat, skip: prunedSkip(form.skip, today),
+      date: form.date, startTime: form.startTime, hours: form.hours, repeat: form.repeat, skip: prunedSkip(form.skip, today),
     };
     const problem = diaryEntryProblem(entry);
     if (problem) { setFormError(problemText(problem)); return; }
@@ -186,7 +185,8 @@ export default function DiaryScreen() {
     try {
       const now = new Date().toISOString();
       if (form.id) await updateDoc(doc(db, 'users', uid, 'diary', form.id), { ...entry, updatedAt: now } as any);
-      else await addDoc(collection(db, 'users', uid, 'diary'), { ...entry, createdAt: now, updatedAt: now });
+      // A new block under the dash name, so builds from before 9.12 still publish its hours (lib/workDiary).
+      else await addDoc(collection(db, 'users', uid, 'diary'), { ...entry, clientName: DIARY_BLOCK_NAME, createdAt: now, updatedAt: now });
       setForm(null);
     } catch (err) {
       logError('diary:save', err);
@@ -198,7 +198,7 @@ export default function DiaryScreen() {
 
   const remove = () => {
     if (!form?.id || !uid) return;
-    Alert.alert('', tt.diaryDeleteConfirm ?? 'למחוק את העבודה הפרטית? אם היא קבועה — כל הביקורים שלה יימחקו.', [
+    Alert.alert('', tt.diaryDeleteConfirm ?? 'למחוק את החסימה? אם היא חוזרת — היא תימחק בכל השבועות.', [
       { text: t.cancel, style: 'cancel' },
       {
         text: tt.diaryDelete ?? 'מחיקה', style: 'destructive', onPress: async () => {
@@ -226,8 +226,6 @@ export default function DiaryScreen() {
   const pill = (bg: string, fg: string) => ({ backgroundColor: bg, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3, color: fg, fontSize: 11, fontWeight: '800' as const, overflow: 'hidden' as const });
   const levelName = (l: ReturnType<typeof levelProgress>['level']) => (l ? levelNameIn(l, trLang()) : (tt.levelNone ?? 'עוד אין דרגה'));
   const needs = levelNeedsText(progress, trLang());
-
-  const input = { borderWidth: 1, borderColor: C.blueBorder, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, color: C.textDark, backgroundColor: C.white, textAlign: 'right' } as const;
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
@@ -265,22 +263,22 @@ export default function DiaryScreen() {
           <T style={{ fontSize: 14, fontWeight: '900', color: C.textDark, textAlign: 'right' }}>{tt.diaryWeekSummary ?? '7 הימים הקרובים'}</T>
           <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
             <Totals C={C} label={tt.diaryAppJobs ?? 'דרך האפליקציה'} v={week.app} color={C.blue} hoursText={hoursText} jobsText={jobsText} />
-            <Totals C={C} label={tt.diaryPrivateJobs ?? 'פרטי'} v={week.private} color={C.textMid} hoursText={hoursText} jobsText={jobsText} />
+            <Totals C={C} label={tt.diaryPrivateJobs ?? 'שעות חסומות'} v={week.private} color={C.textMid} hoursText={hoursText} jobsText={jobsText} hoursOnly />
           </View>
         </View>
 
         <TouchableOpacity accessibilityRole="button" onPress={openNew} style={{ ...BTN, backgroundColor: C.blue }}>
-          <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>＋ {tt.diaryAddBtn ?? 'עבודה פרטית'}</T>
+          <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>＋ {tt.diaryAddBtn ?? 'חסימת שעות'}</T>
         </TouchableOpacity>
 
         {loadError && (
-          <T style={{ fontSize: 13, color: C.error, textAlign: 'right' }}>{tt.diaryLoadError ?? 'לא הצלחנו לטעון את העבודות הפרטיות. בדקו את החיבור ונסו שוב.'}</T>
+          <T style={{ fontSize: 13, color: C.error, textAlign: 'right' }}>{tt.diaryLoadError ?? 'לא הצלחנו לטעון את השעות החסומות. בדקו את החיבור ונסו שוב.'}</T>
         )}
 
         {agenda.days.length === 0 ? (
           <View style={[card, { alignItems: 'center' }]}>
             <T style={{ fontSize: 14, color: C.textSub, textAlign: 'center', lineHeight: 21 }}>
-              {tt.diaryEmpty ?? 'אין עבודות בשבועיים הקרובים. אפשר להוסיף כאן גם את הלקוחות הפרטיים שלך.'}
+              {tt.diaryEmpty ?? 'אין עבודות בשבועיים הקרובים. יש לך עבודה מחוץ לאפליקציה? אפשר לחסום כאן את השעות שלה.'}
             </T>
           </View>
         ) : agenda.days.map(day => (
@@ -293,7 +291,7 @@ export default function DiaryScreen() {
                 : it.status === 'pending' ? pill(C.orangeBg, C.orange) : pill(C.bluePale, C.blue);
               const tagText = it.kind === 'free' ? (tt.diaryFreeTag ?? 'פנוי · פורסם')
                 : it.kind === 'private'
-                ? (tt.diaryPrivateJobs ?? 'פרטי')
+                ? (tt.diaryBlockLabel ?? 'חסום')
                 : it.status === 'pending' ? (tt.diaryPending ?? 'ממתין לאישורך')
                 : it.status === 'done' ? (tt.diaryDone ?? 'הושלם')
                 : (tt.diaryAppJobs ?? 'דרך האפליקציה');
@@ -309,7 +307,11 @@ export default function DiaryScreen() {
                     <T style={{ fontSize: 15, fontWeight: '900', color: C.textDark }}>{it.startTime}–{endTime(it.startTime, it.hours)}</T>
                     <T style={tag}>{tagText}</T>
                   </View>
-                  {it.kind !== 'free' && <View style={row}>
+                  {/* A block has no client; one written before 9.12 keeps its name. */}
+                  {it.kind === 'private' && !!it.title && (
+                    <T style={{ fontSize: 14, fontWeight: '700', color: C.textDark, textAlign: 'right' }} numberOfLines={1}>{it.title}</T>
+                  )}
+                  {it.kind === 'app' && <View style={row}>
                     <T style={{ flex: 1, fontSize: 14, fontWeight: '700', color: C.textDark, textAlign: 'right' }} numberOfLines={1}>
                       {it.title || '—'}{it.place ? ` · ${cityOf(t, it.place)}` : ''}
                     </T>
@@ -327,11 +329,11 @@ export default function DiaryScreen() {
         ))}
 
         <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', lineHeight: 18 }}>
-          {tt.diaryPrivateNote ?? 'עבודות פרטיות נראות רק לך. השעות שלהן נחסמות להזמנות חדשות באפליקציה, כדי שלא יזמינו אותך לשעה תפוסה.'}
+          {tt.diaryPrivateNote ?? 'שעות חסומות נראות רק לך. בשעות האלה לא יוכלו להזמין אותך באפליקציה.'}
         </T>
       </ScrollView>
 
-      {/* Add or edit a private job. */}
+      {/* Block hours, or change a block. */}
       <Modal visible={!!form} transparent animationType="slide" onRequestClose={() => setForm(null)}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
           <View style={{ backgroundColor: C.white, borderTopStartRadius: 24, borderTopEndRadius: 24, maxHeight: '92%' }}>
@@ -339,11 +341,9 @@ export default function DiaryScreen() {
               {form && (
                 <>
                   <T style={{ fontSize: 18, fontWeight: '900', color: C.textDark, textAlign: 'center', marginBottom: 4 }}>
-                    {form.id ? (tt.diaryFormEdit ?? 'עריכת עבודה פרטית') : (tt.diaryFormNew ?? 'עבודה פרטית חדשה')}
+                    {form.id ? (tt.diaryFormEdit ?? 'עריכת שעות חסומות') : (tt.diaryFormNew ?? 'חסימת שעות')}
                   </T>
-                  <Label C={C}>{tt.diaryClientName ?? 'שם הלקוח'}</Label>
-                  <TextInput style={input} value={form.clientName} maxLength={80} onChangeText={v => setForm(f => f && { ...f, clientName: v })} />
-                  <Label C={C}>{form.repeat === 'once' ? (t.dateLabel || 'תאריך') : (tt.diaryFirstDate ?? 'תאריך הביקור הראשון')}</Label>
+                  <Label C={C}>{form.repeat === 'once' ? (tt.diaryDateLabel ?? 'תאריך') : (tt.diaryFirstDate ?? 'החל מתאריך')}</Label>
                   <Stepper C={C} value={`${dayLabel(form.date)}`} onMinus={() => setForm(f => f && { ...f, date: addDays(f.date, -1) })} onPlus={() => setForm(f => f && { ...f, date: addDays(f.date, 1) })} />
                   <Label C={C}>{tt.diaryStart ?? 'שעת התחלה'}</Label>
                   <Stepper C={C} value={form.startTime} onMinus={() => setForm(f => f && { ...f, startTime: shiftTime(f.startTime, -30) })} onPlus={() => setForm(f => f && { ...f, startTime: shiftTime(f.startTime, 30) })} />
@@ -360,14 +360,6 @@ export default function DiaryScreen() {
                       </TouchableOpacity>
                     ))}
                   </View>
-                  <Label C={C}>{tt.diaryPrice ?? 'מחיר לביקור ₪ (לא חובה)'}</Label>
-                  <TextInput style={input} value={form.price} keyboardType="numeric" maxLength={6} onChangeText={v => setForm(f => f && { ...f, price: v })} />
-                  <Label C={C}>{tt.diaryAddress ?? 'כתובת (לא חובה)'}</Label>
-                  <TextInput style={input} value={form.address} maxLength={200} onChangeText={v => setForm(f => f && { ...f, address: v })} />
-                  <Label C={C}>{tt.diaryPhone ?? 'טלפון (לא חובה)'}</Label>
-                  <TextInput style={input} value={form.phone} keyboardType="phone-pad" maxLength={30} onChangeText={v => setForm(f => f && { ...f, phone: v })} />
-                  <Label C={C}>{tt.diaryNotes ?? 'הערות (לא חובה)'}</Label>
-                  <TextInput style={[input, { minHeight: 64, textAlignVertical: 'top' }]} multiline value={form.notes} maxLength={500} onChangeText={v => setForm(f => f && { ...f, notes: v })} />
                   {!!formError && <T style={{ fontSize: 13, color: C.error, textAlign: 'right', marginTop: 6 }} accessibilityLiveRegion="polite">{formError}</T>}
                   <TouchableOpacity accessibilityRole="button" disabled={saving} onPress={save} style={{ ...BTN, backgroundColor: saving ? C.textSub : C.blue, marginTop: 12 }}>
                     <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{saving ? '…' : (tt.diarySave ?? 'שמירה')}</T>
@@ -375,7 +367,7 @@ export default function DiaryScreen() {
                   {!!form.id && form.repeat !== 'once' && !!form.occurrence && (
                     <TouchableOpacity accessibilityRole="button" onPress={skipOne} style={{ ...BTN, borderWidth: 1.5, borderColor: C.blueBorder, marginTop: 6 }}>
                       <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark }}>
-                        {String(tt.diarySkipOne ?? 'רק הביקור של {date} לא מתקיים').replace('{date}', formatJobDate(form.occurrence))}
+                        {String(tt.diarySkipOne ?? 'לשחרר רק את {date}').replace('{date}', formatJobDate(form.occurrence))}
                       </T>
                     </TouchableOpacity>
                   )}

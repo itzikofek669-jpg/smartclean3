@@ -1,13 +1,16 @@
 /**
  * The cleaner's work diary (Ofek, 18.11.2026): her jobs through the app and the
- * private ones she adds herself, in one list by day, with what the coming week
- * holds in hours and in money.
+ * hours she blocks herself, in one list by day, with what the coming week holds.
  *
- * Private jobs live at users/{uid}/diary/{id}, readable and writable by her
- * alone (firestore.rules, diaryEntrySane). Their hours go into the busySlots
- * she publishes, so no client is let book her into a private job — and the
- * app knows her real week. They earn no rating and no level: those come from
- * jobs done through the app only (lib/retention cleanerLevel).
+ * A block ("חסימת שעות", Ofek 9.12.2026 — it was "עבודה פרטית", a private job
+ * with its client's name, phone, address and price) is only a date, an hour, a
+ * length and how it repeats. Blocks live at users/{uid}/diary/{id}, readable and
+ * writable by her alone (firestore.rules, diaryEntrySane). Their hours go into
+ * the busySlots she publishes, so no client is let book her into them. Entries
+ * written before 9.12 may still hold the client fields; they are kept, read as
+ * they are, and never asked for; a new block is stored with DIARY_BLOCK_NAME.
+ * Blocks earn no rating and no level: those come from jobs done through the
+ * app only (lib/retention cleanerLevel).
  *
  * Shared by the app and the website, byte for byte (scripts/shared-hash.mjs).
  */
@@ -16,10 +19,11 @@ import { bookingAmount } from './bookingAmount';
 
 export type DiaryRepeat = 'once' | 'weekly' | 'biweekly';
 
-/** One private job, or one series of them, as stored. */
+/** One block of hours, or one series of them, as stored. */
 export interface DiaryEntry {
   id?: string;
-  clientName: string;
+  /** Before 9.12.2026 only: the private job's client. Never asked for now. */
+  clientName?: string;
   phone?: string;
   address?: string;
   /** YYYY-MM-DD: the only visit, or the first of a series. */
@@ -27,7 +31,7 @@ export interface DiaryEntry {
   /** HH:MM */
   startTime: string;
   hours: number;
-  /** ₪ for one visit; null when she did not say. */
+  /** Before 9.12.2026 only: ₪ for one visit. */
   price?: number | null;
   notes?: string;
   repeat: DiaryRepeat;
@@ -36,6 +40,15 @@ export interface DiaryEntry {
   createdAt?: string;
   updatedAt?: string;
 }
+
+/**
+ * The name a block is stored under (9.12.2026). Builds installed before then
+ * leave out an entry with no name — and with it its hours from the busySlots
+ * they publish, so a client could book her into a block; the rules ask for a
+ * name too. A dash keeps both: those builds show it as the empty title they
+ * already draw as "—", and this file reads it as no name at all.
+ */
+export const DIARY_BLOCK_NAME = '—';
 
 /** The bounds firestore.rules holds a diary entry to — kept in step by hand. */
 export const DIARY_LIMITS = { name: 80, phone: 30, address: 200, notes: 500, skip: 60, maxHours: 12, maxPrice: 100000 };
@@ -88,10 +101,8 @@ export function addDays(ymd: string, n: number): string {
  * the rules enforce, so the form says which field instead of the save failing.
  */
 export function diaryEntryProblem(e: Partial<DiaryEntry> | null | undefined):
-  'name' | 'date' | 'time' | 'hours' | 'end' | 'price' | 'repeat' | 'text' | null {
-  if (!e) return 'name';
-  const name = String(e.clientName ?? '').trim();
-  if (!name || name.length > DIARY_LIMITS.name) return 'name';
+  'date' | 'time' | 'hours' | 'end' | 'price' | 'repeat' | 'text' | null {
+  if (!e) return 'date';
   if (dayNum(String(e.date ?? '')) === null) return 'date';
   const time = String(e.startTime ?? '');
   if (!TIME_RE.test(time) || Number(time.slice(0, 2)) > 23) return 'time';
@@ -102,13 +113,14 @@ export function diaryEntryProblem(e: Partial<DiaryEntry> | null | undefined):
   if (Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + h * 60 > 24 * 60) return 'end';
   if (e.price != null && (!Number.isFinite(Number(e.price)) || Number(e.price) < 0 || Number(e.price) > DIARY_LIMITS.maxPrice)) return 'price';
   if (!['once', 'weekly', 'biweekly'].includes(String(e.repeat))) return 'repeat';
-  if (String(e.phone ?? '').length > DIARY_LIMITS.phone
+  if (String(e.clientName ?? '').length > DIARY_LIMITS.name
+    || String(e.phone ?? '').length > DIARY_LIMITS.phone
     || String(e.address ?? '').length > DIARY_LIMITS.address
     || String(e.notes ?? '').length > DIARY_LIMITS.notes) return 'text';
   return null;
 }
 
-/** One visit of a private job, on one day. */
+/** One day of a block of hours (or of a private job written before 9.12). */
 export interface DiaryVisit {
   entryId: string;
   date: string;
@@ -123,6 +135,12 @@ export interface DiaryVisit {
 }
 
 const STEP: Record<DiaryRepeat, number> = { once: 0, weekly: 7, biweekly: 14 };
+
+/** A private job's client from before 9.12, or '' for a block. */
+function nameOf(e: DiaryEntry): string {
+  const name = String(e.clientName ?? '').trim();
+  return name === DIARY_BLOCK_NAME ? '' : name;
+}
 
 /**
  * Every visit of these entries from `fromYmd` for `days` days, soonest first.
@@ -148,7 +166,7 @@ export function diaryVisits(
       if (d >= start && !skip.has(dayStr(d))) {
         out.push({
           entryId: String(e.id ?? ''), date: dayStr(d), startTime: e.startTime, hours: Number(e.hours),
-          price: e.price == null ? null : Number(e.price), clientName: String(e.clientName).trim(),
+          price: e.price == null ? null : Number(e.price), clientName: nameOf(e),
           address: String(e.address ?? ''), phone: String(e.phone ?? ''), notes: String(e.notes ?? ''), repeat: e.repeat,
         });
       }
@@ -159,7 +177,7 @@ export function diaryVisits(
 }
 
 /**
- * The private visits ahead, as busy slots in the shape a booking's slot has
+ * The blocked hours ahead, as busy slots in the shape a booking's slot has
  * (lib/bookingActions busySlotOf) — so every reader of busySlots already
  * understands them — plus `p: 1`. The notify Worker frees the hour of a
  * cancelled booking on her document; `p` tells it this hour is not a
@@ -192,8 +210,8 @@ export interface DiaryAppJob {
 }
 
 /**
- * One line of the diary: a job through the app, a private one, or a window
- * she has put up as free this week (lib/freeSlots — "פנוי · פורסם").
+ * One line of the diary: a job through the app, hours she blocked ('private'),
+ * or a window she has put up as free this week (lib/freeSlots — "פנוי · פורסם").
  */
 export interface DiaryItem {
   kind: 'app' | 'private' | 'free';
@@ -215,7 +233,7 @@ const DIARY_STATUSES = ['pending', 'confirmed', 'onway', 'active', 'done'];
 export interface DiaryTotals { count: number; hours: number; money: number }
 
 /**
- * Her days from `fromYmd` for `days` days: app jobs and private visits side by
+ * Her days from `fromYmd` for `days` days: app jobs and blocked hours side by
  * side, each day's in time order, and the totals of each kind.
  */
 export function diaryAgenda(

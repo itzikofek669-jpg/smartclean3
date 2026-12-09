@@ -2,7 +2,7 @@
 // the agenda next to her app jobs, and the bounds the rules hold them to.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { diaryVisits, diaryBusySlots, diaryAgenda, diaryEntryProblem, addDays, prunedSkip, DIARY_DAYS_PUBLISHED } from '../.tsbuild/workDiary.mjs';
+import { diaryVisits, diaryBusySlots, diaryAgenda, diaryEntryProblem, addDays, prunedSkip, DIARY_DAYS_PUBLISHED, DIARY_BLOCK_NAME } from '../.tsbuild/workDiary.mjs';
 
 const base = { id: 'e1', clientName: 'משפחת כהן', date: '2026-11-24', startTime: '09:00', hours: 3, price: 270, repeat: 'weekly' };
 
@@ -66,7 +66,21 @@ test('the agenda puts app jobs and private visits side by side, by day and time,
 
 test('the form is told which field is wrong, with the same bounds as the rules', () => {
   assert.equal(diaryEntryProblem(base), null);
-  assert.equal(diaryEntryProblem({ ...base, clientName: '  ' }), 'name');
+  // A block of hours (9.12.2026) needs no client: only when, how long, how often.
+  assert.equal(diaryEntryProblem({ date: '2026-11-24', startTime: '09:00', hours: 3, repeat: 'once' }), null);
+  assert.equal(diaryEntryProblem({ ...base, clientName: '  ' }), null);
+  assert.equal(diaryEntryProblem({ ...base, clientName: 'x'.repeat(81) }), 'text');
+  assert.equal(diaryEntryProblem(null), 'date');
+});
+
+test('a block is published as busy and read with no name, the dash name included (9.12.2026)', () => {
+  const block = { id: 'k1', clientName: DIARY_BLOCK_NAME, date: '2026-11-24', startTime: '09:00', hours: 3, repeat: 'once' };
+  const bare = { id: 'k2', date: '2026-11-25', startTime: '10:00', hours: 2, repeat: 'once' };
+  const visits = diaryVisits([block, bare], '2026-11-24', 7);
+  assert.deepEqual(visits.map(v => [v.entryId, v.clientName]), [['k1', ''], ['k2', '']]);
+  assert.equal(diaryBusySlots([block, bare], '2026-11-24').length, 2);
+  // A private job from before then keeps its client's name.
+  assert.equal(diaryVisits([{ ...base, date: '2026-11-24' }], '2026-11-24', 1)[0].clientName, 'משפחת כהן');
   assert.equal(diaryEntryProblem({ ...base, date: '24/11/2026' }), 'date');
   assert.equal(diaryEntryProblem({ ...base, startTime: '25:00' }), 'time');
   assert.equal(diaryEntryProblem({ ...base, hours: 0 }), 'hours');
