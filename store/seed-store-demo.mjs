@@ -18,9 +18,10 @@ const PROJECT = 'smartclean1-db1fb';
 const FIRESTORE = `http://127.0.0.1:8085/v1/projects/${PROJECT}/databases/(default)/documents`;
 const AUTH = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts';
 
-// Emulator-only test values, the same as the everyday seed's.
-export const DEMO_CLIENT = { email: 'demo-client@test.local', password: 'Test-Emulator-9134' };
-export const DEMO_CLEANER = { email: 'demo-cleaner@test.local', password: 'Test-Emulator-9134' };
+// Emulator-only test values. Short on purpose: the simulator refuses a paste
+// from the Mac, so they are typed one on-screen key at a time.
+export const DEMO_CLIENT = { email: 'a@a.co', password: 'aaaa1111' };
+export const DEMO_CLEANER = { email: 'c@a.co', password: 'aaaa1111' };
 
 function val(v) {
   if (v === null || v === undefined) return { nullValue: null };
@@ -127,10 +128,13 @@ await put(`users/${clientUid}`, { role: 'client', name: 'נועה כהן', city:
 // The provider's side: a profile to sign in as, with a diary and a board.
 const me = await makeUser(DEMO_CLEANER);
 await put(`users/${me}`, {
-  role: 'cleaner', name: 'מיכל אברהם (שלי)', city: 'תל אביב', region: 'center', workAreas: ['center'],
-  types: ['ניקיון רגיל', 'חלונות'], price: 75, rating: 4.9, reviewCount: 38,
+  role: 'cleaner', name: 'יעל דהן', city: 'רמת השרון', region: 'center', workAreas: ['center'],
+  types: ['ניקיון רגיל', 'חלונות'], price: 75, rating: 4.9, reviewCount: 42,
+  // A level as the server would have written it, so the diary does not open on "no level yet".
+  level: 'silver',
+  levelStats: { reviews: 42, rating: 4.9, reviews90: 12, rating90: 4.9, jobs: 45, cancels: 1, months: 8 },
   available: true, emailVerified: true, availability: WEEK, availabilitySet: true,
-  maxDistance: 25, lat: 32.0809, lng: 34.7806, languages: ['he', 'en'], payment: ['cash', 'bit'],
+  maxDistance: 25, lat: 32.1461, lng: 34.8394, languages: ['he', 'en'], payment: ['cash', 'bit'],
   bio: 'מנקה כבר 8 שנים בתל אביב והסביבה.',
 });
 
@@ -179,22 +183,24 @@ await put(`chats/${chatId}`, {
 // The board the provider sees: open jobs around Tel Aviv, city only.
 const JOBS = [
   { client: 'רותם ל.', city: 'תל אביב', svc: 'ניקיון רגיל', lat: 32.0853, lng: 34.7818, day: 1, at: '10:00', h: 3, pph: 80 },
-  { client: 'אורן כ.', city: 'רמת גן', svc: 'ניקיון משרדים', lat: 32.0684, lng: 34.8248, day: 2, at: '17:00', h: 2, pph: 85 },
-  { client: 'גלית ש.', city: 'גבעתיים', svc: 'חלונות', lat: 32.0717, lng: 34.8106, day: 3, at: '08:00', h: 2, pph: 80 },
-  { client: 'משה א.', city: 'חולון', svc: 'ניקוי לפסח', lat: 32.0158, lng: 34.7874, day: 4, at: '09:00', h: 5, pph: 75 },
+  { client: 'אורן כ.', city: 'רמת גן', svc: 'ניקיון משרדים', lat: 32.0684, lng: 34.8248, day: 4, at: '17:00', h: 2, pph: 85 },
+  { client: 'גלית ש.', city: 'גבעתיים', svc: 'חלונות', lat: 32.0717, lng: 34.8106, day: 5, at: '08:00', h: 2, pph: 80 },
+  { client: 'משה א.', city: 'חולון', svc: 'ניקוי לפסח', lat: 32.0158, lng: 34.7874, day: 6, at: '09:00', h: 5, pph: 75 },
 ];
 for (const [i, j] of JOBS.entries()) {
   await put(`bookings/demo-job${i}`, {
     open: true, status: 'pending', cleanerId: '', cleanerName: '',
-    clientUid, clientName: j.client, bookingDate: inDays(j.day), startTime: j.at, hours: j.h,
+    // Someone else's jobs: under the demo client they would fill her own bookings screen.
+    clientUid: `demo-board-client-${i}`, clientName: j.client, bookingDate: inDays(j.day), startTime: j.at, hours: j.h,
     serviceType: j.svc, serviceTypes: [j.svc], addrCity: j.city, lat: j.lat, lng: j.lng,
     pricePerHour: j.pph, total: j.pph * j.h, createdAt: new Date(Date.now() - i * 900000).toISOString(), origin: 'board',
   });
 }
 // The provider's own diary: an approved job tomorrow afternoon.
 await put('bookings/demo-mine', {
-  status: 'confirmed', open: false, clientUid, clientName: 'נועה כהן',
-  cleanerId: me, cleanerName: 'מיכל אברהם (שלי)',
+  // Another client, so the demo client's own bookings screen shows only her booking with Michal.
+  status: 'confirmed', open: false, clientUid: 'demo-diary-client', clientName: 'דנה לוי',
+  cleanerId: me, cleanerName: 'יעל דהן',
   bookingDate: inDays(1), startTime: '14:00', hours: 3,
   serviceType: 'ניקיון רגיל', serviceTypes: ['ניקיון רגיל'], addrCity: 'תל אביב',
   pricePerHour: 75, total: 225, createdAt: daysAgoIso(1),

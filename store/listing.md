@@ -123,11 +123,11 @@ cleaning,cleaner,house cleaning,office cleaning,maid,housekeeper,urgent cleaning
 
 Contact Info (Name, Email, Phone, Physical Address) · Location (Precise, Coarse) · User Content (Photos, Audio, Other: chat, reviews) · Identifiers (User ID, Device ID for push) · Sensitive Info: Government ID (providers). כולם: App Functionality. Tracking: **No**.
 
-## צילומי מסך — עוד לעשות
+## צילומי מסך — מוכנים (9.12.2026)
 
-- Apple: לפחות 3 צילומים ב-6.9" (‏1320×2868, iPhone 17 Pro Max) — עברית; אנגלית רשות.
-- Play: לפחות 2 צילומי טלפון (1080×1920 ומעלה) + Feature graphic ‏1024×500 + אייקון 512×512.
-- מוכן: `store/graphics/play-feature-graphic-1024x500.png` ו-`store/graphics/play-icon-512.png` (מקור: `feature-graphic.html`, `render.mjs`).
-- נתוני הדמו לצילומים (אמולטור מקומי בלבד, שמות ודירוגים בדויים): `store/seed-store-demo.mjs`.
-- מסכים מוצעים: מפה ורשימת נותני שירות · כרטיס נותן שירות · טופס הזמנה · צ'אט · לוח עבודות (נותן שירות) · יומן עבודה.
-- נתוני הדמה מהאמולטור (scripts/seed-emulator.mjs), לא נתונים אמיתיים.
+- Apple 6.9" (‏1320×2868, iPhone 17 Pro Max, עברית): `store/screenshots/ios/01–08`.
+- Play טלפון (‏1080×2160, יחס 2:1 — אותם מסכים בלי שורת הסטטוס): `store/screenshots/play/01–08`.
+- Feature graphic ואייקון: `store/graphics/play-feature-graphic-1024x500.png` ו-`store/graphics/play-icon-512.png` (מקור: `feature-graphic.html`, `render.mjs`).
+- הסדר: 01 בית (מפה ורשימה) · 02 כרטיס נותנת שירות על המפה · 03 פרופיל · 04 טופס הזמנה · 05 צ'אט · 06 ההזמנות שלי · 07 לוח עבודות (נותנת שירות) · 08 יומן עבודה.
+- הנתונים בצילומים בדויים: אמולטור מקומי בלבד, מ-`store/seed-store-demo.mjs`. אין בהם אף משתמש אמיתי, וגם לא תמונות של אנשים.
+- לצלם מחדש: אמולטור + `node store/seed-store-demo.mjs` + Metro עם `EXPO_PUBLIC_USE_EMULATOR=1`. בבילד פיתוח צריך לכבות זמנית את בוטי הדמו (`demoCleanersEnabled` ב-`lib/demoMode.ts`), ולא לעשות commit לשינוי הזה.
