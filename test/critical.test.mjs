@@ -1788,13 +1788,13 @@ test('a voice note from the website plays on an iPhone', async () => {
   assert.equal(voiceFileName('https://example.com/a.m4a', 'm4'), 'voice_m4.m4a');
 });
 
-test('every booking of a client is in exactly one of the two tabs', async () => {
+test('every booking, a client\'s or a cleaner\'s, is in exactly one of the two tabs', async () => {
   const { bookingTabs } = await import('../.tsbuild/bookingTabs.mjs');
   const today = '2026-11-02';
   const isPast = (b) => b.date < today;
   const list = ['pending', 'confirmed', 'onway', 'active', 'done', 'cancelled', 'expired', 'handled']
     .flatMap((status) => [{ status, date: '2026-11-10' }, { status, date: '2026-10-01' }]);
-  const { active, history } = bookingTabs(list, isPast, false);
+  const { active, history } = bookingTabs(list, isPast);
   assert.equal(active.length + history.length, list.length);
   assert.ok(active.every((b) => !history.includes(b)));
   assert.deepEqual(active.map((b) => b.status), ['pending', 'confirmed', 'onway', 'active']);
@@ -1803,17 +1803,28 @@ test('every booking of a client is in exactly one of the two tabs', async () => 
 test('a job whose day passed is history, even if it was never closed', async () => {
   const { bookingTabs } = await import('../.tsbuild/bookingTabs.mjs');
   const late = { status: 'confirmed', date: '2026-10-01' };
-  const { active, history } = bookingTabs([late], (b) => b.date < '2026-11-02', true);
+  const { active, history } = bookingTabs([late], (b) => b.date < '2026-11-02');
   assert.deepEqual(active, []);
   assert.deepEqual(history, [late]);
 });
 
-test('a cleaner\'s unanswered booking waits in incoming, in neither tab', async () => {
-  const { bookingTabs } = await import('../.tsbuild/bookingTabs.mjs');
-  const waiting = { status: 'pending', date: '2026-11-10' };
-  const { active, history } = bookingTabs([waiting], () => false, true);
-  assert.deepEqual(active, []);
-  assert.deepEqual(history, []);
+// "הזמנות שקיבלתי" is gone (Ofek, 9.12.2026): it was a third list of the same
+// bookings, and the only place an unanswered request could be approved from.
+test('a cleaner\'s unanswered booking is active until its hour, then history', async () => {
+  const { bookingTabs, unansweredPast } = await import('../.tsbuild/bookingTabs.mjs');
+  const now = new Date(2026, 11, 9, 10, 25);
+  const waiting = { status: 'pending', bookingDate: '2026-12-09', startTime: '14:00', hours: 2 };
+  const missed = { status: 'pending', bookingDate: '2026-12-09', startTime: '08:00', hours: 2 };
+  const isPast = (b) => b.bookingDate < '2026-12-09' || unansweredPast(b, now);
+  const { active, history } = bookingTabs([waiting, missed], isPast);
+  assert.deepEqual(active, [waiting]);
+  assert.deepEqual(history, [missed]);
+});
+
+test('the cleaner\'s profile has no "incoming bookings" list beside the two tabs', () => {
+  const src = readFileSync(new URL('../app/profile.tsx', import.meta.url), 'utf8');
+  assert.ok(!src.includes('t.incomingBookings'), 'the folded list is back');
+  assert.ok(!src.includes('setIncomingOpen'), 'the folded list is back');
 });
 
 test('the send button says so in every language', () => {
@@ -1840,7 +1851,7 @@ test('a job nobody took before its hour is over for the client, not active and n
   // The client's tabs: it leaves "active" for "history" now, not at midnight.
   const list = [job('08:30', 'pending', { id: 'gone' }), job('13:00', 'pending', { id: 'ahead' }), job('08:30', 'confirmed', { id: 'agreed' })];
   const dayPassed = () => false;
-  const { active, history } = bookingTabs(list, (b) => dayPassed(b) || unansweredPast(b, now), false);
+  const { active, history } = bookingTabs(list, (b) => dayPassed(b) || unansweredPast(b, now));
   assert.deepEqual(active.map((b) => b.id).sort(), ['agreed', 'ahead']);
   assert.deepEqual(history.map((b) => b.id), ['gone']);
 });

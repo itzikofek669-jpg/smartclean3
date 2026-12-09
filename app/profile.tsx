@@ -810,8 +810,6 @@ export default function ProfileScreen() {
     } catch (err) { logError('profile:write', err); }
   };
 
-  // ── תפריט נפתח: הזמנות שקיבלתי (מנקה) ──
-  const [incomingOpen, setIncomingOpen] = useState(false);
 
   // ── מצב מקלדת (כדי לצמצם רווח מתחת לכפתורים כשהמקלדת פתוחה) ──
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -2787,9 +2785,11 @@ export default function ProfileScreen() {
     // אבל היא לא יכולה להיתקע: מנקה ששכחה ללחוץ עדיין מסיימת אותה, ומה שלא קרה
     // היא מבטלת. "סיום" בלי "התחל" מחייב לפי השעות שסוכמו (handleEndCleaning).
     const pastDay = isPastBooking(b);
-    // הלקוח: אף אחד לא לקח או אישר עד השעה שנקבעה — היא נגמרה, לא "ממתינה".
-    // אין עריכה, והתווית "פג תוקף" (lib/bookingSlot, כמו באתר).
-    const overdue = !forCleaner && unansweredPast(b);
+    // אף אחד לא לקח או אישר עד השעה שנקבעה — היא נגמרה, לא "ממתינה".
+    // אין עריכה, והתווית "פג תוקף" (lib/bookingSlot, כמו באתר). גם אצל נותן
+    // השירות (9.12.2026): בקשה שלא ענה עליה עוברת להיסטוריה, ושם היא הייתה
+    // "ממתין" בזמן שהלקוח רואה "פג תוקף".
+    const overdue = unansweredPast(b);
     const unclosedPastJob = pastDay && (b.status === 'confirmed' || b.status === 'onway');
     // The hours booked — what the price is for. The time actually worked is in the
     // start/end/duration chips below.
@@ -3745,7 +3745,7 @@ export default function ProfileScreen() {
               המספרים מחכים לתשובה מהשרת: לפניה הרשימה ריקה, ו-(0) היה ניחוש. */}
           {(() => {
             // מה שאף אחד לא לקח עד השעה שלו עובר להיסטוריה מיד, לא בחצות.
-            const { active, history } = bookingTabs(isCleaner ? incomingBks : bookings, (b: any) => isPastBooking(b) || (!isCleaner && unansweredPast(b)), isCleaner);
+            const { active, history } = bookingTabs(isCleaner ? incomingBks : bookings, (b: any) => isPastBooking(b) || unansweredPast(b));
             const state = isCleaner ? cleanerBksState : clientBksState;
             const showing = bookingsTab === 'active' ? active : history;
             const tabs = [
@@ -3986,45 +3986,7 @@ export default function ProfileScreen() {
 
               <View style={{ height: 1, backgroundColor: C.blueBorder, marginVertical: 20 }} />
 
-              {/* 3. הזמנות נכנסות — תפריט נפתח */}
-              <TouchableOpacity
-                onPress={() => setIncomingOpen(v => !v)}
-                activeOpacity={0.7}
-                style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', backgroundColor: C.blueLight, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 16, borderWidth: 1, borderColor: C.blueBorder, marginBottom: incomingOpen ? 12 : 0 }}
-              >
-                <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8 }}>
-                  <T style={[s.sectionTitle, { textAlign: 'right', marginBottom: 0 }]}>{t.incomingBookings}</T>
-                  {incomingBks.length > 0 && (
-                    <View style={{ backgroundColor: C.blue, borderRadius: 11, minWidth: 22, height: 22, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' }}>
-                      <T style={{ color: C.white, fontSize: 12, fontWeight: '800' }}>{incomingBks.length}</T>
-                    </View>
-                  )}
-                  {incomingBks.filter(b => (b.status === 'active' || b.status === 'onway') && !isPastBooking(b)).length > 0 && (
-                    <View style={s.activeBadge}>
-                      <T style={s.activeBadgeText}>{trNow('activeCount', { n: incomingBks.filter(b => (b.status === 'active' || b.status === 'onway') && !isPastBooking(b)).length })}</T>
-                    </View>
-                  )}
-                </View>
-              </TouchableOpacity>
-              {incomingOpen && (
-                cleanerBksState === 'loading' ? (
-                  <ActivityIndicator size="large" color={C.blue} style={{ marginVertical: 24 }} />
-                ) : cleanerBksState === 'failed' && incomingBks.length === 0 ? (
-                  <View style={s.emptyBox}>
-                    <T style={s.emptyText}>{t.error}</T>
-                  </View>
-                ) : incomingBks.length === 0 ? (
-                  <View style={s.emptyBox}>
-                    <T style={s.emptyText}>{t.noBookingsText}</T>
-                  </View>
-                ) : (
-                  incomingBks.map(b => renderBookingCard(b, true))
-                )
-              )}
-
-              <View style={{ height: 1, backgroundColor: C.blueBorder, marginVertical: 20 }} />
-
-              {/* 4. לוח שבועי */}
+              {/* 3. לוח שבועי */}
               <T style={[s.sectionTitle, { textAlign: 'center', marginBottom: 12 }]}>{t.scheduleWeekTitle}</T>
               <View style={{ flexDirection: 'row-reverse', gap: 4 }}>
                 {((t as any).dayNamesShort || ['א','ב','ג','ד','ה','ו','ש']).map((day: string, di: number) => {

@@ -7730,7 +7730,7 @@ export default function HomeScreen() {
             // this banner was missed). Its close is the small button every top bar has.
             <View style={{ backgroundColor: C.blue, borderRadius: 12, padding: 12, marginBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <HeaderButton label={trNow('closeBtn')} onPress={markPendingSeen} />
-              <TouchableOpacity style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }} onPress={() => { markPendingSeen(); router.push('/profile'); }}>
+              <TouchableOpacity style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }} onPress={() => { markPendingSeen(); router.push('/profile?section=active'); }}>
                 <View style={{ flex: 1 }}>
                   <T style={{ color: '#fff', fontSize: 14, fontWeight: '900' }}>
                     {pendingBookingsLine(cleanerPendingCount)}
