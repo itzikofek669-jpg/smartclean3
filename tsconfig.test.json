@@ -37,6 +37,7 @@
     "lib/addressText.ts",
     "lib/navigate.ts",
     "lib/nextJob.ts",
-    "lib/addressLine.ts"
+    "lib/addressLine.ts",
+    "lib/voiceHold.ts"
   ]
 }

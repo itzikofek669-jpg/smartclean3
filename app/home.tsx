@@ -21,7 +21,7 @@ import { useAnimatedValue, useAnimatedValues } from '../lib/useAnimatedValue';
 import { useNow } from '../lib/useNow';
 import { markHasBooked } from '../lib/firstBooking';
 import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../lib/rebookList';
-import { withBookingDetails, migrateOpenJobDetails, fetchBookingDetails, urgentDetailsRef, DETAIL_KEYS } from '../lib/bookingDetails';
+import { withBookingDetails, migrateOpenJobDetails, healJobTown, fetchBookingDetails, urgentDetailsRef, DETAIL_KEYS } from '../lib/bookingDetails';
 
 /**
  * The slots a cleaner's document holds against the ones just worked out, field
@@ -127,10 +127,11 @@ import AccessibilityModal from '../lib/AccessibilityModal';
 import { TAB_BAR_CONTENT_HEIGHT } from '../lib/BottomTabBar';
 import { removeBookingFromCalendar, primeCalendarPermission } from '../lib/calendarSync';
 // expo-audio — הקלטה והשמעה של הודעות קוליות (SDK 54, מחליף את expo-av)
-import { useAudioRecorder, createAudioPlayer, setAudioModeAsync, AudioModule } from 'expo-audio';
+import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as FileSystem from 'expo-file-system/legacy';
-import { readVoiceNote, voiceNoteSource, VOICE_RECORDING } from '../lib/voiceNotes';
+import { voiceNoteSource } from '../lib/voiceNotes';
+import { useHoldToRecord } from '../lib/useHoldToRecord';
 import { voiceFileName } from '../lib/voiceFile';
 import { logError } from '../lib/logError';
 import { pendingExtension, bookingAmount, termsBeforeExtension } from '../lib/bookingAmount';
@@ -1956,11 +1957,15 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
     return hour <= n.getHours() + n.getMinutes() / 60;
   };
   const isPastJob = jobInPast();
-  const valid = types.length > 0 && city.trim().length >= 2 && !isPastJob && budget > 0;
+  // The town is all a board job shows of its address; a saved address with
+  // none ("הרצל 5, קומה 2") went up with no place at all (12.12.2026).
+  const postTown = cityFromAddress(city, CITY_COORDS);
+  const valid = types.length > 0 && !!postTown && !isPastJob && budget > 0;
   // מה חסר נאמר רק אחרי לחיצה על "פרסם", במקום אחד ליד הכפתור. אזהרה ליד כל שדה
   // הופיעה עוד לפני שנגעו בטופס, והכפתור היה אפור בלי להסביר למה.
   const missing = types.length === 0 ? ((t as any).pickServiceHint ?? 'יש לבחור לפחות סוג ניקיון אחד')
     : city.trim().length < 2 ? ((t as any).pickCityHint ?? 'יש להזין עיר')
+    : !postTown ? (t as any).addressNeedsCity
     : budget <= 0 ? ((t as any).pickBudgetNote ?? 'בחר/י סכום מקסימלי לשעה')
     : '';
 
@@ -2080,7 +2085,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
     setPressCount(n => n + 1);   // השעה עברה בלי רינדור: בלי זה הכפתור לא ענה כלום
     // הרשימה סגורה ובראש הטופס, אז פשוט לא ראו שהיא חסרה.
     if (types.length === 0) { setSvcOpen(true); formScrollRef.current?.scrollTo({ y: 0, animated: true }); }
-    else if (city.trim().length < 2) revealCity();
+    else if (!postTown) revealCity();
   };
 
   // עיר והערות הם שדות הכתיבה, ושניהם בתחתית הטופס: בלי זה המקלדת עלתה והשדה
@@ -2255,7 +2260,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
 
           <View style={{ gap: 6 }} onLayout={e => { cityYRef.current = e.nativeEvent.layout.y; }}>
             <T style={fieldLabel}>{(t as any).cityLabel ?? 'עיר'}</T>
-            <TextInput style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1.5, borderColor: tried && city.trim().length < 2 ? '#B45309' : C.blueBorder, padding: 12, textAlign: 'right', color: C.textDark }} value={city} onChangeText={computeCitySugg} onFocus={revealCity} onBlur={() => setTimeout(() => setCitySugg([]), 180)} placeholder={(t as any).citySearchPh ?? 'הקלד עיר…'} placeholderTextColor={C.textSub} />
+            <TextInput style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1.5, borderColor: tried && !postTown ? '#B45309' : C.blueBorder, padding: 12, textAlign: 'right', color: C.textDark }} value={city} onChangeText={computeCitySugg} onFocus={revealCity} onBlur={() => setTimeout(() => setCitySugg([]), 180)} placeholder={(t as any).citySearchPh ?? 'הקלד עיר…'} placeholderTextColor={C.textSub} />
             {citySugg.length > 0 && (
               <View style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1, borderColor: C.blueBorder, overflow: 'hidden' }}>
                 {citySugg.map((c, i) => (
@@ -2667,8 +2672,6 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const inlineChatScroll    = useRef<ScrollView>(null);
   const inlineChatUnsubRef  = useRef<(() => void) | null>(null);
   const prevInlineMsgCount  = useRef(0);
-  const inlineRecorder      = useAudioRecorder(VOICE_RECORDING);
-  const [inlineRecording,   setInlineRecording]   = useState(false);
 
   // ── חישוב שעה מינימלית (היום בלבד) ──────────────────────────────────────
   const isToday = bookingDate.toDateString() === new Date().toDateString();
@@ -2866,8 +2869,13 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     // The town the provider sees before she approves (Ofek, 2.12.2026: "at least
     // the city, so she can choose"). Read from the whole address: an older saved
     // address is one line in addrStreet with addrCity empty, and the booking
-    // reached her with no place at all.
-    const placeForCleaner = cityFromAddress(address, CITY_COORDS) || addrCity.trim();
+    // reached her with no place at all. Not the town field on its own: the line
+    // splitter puts any last part there, "כניסה ב" included.
+    const placeForCleaner = cityFromAddress(address, CITY_COORDS);
+    // No town, no booking. "Street and number" alone was accepted, and the
+    // provider got the booking with a blank line where the town goes (Ofek,
+    // 12.12.2026). The fields open, so a saved address without one can be fixed.
+    if (!placeForCleaner) { setAddrEditMode(true); return Alert.alert(t.error, (t as any).addressNeedsCity); }
 
     // ── ולידציה: אמצעי תשלום שנותן השירות מקבל ───────────────────────────
     // הטופס זוכר את אמצעי התשלום מהפעם הקודמת — אולי כזה שנותן השירות הזה לא
@@ -3212,48 +3220,25 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     } catch (err: any) { Alert.alert(t.imageSendError, err?.message || t.error); }
   };
 
-  // הקלטה קולית בצ'אט המוטמע
-  // Held down right now? The recorder starts only after the permission and setup
-  // awaits; a finger lifted before that reached the stop first, found nothing
-  // recording, and the recording then started and never stopped (review).
-  const inlineHoldRef = useRef(false);
-  const startInlineRecording = async () => {
-    inlineHoldRef.current = true;
+  // הקלטה קולית בצ'אט המוטמע — press and hold, let go to send (lib/useHoldToRecord).
+  // Throws only when the note itself was not saved.
+  const sendInlineVoice = async (audioBase64: string) => {
+    if (!bookedDetails?.cleanerUid) return;
+    const clientUid = auth.currentUser?.uid || '';
+    const otherUid = bookedDetails.cleanerUid;
+    const chatId = [clientUid, otherUid].sort().join('_');
+    setInlineChatOpen(true);
+    await addDoc(collection(db, 'chats', chatId, 'messages'), { type: 'audio', audioBase64, from: 'client', fromUid: clientUid, createdAt: new Date().toISOString() });
+    // The note is sent; this only moves the thread up both lists (9.12.2026).
     try {
-      const perm = await AudioModule.requestRecordingPermissionsAsync();
-      if (!perm.granted) return Alert.alert(t.error, t.micPermDenied);
-      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-      await inlineRecorder.prepareToRecordAsync();
-      if (!inlineHoldRef.current) { setInlineRecording(false); return; }
-      inlineRecorder.record();
-      setInlineRecording(true);
-    } catch (err) { logError('home:write', err); }
-  };
-  const stopInlineRecording = async () => {
-    inlineHoldRef.current = false;
-    if (!inlineRecorder.isRecording) { setInlineRecording(false); return; }
-    setInlineRecording(false);
-    try {
-      await inlineRecorder.stop();
-      const uri = inlineRecorder.uri;
-      if (!uri || !bookedDetails?.cleanerUid) return;
-      let audioBase64: string;
-      try {
-        audioBase64 = await readVoiceNote(uri);
-      } catch (err: any) {
-        if (err?.name === 'VoiceNoteTooLongError') return Alert.alert(t.audioTooLongTitle, t.audioTooLongMsg);
-        return;
-      }
-      const clientUid = auth.currentUser?.uid || '';
-      const otherUid = bookedDetails.cleanerUid;
-      const chatId = [clientUid, otherUid].sort().join('_');
-      setInlineChatOpen(true);
-      await addDoc(collection(db, 'chats', chatId, 'messages'), { type: 'audio', audioBase64, from: 'client', fromUid: clientUid, createdAt: new Date().toISOString() });
       await setDoc(doc(db, 'chats', chatId), { participants: [clientUid, otherUid].sort(), lastMessage: '🎤', lastMessageAt: new Date().toISOString(), lastSenderUid: clientUid, unreadBy: arrayUnion(otherUid), deletedFor: [] }, { merge: true });
-      void notify({ event: 'message', chatId });   // an image or a voice note rings like text
-      setTimeout(() => inlineChatScroll.current?.scrollToEnd({ animated: true }), 200);
-    } catch (_) { Alert.alert(t.error, t.audioSendError); }
+    } catch (err) { logError('home:inlineChat', err); }
+    void notify({ event: 'message', chatId });   // an image or a voice note rings like text
+    setTimeout(() => inlineChatScroll.current?.scrollToEnd({ animated: true }), 200);
   };
+  const inlineVoice = useHoldToRecord(sendInlineVoice, 'home:inlineChat',
+    // The chat is on the waiting and the confirmed screens only.
+    visible && inlineChatOpen && bookedDetails && (showWaiting || showSuccess) ? bookedDetails.cleanerUid : '');
 
   const handleClose = () => {
     setAddrLine(null); setAddrCity(''); setAddrStreet(''); setAddrFloor(''); setAddrApt(''); setAddrPrivate(false); setSelectedAddrId('');
@@ -3367,7 +3352,10 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
             </View>
 
             {/* ─── צ'אט עם המנקה ─── */}
+            {/* Same key on both screens: the waiting screen turning into the
+                confirmed one keeps this chat, and a finger on its mic. */}
             <InlineBookingChat
+              key="inlineChat"
               open={inlineChatOpen}
               onToggle={() => setInlineChatOpen(v => !v)}
               messages={inlineChatMsgs}
@@ -3375,9 +3363,9 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               onChangeText={setInlineChatText}
               onSend={sendInlineChat}
               onSendImage={sendInlineImage}
-              onStartRecording={startInlineRecording}
-              onStopRecording={stopInlineRecording}
-              isRecording={inlineRecording}
+              onStartRecording={inlineVoice.start}
+              onStopRecording={inlineVoice.stop}
+              isRecording={inlineVoice.recording}
               scrollRef={inlineChatScroll}
               clientUid={auth.currentUser?.uid || ''}
               accentColor={C.blue}
@@ -3464,7 +3452,10 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
             </View>
 
             {/* ─── צ'אט עם המנקה ─── */}
+            {/* Same key on both screens: the waiting screen turning into the
+                confirmed one keeps this chat, and a finger on its mic. */}
             <InlineBookingChat
+              key="inlineChat"
               open={inlineChatOpen}
               onToggle={() => setInlineChatOpen(v => !v)}
               messages={inlineChatMsgs}
@@ -3472,9 +3463,9 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               onChangeText={setInlineChatText}
               onSend={sendInlineChat}
               onSendImage={sendInlineImage}
-              onStartRecording={startInlineRecording}
-              onStopRecording={stopInlineRecording}
-              isRecording={inlineRecording}
+              onStartRecording={inlineVoice.start}
+              onStopRecording={inlineVoice.stop}
+              isRecording={inlineVoice.recording}
               scrollRef={inlineChatScroll}
               clientUid={auth.currentUser?.uid || ''}
               accentColor="#059669"
@@ -3829,8 +3820,6 @@ function ChatModal({ cleaner, visible, onClose }: any) {
   const prevMsgCount = useRef(0);
 
   // ── הקלטה קולית ──
-  const [isRecording,  setIsRecording]  = useState(false);
-  const audioRecorder = useAudioRecorder(VOICE_RECORDING);
   const [playingId,    setPlayingId]    = useState<string | null>(null);
   const [viewerUri,    setViewerUri]    = useState<string | null>(null);
   const soundRef = useRef<any>(null);
@@ -3905,45 +3894,15 @@ function ChatModal({ cleaner, visible, onClose }: any) {
     } catch (err) { logError('home:write', err); }
   };
 
-  // Held down right now? The recorder starts only after the permission and setup
-  // awaits; a finger lifted before that reached the stop first, found nothing
-  // recording, and the recording then started and never stopped (review).
-  const recHoldRef = useRef(false);
-  const startRecording = async () => {
-    recHoldRef.current = true;
+  // Press and hold to record, let go to send (lib/useHoldToRecord). Throws only
+  // when the note itself was not saved.
+  const sendVoice = async (audioBase64: string) => {
+    if (!chatId) return;
+    const otherUid = cleaner.uid || cleaner.id;
+    await addDoc(collection(db, 'chats', chatId, 'messages'), { type: 'audio', audioBase64, from: 'client', fromUid: clientUid, createdAt: new Date().toISOString() });
+    // The note is sent. This only moves the thread up both lists; failing here
+    // said "not sent" about a note that was (9.12.2026).
     try {
-      const perm = await AudioModule.requestRecordingPermissionsAsync();
-      if (!perm.granted) return Alert.alert(t.error, t.micPermDenied);
-      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-      await audioRecorder.prepareToRecordAsync();
-      if (!recHoldRef.current) { setIsRecording(false); return; }
-      audioRecorder.record();
-      setIsRecording(true);
-    } catch (_) {}
-  };
-
-  const stopAndSendRecording = async () => {
-    recHoldRef.current = false;
-    if (!audioRecorder.isRecording) { setIsRecording(false); return; }
-    setIsRecording(false);
-    try {
-      await audioRecorder.stop();
-      const uri = audioRecorder.uri;
-      if (!uri || !chatId) return;
-      let audioBase64: string;
-      try {
-        audioBase64 = await readVoiceNote(uri);
-      } catch (err: any) {
-        if (err?.name === 'VoiceNoteTooLongError') return Alert.alert(t.audioTooLongTitle, t.audioTooLongMsg);
-        return;
-      }
-      const otherUid = cleaner.uid || cleaner.id;
-      await addDoc(collection(db, 'chats', chatId, 'messages'), {
-        type: 'audio',
-        audioBase64,
-        from: 'client', fromUid: clientUid,
-        createdAt: new Date().toISOString(),
-      });
       await setDoc(doc(db, 'chats', chatId), {
         participants: [clientUid, otherUid].sort(),
         lastMessage: '🎤',
@@ -3951,9 +3910,10 @@ function ChatModal({ cleaner, visible, onClose }: any) {
         lastSenderUid: clientUid,
         unreadBy: arrayUnion(otherUid), deletedFor: [],
       }, { merge: true });
-      void notify({ event: 'message', chatId });   // an image or a voice note rings like text
-    } catch (_) { Alert.alert(t.error, t.audioSendError); }
+    } catch (err) { logError('home:chat', err); }
+    void notify({ event: 'message', chatId });   // an image or a voice note rings like text
   };
+  const voice = useHoldToRecord(sendVoice, 'home:chat', visible ? chatId : '');
 
   const sendImage = async () => {
     // Camera or gallery (lib/JobPhotos pickPhotoUri).
@@ -4114,14 +4074,14 @@ function ChatModal({ cleaner, visible, onClose }: any) {
           </ScrollView>
           <View style={{ backgroundColor: C.white, paddingBottom: kbOpen ? 6 : insets.bottom }}>
             <View style={[s.chatRow, { paddingVertical: 8 }]}>
-              {isRecording && (
+              {voice.recording && (
                 <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
                   <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio}</T>
                 </View>
               )}
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn} style={[s.sendBtn, !text.trim() && { opacity: 0.5 }]} onPress={send}><ChatIcon name="send" color={C.white} /></TouchableOpacity>
               <ChatField fieldStyle={s.chatField} inputStyle={{ color: C.textDark }} placeholder={t.chatPlaceholder} value={text} onChangeText={setText} placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} onSubmitEditing={send}
-                onPhoto={sendImage} onRecordStart={startRecording} onRecordEnd={stopAndSendRecording} recording={isRecording} />
+                onPhoto={sendImage} onRecordStart={voice.start} onRecordEnd={voice.stop} recording={voice.recording} />
             </View>
           </View>
         </KeyboardAvoidingView>
@@ -4827,6 +4787,15 @@ export default function HomeScreen() {
   const [newBookingFlash, setNewBookingFlash] = useState(false);
   const [newBookingId, setNewBookingId] = useState('');   // מזהה ההזמנה הממתינה — לניווט ישיר לאישור
   const [newBookingModal, setNewBookingModal] = useState<any>(null);   // פופ הזמנה חדשה מפורט (סוג/תשלום/סכום/צ'אט)
+  // A popup left open across days — the app kept in the background — for a
+  // booking whose hour has passed: there is nothing left to approve. One from
+  // 10.12 was still up on 12.12 (12.12.2026).
+  useEffect(() => {
+    setNewBookingModal((cur: any) => {
+      const start = cur ? startDateOf(cur) : null;
+      return start && start.getTime() <= nowMs ? null : cur;
+    });
+  }, [nowMs]);
   // ── לוח עבודות פתוחות למנקה (הזמנות ללא מנקה + שידורים דחופים) ──────────────
   const [openBookings, setOpenBookings] = useState<any[]>([]);   // bookings: open==true, pending
   const [openUrgent,   setOpenUrgent]   = useState<any[]>([]);   // urgentRequests: status==open
@@ -5178,8 +5147,8 @@ export default function HomeScreen() {
           // No Alert here. A cleaner taking the request in this app confirms the
           // booking in the same transaction, so the client got the "booking
           // confirmed" popup and then a second "cleaner found!" popup on top of
-          // it. Taken on the website, the booking is still pending, and "found"
-          // was premature. The confirmed popup is the one announcement; the card
+          // it. Taken on the website it is confirmed the same way (12.12.2026;
+          // pending before that). The confirmed popup is the one announcement; the card
           // shows the name while the sheet is open.
           // החלון סגור (חזרו למסך הראשי אחרי השליחה): ההודעה מגיעה בפוש ובפופאפ
           // האישור, ופתיחה חוזרת מראה טופס חדש — לא כרטיס "נמצא".
@@ -5326,9 +5295,13 @@ export default function HomeScreen() {
 
   // מה חסר נאמר רק אחרי לחיצה על "שלח", במקום אחד ליד הכפתור: אזהרה אדומה ליד כל
   // שדה הופיעה עוד לפני שנגעו בטופס, והכפתור היה אפור בלי להסביר למה.
-  const urgentAddrOk = urgentAddress.trim().length >= 5 && /\d/.test(urgentAddress);
+  const urgentAddrFull = urgentAddress.trim().length >= 5 && /\d/.test(urgentAddress);
+  // The town too: it is all a provider sees of the address before she takes
+  // the job (12.12.2026).
+  const urgentAddrOk = urgentAddrFull && !!cityFromAddress(urgentAddress, CITY_COORDS);
   const urgentMissing = urgentServiceTypes.length === 0 ? ((t as any).urgentPickServiceError ?? 'יש לבחור סוג שירות')
-    : !urgentAddrOk ? (t.addressNoNumber ?? 'יש להזין כתובת מלאה כולל מספר בית')
+    : !urgentAddrFull ? (t.addressNoNumber ?? 'יש להזין כתובת מלאה כולל מספר בית')
+    : !urgentAddrOk ? (t as any).addressNeedsCity
     : '';
   const pressSendUrgent = () => {
     if (!urgentMissing) { handleSendUrgent(); return; }
@@ -5345,6 +5318,8 @@ export default function HomeScreen() {
       return Alert.alert(t.error, t.addressTooShort);
     if (!/\d/.test(urgentAddress))
       return Alert.alert(t.error, t.addressNoNumber);
+    if (!cityFromAddress(urgentAddress, CITY_COORDS))
+      return Alert.alert(t.error, (t as any).addressNeedsCity);
     if (!urgentPayment)
       return Alert.alert(t.error, (t as any).selectPaymentMethod ?? 'בחר/י אמצעי תשלום');
     // השעה האחרונה לניקיון דחוף היא 22:00 — הגלגל עוצר שם, וגם כאן, כי ערך
@@ -6485,6 +6460,11 @@ export default function HomeScreen() {
             // With her private diary visits, published together — syncBusySlots.
             bookingSlotsRef.current = { uid, busy: toSlots(live), pending: toSlots(pendingDocs), windows: busy };
             syncBusySlots();
+            // The popup goes once its booking is no longer waiting. Home stays
+            // mounted under the approval screen: she rejected the booking there,
+            // and its "new booking" popup was still here when she came back
+            // (12.12.2026).
+            setNewBookingModal((cur: any) => (cur && !pendingDocs.some(b => b.id === cur.id) ? null : cur));
             if (prevCleanerPendingRef.current >= 0 && count > prevCleanerPendingRef.current) {
               setNewBookingFlash(true);
               setTimeout(() => setNewBookingFlash(false), 6000);
@@ -6525,6 +6505,9 @@ export default function HomeScreen() {
         const bks = snap.docs.map(d => ({ id: d.id, ...d.data() }));
         bks.sort((a: any, b: any) => (b.createdAt || '').localeCompare(a.createdAt || ''));
         setMyBookings(bks);
+        // A waiting job with no town — on the board or with a provider — gets
+        // it from its own address here too, so a client who never opens the profile heals hers (12.12.2026).
+        bks.forEach((b: any) => { void healJobTown(b); });
         // Offline this does not fail: it answers empty from the cache, and runs
         // only once, so "ready" would say "no bookings" for the rest of the visit.
         setBookingsState(snap.metadata.fromCache ? 'failed' : 'ready');
@@ -6680,9 +6663,9 @@ export default function HomeScreen() {
       query(collection(db, 'bookings'), where('open', '==', true), where('status', '==', 'pending')),
       snap => setOpenBookings(
         snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))
-          // גם לא עבודות שהמועד שלהן כבר עבר: תפיסה כזו מבוטלת מיד ע"י
-          // הסוויפ, והמנקה רואה את סרגל האישור נעלם בלי הסבר.
-          .filter(b => !b.cleanerId && b.clientUid !== uid && isBoardJobOfferable(b))
+          // A job whose hour has passed is dropped in the board below, against
+          // the clock — not here, where it was judged once per snapshot.
+          .filter(b => !b.cleanerId && b.clientUid !== uid)
           .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
       ),
       () => {},
@@ -6690,10 +6673,9 @@ export default function HomeScreen() {
     const unsubU = onSnapshot(
       query(collection(db, 'urgentRequests'), where('status', '==', 'open')),
       snap => {
-        const now = new Date();
         setOpenUrgent(
           snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))
-            .filter(r => isUrgentRequestLive(r, now) && r.clientUid !== uid && !releasedByMe(r, uid))
+            .filter(r => r.clientUid !== uid && !releasedByMe(r, uid))
             .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
         );
       },
@@ -6806,9 +6788,18 @@ export default function HomeScreen() {
     };
     // הגבלת המרחק מופעלת יחד עם החיפוש, למטה — לא לפניו. עבודה שהמנקה מחפשת
     // לפי עיר או לפי שם הלקוח חייבת להיות נגישה גם מחוץ לטווח.
+    // Live and not yet started, judged against the clock every minute. Judged
+    // once per snapshot, an app left open in the background kept an urgent
+    // request from 10.12 at 16:00 on the board two days later — nothing had
+    // changed in Firestore to re-judge it (12.12.2026). Nor a job whose hour has
+    // passed: claiming it is cancelled at once by the sweep, and the cleaner
+    // sees the approval bar vanish with no reason given.
+    const at = new Date(nowMs);
     const real = [
-      ...openUrgent.map(r => ({ ...r, _kind: 'urgent' as const, _id: `u_${r.id}` })),
-      ...openBookings.map(b => ({ ...b, _kind: 'booking' as const, _id: `b_${b.id}` })),
+      ...openUrgent.filter(r => isUrgentRequestLive(r, at))
+        .map(r => ({ ...r, _kind: 'urgent' as const, _id: `u_${r.id}` })),
+      ...openBookings.filter(b => isBoardJobOfferable(b, at))
+        .map(b => ({ ...b, _kind: 'booking' as const, _id: `b_${b.id}` })),
     ].map(withDist);
 
     const jobs = [...real, ...botJobs]
@@ -6841,7 +6832,7 @@ export default function HomeScreen() {
       order(a),
       order(b),
     ));
-  }, [openUrgent, openBookings, botJobs, hiddenJobIds, myCleanerCoords, myMaxKm, cleanerBusy, search, t, boardDay]);
+  }, [openUrgent, openBookings, botJobs, hiddenJobIds, myCleanerCoords, myMaxKm, cleanerBusy, search, t, boardDay, nowMs]);
 
   // Her next job, on the minute clock: one that ends drops off by itself.
   const upNext = React.useMemo(
@@ -6956,9 +6947,8 @@ export default function HomeScreen() {
         Alert.alert('', (t as any).jobTakenMsg ?? 'העבודה כבר נתפסה על ידי נותן שירות אחר');
         return;
       }
-      // התראה ללקוח: "מנקה לקח את ההזמנה" — לא "אושר". התפיסה מורידה מהלוח
-      // ומשאירה את ההזמנה ממתינה לאישור המנקה, בדיוק כמו בשני המסלולים האחרים.
-      void notify({ event: 'booking_claimed', bookingId: job.id });
+      // אין התראה ללקוח על הלקיחה (אופק, 12.12.2026): זה רק עיון, כמה נותני
+      // שירות יכולים לקחת ולהחזיר, והלקוח קיבל פוש על כל אחד. הוא שומע כשמאשרים.
       Alert.alert('', (t as any).jobClaimedOk ?? 'תפסת את העבודה! נפתח צ\'אט עם הלקוח');
       openClientChat(job.clientUid, job.clientName);
     } catch (e) {
@@ -7166,7 +7156,6 @@ export default function HomeScreen() {
     const q = query(collection(db, 'bookings'), where('clientUid', '==', uid));
     let initialLoad = true;
     // Which bookings a cleaner was holding, so a hand-back can be told apart.
-    const lastHeld = new Map<string, boolean>();
     const unsub = onSnapshot(q, snap => {
       clientDocsRef.current = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
       setCancelledWins(cancelledOnClient(clientDocsRef.current));
@@ -7219,8 +7208,6 @@ export default function HomeScreen() {
       const slotRebooked = (x: any) => liveSlots.has(`${x?.bookingDate || ''}|${x?.startTime || ''}`);
       snap.docs.forEach(d => {
         const data = d.data();
-        const wasHeld = lastHeld.get(d.id) === true;
-        lastHeld.set(d.id, !!data.cleanerId && data.open !== true);
         // Calendar sync is NOT done here any more — it lives in _layout.tsx, so
         // it runs on every screen instead of only while this one is mounted.
         // This listener is now purely about the popups below.
@@ -7242,14 +7229,9 @@ export default function HomeScreen() {
           }
           return;
         }
-        // המנקה החזירה את העבודה ללוח. זה לא ביטול — העבודה פתוחה שוב — ולקוח
-        // שמנקה מהאתר שחררה לו עבודה לא שמע על כך דבר (שחרור מהאפליקציה שולח פוש).
-        if (wasHeld && data.status === 'pending' && data.open === true && !data.cleanerId) {
-          Alert.alert(
-            '' + ((t as any).pushJobReleasedTitle ?? 'העבודה חזרה ללוח'),
-            (t as any).pushJobReleasedBody ?? 'נותן השירות לא יוכל להגיע. העבודה שלך פתוחה שוב לנותני שירות אחרים.',
-          );
-        }
+        // עבודה שנלקחה מהלוח ולא אושרה וחזרה ללוח — בלי חלון (אופק, 12.12.2026).
+        // הלקוח לא שמע שנלקחה, וכמה נותני שירות שלוקחים ומחזירים הקפיצו לו
+        // "נותן השירות לא יוכל להגיע" על כל אחד. הוא שומע כשמאשרים.
         // זיהוי מעבר חדש ל-confirmed
         if (data.status === 'confirmed' && !seenConfirmedRef.current.has(d.id)) {
           seenConfirmedRef.current.add(d.id);

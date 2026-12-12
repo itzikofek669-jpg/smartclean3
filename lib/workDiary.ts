@@ -282,3 +282,172 @@ export function diaryAgenda(
     private: sum('private'),
   };
 }
+
+// ── The diary as a calendar (Ofek, 12.12.2026): a day on a line of hours, a
+// week, a month, and several blocks saved at once. ─────────────────────────────
+
+/** Minutes since midnight of an HH:MM time (24:00 is 1440). */
+export function minutesOfTime(hhmm: string): number {
+  const [h, m] = String(hhmm).split(':').map(Number);
+  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+}
+
+/** HH:MM of minutes since midnight, 00:00 to 24:00. */
+export function timeOfMinutes(min: number): string {
+  const m = Math.max(0, Math.min(24 * 60, Math.round(min)));
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+
+/** The weekday of a YYYY-MM-DD date, 0 for Sunday, or -1. (1.1.1970 was a Thursday.) */
+export function weekdayOf(ymd: string): number {
+  const d = dayNum(ymd);
+  return d === null ? -1 : (((d + 4) % 7) + 7) % 7;
+}
+
+/** The Sunday that opens the week of `ymd`. */
+export function weekStartOf(ymd: string): string {
+  const w = weekdayOf(ymd);
+  return w < 0 ? ymd : addDays(ymd, -w);
+}
+
+/** The month of `ymd`: its first day and how many days it has. */
+export function monthSpanOf(ymd: string): { from: string; days: number } {
+  const [y, m] = String(ymd).split('-').map(Number);
+  if (!y || !m) return { from: ymd, days: 0 };
+  return { from: `${y}-${String(m).padStart(2, '0')}-01`, days: new Date(Date.UTC(y, m, 0)).getUTCDate() };
+}
+
+/** The month of `ymd` as calendar rows of seven, Sunday first; '' before the 1st and after the last. */
+export function monthGridOf(ymd: string): string[][] {
+  const { from, days } = monthSpanOf(ymd);
+  if (!days) return [];
+  const cells: string[] = Array.from({ length: weekdayOf(from) }, () => '');
+  for (let i = 0; i < days; i++) cells.push(addDays(from, i));
+  while (cells.length % 7) cells.push('');
+  const rows: string[][] = [];
+  for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7));
+  return rows;
+}
+
+/**
+ * Side by side, for a day's items that overlap in time: each one's lane, and
+ * how many lanes the cluster it overlaps with needs. In the order given.
+ */
+export function diaryLanes(items: readonly { startTime: string; hours: number }[]): { lane: number; lanes: number }[] {
+  const order = items.map((it, i) => ({ i, s: minutesOfTime(it.startTime), e: minutesOfTime(it.startTime) + Math.round(Number(it.hours) * 60) }))
+    .sort((a, b) => a.s - b.s || b.e - a.e);
+  const out: { lane: number; lanes: number }[] = items.map(() => ({ lane: 0, lanes: 1 }));
+  let cluster: typeof order = [];
+  let laneEnds: number[] = [];
+  let clusterEnd = 0;
+  const close = () => { for (const c of cluster) out[c.i].lanes = laneEnds.length; cluster = []; laneEnds = []; };
+  for (const it of order) {
+    if (cluster.length && it.s >= clusterEnd) close();
+    if (!cluster.length) clusterEnd = it.e;
+    let lane = laneEnds.findIndex((end) => end <= it.s);
+    if (lane < 0) { lane = laneEnds.length; laneEnds.push(it.e); } else laneEnds[lane] = it.e;
+    out[it.i].lane = lane;
+    cluster.push(it);
+    clusterEnd = Math.max(clusterEnd, it.e);
+  }
+  if (cluster.length) close();
+  return out;
+}
+
+/** The stretches between `fromMin` and `toMin` that none of `items` covers, `minMinutes` long at least. */
+export function diaryGaps(
+  items: readonly { startTime: string; hours: number }[],
+  fromMin: number,
+  toMin: number,
+  minMinutes = 60,
+): { s: number; e: number }[] {
+  const busy = items.map((it) => ({ s: minutesOfTime(it.startTime), e: minutesOfTime(it.startTime) + Math.round(Number(it.hours) * 60) }))
+    .sort((a, b) => a.s - b.s);
+  const out: { s: number; e: number }[] = [];
+  let at = fromMin;
+  for (const b of busy) {
+    // Past the range: the time up to its end is still free. Skipped, it also
+    // carried `at` past the end, so the free hours before it were lost too.
+    if (b.s >= toMin) break;
+    if (b.s - at >= minMinutes) out.push({ s: at, e: b.s });
+    at = Math.max(at, b.e);
+  }
+  if (toMin - at >= minMinutes) out.push({ s: at, e: toMin });
+  return out;
+}
+
+/**
+ * Minutes these items cover, overlaps counted once: blocks 08:00–11:00 and
+ * 09:00–12:00 on one day are 4 hours, not 6 (the diary's "hours blocked" chip).
+ */
+export function diaryCoveredMinutes(items: readonly { startTime: string; hours: number }[]): number {
+  const spans = items.map((it) => ({ s: minutesOfTime(it.startTime), e: minutesOfTime(it.startTime) + Math.round(Number(it.hours) * 60) }))
+    .sort((a, b) => a.s - b.s);
+  let total = 0;
+  let s = -1;
+  let e = -1;
+  for (const b of spans) {
+    if (b.s > e) {
+      if (e > s) total += e - s;
+      s = b.s;
+      e = b.e;
+    } else e = Math.max(e, b.e);
+  }
+  if (e > s) total += e - s;
+  return total;
+}
+
+/** One block of the form that saves several at once: its weekdays (0 = Sunday) and its hours. */
+export interface DiaryBlockRow { days: number[]; start: string; end: string }
+
+/**
+ * The blocks to save from that form (Ofek, 12.12.2026 — "שיהיה אופציה להכניס כמה
+ * חסימות"): each row's hours on each of its weekdays, from the first such day on
+ * or after `fromYmd`, all with one repeat. Two rows that give the same block
+ * give it once. The first problem stops it, with the row it is in (0-based):
+ * 'days' — a row with no day; 'order' — it ends before it starts; or one of
+ * diaryEntryProblem's. No cap on how many: the rules hold each entry, not their count.
+ */
+export function diaryBlocksFromRows(
+  rows: readonly DiaryBlockRow[],
+  fromYmd: string,
+  repeat: DiaryRepeat,
+): { entries: DiaryEntry[]; problem: null } | { entries: DiaryEntry[]; problem: string; row: number } {
+  const entries: DiaryEntry[] = [];
+  const seen = new Set<string>();
+  if (dayNum(fromYmd) === null) return { entries: [], problem: 'date', row: 0 };
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r];
+    const days = [...new Set((row?.days ?? []).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort((a, b) => a - b);
+    if (!days.length) return { entries: [], problem: 'days', row: r };
+    const s = minutesOfTime(row.start);
+    const e = minutesOfTime(row.end);
+    if (e <= s) return { entries: [], problem: 'order', row: r };
+    for (const d of days) {
+      const date = addDays(fromYmd, (d - weekdayOf(fromYmd) + 7) % 7);
+      const entry: DiaryEntry = { date, startTime: row.start, hours: (e - s) / 60, repeat, skip: [] };
+      const problem = diaryEntryProblem(entry);
+      if (problem) return { entries: [], problem, row: r };
+      const key = `${date}|${row.start}|${entry.hours}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      entries.push(entry);
+    }
+  }
+  entries.sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
+  return { entries, problem: null };
+}
+
+/**
+ * The form's rows once its date moves: a row on only the old date's weekday
+ * follows it to the new one. Opened on a Saturday and stepped to Tuesday, the
+ * row still said Saturday, so the block was saved for the next Saturday and
+ * Tuesday stayed open to bookings (review, 12.12.2026). A row on other days,
+ * or on several, is left as it is.
+ */
+export function rowsFollowingDate(rows: readonly DiaryBlockRow[], fromYmd: string, toYmd: string): DiaryBlockRow[] {
+  const was = weekdayOf(fromYmd);
+  const now = weekdayOf(toYmd);
+  if (was < 0 || now < 0 || was === now) return rows.slice();
+  return rows.map((r) => (r.days.length === 1 && r.days[0] === was ? { ...r, days: [now] } : r));
+}

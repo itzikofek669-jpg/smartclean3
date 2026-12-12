@@ -11,7 +11,7 @@ import TextInput from '../lib/DirTextInput';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useRouter, useLocalSearchParams, useIsFocused } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, deleteField,
@@ -42,12 +42,13 @@ import {
 import {
   LANGUAGE_CODES, LANGUAGE_FLAGS, normalizeLanguages, workingHoursVerdict,
 } from '../lib/cleanerTraits';
-import { setActiveChat } from '../lib/chatPresence';
-import { readVoiceNote, voiceNoteSource, VOICE_RECORDING } from '../lib/voiceNotes';
+import { setActiveChat, getActiveChat } from '../lib/chatPresence';
+import { voiceNoteSource } from '../lib/voiceNotes';
+import { useHoldToRecord } from '../lib/useHoldToRecord';
 import { voiceFileName } from '../lib/voiceFile';
 import * as FileSystem from 'expo-file-system/legacy';
 // expo-audio — הקלטה והשמעה של הודעות קוליות (SDK 54, מחליף את expo-av)
-import { useAudioRecorder, createAudioPlayer, setAudioModeAsync, AudioModule } from 'expo-audio';
+import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
 import { bookingTabs, unansweredPast } from '../lib/bookingTabs';
 import { formatJobDate } from '../lib/jobUtils';
@@ -65,7 +66,7 @@ import { endJob } from '../lib/endJob';
 import { bookingAmount, countsAsDoneWork } from '../lib/bookingAmount';
 import { ExtensionStrip } from '../lib/JobExtensionUI';
 import { useNow } from '../lib/useNow';
-import { withBookingDetails, migrateOpenJobDetails, fetchBookingDetails, backfillClientPhone, needsPhoneBackfill, urgentDetailsRef } from '../lib/bookingDetails';
+import { withBookingDetails, migrateOpenJobDetails, healJobTown, fetchBookingDetails, backfillClientPhone, needsPhoneBackfill, urgentDetailsRef } from '../lib/bookingDetails';
 import { batchProfile, fetchOwnProfile, idPhotoRef, ownPhone } from '../lib/privateProfile';
 import { firstError, validateName, validatePhone, validatePrice, validateAge, validateDistance, normalizePhone } from '../lib/validate';
 import { trNow, isRtlNow, trLang } from '../lib/trNow';
@@ -595,6 +596,9 @@ export default function ProfileScreen() {
   // that list only moves once the previous save has landed.
   const [portfolioBusy,    setPortfolioBusy]    = useState(false);
   const portfolioBusyRef = useRef(false);
+  // "On my way": one "yes" at a time — a fast double tap stacked two dialogs,
+  // and two yeses wrote twice and pushed the client twice (review 12.12.2026).
+  const onWayBusyRef = useRef(false);
 
   // ── כתובות שמורות (לקוח) ───────────────────────────────────────────────
   // Shared with the booking form and stored on the user document — this
@@ -663,6 +667,27 @@ export default function ProfileScreen() {
       }
     }
   }, [incomingBks, userRole]);
+
+  // The booking on the confirm sheet stopped waiting: the client cancelled it,
+  // or it was approved or turned down on another device. Close the sheet rather
+  // than leave "אשר הזמנה" on a booking that can no longer be approved — the
+  // same as the home screen's new-booking popup (12.12.2026). An urgent request
+  // not yet claimed is not in incomingBks, and stays.
+  useEffect(() => {
+    setPendingConfirmBooking((cur: any) => {
+      if (!cur || cur.urgentUnclaimed) return cur;
+      const live = incomingBks.find((b: any) => b.id === cur.id);
+      if (live && live.status && live.status !== 'pending') return null;
+      // Gone from her list altogether: a board job she handed back on another
+      // device (cleanerId cleared). "אשר הזמנה" there was refused with a bare
+      // error (review 12.12.2026).
+      if (!live && cleanerBksState === 'ready') return null;
+      // The town, filled in by the client's screen while the sheet is open
+      // (lib/bookingDetails healJobTown): shown now, not on the next opening.
+      if (live?.addrCity && live.addrCity !== cur.addrCity) return { ...cur, addrCity: live.addrCity };
+      return cur;
+    });
+  }, [incomingBks, cleanerBksState]);
 
   // Tapped a "new booking" push → open the confirm modal for THAT booking,
   // regardless of how old it is (the auto-popup above only covers the last 5 min).
@@ -837,22 +862,25 @@ export default function ProfileScreen() {
 
   useEffect(() => {
     if (pendingChatUnsubRef.current) { pendingChatUnsubRef.current(); pendingChatUnsubRef.current = null; }
-    if (!pendingConfirmBooking) { setPendingChatMsgs([]); setShowPendingTimeChange(false); setActiveChat(null); return; }
+    if (!pendingConfirmBooking) { setPendingChatMsgs([]); setShowPendingTimeChange(false); return; }
     const clientUid = pendingConfirmBooking.clientUid;
     if (!uid || !clientUid) return;
     const chatId = [uid, clientUid].sort().join('_');
     // point the shared image/voice senders at this client so the modal's
     // 📷/🎤 buttons write to the same chat
+    // A chat left open under this screen closes. It used to stay, quietly
+    // pointed at the new client: what was typed or recorded for the client
+    // she was talking to went to this one, and on iOS it hid this screen.
+    setChatOpen(false);
     setChatClientUid(clientUid);
     setChatClientName(pendingConfirmBooking.clientName || t.clientWord);
-    setActiveChat(chatId);   // המנקה בצ'אט ההזמנה הזה — לא להקפיץ פופ-אפ
     const q = query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc'));
     pendingChatUnsubRef.current = onSnapshot(q, snap => {
       const msgs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       setPendingChatMsgs(msgs);
       setTimeout(() => pendingChatScrollRef.current?.scrollToEnd({ animated: true }), 80);
     }, () => {});
-    return () => { if (pendingChatUnsubRef.current) pendingChatUnsubRef.current(); setActiveChat(null); };
+    return () => { if (pendingChatUnsubRef.current) pendingChatUnsubRef.current(); };
   }, [pendingConfirmBooking]);
 
   const sendPendingChat = async (overrideText?: string) => {
@@ -949,23 +977,6 @@ export default function ProfileScreen() {
   const chatScrollRef = useRef<ScrollView>(null);
   const chatUnsubRef  = useRef<(() => void) | null>(null);
   // Voice recording (cleaner chat)
-  const [chatIsRecording,  setChatIsRecording]  = useState(false);
-  const cleanerRecorder = useAudioRecorder(VOICE_RECORDING);
-  const cleanerMicReadyRef = useRef(false);
-  // When the mic is already allowed, set up recording on mount so press-and-hold
-  // starts at once. Only CHECKED here, never asked: asking popped the system
-  // microphone dialog whenever a provider opened her profile. Not yet allowed:
-  // the first press asks (startCleanerRecording).
-  useEffect(() => {
-    (async () => {
-      try {
-        const perm = await AudioModule.getRecordingPermissionsAsync();
-        if (!perm.granted) return;
-        await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-        cleanerMicReadyRef.current = true;
-      } catch (_) {}
-    })();
-  }, []);
   const [chatPlayingId,    setChatPlayingId]    = useState<string | null>(null);
   const [chatViewerUri,    setChatViewerUri]    = useState<string | null>(null);
   const chatSoundRef = useRef<any>(null);
@@ -1341,6 +1352,9 @@ export default function ProfileScreen() {
         // עבודות שפורסמו לפני הפיצול עדיין נושאות את הכתובת על מסמך הלוח. רק
         // הלקוח שמחזיק בהן יכול להעביר אותן, אז המסך שלו עושה את זה בשקט.
         docs.forEach((b: any) => { void migrateOpenJobDetails(b); });
+        // A waiting job with no town — on the board or with a provider — gets it
+        // from its own address (lib/bookingDetails healJobTown, 12.12.2026).
+        docs.forEach((b: any) => { void healJobTown(b); });
         // The cleaner reads the client's phone from each booking's private
         // half; fill it in wherever it is missing. See lib/bookingDetails.
         if (needsPhoneBackfill(docs as any)) void ownPhone(uid).then(phone => backfillClientPhone(docs as any, phone));
@@ -1791,35 +1805,58 @@ export default function ProfileScreen() {
   };
 
   // ─── Cleaner: "on my way" ─────────────────────────────────────────────────────
-  const handleOnWay = async (b: any) => {
+  // First the question, and only "כן, אני בדרך" moves the job and tells the
+  // client (Ofek, 12.12.2026). The status used to change and the push go out
+  // on the tap itself, so "לא עכשיו" in the dialog after it took nothing back —
+  // a tap by mistake told the client she was on her way.
+  const handleOnWay = (b: any) => {
+    Alert.alert(t.onWayBtn, t.onWayConfirmMsg, [
+      { text: trNow('notNowBtn'), style: 'cancel' },
+      { text: trNow('yesOnMyWayBtn'), onPress: () => { void confirmOnWay(b); } },
+    ]);
+  };
+
+  const confirmOnWay = async (b: any) => {
+    if (onWayBusyRef.current) return;
+    onWayBusyRef.current = true;
     try {
+      // Only from "confirmed", read now, not from the card: a job already on
+      // the way or started from another device went back to "on the way" and
+      // the client was pushed again.
+      const live = await getDoc(doc(db, 'bookings', b.id));
+      if (String(live.data()?.status || '') !== 'confirmed') return;
       const now = new Date().toISOString();
       await updateDoc(doc(db, 'bookings', b.id), { status: 'onway', onwayAt: now });
       setIncomingBks(prev => prev.map(x => x.id === b.id ? { ...x, status: 'onway', onwayAt: now } : x));
-      try {
-        const clientSnap = await getDoc(doc(db, 'users', b.clientUid));
-        const clientData = clientSnap.data() || {};
-        void notify({ event: 'onway', bookingId: b.id });
-        // Build URLs first
-        const mapsUrl  = b.address ? `https://maps.google.com/?q=${encodeURIComponent(b.address)}` : null;
-        const rawPhone = await clientPhoneOf(b, clientData);
-        const waMsg    = encodeURIComponent(trNow('waOnMyWay', { address: b.address || '' }));
-        const waUrl    = rawPhone ? `https://wa.me/972${rawPhone}?text=${waMsg}` : null;
-
-        // Ask the cleaner what to open
-        const buttons: any[] = [{ text: trNow('notNowBtn'), style: 'cancel' }];
-        if (mapsUrl) buttons.push({ text: trNow('openMapsBtn'), onPress: () => Linking.openURL(mapsUrl) });
-        if (waUrl)   buttons.push({ text: trNow('sendWhatsappBtn'), onPress: () => Linking.openURL(waUrl) });
-        if (mapsUrl && waUrl) buttons.push({
-          text: trNow('mapsAndWhatsappBtn'),
-          onPress: () => { Linking.openURL(mapsUrl); setTimeout(() => Linking.openURL(waUrl!), 600); },
-        });
-
-        Alert.alert(t.onWayBtn, t.onWayConfirmMsg, buttons);
-      } catch (_) {}
+      void notify({ event: 'onway', bookingId: b.id });
     } catch (_) {
       Alert.alert(t.error, t.updateStatusError);
+      return;
+    } finally {
+      onWayBusyRef.current = false;
     }
+    // Then maps and WhatsApp, as before.
+    try {
+      const clientSnap = await getDoc(doc(db, 'users', b.clientUid));
+      const clientData = clientSnap.data() || {};
+      const mapsUrl  = b.address ? `https://maps.google.com/?q=${encodeURIComponent(b.address)}` : null;
+      const rawPhone = await clientPhoneOf(b, clientData);
+      const waMsg    = encodeURIComponent(trNow('waOnMyWay', { address: b.address || '' }));
+      // Saved as +972… it read 972972… (review 12.12.2026).
+      const waPhone  = rawPhone.startsWith('972') ? rawPhone : (rawPhone ? `972${rawPhone}` : '');
+      const waUrl    = waPhone ? `https://wa.me/${waPhone}?text=${waMsg}` : null;
+      if (!mapsUrl && !waUrl) return;
+
+      const buttons: any[] = [{ text: trNow('closeBtn'), style: 'cancel' }];
+      if (mapsUrl) buttons.push({ text: trNow('openMapsBtn'), onPress: () => Linking.openURL(mapsUrl) });
+      if (waUrl)   buttons.push({ text: trNow('sendWhatsappBtn'), onPress: () => Linking.openURL(waUrl) });
+      if (mapsUrl && waUrl) buttons.push({
+        text: trNow('mapsAndWhatsappBtn'),
+        onPress: () => { Linking.openURL(mapsUrl); setTimeout(() => Linking.openURL(waUrl!), 600); },
+      });
+
+      Alert.alert(t.onWayBtn, trNow('onWaySentMsg'), buttons);
+    } catch (_) {}
   };
 
   // ─── Cleaner: open chat with client ─────────────────────────────────────────
@@ -1833,10 +1870,9 @@ export default function ProfileScreen() {
 
   // subscription אוטומטי — מופעל בכל פעם שנפתח צ'אט (גם מ-confirmedBookingView)
   useEffect(() => {
-    if (!chatOpen || !chatClientUid || !uid) { setActiveChat(null); return; }
+    if (!chatOpen || !chatClientUid || !uid) return;
     if (chatUnsubRef.current) chatUnsubRef.current();
     const chatId = [uid, chatClientUid].sort().join('_');
-    setActiveChat(chatId);   // המנקה בצ'אט הזה — לא להקפיץ פופ-אפ עליו
     // סמן כנקרא — הסר uid מ-unreadBy
     updateDoc(doc(db, 'chats', chatId), { unreadBy: arrayRemove(uid) }).catch(() => {});
     const q = query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc'));
@@ -1845,8 +1881,24 @@ export default function ProfileScreen() {
       setChatMessages(msgs);
       setTimeout(() => chatScrollRef.current?.scrollToEnd({ animated: true }), 100);
     }, () => {});
-    return () => { if (chatUnsubRef.current) { chatUnsubRef.current(); chatUnsubRef.current = null; } setActiveChat(null); };
+    return () => { if (chatUnsubRef.current) { chatUnsubRef.current(); chatUnsubRef.current = null; } };
   }, [chatOpen, chatClientUid]);
+
+  // The chat on screen — a booking's approval screen first, else the open chat
+  // — so neither a popup nor a push comes for a message she is looking at. Set
+  // in one place: each screen used to clear it on its way out after the other
+  // had set it, so on the approval screen the new client's messages pinged.
+  // Only while this screen is in front: under the messages screen nothing here
+  // is seen, and that screen registers its own chat. Cleared only if still
+  // ours, so leaving never wipes the chat the next screen registered (review).
+  const isFocused = useIsFocused();
+  const shownChatUid = pendingConfirmBooking?.clientUid || (chatOpen ? chatClientUid : '');
+  const shownChatId = isFocused && uid && shownChatUid ? [uid, shownChatUid].sort().join('_') : '';
+  useEffect(() => {
+    if (!shownChatId) return;
+    setActiveChat(shownChatId);
+    return () => { if (getActiveChat() === shownChatId) setActiveChat(null); };
+  }, [shownChatId]);
 
   const sendCleanerMessage = async () => {
     if (!chatInput.trim() || !chatClientUid) return;
@@ -1922,54 +1974,20 @@ export default function ProfileScreen() {
     }
   };
 
-  // Held down right now? The recorder starts only after the permission and setup
-  // awaits; a finger lifted before that reached the stop first, found nothing
-  // recording, and the recording then started and never stopped (review).
-  const cleanerHoldRef = useRef(false);
-  const startCleanerRecording = async () => {
-    cleanerHoldRef.current = true;
-    setChatIsRecording(true);   // instant feedback
-    try {
-      if (!cleanerMicReadyRef.current) {
-        const perm = await AudioModule.requestRecordingPermissionsAsync();
-        if (!perm.granted) { setChatIsRecording(false); return Alert.alert(t.error, t.micPermDenied); }
-        cleanerMicReadyRef.current = true;
-      }
-      // playback may have switched the session to playback mode — switch back
-      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-      await cleanerRecorder.prepareToRecordAsync();
-      if (!cleanerHoldRef.current) { setChatIsRecording(false); return; }
-      cleanerRecorder.record();
-    } catch (_) { setChatIsRecording(false); }
-  };
-
-  const stopAndSendCleanerRecording = async () => {
-    cleanerHoldRef.current = false;
-    if (!cleanerRecorder.isRecording) { setChatIsRecording(false); return; }
-    setChatIsRecording(false);
+  // Press and hold to record, let go to send (lib/useHoldToRecord). Inline in
+  // the message document, like the client side — this used to upload to Cloud
+  // Storage, which was never enabled on the project (lib/voiceNotes.ts).
+  // Throws only when the note itself was not saved.
+  const sendCleanerVoice = async (audioBase64: string) => {
     const chatId = [uid, chatClientUid].sort().join('_');
+    if (!uid || !chatClientUid) return;
+    await addDoc(collection(db, 'chats', chatId, 'messages'), {
+      type: 'audio', audioBase64,
+      from: 'cleaner', fromUid: uid,
+      createdAt: new Date().toISOString(),
+    });
+    // The note is sent; this only moves the thread up both lists (9.12.2026).
     try {
-      await cleanerRecorder.stop();
-      const uri = cleanerRecorder.uri;
-      if (!uri || !chatId) return;
-      // Inline in the message document, like the client side has always done.
-      // This used to upload to Cloud Storage, on a project where Storage was
-      // never enabled — so no cleaner voice note has ever actually sent.
-      // See lib/voiceNotes.ts.
-      let audioBase64: string;
-      try {
-        audioBase64 = await readVoiceNote(uri);
-      } catch (err: any) {
-        if (err?.name === 'VoiceNoteTooLongError') {
-          return Alert.alert(t.audioTooLongTitle, t.audioTooLongMsg);
-        }
-        throw err;
-      }
-      await addDoc(collection(db, 'chats', chatId, 'messages'), {
-        type: 'audio', audioBase64,
-        from: 'cleaner', fromUid: uid,
-        createdAt: new Date().toISOString(),
-      });
       await setDoc(doc(db, 'chats', chatId), {
         participants: [uid, chatClientUid].sort(),
         lastMessage: '🎤',
@@ -1977,9 +1995,11 @@ export default function ProfileScreen() {
         lastSenderUid: uid,
         unreadBy: arrayUnion(chatClientUid), deletedFor: [],
       }, { merge: true });
-      void notify({ event: 'message', chatId });   // an image or a voice note rings like text
-    } catch (_) { Alert.alert(t.error, t.audioSendError); }
+    } catch (err) { logError('profile:chat', err); }
+    void notify({ event: 'message', chatId });   // an image or a voice note rings like text
   };
+  const cleanerVoice = useHoldToRecord(sendCleanerVoice, 'profile:chat',
+    chatOpen ? `chat:${chatClientUid}` : pendingConfirmBooking ? `confirm:${pendingConfirmBooking.id}` : '');
 
   // Takes the whole message: notes are inline now, but a few old ones may still
   // carry a Storage URL. voiceNoteSource picks whichever is there.
@@ -2357,8 +2377,9 @@ export default function ProfileScreen() {
         const dateLabel = confirmed.bookingDate || b.bookingDate || '';
         const timeLabel = confirmed.startTime   || b.startTime   || '';
         // לא שולחים פוש אישור כפול רק כשהלקיחה והאישור הם אותה פעולה כאן
-        // (claimAndConfirmUrgent שולח "נמצא מנקה"). בקשה דחופה שנלקחה באתר ממתינה
-        // לאישור, ובלי הפוש הזה הלקוח לא שמע דבר כשהמנקה אישרה. השרת קורא את
+        // (claimAndConfirmUrgent שולח "נמצא מנקה"). בקשה דחופה שנלקחה באתר בגרסה
+        // שלפני 12.12.2026 ממתינה לאישור, ובלי הפוש הזה הלקוח לא שמע דבר כשהמנקה
+        // אישרה. מאז האתר מאשר בלקיחה עצמה, כמו כאן. השרת קורא את
         // ההזמנה אחרי העדכון, כך שתאריך ושעה שהשתנו כאן הם אלה שבהתראה.
         if (!b.urgentUnclaimed) void notify({ event: 'booking_confirmed', bookingId: b.id });
         // שלח גם הודעת צ'אט אוטומטית ללקוח
@@ -2991,12 +3012,15 @@ export default function ProfileScreen() {
                 </TouchableOpacity>
               )}
             </View>
-          ) : forCleaner && b.addrCity ? (
+          ) : forCleaner && (b.addrCity || b.status === 'pending') ? (
             // Before she approves: the town alone, so she can decide (Ofek,
             // 2.12.2026); the street, flat and phone come once she confirms.
+            // A booking from before the town was required may have none. The
+            // note is for a booking still waiting for her: a confirmed one whose
+            // address has not loaded yet said "after you approve" (12.12.2026).
             <T style={[s.addressText, { fontSize: 13 }]}>
-              {cityOf(t, b.addrCity)}{'\n'}
-              <T style={{ fontSize: 12, color: C.textMid }}>{t.addressAfterApproval}</T>
+              {cityOf(t, b.addrCity)}{b.addrCity && b.status === 'pending' ? '\n' : ''}
+              {b.status === 'pending' && <T style={{ fontSize: 12, color: C.textMid }}>{t.addressAfterApproval}</T>}
             </T>
           ) : null}
 
@@ -3243,7 +3267,7 @@ export default function ProfileScreen() {
                   </View>
                   {pendingConfirmBooking.address
                     ? <T style={{ fontSize: 13, color: C.textDark }}>{cityOf(t, pendingConfirmBooking.address)}</T>
-                    : <T style={{ fontSize: 13, color: C.textDark }}>{cityOf(t, pendingConfirmBooking.addrCity)}{'\n'}<T style={{ fontSize: 12, color: C.textMid }}>{t.addressAfterApproval}</T></T>}
+                    : <T style={{ fontSize: 13, color: C.textDark }}>{pendingConfirmBooking.addrCity ? `${cityOf(t, pendingConfirmBooking.addrCity)}\n` : ''}<T style={{ fontSize: 12, color: C.textMid }}>{t.addressAfterApproval}</T></T>}
                   {(pendingConfirmBooking.notes || pendingConfirmBooking.publicNotes) ? <T style={{ fontSize: 13, color: C.textDark, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>{pendingConfirmBooking.notes || pendingConfirmBooking.publicNotes}</T> : null}
                   {/* Outside the days or hours she set — a booking from a build older
                       than that check, or her hours changed since. */}
@@ -3427,7 +3451,7 @@ export default function ProfileScreen() {
 
                 {/* ─── שורת קלט ─── */}
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.white, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 8, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
-                  {chatIsRecording && (
+                  {cleanerVoice.recording && (
                     <View style={{ position: 'absolute', top: -30, start: 0, end: 0, alignItems: 'center' }}>
                       <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio}</T>
                     </View>
@@ -3444,9 +3468,9 @@ export default function ProfileScreen() {
                     returnKeyType="send"
                     onSubmitEditing={() => sendPendingChat()}
                     onPhoto={sendCleanerImage}
-                    onRecordStart={startCleanerRecording}
-                    onRecordEnd={stopAndSendCleanerRecording}
-                    recording={chatIsRecording}
+                    onRecordStart={cleanerVoice.start}
+                    onRecordEnd={cleanerVoice.stop}
+                    recording={cleanerVoice.recording}
                     iconsAfter
                   />
                   {!!pendingChatInput.trim() && (
@@ -4468,7 +4492,7 @@ export default function ProfileScreen() {
           </ScrollView>
             <SafeAreaView edges={['bottom']} style={{ backgroundColor: C.white }}>
               <View style={[s.chatInputRow, { alignItems: 'center', paddingVertical: 8, paddingHorizontal: 8 }]}>
-                {chatIsRecording && (
+                {cleanerVoice.recording && (
                   <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
                     <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio}</T>
                   </View>
@@ -4486,9 +4510,9 @@ export default function ProfileScreen() {
                   textAlign={isRtlNow() ? 'right' : 'left'}
                   onSubmitEditing={sendCleanerMessage}
                   onPhoto={sendCleanerImage}
-                  onRecordStart={startCleanerRecording}
-                  onRecordEnd={stopAndSendCleanerRecording}
-                  recording={chatIsRecording}
+                  onRecordStart={cleanerVoice.start}
+                  onRecordEnd={cleanerVoice.stop}
+                  recording={cleanerVoice.recording}
                 />
               </View>
             </SafeAreaView>

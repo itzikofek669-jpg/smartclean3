@@ -2,7 +2,8 @@
 // the agenda next to her app jobs, and the bounds the rules hold them to.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { diaryVisits, diaryBusySlots, diaryAgenda, diaryEntryProblem, addDays, prunedSkip, DIARY_DAYS_PUBLISHED, DIARY_BLOCK_NAME } from '../.tsbuild/workDiary.mjs';
+import { diaryVisits, diaryBusySlots, diaryAgenda, diaryEntryProblem, addDays, prunedSkip, DIARY_DAYS_PUBLISHED, DIARY_BLOCK_NAME,
+  minutesOfTime, timeOfMinutes, weekdayOf, weekStartOf, monthSpanOf, monthGridOf, diaryLanes, diaryGaps, diaryCoveredMinutes, diaryBlocksFromRows, rowsFollowingDate } from '../.tsbuild/workDiary.mjs';
 
 const base = { id: 'e1', clientName: 'משפחת כהן', date: '2026-11-24', startTime: '09:00', hours: 3, price: 270, repeat: 'weekly' };
 
@@ -100,3 +101,81 @@ test('skipped dates: past ones are dropped, the new one is added once', () => {
   assert.deepEqual(prunedSkip(['2026-11-25'], '2026-11-18', '2026-11-25'), ['2026-11-25']);
   assert.deepEqual(prunedSkip(undefined, '2026-11-18'), []);
 });
+
+// ── The diary as a calendar (Ofek, 12.12.2026): day on a line of hours, week, month ──
+
+test('calendar dates: weekday, the Sunday a week starts on, a month and its grid', () => {
+  assert.equal(weekdayOf('2026-12-10'), 4);
+  assert.equal(weekdayOf('2026-12-13'), 0);
+  assert.equal(weekStartOf('2026-12-10'), '2026-12-06');
+  assert.equal(weekStartOf('2026-12-06'), '2026-12-06');
+  assert.deepEqual(monthSpanOf('2026-12-10'), { from: '2026-12-01', days: 31 });
+  assert.deepEqual(monthSpanOf('2028-02-03'), { from: '2028-02-01', days: 29 });
+  const g = monthGridOf('2026-12-10');
+  assert.equal(g.length, 5);
+  assert.deepEqual(g[0], ['', '', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05']);
+  assert.deepEqual(g[4], ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '', '']);
+  assert.ok(g.every((row) => row.length === 7));
+  assert.equal(minutesOfTime('08:30'), 510);
+  assert.equal(timeOfMinutes(1440), '24:00');
+  assert.equal(timeOfMinutes(570), '09:30');
+});
+
+test('a day on a line of hours: overlapping items side by side, free time between them', () => {
+  assert.deepEqual(
+    diaryLanes([{ startTime: '08:00', hours: 3 }, { startTime: '09:00', hours: 1 }, { startTime: '12:00', hours: 2 }, { startTime: '10:00', hours: 2 }]),
+    [{ lane: 0, lanes: 2 }, { lane: 1, lanes: 2 }, { lane: 0, lanes: 1 }, { lane: 1, lanes: 2 }],
+  );
+  // One ends as the next starts: one column, not two.
+  assert.deepEqual(diaryLanes([{ startTime: '08:00', hours: 1 }, { startTime: '09:00', hours: 1 }]), [{ lane: 0, lanes: 1 }, { lane: 0, lanes: 1 }]);
+  assert.deepEqual(
+    diaryGaps([{ startTime: '08:00', hours: 3 }, { startTime: '12:30', hours: 2 }, { startTime: '16:00', hours: 2 }], 480, 1200),
+    [{ s: 660, e: 750 }, { s: 870, e: 960 }, { s: 1080, e: 1200 }],
+  );
+  assert.deepEqual(diaryGaps([], 480, 1200), [{ s: 480, e: 1200 }]);
+  // Today: no free time offered before now.
+  assert.deepEqual(diaryGaps([{ startTime: '08:00', hours: 1 }], 600, 1200), [{ s: 600, e: 1200 }]);
+  // Under an hour is not offered.
+  assert.deepEqual(diaryGaps([{ startTime: '08:00', hours: 1 }, { startTime: '09:30', hours: 1 }], 480, 630), []);
+  // Something after the range: the free time before it stays.
+  assert.deepEqual(diaryGaps([{ startTime: '21:00', hours: 1 }], 480, 1200), [{ s: 480, e: 1200 }]);
+  assert.deepEqual(diaryGaps([{ startTime: '20:00', hours: 1 }, { startTime: '09:00', hours: 1 }], 480, 1200), [{ s: 480, e: 540 }, { s: 600, e: 1200 }]);
+});
+
+test('hours blocked count an overlap once', () => {
+  assert.equal(diaryCoveredMinutes([]), 0);
+  assert.equal(diaryCoveredMinutes([{ startTime: '08:00', hours: 3 }, { startTime: '09:00', hours: 3 }]), 240);
+  assert.equal(diaryCoveredMinutes([{ startTime: '14:00', hours: 1 }, { startTime: '08:00', hours: 2 }]), 180);
+  assert.equal(diaryCoveredMinutes([{ startTime: '08:00', hours: 4 }, { startTime: '09:00', hours: 1 }]), 240);
+  assert.equal(diaryCoveredMinutes([{ startTime: '08:00', hours: 1 }, { startTime: '09:00', hours: 1 }]), 120);
+});
+
+test('several blocks at once: each row on each of its days, no cap on how many', () => {
+  const r = diaryBlocksFromRows([{ days: [0, 2], start: '08:00', end: '11:00' }, { days: [4], start: '16:00', end: '19:00' }], '2026-12-10', 'weekly');
+  assert.equal(r.problem, null);
+  assert.deepEqual(r.entries.map((e) => `${e.date} ${e.startTime} ${e.hours} ${e.repeat}`),
+    ['2026-12-10 16:00 3 weekly', '2026-12-13 08:00 3 weekly', '2026-12-15 08:00 3 weekly']);
+  for (const e of r.entries) assert.equal(diaryEntryProblem(e), null);
+  assert.deepEqual(diaryBlocksFromRows([{ days: [], start: '08:00', end: '11:00' }], '2026-12-10', 'once'), { entries: [], problem: 'days', row: 0 });
+  assert.deepEqual(diaryBlocksFromRows([{ days: [1], start: '08:00', end: '09:00' }, { days: [1], start: '11:00', end: '10:00' }], '2026-12-10', 'once'), { entries: [], problem: 'order', row: 1 });
+  assert.equal(diaryBlocksFromRows([{ days: [1], start: '06:00', end: '19:00' }], '2026-12-10', 'once').problem, 'hours');
+  assert.equal(diaryBlocksFromRows([{ days: [1], start: '20:00', end: '24:00' }], '2026-12-10', 'once').problem, null);
+  // The same block twice is saved once.
+  assert.equal(diaryBlocksFromRows([{ days: [1, 1], start: '08:00', end: '09:00' }, { days: [1], start: '08:00', end: '09:00' }], '2026-12-10', 'once').entries.length, 1);
+  // "למה רק 3? ואם למישהו יש יותר?" — 42 blocks in one save.
+  const rows = Array.from({ length: 6 }, (_, i) => ({ days: [0, 1, 2, 3, 4, 5, 6], start: `${String(6 + i * 3).padStart(2, '0')}:00`, end: `${String(8 + i * 3).padStart(2, '0')}:00` }));
+  const many = diaryBlocksFromRows(rows, '2026-12-10', 'weekly');
+  assert.equal(many.problem, null);
+  assert.equal(many.entries.length, 42);
+});
+
+test('the form date moves: a row still on the old weekday goes with it', () => {
+  // Opened on Saturday 12.12, stepped to Tuesday 15.12: the block is for Tuesday, not the next Saturday.
+  const rows = rowsFollowingDate([{ days: [6], start: '09:00', end: '12:00' }], '2026-12-12', '2026-12-15');
+  assert.deepEqual(rows[0].days, [2]);
+  assert.equal(diaryBlocksFromRows(rows, '2026-12-15', 'once').entries[0].date, '2026-12-15');
+  // Days she picked otherwise stay.
+  assert.deepEqual(rowsFollowingDate([{ days: [1, 3], start: '09:00', end: '12:00' }, { days: [4], start: '09:00', end: '12:00' }, { days: [], start: '09:00', end: '12:00' }], '2026-12-12', '2026-12-15').map((r) => r.days), [[1, 3], [4], []]);
+  assert.deepEqual(rowsFollowingDate([{ days: [6], start: '09:00', end: '12:00' }], '2026-12-12', 'nonsense')[0].days, [6]);
+});
+

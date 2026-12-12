@@ -3,6 +3,7 @@ import { auth, db } from './firebase';
 import { logError } from './logError';
 import { CITY_COORDS } from './jobUtils';
 import { cityFromAddress } from './cityFromAddress';
+import { isBoardJobOfferable } from './bookingActions';
 
 /**
  * The part of a booking that says where the client actually lives.
@@ -234,6 +235,56 @@ export async function withBookingDetails<T extends { id: string; address?: strin
     }
     return { ...b, ...u, ...Object.fromEntries(Object.entries(d).filter(([, v]) => v)) };
   }));
+}
+
+// One attempt per job per session, like the migration above.
+const townTried = new Set<string>();
+
+/**
+ * Give a waiting job with no town its town, from the address in its private half.
+ *
+ * Jobs posted before 12.12.2026 from an address the town reader missed — "הרצל
+ * 5 חריש, קומה 2, דירה 3" — went on the board with an empty addrCity, so the
+ * card showed cleaners neither a town nor a distance, while an urgent request
+ * beside it showed both (Ofek, 12.12.2026). The same gap followed the job into
+ * the provider's hands: taken off the board, or booked with her directly, it
+ * waited for her yes with "—" where the town goes — and the town is all she
+ * may see before that yes (Ofek, 12.12.2026). Only the client may write the
+ * job, so the client's own screen fills it in, quietly, once. Only a job still
+ * waiting (pending, its hour ahead), and only when its address names a town.
+ */
+export async function healJobTown(b: {
+  id: string;
+  open?: boolean;
+  status?: string;
+  addrCity?: string;
+  clientUid?: string;
+  bookingDate?: string;
+  startTime?: string;
+}): Promise<boolean> {
+  // On the board or in a provider's hands, before her yes. After it she reads
+  // the whole address, and a settled job is the client's history.
+  if (b.status !== 'pending') return false;
+  // A job whose hour has passed is decided by nobody: a read for nothing.
+  if (!isBoardJobOfferable(b)) return false;
+  if (cityFromAddress(String(b.addrCity || ''), CITY_COORDS)) return false;
+  if (!b.clientUid || b.clientUid !== auth.currentUser?.uid) return false;
+  if (townTried.has(b.id)) return false;
+  townTried.add(b.id);
+  try {
+    const d = await fetchBookingDetails(b.id);
+    const town = cityFromAddress(String(d.address || d.addrStreet || ''), CITY_COORDS);
+    // A town from the list only. The reader also accepts a town it does not
+    // list, after a house number — and on these old addresses that was "משפחת
+    // כהן" or "דלת שמאל", published to every account on a board document
+    // (review 12.12.2026). A listed town is also the only one with a distance.
+    if (!town || !CITY_COORDS[town]) return false;
+    await updateDoc(doc(db, 'bookings', b.id), { addrCity: town });
+    return true;
+  } catch (err) {
+    logError('bookingDetails/healTown', err);
+    return false;
+  }
 }
 
 /**

@@ -1990,14 +1990,56 @@ test('israelNow reads the wall clock in Israel', () => {
 // whole address, and a place nobody listed still comes through.
 test('the provider sees the town of a booking before she approves it', () => {
   const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
-  assert.match(home, /const placeForCleaner = cityFromAddress\(address, CITY_COORDS\) \|\| addrCity\.trim\(\);/);
+  assert.match(home, /const placeForCleaner = cityFromAddress\(address, CITY_COORDS\);/);
   assert.match(home, /addrCity: placeForCleaner, addrPrivate,/);
   const known = { 'תל אביב': 1, 'חיפה': 1 };
   assert.equal(cityFromAddress('הרצל 5, תל אביב, קומה 2, דירה 3', known), 'תל אביב');
   assert.equal(cityFromAddress('הרצל 5, כפר תבור, בית פרטי', known), 'כפר תבור');
   assert.equal(cityFromAddress('הרצל 5, קומה 2, דירה 3', known), '');
   const profile = readFileSync(new URL('../app/profile.tsx', import.meta.url), 'utf8');
-  assert.match(profile, /\) : forCleaner && b\.addrCity \? \(/, 'her booking card shows the town while the street is hidden');
+  assert.match(profile, /\) : forCleaner && \(b\.addrCity \|\| b\.status === 'pending'\) \? \(/, 'her booking card shows the town while the street is hidden');
+});
+
+// "Street and number" with no town was accepted, and the booking reached her
+// with a blank line where the town goes (Ofek, 12.12.2026). No town, no
+// booking — and none for an urgent request, whose town is all she sees either.
+test('an address with no town is turned back, and her card has no blank line', () => {
+  const known = { 'תל אביב': 1, 'רמת גן': 1 };
+  // What the booking form builds from one line, a floor and a flat.
+  assert.equal(cityFromAddress('הרצל 5, קומה 2, דירה 3', known), '');
+  assert.equal(cityFromAddress('הרצל 5, בית פרטי', known), '');
+  assert.equal(cityFromAddress('הרצל 5', known), '');
+  // A town after the street, with or without a comma, and one nobody listed.
+  assert.equal(cityFromAddress('הרצל 5 רמת גן, קומה 2, דירה 3', known), 'רמת גן');
+  assert.equal(cityFromAddress('הרצל 5, קציר, בית פרטי', known), 'קציר');
+  // Review, 12.12.2026. Spelt otherwise or not listed, after the number: still the town.
+  assert.equal(cityFromAddress('הרצל 5 פתח תקווה', known), 'פתח תקווה');
+  assert.equal(cityFromAddress('Herzl 5 Ramat Gan', known), 'Ramat Gan');
+  assert.equal(cityFromAddress('רמת גן הרצל 5', known), 'רמת גן');
+  // A street named after a town, an entrance, a corner, the country: no town.
+  const withSderot = { ...known, 'שדרות': 1, 'ירושלים': 1, 'חריש': 1, 'מגדל': 1 };
+  for (const a of ['שדרות רוטשילד 5', 'ירושלים 5', 'הרצל 5, כניסה ב', 'הרצל 5 כניסה ב', 'הרצל 5א', 'הרצל 5 פינת ביאליק', 'הרצל 5, ישראל']) {
+    assert.equal(cityFromAddress(a, withSderot), '', a);
+  }
+  assert.equal(cityFromAddress('חריש שדרות ירושלים 5', withSderot), 'חריש');
+  assert.equal(cityFromAddress('הרצל 5 שדרות', withSderot), 'שדרות');
+  // A town in a later part still wins over a word in the first.
+  assert.equal(cityFromAddress('הרצל 5 מגדל ב, קציר', withSderot), 'קציר');
+  assert.equal(cityFromAddress('הרצל 5, רמת גן, ישראל', withSderot), 'רמת גן');
+  const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
+  const at = home.indexOf('const placeForCleaner = ');
+  assert.ok(at > 0);
+  assert.match(home.slice(at, at + 600), /if \(!placeForCleaner\) \{ setAddrEditMode\(true\); return Alert\.alert\(t\.error, \(t as any\)\.addressNeedsCity\); \}/);
+  assert.ok(home.indexOf('if (!placeForCleaner)') < home.indexOf('bookingBatch.set(bookingRef, {'), 'refused before anything is written');
+  assert.match(home, /const urgentAddrOk = urgentAddrFull && !!cityFromAddress\(urgentAddress, CITY_COORDS\);/);
+  assert.match(home, /if \(!cityFromAddress\(urgentAddress, CITY_COORDS\)\)\n\s+return Alert\.alert\(t\.error, \(t as any\)\.addressNeedsCity\);/);
+  // A board job too: the town is all it shows of the address.
+  assert.match(home, /const postTown = cityFromAddress\(city, CITY_COORDS\);\n\s+const valid = types\.length > 0 && !!postTown &&/);
+  const profile = readFileSync(new URL('../app/profile.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(profile, /\{cityOf\(t, [\w.]+addrCity\)\}\{'\\n'\}/, 'no town, no empty line above the note');
+  const tr = readFileSync(new URL('../lib/translations.ts', import.meta.url), 'utf8');
+  const block = tr.slice(tr.indexOf('const ADDRESS_CITY_EXTRA'), tr.indexOf('for (const L of Object.keys(ADDRESS_CITY_EXTRA))'));
+  for (const L of ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk']) assert.match(block, new RegExp(`\\n  ${L}: \\{ addressNeedsCity: '[^']+' \\},`), L);
 });
 
 // 20:00 is the latest start in both products (Ofek, 2.12.2026), whatever her
@@ -2012,4 +2054,144 @@ test('no booking starts after 20:00, even when her day runs later', async () => 
   const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
   assert.match(home, /busy: busyWindowsOn\(cleanerSlots \?\? \[\], ymd\(d\)\),\n\s*cap: MAX_BOOKING_HOUR,/);
   assert.match(home, /const POST_LAST_HOUR = 20;/);
+});
+
+test('"after you approve" only on a booking still waiting, and no bare "?" for a name', () => {
+  const profile = readFileSync(new URL('../app/profile.tsx', import.meta.url), 'utf8');
+  // The town-only card: the note is for a pending booking. A confirmed one whose
+  // address had not loaded said "the full address appears after you approve".
+  assert.match(profile, /\{b\.status === 'pending' && <T style=\{\{ fontSize: 12, color: C\.textMid \}\}>\{t\.addressAfterApproval\}<\/T>\}/);
+  const messages = readFileSync(new URL('../app/messages.tsx', import.meta.url), 'utf8');
+  // An unknown name reads "משתמש" (defaultUserName), as on the website.
+  assert.match(messages, /const shownName = \(n\?: string\) => \(n && n !== '\?' \? n : \(\(t as any\)\.defaultUserName \|\| 'משתמש'\)\)/);
+  assert.match(messages, /<T style=\{s\.convName\}>\{shownName\(item\.otherName\)\}<\/T>/);
+  assert.doesNotMatch(messages, /<T style=\{s\.convName\}>\{item\.otherName\}<\/T>/);
+  const tr = readFileSync(new URL('../lib/translations.ts', import.meta.url), 'utf8');
+  const block = tr.slice(tr.indexOf('const DEFAULT_USER_EXTRA'), tr.indexOf('for (const L of Object.keys(DEFAULT_USER_EXTRA))'));
+  for (const L of ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk']) assert.match(block, new RegExp(`\\b${L}: \\{ defaultUserName: '`));
+});
+
+test('the confirm sheet closes once its booking stops waiting', () => {
+  // The client cancelled while the provider had "הזמנה חדשה ממתינה לאישורך" open:
+  // the sheet stayed, offering "אשר הזמנה" on a cancelled booking (12.12.2026).
+  const profile = readFileSync(new URL('../app/profile.tsx', import.meta.url), 'utf8');
+  assert.match(profile, /setPendingConfirmBooking\(\(cur: any\) => \{\s*if \(!cur \|\| cur\.urgentUnclaimed\) return cur;\s*const live = incomingBks\.find\(\(b: any\) => b\.id === cur\.id\);\s*if \(live && live\.status && live\.status !== 'pending'\) return null;/);
+  // And it takes the town the client's screen fills in while it is open
+  // (lib/bookingDetails healJobTown) — the rest of the sheet's booking kept.
+  assert.match(profile, /if \(live\?\.addrCity && live\.addrCity !== cur\.addrCity\) return \{ \.\.\.cur, addrCity: live\.addrCity \};\s*return cur;\s*\}\);\s*\}, \[incomingBks, cleanerBksState\]\);/);
+  // Gone from her list (handed back on another device): closed as well.
+  assert.match(profile, /if \(!live && cleanerBksState === 'ready'\) return null;/);
+  // The home screen's popup does the same.
+  const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
+  assert.match(home, /setNewBookingModal\(\(cur: any\) => \(cur && !pendingDocs\.some\(b => b\.id === cur\.id\) \? null : cur\)\)/);
+});
+
+test('a waiting job with no town gets it from its own address, on the client screen', () => {
+  // Ofek 12.12.2026: a "ניקיון בזמן שלך" card showed no town while the urgent one
+  // beside it did — the job was posted before a town was required. And the same
+  // job, taken or booked directly, waited for the provider's yes with "—" in the
+  // chat where the town goes.
+  const lib = readFileSync(new URL('../lib/bookingDetails.ts', import.meta.url), 'utf8');
+  const heal = lib.slice(lib.indexOf('export async function healJobTown'), lib.indexOf('export async function migrateOpenJobDetails'));
+  // Any job still waiting (on the board or with a provider), only its own client,
+  // only when a town is found.
+  assert.match(heal, /if \(b\.status !== 'pending'\) return false;/);
+  assert.doesNotMatch(heal, /b\.open !== true/);
+  assert.match(heal, /if \(!b\.clientUid \|\| b\.clientUid !== auth\.currentUser\?\.uid\) return false;/);
+  assert.match(heal, /const town = cityFromAddress\(String\(d\.address \|\| d\.addrStreet \|\| ''\), CITY_COORDS\);/);
+  // A listed town only — "משפחת כהן" from an old address is not one (review 12.12.2026).
+  assert.match(heal, /if \(!town \|\| !CITY_COORDS\[town\]\) return false;\s*await updateDoc\(doc\(db, 'bookings', b\.id\), \{ addrCity: town \}\);/);
+  // And not for a job whose hour has passed.
+  assert.match(heal, /if \(!isBoardJobOfferable\(b\)\) return false;/);
+  const profile = readFileSync(new URL('../app/profile.tsx', import.meta.url), 'utf8');
+  assert.match(profile, /docs\.forEach\(\(b: any\) => \{ void healJobTown\(b\); \}\);/);
+  const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
+  assert.match(home, /bks\.forEach\(\(b: any\) => \{ void healJobTown\(b\); \}\);/);
+});
+
+test('the chat\'s pending bar shows the town and that the address comes after the yes', () => {
+  // Ofek 12.12.2026: the approval screen said "the full address and phone appear
+  // after you approve"; the same booking's bar in the chat said "—".
+  const msgs = readFileSync(new URL('../app/messages.tsx', import.meta.url), 'utf8');
+  const bar = msgs.slice(msgs.indexOf("pendingApprovalBar"), msgs.indexOf('onPress={() => decide(true)}'));
+  assert.match(bar, /\(t as any\)\.addressAfterApproval \?\? 'הכתובת המלאה והטלפון יופיעו אחרי שתאשר\/י את ההזמנה'/);
+  assert.match(bar, /!!b\.addrCity && \(/);
+  assert.doesNotMatch(bar, /addressText\(b\.address, trLang\(\)\) : ''\) \|\| b\.addrCity \|\| '—'/);
+});
+
+test('the board and the new-booking popup are judged against the clock, not the last snapshot', () => {
+  // 12.12.2026: an app left in the background since 10.12 still offered an
+  // urgent request from 10.12 16:00 — nothing in Firestore changed to re-judge it.
+  const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
+  assert.match(home, /\.\.\.openUrgent\.filter\(r => isUrgentRequestLive\(r, at\)\)/);
+  assert.match(home, /\.\.\.openBookings\.filter\(b => isBoardJobOfferable\(b, at\)\)/);
+  assert.match(home, /return start && start\.getTime\(\) <= nowMs \? null : cur;/);
+  const useNow = readFileSync(new URL('../lib/useNow.ts', import.meta.url), 'utf8');
+  assert.match(useNow, /AppState\.addEventListener\('change'/);
+});
+
+test('"on my way" asks first, and only the yes moves the job and tells the client', () => {
+  // Ofek 12.12.2026: the status changed and the push went out on the tap
+  // itself; "לא עכשיו" in the dialog after it took nothing back.
+  const profile = readFileSync(new URL('../app/profile.tsx', import.meta.url), 'utf8');
+  const ask = profile.slice(profile.indexOf('const handleOnWay = '), profile.indexOf('const confirmOnWay = '));
+  assert.doesNotMatch(ask, /updateDoc|notify\(/);
+  assert.match(ask, /\{ text: trNow\('notNowBtn'\), style: 'cancel' \},\s*\{ text: trNow\('yesOnMyWayBtn'\), onPress: \(\) => \{ void confirmOnWay\(b\); \} \},/);
+  const yes = profile.slice(profile.indexOf('const confirmOnWay = '), profile.indexOf('// ─── Cleaner: open chat with client'));
+  // Only from "confirmed", read now; one yes at a time (review 12.12.2026).
+  assert.match(yes, /if \(onWayBusyRef\.current\) return;\s*onWayBusyRef\.current = true;/);
+  assert.match(yes, /const live = await getDoc\(doc\(db, 'bookings', b\.id\)\);\s*if \(String\(live\.data\(\)\?\.status \|\| ''\) !== 'confirmed'\) return;/);
+  assert.match(yes, /await updateDoc\(doc\(db, 'bookings', b\.id\), \{ status: 'onway', onwayAt: now \}\);/);
+  assert.match(yes, /void notify\(\{ event: 'onway', bookingId: b\.id \}\);/);
+  // Maps and WhatsApp stay, after the yes.
+  assert.match(yes, /trNow\('openMapsBtn'\)/);
+  assert.match(yes, /trNow\('sendWhatsappBtn'\)/);
+  const tr = readFileSync(new URL('../lib/translations.ts', import.meta.url), 'utf8');
+  const block = tr.slice(tr.indexOf('const ON_WAY_EXTRA'), tr.indexOf('for (const L of Object.keys(ON_WAY_EXTRA))'));
+  for (const L of ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk']) assert.match(block, new RegExp(`\\b${L}: \\{ yesOnMyWayBtn: `));
+});
+
+test('a town between the house number and a floor or a zip is found, a floor is never a town', () => {
+  // Review 12.12.2026: one-line text with a number looked for a town only after
+  // the last digit, so "הרצל 5 רמת גן קומה 2" came out with none and the forms
+  // refused it; and any text after the number passed for a town nobody listed.
+  const known = { 'תל אביב': 1, 'רמת גן': 1, 'חולון': 1, 'חיפה': 1 };
+  const cases = [
+    ['הרצל 5 רמת גן קומה 2', 'רמת גן'],
+    ['הרצל 5 רמת גן דירה 3', 'רמת גן'],
+    ['הרצל 5 רמת גן 3', 'רמת גן'],
+    ['הרצל 5 תל אביב 6473925', 'תל אביב'],
+    ['הרצל 5, תל אביב 6473925', 'תל אביב'],
+    ['הרצל 5 רמת גן קומה 2, קומה 2, דירה 3', 'רמת גן'],
+    ['הרצל 5 רמת גן, בניין ב', 'רמת גן'],
+    ['הרצל 5 קרקע', ''],
+    ['הרצל 5 בניין ב', ''],
+    ['הרצל 5 בית', ''],
+    ['הרצל 5 אב', ''],
+    ['הרצל 5 ק"ג', ''],
+    ['5 Herzl St', ''],
+    ['12 Rothschild Blvd Tel Aviv', ''],
+    ['רחוב 5 הרצל', ''],
+    // A town the table does not list, after a street, still counts.
+    ['הרצל 5 גן נר', 'גן נר'],
+    ['Herzl 5 Ramat Gan', 'Ramat Gan'],
+    ['הרצל 5 בית שמש', 'בית שמש'],
+    // Who or which door is not a town (third review, 12.12.2026).
+    ['הרצל 5 משפחת כהן', ''],
+    ['הרצל 5 קומה 2 דלת שמאל', ''],
+    ['הרצל 5 קומה 2 דירה 3 אצל כהן', ''],
+    ['הרצל 5 דירה 3 שכונת הדר', ''],
+    // ...but a listed town after those words is still found.
+    ['הרצל 5, שכונת הדר חיפה', 'חיפה'],
+    ['הרצל 5, אצל משפחת כהן חיפה', 'חיפה'],
+    // What a zip code leaves behind is not a town; a zip after the town is not
+    // a house number (second review, 12.12.2026).
+    ['הרצל 5, מיקוד 5252000', ''],
+    ['הרצל 5, ת.ד. 12345', ''],
+    ['רמת גן 52520', 'רמת גן'],
+    ['הרצל 5, בית א\'', ''],
+    ['Rothschild 12 floor', ''],
+    ['Rothschild 12 apt 3', ''],
+  ];
+  for (const [text, want] of cases) assert.equal(cityFromAddress(text, known), want, text);
 });

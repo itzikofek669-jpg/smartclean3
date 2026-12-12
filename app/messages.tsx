@@ -28,7 +28,8 @@ import { fetchBookingDetails } from '../lib/bookingDetails';
 import { pickPhotoUri } from '../lib/JobPhotos';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as FileSystem from 'expo-file-system/legacy';
-import { readVoiceNote, voiceNoteSource, VOICE_RECORDING } from '../lib/voiceNotes';
+import { voiceNoteSource } from '../lib/voiceNotes';
+import { useHoldToRecord } from '../lib/useHoldToRecord';
 import { chatImageUri } from '../lib/photos';
 import { voiceFileName } from '../lib/voiceFile';
 import { Image } from 'expo-image';
@@ -39,7 +40,7 @@ import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
 import { ChatField } from '../lib/ChatField';
 
 // expo-audio — הקלטה והשמעה של הודעות קוליות (SDK 54, מחליף את expo-av)
-import { useAudioRecorder, createAudioPlayer, setAudioModeAsync, AudioModule } from 'expo-audio';
+import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
 
 
@@ -91,11 +92,8 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
   const [selectedMsgs, setSelectedMsgs] = useState<Set<string>>(new Set());
   const [msgSelecting, setMsgSelecting] = useState(false);
   const [deleting, setDeleting]       = useState(false);
-  const [isRecording, setIsRecording] = useState(false);
   const [playingId, setPlayingId]     = useState<string | null>(null);
   const [viewerUri, setViewerUri]     = useState<string | null>(null);
-  const audioRecorder                 = useAudioRecorder(VOICE_RECORDING);
-  const micReadyRef                   = useRef(false);
   const playerRef                     = useRef<any>(null);
 
   // ── הזמנה שממתינה לאישור שלי מול האדם הזה ────────────────────────────────
@@ -222,21 +220,6 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
     }
   };
 
-  // When the mic is already allowed, set up recording as the screen opens so
-  // the first press-and-hold starts at once. Only CHECKED here, never asked:
-  // asking popped the system microphone dialog the moment anyone opened their
-  // messages, before they had pressed the mic. Not yet allowed: the first press
-  // asks (startRecording).
-  useEffect(() => {
-    (async () => {
-      try {
-        const perm = await AudioModule.getRecordingPermissionsAsync();
-        if (!perm.granted) return;
-        await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-        micReadyRef.current = true;
-      } catch (_) {}
-    })();
-  }, []);
   const scrollRef                     = useRef<ScrollView>(null);
   const myUid                         = auth.currentUser?.uid || '';
 
@@ -379,71 +362,39 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
     }
   };
 
-  // Held down right now? The recorder starts only after the permission and setup
-  // awaits; a finger lifted before that reached the stop first, found nothing
-  // recording, and the recording then started and never stopped (review).
-  const recHoldRef = useRef(false);
-  const startRecording = async () => {
-    recHoldRef.current = true;
-    setIsRecording(true);   // instant UI feedback (don't wait on async setup)
+  // Press and hold to record, let go to send (lib/useHoldToRecord). Throws only
+  // when the note itself was not saved.
+  const sendVoice = async (audioBase64: string) => {
+    if (!chatId) return;
+    await addDoc(collection(db, 'chats', chatId, 'messages'), {
+      type: 'audio',
+      audioBase64,
+      fromUid: myUid,
+      createdAt: new Date().toISOString(),
+    });
+    // The note is sent; this only moves the thread up both lists (9.12.2026).
+    // A failed read of her own name is no reason to skip it: no unreadBy, and on
+    // a first message no participants, left a note nobody was told about
+    // (review 12.12.2026).
+    const myName = await getDoc(doc(db, 'users', myUid))
+      .then((d) => d.data()?.name || '...')
+      .catch(() => '...');
     try {
-      if (!micReadyRef.current) {
-        const perm = await AudioModule.requestRecordingPermissionsAsync();
-        if (!perm.granted) { setIsRecording(false); return Alert.alert(t.error, t.micPermDenied); }
-        micReadyRef.current = true;
-      }
-      // playback may have switched the session to playback mode — switch back
-      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-      await audioRecorder.prepareToRecordAsync();
-      if (!recHoldRef.current) { setIsRecording(false); return; }
-      audioRecorder.record();
-    } catch (_) { setIsRecording(false); }
+      await setDoc(doc(db, 'chats', chatId), {
+        participants: [myUid, otherUid].sort(),
+        lastMessage: '🎤',
+        lastMessageAt: new Date().toISOString(),
+        lastSenderUid: myUid,
+        participantNames: { [myUid]: myName, ...(otherName ? { [otherUid]: otherName } : {}) },
+        unreadBy: arrayUnion(otherUid),
+        // הודעה חדשה מחזירה את השרשור לשני הצדדים. מי שהסתיר שיחה וקיבל
+        // תשובה אמור לראות אותה שוב — זו המשמעות של להסתיר, בניגוד למחוק.
+        deletedFor: [],
+      }, { merge: true });
+    } catch (err) { logError('messages:chat', err); }
+    void notify({ event: 'message', chatId });   // an image or a voice note rings like text
   };
-
-  const stopAndSendRecording = async () => {
-    recHoldRef.current = false;
-    if (!audioRecorder.isRecording) { setIsRecording(false); return; }
-    setIsRecording(false);
-    try {
-      await audioRecorder.stop();
-      const uri = audioRecorder.uri;
-      if (!uri || !chatId) return;
-      // קרא כ-base64 — עם תקרת ~30 שניות, ראה lib/voiceNotes.ts
-      let audioBase64: string;
-      try {
-        audioBase64 = await readVoiceNote(uri);
-      } catch (err: any) {
-        if (err?.name === 'VoiceNoteTooLongError') return Alert.alert(t.audioTooLongTitle, t.audioTooLongMsg);
-        return Alert.alert(t.error, t.audioSendError);
-      }
-      try {
-        const myDoc = await getDoc(doc(db, 'users', myUid));
-        const myName = myDoc.data()?.name || '...';
-        await addDoc(collection(db, 'chats', chatId, 'messages'), {
-          type: 'audio',
-          audioBase64,
-          fromUid: myUid,
-          createdAt: new Date().toISOString(),
-        });
-        await setDoc(doc(db, 'chats', chatId), {
-          participants: [myUid, otherUid].sort(),
-          lastMessage: '🎤',
-          lastMessageAt: new Date().toISOString(),
-          lastSenderUid: myUid,
-          participantNames: { [myUid]: myName, ...(otherName ? { [otherUid]: otherName } : {}) },
-          unreadBy: arrayUnion(otherUid),
-          // הודעה חדשה מחזירה את השרשור לשני הצדדים. מי שהסתיר שיחה וקיבל
-          // תשובה אמור לראות אותה שוב — זו המשמעות של להסתיר, בניגוד למחוק.
-          deletedFor: [],
-        }, { merge: true });
-        void notify({ event: 'message', chatId });   // an image or a voice note rings like text
-      } catch (err: any) {
-        Alert.alert(t.error, err?.message || t.audioSendError);
-      }
-    } catch (err: any) {
-      Alert.alert(t.error, t.audioSendError);
-    }
-  };
+  const voice = useHoldToRecord(sendVoice, 'messages:chat', visible ? chatId : '');
 
   const playAudio = async (audioBase64: string | undefined, audioUrl: string | undefined, msgId: string) => {
     // Inline notes only (lib/voiceNotes voiceNoteSource): a URL could point anywhere.
@@ -583,7 +534,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
         ) : (
           <View style={[cs.header, flipSide && { flexDirection: 'row-reverse' }]}>
             <HeaderButton label={trNow('wordBack')} accessibilityLabel={t.a11yBack} onPress={onClose} />
-            <T style={cs.headerTitle}>{t.chatWithPrefix}{otherName}</T>
+            <T style={cs.headerTitle}>{t.chatWithPrefix}{otherName || (t as any).defaultUserName || 'משתמש'}</T>
             <View style={{ width: 72 }} />
           </View>
         )}
@@ -650,9 +601,20 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                     <T style={{ fontSize: 13, color: '#44403C', textAlign: 'right' }}>
                       {b.bookingDate || '—'}  {b.startTime || '--:--'}  {b.hours ?? '—'} {t.hoursUnit}{pay ? `  ${pay}` : ''}
                     </T>
-                    <T style={{ fontSize: 13, color: '#1C1917', textAlign: 'right' }} numberOfLines={2}>
-                      {(b.address ? addressText(b.address, trLang()) : '') || b.addrCity || '—'}
-                    </T>
+                    {/* As the approval screen on the profile: the town, then that the
+                        address comes after the yes (Ofek, 12.12.2026 — here it said "—"). */}
+                    {b.address ? (
+                      <T style={{ fontSize: 13, color: '#1C1917', textAlign: 'right' }} numberOfLines={2}>{addressText(b.address, trLang())}</T>
+                    ) : (
+                      <>
+                        {!!b.addrCity && (
+                          <T style={{ fontSize: 13, color: '#1C1917', textAlign: 'right' }}>
+                            {typeof b.addrCity === 'string' && (t as any).cities && Object.prototype.hasOwnProperty.call((t as any).cities, b.addrCity) ? String((t as any).cities[b.addrCity]) : String(b.addrCity)}
+                          </T>
+                        )}
+                        <T style={{ fontSize: 12, color: '#57534E', textAlign: 'right' }}>{(t as any).addressAfterApproval ?? 'הכתובת המלאה והטלפון יופיעו אחרי שתאשר/י את ההזמנה'}</T>
+                      </>
+                    )}
                     {!!b.notes && (
                       <T style={{ fontSize: 13, color: '#44403C', textAlign: 'right' }} numberOfLines={2}>{b.notes}</T>
                     )}
@@ -787,7 +749,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
             </View>
           ) : (
             <View style={cs.inputRow}>
-              {isRecording && (
+              {voice.recording && (
                 <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
                   <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio}</T>
                 </View>
@@ -805,9 +767,9 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                 textAlign={isRtlNow() ? 'right' : 'left'}
                 onSubmitEditing={send}
                 onPhoto={sendImage}
-                onRecordStart={startRecording}
-                onRecordEnd={stopAndSendRecording}
-                recording={isRecording}
+                onRecordStart={voice.start}
+                onRecordEnd={voice.stop}
+                recording={voice.recording}
               />
             </View>
           )}
@@ -911,6 +873,10 @@ export default function MessagesScreen() {
     return unsub;
   }, [uid]);
 
+  // A conversation whose other side has no name anywhere: "משתמש", as the
+  // website says, not a bare "?" (12.12.2026).
+  const shownName = (n?: string) => (n && n !== '?' ? n : ((t as any).defaultUserName || 'משתמש'));
+
   const openChat = (conv: any) => {
     if (convSelecting) {
       toggleConvSelect(conv.chatId);
@@ -919,7 +885,10 @@ export default function MessagesScreen() {
     openedFromLink.current = false;   // from this list: closing comes back to it
     setActiveChatId(conv.chatId);
     setActiveOtherUid(conv.otherUid);
-    setActiveOtherName(conv.otherName);
+    // The raw name, never the placeholder: the chat writes it into the thread's
+    // participantNames, and a stored "משתמש" would read as her real name from
+    // then on (review 12.12.2026). The header shows the placeholder itself.
+    setActiveOtherName(conv.otherName && conv.otherName !== '?' ? conv.otherName : '');
   };
 
   // Opened from another screen (a card, a booking, a push) through the params:
@@ -1096,10 +1065,10 @@ export default function MessagesScreen() {
                     </View>
                   )}
                   <View style={[s.convAvatar, isSelected && { backgroundColor: '#EF4444' }]}>
-                    <T style={s.convAvatarText}>{(item.otherName || '?').charAt(0).toUpperCase()}</T>
+                    <T style={s.convAvatarText}>{shownName(item.otherName).charAt(0).toUpperCase()}</T>
                   </View>
                   <View style={{ flex: 1 }}>
-                    <T style={s.convName}>{item.otherName}</T>
+                    <T style={s.convName}>{shownName(item.otherName)}</T>
                     <T style={s.convLast} numberOfLines={1}>{chatPreview(item.lastMessage, lang)}</T>
                   </View>
                   <T style={s.convTime}>{fmtTime(item.lastMessageAt)}</T>

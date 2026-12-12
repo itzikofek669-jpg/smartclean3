@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 
 /**
  * The current time as reactive state, re-read on a timer.
@@ -25,7 +26,13 @@ export function useNow(everyMs = 60_000): number {
       setNow(Date.now());
       id = setInterval(() => setNow(Date.now()), everyMs);
     }, everyMs - (Date.now() % everyMs));
-    return () => { clearTimeout(first); if (id !== undefined) clearInterval(id); };
+    // Back from the background, now — not at the next tick. Timers sleep with
+    // the app, and a board left open for two days showed jobs from two days
+    // before until something else moved it (12.12.2026).
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setNow(Date.now());
+    });
+    return () => { clearTimeout(first); if (id !== undefined) clearInterval(id); sub.remove(); };
   }, [everyMs]);
   return now;
 }

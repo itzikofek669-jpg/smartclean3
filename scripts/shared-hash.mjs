@@ -78,6 +78,8 @@ export const SHARED = [
   // "התפנה לי מקום" (21.11.2026): which openings are on offer and what may be put up.
   { name: 'freeSlots',      app: 'lib/freeSlots.ts',      web: 'src/lib/freeSlots.ts' },
   { name: 'addressText',    app: 'lib/addressText.ts',    web: 'src/lib/addressText.ts' },
+  { name: 'nextJob',        app: 'lib/nextJob.ts',        web: 'src/lib/nextJob.ts' },
+  { name: 'navigate',       app: 'lib/navigate.ts',       web: 'src/lib/navigate.ts' },
   // The guard itself. Two copies of this script that disagree are two
   // different ideas of what "in step" means.
   { name: 'sharedHash',     app: 'scripts/shared-hash.mjs', web: 'scripts/shared-hash.mjs' },

@@ -7090,3 +7090,176 @@ const UX_REVIEW_EXTRA: Record<string, Record<string, string>> = {
 for (const L of Object.keys(UX_REVIEW_EXTRA)) {
   Object.assign((translations as any)[L], UX_REVIEW_EXTRA[L]);
 }
+
+// Hold-to-record (lib/useHoldToRecord, 9.12.2026): a tap says how it works, and
+// a recorder that will not start says so instead of doing nothing.
+const VOICE_HOLD_EXTRA: Record<string, Record<string, string>> = {
+  he: { holdToRecord: 'החזק את המיקרופון לחוץ כדי להקליט, ושחרר כדי לשלוח', recordStartError: 'לא ניתן להתחיל הקלטה. ייתכן שאפליקציה אחרת משתמשת במיקרופון' },
+  en: { holdToRecord: 'Hold the mic to record, release to send', recordStartError: "Couldn't start recording. Another app may be using the microphone" },
+  ru: { holdToRecord: 'Удерживайте микрофон, чтобы записать, и отпустите, чтобы отправить', recordStartError: 'Не удалось начать запись. Возможно, микрофон занят другим приложением' },
+  ar: { holdToRecord: 'اضغط مطولاً على الميكروفون للتسجيل، وارفع إصبعك للإرسال', recordStartError: 'تعذّر بدء التسجيل. ربما يستخدم تطبيق آخر الميكروفون' },
+  fr: { holdToRecord: 'Maintenez le micro pour enregistrer, relâchez pour envoyer', recordStartError: "Impossible de démarrer l'enregistrement. Une autre application utilise peut-être le micro" },
+  hi: { holdToRecord: 'रिकॉर्ड करने के लिए माइक दबाकर रखें, भेजने के लिए छोड़ दें', recordStartError: 'रिकॉर्डिंग शुरू नहीं हो सकी। शायद कोई दूसरा ऐप माइक्रोफ़ोन इस्तेमाल कर रहा है' },
+  uk: { holdToRecord: 'Утримуйте мікрофон, щоб записати, і відпустіть, щоб надіслати', recordStartError: 'Не вдалося почати запис. Можливо, мікрофон використовує інший застосунок' },
+};
+for (const L of Object.keys(VOICE_HOLD_EXTRA)) {
+  Object.assign((translations as any)[L], VOICE_HOLD_EXTRA[L]);
+}
+
+// An address with no town is turned back (12.12.2026): the town is what the
+// provider sees before she approves or takes the job.
+const ADDRESS_CITY_EXTRA: Record<string, Record<string, string>> = {
+  he: { addressNeedsCity: 'יש לכתוב גם עיר או יישוב, למשל: הרצל 5, רמת גן' },
+  en: { addressNeedsCity: 'Please add the city or town too, e.g. Herzl 5, Ramat Gan' },
+  ru: { addressNeedsCity: 'Укажите также город или населённый пункт, например: Герцль 5, Рамат-Ган' },
+  ar: { addressNeedsCity: 'يرجى كتابة المدينة أو البلدة أيضًا، مثلًا: هرتسل 5، رمات غان' },
+  fr: { addressNeedsCity: 'Ajoutez aussi la ville ou la localité, par ex. : Herzl 5, Ramat Gan' },
+  hi: { addressNeedsCity: 'कृपया शहर या कस्बा भी लिखें, जैसे: हर्ज़ल 5, रामत गान' },
+  uk: { addressNeedsCity: 'Вкажіть також місто або населений пункт, наприклад: Герцль 5, Рамат-Ган' },
+};
+for (const L of Object.keys(ADDRESS_CITY_EXTRA)) {
+  Object.assign((translations as any)[L], ADDRESS_CITY_EXTRA[L]);
+}
+
+// A conversation whose other side has no name: the website's word (12.12.2026).
+const DEFAULT_USER_EXTRA: Record<string, Record<string, string>> = {
+  he: { defaultUserName: 'משתמש' },
+  en: { defaultUserName: 'User' },
+  ru: { defaultUserName: 'Пользователь' },
+  ar: { defaultUserName: 'مستخدم' },
+  fr: { defaultUserName: 'Utilisateur' },
+  hi: { defaultUserName: 'उपयोगकर्ता' },
+  uk: { defaultUserName: 'Користувач' },
+};
+for (const L of Object.keys(DEFAULT_USER_EXTRA)) {
+  Object.assign((translations as any)[L], DEFAULT_USER_EXTRA[L]);
+}
+
+// "On my way" asks first, and only the yes tells the client (12.12.2026).
+const ON_WAY_EXTRA: Record<string, Record<string, string>> = {
+  he: { yesOnMyWayBtn: 'כן, אני בדרך', onWaySentMsg: 'הלקוח קיבל הודעה שאת/ה בדרך.' },
+  en: { yesOnMyWayBtn: "Yes, I'm on my way", onWaySentMsg: 'The client was told you are on your way.' },
+  ru: { yesOnMyWayBtn: 'Да, я еду', onWaySentMsg: 'Клиент получил уведомление, что вы в пути.' },
+  ar: { yesOnMyWayBtn: 'نعم، أنا في الطريق', onWaySentMsg: 'تم إبلاغ العميل بأنك في الطريق.' },
+  fr: { yesOnMyWayBtn: 'Oui, je suis en route', onWaySentMsg: 'Le client a été prévenu que vous êtes en route.' },
+  hi: { yesOnMyWayBtn: 'हाँ, मैं रास्ते में हूँ', onWaySentMsg: 'क्लाइंट को सूचना दे दी गई है कि आप रास्ते में हैं।' },
+  // uk alone had no closeBtn: the dialog's button read 'סגור'.
+  uk: { yesOnMyWayBtn: 'Так, я їду', onWaySentMsg: 'Клієнт отримав повідомлення, що ви в дорозі.', closeBtn: 'Закрити' },
+};
+for (const L of Object.keys(ON_WAY_EXTRA)) {
+  Object.assign((translations as any)[L], ON_WAY_EXTRA[L]);
+}
+
+// The diary as a calendar, and several blocks at once (Ofek, 12.12.2026).
+const DIARY_CAL_EXTRA: Record<string, Record<string, string>> = {
+  he: {
+    diaryViewDay: 'יום', diaryViewWeek: 'שבוע', diaryViewMonth: 'חודש',
+    diaryAddBlockBtn: 'חסימת שעות לעבודה פרטית',
+    diaryAddHint: 'רק אתה רואה את החסימות. בשעות האלה לקוחות לא יוכלו להזמין אותך.',
+    diaryFormExplain: 'רק אתה רואה את החסימות. בשעות האלה לקוחות לא יוכלו להזמין אותך, והכל נרשם לך ביומן.',
+    diaryBlockN: 'חסימה {n}', diaryAddAnother: 'הוספת חסימה נוספת', diaryUntil: 'עד', diaryRemoveBlock: 'הסרת החסימה',
+    diaryDaysLabel: 'באילו ימים', diaryHoursRange: 'שעות',
+    diarySaveCount: 'שמירה · {n} חסימות', diarySaveOneBlock: 'שמירה · חסימה אחת',
+    diaryErrDays: 'בחרו לפחות יום אחד', diaryErrOrder: 'שעת הסיום צריכה להיות אחרי שעת ההתחלה', diaryErrInBlock: 'חסימה {n}: {err}',
+    diaryGapFree: 'פנוי · {h}', diaryPrivateTitle: 'עבודה פרטית', diaryOnlyYou: 'רק אתה רואה',
+    diaryPendingCount: '{n} ממתינות לאישורך', diaryPendingOne: 'אחת ממתינה לאישורך', diaryBlockedHours: '{h} חסומות',
+    diaryNothingDay: 'אין עבודות ביום הזה', diaryNothingRange: 'אין עבודות בתקופה הזו', diaryToApprove: 'לאישור', diaryMore: 'ועוד {n}',
+    diaryPrev: 'הקודם', diaryNext: 'הבא', diaryWeekFree: 'פנוי', diaryOneHour: 'שעה אחת', diaryTwoHours: 'שעתיים',
+  },
+  en: {
+    diaryViewDay: 'Day', diaryViewWeek: 'Week', diaryViewMonth: 'Month',
+    diaryAddBlockBtn: 'Block hours for private work',
+    diaryAddHint: 'Only you see your blocks. Clients cannot book you in these hours.',
+    diaryFormExplain: 'Only you see your blocks. Clients cannot book you in these hours, and everything is kept in your diary.',
+    diaryBlockN: 'Block {n}', diaryAddAnother: 'Add another block', diaryUntil: 'to', diaryRemoveBlock: 'Remove block',
+    diaryDaysLabel: 'Which days', diaryHoursRange: 'Hours',
+    diarySaveCount: 'Save · {n} blocks', diarySaveOneBlock: 'Save · 1 block',
+    diaryErrDays: 'Choose at least one day', diaryErrOrder: 'The end time must be after the start time', diaryErrInBlock: 'Block {n}: {err}',
+    diaryGapFree: 'Free · {h}', diaryPrivateTitle: 'Private work', diaryOnlyYou: 'Only you see this',
+    diaryPendingCount: '{n} awaiting your approval', diaryPendingOne: '1 awaiting your approval', diaryBlockedHours: '{h} blocked',
+    diaryNothingDay: 'No jobs on this day', diaryNothingRange: 'No jobs in this period', diaryToApprove: 'Approve', diaryMore: '+{n} more',
+    diaryPrev: 'Previous', diaryNext: 'Next', diaryWeekFree: 'Free', diaryOneHour: '1 hour', diaryTwoHours: '2 hours',
+  },
+  ru: {
+    diaryViewDay: 'День', diaryViewWeek: 'Неделя', diaryViewMonth: 'Месяц',
+    diaryAddBlockBtn: 'Заблокировать часы для частной работы',
+    diaryAddHint: 'Блокировки видите только вы. В эти часы клиенты не смогут вас заказать.',
+    diaryFormExplain: 'Блокировки видите только вы. В эти часы клиенты не смогут вас заказать, и всё сохраняется в вашем дневнике.',
+    diaryBlockN: 'Блокировка {n}', diaryAddAnother: 'Добавить ещё блокировку', diaryUntil: 'до', diaryRemoveBlock: 'Убрать блокировку',
+    diaryDaysLabel: 'В какие дни', diaryHoursRange: 'Часы',
+    diarySaveCount: 'Сохранить · {n} блокировок', diarySaveOneBlock: 'Сохранить · 1 блокировка',
+    diaryErrDays: 'Выберите хотя бы один день', diaryErrOrder: 'Время окончания должно быть позже начала', diaryErrInBlock: 'Блокировка {n}: {err}',
+    diaryGapFree: 'Свободно · {h}', diaryPrivateTitle: 'Частная работа', diaryOnlyYou: 'Видите только вы',
+    diaryPendingCount: '{n} ждут вашего подтверждения', diaryPendingOne: '1 ждёт вашего подтверждения', diaryBlockedHours: '{h} заблокировано',
+    diaryNothingDay: 'В этот день нет работ', diaryNothingRange: 'В этот период нет работ', diaryToApprove: 'Подтвердить', diaryMore: 'и ещё {n}',
+    diaryPrev: 'Назад', diaryNext: 'Вперёд', diaryWeekFree: 'Свободно', diaryOneHour: '1 час', diaryTwoHours: '2 часа',
+  },
+  ar: {
+    diaryViewDay: 'يوم', diaryViewWeek: 'أسبوع', diaryViewMonth: 'شهر',
+    diaryAddBlockBtn: 'حجب ساعات لعمل خاص',
+    diaryAddHint: 'أنت فقط ترى الساعات المحجوبة. لن يتمكن العملاء من حجزك في هذه الساعات.',
+    diaryFormExplain: 'أنت فقط ترى الساعات المحجوبة. لن يتمكن العملاء من حجزك في هذه الساعات، وكل شيء يُسجَّل في مفكرتك.',
+    diaryBlockN: 'حجب {n}', diaryAddAnother: 'إضافة حجب آخر', diaryUntil: 'حتى', diaryRemoveBlock: 'إزالة الحجب',
+    diaryDaysLabel: 'في أي أيام', diaryHoursRange: 'الساعات',
+    diarySaveCount: 'حفظ · {n} حجوبات', diarySaveOneBlock: 'حفظ · حجب واحد',
+    diaryErrDays: 'اختر يومًا واحدًا على الأقل', diaryErrOrder: 'يجب أن يكون وقت الانتهاء بعد وقت البدء', diaryErrInBlock: 'حجب {n}: {err}',
+    diaryGapFree: 'متاح · {h}', diaryPrivateTitle: 'عمل خاص', diaryOnlyYou: 'أنت فقط ترى هذا',
+    diaryPendingCount: '{n} بانتظار موافقتك', diaryPendingOne: 'واحد بانتظار موافقتك', diaryBlockedHours: '{h} محجوبة',
+    diaryNothingDay: 'لا توجد أعمال في هذا اليوم', diaryNothingRange: 'لا توجد أعمال في هذه الفترة', diaryToApprove: 'للموافقة', diaryMore: 'و{n} أخرى',
+    diaryPrev: 'السابق', diaryNext: 'التالي', diaryWeekFree: 'متاح', diaryOneHour: 'ساعة واحدة', diaryTwoHours: 'ساعتان',
+  },
+  fr: {
+    diaryViewDay: 'Jour', diaryViewWeek: 'Semaine', diaryViewMonth: 'Mois',
+    diaryAddBlockBtn: 'Bloquer des heures pour un travail privé',
+    diaryAddHint: 'Vous seul voyez vos blocages. Les clients ne peuvent pas vous réserver sur ces heures.',
+    diaryFormExplain: 'Vous seul voyez vos blocages. Les clients ne peuvent pas vous réserver sur ces heures, et tout est noté dans votre agenda.',
+    diaryBlockN: 'Blocage {n}', diaryAddAnother: 'Ajouter un autre blocage', diaryUntil: 'à', diaryRemoveBlock: 'Retirer le blocage',
+    diaryDaysLabel: 'Quels jours', diaryHoursRange: 'Heures',
+    diarySaveCount: 'Enregistrer · {n} blocages', diarySaveOneBlock: 'Enregistrer · 1 blocage',
+    diaryErrDays: 'Choisissez au moins un jour', diaryErrOrder: "L'heure de fin doit être après l'heure de début", diaryErrInBlock: 'Blocage {n} : {err}',
+    diaryGapFree: 'Libre · {h}', diaryPrivateTitle: 'Travail privé', diaryOnlyYou: 'Visible par vous seul',
+    diaryPendingCount: '{n} en attente de votre accord', diaryPendingOne: '1 en attente de votre accord', diaryBlockedHours: '{h} bloquées',
+    diaryNothingDay: 'Aucun travail ce jour-là', diaryNothingRange: 'Aucun travail sur cette période', diaryToApprove: 'À valider', diaryMore: '+{n} autres',
+    diaryPrev: 'Précédent', diaryNext: 'Suivant', diaryWeekFree: 'Libre', diaryOneHour: '1 heure', diaryTwoHours: '2 heures',
+  },
+  hi: {
+    diaryViewDay: 'दिन', diaryViewWeek: 'सप्ताह', diaryViewMonth: 'महीना',
+    diaryAddBlockBtn: 'निजी काम के लिए घंटे ब्लॉक करें',
+    diaryAddHint: 'ब्लॉक केवल आप देखते हैं। इन घंटों में ग्राहक आपको बुक नहीं कर पाएंगे।',
+    diaryFormExplain: 'ब्लॉक केवल आप देखते हैं। इन घंटों में ग्राहक आपको बुक नहीं कर पाएंगे, और सब कुछ आपकी डायरी में दर्ज रहता है।',
+    diaryBlockN: 'ब्लॉक {n}', diaryAddAnother: 'एक और ब्लॉक जोड़ें', diaryUntil: 'से', diaryRemoveBlock: 'ब्लॉक हटाएं',
+    diaryDaysLabel: 'किन दिनों', diaryHoursRange: 'घंटे',
+    diarySaveCount: 'सहेजें · {n} ब्लॉक', diarySaveOneBlock: 'सहेजें · 1 ब्लॉक',
+    diaryErrDays: 'कम से कम एक दिन चुनें', diaryErrOrder: 'समाप्ति का समय शुरुआत के बाद होना चाहिए', diaryErrInBlock: 'ब्लॉक {n}: {err}',
+    diaryGapFree: 'खाली · {h}', diaryPrivateTitle: 'निजी काम', diaryOnlyYou: 'केवल आप देखते हैं',
+    diaryPendingCount: '{n} आपकी मंज़ूरी के इंतज़ार में', diaryPendingOne: '1 आपकी मंज़ूरी के इंतज़ार में', diaryBlockedHours: '{h} ब्लॉक',
+    diaryNothingDay: 'इस दिन कोई काम नहीं', diaryNothingRange: 'इस अवधि में कोई काम नहीं', diaryToApprove: 'मंज़ूरी दें', diaryMore: '+{n} और',
+    diaryPrev: 'पिछला', diaryNext: 'अगला', diaryWeekFree: 'खाली', diaryOneHour: '1 घंटा', diaryTwoHours: '2 घंटे',
+  },
+  uk: {
+    diaryViewDay: 'День', diaryViewWeek: 'Тиждень', diaryViewMonth: 'Місяць',
+    diaryAddBlockBtn: 'Заблокувати години для приватної роботи',
+    diaryAddHint: 'Блокування бачите лише ви. У ці години клієнти не зможуть вас замовити.',
+    diaryFormExplain: 'Блокування бачите лише ви. У ці години клієнти не зможуть вас замовити, і все зберігається у вашому щоденнику.',
+    diaryBlockN: 'Блокування {n}', diaryAddAnother: 'Додати ще блокування', diaryUntil: 'до', diaryRemoveBlock: 'Прибрати блокування',
+    diaryDaysLabel: 'У які дні', diaryHoursRange: 'Години',
+    diarySaveCount: 'Зберегти · {n} блокувань', diarySaveOneBlock: 'Зберегти · 1 блокування',
+    diaryErrDays: 'Оберіть хоча б один день', diaryErrOrder: 'Час завершення має бути пізніше за початок', diaryErrInBlock: 'Блокування {n}: {err}',
+    diaryGapFree: 'Вільно · {h}', diaryPrivateTitle: 'Приватна робота', diaryOnlyYou: 'Бачите лише ви',
+    diaryPendingCount: '{n} чекають на ваше підтвердження', diaryPendingOne: '1 чекає на ваше підтвердження', diaryBlockedHours: '{h} заблоковано',
+    diaryNothingDay: 'У цей день немає робіт', diaryNothingRange: 'У цей період немає робіт', diaryToApprove: 'Підтвердити', diaryMore: 'і ще {n}',
+    diaryPrev: 'Назад', diaryNext: 'Далі', diaryWeekFree: 'Вільно', diaryOneHour: '1 година', diaryTwoHours: '2 години',
+  },
+};
+const DIARY_MONTHS: Record<string, string[]> = {
+  he: ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'],
+  en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+  ru: ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'],
+  ar: ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'],
+  fr: ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'],
+  hi: ['जनवरी', 'फ़रवरी', 'मार्च', 'अप्रैल', 'मई', 'जून', 'जुलाई', 'अगस्त', 'सितंबर', 'अक्टूबर', 'नवंबर', 'दिसंबर'],
+  uk: ['Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень', 'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'],
+};
+for (const L of Object.keys(DIARY_CAL_EXTRA)) {
+  Object.assign((translations as any)[L], DIARY_CAL_EXTRA[L], { diaryMonths: DIARY_MONTHS[L] });
+}
