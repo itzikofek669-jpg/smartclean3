@@ -55,6 +55,7 @@ import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import { collection, addDoc, getDocs, query, where, doc, getDoc, setDoc, onSnapshot, orderBy, updateDoc, arrayUnion, arrayRemove, runTransaction, writeBatch } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
+import { useScreenCovered } from '../lib/screenCover';
 import { setAnnouncedBooking, getAnnouncedBooking } from '../lib/confirmPresence';
 import {
   getSavedAddresses, upsertStructuredAddress, setPrimaryAddress, deleteAddressById,
@@ -4472,6 +4473,86 @@ function searchPlaceOf(query: string, lang: string, nameOf: (city: string) => st
 }
 
 // ─── Main screen ──────────────────────────────────────────────────────────────
+/**
+ * Home's windows, one at a time.
+ *
+ * iOS will not present a Modal while another is still presented or dismissing,
+ * and React Native never retries: the window is lost, its state stays set, and
+ * whatever waits on that state waits for good. In the simulator (13.12.2026)
+ * the help was open when an urgent request came in — neither was left on
+ * screen, and "הסבר" did nothing. So:
+ *  - the first window that wants to show, in the order given, shows, and stays
+ *    until it no longer wants to;
+ *  - the next one shows `gap` ms after the last has gone;
+ *  - nothing shows while `hold.hard` (home not the screen in front, a gate over
+ *    it), nor while `hold.soft` (another sheet of home: booking, chat…) — but
+ *    that one only for SOFT_HOLD_MAX_MS: a sheet's state left set with nothing
+ *    on screen must not silence every window for the rest of the session;
+ *  - each window reports `onShow`; one not shown within WINDOW_RETRY_MS was
+ *    refused — it is hidden and asked for again after the gap (React Native
+ *    presents again only on a false → true change).
+ * `busy` says a window is up, waiting, or just gone — other sheets wait on it.
+ */
+const WINDOW_RETRY_MS = 1500;
+const SOFT_HOLD_MAX_MS = 30000;
+function useWindowQueue(
+  wants: ReadonlyArray<readonly [string, boolean]>,
+  hold: { hard: boolean; soft: boolean },
+  gap = 500,
+): { shown: string | null; busy: boolean; onShow: (name: string) => void } {
+  const [active, setActive] = useState<string | null>(null);
+  const [settled, setSettled] = useState(true);
+  const [onScreen, setOnScreen] = useState<string | null>(null);
+  const first = wants.find(([, w]) => w)?.[0] ?? null;
+  const activeWants = active !== null && wants.some(([n, w]) => n === active && w);
+  // The soft hold gives up once a window has waited on it long enough.
+  const [softExpired, setSoftExpired] = useState(false);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!hold.soft || first === null) { setSoftExpired(false); return; }
+    const t = setTimeout(() => setSoftExpired(true), SOFT_HOLD_MAX_MS);
+    return () => clearTimeout(t);
+  }, [hold.soft, first]);
+  const held = hold.hard || (hold.soft && !softExpired);
+  // …and lets go only once it has been off for the gap (a sheet slides away).
+  const [free, setFree] = useState(!held);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (held) { setFree(false); return; }
+    const t = setTimeout(() => setFree(true), gap);
+    return () => clearTimeout(t);
+  }, [held, gap]);
+  // A window that wanted and stopped before it showed: other sheets still
+  // wait the gap, not to reopen over a dismissal.
+  const [quiet, setQuiet] = useState(first === null);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (first !== null) { setQuiet(false); return; }
+    const t = setTimeout(() => setQuiet(true), gap);
+    return () => clearTimeout(t);
+  }, [first, gap]);
+  useEffect(() => {
+    if (active !== null) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (!activeWants) { setActive(null); setOnScreen(null); setSettled(false); }
+      return;
+    }
+    if (!settled) {
+      const t = setTimeout(() => setSettled(true), gap);
+      return () => clearTimeout(t);
+    }
+    if (first && free && !held) { setOnScreen(null); setActive(first); }
+  }, [active, activeWants, settled, free, held, first, gap]);
+  const shown = activeWants ? active : null;
+  useEffect(() => {
+    if (shown === null || onScreen === shown) return;
+    const t = setTimeout(() => { setActive(null); setSettled(false); }, WINDOW_RETRY_MS);
+    return () => clearTimeout(t);
+  }, [shown, onScreen]);
+  const onShow = useCallback((name: string) => setOnScreen(name), []);
+  return { shown, busy: active !== null || first !== null || !settled || !quiet, onShow };
+}
+
 export default function HomeScreen() {
   const router   = useRouter();
   const navParams = useLocalSearchParams<{ editJobId?: string }>();
@@ -4630,8 +4711,20 @@ export default function HomeScreen() {
   const [myRole,         setMyRole]         = useState<'client' | 'cleaner' | null>(null);
   // First time on the home screen, per role, it opens once by itself — as on
   // the website. Only once the role is known, and marked when it opens.
+  // Not while a gate covers the screen (lib/screenCover): home is mounted under
+  // it, and the help opened above "verify your email" and was marked read.
+  const screenCovered = useScreenCovered();
+  const screenCoveredRef = useRef(screenCovered);
+  useEffect(() => { screenCoveredRef.current = screenCovered; }, [screenCovered]);
+  // Home stays mounted under the profile and other screens; the help shows only
+  // while it is the screen in front.
+  const [homeFocused, setHomeFocused] = useState(true);
+  useFocusEffect(useCallback(() => {
+    setHomeFocused(true);
+    return () => setHomeFocused(false);
+  }, []));
   useEffect(() => {
-    if (!myRole) return;
+    if (!myRole || screenCovered) return;
     const key = `am-help-seen-${myRole}`;
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -4640,16 +4733,17 @@ export default function HomeScreen() {
       if (seen) { setHelpChecked(true); return; }
       timer = setTimeout(() => {
         if (!alive) return;
+        // Marked read when it actually shows (the Modal's onShow), not here: it
+        // may wait behind another window, and a help marked read unseen is lost.
         setBoardHelpOpen(true);
         setHelpChecked(true);
-        AsyncStorage.setItem(key, '1').catch(() => {});
       }, 800);
     }).catch(() => { if (alive) setHelpChecked(true); });
     return () => { alive = false; if (timer) clearTimeout(timer); };
-  }, [myRole]);
+  }, [myRole, screenCovered]);
   // First sign-in stacked four windows: this help, the calendar offer, a due
-  // review and the system permissions. One at a time now — the help, then the
-  // review, then (once, ever) the calendar offer.
+  // review and the system permissions. One at a time now (useWindowQueue), and
+  // the calendar offer (once, ever) after them.
   const [helpChecked, setHelpChecked] = useState(false);
   const calendarOffered = useRef(false);
   const [cleanerPendingCount, setCleanerPendingCount] = useState(0);
@@ -5814,7 +5908,8 @@ export default function HomeScreen() {
       if (!when || isNaN(when.getTime()) || when.getTime() <= Date.now()) {
         markCancelledSeen(b?.id);
         setCancelledPopup(null);
-        openNewPostJob();   // פותח את "ניקיון בזמן שלך" לבחירת מועד חדש
+        // פותח את "ניקיון בזמן שלך" לבחירת מועד חדש — אחרי שהחלון נסגר (ראו pushAfterSheet)
+        setTimeout(openNewPostJob, SHEET_EXIT_MS);
         return;
       }
       if (await hasClashingRequest(uid, dateStr, startTime, Number(b?.hours) || 2)) {
@@ -5921,7 +6016,9 @@ export default function HomeScreen() {
       if (rebookOfferIdRef.current !== b.id) return;
       setRebookOffer(null);
       setPrebookData(details ? { ...b, ...details } : b);
-      setBooking(cleaner);
+      // Opened while this window was still closing, iOS refused the booking
+      // sheet and every "book" button stayed dead (review, 13.12.2026).
+      setTimeout(() => setBooking(cleaner), SHEET_EXIT_MS);
     } catch (err) {
       logError('home:rebookOffer', err);
       Alert.alert('', t.rebookLoadError);
@@ -6235,7 +6332,12 @@ export default function HomeScreen() {
   // Request location once on mount — auto-enable nearby mode
   // Silent when there is no fix: the map simply starts without "near me", and
   // the button below asks again when the user wants it.
+  // Once no gate covers the screen: the system prompt opened above "verify
+  // your email" (lib/screenCover).
+  const locationAsked = useRef(false);
   useEffect(() => {
+    if (screenCovered || locationAsked.current) return;
+    locationAsked.current = true;
     (async () => {
       try {
         const { status } = await Location.requestForegroundPermissionsAsync();
@@ -6249,7 +6351,7 @@ export default function HomeScreen() {
         setTimeout(() => setDotTracks(false), 2500);
       } catch (err) { logError('home:initialLocation', err); }
     })();
-  }, []);
+  }, [screenCovered]);
 
   // חזרה למיקום המשתמש (כפתור צף על המפה)
   const handleRecenter = async () => {
@@ -7030,26 +7132,51 @@ export default function HomeScreen() {
 
   // ── פופאפ ניקוי דחוף למנקה — גם במסך הראשי ────────────────────────────────
   const [urgentPopupReq, setUrgentPopupReq] = useState<any>(null);
+  // One window at a time, in this order (useWindowQueue above). The urgent
+  // request first — it is gone in minutes. The review steps aside for news:
+  // shown under it, a cancellation surfaced the moment the review closed and
+  // read as the review's own result (Ofek, 7.11.2026); the stars and comment
+  // are kept here meanwhile. "Book again" after the review it follows.
+  const [extensionSheetUp, setExtensionSheetUp] = useState(false);
+  const otherSheetUp = !!booking || !!profile || !!chatWith || a11yOpen || filterVisible || drawer
+    || freeSheetOpen || quickRebookOpen || urgentOpen || reportOpen || postJobOpen || extensionSheetUp;
+  const { shown: shownWindow, busy: windowsBusy, onShow: windowShown } = useWindowQueue([
+    ['urgent', !!urgentPopupReq && !screenCovered],
+    ['newBooking', !!newBookingModal],
+    ['confirmed', !!confirmedPopup],
+    ['cancelled', !!cancelledPopup],
+    ['help', boardHelpOpen && homeFocused && !screenCovered],
+    ['review', showMandatoryReview && !confirmedPopup && !cancelledPopup],
+    ['rebook', !!rebookOffer && !booking],
+  ], { hard: !homeFocused || screenCovered, soft: otherSheetUp });
   // The calendar offer, once the help has been seen or closed and nothing else
   // is on screen — no review, popup, new booking, urgent request or block.
   // First sign-in stacked four windows (see helpChecked above).
   useEffect(() => {
-    if (calendarOffered.current || !helpChecked || boardHelpOpen || showMandatoryReview
+    if (calendarOffered.current || !helpChecked || boardHelpOpen || showMandatoryReview || screenCovered
       || isBlocked || confirmedPopup || cancelledPopup || newBookingModal || urgentPopupReq || rebookOffer) return;
     const timer = setTimeout(() => {
       calendarOffered.current = true;
       void primeCalendarPermission();
     }, 1200);
     return () => clearTimeout(timer);
-  }, [helpChecked, boardHelpOpen, showMandatoryReview, isBlocked, confirmedPopup, cancelledPopup, newBookingModal, urgentPopupReq, rebookOffer]);
+  }, [helpChecked, boardHelpOpen, showMandatoryReview, screenCovered, isBlocked, confirmedPopup, cancelledPopup, newBookingModal, urgentPopupReq, rebookOffer]);
   const shownUrgentRef = useRef<Set<string>>(new Set()); // בקשות שכבר הוצגו — לא להקפיץ שוב
   const urgentInitedRef = useRef(false);
+  // The open requests as of the latest snapshot. The check before the window
+  // awaits a bookings read; a request taken or withdrawn meanwhile opened a
+  // window for a job that was gone (seen in the simulator, 13.12.2026).
+  const liveUrgentIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (myRole !== 'cleaner') return;
     const q = query(collection(db, 'urgentRequests'), where('status', '==', 'open'));
     const unsub = onSnapshot(q, async snap => {
       const now = new Date();
       const reqs = snap.docs.map(d => ({ id: d.id, ...d.data() } as any)).filter((r: any) => isUrgentRequestLive(r, now) && !releasedByMe(r, auth.currentUser?.uid));
+      // A request someone took, or the client withdrew, leaves this set: a popup
+      // still waiting for it (e.g. behind a gate) goes with it.
+      liveUrgentIdsRef.current = new Set(reqs.map((r: any) => r.id));
+      setUrgentPopupReq((cur: any) => (cur && !liveUrgentIdsRef.current.has(cur.id) ? null : cur));
       // טעינה ראשונית — מסמנים את כל הקיימות כ"הוצגו" בלי להקפיץ (מונע הקפצת backlog)
       if (!urgentInitedRef.current) {
         reqs.forEach((r: any) => shownUrgentRef.current.add(r.id));
@@ -7064,6 +7191,9 @@ export default function HomeScreen() {
         .sort((a: any, b: any) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
       if (fresh.length === 0) return;
       fresh.forEach((r: any) => shownUrgentRef.current.add(r.id));
+      // Under a gate (lib/screenCover) no window: it would wait there for hours
+      // and open on a request that may be gone, at any hour. It is on her board.
+      if (screenCoveredRef.current) return;
       const uid = auth.currentUser?.uid;
       const me = myUrgentProfileRef.current;
       // אותם סינונים שהפוש עובר, כדי שמנקה שלא עובדת ביום הזה, או רחוקה, או
@@ -7091,6 +7221,8 @@ export default function HomeScreen() {
         return true;
       };
       for (const req of fresh.filter(forMe)) {
+        // An earlier one's bookings read may have let this one go meanwhile.
+        if (!liveUrgentIdsRef.current.has(req.id) || screenCoveredRef.current) continue;
         if (!uid || !req.dateStr || !req.startTime) { setUrgentPopupReq(req); return; }
         let skip = false;
         try {
@@ -7110,6 +7242,8 @@ export default function HomeScreen() {
             if (us < be && ue > bs) skip = true; // תפוס בשעה חופפת
           });
         } catch (_) { skip = false; }
+        // Still open, and still no gate, after the read above.
+        if (!liveUrgentIdsRef.current.has(req.id) || screenCoveredRef.current) continue;
         if (!skip) { setUrgentPopupReq(req); return; }
       }
     }, () => {});
@@ -7237,7 +7371,7 @@ export default function HomeScreen() {
           seenConfirmedRef.current.add(d.id);
           // Already on screen in the booking flow — marking it seen without
           // opening the dialog is what keeps it to one confirmation.
-          if (getAnnouncedBooking() !== d.id) setConfirmedPopup({ id: d.id, ...data });
+          if (getAnnouncedBooking() !== d.id) setConfirmedPopup((cur: any) => cur ?? { id: d.id, ...data });
         }
         // ביטול ביוזמת המנקה — הלקוח נשאר בלי מנקה, אז מציגים לו את מלוא פרטי
         // ההזמנה שבוטלה ומציעים לפרסם אותה מחדש.
@@ -8185,8 +8319,14 @@ export default function HomeScreen() {
       <AccessibilityModal visible={a11yOpen} onClose={() => setA11yOpen(false)} />
 
       {/* מציג תמונת מנקה במסך מלא */}
-      {/* The board legend — drawn like the service detail (lib/ServiceInfoBtn). */}
-      <Modal visible={boardHelpOpen} transparent animationType="fade" onRequestClose={() => setBoardHelpOpen(false)}>
+      {/* The board legend — drawn like the service detail (lib/ServiceInfoBtn).
+          It waits behind a popup that is already up: the first visit opened it
+          800ms after the email gate let go, with an urgent request already on
+          screen — it was marked read and never shown (13.12.2026). */}
+      <Modal
+        visible={shownWindow === 'help'}
+        onShow={() => { if (myRole) AsyncStorage.setItem(`am-help-seen-${myRole}`, '1').catch(() => {}); windowShown('help'); }}
+        transparent animationType="fade" onRequestClose={() => setBoardHelpOpen(false)}>
         {/* The backdrop sits beside the card, not around it: a ScrollView inside a
             touchable does not scroll on Android, and the text there was capped at a
             fixed 420 — so the last section ended under "Close" with no way to reach
@@ -8257,7 +8397,7 @@ export default function HomeScreen() {
         bookingsState={bookingsState}
         allCleaners={[...staticCleanerOrder, ...realCleaners]}
         cleanersReady={realCleaners.length > 0}
-        onBook={(cleaner, prevB) => { setQuickRebookOpen(false); setPrebookData(prevB || null); setBooking(cleaner); }}
+        onBook={(cleaner, prevB) => { setQuickRebookOpen(false); setPrebookData(prevB || null); setTimeout(() => setBooking(cleaner), SHEET_EXIT_MS); }}
         onHistory={() => { setQuickRebookOpen(false); setTimeout(() => router.push({ pathname: '/profile', params: { section: 'history' } }), SHEET_EXIT_MS); }}
       />
 
@@ -8269,9 +8409,9 @@ export default function HomeScreen() {
         onActiveBookings={() => router.push({ pathname: '/profile', params: { section: 'active' } })}
         onLogout={handleLogout}
         onMessages={() => router.push('/messages')}
-        onReport={() => { setDrawer(false); setReportOpen(true); }}
+        onReport={() => { setDrawer(false); setTimeout(() => setReportOpen(true), SHEET_EXIT_MS); }}
         onSupport={() => router.push('/support')}
-        onAccessibility={() => { setDrawer(false); setA11yOpen(true); }}
+        onAccessibility={() => { setDrawer(false); setTimeout(() => setA11yOpen(true), SHEET_EXIT_MS); }}
         onDiary={myRole === 'cleaner' ? () => router.push('/diary' as any) : undefined}
       />
 
@@ -8423,7 +8563,7 @@ export default function HomeScreen() {
       </Modal>
 
       {/* ── פופאפ ניקוי דחוף (מותאם) ── */}
-      <Modal visible={!!urgentPopupReq} transparent animationType="fade" onRequestClose={() => setUrgentPopupReq(null)}>
+      <Modal visible={shownWindow === 'urgent'} onShow={() => windowShown('urgent')} transparent animationType="fade" onRequestClose={() => setUrgentPopupReq(null)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 28 }}>
           <View style={{ backgroundColor: C.white, borderRadius: 20, padding: 20, width: '100%', maxWidth: 360 }}>
             {/* כותרת — ברק אחד בצד שמאל */}
@@ -8476,7 +8616,7 @@ export default function HomeScreen() {
       </Modal>
 
       {/* ── פופ הזמנה חדשה (מפורט — סוג/תשלום/סכום + צ'אט) ── */}
-      <Modal visible={!!newBookingModal} transparent animationType="fade" onRequestClose={() => setNewBookingModal(null)}>
+      <Modal visible={shownWindow === 'newBooking'} onShow={() => windowShown('newBooking')} transparent animationType="fade" onRequestClose={() => setNewBookingModal(null)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 28 }}>
           <View style={{ backgroundColor: C.white, borderRadius: 20, padding: 20, width: '100%', maxWidth: 360 }}>
             <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 12 }}>
@@ -8520,10 +8660,8 @@ export default function HomeScreen() {
       </Modal>
 
       {/* ── ביקורת חובה ── */}
-      {/* After any cancellation or confirmation news, not over it: shown under the
-          review, that news surfaced the moment the review closed and read as the
-          review's own result — "your cleaning was declined" (Ofek, 7.11.2026). */}
-      <Modal visible={showMandatoryReview && !cancelledPopup && !confirmedPopup && !boardHelpOpen} transparent animationType="fade">
+      {/* Steps aside for confirmation and cancellation news — see the queue. */}
+      <Modal visible={shownWindow === 'review'} onShow={() => windowShown('review')} transparent animationType="fade">
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
           <View style={{ backgroundColor: C.white, borderRadius: 24, padding: 24, width: '100%', maxWidth: 360 }}>
             <T style={{ fontSize: 20, fontWeight: '900', color: C.textDark, textAlign: 'center', marginBottom: 6 }}>
@@ -8583,11 +8721,12 @@ export default function HomeScreen() {
       {/* More time: the provider asked, the client answers here (lib/JobExtensionUI). */}
       <ExtensionAskSheet
         bookings={extensionAsks}
-        suspended={!!(showMandatoryReview || confirmedPopup || cancelledPopup || boardHelpOpen || newBookingModal || urgentPopupReq || rebookOffer)}
+        onVisibleChange={setExtensionSheetUp}
+        suspended={windowsBusy || !!(showMandatoryReview || confirmedPopup || cancelledPopup || boardHelpOpen || newBookingModal || urgentPopupReq || rebookOffer)}
       />
 
       {/* ── פופאפ: הזמנה אושרה ── */}
-      <Modal visible={!!confirmedPopup} transparent animationType="slide" onRequestClose={() => setConfirmedPopup(null)}>
+      <Modal visible={shownWindow === 'confirmed'} onShow={() => windowShown('confirmed')} transparent animationType="slide" onRequestClose={() => setConfirmedPopup(null)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' }}>
           <View style={{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, padding: 28, paddingBottom: 40, alignItems: 'center', gap: 14 }}>
             {/* אייקון */}
@@ -8638,7 +8777,7 @@ export default function HomeScreen() {
       </Modal>
 
       {/* ── פופאפ: המנקה ביטל הזמנה מאושרת ─────────────────────────────────── */}
-      <Modal visible={!!cancelledPopup} transparent animationType="slide" onRequestClose={closeCancelledPopup}>
+      <Modal visible={shownWindow === 'cancelled'} onShow={() => windowShown('cancelled')} transparent animationType="slide" onRequestClose={closeCancelledPopup}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' }}>
           <View style={{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, padding: 28, paddingBottom: 40, alignItems: 'center', gap: 14 }}>
             <View style={{ width: 80, height: 80, borderRadius: 40, backgroundColor: '#FEE2E2', alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: '#DC2626' }}>
@@ -8727,7 +8866,8 @@ export default function HomeScreen() {
 
       {/* ── "להזמין שוב?" אחרי דירוג טוב (lib/retention) ── */}
       <Modal
-        visible={!!rebookOffer && !showMandatoryReview && !cancelledPopup && !confirmedPopup && !booking}
+        visible={shownWindow === 'rebook'}
+        onShow={() => windowShown('rebook')}
         transparent
         animationType="fade"
         onRequestClose={() => setRebookOffer(null)}

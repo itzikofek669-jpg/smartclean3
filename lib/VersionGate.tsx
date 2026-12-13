@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useCoverScreen } from './screenCover';
 import { AppState, Linking, Platform, StyleSheet, TouchableOpacity, View } from 'react-native';
 import * as Application from 'expo-application';
 import { doc, getDoc } from 'firebase/firestore';
@@ -47,7 +48,9 @@ export default function VersionGate() {
     return () => { alive = false; sub.remove(); };
   }, []);
 
-  if (!outdatedBuild(cfg, Platform.OS, Application.nativeBuildVersion)) return null;
+  const outdated = outdatedBuild(cfg, Platform.OS, Application.nativeBuildVersion);
+  useCoverScreen('version', outdated);
+  if (!outdated) return null;
   const tx = TEXT[lang] ?? TEXT.he;
   const link = updateLinkFor(cfg, Platform.OS);
 

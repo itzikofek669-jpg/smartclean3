@@ -10,6 +10,7 @@ import { useLanguage, T, useAppColors } from './LanguageContext';
 import { BACK_ARROW } from './BackIcon';
 import { logError } from './logError';
 import { BTN } from './buttonStyles';
+import { useCoverScreen } from './screenCover';
 
 /**
  * מחזיק חשבון שלא אומת בפתח — בלי לנתק אותו.
@@ -31,7 +32,7 @@ export default function EmailVerifyGate() {
   const { t, lang, isRTL } = useLanguage();
   const C = useAppColors();
   const [user, setUser] = useState<User | null>(auth.currentUser);
-  const [blocked, setBlocked] = useState(false);
+  const [blocked, setBlocked] = useState(() => !!auth.currentUser && mustVerifyEmail(auth.currentUser));
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
 
@@ -92,6 +93,9 @@ export default function EmailVerifyGate() {
     const id = setInterval(() => { void recheck(); }, 4000);
     return () => clearInterval(id);
   }, [blocked, recheck]);
+
+  // Home is mounted under this gate — see lib/screenCover.
+  useCoverScreen('email', blocked && !!user);
 
   if (!blocked || !user) return null;
 

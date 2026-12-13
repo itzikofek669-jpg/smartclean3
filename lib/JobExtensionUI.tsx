@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Alert, Modal, TouchableOpacity, View } from 'react-native';
 import { T, useAppColors, useLanguage } from './LanguageContext';
 import { trNow } from './trNow';
@@ -219,7 +219,9 @@ export function ExtensionStrip({ b, forCleaner, allowAsk = true }: { b: any; for
  * with a request waiting. "Later" puts that request away for this session; a
  * new request (a new time stamp) asks again.
  */
-export function ExtensionAskSheet({ bookings, suspended = false }: { bookings: any[]; suspended?: boolean }) {
+export function ExtensionAskSheet({ bookings, suspended = false, onVisibleChange }: {
+  bookings: any[]; suspended?: boolean; onVisibleChange?: (up: boolean) => void;
+}) {
   const C = useAppColors();
   const [later, setLater] = useState<string[]>([]);
   const keyOf = (b: any, r: ExtensionRequest) => `${b.id}:${r.at}`;
@@ -228,8 +230,12 @@ export function ExtensionAskSheet({ bookings, suspended = false }: { bookings: a
   const putAway = () => { if (b && req) setLater(l => [...l, keyOf(b, req)]); };
   // `suspended`: another sheet of the home screen is up — two modals at once
   // show only one on iOS. This one waits its turn.
+  // Home's other windows wait while this one is up (useWindowQueue in home).
+  const up = !!(b && req) && !suspended;
+  useEffect(() => { onVisibleChange?.(up); }, [up, onVisibleChange]);
+  useEffect(() => () => onVisibleChange?.(false), [onVisibleChange]);
   return (
-    <Modal visible={!!(b && req) && !suspended} transparent animationType="slide" onRequestClose={putAway}>
+    <Modal visible={up} transparent animationType="slide" onRequestClose={putAway}>
       <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
         <View style={{ backgroundColor: C.white, borderTopStartRadius: 24, borderTopEndRadius: 24, padding: 20, paddingBottom: 36 }}>
           {b && req && <ExtensionAnswerBox b={b} req={req} onAnswered={putAway} onLater={putAway} />}

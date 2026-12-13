@@ -2195,3 +2195,63 @@ test('a town between the house number and a floor or a zip is found, a floor is 
   ];
   for (const [text, want] of cases) assert.equal(cityFromAddress(text, known), want, text);
 });
+
+test('home holds its own windows while a gate covers the screen (13.12.2026)', () => {
+  // The gates are drawn over the Stack, so home is mounted under them and a
+  // Modal opens above them: a new cleaner met the help before "verify your
+  // email", and it was marked read. Home now holds it until no gate is up.
+  const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
+  assert.ok(home.includes("import { useScreenCovered } from '../lib/screenCover';"));
+  assert.ok(home.includes('const screenCovered = useScreenCovered();'));
+  // The help, and the calendar offer that waits for it.
+  assert.ok(home.includes('if (!myRole || screenCovered) return;'));
+  assert.ok(home.includes('}, [myRole, screenCovered]);'));
+  assert.match(home, /if \(calendarOffered\.current \|\| !helpChecked \|\| boardHelpOpen \|\| showMandatoryReview \|\| screenCovered/);
+  // An urgent request waits under the gate and shows once it lets go.
+  // The help waits behind a popup already on screen, instead of being marked read unseen.
+  // One window at a time, through one queue (iOS drops a Modal presented while
+  // another is up or dismissing, and the state left set blocked the rest).
+  assert.ok(home.includes('function useWindowQueue('));
+  for (const [name, want] of [
+    ['urgent', '!!urgentPopupReq && !screenCovered'], ['newBooking', '!!newBookingModal'],
+    ['confirmed', '!!confirmedPopup'], ['cancelled', '!!cancelledPopup'],
+    ['help', 'boardHelpOpen && homeFocused && !screenCovered'], ['review', 'showMandatoryReview && !confirmedPopup && !cancelledPopup'],
+    ['rebook', '!!rebookOffer && !booking'],
+  ]) {
+    assert.ok(home.includes(`['${name}', ${want}],`), name);
+    assert.equal(home.split(`visible={shownWindow === '${name}'}`).length - 1, 1, `${name} shows only through the queue`);
+    assert.ok(home.includes(`windowShown('${name}')`), `${name} reports when it is on screen`);
+  }
+  // …waits for home's other sheets, and retries a window iOS refused.
+  assert.ok(home.includes('], { hard: !homeFocused || screenCovered, soft: otherSheetUp });'));
+  assert.ok(!/otherSheetUp =[^;]*photoViewerOpen/.test(home), 'a photo viewer opened over the profile is no hold');
+  assert.ok(home.includes('const held = hold.hard || (hold.soft && !softExpired);'));
+  assert.ok(home.includes('onVisibleChange={setExtensionSheetUp}'));
+  assert.ok(home.includes('setTimeout(() => { setActive(null); setSettled(false); }, WINDOW_RETRY_MS);'));
+  // The review steps aside for news (Ofek, 7.11.2026).
+  assert.ok(home.includes("['review', showMandatoryReview && !confirmedPopup && !cancelledPopup],"));
+  // A button closing a window opens the next sheet only once the window has gone.
+  assert.ok(home.includes('setTimeout(() => setBooking(cleaner), SHEET_EXIT_MS);'));
+  assert.ok(home.includes('setTimeout(openNewPostJob, SHEET_EXIT_MS);'));
+  // …and is marked read when it shows, not when it is asked for.
+  assert.ok(home.includes("onShow={() => { if (myRole) AsyncStorage.setItem(`am-help-seen-${myRole}`, '1')"));
+  assert.equal(home.split('am-help-seen-').length - 1, 2, 'the key is read once and written once');
+  // An urgent request is not popped under a gate, and one that left the open set is dropped.
+  assert.ok(home.includes('if (screenCoveredRef.current) return;'));
+  assert.ok(home.includes('setUrgentPopupReq((cur: any) => (cur && !liveUrgentIdsRef.current.has(cur.id) ? null : cur));'));
+  // …and checked again after the bookings read, before the window opens.
+  assert.equal(home.split('if (!liveUrgentIdsRef.current.has(req.id) || screenCoveredRef.current) continue;').length - 1, 2, 'before and after the read');
+  // The system location prompt on arrival, asked once, after the gate.
+  assert.ok(home.includes('if (screenCovered || locationAsked.current) return;'));
+  // Each gate says when it is up, before its early return.
+  for (const [file, name, early] of [
+    ['EmailVerifyGate.tsx', "useCoverScreen('email', blocked && !!user);", 'if (!blocked || !user) return null;'],
+    ['LocationGate.tsx', "useCoverScreen('location', isCleaner && !granted);", 'if (!isCleaner || granted) return null;'],
+    ['VersionGate.tsx', "useCoverScreen('version', outdated);", 'if (!outdated) return null;'],
+  ]) {
+    const src = readFileSync(new URL(`../lib/${file}`, import.meta.url), 'utf8');
+    assert.ok(src.includes("import { useCoverScreen } from './screenCover';"), file);
+    assert.ok(src.includes(name), file);
+    assert.ok(src.indexOf(name) < src.indexOf(early), `${file}: published before the early return`);
+  }
+});

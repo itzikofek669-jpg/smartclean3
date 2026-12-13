@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCoverScreen } from './screenCover';
 import { AppState, Linking, StyleSheet, TouchableOpacity, View } from 'react-native';
 import * as Location from 'expo-location';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -80,6 +81,8 @@ export default function LocationGate() {
     const sub = AppState.addEventListener('change', (s) => { if (s === 'active') void check(); });
     return () => sub.remove();
   }, [check]);
+
+  useCoverScreen('location', isCleaner && !granted);
 
   if (!isCleaner || granted) return null;
 
