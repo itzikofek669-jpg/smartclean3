@@ -122,7 +122,7 @@ export function cityFromAddress(raw: string, known: Record<string, unknown>): st
     const found = before ? insideAt(before) : null;
     if (found && before.slice(found.end).trim() && !streetLike(norm(found.k))) return found.k;
     const tail = s.match(/\d[^\d]*$/);
-    const after = tail ? tail[0].slice(1).replace(/^[\s,.\-\/'"]+/, '').trim() : '';
+    const after = tail ? tail[0].slice(1).replace(/^[\s,.\-/'"]+/, '').trim() : '';
     if (after && letters(before) >= 2 && !STREET_WORDS.includes(before) && letters(after) >= 3 && !streetLike(after)
       && !notPlace(after) && !COUNTRY.test(after)) return after;
     return '';
