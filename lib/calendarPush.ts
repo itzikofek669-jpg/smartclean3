@@ -54,6 +54,26 @@ export function readCalendarRemoval(data: PushPayload): CalendarRemoval | null {
 }
 
 /**
+ * Every booking a push takes out of the calendar: the one it names, and for
+ * visits of a regular cleaning called off together (series_cancel, 17.12.2026)
+ * the rest of them, in `bookingIds` — comma-separated, at most 30. Each id is
+ * checked as one; anything else in the list is dropped, never guessed at.
+ */
+export function readCalendarRemovals(data: PushPayload): CalendarRemoval[] {
+  const first = readCalendarRemoval(data);
+  if (!first) return [];
+  const out: CalendarRemoval[] = [first];
+  const more = (data as Record<string, unknown>).bookingIds;
+  if (typeof more === 'string') {
+    for (const raw of more.split(',').slice(0, 30)) {
+      const id = raw.trim();
+      if (/^[A-Za-z0-9_-]{1,120}$/.test(id) && !out.some(r => r.bookingId === id)) out.push({ bookingId: id, uid: first.uid });
+    }
+  }
+  return out;
+}
+
+/**
  * Dig the notification's own `data` block out of what a background task is
  * handed.
  *

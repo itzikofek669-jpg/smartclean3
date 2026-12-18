@@ -22,6 +22,8 @@
     "lib/cityFromAddress.ts",
     "lib/profileFields.ts",
     "lib/cleanerTraits.ts",
+    "lib/recurringSeries.ts",
+    "lib/reschedulePick.ts",
     "lib/cityNames.ts",
     "lib/jobSearch.ts",
     "lib/search.ts",

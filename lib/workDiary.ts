@@ -207,6 +207,8 @@ export interface DiaryAppJob {
   addrCity?: string;
   address?: string;
   serviceType?: string;
+  /** A visit of a regular cleaning (lib/recurringSeries). */
+  seriesId?: string;
 }
 
 /**
@@ -224,6 +226,8 @@ export interface DiaryItem {
   place: string;
   /** The booking's status for an app job ('pending' awaits her answer). */
   status?: string;
+  /** An app job that is a visit of a regular cleaning. */
+  series?: boolean;
   visit?: DiaryVisit;
 }
 
@@ -256,6 +260,7 @@ export function diaryAgenda(
         hours: Number(b.hours) > 0 ? Number(b.hours) : 2,
         price: b.status === 'done' ? bookingAmount(b as never) : (Number(b.total) >= 0 && b.total != null ? Number(b.total) : null),
         title: String(b.clientName || ''), place: String(b.addrCity || ''), status: String(b.status),
+        ...(b.seriesId ? { series: true } : {}),
       });
     }
   }

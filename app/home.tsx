@@ -56,7 +56,7 @@ import * as SecureStore from 'expo-secure-store';
 import { collection, addDoc, getDocs, query, where, doc, getDoc, setDoc, onSnapshot, orderBy, updateDoc, arrayUnion, arrayRemove, runTransaction, writeBatch } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { useScreenCovered } from '../lib/screenCover';
-import { setAnnouncedBooking, getAnnouncedBooking } from '../lib/confirmPresence';
+import { setAnnouncedBooking, wasAnnounced } from '../lib/confirmPresence';
 import {
   getSavedAddresses, upsertStructuredAddress, setPrimaryAddress, deleteAddressById,
   MAX_ADDRESSES, upsertAddress, replaceSavedAddresses, type SavedAddress,
@@ -80,7 +80,7 @@ function cityShown(city: string, lang: string): string {
   const names = cityNameCache[lang] ?? (cityNameCache[lang] = cityNamesFor(lang));
   return names[city] || city;
 }
-import { canRepost, bookingOrigin, cancelledNotice } from '../lib/bookingOrigin';
+import { canRepost, bookingOrigin, cancelledNotice, serverRepostWait } from '../lib/bookingOrigin';
 import { shouldOfferRebook, cleanerLevel, levelName, levelExplain, LEVEL_COLORS } from '../lib/retention';
 import { activeFreeSlots, hhmm, cancelledOnClient, freeMeetsCancelled, type CancelledWindow } from '../lib/freeSlots';
 import FreeSlotSheet, { FREE_TEAL, FREE_TEAL_BG, FREE_TEAL_TEXT, freeWhen, freeDayLabel } from '../lib/FreeSlotSheet';
@@ -91,6 +91,8 @@ import {
 } from '../lib/cleanerTraits';
 import { filterBoard, nearestCity } from '../lib/jobSearch';
 import { notify } from '../lib/notify';
+import { SeriesPreview, SeriesDateChips, seriesHeadline } from '../lib/SeriesUI';
+import { isRecurring } from '../lib/recurringSeries';
 import { devicePosition } from '../lib/devicePosition';
 import { JobPhotosField, jobPhotosOf, pickPhotoUri } from '../lib/JobPhotos';
 import { normText, resolvePlace, searchCleaners, servicesAsked } from '../lib/search';
@@ -101,7 +103,7 @@ import {
   formatJobDate, bookingBusyWindow, windowsOverlap,
   stripEmoji, countWords, limitWords, buildFullAddress,
 } from '../lib/jobUtils';
-import { compareCleaners, compareJobs, isAvailableNow, rotationRank } from '../lib/displayOrder';
+import { busyUntilNow, compareCleaners, compareJobs, isAvailableNow, rotationRank } from '../lib/displayOrder';
 import { isUrgentRequestLive, releasedByMe, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, hourOfTime, urgentEditContext, urgentPushPlan, urgentAlertedAfter, liveUrgentEdit, urgentAlertOutcome, urgentPushQuiet, israelNow, urgentExpiresAt, expiryOf, slotOf, urgentBackOut, UrgentEditContext } from '../lib/urgentRequest';
 import { sameDayOverlap, bookingHoldsHours, endDateOf, startDateOf } from '../lib/bookingSlot';
 import { unansweredPast } from '../lib/bookingTabs';
@@ -1195,7 +1197,10 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
                 client can book her for a time she does work. */}
             <View style={[s.availBadge, !(cleaner.onShift ?? cleaner.available) && s.availBadgeOff]}>
               <T style={[s.availBadgeText, !(cleaner.onShift ?? cleaner.available) && { color: C.textSub }]}>
-                {(cleaner.onShift ?? cleaner.available) ? t.availNow : t.notAvailNow}
+                {(cleaner.onShift ?? cleaner.available) ? t.availNow
+                  : cleaner.busyNow
+                    ? (cleaner.busyUntil ? String((t as any).busyUntilBadge ?? 'תפוס כרגע · עד {time}').replace('{time}', cleaner.busyUntil) : ((t as any).busyNowBtn ?? 'תפוס כרגע'))
+                    : t.notAvailNow}
               </T>
             </View>
             {/* The badge row -- ID verified / super cleaner / top rated -- used to
@@ -1368,15 +1373,17 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
             <T style={s.footerChatText}>{t.chatBtn}</T>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[s.footerBook, !cleaner.available && { backgroundColor: C.blueBorder }]}
-            disabled={!cleaner.available}
+            style={[s.footerBook, !cleaner.available && !cleaner.busyNow && { backgroundColor: C.blueBorder }]}
+            disabled={!cleaner.available && !cleaner.busyNow}
             onPress={() => { onClose(); onBook(cleaner); }}>
             {/* "Now" only while the badge above says she is at work now: outside
                 today's hours she is still bookable, for later — and "לא זמין"
                 over "הזמן עכשיו" contradicted itself (9.12.2026). */}
             <T style={s.footerBookText}>{cleaner.available
               ? ((cleaner.onShift ?? true) ? t.bookNowBtn : ((t as any).bookLaterBtn ?? 'הזמנה למועד אחר'))
-              : cleaner.busyNow ? ((t as any).busyNowBtn ?? 'תפוס כרגע') : t.notAvailBtn}</T>
+              // In the middle of a job now: still bookable, for after it — the
+              // form starts at her first free hour (Ofek, 17.12.2026).
+              : cleaner.busyNow ? ((t as any).bookLaterBtn ?? 'הזמנה למועד אחר') : t.notAvailBtn}</T>
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -1533,7 +1540,7 @@ function AddressAutocomplete({ value, onChange, placeholder, onFocus, error }: {
 // ─── Booking modal ───────────────────────────────────────────────────────────
 // ─── Calendar Picker ─────────────────────────────────────────────────────────
 // 'ar' and not 'ar-SA': that one titles these Gregorian weeks with a Hijri month.
-const CAL_LOCALES: Record<string, string> = { he: 'he-IL', en: 'en-GB', ru: 'ru-RU', ar: 'ar', fr: 'fr-FR', hi: 'hi-IN', uk: 'uk-UA' };
+const CAL_LOCALES: Record<string, string> = { he: 'he-IL', en: 'en-GB', ru: 'ru-RU', ar: 'ar-u-nu-latn', fr: 'fr-FR', hi: 'hi-IN', uk: 'uk-UA' };
 const monthTitle = (year: number, month: number, lang: string) =>
   new Date(year, month, 1).toLocaleDateString(CAL_LOCALES[lang] || 'he-IL', { month: 'long', year: 'numeric' });
 
@@ -1632,151 +1639,6 @@ function CalendarPicker({ visible, value, onChange, onClose }: {
   );
 }
 
-// ─── Multi-Date Calendar (בחירת מספר תאריכים להזמנה חוזרת) ──────────────────
-function MultiCalendarPicker({ selected, onChange, label }: {
-  selected: string[]; onChange: (dates: string[]) => void; label: string;
-}) {
-  const { t, lang, isRTL } = useLanguage();
-  const today = new Date(); today.setHours(0,0,0,0);
-  const [viewYear,  setViewYear]  = useState(today.getFullYear());
-  const [viewMonth, setViewMonth] = useState(today.getMonth());
-  const [open, setOpen] = useState(false);
-
-  const prevMonth = () => {
-    if (viewMonth === 0) { setViewMonth(11); setViewYear(y => y - 1); }
-    else setViewMonth(m => m - 1);
-  };
-  const nextMonth = () => {
-    if (viewMonth === 11) { setViewMonth(0); setViewYear(y => y + 1); }
-    else setViewMonth(m => m + 1);
-  };
-
-  const firstDay   = new Date(viewYear, viewMonth, 1).getDay();
-  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
-  const cells: (number | null)[] = [
-    ...Array(firstDay).fill(null),
-    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
-  ];
-  while (cells.length % 7 !== 0) cells.push(null);
-
-  const toggle = (day: number) => {
-    const key = `${viewYear}-${String(viewMonth+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
-    if (selected.includes(key)) onChange(selected.filter(d => d !== key));
-    else onChange([...selected, key].sort());
-  };
-
-  const fmtDateKey = (key: string) => {
-    const [y, m, d] = key.split('-');
-    return `${d}/${m}/${y.slice(2)}`;
-  };
-
-  return (
-    <View>
-      {/* כפתור פתיחה */}
-      <TouchableOpacity
-        style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between',
-          backgroundColor: open ? '#2563EB' : '#F1F5F9', borderRadius: 12, padding: 12,
-          borderWidth: 1, borderColor: open ? '#2563EB' : '#B5D4F4' }}
-        onPress={() => setOpen(o => !o)}
-      >
-        <Text style={{ fontSize: 13, fontWeight: '700', color: open ? '#fff' : '#042C53' }}>
-          {label}{selected.length > 0 ? ` (${selected.length})` : ''}
-        </Text>
-      </TouchableOpacity>
-
-      {/* תאריכים שנבחרו */}
-      {selected.length > 0 && (
-        <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-          {selected.map(k => (
-            <TouchableOpacity key={k}
-              style={{ backgroundColor: '#EFF6FF', borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4,
-                borderWidth: 1, borderColor: '#2563EB', flexDirection: 'row-reverse', alignItems: 'center', gap: 4 }}
-              onPress={() => onChange(selected.filter(d => d !== k))}
-            >
-              <Text style={{ fontSize: 12, color: '#2563EB', fontWeight: '700' }}>{fmtDateKey(k)}</Text>
-            </TouchableOpacity>
-          ))}
-          <TouchableOpacity
-            style={{ backgroundColor: '#FEE2E2', borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 }}
-            onPress={() => onChange([])}
-          >
-            <Text style={{ fontSize: 12, color: '#EF4444', fontWeight: '700' }}>{t.clearAll}</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {/* לוח שנה */}
-      {open && (
-        <View style={{ backgroundColor: '#fff', borderRadius: 16, padding: 16, marginTop: 8,
-          borderWidth: 1, borderColor: '#E2EAF3',
-          shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 8, elevation: 4 }}>
-
-          {/* ניווט חודש */}
-          <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yPrev')} onPress={prevMonth} style={{ padding: 8 }}>
-              <Text style={{ fontSize: 14, color: '#2563EB', fontWeight: '800' }}>{trNow('a11yPrev')}</Text>
-            </TouchableOpacity>
-            <Text style={{ fontSize: 15, fontWeight: '900', color: '#1E3A5F' }}>
-              {monthTitle(viewYear, viewMonth, lang)}
-            </Text>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yNext')} onPress={nextMonth} style={{ padding: 8 }}>
-              <Text style={{ fontSize: 14, color: '#2563EB', fontWeight: '800' }}>{trNow('a11yNext')}</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* שמות ימים */}
-          <View style={{ flexDirection: 'row-reverse', marginBottom: 4 }}>
-            {((t as any).dayNamesShort as string[]).map((d, i) => (
-              <View key={i} style={{ flex: 1, alignItems: 'center' }}>
-                <Text style={{ fontSize: 11, fontWeight: '700', color: '#94A3B8' }}>{d}</Text>
-              </View>
-            ))}
-          </View>
-
-          {/* גריד */}
-          {Array.from({ length: cells.length / 7 }, (_, row) => (
-            <View key={row} style={{ flexDirection: 'row-reverse', marginBottom: 2 }}>
-              {cells.slice(row * 7, row * 7 + 7).map((day, col) => {
-                if (!day) return <View key={col} style={{ flex: 1 }} />;
-                const cellDate = new Date(viewYear, viewMonth, day);
-                cellDate.setHours(0,0,0,0);
-                const isPast = cellDate < today;
-                const key = `${viewYear}-${String(viewMonth+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
-                const isSel  = selected.includes(key);
-                const isToday2 = cellDate.getTime() === today.getTime();
-                return (
-                  <TouchableOpacity key={col} disabled={isPast}
-                    onPress={() => toggle(day)}
-                    style={{ flex: 1, aspectRatio: 1, alignItems: 'center', justifyContent: 'center',
-                      borderRadius: 100,
-                      backgroundColor: isSel ? '#2563EB' : isToday2 ? '#EFF6FF' : 'transparent',
-                      margin: 1 }}
-                  >
-                    <Text style={{ fontSize: 13, fontWeight: isSel || isToday2 ? '900' : '400',
-                      color: isPast ? '#CBD5E1' : isSel ? '#fff' : isToday2 ? '#2563EB' : '#1E3A5F' }}>
-                      {day}
-                    </Text>
-                    {isSel && (
-                      <View style={{ position: 'absolute', bottom: 2, width: 4, height: 4, borderRadius: 2, backgroundColor: '#93C5FD' }} />
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          ))}
-
-          {/* כפתור סגירה */}
-          <TouchableOpacity onPress={() => setOpen(false)}
-            style={{ marginTop: 12, backgroundColor: '#2563EB', borderRadius: 12, padding: 11, alignItems: 'center' }}>
-            <Text style={{ color: '#fff', fontWeight: '700', fontSize: 14 }}>
-              {selected.length > 0 ? trNow('datesConfirmBtn', { n: selected.length }) : trNow('closeBtn')}
-            </Text>
-          </TouchableOpacity>
-        </View>
-      )}
-    </View>
-  );
-}
 
 // ─── Post Open Job (client) ───────────────────────────────────────────────────
 // `editJob`: the client's own job on the board, not yet taken, to change. Saving
@@ -1844,6 +1706,10 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   const [date, setDate]         = useState<Date>(ejDate ?? defaultSlot.d);
   const [hour, setHour]         = useState(Number.isFinite(ejHour) ? ejHour : defaultSlot.h);
   const [hours, setHours]       = useState(ej && Number(ej.hours) > 0 ? Number(ej.hours) : 2);
+  // A regular cleaning on the board too (Ofek, 17.12.2026): whoever takes it
+  // and approves gets the whole series (lib/recurringSeries).
+  const [jobRecurring, setJobRecurring] = useState<'once' | 'weekly' | 'monthly'>(
+    ej?.recurring === 'weekly' || ej?.recurring === 'monthly' ? ej.recurring : 'once');
   const [isPrivate, setIsPrivate] = useState(ej ? ej.isPrivateHouse !== false : true);
   // Set from her saved address when the form opens, unless she has already
   // chosen: a new job always said "בית פרטי", so a client in a flat posted
@@ -2038,7 +1904,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
         // An edited job keeps its payment method (a repost may carry bit/paybox).
         payment: ej?.payment || 'cash', paymentStatus: `awaiting_${ej?.payment || 'cash'}`, status: 'pending',
         bookingDate: dateStr, startTime: startStr,
-        recurring: 'once', recurringDates: [], createdAt: new Date().toISOString(),
+        recurring: jobRecurring, recurringDates: [], createdAt: new Date().toISOString(),
       };
       // The phone too: the cleaner who takes the job reads it from here, not from
       // a profile everyone can read. See lib/privateProfile.
@@ -2234,6 +2100,25 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
             </View>
           </View>
 
+          {/* תדירות — ניקיון קבוע גם בלוח (17.12.2026) */}
+          <View style={{ gap: 6 }}>
+            <T style={fieldLabel}>{t.recurringLabel}</T>
+            <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
+              {(['once', 'weekly', 'monthly'] as const).map(opt => {
+                const on = jobRecurring === opt;
+                return (
+                  <TouchableOpacity key={opt} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setJobRecurring(opt)}
+                    style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: on ? C.blue : C.blueBorder, backgroundColor: on ? C.blue : C.white, alignItems: 'center' }}>
+                    <T style={{ fontSize: 13, fontWeight: '700', color: on ? '#fff' : C.textDark }}>{opt === 'once' ? t.recurOnce : opt === 'weekly' ? t.recurWeekly : t.recurMonthly}</T>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            {jobRecurring !== 'once' && (
+              <SeriesPreview date={dateStr} startTime={hhmm(hour)} hours={hours} recurring={jobRecurring} />
+            )}
+          </View>
+
           {/* סכום מקסימלי לשעה — אותה בחירה כמו בבקשה דחופה */}
           <View style={{ gap: 6 }}>
             <T style={fieldLabel}>{(t as any).urgentMaxPriceLabel ?? 'סכום מקסימלי לשעה'}</T>
@@ -2260,7 +2145,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
           </View>
 
           <View style={{ gap: 6 }} onLayout={e => { cityYRef.current = e.nativeEvent.layout.y; }}>
-            <T style={fieldLabel}>{(t as any).cityLabel ?? 'עיר'}</T>
+            <T style={fieldLabel}>{(t as any).cityStreetLabel ?? 'עיר ורחוב'}</T>
             <TextInput style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1.5, borderColor: tried && !postTown ? '#B45309' : C.blueBorder, padding: 12, textAlign: 'right', color: C.textDark }} value={city} onChangeText={computeCitySugg} onFocus={revealCity} onBlur={() => setTimeout(() => setCitySugg([]), 180)} placeholder={(t as any).citySearchPh ?? 'הקלד עיר…'} placeholderTextColor={C.textSub} />
             {citySugg.length > 0 && (
               <View style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1, borderColor: C.blueBorder, overflow: 'hidden' }}>
@@ -2628,7 +2513,6 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const [showDatePicker,setShowDatePicker]= useState(false);
   const [startHour,     setStartHour]     = useState(9);
   const [recurring,     setRecurring]     = useState<'once' | 'weekly' | 'monthly'>('once');
-  const [recurringDates, setRecurringDates] = useState<string[]>([]);
   const [serviceTypes,  setServiceTypes]  = useState<string[]>([]);
   const toggleServiceType = (tp: string) => setServiceTypes(prev => prev.includes(tp) ? prev.filter(x => x !== tp) : [...prev, tp]);
   // A service chosen from the start (9.12.2026): nothing was, and "choose a
@@ -2851,7 +2735,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       })()
     : 0;
   const total   = effectivePrice * hours;
-  const LOCALE_MAP: Record<string, string> = { he: 'he-IL', en: 'en-GB', ru: 'ru-RU', ar: 'ar-IL', fr: 'fr-FR', hi: 'hi-IN', uk: 'uk-UA' };
+  const LOCALE_MAP: Record<string, string> = { he: 'he-IL', en: 'en-GB', ru: 'ru-RU', ar: 'ar-u-nu-latn', fr: 'fr-FR', hi: 'hi-IN', uk: 'uk-UA' };
   const fmtDate = (d: Date) => d.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
   const handleBook = async () => {
@@ -2911,10 +2795,9 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     // בבוקר כשהיום שלה מתחיל בתשע. כל תאריך של הזמנה חוזרת נבדק, לא רק הראשון.
     {
       const hhmm = (h: number) => `${String(Math.floor(h)).padStart(2, '0')}:${h % 1 ? '30' : '00'}`;
-      const dates = [
-        bookingDate,
-        ...(recurring !== 'once' ? recurringDates.map(ds => { const [y, m, d] = ds.split('-').map(Number); return new Date(y, m - 1, d); }) : []),
-      ];
+      // Every visit of a series falls on the same weekday as the first, so the
+      // first one answers for all of them.
+      const dates = [bookingDate];
       for (const d of dates) {
         const v = workingHoursVerdict(cleaner?.availability, d.getDay(), startHour, hours, cleaner?.availabilitySet === true);
         if (v.verdict !== 'day-off' && v.verdict !== 'outside-hours') continue;
@@ -3024,7 +2907,9 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
         bookingDate: `${bookingDate.getFullYear()}-${String(bookingDate.getMonth()+1).padStart(2,'0')}-${String(bookingDate.getDate()).padStart(2,'0')}`,
         startTime: `${startHH}:${startMM}`,
         recurring,
-        recurringDates: recurring !== 'once' ? recurringDates : [],
+        // The visits are booked by the server when the provider approves
+        // (lib/recurringSeries); no dates are picked on the form any more.
+        recurringDates: [],
         serviceType: serviceTypes.join(' + '),
         serviceTypes: serviceTypes,
         pricePerHour: effectivePrice,
@@ -3248,7 +3133,6 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     // Next opening starts over: her first free hour, and the next working day
     // if today is done.
     resetClock();
-    setRecurringDates([]);
     setServiceTypes([]); setTypesFor(''); setShowSuccess(false); setBookedDetails(null);
     setAnnouncedBooking(null);
     setShowWaiting(false); setPendingBookingId(null);
@@ -3654,7 +3538,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               /* The address as one field, as on the site; a tap opens its parts. */
               <TouchableOpacity accessibilityRole="button" accessibilityHint={t.changeAddressBtn} onPress={() => setAddrEditMode(true)}
                 style={{ minHeight: 50, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: C.white, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, borderWidth: 1.5, borderColor: C.blueBorder }}>
-                <T style={{ flex: 1, fontSize: 14, fontWeight: '700', color: C.textDark, textAlign: 'right' }}>{buildFullAddress(addrCity, addrStreet, addrFloor, addrApt, addrPrivate)}</T>
+                <T style={{ flex: 1, fontSize: 14, fontWeight: '700', color: C.textDark, textAlign: 'right' }}>{addressText(buildFullAddress(addrCity, addrStreet, addrFloor, addrApt, addrPrivate), trLang())}</T>
               </TouchableOpacity>
             ) : (<>
             {savedAddresses.length > 0 && (
@@ -3723,7 +3607,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                 <View style={{ backgroundColor: C.bluePale, borderRadius: 10, padding: 10, borderWidth: 1, borderColor: C.blueBorder }}>
                   <T style={{ fontSize: 12, color: C.textSub, marginBottom: 2 }}>{t.fullAddrLabel}</T>
                   <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark }}>
-                    {buildFullAddress(addrCity, addrStreet, addrFloor, addrApt, addrPrivate) || '—'}
+                    {addressText(buildFullAddress(addrCity, addrStreet, addrFloor, addrApt, addrPrivate), trLang()) || '—'}
                   </T>
                 </View>
               )}
@@ -3741,11 +3625,14 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                   </TouchableOpacity>
                 ))}
               </View>
+              {/* The visits that will be booked, and how it works (17.12.2026) —
+                  in place of a calendar whose dates nothing ever booked. */}
               {recurring !== 'once' && (
-                <MultiCalendarPicker
-                  selected={recurringDates}
-                  onChange={setRecurringDates}
-                  label={recurring === 'weekly' ? (t.recurWeekly || 'שבועי') : (t.recurMonthly || 'חודשי')}
+                <SeriesPreview
+                  date={`${bookingDate.getFullYear()}-${String(bookingDate.getMonth()+1).padStart(2,'0')}-${String(bookingDate.getDate()).padStart(2,'0')}`}
+                  startTime={`${String(Math.floor(startHour)).padStart(2, '0')}:${startHour % 1 ? '30' : '00'}`}
+                  hours={hours}
+                  recurring={recurring}
                 />
               )}
             </View>
@@ -4120,6 +4007,11 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
   // "+N" until the card is opened, so the card does not grow (Ofek, 21.11.2026).
   const freeList: { id: string; date: string; s: number; e: number }[] = Array.isArray(cleaner.freeActive) ? cleaner.freeActive : [];
   const freeFirst = freeList[0] ?? null;
+  // Book pressed while she is in the middle of a job: a small note in the card
+  // says until when, and offers another time (Ofek, 17.12.2026).
+  const [busyNote, setBusyNote] = useState(false);
+  useEffect(() => { if (!isSel || !cleaner.busyNow) setBusyNote(false); }, [isSel, cleaner.busyNow]);
+  const firstName = String(cleaner.name || '').trim().split(/\s+/)[0] || '';
   const foldServices = !!freeFirst && !isSel && Array.isArray(cleaner.types) && cleaner.types.length > 2;
   // Folded, what the search box or the filter asked for comes first — a
   // search for חלונות must not list her with windows out of sight (lib/search).
@@ -4152,7 +4044,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
           <View style={{ flex: 1, alignItems: 'flex-end', gap: 2 }}>
             <TouchableOpacity onPress={() => onSelect(cleaner.id)} activeOpacity={0.7} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }} accessibilityLabel={trNow('a11yExpandCard', { name: cleaner.name })}>
               {cleaner.identityVerified && (
-                <T style={{ fontSize: 11, fontWeight: '800', color: C.blue }}>{trNow('wordVerified')}</T>
+                <T style={{ fontSize: 11, fontWeight: '800', color: C.blue }}>{(t as any).wordVerified ?? trNow('wordVerified')}</T>
               )}
               <T style={[s.cardName, { fontSize: fs(16), color: highContrast ? HC.blue : C.blue }]}>{cleaner.name}</T>
             </TouchableOpacity>
@@ -4286,18 +4178,36 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               <T style={[s.actionBtnText, { fontSize: fs(14), color: highContrast ? HC.blue : C.blue }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{t.chatBtnShort}</T>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[s.actionBtnPrimary, !cleaner.available && { backgroundColor: '#94A3B8' }]}
-              disabled={!cleaner.available}
-              onPress={() => cleaner.available && onBook(cleaner)}
+              style={[s.actionBtnPrimary, !cleaner.available && !cleaner.busyNow && { backgroundColor: '#94A3B8' }]}
+              disabled={!cleaner.available && !cleaner.busyNow}
+              onPress={() => (cleaner.available ? onBook(cleaner) : cleaner.busyNow ? setBusyNote(v => !v) : undefined)}
               accessibilityRole="button"
-              accessibilityLabel={cleaner.available ? trNow('a11yBook', { name: cleaner.name }) : trNow(cleaner.busyNow ? 'a11yBusyNow' : 'a11yUnavailableNow')}
-              accessibilityState={{ disabled: !cleaner.available }}
+              accessibilityLabel={cleaner.available || cleaner.busyNow ? trNow('a11yBook', { name: cleaner.name }) : trNow('a11yUnavailableNow')}
+              accessibilityState={{ disabled: !cleaner.available && !cleaner.busyNow, expanded: cleaner.busyNow ? busyNote : undefined }}
             >
               <T style={s.actionBtnPrimaryText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
-                {cleaner.available ? t.bookBtnShort : cleaner.busyNow ? ((t as any).busyNowBtn ?? 'תפוס כרגע') : t.notAvailBtn}
+                {cleaner.available || cleaner.busyNow ? t.bookBtnShort : t.notAvailBtn}
               </T>
             </TouchableOpacity>
           </View>
+          {busyNote && cleaner.busyNow && (
+            <View accessibilityRole="summary" style={{ marginTop: 8, paddingVertical: 6, paddingHorizontal: 9, flexDirection: flipSide ? 'row-reverse' : 'row', alignItems: 'center', gap: 8, backgroundColor: '#F3F7FC', borderWidth: 1, borderColor: '#D6E4F5', borderRadius: 10 }}>
+              <T style={{ flex: 1, fontSize: fs(12.5), lineHeight: fs(18), color: '#4A6385', textAlign: 'right' }}>
+                <T style={{ fontWeight: '800', color: '#1F3F66' }}>
+                  {String(cleaner.busyUntil ? ((t as any).busyNoteTitle ?? '{name} באמצע עבודה עד {time}.') : ((t as any).busyNoteNow ?? '{name} באמצע עבודה כרגע.'))
+                    .replace('{name}', firstName).replace('{time}', cleaner.busyUntil || '')}
+                </T>
+                {' '}{freeList.length ? ((t as any).busyNoteFree ?? 'אפשר לבחור מקום שהתפנה למעלה, או מועד אחר.') : ((t as any).busyNoteLater ?? 'אפשר להזמין למועד אחר.')}
+              </T>
+              <TouchableOpacity accessibilityRole="button" onPress={() => { setBusyNote(false); onBook(cleaner); }}
+                style={{ paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8, backgroundColor: C.blue }}>
+                <T style={{ fontSize: fs(12), fontWeight: '800', color: '#fff' }} numberOfLines={1}>{(t as any).bookLaterBtn ?? 'הזמנה למועד אחר'}</T>
+              </TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).closeBtn ?? 'סגור'} onPress={() => setBusyNote(false)} hitSlop={8} style={{ paddingHorizontal: 2 }}>
+                <T style={{ fontSize: fs(13), color: '#7A93B3' }}>✕</T>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
       )}
     </TouchableOpacity>
@@ -5790,6 +5700,67 @@ export default function HomeScreen() {
 
   // ── פופאפ ביטול ע"י המנקה (ללקוח) + פרסום מחדש ────────────────────────────
   const [cancelledPopup, setCancelledPopup] = useState<any>(null);
+  // Bookings cancelled while another cancellation is on screen wait here, and
+  // each gets its window in turn. `cur ?? next` dropped them until the next
+  // launch (16.12.2026).
+  const cancelledQueueRef = useRef<any[]>([]);
+  // Two approvals close together — a regular cleaning and another booking, say:
+  // the second waits its turn instead of being dropped while the first is up
+  // (17.12.2026: "approved" for 23/12 never shown behind the one for 22/12).
+  const confirmedQueueRef = useRef<any[]>([]);
+  // Still worth telling when its turn comes? Kept current by the bookings
+  // listener: one reposted or booked again meanwhile (another device) is not.
+  const cancelledStillNewsRef = useRef<(b: any) => boolean>(() => true);
+  const raiseCancelled = useCallback((b: any) => {
+    if (!b?.id) return;
+    // Visits of a regular cleaning she called off together (series_cancel):
+    // one window for all of them (17.12.2026).
+    if (b.seriesCancel) {
+      const gid = `series:${b.seriesCancel}`;
+      const add = (g: any) => (g.seriesGroup.some((v: any) => v.id === b.id) ? g : { ...g, seriesGroup: [...g.seriesGroup, b] });
+      const queued = () => cancelledQueueRef.current.findIndex(x => x.id === gid);
+      if (queued() >= 0) { cancelledQueueRef.current[queued()] = add(cancelledQueueRef.current[queued()]); return; }
+      setCancelledPopup((cur: any) => {
+        if (cur && cur.id === gid) return add(cur);
+        // Looked for again here, not only above: the visits of one call-off
+        // arrive in one go, and the updater that queued the first runs only
+        // after the second was raised — which then found no group and was lost
+        // (17.12.2026: "26/12" told, "2/1" never).
+        const qi = queued();
+        if (qi >= 0) { cancelledQueueRef.current[qi] = add(cancelledQueueRef.current[qi]); return cur; }
+        const fresh = { id: gid, seriesGroup: [b], cleanerName: b.cleanerName, seriesId: b.seriesId };
+        if (!cur) return fresh;
+        cancelledQueueRef.current.push(fresh);
+        return cur;
+      });
+      return;
+    }
+    setCancelledPopup((cur: any) => {
+      if (!cur || cur.id === b.id) return cur ?? b;
+      if (!cancelledQueueRef.current.some(x => x.id === b.id)) cancelledQueueRef.current.push(b);
+      return cur;
+    });
+  }, []);
+  useEffect(() => {
+    if (cancelledPopup || !cancelledQueueRef.current.length) return;
+    // A beat between two windows, so the first is gone before the next opens.
+    const tm = setTimeout(() => {
+      let next = cancelledQueueRef.current.shift();
+      while (next && !cancelledStillNewsRef.current(next)) next = cancelledQueueRef.current.shift();
+      if (!next) return;
+      setCancelledPopup((cur: any) => {
+        if (!cur) return next;
+        // Another one got in first: this one waits its turn again, not lost.
+        if (cur.id !== next.id && !cancelledQueueRef.current.some(x => x.id === next.id)) cancelledQueueRef.current.unshift(next);
+        return cur;
+      });
+    }, 500);
+    return () => clearTimeout(tm);
+  }, [cancelledPopup]);
+  // Board jobs the server put back after their provider gave them up (Ofek,
+  // 16.12.2026), by the cancelled job's id: the new one's id, and whether it is
+  // still waiting on the board for someone to take it.
+  const [boardBack, setBoardBack] = useState<Record<string, { id: string; open: boolean }>>({});
   // Seen once dismissed, not once shown. Marking it when it appeared lost it for
   // good if the app closed over it or a second cancellation replaced it — and
   // this popup is the app's only repost button.
@@ -5809,12 +5780,19 @@ export default function HomeScreen() {
       })
       .catch(() => {});
   };
-  const closeCancelledPopup = () => { markCancelledSeen(cancelledPopup?.id); setCancelledPopup(null); };
+  // By id: an action that finishes after the client already moved on (OK
+  // pressed while it ran) must not close the next window in line.
+  const dropCancelled = (id?: string) => setCancelledPopup((cur: any) => (cur && id && cur.id !== id ? cur : null));
+  const closeCancelledPopup = () => {
+    const id = cancelledPopup?.id;
+    markCancelledSeen(Array.isArray(cancelledPopup?.seriesGroup) ? cancelledPopup.seriesGroup.map((v: any) => v.id) : id);
+    dropCancelled(id);
+  };
   // The address of a direct or urgent booking is in private/details, and the
   // popup is fed a raw snapshot.
   useEffect(() => {
     const id = cancelledPopup?.id;
-    if (!id || cancelledPopup?.address) return;
+    if (!id || cancelledPopup?.address || cancelledPopup?.seriesGroup) return;
     let live = true;
     fetchBookingDetails(id)
       .then(d => { if (live && d?.address) setCancelledPopup((cur: any) => (cur && cur.id === id ? { ...cur, ...d } : cur)); })
@@ -5861,10 +5839,17 @@ export default function HomeScreen() {
     // watchUrgentRequest reads only refs and state setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cancelledKey, cancelledReqId]);
+  const cancelledOut = cancelledRequest && cancelledRequest.key === cancelledKey ? cancelledRequest.out : undefined;
+  const cancelledKind = cancelledNotice(cancelledPopup, cancelledOut, !!(cancelledPopup && boardBack[cancelledPopup.id]));
+  // Back out by itself (a board job the server put back, or an urgent request
+  // out again): said in a box of its own, not in this grey line (Ofek, 16.12.2026).
+  const cancelledBack = cancelledKind === 'reposted';
+  const cancelledBackEntry = cancelledPopup ? boardBack[cancelledPopup.id] : undefined;
+  const cancelledUrgentOut = cancelledBack && !!cancelledReqId && cancelledOut === true;
+  const canCancelPosting = cancelledBack && (!!cancelledBackEntry?.open || cancelledUrgentOut);
   const cancelledSub = (() => {
     const tt = t as any;
-    const out = cancelledRequest && cancelledRequest.key === cancelledKey ? cancelledRequest.out : undefined;
-    const notice = cancelledNotice(cancelledPopup, out);
+    const notice = cancelledKind;
     if (notice === 'repost') return tt.bookingCancelledPopupSub ?? 'נותן השירות ביטל את ההזמנה. אפשר לפרסם אותה מחדש ונותני שירות אחרים באזור יוכלו לקחת אותה.';
     // A direct booking: it can go on the board too, at the client's press, and
     // the sentence says what shows there (lib/bookingOrigin canRepost).
@@ -5875,22 +5860,141 @@ export default function HomeScreen() {
     // (lib/bookingActions declinedByCleaner). A board job is never here — a
     // pending one goes back to the board instead of ending.
     if (declinedByCleaner(cancelledPopup)) {
-      if (notice === 'reposted') return tt.bookingRejectedPopupReposted ?? 'נותן השירות דחה את ההזמנה. היא פורסמה מחדש, ונותני שירות אחרים באזור יוכלו לקחת אותה.';
+      if (notice === 'reposted') return tt.bookingRejectedPopupBase ?? 'נותן השירות דחה את ההזמנה.';
       if (notice === 'plain') return tt.bookingRejectedPopupPlain ?? 'נותן השירות דחה את ההזמנה. אפשר להזמין נותן שירות אחר.';
       return tt.bookingRejectedPopupBase ?? 'נותן השירות דחה את ההזמנה.';
     }
-    if (notice === 'reposted') return tt.bookingCancelledPopupReposted ?? 'נותן השירות ביטל את ההזמנה. היא פורסמה מחדש, ונותני שירות אחרים באזור יוכלו לקחת אותה.';
+    if (notice === 'reposted') return tt.bookingCancelledPopupBase ?? 'נותן השירות ביטל את ההזמנה.';
     if (notice === 'plain') return tt.bookingCancelledPopupPlain ?? 'נותן השירות ביטל את ההזמנה. אפשר להזמין נותן שירות אחר.';
     return tt.bookingCancelledPopupBase ?? 'נותן השירות ביטל את ההזמנה.';
   })();
   const [reposting, setReposting] = useState(false);
   const seenCancelledRef = useRef<Set<string>>(new Set());
+  // The job the server put back, taken down at the client's word — while no
+  // provider has taken it, and in a transaction, as their own posted jobs are.
+  const [removingBack, setRemovingBack] = useState(false);
+  // "Cancel posting" (Ofek, 16.12.2026): the copy the server put back on the
+  // board, or the urgent request that went back out — while nobody has taken
+  // it. The calendar needs nothing here: the cancelled booking's event went
+  // when it was cancelled (_layout), and the new one never had one.
+  const removeBoardBack = async () => {
+    const back = cancelledPopup ? boardBack[cancelledPopup.id] : undefined;
+    if (removingBack || !(back?.open || cancelledUrgentOut)) return;
+    setRemovingBack(true);
+    try {
+      if (back?.open) {
+        const ref = doc(db, 'bookings', back.id);
+        await runTransaction(db, async tx => {
+          const cur: any = (await tx.get(ref)).data();
+          if (!cur || cur.cleanerId || cur.open !== true || cur.status !== 'pending') throw new Error('JOB_TAKEN');
+          tx.update(ref, { status: 'cancelled', cancelledBy: 'client', cancelledAt: new Date().toISOString() });
+        });
+      } else {
+        const reqId = String(cancelledReqId);
+        const ref = doc(db, 'urgentRequests', reqId);
+        await runTransaction(db, async tx => {
+          const d: any = (await tx.get(ref)).data();
+          if (d?.status === 'taken') throw new Error('URGENT_TAKEN');
+          if (d?.status === 'open') tx.update(ref, { status: 'cancelled' });
+        });
+        void removeUrgentRequest(reqId);
+        if (urgentRequestId === reqId) { setUrgentWaiting(false); setUrgentRequestId(null); setUrgentFoundName(''); }
+      }
+      // Done is done: back to the home screen, no "cancelled — OK" on top
+      // (Ofek, 16.12.2026).
+      closeCancelledPopup();
+    } catch (err: any) {
+      if (err?.message === 'JOB_TAKEN') {
+        Alert.alert('', (t as any).jobEditTakenMsg ?? 'נותן שירות כבר לקח את העבודה. אפשר לבטל אותה מהפרופיל.');
+      } else if (err?.message === 'URGENT_TAKEN') {
+        Alert.alert('', (t as any).urgentCancelTakenMsg ?? 'נותן שירות כבר לקח את הבקשה. אפשר לבטל את ההזמנה מהפרופיל.');
+      } else {
+        logError('home:removeBoardBack', err);
+        Alert.alert(t.error, (t as any).errGeneric ?? 'שגיאה — נסה שוב');
+      }
+    } finally {
+      setRemovingBack(false);
+    }
+  };
 
   /**
    * פרסום מחדש של הזמנה שבוטלה — נפתחת כעבודה פתוחה שכל מנקה מתאים יכול לקחת,
    * עם אותם פרטים בדיוק. עדיף על "בחר מנקה אחר" כי הלקוח כבר נשאר בלי מנקה
    * ורוצה שמישהו ייקח את זה, לא לחפש מחדש.
    */
+  // A cancelled booking back on the board as a new job, its address in the
+  // private half — one batch, so the two land together or not at all.
+  const writeRepost = async (b: any, uid: string) => {
+    const types: string[] = Array.isArray(b?.serviceTypes) && b.serviceTypes.length
+      ? b.serviceTypes
+      : (b?.serviceType ? String(b.serviceType).split(' + ') : []);
+    // אותו פיצול כמו בפרסום רגיל: הרחוב, הקומה, הדירה וההערות לא יושבים על
+    // מסמך שכל מחובר יכול לקרוא. ראה lib/bookingDetails.
+    const repostRef = doc(collection(db, 'bookings'));
+    const repostBatch = writeBatch(db);
+    repostBatch.set(repostRef, {
+      open: true, cleanerId: '', cleanerName: '',
+      clientUid: uid, clientName: b?.clientName || '',
+      serviceTypes: types, serviceType: types.join(' + '),
+      // As first agreed, not as extended on the day (lib/bookingAmount).
+      bookingDate: String(b?.bookingDate || ''), startTime: String(b?.startTime || ''), hours: Number(termsBeforeExtension(b).hours) || 2,
+      // The job as it was. Board jobs store isPrivateHouse, not addrPrivate, so a
+      // private house came back as a flat; a job with no budget came back as ₪0;
+      // and its photos were dropped.
+      isPrivateHouse: !!(b?.isPrivateHouse ?? b?.addrPrivate),
+      // העיר מתוך הכתובת קודם, כמו באתר (lib/postJob): עבודה שפורסמה לפני התיקון
+      // שמרה עיר שגויה ("ירושלים" לרחוב שדרות ירושלים), ופרסום חוזר העתיק אותה.
+      addrCity: cityFromAddress(b?.address || '', CITY_COORDS) || cityFromAddress(b?.addrCity || '', CITY_COORDS),
+      payment: b?.payment || 'cash', paymentStatus: `awaiting_${b?.payment || 'cash'}`,
+      total: (termsBeforeExtension(b).total as number | null | undefined) ?? null, pricePerHour: b?.pricePerHour ?? null,
+      photos: jobPhotosOf(b?.photos),
+      origin: 'open',
+      status: 'pending', createdAt: new Date().toISOString(),
+      recurring: 'once', recurringDates: [],
+      repostedFrom: b?.id || '',
+      // Only notes the client already made public: a job posted before notes
+      // were shown on the board kept them private, and a repost does not change that.
+      ...(b?.publicNotes ? { publicNotes: b.publicNotes } : {}),
+    });
+    // In the same batch as the job — the rule reads the parent through
+    // getAfter, so the two land together or not at all.
+    repostBatch.set(doc(db, 'bookings', repostRef.id, 'private', 'details'), {
+      address: b?.address || '',
+      addrStreet: b?.addrStreet || '',
+      addrFloor: b?.addrFloor || '',
+      addrApt: b?.addrApt || '',
+      notes: b?.notes || '',
+      // The client's own, when the job reposted never carried one.
+      phone: b?.phone || await ownPhone(uid),
+    });
+    await repostBatch.commit();
+  };
+
+  // Visits of a regular cleaning she called off together: each still ahead goes
+  // up on the board as a job of its own, with one answer for all (17.12.2026).
+  const repostSeriesGroup = async (g: any) => {
+    if (reposting || !Array.isArray(g?.seriesGroup)) return;
+    setReposting(true);
+    const uid = auth.currentUser?.uid || '';
+    let posted = 0;
+    let failed = 0;
+    try {
+      for (const v0 of g.seriesGroup) {
+        const v = v0.address ? v0 : { ...v0, ...(await fetchBookingDetails(v0.id)) };
+        const when = new Date(`${v.bookingDate || ''}T${v.startTime || ''}`);
+        if (isNaN(when.getTime()) || when.getTime() <= Date.now()) continue;
+        if (await hasClashingRequest(uid, String(v.bookingDate), String(v.startTime), Number(v.hours) || 2)) continue;
+        try { await writeRepost(v, uid); posted++; } catch (err) { failed++; logError('home:repostSeries', err); }
+      }
+      markCancelledSeen(g.seriesGroup.map((v: any) => v.id));
+      dropCancelled(g.id);
+      if (failed && !posted) Alert.alert(t.error, (t as any).repostErrMsg ?? 'הפרסום מחדש נכשל — נסה/י שוב');
+      else if (posted) Alert.alert('', (t as any).replaceOkMsg ?? 'ההזמנה פורסמה — נותני שירות באזור שלך יראו אותה');
+    } finally {
+      setReposting(false);
+    }
+  };
+
   const repostCancelledBooking = async (b: any) => {
     // הנעילה לפני כל await: הבדיקה ישבה אחרי קריאת הפרטים, והקשה כפולה מהירה
     // עברה את שתיהן ופרסמה את העבודה פעמיים.
@@ -5907,60 +6011,29 @@ export default function HomeScreen() {
       const when = dateStr && startTime ? new Date(`${dateStr}T${startTime}`) : null;
       if (!when || isNaN(when.getTime()) || when.getTime() <= Date.now()) {
         markCancelledSeen(b?.id);
-        setCancelledPopup(null);
+        dropCancelled(b?.id);
         // פותח את "ניקיון בזמן שלך" לבחירת מועד חדש — אחרי שהחלון נסגר (ראו pushAfterSheet)
         setTimeout(openNewPostJob, SHEET_EXIT_MS);
         return;
+      }
+      // Pressed in the first seconds after the cancellation: the server is
+      // putting the job back itself — let it, and the check below finds its copy
+      // (lib/bookingOrigin serverRepostWait).
+      const serverWait = serverRepostWait(b);
+      if (serverWait > 0) {
+        await new Promise(r => setTimeout(r, serverWait));
+        // It did: the window now says "posted again" — that is the answer, not
+        // "you already posted for this hour" (review, 17.12.2026).
+        const copy: any = await getDoc(doc(db, 'bookings', `${b.id}-r`)).then(x => x.data()).catch(() => null);
+        if (copy?.autoReposted && copy?.repostedFrom === b.id && copy?.status !== 'cancelled') return;
       }
       if (await hasClashingRequest(uid, dateStr, startTime, Number(b?.hours) || 2)) {
         Alert.alert('', (t as any).jobDupMsg ?? 'כבר פרסמת/הזמנת ניקיון לתאריך ולשעה האלה — בחר/י שעה אחרת.');
         return;
       }
-      const types: string[] = Array.isArray(b?.serviceTypes) && b.serviceTypes.length
-        ? b.serviceTypes
-        : (b?.serviceType ? String(b.serviceType).split(' + ') : []);
-      // אותו פיצול כמו בפרסום רגיל: הרחוב, הקומה, הדירה וההערות לא יושבים על
-      // מסמך שכל מחובר יכול לקרוא. ראה lib/bookingDetails.
-      const repostRef = doc(collection(db, 'bookings'));
-      const repostBatch = writeBatch(db);
-      repostBatch.set(repostRef, {
-        open: true, cleanerId: '', cleanerName: '',
-        clientUid: uid, clientName: b?.clientName || '',
-        serviceTypes: types, serviceType: types.join(' + '),
-        // As first agreed, not as extended on the day (lib/bookingAmount).
-        bookingDate: dateStr, startTime, hours: Number(termsBeforeExtension(b).hours) || 2,
-        // The job as it was. Board jobs store isPrivateHouse, not addrPrivate, so a
-        // private house came back as a flat; a job with no budget came back as ₪0;
-        // and its photos were dropped.
-        isPrivateHouse: !!(b?.isPrivateHouse ?? b?.addrPrivate),
-        // העיר מתוך הכתובת קודם, כמו באתר (lib/postJob): עבודה שפורסמה לפני התיקון
-        // שמרה עיר שגויה ("ירושלים" לרחוב שדרות ירושלים), ופרסום חוזר העתיק אותה.
-        addrCity: cityFromAddress(b?.address || '', CITY_COORDS) || cityFromAddress(b?.addrCity || '', CITY_COORDS),
-        payment: b?.payment || 'cash', paymentStatus: `awaiting_${b?.payment || 'cash'}`,
-        total: (termsBeforeExtension(b).total as number | null | undefined) ?? null, pricePerHour: b?.pricePerHour ?? null,
-        photos: jobPhotosOf(b?.photos),
-        origin: 'open',
-        status: 'pending', createdAt: new Date().toISOString(),
-        recurring: 'once', recurringDates: [],
-        repostedFrom: b?.id || '',
-        // Only notes the client already made public: a job posted before notes
-        // were shown on the board kept them private, and a repost does not change that.
-        ...(b?.publicNotes ? { publicNotes: b.publicNotes } : {}),
-      });
-      // In the same batch as the job — the rule reads the parent through
-      // getAfter, so the two land together or not at all.
-      repostBatch.set(doc(db, 'bookings', repostRef.id, 'private', 'details'), {
-        address: b?.address || '',
-        addrStreet: b?.addrStreet || '',
-        addrFloor: b?.addrFloor || '',
-        addrApt: b?.addrApt || '',
-        notes: b?.notes || '',
-        // The client's own, when the job reposted never carried one.
-        phone: b?.phone || await ownPhone(uid),
-      });
-      await repostBatch.commit();
+      await writeRepost(b, uid);
       markCancelledSeen(b?.id);
-      setCancelledPopup(null);
+      dropCancelled(b?.id);
       // "Again" only of a job that was on the board before (lib/bookingOrigin).
       Alert.alert('', bookingOrigin(b) === 'direct'
         ? ((t as any).replaceOkMsg ?? 'ההזמנה פורסמה — נותני שירות באזור שלך יראו אותה')
@@ -6080,7 +6153,9 @@ export default function HomeScreen() {
       // busyNow: switched on, but in the middle of a job right now — the button
       // says "busy right now" rather than "unavailable".
       return {
-        ...c, available, busyNow: raw !== false && !available, onShift: isOnShiftNow(available, c.availability, c.availabilitySet === true, at),
+        ...c, available, busyNow: raw !== false && !available,
+        busyUntil: raw !== false && !available ? busyUntilNow({ busySlots: c.busySlots }, at) : null,
+        onShift: isOnShiftNow(available, c.availability, c.availabilitySet === true, at),
         // Still on offer: not taken, not over — on the same minute clock (lib/freeSlots).
         // Not while she has switched herself off: the card's own book button is
         // off then too (review 21.11.2026).
@@ -7140,10 +7215,32 @@ export default function HomeScreen() {
   const [extensionSheetUp, setExtensionSheetUp] = useState(false);
   const otherSheetUp = !!booking || !!profile || !!chatWith || a11yOpen || filterVisible || drawer
     || freeSheetOpen || quickRebookOpen || urgentOpen || reportOpen || postJobOpen || extensionSheetUp;
+  // The booking form said "confirmed" itself (lib/confirmPresence). Its listener
+  // and this screen's hear the same change in no set order: when this one ran
+  // first, the dialog waited behind the form and said it again once the form
+  // closed (16.12.2026). Asked again on every render, so closing the form drops it.
+  useEffect(() => {
+    if (confirmedPopup && wasAnnounced(confirmedPopup.id)) setConfirmedPopup(null);
+  }, [confirmedPopup, booking]);
+  useEffect(() => {
+    if (confirmedPopup || !confirmedQueueRef.current.length) return;
+    // A beat between two windows, as for cancellations.
+    const tm = setTimeout(() => {
+      let next = confirmedQueueRef.current.shift();
+      while (next && wasAnnounced(next.id)) next = confirmedQueueRef.current.shift();
+      if (!next) return;
+      setConfirmedPopup((cur: any) => {
+        if (!cur) return next;
+        if (cur.id !== next.id && !confirmedQueueRef.current.some(x => x.id === next.id)) confirmedQueueRef.current.unshift(next);
+        return cur;
+      });
+    }, 500);
+    return () => clearTimeout(tm);
+  }, [confirmedPopup]);
   const { shown: shownWindow, busy: windowsBusy, onShow: windowShown } = useWindowQueue([
     ['urgent', !!urgentPopupReq && !screenCovered],
     ['newBooking', !!newBookingModal],
-    ['confirmed', !!confirmedPopup],
+    ['confirmed', !!confirmedPopup && !wasAnnounced(confirmedPopup.id)],
     ['cancelled', !!cancelledPopup],
     ['help', boardHelpOpen && homeFocused && !screenCovered],
     ['review', showMandatoryReview && !confirmedPopup && !cancelledPopup],
@@ -7282,9 +7379,9 @@ export default function HomeScreen() {
             const when = new Date(`${b.bookingDate || ''}T${b.startTime || ''}`).getTime();
             return !isNaN(when) && when > now;
           })
-          .sort((a, b) => String(b.cancelledAt || '').localeCompare(String(a.cancelledAt || '')))[0];
-        if (!next) return;
-        setCancelledPopup((cur: any) => cur ?? next);
+          .sort((a, b) => String(b.cancelledAt || '').localeCompare(String(a.cancelledAt || '')));
+        // Every one still ahead, newest first — not only the newest.
+        next.forEach(raiseCancelled);
       }).catch(() => {});
     };
     const q = query(collection(db, 'bookings'), where('clientUid', '==', uid));
@@ -7329,17 +7426,38 @@ export default function HomeScreen() {
       });
       // Bookings the client already reposted, from here or the website, need no
       // offer to repost them.
-      const reposted = new Set(snap.docs.map(x => (x.data() as any)?.repostedFrom).filter(Boolean));
+      // Not one the server put back by itself while it is still out: the client
+      // has not seen that, and is told it in the popup ("posted again", with a
+      // way to take it down). Once that copy is cancelled — the client took it
+      // down, edited it, or it went out again — the old booking is settled, and
+      // another device must not offer to post it again (review, 16.12.2026).
+      const reposted = new Set(snap.docs.map(x => x.data() as any)
+        .filter(x => !(x?.autoReposted && x?.status !== 'cancelled')).map(x => x?.repostedFrom).filter(Boolean));
+      const back: Record<string, { id: string; open: boolean }> = {};
+      snap.docs.forEach(x => {
+        const v = x.data() as any;
+        if (!v?.autoReposted || !v?.repostedFrom || v.status === 'cancelled') return;
+        back[String(v.repostedFrom)] = { id: x.id, open: v.open === true && !v.cleanerId && v.status === 'pending' };
+      });
+      setBoardBack(prev => (JSON.stringify(prev) === JSON.stringify(back) ? prev : back));
       // A slot the client has booked again since — the same date and hour, still
       // live — is not news: "נדחתה" about it, after the new booking was approved,
       // read as if the new one had been turned down (Ofek, 7.11.2026: it surfaced
       // the moment a review closed, and looked like the review had done it).
       const LIVE = ['pending', 'confirmed', 'onway', 'active', 'done'];
-      const liveSlots = new Set(snap.docs
-        .map(x => x.data() as any)
-        .filter(x => LIVE.includes(String(x?.status)) && x?.bookingDate)
-        .map(x => `${x.bookingDate}|${x.startTime || ''}`));
-      const slotRebooked = (x: any) => liveSlots.has(`${x?.bookingDate || ''}|${x?.startTime || ''}`);
+      // Not the job the server put back for that same booking (autoReposted):
+      // it sits at the same hour, and read as "booked again" it silenced the
+      // very notice that tells the client so (16.12.2026).
+      const liveDocs = snap.docs.map(x => ({ id: x.id, ...(x.data() as any) }))
+        .filter(x => LIVE.includes(String(x?.status)) && x?.bookingDate);
+      const slotRebooked = (x: any, id: string) => liveDocs.some(y => y.id !== id
+        && y.bookingDate === (x?.bookingDate || '') && (y.startTime || '') === (x?.startTime || '')
+        && !(y.autoReposted && y.repostedFrom === id));
+      const statusNow = new Map(snap.docs.map(x => [x.id, (x.data() as any)?.status]));
+      const visitNews = (b: any) => statusNow.get(b.id) === 'cancelled'
+        && !reposted.has(b.id) && !slotRebooked(b, b.id);
+      // Visits of a regular cleaning called off together: news while any is.
+      cancelledStillNewsRef.current = (b: any) => (Array.isArray(b?.seriesGroup) ? b.seriesGroup.some(visitNews) : visitNews(b));
       snap.docs.forEach(d => {
         const data = d.data();
         // Calendar sync is NOT done here any more — it lives in _layout.tsx, so
@@ -7358,7 +7476,7 @@ export default function HomeScreen() {
           if (data.status === 'cancelled') {
             seenCancelledRef.current.add(d.id);
             if (data.cancelledBy === 'cleaner' && !reposted.has(d.id)) {
-              if (slotRebooked(data)) quietlySeen.push(d.id); else missed.push({ id: d.id, ...data });
+              if (slotRebooked(data, d.id)) quietlySeen.push(d.id); else missed.push({ id: d.id, ...data });
             }
           }
           return;
@@ -7371,15 +7489,31 @@ export default function HomeScreen() {
           seenConfirmedRef.current.add(d.id);
           // Already on screen in the booking flow — marking it seen without
           // opening the dialog is what keeps it to one confirmation.
-          if (getAnnouncedBooking() !== d.id) setConfirmedPopup((cur: any) => cur ?? { id: d.id, ...data });
+          // A visit the server booked for an approved regular cleaning: the
+          // client heard once, when the series was approved — not again each
+          // time a visit is added at its end.
+          if (!data.seriesIndex && !wasAnnounced(d.id)) {
+            const item = { id: d.id, ...data };
+            setConfirmedPopup((cur: any) => {
+              if (!cur || cur.id === item.id) return cur ?? item;
+              if (!confirmedQueueRef.current.some(x => x.id === item.id)) confirmedQueueRef.current.push(item);
+              return cur;
+            });
+          }
+        }
+        // Approved and called off a moment later: "approved!" still waiting its
+        // turn would tell the opposite of what is so (16.12.2026).
+        if (data.status === 'cancelled') {
+          confirmedQueueRef.current = confirmedQueueRef.current.filter(x => x.id !== d.id);
+          setConfirmedPopup((cur: any) => (cur && cur.id === d.id ? null : cur));
         }
         // ביטול ביוזמת המנקה — הלקוח נשאר בלי מנקה, אז מציגים לו את מלוא פרטי
         // ההזמנה שבוטלה ומציעים לפרסם אותה מחדש.
         if (data.status === 'cancelled' && data.cancelledBy === 'cleaner'
             && !seenCancelledRef.current.has(d.id) && !reposted.has(d.id)) {
           seenCancelledRef.current.add(d.id);
-          if (slotRebooked(data)) quietlySeen.push(d.id);
-          else setCancelledPopup((cur: any) => cur ?? { id: d.id, ...data });
+          if (slotRebooked(data, d.id)) quietlySeen.push(d.id);
+          else raiseCancelled({ id: d.id, ...data });
         }
       });
       if (quietlySeen.length) markCancelledSeen(quietlySeen);
@@ -8213,6 +8347,12 @@ export default function HomeScreen() {
                       <View style={s.jobFactRow}>
                         {!!dateStr && <View style={s.jobFact}><T style={s.jobFactText}>{'\u200E'}{formatJobDate(dateStr).replace(/\/\d{4}$/, '')}{timeStr ? ` · ${timeStr}` : ''}</T></View>}
                         {!!j.hours && <View style={s.jobFact}><T style={s.jobFactText}>{j.hours} {(t as any).hoursUnit ?? 'שעות'}</T></View>}
+                        {/* A regular cleaning: taking it means every visit (17.12.2026). */}
+                        {!isUrgent && isRecurring(j.recurring) && (
+                          <View style={[s.jobFact, { borderWidth: 1, borderColor: C.blue }]}>
+                            <T style={[s.jobFactText, { color: C.blue, fontWeight: '800' }]}>{j.recurring === 'weekly' ? t.recurWeekly : t.recurMonthly}</T>
+                          </View>
+                        )}
                         {/* Not for an urgent request: its form never asks. */}
                         {!isUrgent && <View style={s.jobFact}><T style={s.jobFactText}>{propType}</T></View>}
                       </View>
@@ -8568,7 +8708,7 @@ export default function HomeScreen() {
           <View style={{ backgroundColor: C.white, borderRadius: 20, padding: 20, width: '100%', maxWidth: 360 }}>
             {/* כותרת — ברק אחד בצד שמאל */}
             <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 12 }}>
-              <T style={{ fontSize: 18, fontWeight: '900', color: '#7C3AED' }}>{String(t.urgentTabLabel || 'דחופות').replace(/⚡/g, '').trim()}</T>
+              <T style={{ fontSize: 18, fontWeight: '900', color: '#7C3AED' }}>{stripEmoji(String((t as any).urgentCardTitle || 'ניקוי דחוף'))}</T>
             </View>
             {urgentPopupReq && (() => {
               const svc = urgentPopupReq.serviceType
@@ -8578,7 +8718,7 @@ export default function HomeScreen() {
               return (
                 <>
                   <T style={{ fontSize: 15, color: C.textDark, lineHeight: 24, textAlign: 'right', marginBottom: pics.length || urgentPopupReq.publicNotes ? 10 : 18 }}>
-                    {urgentPopupReq.dateStr || ''} {urgentPopupReq.startTime || ''}{svc ? `${'\n'}${svc}` : ''}{'\n'}{(urgentPopupReq.address ? addressText(urgentPopupReq.address, trLang()) : '') || cityOf(t, urgentPopupReq.addrCity)}{'\n'}{urgentPopupReq.hours || ''} {t.hoursUnit} · ₪{urgentPopupReq.total || ''}
+                    {formatJobDate(String(urgentPopupReq.dateStr || ''))} {urgentPopupReq.startTime || ''}{svc ? `${'\n'}${svc}` : ''}{'\n'}{(urgentPopupReq.address ? addressText(urgentPopupReq.address, trLang()) : '') || cityOf(t, urgentPopupReq.addrCity)}{'\n'}{urgentPopupReq.hours || ''} {t.hoursUnit} · ₪{urgentPopupReq.total || ''}
                   </T>
                   {/* What the client wrote with the request — it may decide whether she takes it. */}
                   {!!urgentPopupReq.publicNotes && (
@@ -8729,9 +8869,6 @@ export default function HomeScreen() {
       <Modal visible={shownWindow === 'confirmed'} onShow={() => windowShown('confirmed')} transparent animationType="slide" onRequestClose={() => setConfirmedPopup(null)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' }}>
           <View style={{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, padding: 28, paddingBottom: 40, alignItems: 'center', gap: 14 }}>
-            {/* אייקון */}
-            <View style={{ width: 80, height: 80, borderRadius: 40, backgroundColor: '#D1FAE5', alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: '#10B981' }}>
-            </View>
             <Text style={{ fontSize: 22, fontWeight: '900', color: '#065F46', textAlign: 'center' }}>
               {t.bookingConfirmedPopupTitle || 'ההזמנה אושרה!'}
             </Text>
@@ -8748,7 +8885,7 @@ export default function HomeScreen() {
                 {confirmedPopup.bookingDate ? (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
                     <Text style={{ fontSize: 13, color: '#6B7280' }}>{t.dateLabel || 'תאריך'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#065F46' }}>{confirmedPopup.bookingDate}  {confirmedPopup.startTime || ''}</Text>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#065F46' }}>{formatJobDate(String(confirmedPopup.bookingDate))}  {confirmedPopup.startTime || ''}</Text>
                   </View>
                 ) : null}
                 {confirmedPopup.hours ? (
@@ -8759,6 +8896,14 @@ export default function HomeScreen() {
                 ) : null}
               </View>
             )}
+            {confirmedPopup && isRecurring(confirmedPopup.recurring) && !confirmedPopup.seriesIndex ? (
+              <View style={{ backgroundColor: '#EFF6FF', borderRadius: 14, padding: 12, width: '100%', gap: 4, borderWidth: 1, borderColor: '#BFDBFE' }}>
+                <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#1D4ED8', textAlign: 'center' }}>
+                  🔁 {trNow('serTitle')} · {seriesHeadline(String(confirmedPopup.bookingDate || ''), String(confirmedPopup.startTime || ''), Number(confirmedPopup.hours) || 0, confirmedPopup.recurring)}
+                </Text>
+                <Text style={{ fontSize: 12.5, color: '#1E40AF', lineHeight: 18, textAlign: 'center' }}>{trNow('serConfirmedSub')}</Text>
+              </View>
+            ) : null}
             {/* כפתורים */}
             <TouchableOpacity
               style={{ ...BTN, backgroundColor: '#2563EB', width: '100%' }}
@@ -8779,10 +8924,39 @@ export default function HomeScreen() {
       {/* ── פופאפ: המנקה ביטל הזמנה מאושרת ─────────────────────────────────── */}
       <Modal visible={shownWindow === 'cancelled'} onShow={() => windowShown('cancelled')} transparent animationType="slide" onRequestClose={closeCancelledPopup}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' }}>
+          {/* Visits of a regular cleaning she called off together: one window,
+              every date, and one button to find someone else for all of them. */}
+          {Array.isArray(cancelledPopup?.seriesGroup) ? (
           <View style={{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, padding: 28, paddingBottom: 40, alignItems: 'center', gap: 14 }}>
-            <View style={{ width: 80, height: 80, borderRadius: 40, backgroundColor: '#FEE2E2', alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: '#DC2626' }}>
+            <Text style={{ fontSize: 22, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
+              {trNow('serGoneTitle', { name: cancelledPopup.cleanerName || trNow('providerWord') })}
+            </Text>
+            <View style={{ width: '100%', backgroundColor: C.blueLight, borderWidth: 1.5, borderColor: C.blueBorder, borderRadius: 16, padding: 14, gap: 10 }}>
+              <SeriesDateChips
+                dates={[...cancelledPopup.seriesGroup].map((v: any) => String(v.bookingDate)).sort()}
+                clashes={new Set(cancelledPopup.seriesGroup.map((v: any) => String(v.bookingDate)))}
+              />
+              <Text style={{ fontSize: 14, color: C.textDark, lineHeight: 21, textAlign: 'right' }}>{trNow(cancelledPopup.seriesGroup.some((v: any) => v.seriesCancelAll === true) ? 'serEndedGoneSub' : 'serGoneSub')}</Text>
             </View>
-            <Text style={{ fontSize: 22, fontWeight: '900', color: '#991B1B', textAlign: 'center' }}>
+            {cancelledPopup.seriesGroup.some((v: any) => new Date(`${v.bookingDate || ''}T${v.startTime || ''}`).getTime() > Date.now()) && (
+              <TouchableOpacity
+                style={{ ...BTN, backgroundColor: reposting ? '#94A3B8' : C.blue, width: '100%' }}
+                disabled={reposting}
+                onPress={() => repostSeriesGroup(cancelledPopup)}
+              >
+                <Text style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>{reposting ? '…' : trNow('serReplaceBtn')}</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              style={{ ...BTN, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue, width: '100%' }}
+              onPress={closeCancelledPopup}
+            >
+              <Text style={{ fontSize: 15, fontWeight: '900', color: C.blue }}>{(t as any).okBtn ?? 'אישור'}</Text>
+            </TouchableOpacity>
+          </View>
+          ) : (
+          <View style={{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, padding: 28, paddingBottom: 40, alignItems: 'center', gap: 14 }}>
+            <Text style={{ fontSize: 22, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
               {declinedByCleaner(cancelledPopup)
                 ? ((t as any).bookingRejectedPopupTitle ?? 'ההזמנה נדחתה')
                 : ((t as any).bookingCancelledPopupTitle ?? 'ההזמנה בוטלה')}
@@ -8791,47 +8965,66 @@ export default function HomeScreen() {
               {cancelledSub}
             </Text>
 
+            {/* Back out by itself: big and plain, in the app's blue (Ofek, 16.12.2026). */}
+            {cancelledBack && (
+              <View style={{ width: '100%', flexDirection: isRTL ? 'row-reverse' : 'row', alignItems: 'center', gap: 12, backgroundColor: C.blueLight, borderWidth: 1.5, borderColor: C.blueBorder, borderRadius: 16, padding: 16 }}>
+                <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: C.blue, alignItems: 'center', justifyContent: 'center' }}>
+                  <MaterialIcons name="check" size={26} color="#fff" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 19, fontWeight: '900', color: C.blue, textAlign: 'right' }}>
+                    {(t as any).repostedTitle ?? 'המודעה פורסמה מחדש'}
+                  </Text>
+                  <Text style={{ fontSize: 14, fontWeight: '600', color: C.textDark, lineHeight: 21, marginTop: 3, textAlign: 'right' }}>
+                    {cancelledBackEntry && !cancelledBackEntry.open
+                      ? ((t as any).repostedTakenSub ?? 'נותן שירות אחר כבר לקח אותה.')
+                      : ((t as any).repostedSub ?? 'נותני שירות אחרים באזור יכולים לקחת אותה עכשיו — אין צורך לעשות דבר.')}
+                  </Text>
+                </View>
+              </View>
+            )}
+
             {/* כל פרטי ההזמנה שבוטלה */}
             {cancelledPopup && (
-              <View style={{ backgroundColor: '#FEF2F2', borderRadius: 16, padding: 16, width: '100%', gap: 10, borderWidth: 1, borderColor: '#FECACA' }}>
+              <View style={{ backgroundColor: C.grayBg, borderRadius: 16, padding: 16, width: '100%', gap: 10, borderWidth: 1, borderColor: C.blueBorder }}>
                 {!!cancelledPopup.cleanerName && (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: '#6B7280' }}>{t.cleanerLabel || 'נותן שירות'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '800', color: '#991B1B' }}>{cancelledPopup.cleanerName}</Text>
+                    <Text style={{ fontSize: 13, color: C.textSub }}>{t.cleanerLabel || 'נותן שירות'}</Text>
+                    <Text style={{ fontSize: 13, fontWeight: '800', color: C.textDark }}>{cancelledPopup.cleanerName}</Text>
                   </View>
                 )}
                 {!!cancelledPopup.serviceType && (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: '#6B7280' }}>{(t as any).serviceTypeLabel ?? t.servicesLabel ?? 'סוג שירות'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#991B1B', flexShrink: 1, textAlign: 'left' }} numberOfLines={2}>
+                    <Text style={{ fontSize: 13, color: C.textSub }}>{(t as any).serviceTypeLabel ?? t.servicesLabel ?? 'סוג שירות'}</Text>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: C.textDark, flexShrink: 1, textAlign: 'left' }} numberOfLines={2}>
                       {String(cancelledPopup.serviceType).split(' + ').map((k: string) => t.types?.[k] || k).join(', ')}
                     </Text>
                   </View>
                 )}
                 {!!cancelledPopup.bookingDate && (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: '#6B7280' }}>{t.dateLabel || 'תאריך'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#991B1B' }}>
+                    <Text style={{ fontSize: 13, color: C.textSub }}>{t.dateLabel || 'תאריך'}</Text>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: C.textDark }}>
                       {formatJobDate(cancelledPopup.bookingDate)} {(t as any).atHour ?? 'בשעה'} {cancelledPopup.startTime || ''}
                     </Text>
                   </View>
                 )}
                 {!!cancelledPopup.hours && (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: '#6B7280' }}>{t.hoursLabel || 'שעות'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#991B1B' }}>{cancelledPopup.hours} {t.hoursUnit}</Text>
+                    <Text style={{ fontSize: 13, color: C.textSub }}>{t.hoursLabel || 'שעות'}</Text>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: C.textDark }}>{cancelledPopup.hours} {t.hoursUnit}</Text>
                   </View>
                 )}
                 {!!cancelledPopup.address && (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: '#6B7280' }}>{t.addressLabel || 'כתובת'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#991B1B', flexShrink: 1, textAlign: 'left' }} numberOfLines={2}>{addressText(cancelledPopup.address, trLang())}</Text>
+                    <Text style={{ fontSize: 13, color: C.textSub }}>{t.addressLabel || 'כתובת'}</Text>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: C.textDark, flexShrink: 1, textAlign: 'left' }} numberOfLines={2}>{addressText(cancelledPopup.address, trLang())}</Text>
                   </View>
                 )}
                 {cancelledPopup.total != null && (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: '#6B7280' }}>{(t as any).totalShort ?? 'סה"כ'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '800', color: '#991B1B' }}>₪{cancelledPopup.total}</Text>
+                    <Text style={{ fontSize: 13, color: C.textSub }}>{(t as any).totalShort ?? 'סה"כ'}</Text>
+                    <Text style={{ fontSize: 13, fontWeight: '800', color: C.textDark }}>₪{cancelledPopup.total}</Text>
                   </View>
                 )}
               </View>
@@ -8841,7 +9034,27 @@ export default function HomeScreen() {
                 time, only at this press, and the sentence above says the board
                 shows the town alone. Not an urgent one — its request went back
                 out by itself. See lib/bookingOrigin canRepost. */}
-            {canRepost(cancelledPopup) && (
+            {/* Put back by the server: it is on the board already. Taken down
+                only at the client's word, while nobody has taken it. */}
+            {/* Back on the board: nothing to do, so "OK" leads; calling the
+                posting off is the quiet second choice. */}
+            {cancelledBack && (
+              <TouchableOpacity style={{ ...BTN, backgroundColor: C.blue, width: '100%' }} onPress={closeCancelledPopup}>
+                <Text style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>{(t as any).okBtn ?? 'אישור'}</Text>
+              </TouchableOpacity>
+            )}
+            {canCancelPosting && (
+              <TouchableOpacity
+                style={{ ...BTN, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue, width: '100%', opacity: removingBack ? 0.6 : 1 }}
+                disabled={removingBack}
+                onPress={removeBoardBack}
+              >
+                <Text style={{ fontSize: 15, fontWeight: '900', color: C.blue }}>
+                  {removingBack ? '…' : ((t as any).removeFromBoardBtn ?? 'בטל פרסום')}
+                </Text>
+              </TouchableOpacity>
+            )}
+            {canRepost(cancelledPopup) && !(cancelledPopup && boardBack[cancelledPopup.id]) && (
               <TouchableOpacity
                 style={{ ...BTN, backgroundColor: reposting ? '#94A3B8' : '#2563EB', width: '100%' }}
                 disabled={reposting}
@@ -8854,13 +9067,16 @@ export default function HomeScreen() {
                 </Text>
               </TouchableOpacity>
             )}
-            <TouchableOpacity
-              style={{ paddingVertical: 10, width: '100%', alignItems: 'center' }}
-              onPress={closeCancelledPopup}
-            >
-              <Text style={{ fontSize: 14, color: '#9CA3AF', fontWeight: '600' }}>{t.closeBtn || 'סגור'}</Text>
-            </TouchableOpacity>
+            {!cancelledBack && (
+              <TouchableOpacity
+                style={{ paddingVertical: 10, width: '100%', alignItems: 'center' }}
+                onPress={closeCancelledPopup}
+              >
+                <Text style={{ fontSize: 14, color: '#9CA3AF', fontWeight: '600' }}>{t.closeBtn || 'סגור'}</Text>
+              </TouchableOpacity>
+            )}
           </View>
+          )}
         </View>
       </Modal>
 

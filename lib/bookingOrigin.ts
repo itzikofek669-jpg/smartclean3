@@ -90,29 +90,57 @@ export function replacedByEdit(
  * has already gone back out by itself, and under a direct one, which has
  * nothing to post.
  *
- *   'repost'   — a board job: it can be posted again, and the button is there.
+ *   'repost'   — a board job not (yet) back on the board: it can be posted
+ *                again, and the button is there.
  *   'replace'  — a direct booking: never advertised, but the client may put it
  *                on the board for another cleaner (canRepost), and is told that
  *                only the town shows there.
- *   'reposted' — an urgent booking whose request is out again: other cleaners
- *                can take it, and the client has nothing to do.
+ *   'reposted' — out again by itself: an urgent booking whose request is out
+ *                again, or a board job the server put back (`boardBack`, Ofek,
+ *                16.12.2026). Other cleaners can take it; nothing to do.
  *   'plain'    — nothing went back out: an urgent booking whose request is
  *                over. The client books somebody else.
  *   'pending'  — an urgent booking whose request has not been seen out again
  *                (yet): only that the booking was cancelled.
  *
  * `requestOut` is urgentBackOut() of the request the booking came from;
- * undefined while that has not been read.
+ * undefined while that has not been read. `boardBack`: a job the server put
+ * back on the board for it is there (autoReposted, repostedFrom this one).
  */
 export type CancelledNotice = 'repost' | 'replace' | 'reposted' | 'plain' | 'pending';
 
 export function cancelledNotice(
   b: BookingLike | null | undefined,
   requestOut?: boolean | null,
+  boardBack?: boolean,
 ): CancelledNotice {
   const origin = bookingOrigin(b);
-  if (origin === 'open') return 'repost';
+  if (origin === 'open') return boardBack ? 'reposted' : 'repost';
   if (origin === 'direct') return 'replace';
   if (requestOut === true) return 'reposted';
   return requestOut === false ? 'plain' : 'pending';
+}
+
+/**
+ * How long (ms) a client's own "post again" waits for the server first.
+ *
+ * A board job its provider gave up after approving it goes back on the board by
+ * itself (the notify Worker, Ofek 16.12.2026). The client sees the cancellation
+ * at the same moment and may press "post again" before that copy exists: both
+ * sides checked, neither saw the other, and the job was on the board twice
+ * (review, 16.12.2026). Pressed in the first seconds, the client's repost waits
+ * out the rest of this window; its clash check then finds the server's copy.
+ * 0 for anything the server does not put back.
+ */
+export const SERVER_REPOST_GRACE_MS = 15000;
+
+export function serverRepostWait(
+  b: (BookingLike & { cancelledBy?: string; cancelledFrom?: string; cancelledAt?: unknown }) | null | undefined,
+  now: number = Date.now(),
+): number {
+  if (!b || bookingOrigin(b) !== 'open' || b.cancelledBy !== 'cleaner' || b.cancelledFrom === 'pending') return 0;
+  const at = Date.parse(String(b.cancelledAt ?? ''));
+  if (!Number.isFinite(at)) return 0;
+  const left = at + SERVER_REPOST_GRACE_MS - now;
+  return left > 0 ? Math.min(left, SERVER_REPOST_GRACE_MS) : 0;
 }

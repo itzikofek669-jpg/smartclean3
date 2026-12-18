@@ -62,7 +62,9 @@ export async function endJob(b: any, me: EndJobCleaner): Promise<{ actualHours: 
   const terms = termsBeforeExtension(closed.cur);
   const nextHours = Number(terms.hours) || Number(b.hours) || 2;
   // Auto-create next recurring booking
-  if (b.recurring === 'weekly' || b.recurring === 'monthly') {
+  // A visit of a series (lib/recurringSeries): the server books the next ones
+  // ahead, one more after each visit — nothing to create from here.
+  if ((b.recurring === 'weekly' || b.recurring === 'monthly') && !b.seriesId) {
     try {
       const daysToAdd = b.recurring === 'weekly' ? 7 : 30;
       const currentDate = new Date(b.bookingDate || now);

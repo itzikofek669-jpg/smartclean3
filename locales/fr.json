@@ -1,0 +1,12 @@
+{
+  "ios": {
+    "NSLocationWhenInUseUsageDescription": "Votre position sert à afficher les prestataires et les missions près de chez vous, et à vous mettre en relation selon la distance.",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "Votre position sert à afficher les prestataires et les missions près de chez vous, et à vous mettre en relation selon la distance.",
+    "NSLocationAlwaysUsageDescription": "Votre position sert à afficher les prestataires et les missions près de chez vous, et à vous mettre en relation selon la distance.",
+    "NSCameraUsageDescription": "L’appareil photo sert à prendre votre photo de profil et les photos que vous souhaitez joindre à une réservation.",
+    "NSPhotoLibraryUsageDescription": "La photothèque sert à choisir votre photo de profil et les photos que vous souhaitez joindre à une réservation ou envoyer dans le chat.",
+    "NSMicrophoneUsageDescription": "Le micro sert à enregistrer des messages vocaux dans le chat.",
+    "NSCalendarsUsageDescription": "Permet d’ajouter l’heure du ménage confirmé à votre calendrier.",
+    "NSCalendarsFullAccessUsageDescription": "Permet d’ajouter l’heure du ménage confirmé à votre calendrier."
+  }
+}

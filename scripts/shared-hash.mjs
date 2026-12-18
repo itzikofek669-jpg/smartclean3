@@ -80,6 +80,12 @@ export const SHARED = [
   { name: 'addressText',    app: 'lib/addressText.ts',    web: 'src/lib/addressText.ts' },
   { name: 'nextJob',        app: 'lib/nextJob.ts',        web: 'src/lib/nextJob.ts' },
   { name: 'navigate',       app: 'lib/navigate.ts',       web: 'src/lib/navigate.ts' },
+  // A regular cleaning as a series approved once (17.12.2026): the dates the
+  // client sees, the provider approves and the server books are the same.
+  { name: 'recurringSeries', app: 'lib/recurringSeries.ts', web: 'src/lib/recurringSeries.ts' },
+  // A new time for a visit of one (17.12.2026): the days and hours on offer,
+  // a busy hour never among them, the same on both.
+  { name: 'reschedulePick', app: 'lib/reschedulePick.ts', web: 'src/lib/reschedulePick.ts' },
   // The guard itself. Two copies of this script that disagree are two
   // different ideas of what "in step" means.
   { name: 'sharedHash',     app: 'scripts/shared-hash.mjs', web: 'scripts/shared-hash.mjs' },

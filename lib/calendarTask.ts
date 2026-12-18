@@ -29,7 +29,7 @@
 import * as TaskManager from 'expo-task-manager';
 import * as Notifications from 'expo-notifications';
 import { removeBookingFromCalendar } from './calendarSync';
-import { readCalendarRemoval, extractPushData } from './calendarPush';
+import { readCalendarRemovals, extractPushData } from './calendarPush';
 import { logError } from './logError';
 
 export const CALENDAR_PUSH_TASK = 'calendar-remove-on-cancel';
@@ -39,19 +39,20 @@ TaskManager.defineTask(CALENDAR_PUSH_TASK, async ({ data, error }) => {
     logError('calendarTask:delivery', error);
     return;
   }
-  const removal = readCalendarRemoval(extractPushData(data));
+  // Several at once for visits of a regular cleaning called off together.
+  const removals = readCalendarRemovals(extractPushData(data));
   // Not for us — a chat push, a broadcast, anything else. Silence is correct.
-  if (!removal) return;
-
-  try {
-    // The uid comes from the payload rather than from auth.currentUser: this
-    // runs in a fresh JS context where auth persistence has not been restored,
-    // so currentUser is null for a moment and the stored event ids are keyed
-    // per user. Reading it anyway would look like a clean no-op while the entry
-    // stayed in the calendar.
-    await removeBookingFromCalendar(removal.bookingId, undefined, { uid: removal.uid });
-  } catch (err) {
-    logError('calendarTask:remove', err);
+  for (const removal of removals) {
+    try {
+      // The uid comes from the payload rather than from auth.currentUser: this
+      // runs in a fresh JS context where auth persistence has not been restored,
+      // so currentUser is null for a moment and the stored event ids are keyed
+      // per user. Reading it anyway would look like a clean no-op while the entry
+      // stayed in the calendar.
+      await removeBookingFromCalendar(removal.bookingId, undefined, { uid: removal.uid });
+    } catch (err) {
+      logError('calendarTask:remove', err);
+    }
   }
 });
 

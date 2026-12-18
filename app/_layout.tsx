@@ -11,7 +11,7 @@ import { getActiveChat } from '../lib/chatPresence';
 import { logError } from '../lib/logError';
 import { loadDemoMode } from '../lib/demoMode';
 import { fetchDetailsWhenReadable } from '../lib/bookingDetails';
-import { addBookingToCalendar, removeBookingFromCalendar, calendarSyncMessage, hasWarnedCalendar, markCalendarWarned } from '../lib/calendarSync';
+import { addBookingToCalendar, removeBookingFromCalendar, calendarSyncMessage, hasWarnedCalendar, markCalendarWarned, onCalendarGranted } from '../lib/calendarSync';
 // Imported for its side effect as well as the helper: the background task is
 // defined at module scope there, and a cold start triggered by a push must find
 // it already defined. See lib/calendarTask.ts.
@@ -25,6 +25,7 @@ import LocationGate from '../lib/LocationGate';
 import EmailVerifyGate from '../lib/EmailVerifyGate';
 import VersionGate from '../lib/VersionGate';
 import { trNow } from '../lib/trNow';
+import { setupNotificationChannels, ensureNotificationChannels } from '../lib/notifChannels';
 
 // Hide the Expo Go push-notification warnings (remote push isn't supported in
 // Expo Go since SDK 53; works in a real build). Avoids the red error overlay.
@@ -65,28 +66,8 @@ Notifications.setNotificationHandler({
     nativeAlert(title, message, buttons && buttons.length ? buttons : [{ text: trNow('okBtn') }], options);
 }
 
-// ── הגדרת ערוץ אנדרואיד עם צליל ─────────────────────────────────────────────
-if (Platform.OS === 'android') {
-  Notifications.setNotificationChannelAsync('messages', {
-    name:              'הודעות',
-    importance:        Notifications.AndroidImportance.MAX,
-    vibrationPattern:  [0, 250, 250, 250],
-    sound:             'default',
-    enableLights:      true,
-    lightColor:        '#185FA5',
-  }).catch(() => {});
-
-  // ── ערוץ ניקיון דחוף — צבע אדום בולט, רטט חזק, אור אדום ──
-  Notifications.setNotificationChannelAsync('urgent', {
-    name:              'ניקיון דחוף',
-    importance:        Notifications.AndroidImportance.MAX,
-    vibrationPattern:  [0, 400, 200, 400, 200, 400],
-    sound:             'default',
-    enableLights:      true,
-    lightColor:        '#FF1744',
-    enableVibrate:     true,
-  }).catch(() => {});
-}
+// ── ערוצי ההתראות באנדרואיד — נוצרים מיד אם חסרים, ושמם מתעדכן לשפה שנבחרה (LayoutDirection) ──
+ensureNotificationChannels();
 
 // ── רישום push token ושמירה ב-Firestore ──────────────────────────────────────
 async function registerPushToken(uid: string, waitedForProfile = false, quiet = false) {
@@ -391,6 +372,8 @@ export default function RootLayout() {
     let warned = false;
     // Bookings whose calendar entry we have already taken out on this run.
     const removedCancelled = new Set<string>();
+    // Each listener's latest bookings, to write in when calendar access arrives.
+    const lastDocs: Record<'client' | 'cleaner', any[]> = { client: [], cleaner: [] };
 
     const sync = (b: any, role: 'client' | 'cleaner', initial = false) => {
       if (b?.status === 'confirmed') {
@@ -405,6 +388,10 @@ export default function RootLayout() {
               logError('layout:calendarSlot', { id: b.id, bookingDate: b.bookingDate, startTime: b.startTime, res });
               return;
             }
+            // No access: the booking card says so with its own "add to
+            // calendar" button (Ofek 18.12.2026) — a popup on top was one
+            // message too many.
+            if (res === 'denied') return;
             const msg = calendarSyncMessage(res);
             if (!msg) return;
             if (warned) return;
@@ -469,6 +456,26 @@ export default function RootLayout() {
     const seenCancelled = new Set<string>();
     let firstSnapshot = true;
 
+    // Visits of a regular cleaning the client called off together
+    // (series_cancel): one notice for all of them, not one per visit.
+    // Gathered for a moment: the server writes them together, but they may
+    // reach this listener in more than one snapshot.
+    const seriesBatch = new Map<string, any[]>();
+    let seriesTimer: ReturnType<typeof setTimeout> | undefined;
+    const flushSeriesNotices = () => {
+      seriesTimer = undefined;
+      for (const visits of seriesBatch.values()) {
+        const sorted = [...visits].sort((a, z) => `${a.bookingDate}T${a.startTime}`.localeCompare(`${z.bookingDate}T${z.startTime}`));
+        const dates = sorted.map(v => `${formatCancelDate(v.bookingDate)}${v.startTime ? ` ${v.startTime}` : ''}`).join('\n');
+        Alert.alert(
+          sorted.length === 1 ? trNow('serOneGone') : trNow('serNGone', { n: sorted.length }),
+          `${trNow('serWhoCancelled', { name: sorted[0].clientName || trNow('clientWord') })}\n${dates}\n\n${trNow(sorted.some(v => v.seriesCancelAll === true) ? 'serEndedFreedSub' : 'serFreedSub')}`,
+          [{ text: trNow('gotItBtn') }],
+        );
+      }
+      seriesBatch.clear();
+    };
+
     const noticeForCleaner = (b: any) => {
       if (b?.status !== 'cancelled' || b?.cancelledBy === 'cleaner') return;
       if (seenCancelled.has(b.id)) return;
@@ -476,6 +483,14 @@ export default function RootLayout() {
       // The first snapshot is history, not news — announcing it would replay
       // every past cancellation on every launch.
       if (firstSnapshot) return;
+      if (b.seriesCancel) {
+        const g = seriesBatch.get(b.seriesCancel) ?? [];
+        g.push(b);
+        seriesBatch.set(b.seriesCancel, g);
+        if (seriesTimer) clearTimeout(seriesTimer);
+        seriesTimer = setTimeout(flushSeriesNotices, 1500);
+        return;
+      }
       const when = b.bookingDate
         ? `${formatCancelDate(b.bookingDate)}${b.startTime ? ` ${b.startTime}` : ''}`
         : '';
@@ -497,8 +512,10 @@ export default function RootLayout() {
         // outright. Order is irrelevant here anyway.
         query(collection(db, 'bookings'), where(field, '==', uid)),
         snap => {
+          lastDocs[role] = [];
           snap.docs.forEach(d => {
             const b = { id: d.id, ...(d.data() as any) };
+            lastDocs[role].push(b);
             sync(b, role, initial);
             // Only on the cleaner's own listener — on the client's, they are
             // the one who cancelled.
@@ -520,6 +537,11 @@ export default function RootLayout() {
       // cancellations would be treated as already announced.
       seenCancelled.clear();
       removedCancelled.clear();
+      lastDocs.client = [];
+      lastDocs.cleaner = [];
+      if (seriesTimer) clearTimeout(seriesTimer);
+      seriesTimer = undefined;
+      seriesBatch.clear();
       firstSnapshot = true;
       // `warned` belongs in that list too, and was missing from it. The stored
       // marks are scoped per uid (see warnKey in lib/calendarSync), but this
@@ -534,7 +556,26 @@ export default function RootLayout() {
       unsubCleaner = watch('cleanerId', 'cleaner', user.uid);
     });
 
-    return () => { unsubAuth(); unsubClient?.(); unsubCleaner?.(); };
+    // Calendar access given while the app runs (a card's "add to calendar",
+    // the profile switch, the system settings): the listeners above only run
+    // on a change to a booking, so the bookings already here are written in
+    // now — every one of them, not just the one whose button was tapped.
+    const offGranted = onCalendarGranted(() => {
+      // `initial`: these are bookings already here, not news (no slot sweep).
+      // A cancelled one is removed again directly: its first attempt, made
+      // without access, failed — and removedCancelled would skip it for good
+      // (review 18.12.2026). Removing an event that is not there does nothing.
+      (['client', 'cleaner'] as const).forEach(role => lastDocs[role].forEach(b => {
+        if (b?.status === 'cancelled') {
+          removeBookingFromCalendar(b.id, b, { sweep: false })
+            .catch(err => logError('layout:calendarRemove', err));
+        } else {
+          sync(b, role, true);
+        }
+      }));
+    });
+
+    return () => { offGranted(); unsubAuth(); unsubClient?.(); unsubCleaner?.(); };
   }, []);
 
   // ── פופ-אפ הודעה חדשה — גלובלי (בכל מסך), ללא תלות בהתראות פוש ──────────────
@@ -672,7 +713,9 @@ export default function RootLayout() {
  * layout follows the language (Ofek, 11.11.2026). Hebrew and Arabic: as drawn.
  */
 function LayoutDirection({ children }: { children: React.ReactNode }) {
-  const { isRTL } = useLanguage();
+  const { isRTL, lang } = useLanguage();
+  // The notification channels' names, in the language picked (lib/notifChannels).
+  useEffect(() => { setupNotificationChannels(lang); }, [lang]);
   return <View style={{ flex: 1, direction: isRTL ? 'ltr' : 'rtl' }}>{children}</View>;
 }
 

@@ -19,7 +19,8 @@
 // כאן קיימות בה.
 import * as Calendar from 'expo-calendar/legacy';
 import * as SecureStore from 'expo-secure-store';
-import { Alert, Platform } from 'react-native';
+import { Alert, AppState, Linking, Platform } from 'react-native';
+import { useEffect, useState } from 'react';
 import { logError } from './logError';
 import { auth } from './firebase';
 // The slot arithmetic lives on its own so it can be tested without a device —
@@ -27,7 +28,19 @@ import { auth } from './firebase';
 // lib/bookingSlot.ts.
 import { startDateOf, endDateOf } from './bookingSlot';
 import { fetchDetailsWhenReadable } from './bookingDetails';
-import { trNow } from './trNow';
+import { trNow, trLang } from './trNow';
+import translations from './translations';
+import { stripEmoji } from './jobUtils';
+
+/**
+ * A booking's service as the reader names it: the type is stored in Hebrew
+ * ("ניקיון כללי + חלונות"), and the event went into everyone's calendar that
+ * way (15.12.2026). Unknown names stay as stored.
+ */
+function serviceTitle(raw: string): string {
+  const types = ((translations as any)[trLang()]?.types ?? {}) as Record<string, string>;
+  return raw.split(' + ').map((k) => stripEmoji(types[k] ?? k) || k).join(' + ');
+}
 
 /**
  * SecureStore key holding the created event id for a booking, per signed-in user.
@@ -164,6 +177,9 @@ export async function primeCalendarPermission(): Promise<void> {
     // on every launch.
     await SecureStore.setItemAsync(ASKED_KEY, '1').catch(() => {});
     if (proceed) await Calendar.requestCalendarPermissionsAsync();
+    // Into the shared reading now, not only at the next return to the app:
+    // a yes here writes in the bookings already confirmed (review 18.12.2026).
+    await refreshCalendarAccess();
   } catch (err) {
     logError('calendarSync:prime', err);
   }
@@ -295,12 +311,47 @@ async function addBookingToCalendarInner(
   key: string,
 ): Promise<CalendarSyncResult> {
   try {
-    // Already synced? Bail before prompting for permission.
-    const existing = await SecureStore.getItemAsync(key).catch(() => null);
-    if (existing) return 'already-synced';
-
     const start = startDateOf(b);
     const end   = endDateOf(b);
+
+    // Already synced? Bail before prompting for permission — unless the
+    // booking has moved since (a visit of a regular cleaning given a new time,
+    // reschedule_answer 17.12.2026): then the event moves with it. `_at` holds
+    // the times the event was written with. An event written before `_at` was
+    // kept has none: its own start in the calendar is read instead — taken as
+    // current, an event moved meanwhile stayed on the old time for good
+    // (review 18.12.2026).
+    const existing = await SecureStore.getItemAsync(key).catch(() => null);
+    if (existing) {
+      if (!start || !end) return 'already-synced';
+      const sig = `${start.toISOString()}|${end.toISOString()}`;
+      const was = await SecureStore.getItemAsync(`${key}_at`).catch(() => null);
+      if (was === sig) return 'already-synced';
+      const { status } = await Calendar.getCalendarPermissionsAsync();
+      if (status !== 'granted') return 'already-synced';
+      let moved = !!was;
+      if (!was) {
+        try {
+          const evt = await Calendar.getEventAsync(existing);
+          const at = evt?.startDate ? new Date(evt.startDate as any).getTime() : NaN;
+          const until = evt?.endDate ? new Date(evt.endDate as any).getTime() : NaN;
+          moved = Number.isFinite(at) && (at !== start.getTime() || (Number.isFinite(until) && until !== end.getTime()));
+        } catch {
+          // Gone from the calendar: nothing to move.
+          moved = false;
+        }
+      }
+      if (moved) {
+        try {
+          await Calendar.updateEventAsync(existing, { startDate: start, endDate: end });
+        } catch (err) {
+          // Deleted from the calendar by its owner: nothing to move.
+          logError('calendarSync:move', err);
+        }
+      }
+      await SecureStore.setItemAsync(`${key}_at`, sig).catch(() => {});
+      return 'already-synced';
+    }
     if (!start || !end) return 'bad-slot';
 
     // Never the system dialog from here. Every sync on every launch asked
@@ -327,7 +378,7 @@ async function addBookingToCalendarInner(
 
     const other = opts.role === 'cleaner' ? b.clientName : b.cleanerName;
     const title = opts.title
-      ?? `${b.serviceType || trNow('cleaningDefault')}${other ? ` — ${other}` : ''}`;
+      ?? `${b.serviceType ? serviceTitle(b.serviceType) : trNow('cleaningDefault')}${other ? ` — ${other}` : ''}`;
 
     const eventId = await Calendar.createEventAsync(calendarId, {
       title,
@@ -341,6 +392,7 @@ async function addBookingToCalendarInner(
 
     if (eventId) {
       await SecureStore.setItemAsync(key, String(eventId)).catch(() => {});
+      await SecureStore.setItemAsync(`${key}_at`, `${start.toISOString()}|${end.toISOString()}`).catch(() => {});
       return 'added';
     }
     return 'error';
@@ -379,7 +431,10 @@ export async function removeBookingFromCalendar(
       } catch (err) {
         logError('calendarSync:delete', err);
       }
-      if (deleted) await SecureStore.deleteItemAsync(key).catch(() => {});
+      if (deleted) {
+        await SecureStore.deleteItemAsync(key).catch(() => {});
+        await SecureStore.deleteItemAsync(`${key}_at`).catch(() => {});
+      }
     }
 
     // The sweep is OFF unless asked for, and that default matters.
@@ -410,5 +465,101 @@ export async function removeBookingFromCalendar(
     }
   } catch (err) {
     logError('calendarSync:remove', err);
+  }
+}
+
+// ─── Calendar access, as the booking cards show it (Ofek 18.12.2026) ─────────
+//
+// With access, every confirmed booking goes into the phone's calendar by itself
+// (the listeners in app/_layout), so a card needs no button. Without it nothing
+// does — so the card offers "add to calendar", and one tap asks for access and
+// puts every booking in, not only the one tapped. The cards, the profile switch
+// and the listeners share this one reading of the permission.
+
+/** null until the permission has been read once. */
+export type CalendarAccess = 'granted' | 'off' | null;
+
+let access: CalendarAccess = null;
+const accessSubs = new Set<(a: CalendarAccess) => void>();
+const grantedSubs = new Set<() => void>();
+let watchingAppState = false;
+
+/** Read once more on every return to the app: access is also given (or taken)
+ *  in the system settings, and the cards should follow without a restart. */
+function watchAppState(): void {
+  if (watchingAppState) return;
+  watchingAppState = true;
+  AppState.addEventListener('change', st => { if (st === 'active') void refreshCalendarAccess(); });
+}
+
+export async function refreshCalendarAccess(): Promise<CalendarAccess> {
+  try {
+    const { status } = await Calendar.getCalendarPermissionsAsync();
+    const next: CalendarAccess = status === 'granted' ? 'granted' : 'off';
+    const was = access;
+    access = next;
+    if (was !== next) {
+      accessSubs.forEach(f => f(next));
+      // Turned on while the app runs — the card's button, the profile switch,
+      // or the system settings and back: the bookings already there go into
+      // the calendar now, not at the next launch.
+      if (next === 'granted' && was === 'off') grantedSubs.forEach(f => f());
+    }
+  } catch (err) {
+    logError('calendarSync:access', err);
+  }
+  return access;
+}
+
+/** Called each time access goes from off to on while the app runs. */
+export function onCalendarGranted(f: () => void): () => void {
+  grantedSubs.add(f);
+  watchAppState();
+  void refreshCalendarAccess();
+  return () => { grantedSubs.delete(f); };
+}
+
+export function useCalendarAccess(): CalendarAccess {
+  const [a, setA] = useState<CalendarAccess>(access);
+  useEffect(() => {
+    accessSubs.add(setA);
+    watchAppState();
+    setA(access);
+    void refreshCalendarAccess();
+    return () => { accessSubs.delete(setA); };
+  }, []);
+  return a;
+}
+
+/**
+ * The card's "add to calendar" and the profile switch: asks for access, and
+ * where the system will not ask again (refused for good on Android, denied on
+ * iOS) offers its settings page, the only way left. On success every confirmed
+ * booking is written in (onCalendarGranted, in app/_layout).
+ */
+let enabling: Promise<boolean> | null = null;
+
+export function enableCalendarSync(): Promise<boolean> {
+  // One request at a time: a quick double tap made a second one (rejected on
+  // Android, a second "open settings" alert on iOS — review 18.12.2026).
+  if (!enabling) enabling = enableCalendarSyncOnce().finally(() => { enabling = null; });
+  return enabling;
+}
+
+async function enableCalendarSyncOnce(): Promise<boolean> {
+  try {
+    const { status, canAskAgain } = await Calendar.requestCalendarPermissionsAsync();
+    const granted = status === 'granted';
+    if (!granted && !canAskAgain) {
+      Alert.alert(trNow('calSectionTitle'), trNow('calBlockedMsg'), [
+        { text: trNow('cancel'), style: 'cancel' },
+        { text: trNow('openSettingsBtn'), onPress: () => { Linking.openSettings().catch(() => {}); } },
+      ]);
+    }
+    await refreshCalendarAccess();
+    return granted;
+  } catch (err) {
+    logError('calendarSync:enable', err);
+    return false;
   }
 }

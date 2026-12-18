@@ -23,6 +23,8 @@ import { bookingBusyWindow, windowsOverlap } from '../lib/jobUtils';
 import { addBookingToCalendar, removeBookingFromCalendar } from '../lib/calendarSync';
 import { logError } from '../lib/logError';
 import { notify } from '../lib/notify';
+import { SeriesApproveBox, useOwnBusyWindows } from '../lib/SeriesUI';
+import { isRecurring } from '../lib/recurringSeries';
 import { fetchBookingDetails } from '../lib/bookingDetails';
 // Firebase Storage לא נדרש — תמונות ואודיו נשמרים כ-base64 ב-Firestore
 import { pickPhotoUri } from '../lib/JobPhotos';
@@ -102,6 +104,9 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
   // בדרך אחרת — מהודעה, מרשימת השיחות — ראה את השיחה בלי שום דרך להחליט,
   // וזה נכון לכל שלושת סוגי ההזמנות. ההחלטה עצמה ב-lib/bookingActions.
   const [pendingBooking, setPendingBooking] = useState<any>(null);
+  // A regular cleaning waiting on her: the visits it books, the dates she is busy on struck out.
+  const pendingSeries = !!pendingBooking && isRecurring(pendingBooking.recurring) && !pendingBooking.seriesId;
+  const seriesBusy = useOwnBusyWindows(auth.currentUser?.uid, pendingSeries);
   const [deciding, setDeciding] = useState(false);
   // The cleaner's own days and hours, to say when a job waiting on her falls
   // outside them — one sent from a build older than that check, or her hours
@@ -622,6 +627,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                   </View>
                 );
               })()}
+              {pendingSeries && <SeriesApproveBox b={pendingBooking} busy={seriesBusy} />}
               <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
                 <TouchableOpacity
                   disabled={deciding}
@@ -630,7 +636,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                   style={{ ...BTN, flex: 1, backgroundColor: deciding ? '#9CA3AF' : '#16A34A' }}
                   onPress={() => decide(true)}
                 >
-                  <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{t.approveBookingBtn}</T>
+                  <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{pendingSeries ? trNow('serApproveBtn') : t.approveBookingBtn}</T>
                 </TouchableOpacity>
                 <TouchableOpacity
                   disabled={deciding}
@@ -794,7 +800,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
 export default function MessagesScreen() {
   const router = useRouter();
   const { t, lang, flipSide, isRTL }  = useLanguage();
-  const LOCALE_MAP: Record<string, string> = { he: 'he-IL', en: 'en-GB', ru: 'ru-RU', ar: 'ar-IL', fr: 'fr-FR', hi: 'hi-IN', uk: 'uk-UA' };
+  const LOCALE_MAP: Record<string, string> = { he: 'he-IL', en: 'en-GB', ru: 'ru-RU', ar: 'ar-u-nu-latn', fr: 'fr-FR', hi: 'hi-IN', uk: 'uk-UA' };
   const C = useAppColors();
   const s = createS(C);
   const insets = useSafeAreaInsets();

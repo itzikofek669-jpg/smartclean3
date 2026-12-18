@@ -6,12 +6,14 @@ const bookingActionsUrl = new URL('../.tsbuild/bookingActions.mjs', import.meta.
 const bookingSlotUrl = new URL('../.tsbuild/bookingSlot.mjs', import.meta.url).href;
 import { resolveRole } from '../.tsbuild/resolveRole.mjs';
 import { mustVerifyEmail, VERIFY_REQUIRED_FROM } from '../.tsbuild/verifyRule.mjs';
-import { isAvailableNow, compareJobs } from '../.tsbuild/displayOrder.mjs';
+import { isAvailableNow, busyUntilNow, compareJobs } from '../.tsbuild/displayOrder.mjs';
+import { rescheduleDays, slotsExcept, firstFree, addDays, withinWorkingHours } from '../.tsbuild/reschedulePick.mjs';
+import { forwardKeeps } from '../.tsbuild/recurringSeries.mjs';
 import { cityFromAddress } from '../.tsbuild/cityFromAddress.mjs';
-import { canRepost, replacedByEdit, cancelledNotice } from '../.tsbuild/bookingOrigin.mjs';
+import { canRepost, replacedByEdit, cancelledNotice, serverRepostWait, SERVER_REPOST_GRACE_MS } from '../.tsbuild/bookingOrigin.mjs';
 import { urgentBackOut } from '../.tsbuild/urgentRequest.mjs';
 import { startDateOf, endDateOf, bookingHours, DEFAULT_BOOKING_HOURS, sameDayOverlap, bookingHoldsHours } from '../.tsbuild/bookingSlot.mjs';
-import { readCalendarRemoval, extractPushData } from '../.tsbuild/calendarPush.mjs';
+import { readCalendarRemoval, readCalendarRemovals, extractPushData } from '../.tsbuild/calendarPush.mjs';
 import { isUrgentRequestLive, isUrgentRequestExpired, expiryOf, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, hourOfTime, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, urgentEditContext, urgentPushPlan, urgentAlertedAfter, liveUrgentEdit, URGENT_EDIT_WINDOW_MS, urgentAlertOutcome, urgentPushQuiet, israelNow, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, urgentExpiresAt, URGENT_TTL_MS } from '../.tsbuild/urgentRequest.mjs';
 import { splitFields, reconcile, pendingMove, publicCoord, privateKeysFor } from '../.tsbuild/profileFields.mjs';
 import { spreadStacked } from '../.tsbuild/jobUtils.mjs';
@@ -95,6 +97,19 @@ test('the end of a slot frees the cleaner, the start takes them', () => {
   const doc = { busySlots: [slot('2026-09-06T09:00:00Z', '2026-09-06T12:00:00Z')] };
   assert.equal(isAvailableNow(doc, AT('2026-09-06T09:00:00Z')), false, 'start is inside');
   assert.equal(isAvailableNow(doc, AT('2026-09-06T12:00:00Z')), true, 'end is not');
+});
+
+test('busy until: the end of the job under way, back-to-back jobs as one, in Israel time', () => {
+  const doc = { busySlots: [
+    { from: '2026-12-17T10:00:00Z', until: '2026-12-17T12:00:00Z' },
+    { from: '2026-12-17T12:00:00Z', until: '2026-12-17T13:30:00Z' },
+    { from: '2026-12-17T15:00:00Z', until: '2026-12-17T16:00:00Z' },
+  ] };
+  // 11:00Z is inside the first; the second starts as it ends; the third is apart. 13:30Z = 15:30 in Israel (winter).
+  assert.equal(busyUntilNow(doc, AT('2026-12-17T11:00:00Z')), '15:30');
+  assert.equal(busyUntilNow(doc, AT('2026-12-17T14:00:00Z')), null, 'between jobs she is not busy');
+  assert.equal(busyUntilNow({}, AT('2026-12-17T11:00:00Z')), null);
+  assert.equal(busyUntilNow({ busySlots: [{ from: 'x', until: 'y' }] }, AT('2026-12-17T11:00:00Z')), null);
 });
 
 test('a booking that is over does not keep the cleaner busy', () => {
@@ -230,6 +245,19 @@ test('a non-string id is not coerced into one', () => {
   const base = { type: 'booking-cancelled', bookingId: 'bk1', uid: 'u1' };
   assert.equal(readCalendarRemoval({ ...base, bookingId: 42 }), null);
   assert.equal(readCalendarRemoval({ ...base, uid: { toString: () => 'u1' } }), null);
+});
+
+test('visits of a regular cleaning called off together all come out of the calendar', () => {
+  assert.deepEqual(
+    readCalendarRemovals({ type: 'booking_cancelled', bookingId: 'h1-s2', bookingIds: 'h1-s2,h1-s3, h1-s4', uid: 'u1' }).map(r => r.bookingId),
+    ['h1-s2', 'h1-s3', 'h1-s4'],
+  );
+  // A bad id in the list is dropped, not the whole list; a bad push removes nothing.
+  assert.deepEqual(
+    readCalendarRemovals({ type: 'booking_cancelled', bookingId: 'h1-s2', bookingIds: 'h1-s3,../x,', uid: 'u1' }).map(r => r.bookingId),
+    ['h1-s2', 'h1-s3'],
+  );
+  assert.deepEqual(readCalendarRemovals({ type: 'message', bookingId: 'h1', bookingIds: 'a,b', uid: 'u1' }), []);
 });
 
 test('a malformed payload is ignored, never guessed at', () => {
@@ -379,7 +407,9 @@ test('turning a booking down is told apart from cancelling one that was approved
   // The popup's title and sentence follow it, in every language.
   const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
   assert.match(home, /\{declinedByCleaner\(cancelledPopup\)\s+\? \(\(t as any\)\.bookingRejectedPopupTitle \?\?/);
-  assert.match(home, /if \(declinedByCleaner\(cancelledPopup\)\) \{\s+if \(notice === 'reposted'\) return tt\.bookingRejectedPopupReposted \?\?/);
+  // Back out by itself: the grey line says only what happened; the news is in
+  // its own box (Ofek, 16.12.2026).
+  assert.match(home, /if \(declinedByCleaner\(cancelledPopup\)\) \{\s+if \(notice === 'reposted'\) return tt\.bookingRejectedPopupBase \?\?/);
   const dict = readFileSync(new URL('../lib/translations.ts', import.meta.url), 'utf8');
   const popup = dict.slice(dict.indexOf('const CANCELLED_POPUP'), dict.indexOf('for (const L of Object.keys(CANCELLED_POPUP))'));
   for (const field of ['rejTitle', 'rejBase', 'rejReposted', 'rejPlain']) {
@@ -1667,6 +1697,20 @@ test('the client is told a cancelled booking was posted again only when it was',
   // A board job is offered the button; nothing about its request can change that.
   assert.equal(cancelledNotice({ origin: 'open' }, true), 'repost');
   assert.equal(cancelledNotice({ origin: 'open' }), 'repost');
+  // Put back by the server (Ofek, 16.12.2026): told so, no button. Only a board job.
+  assert.equal(cancelledNotice({ origin: 'open' }, undefined, true), 'reposted');
+  // Pressed in the first seconds, the client's own repost waits for the
+  // server's copy, so the job is not on the board twice (review, 16.12.2026).
+  const cAt = Date.parse('2030-01-01T10:00:00Z');
+  const gaveUp = { origin: 'open', cancelledBy: 'cleaner', cancelledFrom: 'confirmed', cancelledAt: new Date(cAt).toISOString() };
+  assert.equal(serverRepostWait(gaveUp, cAt + 3000), SERVER_REPOST_GRACE_MS - 3000);
+  assert.equal(serverRepostWait(gaveUp, cAt + SERVER_REPOST_GRACE_MS + 1), 0, 'long after: no wait');
+  assert.equal(serverRepostWait({ ...gaveUp, cancelledFrom: 'pending' }, cAt + 1000), 0, 'given back unapproved: the board has it already');
+  assert.equal(serverRepostWait({ ...gaveUp, origin: 'direct' }, cAt + 1000), 0, 'a direct booking is never put back by the server');
+  assert.equal(serverRepostWait({ ...gaveUp, cancelledBy: 'client' }, cAt + 1000), 0);
+  assert.equal(serverRepostWait({ ...gaveUp, cancelledAt: 'junk' }, cAt + 1000), 0);
+  assert.equal(serverRepostWait({ ...gaveUp, cancelledAt: new Date(cAt + 60000).toISOString() }, cAt), SERVER_REPOST_GRACE_MS, 'a clock ahead waits no longer than the window');
+  assert.equal(cancelledNotice({ origin: 'direct' }, undefined, true), 'replace');
   // A direct booking is offered the board with its own sentence, whatever is passed.
   assert.equal(cancelledNotice({ origin: 'direct' }, true), 'replace');
   assert.equal(cancelledNotice({}, undefined), 'replace');
@@ -1678,10 +1722,40 @@ test('the client is told a cancelled booking was posted again only when it was',
   // The popup takes its sentence from the rule, not from one fixed text — and
   // each answer has its own sentence.
   const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
-  assert.ok(home.includes('const notice = cancelledNotice(cancelledPopup, out);'));
+  assert.ok(home.includes('const cancelledKind = cancelledNotice(cancelledPopup, cancelledOut, !!(cancelledPopup && boardBack[cancelledPopup.id]));'));
+  assert.ok(home.includes('const notice = cancelledKind;'));
+  // A board job the server put back (16.12.2026): announced even so — only a
+  // repost the client made by hand keeps it quiet — and "remove" replaces "repost".
+  // …and counts once it is cancelled: a copy the client took down settles the
+  // old booking on every device (review, 16.12.2026).
+  assert.ok(home.includes(".filter(x => !(x?.autoReposted && x?.status !== 'cancelled')).map(x => x?.repostedFrom)"));
+  assert.ok(home.includes("{canRepost(cancelledPopup) && !(cancelledPopup && boardBack[cancelledPopup.id]) && ("));
+  // Posted again: a box of its own, "OK" leads, "cancel posting" is the quiet
+  // second choice — for a board copy still open or an urgent request out again —
+  // and nothing in the window is red (Ofek, 16.12.2026).
+  assert.ok(home.includes("const cancelledBack = cancelledKind === 'reposted';"));
+  assert.ok(home.includes("const canCancelPosting = cancelledBack && (!!cancelledBackEntry?.open || cancelledUrgentOut);"));
+  assert.ok(home.includes('{cancelledBack && (') && home.includes('{canCancelPosting && ('));
+  assert.ok(home.includes("(t as any).repostedTitle ??") && home.includes("(t as any).repostedTakenSub ??"));
+  const cancelledWin = home.slice(home.indexOf("<Modal visible={shownWindow === 'cancelled'}"), home.indexOf('</Modal>', home.indexOf("<Modal visible={shownWindow === 'cancelled'}")));
+  assert.ok(cancelledWin.length > 0);
+  for (const red of ['#DC2626', '#991B1B', '#FEF2F2', '#FECACA']) assert.ok(!cancelledWin.includes(red), red);
+  assert.ok(home.includes("if (d?.status === 'taken') throw new Error('URGENT_TAKEN');"));
+  // Two cancelled together: each gets its window in turn, none dropped till the
+  // next launch; and an "approved" overtaken by a cancellation is not shown.
+  assert.ok(home.includes('const cancelledQueueRef = useRef<any[]>([]);'));
+  assert.ok(home.includes('else raiseCancelled({ id: d.id, ...data });') && home.includes('next.forEach(raiseCancelled);'));
+  assert.ok(!home.includes('setCancelledPopup((cur: any) => cur ?? { id: d.id'));
+  assert.ok(home.includes("confirmedQueueRef.current = confirmedQueueRef.current.filter(x => x.id !== d.id);")
+    && home.includes("setConfirmedPopup((cur: any) => (cur && cur.id === d.id ? null : cur));"));
+  // Two approved together: the second waits its turn instead of being dropped;
+  // and a visit the server adds to a regular cleaning raises no "approved".
+  assert.ok(home.includes('const confirmedQueueRef = useRef<any[]>([]);'));
+  assert.ok(!home.includes('setConfirmedPopup((cur: any) => cur ?? { id: d.id'));
+  assert.ok(home.includes('if (!data.seriesIndex && !wasAnnounced(d.id)) {'));
   assert.ok(home.includes('{cancelledSub}'));
   assert.match(home, /if \(notice === 'repost'\) return tt\.bookingCancelledPopupSub \?\?/);
-  assert.match(home, /if \(notice === 'reposted'\) return tt\.bookingCancelledPopupReposted \?\?/);
+  assert.match(home, /if \(notice === 'reposted'\) return tt\.bookingCancelledPopupBase \?\?/);
   assert.match(home, /if \(notice === 'plain'\) return tt\.bookingCancelledPopupPlain \?\?/);
   assert.match(home, /if \(notice === 'replace'\) return declinedByCleaner\(cancelledPopup\)/);
   assert.ok(home.includes('tt.bookingCancelledPopupReplace ??') && home.includes('tt.bookingRejectedPopupReplace ??'));
@@ -1746,6 +1820,12 @@ test('a repeated booking opens on its own address and nothing else', () => {
     { city: '', street: 'חריש', floor: '', apt: '', isPrivate: false }, 'a city alone is not doubled');
   assert.deepEqual(prefillFromBooking({ addrCity: 'חריש', addrStreet: 'רקפת 27', addrFloor: '5', addrApt: '20' }),
     { city: 'חריש', street: 'רקפת 27', floor: '5', apt: '20', isPrivate: false }, 'structured fields stand');
+  assert.deepEqual(prefillFromBooking({ addrCity: 'תל אביב', addrStreet: 'הרצל 5, תל אביב' }),
+    { city: '', street: 'הרצל 5, תל אביב', floor: '', apt: '', isPrivate: false },
+    'a one-line street that already holds its town: the town once (16.12.2026)');
+  assert.deepEqual(prefillFromBooking({ addrCity: 'ירושלים', addrStreet: 'ירושלים 5' }),
+    { city: 'ירושלים', street: 'ירושלים 5', floor: '', apt: '', isPrivate: false },
+    'a street named after a town is a street');
   assert.deepEqual(prefillFromBooking({ addrCity: 'חריש' }),
     { city: 'חריש', street: '', floor: '', apt: '', isPrivate: false }, 'no street known: nothing borrowed');
 
@@ -2214,7 +2294,7 @@ test('home holds its own windows while a gate covers the screen (13.12.2026)', (
   assert.ok(home.includes('function useWindowQueue('));
   for (const [name, want] of [
     ['urgent', '!!urgentPopupReq && !screenCovered'], ['newBooking', '!!newBookingModal'],
-    ['confirmed', '!!confirmedPopup'], ['cancelled', '!!cancelledPopup'],
+    ['confirmed', '!!confirmedPopup && !wasAnnounced(confirmedPopup.id)'], ['cancelled', '!!cancelledPopup'],
     ['help', 'boardHelpOpen && homeFocused && !screenCovered'], ['review', 'showMandatoryReview && !confirmedPopup && !cancelledPopup'],
     ['rebook', '!!rebookOffer && !booking'],
   ]) {
@@ -2222,6 +2302,10 @@ test('home holds its own windows while a gate covers the screen (13.12.2026)', (
     assert.equal(home.split(`visible={shownWindow === '${name}'}`).length - 1, 1, `${name} shows only through the queue`);
     assert.ok(home.includes(`windowShown('${name}')`), `${name} reports when it is on screen`);
   }
+  // A confirmation the booking form already showed is not shown again when the
+  // form closes, whichever listener heard it first (16.12.2026).
+  assert.ok(home.includes('if (confirmedPopup && wasAnnounced(confirmedPopup.id)) setConfirmedPopup(null);'));
+  assert.ok(home.includes('}, [confirmedPopup, booking]);'));
   // …waits for home's other sheets, and retries a window iOS refused.
   assert.ok(home.includes('], { hard: !homeFocused || screenCovered, soft: otherSheetUp });'));
   assert.ok(!/otherSheetUp =[^;]*photoViewerOpen/.test(home), 'a photo viewer opened over the profile is no hold');
@@ -2254,4 +2338,75 @@ test('home holds its own windows while a gate covers the screen (13.12.2026)', (
     assert.ok(src.includes(name), file);
     assert.ok(src.indexOf(name) < src.indexOf(early), `${file}: published before the early return`);
   }
+});
+
+test('reschedule: only her working days, only hours that fit her day, the busy ones marked — her own visit not counted', () => {
+  // Sunday to Thursday 08:00–16:00. Thursday 31/12/2026.
+  const day = { active: true, start: 8, end: 16 };
+  const off = { active: false, start: 8, end: 16 };
+  const availability = { sun: day, mon: day, tue: day, wed: day, thu: day, fri: off, sat: off };
+  const visit = { bookingDate: '2026-12-30', startTime: '10:00', busyFrom: '2026-12-30T08:00:00.000Z' };
+  const slots = [
+    { date: '2026-12-30', s: 600, e: 780, from: '2026-12-30T08:00:00.000Z' }, // the visit itself
+    { date: '2026-12-31', s: 780, e: 900 },                                   // another job 13:00–15:00
+  ];
+  const days = rescheduleDays({ availability, availabilitySet: true, hours: 3, slots: slotsExcept(slots, [visit]), today: '2026-12-29', nowMinutes: 9 * 60, days: 5 });
+  assert.deepEqual(days.map((d) => d.date), ['2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']);
+  // Friday and Saturday: listed, not working, no hours.
+  assert.equal(days[3].works, false); assert.deepEqual(days[3].hours, []);
+  // Wednesday: 08:00 to 13:00 (3 hours end by 16:00), none busy — her own visit left out.
+  const wed = days[1];
+  assert.equal(wed.hours[0].time, '08:00'); assert.equal(wed.hours.at(-1).time, '13:00');
+  assert.ok(wed.hours.every((h) => !h.busy));
+  // Thursday: 11:00–14:00 overlaps 13:00–15:00, 10:00–13:00 does not.
+  const thu = Object.fromEntries(days[2].hours.map((h) => [h.time, h.busy]));
+  assert.equal(thu['10:00'], false); assert.equal(thu['10:30'], true); assert.equal(thu['13:00'], true);
+  // Today: from an hour after now on (09:00 → 10:00).
+  assert.equal(days[0].hours[0].time, '10:00');
+  assert.deepEqual(firstFree(days), { date: '2026-12-29', time: '10:00' });
+  assert.equal(addDays('2026-12-31', 1), '2027-01-01');
+});
+
+test('reschedule: a later visit of a "from now on" move on a day or an hour she does not work stays where it was', () => {
+  const day = { active: true, start: 8, end: 16 };
+  const off = { active: false, start: 8, end: 16 };
+  const availability = { sun: day, mon: day, tue: day, wed: day, thu: day, fri: off, sat: off };
+  assert.equal(withinWorkingHours(availability, true, '2026-12-31', '09:00', 3), true);   // Thursday, inside
+  assert.equal(withinWorkingHours(availability, true, '2026-12-31', '13:00', 3), true);   // ends 16:00 exactly
+  assert.equal(withinWorkingHours(availability, true, '2026-12-31', '13:30', 3), false);  // ends after 16:00
+  assert.equal(withinWorkingHours(availability, true, '2026-12-31', '07:30', 3), false);  // before her day
+  assert.equal(withinWorkingHours(availability, true, '2027-01-01', '09:00', 3), false);  // Friday: off
+  // Never set her hours: the general range, 07:00 to 20:00.
+  assert.equal(withinWorkingHours({}, false, '2027-01-01', '07:00', 2), true);
+  assert.equal(withinWorkingHours({}, false, '2027-01-01', '20:30', 2), false);
+  // Set every day off on purpose: nothing.
+  assert.equal(withinWorkingHours({ sun: off }, true, '2027-01-03', '10:00', 2), false);
+  assert.equal(withinWorkingHours(availability, true, 'bad', '10:00', 2), false);
+});
+
+test('reschedule: "from now on" — a visit that stays keeps its old hour, and another one is not moved onto it', () => {
+  // Weekly, 10:00 for 3 hours. Visit 1 (30/12) to 6/1 at 11:00; visit 2 (6/1) would go to 13/1,
+  // where she is busy from 13:30 — so visit 2 stays on 6/1 10:00–13:00, and visit 1 cannot land at 11:00 there.
+  const moving = [
+    { id: 's1', date: '2027-01-06', oldDate: '2026-12-30', oldTime: '10:00' },
+    { id: 's2', date: '2027-01-13', oldDate: '2027-01-06', oldTime: '10:00' },
+    { id: 's3', date: '2027-01-20', oldDate: '2027-01-13', oldTime: '10:00' },
+  ];
+  const busy = [{ date: '2027-01-13', s: 13 * 60 + 30, e: 15 * 60 + 30 }];
+  assert.deepEqual([...forwardKeeps(moving, '11:00', 3, busy)].sort(), ['s1', 's2']);
+  // One week on at the same hour with nothing in the way: everything moves.
+  assert.deepEqual([...forwardKeeps(moving, '10:00', 3, [])], []);
+  // A chain: visit 3 stays (busy 20/1), its old hour 13/1 10:00 blocks visit 2's new one, and so on back.
+  const chain = forwardKeeps(moving, '10:00', 3, [{ date: '2027-01-20', s: 0, e: 1440 }]);
+  assert.deepEqual([...chain].sort(), ['s1', 's2', 's3']);
+});
+
+test('reschedule: a provider who never set her hours gets the general range, and a day with nothing free offers nothing', () => {
+  const days = rescheduleDays({ availability: {}, availabilitySet: false, hours: 2, slots: [{ date: '2027-01-04', s: 0, e: 1440 }], today: '2027-01-03', nowMinutes: 23 * 60, days: 2 });
+  // Late tonight: nothing left today, so today is not listed at all.
+  assert.deepEqual(days.map((d) => d.date), ['2027-01-04']);
+  // The booking form's general range: starts 07:00 to 20:00.
+  assert.equal(days[0].hours[0].time, '07:00'); assert.equal(days[0].hours.at(-1).time, '20:00');
+  assert.ok(days[0].hours.every((h) => h.busy));
+  assert.equal(firstFree(days), null);
 });

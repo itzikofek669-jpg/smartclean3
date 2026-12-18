@@ -59,9 +59,11 @@ import ServiceInfoBtn from '../lib/ServiceInfoBtn';
 import { Lang } from '../lib/translations';
 import AccessibilityModal from '../lib/AccessibilityModal';
 import { TAB_BAR_CONTENT_HEIGHT } from '../lib/BottomTabBar';
-import { addBookingToCalendar, removeBookingFromCalendar, calendarSyncMessage } from '../lib/calendarSync';
+import { addBookingToCalendar, removeBookingFromCalendar, calendarSyncMessage, useCalendarAccess, enableCalendarSync } from '../lib/calendarSync';
 import { logError } from '../lib/logError';
 import { notify } from '../lib/notify';
+import { SeriesApproveBox, SeriesStrip, collapseSeries, useOwnBusyWindows } from '../lib/SeriesUI';
+import { isRecurring } from '../lib/recurringSeries';
 import { endJob } from '../lib/endJob';
 import { bookingAmount, countsAsDoneWork } from '../lib/bookingAmount';
 import { ExtensionStrip } from '../lib/JobExtensionUI';
@@ -233,6 +235,11 @@ function createS(c: AppColors) {
     cardBtnQuietText:   { color: c.textSub },
     cardBtnCancel:      { borderColor: '#DC2626' },
     cardBtnCancelText:  { color: '#DC2626' },
+    // "Add to calendar" — small, as the site's .cal-add-btn. flex-end is the
+    // reading start: the app is laid out right to left and mirrored at the root
+    // for the left-to-right languages (rtlRows in lib/LanguageContext).
+    calAddBtn:          { alignSelf: 'flex-end', minHeight: 34, justifyContent: 'center', backgroundColor: c.blueLight, borderWidth: 1, borderColor: c.blueBorder, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6 },
+    calAddBtnText:      { fontSize: 12.5, fontWeight: '800', color: c.blue },
 
     ratedRow:    { flexDirection: 'row', alignItems: 'center' },
     ratedLabel:  { fontSize: 12, color: c.textSub },
@@ -405,7 +412,7 @@ const SERVICE_DETAIL: Record<string, string[]> = {
 
 const DAYS_KEYS = ['sun','mon','tue','wed','thu','fri','sat'] as const;
 
-const LOCALE_MAP: Record<string, string> = { he: 'he-IL', en: 'en-GB', ru: 'ru-RU', ar: 'ar-IL', fr: 'fr-FR', hi: 'hi-IN', uk: 'uk-UA' };
+const LOCALE_MAP: Record<string, string> = { he: 'he-IL', en: 'en-GB', ru: 'ru-RU', ar: 'ar-u-nu-latn', fr: 'fr-FR', hi: 'hi-IN', uk: 'uk-UA' };
 
 /**
  * A booking date is a wall-clock day, not an instant.
@@ -587,6 +594,10 @@ export default function ProfileScreen() {
   const [pushOffHours, setPushOffHours] = useState<boolean | null>(null);
   const [offHoursSaving, setOffHoursSaving] = useState(false);
   const [calGranted, setCalGranted] = useState(false);
+  // "Add to calendar" on a confirmed card only while the app has no calendar
+  // access: with it every booking goes in by itself (Ofek 18.12.2026).
+  const calAccess = useCalendarAccess();
+  useEffect(() => { if (calAccess) setCalGranted(calAccess === 'granted'); }, [calAccess]);
   const [calToggleLoading, setCalToggleLoading] = useState(false);
   const [availOpen,        setAvailOpen]        = useState(false); // collapsible זמינות — סגור כברירת מחדל
   const [availableDates,   setAvailableDates]   = useState<string[]>([]); // תאריכים זמינים — YYYY-MM-DD
@@ -757,6 +768,9 @@ export default function ProfileScreen() {
 
   // מודאל אישור הזמנה — מוכרז כאן (לפני האפקטים שמשתמשים בו)
   const [pendingConfirmBooking, setPendingConfirmBooking] = useState<any>(null);
+  // Her hours, for the visits of a regular cleaning she is asked to approve:
+  // the dates she already has work on are shown struck out (lib/SeriesUI).
+  const seriesBusy = useOwnBusyWindows(uid, !!pendingConfirmBooking && isRecurring(pendingConfirmBooking.recurring));
 
   // מסך טעינה שמכסה את הפרופיל כשמגיעים מפוש דחוף — עד שמסך האישור נפתח
   // אתחול מיידי מ-acceptReqId — מונע פלאש של פריים אחד לפני שה-overlay נדלק
@@ -2361,6 +2375,8 @@ export default function ProfileScreen() {
             logError('profile:calendarSlot', { id: b.id, bookingDate: confirmed.bookingDate, startTime: confirmed.startTime, res });
             return;
           }
+          // No access: the card's own "add to calendar" button says so.
+          if (res === 'denied') return;
           const msg = calendarSyncMessage(res);
           if (msg) Alert.alert('', msg);
         })
@@ -2463,20 +2479,9 @@ export default function ProfileScreen() {
   const handleEnableCalendar = async () => {
     setCalToggleLoading(true);
     try {
-      const { status, canAskAgain } = await Calendar.requestCalendarPermissionsAsync();
-      const granted = status === 'granted';
-      setCalGranted(granted);
-      if (!granted && !canAskAgain) {
-        Alert.alert(
-          (t as any).calSectionTitle ?? 'סנכרון עם היומן',
-          (t as any).calBlockedMsg
-            ?? 'ההרשאה חסומה במכשיר. יש לאפשר אותה בהגדרות המערכת עבור האפליקציה.',
-          [
-            { text: t.cancel, style: 'cancel' },
-            { text: (t as any).openSettingsBtn ?? 'פתח הגדרות', onPress: () => Linking.openSettings().catch(() => {}) },
-          ],
-        );
-      }
+      // The same as a card's "add to calendar": once given, every confirmed
+      // booking is written in right away (lib/calendarSync, app/_layout).
+      setCalGranted(await enableCalendarSync());
     } catch (err) {
       logError('profile:calPermRequest', err);
     } finally {
@@ -2791,7 +2796,7 @@ export default function ProfileScreen() {
   );
 
   // compact: the client's history — the website's card, without the cleaning's details.
-  const renderBookingCard = (b: any, forCleaner = false, compact = false) => {
+  const renderBookingCard = (b: any, forCleaner = false, compact = false, extra?: React.ReactNode) => {
     const alreadyRated = forCleaner ? !!b.clientRating : !!b.cleanerRating;
     const isDone   = b.status === 'done';
     const isActive = b.status === 'active';
@@ -2914,8 +2919,8 @@ export default function ProfileScreen() {
             <View style={getStatusStyle(overdue ? 'expired' : b.status)}>
               <T style={getStatusTextStyle(overdue ? 'expired' : b.status)}>{getStatusLabel(overdue ? 'expired' : b.status)}</T>
             </View>
-            {b.recurring === 'weekly'  && <T style={s.recurBadge}>{t.recurBadgeWeekly}</T>}
-            {b.recurring === 'monthly' && <T style={s.recurBadge}>{t.recurBadgeMonthly}</T>}
+            {b.recurring === 'weekly'  && <T style={s.recurBadge}>{b.seriesId ? trNow('serBadge') : t.recurBadgeWeekly}</T>}
+            {b.recurring === 'monthly' && <T style={s.recurBadge}>{b.seriesId ? trNow('serBadge') : t.recurBadgeMonthly}</T>}
           </View>
 
           {/* Progress bar — cleaner side only */}
@@ -3137,6 +3142,24 @@ export default function ProfileScreen() {
               agreed at (lib/JobExtensionUI — the website draws the same). */}
           {!compact && <ExtensionStrip b={b} forCleaner={forCleaner} allowAsk={!pastDay} />}
 
+          {/* Into the phone's calendar: by itself when the app has access
+              (app/_layout), so the button is here only when it has none — one
+              tap asks, and every booking goes in (Ofek 18.12.2026). */}
+          {!compact && b.status === 'confirmed' && calAccess === 'off' && (
+            <TouchableOpacity
+              style={s.calAddBtn}
+              hitSlop={{ top: 4, bottom: 4 }}
+              accessibilityRole="button"
+              onPress={() => { void enableCalendarSync(); }}
+            >
+              <T style={s.calAddBtnText}>{trNow('calAddBtn')}</T>
+            </TouchableOpacity>
+          )}
+
+          {/* A regular cleaning: its box inside the card, above the buttons, like
+              everything else on it (Ofek 18.12.2026). */}
+          {extra}
+
           {/* כל הפעולות של הכרטיס בשורה אחת, בסדר של האתר: צ'אט ראשון, ביטול אחרון */}
           <View style={cardActions}>
             {/* בהיסטוריה כמו אצל הלקוח: אין צ'אט על הזמנה שבוטלה */}
@@ -3287,13 +3310,20 @@ export default function ProfileScreen() {
                     return svc ? <T style={{ fontSize: 13, fontWeight: '800', color: C.blue }}>{svc}</T> : null;
                   })()}
                   <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 10 }}>
-                    <T style={{ fontSize: 12, color: C.textSub }}>{pendingConfirmBooking.bookingDate}  {pendingConfirmBooking.startTime}</T>
+                    <T style={{ fontSize: 12, color: C.textSub }}>{formatJobDate(String(pendingConfirmBooking.bookingDate || ''))}  {pendingConfirmBooking.startTime}</T>
                     <T style={{ fontSize: 12, color: C.textSub }}>{pendingConfirmBooking.hours} {t.hoursUnit}</T>
                     <T style={{ fontSize: 12, color: C.textSub }}>
                       {pendingConfirmBooking.payment === 'bit' ? t.payBit : pendingConfirmBooking.payment === 'cash' ? t.payCash : pendingConfirmBooking.payment === 'paybox' ? t.payPaybox : pendingConfirmBooking.payment === 'bank' ? t.payBank : pendingConfirmBooking.payment === 'card' ? t.payCard : pendingConfirmBooking.payment}
                     </T>
                   </View>
                 </View>
+
+                {/* A regular cleaning: what approving books for her (17.12.2026). */}
+                {isRecurring(pendingConfirmBooking.recurring) && !pendingConfirmBooking.seriesId && (
+                  <View style={{ marginHorizontal: 12, marginTop: 8 }}>
+                    <SeriesApproveBox b={pendingConfirmBooking} busy={seriesBusy} />
+                  </View>
+                )}
 
                 {/* ─── כפתור שינוי שעה ─── רק בהזמנה ישירה (canSuggestTime) */}
                 {canSuggestTime(pendingConfirmBooking) && (
@@ -3459,7 +3489,8 @@ export default function ProfileScreen() {
                   {/* תמונה והקלטה — בתוך שורת הכתיבה; "שליחה" מופיע לידה כשיש טקסט */}
                   <ChatField
                     fieldStyle={{ backgroundColor: C.bg, borderRadius: 20, borderWidth: 1, borderColor: C.blueBorder }}
-                    inputStyle={{ color: C.textDark, textAlign: 'right', maxHeight: 70 }}
+                    inputStyle={{ color: C.textDark, maxHeight: 70 }}
+                    textAlign={isRtlNow() ? 'right' : 'left'}
                     value={pendingChatInput}
                     onChangeText={setPendingChatInput}
                     placeholder={t.chatInputClientPh}
@@ -3510,7 +3541,9 @@ export default function ProfileScreen() {
                     style={{ ...BTN, flex: 1, backgroundColor: '#10B981' }}
                     onPress={() => handleConfirmBooking(pendingConfirmBooking)}
                   >
-                    <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{t.approveBookingBtn}</T>
+                    <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>
+                      {isRecurring(pendingConfirmBooking?.recurring) && !pendingConfirmBooking?.seriesId ? trNow('serApproveBtn') : t.approveBookingBtn}
+                    </T>
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={{ ...BTN, flex: 1, backgroundColor: '#FEE2E2', borderWidth: 1.5, borderColor: '#FCA5A5' }}
@@ -3794,9 +3827,14 @@ export default function ProfileScreen() {
             // מה שאף אחד לא לקח עד השעה שלו עובר להיסטוריה מיד, לא בחצות.
             const { active, history } = bookingTabs(isCleaner ? incomingBks : bookings, (b: any) => isPastBooking(b) || unansweredPast(b));
             const state = isCleaner ? cleanerBksState : clientBksState;
-            const showing = bookingsTab === 'active' ? active : history;
+            // In date order; a visit of a regular cleaning is a card of its own
+            // from two weeks before it, the ones further on under the series'
+            // first card (lib/SeriesUI collapseSeries, 18.12.2026).
+            const grouped = collapseSeries(active as any[]);
+            const showing = bookingsTab === 'active' ? grouped.shown : history;
+            const stripOf = (b: any) => (b?.seriesId ? grouped.strips.get(String(b.id)) : undefined);
             const tabs = [
-              { key: 'active' as const,  label: (t as any).activeTabLabel,  count: active.length },
+              { key: 'active' as const,  label: (t as any).activeTabLabel,  count: grouped.shown.length },
               { key: 'history' as const, label: (t as any).historyTabLabel, count: history.length },
             ];
             return (
@@ -3839,9 +3877,17 @@ export default function ProfileScreen() {
                   )
                 ) : bookingsTab === 'active' && !isCleaner ? (
                   showing.map(b => (
-                    <TouchableOpacity key={b.id} onPress={() => setActiveBookingDetail(b)} activeOpacity={0.85}>
-                      {renderBookingCard(b, false)}
-                    </TouchableOpacity>
+                    <React.Fragment key={b.id}>
+                      <TouchableOpacity onPress={() => setActiveBookingDetail(b)} activeOpacity={0.85}>
+                        {renderBookingCard(b, false, false, !!stripOf(b) && <SeriesStrip inCard first={b} rest={stripOf(b)!.rest} all={stripOf(b)!.all} forCleaner={false} uid={uid} />)}
+                      </TouchableOpacity>
+                    </React.Fragment>
+                  ))
+                ) : bookingsTab === 'active' ? (
+                  showing.map(b => (
+                    <React.Fragment key={b.id}>
+                      {renderBookingCard(b, isCleaner, false, !!stripOf(b) && <SeriesStrip inCard first={b} rest={stripOf(b)!.rest} all={stripOf(b)!.all} forCleaner={isCleaner} uid={uid} />)}
+                    </React.Fragment>
                   ))
                 ) : (
                   showing.map(b => renderBookingCard(b, isCleaner, bookingsTab === 'history'))
@@ -4201,10 +4247,10 @@ export default function ProfileScreen() {
             {/* The privacy policy and the terms, on the website (8.12.2026: the
                 stores ask that the app reach them too). */}
             <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 16 }}>
-              <TouchableOpacity accessibilityRole="link" onPress={() => Linking.openURL('https://smartclean1-db1fb.web.app/privacy').catch(() => {})}>
+              <TouchableOpacity accessibilityRole="link" onPress={() => Linking.openURL(`https://smartclean1-db1fb.web.app/privacy?lang=${trLang()}`).catch(() => {})}>
                 <T style={{ fontSize: 13, fontWeight: '700', color: C.blue }}>{(t as any).privacyLink ?? 'מדיניות פרטיות'}</T>
               </TouchableOpacity>
-              <TouchableOpacity accessibilityRole="link" onPress={() => Linking.openURL('https://smartclean1-db1fb.web.app/terms').catch(() => {})}>
+              <TouchableOpacity accessibilityRole="link" onPress={() => Linking.openURL(`https://smartclean1-db1fb.web.app/terms?lang=${trLang()}`).catch(() => {})}>
                 <T style={{ fontSize: 13, fontWeight: '700', color: C.blue }}>{(t as any).termsLink ?? 'תנאי שימוש'}</T>
               </TouchableOpacity>
             </View>

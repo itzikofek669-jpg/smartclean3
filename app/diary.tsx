@@ -362,7 +362,7 @@ export default function DiaryScreen() {
               : `${it.title || '—'}${it.place ? ` · ${cityOf(t, it.place)}` : ''}`;
             const sub = it.kind === 'private'
               ? `${it.visit?.repeat === 'biweekly' ? (tt.diaryBiweekly ?? 'כל שבועיים') : it.visit?.repeat === 'weekly' ? (tt.diaryWeekly ?? 'כל שבוע') : (tt.diaryOnce ?? 'חד-פעמי')} · ${tt.diaryOnlyYou ?? 'רק אתה רואה'}`
-              : it.kind === 'app' ? (it.status === 'pending' ? (tt.diaryPending ?? 'ממתין לאישורך') : it.status === 'done' ? (tt.diaryDone ?? 'הושלם') : (tt.diaryAppJobs ?? 'דרך האפליקציה')) : '';
+              : it.kind === 'app' ? `${it.series ? `${tt.serTitle ?? 'ניקיון קבוע'} · ` : ''}${it.status === 'pending' ? (tt.diaryPending ?? 'ממתין לאישורך') : it.status === 'done' ? (tt.diaryDone ?? 'הושלם') : (tt.diaryAppJobs ?? 'דרך האפליקציה')}` : '';
             return (
               <TouchableOpacity
                 key={it.kind + it.id}
@@ -376,7 +376,7 @@ export default function DiaryScreen() {
                 <View style={{ flex: 1, borderRadius: 12, backgroundColor: look.bg, borderWidth: look.dashed ? 1 : 0, borderStyle: look.dashed ? 'dashed' : 'solid', borderColor: '#A3A19A', paddingHorizontal: 10, paddingVertical: tall ? 7 : 3, gap: 2, overflow: 'hidden' }}>
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                     <T style={{ fontSize: 11, color: look.fg, fontWeight: '700' }} numberOfLines={1}>
-                      {it.kind === 'private' ? '🔒 ' : ''}{it.startTime}–{timeOfMinutes(s + it.hours * 60)}
+                      {it.kind === 'private' ? '🔒 ' : it.series ? '🔁 ' : ''}{it.startTime}–{timeOfMinutes(s + it.hours * 60)}
                     </T>
                     {it.kind === 'app' && it.price != null && <T style={{ fontSize: 13, color: look.fg, fontWeight: '900' }}>₪{it.price}</T>}
                   </View>

@@ -106,6 +106,8 @@ const SHARED_PAIRS = [
   // The provider's next job and the navigation links (12.12.2026): one card and
   // one "ניווט" on both products.
   ['lib/nextJob.ts',       'src/lib/nextJob.ts'],
+  ['lib/recurringSeries.ts', 'src/lib/recurringSeries.ts'],
+  ['lib/reschedulePick.ts', 'src/lib/reschedulePick.ts'],
   ['lib/navigate.ts',      'src/lib/navigate.ts'],
   ['scripts/shared-hash.mjs', 'scripts/shared-hash.mjs'],
   ['firestore.rules',      'firestore.rules'],

@@ -190,3 +190,27 @@ export function isAvailableNow(cleaner: AvailabilityInput, now: Date = new Date(
   }
   return true;
 }
+
+/**
+ * When the job she is in the middle of ends — back-to-back jobs as one — for
+ * "busy until" on her card (Ofek, 17.12.2026). Israel wall-clock "HH:MM", or
+ * null when she is not in the middle of one.
+ */
+export function busyUntilNow(cleaner: AvailabilityInput, now: Date = new Date()): string | null {
+  const slots = (Array.isArray(cleaner?.busySlots) ? cleaner.busySlots : [])
+    .map((x) => ({ from: Date.parse(String(x?.from ?? '')), until: Date.parse(String(x?.until ?? '')) }))
+    .filter((x) => !Number.isNaN(x.from) && !Number.isNaN(x.until) && x.until > x.from);
+  const t = now.getTime();
+  let end = -1;
+  for (const x of slots) if (x.from <= t && t < x.until) end = Math.max(end, x.until);
+  if (end < 0) return null;
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const x of slots) if (x.from <= end && x.until > end) { end = x.until; grew = true; }
+  }
+  try {
+    return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(end));
+  } catch {
+    return null;
+  }
+}

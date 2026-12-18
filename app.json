@@ -1,6 +1,12 @@
 {
   "expo": {
     "name": "A&M Clean",
+    "locales": {
+      "ru": "./locales/ru.json",
+      "fr": "./locales/fr.json",
+      "hi": "./locales/hi.json",
+      "uk": "./locales/uk.json"
+    },
     "slug": "cleantouch",
     "version": "1.2.22",
     "orientation": "portrait",
@@ -64,7 +70,7 @@
       [
         "expo-calendar",
         {
-          "calendarPermission": "מאפשר להוסיף את מועד הניקיון המאושר ליומן שלך"
+          "calendarPermission": "מאפשר להוסיף את מועד הניקיון המאושר ליומן שלך.\nLets the app add a confirmed cleaning to your calendar."
         }
       ],
       "@react-native-community/datetimepicker",
@@ -72,22 +78,22 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "המיקרופון משמש להקלטת הודעות קוליות בצ'אט."
+          "microphonePermission": "המיקרופון משמש להקלטת הודעות קוליות בצ'אט.\nThe microphone is used to record voice messages in the chat."
         }
       ],
       [
         "expo-image-picker",
         {
-          "cameraPermission": "המצלמה משמשת לצילום תמונת פרופיל ותמונות שתרצו לצרף להזמנה.",
-          "photosPermission": "הגלריה משמשת לבחירת תמונת פרופיל ותמונות שתרצו לצרף להזמנה או לשלוח בצ'אט."
+          "cameraPermission": "המצלמה משמשת לצילום תמונת פרופיל ותמונות שתרצו לצרף להזמנה.\nThe camera is used for your profile photo and photos you attach to a booking.",
+          "photosPermission": "הגלריה משמשת לבחירת תמונת פרופיל ותמונות שתרצו לצרף להזמנה או לשלוח בצ'אט.\nYour photo library is used to pick a profile photo and photos to attach to a booking or send in the chat."
         }
       ],
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "המיקום משמש להצגת נותני שירות ועבודות בקרבתך, ולהתאמה ביניכם לפי מרחק.",
-          "locationAlwaysAndWhenInUsePermission": "המיקום משמש להצגת נותני שירות ועבודות בקרבתך, ולהתאמה ביניכם לפי מרחק.",
-          "locationAlwaysPermission": "המיקום משמש להצגת נותני שירות ועבודות בקרבתך, ולהתאמה ביניכם לפי מרחק."
+          "locationWhenInUsePermission": "המיקום משמש להצגת נותני שירות ועבודות בקרבתך, ולהתאמה ביניכם לפי מרחק.\nYour location is used to show service providers and jobs near you and to match you by distance.",
+          "locationAlwaysAndWhenInUsePermission": "המיקום משמש להצגת נותני שירות ועבודות בקרבתך, ולהתאמה ביניכם לפי מרחק.\nYour location is used to show service providers and jobs near you and to match you by distance.",
+          "locationAlwaysPermission": "המיקום משמש להצגת נותני שירות ועבודות בקרבתך, ולהתאמה ביניכם לפי מרחק.\nYour location is used to show service providers and jobs near you and to match you by distance."
         }
       ],
       "expo-asset",

@@ -59,7 +59,13 @@ type BookedAddress = {
 export function prefillFromBooking(b: BookedAddress) {
   const isPrivate = !!b.addrPrivate;
   if (b.addrStreet) {
-    return { city: b.addrCity || '', street: b.addrStreet, floor: b.addrFloor || '', apt: b.addrApt || '', isPrivate };
+    // A saved address of one line keeps its town inside the street
+    // ("הרצל 5, תל אביב") with the form's town empty, and the booking's
+    // addrCity is the town read from it. Both went back into the form, and
+    // "book again" wrote "הרצל 5, תל אביב, תל אביב" (16.12.2026).
+    const city = b.addrCity || '';
+    const inStreet = !!city && b.addrStreet.split(/\s*,\s*/).some((part) => part.trim() === city);
+    return { city: inStreet ? '' : city, street: b.addrStreet, floor: b.addrFloor || '', apt: b.addrApt || '', isPrivate };
   }
   const full = b.address || '';
   const parts = full.split(', ');

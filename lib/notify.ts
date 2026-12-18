@@ -11,7 +11,11 @@ import { logError } from './logError';
  * from the document, writes the words and rings the phone — and holds a chat
  * push back when the recipient already has that conversation open.
  */
-export const NOTIFY_URL = 'https://am-clean-notify.amclean.workers.dev';
+// A local copy of the server can stand in, for checks against the Firebase
+// emulator only — a store build never sets EXPO_PUBLIC_USE_EMULATOR.
+export const NOTIFY_URL =
+  (process.env.EXPO_PUBLIC_USE_EMULATOR === '1' && process.env.EXPO_PUBLIC_NOTIFY_URL) ||
+  'https://am-clean-notify.amclean.workers.dev';
 
 export type NotifyEvent =
   | {
@@ -28,15 +32,23 @@ export type NotifyEvent =
   | { event: 'message'; chatId: string }
   // A review was written: the server counts her 1–2 star reviews and tells the admins at 3 and 5.
   | { event: 'review_posted'; cleanerId: string; bookingId: string }
-  | { event: 'admin_broadcast'; title: string; body: string; recipients: string[] };
+  | { event: 'admin_broadcast'; title: string; body: string; recipients: string[] }
+  // Visits of a regular cleaning called off, some or all (lib/recurringSeries):
+  // the server cancels them, frees her hours unless she keeps them, and rings
+  // the other side once. `key` makes a retry the same request.
+  | { event: 'series_cancel'; seriesId: string; key: string; ids?: string[]; all?: boolean; keep?: boolean }
+  | { event: 'reschedule_ask'; bookingId: string; scope: 'one' | 'forward'; date: string; time: string; key: string }
+  | { event: 'reschedule_answer'; bookingId: string; ok: boolean; key: string };
 
 /**
  * Report an event. Resolves to how many phones rang and how many recipients
  * were skipped. Never throws: whatever happened already happened, whether or
  * not a phone buzzes about it.
  */
-export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: number; quiet?: boolean; offHours?: boolean; reached?: string[] }> {
-  const none = { sent: 0, skipped: 0 };
+export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: number; ok?: boolean; status?: number; note?: string; quiet?: boolean; offHours?: boolean; reached?: string[] }> {
+  // `ok`: the server took the request — for an event that does something
+  // (series_cancel), whether it was done.
+  const none = { sent: 0, skipped: 0, ok: false };
   try {
     const idToken = await auth.currentUser?.getIdToken();
     if (!idToken) return none;
@@ -61,7 +73,7 @@ export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: n
     }
     if (!res.ok) {
       logError('notify', new Error(`${e.event}: ${res.status}`));
-      return none;
+      return { ...none, status: res.status };
     }
     const body = await res.json().catch(() => null);
     // `quiet`: an urgent request sent between 20:00 and 08:00 Israel time —
@@ -69,10 +81,12 @@ export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: n
     // `offHours`: everyone asked for is off duty right now, so nobody was rung.
     // `reached`: for an urgent request, who the server actually rang.
     return {
+      ok: true,
       sent: Number(body?.sent) || 0,
       skipped: Number(body?.skipped) || 0,
       quiet: body?.note === 'quiet-hours',
       offHours: body?.note === 'off_hours',
+      ...(typeof body?.note === 'string' ? { note: body.note } : {}),
       ...(Array.isArray(body?.reached) ? { reached: body.reached.filter((u: unknown): u is string => typeof u === 'string') } : {}),
     };
   } catch (err) {

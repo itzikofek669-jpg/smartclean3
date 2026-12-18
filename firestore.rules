@@ -641,7 +641,12 @@ service cloud.firestore {
           // Nor an extension: only an existing live booking gets one, through
           // extensionWriteIsAllowed(). Born with a forged origTotal or a
           // pending request, a booking skipped every limit (review 13.11).
-          'extRequest', 'extResult', 'origHours', 'origTotal'
+          'extRequest', 'extResult', 'origHours', 'origTotal',
+          // Nor a visit of a regular cleaning: those marks are the server's
+          // alone (lib/recurringSeries). A booking born with them was taken
+          // for an approved series, and confirmed visits were booked for any
+          // cleaner it named (review 17.12.2026).
+          'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne'
         ])
         // Not born paid: the cleaner's "mark paid" button disappears on a paid
         // booking (security review, 7.11.2026).
@@ -698,7 +703,8 @@ service cloud.firestore {
               || request.resource.data.get('total', 0) >= 0)
           && !request.resource.data.keys().hasAny([
             'actualTotal', 'actualHours', 'paidAt', 'finishedAt', 'cleanerRating',
-            'extRequest', 'extResult', 'origHours', 'origTotal'
+            'extRequest', 'extResult', 'origHours', 'origTotal',
+            'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne'
           ])
           && request.resource.data.keys().hasAll(['urgentRequestId'])
           // One booking per claim, ever: its id is the request's and hers. With
@@ -745,7 +751,8 @@ service cloud.firestore {
               || request.resource.data.get('total', 0) >= 0)
           && !request.resource.data.keys().hasAny([
             'actualTotal', 'actualHours', 'paidAt', 'finishedAt', 'cleanerRating',
-            'extRequest', 'extResult', 'origHours', 'origTotal'
+            'extRequest', 'extResult', 'origHours', 'origTotal',
+            'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne'
           ])
           && request.resource.data.keys().hasAll(['parentBookingId'])
           && exists(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId))
@@ -753,6 +760,11 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('clientUid', '') == request.resource.data.get('clientUid', '')
           && get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('status', '') == 'done'
           && get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('recurring', 'once') != 'once'
+          // Not a visit of a series (lib/recurringSeries, 17.12.2026): its next
+          // visits are booked ahead by the server when she approves it, and a
+          // build from before that would add one more, waiting for approval, at
+          // the hour a confirmed visit already holds.
+          && get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('seriesId', '') == ''
           // One next visit per finished visit, on the same terms. Nothing tied
           // the new booking to its parent beyond who and whether: from one weekly
           // job a cleaner created three follow-ups at 5000 each, then confirmed
@@ -876,7 +888,11 @@ service cloud.firestore {
       // street, floor, flat and PHONE to every signed-in account through
       // isOpenJob()'s read grant.
       function bookingOriginUnchanged() {
-        return request.resource.data.get('origin', '') == resource.data.get('origin', '');
+        return request.resource.data.get('origin', '') == resource.data.get('origin', '')
+          // …and the marks of a regular cleaning, which only the server writes
+          // (notify Worker, ensureSeries / series_cancel). Here rather than a
+          // clause of its own: the live branch is near the expression budget.
+          && !changed().hasAny(['seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne']);
       }
       // Only the release branch below may put a booking back on the board. The
       // same probe reopened a finished, PAID job this way — `paymentStatus`,
@@ -948,7 +964,6 @@ service cloud.firestore {
             // The score is the client's.
             'cleanerRating'
           ])
-          && (!changed().hasAny(['bookingDate', 'startTime']) || cleanerReschedulesOnApproval())
           // The review prompt is the client's. A cleaner turned reviewRequired
           // off on her own job and the prompt never appeared.
           && request.resource.data.get('reviewRequired', true) == resource.data.get('reviewRequired', true);
@@ -1220,6 +1235,12 @@ service cloud.firestore {
             && bookingSettlementByCleaner()
             && bookingOriginUnchanged() && bookingBoardStateUnchanged()
             && (isTheClient() || bookingClientDataUnchanged())
+            // The day and the hour, for EITHER party: a client moved a booking
+            // the provider had confirmed without asking her (review 17.12.2026).
+            // A new time is asked and approved through the server
+            // (reschedule_ask / reschedule_answer); the provider's own "approve
+            // at another hour" stays.
+            && (!changed().hasAny(['bookingDate', 'startTime']) || cleanerReschedulesOnApproval())
             && clientHoursLockedOnceAgreed()
             && extensionWriteIsAllowed()
             // The closing write is on THIS branch, not the settled one:
