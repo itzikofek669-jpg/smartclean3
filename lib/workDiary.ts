@@ -195,6 +195,25 @@ export function diaryBusySlots(
     .map((s) => ({ ...s, p: 1 as const }));
 }
 
+/**
+ * The blocked hours still ahead of her this week — the nearest, and how many
+ * follow it — for the one line above her active bookings (20.12.2026): a block
+ * that repeats is easy to forget, and all that time no client can book her.
+ * `days` counts today, so a weekday's name is never two different dates. A
+ * block already over today is not ahead. Null when there is none.
+ */
+export function blocksAhead(
+  entries: readonly (DiaryEntry | null | undefined)[],
+  now: Date = new Date(),
+  days: number = 7,
+): { next: DiaryVisit; more: number } | null {
+  const today = todayYmd(now);
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const ahead = diaryVisits(entries, today, days)
+    .filter((v) => v.date > today || minutesOfTime(v.startTime) + v.hours * 60 > nowMin);
+  return ahead.length ? { next: ahead[0], more: ahead.length - 1 } : null;
+}
+
 /** What the diary needs of one of her bookings in the app. */
 export interface DiaryAppJob {
   id?: string;

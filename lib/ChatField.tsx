@@ -28,6 +28,7 @@ const ICON_BTN = 34;
 const ICON = 20;
 
 export function ChatField({ fieldStyle, inputStyle, onPhoto, onRecordStart, onRecordEnd, recording, iconsAfter, ...input }: Props) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const photo = onPhoto ? (
     <TouchableOpacity key="photo" accessibilityRole="button" accessibilityLabel={trNow('a11yAttachPhoto')}
       hitSlop={6}

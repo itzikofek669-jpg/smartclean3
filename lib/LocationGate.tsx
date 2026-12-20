@@ -138,7 +138,7 @@ const s = StyleSheet.create({
   title:    { fontSize: 22, fontWeight: '900', textAlign: 'center', marginBottom: 12 },
   body:     { fontSize: 15, lineHeight: 22, textAlign: 'center', marginBottom: 26 },
   btn:      { ...BTN, paddingHorizontal: 28, minWidth: 240 },
-  btnText:  { color: '#fff', fontSize: 15, fontWeight: '800' },
+  btnText:  { color: '#fff', fontSize: 15, fontWeight: '800', textAlign: 'center' },
   linkBtn:  { marginTop: 16, padding: 8 },
-  linkText: { fontSize: 15, fontWeight: '700' },
+  linkText: { fontSize: 15, fontWeight: '700', textAlign: 'center' },
 });

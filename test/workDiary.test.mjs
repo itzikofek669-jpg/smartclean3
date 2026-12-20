@@ -2,7 +2,8 @@
 // the agenda next to her app jobs, and the bounds the rules hold them to.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { diaryVisits, diaryBusySlots, diaryAgenda, diaryEntryProblem, addDays, prunedSkip, DIARY_DAYS_PUBLISHED, DIARY_BLOCK_NAME,
+import { readFileSync } from 'node:fs';
+import { blocksAhead, diaryVisits, diaryBusySlots, diaryAgenda, diaryEntryProblem, addDays, prunedSkip, DIARY_DAYS_PUBLISHED, DIARY_BLOCK_NAME,
   minutesOfTime, timeOfMinutes, weekdayOf, weekStartOf, monthSpanOf, monthGridOf, diaryLanes, diaryGaps, diaryCoveredMinutes, diaryBlocksFromRows, rowsFollowingDate } from '../.tsbuild/workDiary.mjs';
 
 const base = { id: 'e1', clientName: 'משפחת כהן', date: '2026-11-24', startTime: '09:00', hours: 3, price: 270, repeat: 'weekly' };
@@ -179,3 +180,35 @@ test('the form date moves: a row still on the old weekday goes with it', () => {
   assert.deepEqual(rowsFollowingDate([{ days: [6], start: '09:00', end: '12:00' }], '2026-12-12', 'nonsense')[0].days, [6]);
 });
 
+// The line above a provider's active bookings (20.12.2026). Keren's own day: a
+// weekly block 09:00–12:00 on Sundays.
+test('the blocks still ahead this week: the nearest, and how many after it', () => {
+  const keren = { id: 'k', date: '2026-12-06', startTime: '09:00', hours: 3, repeat: 'weekly', clientName: '' };
+  const tue = { id: 't', date: '2026-12-22', startTime: '14:00', hours: 1, repeat: 'once' };
+  const at = (d, h, m = 0) => new Date(2026, 11, d, h, m);
+  const of = (r) => r && [r.next.entryId, r.next.date, r.more];
+  assert.deepEqual(of(blocksAhead([tue, keren], at(20, 8))), ['k', '2026-12-20', 1]);
+  // Under way is still blocked; over is not, to the minute.
+  assert.deepEqual(of(blocksAhead([tue, keren], at(20, 11, 59))), ['k', '2026-12-20', 1]);
+  assert.deepEqual(of(blocksAhead([tue, keren], at(20, 12, 0))), ['t', '2026-12-22', 0]);
+  // Today and six days on: never the same weekday twice.
+  assert.equal(blocksAhead([keren], at(20, 12, 0)), null);
+  assert.deepEqual(of(blocksAhead([keren], at(21, 0))), ['k', '2026-12-27', 0]);
+  // A week called off, no blocks at all, a broken entry.
+  assert.equal(blocksAhead([{ ...keren, skip: ['2026-12-20'] }], at(20, 8)), null);
+  assert.equal(blocksAhead([], at(20, 8)), null);
+  assert.equal(blocksAhead([null, { id: 'x', date: 'soon' }], at(20, 8)), null);
+  // A private job written before 9.12 holds her hours just the same.
+  assert.deepEqual(of(blocksAhead([{ ...keren, clientName: 'דנה' }], at(20, 8))), ['k', '2026-12-20', 0]);
+});
+
+test('the blocked-hours line has its words in every language', () => {
+  const src = readFileSync(new URL('../lib/translations.ts', import.meta.url), 'utf8');
+  for (const [key, hole] of [['blockedLine', '{when}'], ['blockedMore', '{n}'], ['blockedToDiary', '']]) {
+    const row = new RegExp(`^  ${key}: \\{(.*)\\},$`, 'm').exec(src)?.[1] ?? '';
+    for (const L of ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk']) {
+      const text = new RegExp(`\\b${L}: '([^']+)'`).exec(row)?.[1];
+      assert.ok(text && text.includes(hole), `${key}.${L}`);
+    }
+  }
+});

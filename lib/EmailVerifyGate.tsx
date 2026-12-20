@@ -196,7 +196,7 @@ const s = StyleSheet.create({
   email:    { fontSize: 16, fontWeight: '800', textAlign: 'center', marginBottom: 16 },
   note:     { fontSize: 14, textAlign: 'center', marginBottom: 14 },
   btn:      { ...BTN, paddingHorizontal: 28, minWidth: 250 },
-  btnText:  { color: '#fff', fontSize: 15, fontWeight: '800' },
+  btnText:  { color: '#fff', fontSize: 15, fontWeight: '800', textAlign: 'center' },
   linkBtn:  { marginTop: 14, padding: 6 },
-  linkText: { fontSize: 15, fontWeight: '700' },
+  linkText: { fontSize: 15, fontWeight: '700', textAlign: 'center' },
 });

@@ -176,7 +176,7 @@ export function JobPhotosField({ photos, onChange, onBusy }: {
             style={{ position: 'absolute', top: -6, start: -6, minWidth: 22, paddingHorizontal: 5, height: 20, borderRadius: 10, backgroundColor: '#EF4444', alignItems: 'center', justifyContent: 'center' }}
             accessibilityLabel={(t as any).removePhoto ?? 'הסר תמונה'}
           >
-            <T style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>{trNow('deleteBtn')}</T>
+            <T style={{ color: '#fff', fontSize: 11, fontWeight: '800', textAlign: 'center' }}>{trNow('deleteBtn')}</T>
           </TouchableOpacity>
         </View>
       ))}
@@ -189,7 +189,7 @@ export function JobPhotosField({ photos, onChange, onBusy }: {
         >
           {busy ? <ActivityIndicator color={C.blue} /> : (
             <>
-              <T style={{ fontSize: 13, fontWeight: '800', color: '#1E40AF' }}>{trNow('wordPhoto')}</T>
+              <T style={{ fontSize: 13, fontWeight: '800', color: '#1E40AF', textAlign: 'center' }}>{trNow('wordPhoto')}</T>
             </>
           )}
         </TouchableOpacity>
@@ -200,13 +200,13 @@ export function JobPhotosField({ photos, onChange, onBusy }: {
           <View style={{ backgroundColor: C.white, borderTopStartRadius: 20, borderTopEndRadius: 20, paddingHorizontal: 16, paddingTop: 18, paddingBottom: insets.bottom + 14, gap: 10 }}>
             <T style={{ fontSize: 16, fontWeight: '800', color: C.textDark, textAlign: 'center', marginBottom: 4 }}>{(t as any).jobPhotoSourceTitle ?? 'הוספת תמונה'}</T>
             <TouchableOpacity accessibilityRole="button" onPress={() => choose('camera')} style={{ minHeight: 50, borderRadius: 14, backgroundColor: C.blue, alignItems: 'center', justifyContent: 'center' }}>
-              <T style={{ fontSize: 16, fontWeight: '800', color: C.white }}>{(t as any).cameraOption ?? 'מצלמה'}</T>
+              <T style={{ fontSize: 16, fontWeight: '800', color: C.white, textAlign: 'center' }}>{(t as any).cameraOption ?? 'מצלמה'}</T>
             </TouchableOpacity>
             <TouchableOpacity accessibilityRole="button" onPress={() => choose('library')} style={{ minHeight: 50, borderRadius: 14, borderWidth: 1.5, borderColor: C.blue, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' }}>
-              <T style={{ fontSize: 16, fontWeight: '800', color: C.blue }}>{(t as any).galleryOption ?? 'גלריה'}</T>
+              <T style={{ fontSize: 16, fontWeight: '800', color: C.blue, textAlign: 'center' }}>{(t as any).galleryOption ?? 'גלריה'}</T>
             </TouchableOpacity>
             <TouchableOpacity accessibilityRole="button" onPress={() => setAsking(false)} style={{ paddingVertical: 10, alignItems: 'center' }}>
-              <T style={{ fontSize: 15, fontWeight: '700', color: C.textSub }}>{t.cancel ?? 'ביטול'}</T>
+              <T style={{ fontSize: 15, fontWeight: '700', color: C.textSub, textAlign: 'center' }}>{t.cancel ?? 'ביטול'}</T>
             </TouchableOpacity>
           </View>
         </View>

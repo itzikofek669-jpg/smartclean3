@@ -24,6 +24,9 @@
     "lib/cleanerTraits.ts",
     "lib/recurringSeries.ts",
     "lib/reschedulePick.ts",
+    "lib/crossing.ts",
+    "lib/supportBotI18n.ts",
+    "lib/docShape.ts",
     "lib/cityNames.ts",
     "lib/jobSearch.ts",
     "lib/search.ts",
@@ -40,6 +43,8 @@
     "lib/navigate.ts",
     "lib/nextJob.ts",
     "lib/addressLine.ts",
-    "lib/voiceHold.ts"
+    "lib/voiceHold.ts",
+    "lib/trNow.ts",
+    "lib/terms.ts"
   ]
 }

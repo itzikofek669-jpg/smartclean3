@@ -37,7 +37,8 @@ export type NotifyEvent =
   // the server cancels them, frees her hours unless she keeps them, and rings
   // the other side once. `key` makes a retry the same request.
   | { event: 'series_cancel'; seriesId: string; key: string; ids?: string[]; all?: boolean; keep?: boolean }
-  | { event: 'reschedule_ask'; bookingId: string; scope: 'one' | 'forward'; date: string; time: string; key: string }
+  // `counter`: the key of the other side's open request this one answers with another time.
+  | { event: 'reschedule_ask'; bookingId: string; scope: 'one' | 'forward'; date: string; time: string; key: string; counter?: string }
   | { event: 'reschedule_answer'; bookingId: string; ok: boolean; key: string };
 
 /**
@@ -45,7 +46,7 @@ export type NotifyEvent =
  * were skipped. Never throws: whatever happened already happened, whether or
  * not a phone buzzes about it.
  */
-export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: number; ok?: boolean; status?: number; note?: string; quiet?: boolean; offHours?: boolean; reached?: string[] }> {
+export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: number; ok?: boolean; status?: number; why?: string; note?: string; quiet?: boolean; offHours?: boolean; reached?: string[] }> {
   // `ok`: the server took the request — for an event that does something
   // (series_cancel), whether it was done.
   const none = { sent: 0, skipped: 0, ok: false };
@@ -73,7 +74,9 @@ export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: n
     }
     if (!res.ok) {
       logError('notify', new Error(`${e.event}: ${res.status}`));
-      return { ...none, status: res.status };
+      // `why`: the server's own word for a refusal — "busy" or something changed.
+      const why = (await res.json().catch(() => null))?.error;
+      return { ...none, status: res.status, ...(typeof why === 'string' ? { why } : {}) };
     }
     const body = await res.json().catch(() => null);
     // `quiet`: an urgent request sent between 20:00 and 08:00 Israel time —

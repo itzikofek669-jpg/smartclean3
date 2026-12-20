@@ -1,3 +1,6 @@
+import { townInHebrew } from '../lib/cityNames';
+import { takeTurn, whenCrossed } from '../lib/crossing';
+import { BitCard } from '../lib/BitCard';
 import { addressText } from '../lib/addressText';
 import { navigationQuery, wazeUrl, googleMapsUrl } from '../lib/navigate';
 import React, { useEffect, useRef, useState } from 'react';
@@ -63,6 +66,7 @@ import { addBookingToCalendar, removeBookingFromCalendar, calendarSyncMessage, u
 import { logError } from '../lib/logError';
 import { notify } from '../lib/notify';
 import { SeriesApproveBox, SeriesStrip, collapseSeries, useOwnBusyWindows } from '../lib/SeriesUI';
+import { BlockedHoursLine } from '../lib/BlockedHoursLine';
 import { isRecurring } from '../lib/recurringSeries';
 import { endJob } from '../lib/endJob';
 import { bookingAmount, countsAsDoneWork } from '../lib/bookingAmount';
@@ -84,6 +88,7 @@ import { BTN, BTN_SM } from '../lib/buttonStyles';
 import * as SecureStore from 'expo-secure-store';
 import { deleteMyAccount } from '../lib/deleteAccount';
 import { signOutOfDevice } from '../lib/signOutDevice';
+import { shapeJob } from '../lib/docShape';
 
 /** A city key in the screen's language — own keys only, so typed text such as
  *  "__proto__" can't come back as an object and crash the render (review 26.11.2026). */
@@ -102,9 +107,9 @@ function createRM(c: AppColors) {
     sub:      { fontSize: 14, color: c.textSub, marginBottom: 4 },
     btns:     { flexDirection: 'row', gap: 12, marginTop: 4, width: '100%' },
     skip:     { flex: 1, padding: 13, borderRadius: 12, borderWidth: 1, borderColor: c.blueBorder, alignItems: 'center' },
-    skipTxt:  { color: c.textSub, fontWeight: '600' },
+    skipTxt:  { color: c.textSub, fontWeight: '600', textAlign: 'center' },
     submit:   { flex: 2, padding: 13, borderRadius: 12, backgroundColor: c.blue, alignItems: 'center' },
-    submitTxt:{ color: c.white, fontWeight: '800' },
+    submitTxt:{ color: c.white, fontWeight: '800', textAlign: 'center' },
   });
 }
 
@@ -114,17 +119,17 @@ function createEP(c: AppColors) {
     input:        { backgroundColor: c.white, borderRadius: 12, padding: 13, fontSize: 14, color: c.textDark, borderWidth: 1, borderColor: c.blueBorder },
     pill:         { backgroundColor: c.white, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 8, borderWidth: 1.5, borderColor: c.blueBorder },
     pillActive:   { backgroundColor: c.blue, borderColor: c.blue },
-    pillText:     { fontSize: 13, fontWeight: '600', color: c.textDark },
+    pillText:     { fontSize: 13, fontWeight: '600', color: c.textDark, textAlign: 'center' },
     pillTextActive:{ color: c.white, fontWeight: '700' },
     // Language / work-day toggles. Same look as `pill`, but day chips get a
     // minimum width so the seven of them line up as an even row.
     traitChip:    { backgroundColor: c.white, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7, borderWidth: 1.5, borderColor: c.blueBorder },
     traitDayChip: { minWidth: 46, alignItems: 'center' },
     traitChipOn:  { backgroundColor: c.blue, borderColor: c.blue },
-    traitChipTxt: { fontSize: 13, fontWeight: '600', color: c.textDark },
+    traitChipTxt: { fontSize: 13, fontWeight: '600', color: c.textDark, textAlign: 'center' },
     traitChipTxtOn:{ color: c.white, fontWeight: '700' },
     saveBtn:      { ...BTN, backgroundColor: c.blue, marginTop: 8, marginBottom: 20 },
-    saveBtnText:  { fontSize: 15, fontWeight: '800', color: c.white },
+    saveBtnText:  { fontSize: 15, fontWeight: '800', color: c.white, textAlign: 'center' },
     // Profile photo, and the camera / gallery pair it shares with the portfolio.
     avatar:       { width: 96, height: 96, borderRadius: 48, borderWidth: 3, borderColor: c.blueBorder },
     avatarEmpty:  { width: 96, height: 96, borderRadius: 48, backgroundColor: c.blue, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: c.blueBorder },
@@ -135,7 +140,7 @@ function createEP(c: AppColors) {
     pfGrid:       { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6, marginBottom: 10, justifyContent: 'center' },
     pfImg:        { width: 88, height: 88, borderRadius: 14 },
     pfDel:        { position: 'absolute', top: 4, start: 4, minWidth: 24, paddingHorizontal: 6, height: 22, borderRadius: 11, backgroundColor: 'rgba(4,44,83,.75)', alignItems: 'center', justifyContent: 'center' },
-    pfDelText:    { color: c.white, fontSize: 12, fontWeight: '800' },
+    pfDelText:    { color: c.white, fontSize: 12, fontWeight: '800', textAlign: 'center' },
   });
 }
 
@@ -204,7 +209,7 @@ function createS(c: AppColors) {
 
     addressText:       { fontSize: 11, color: c.textSub, marginTop: 8 },
     navBtn:            { marginTop: 8, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 10, backgroundColor: c.blue },
-    navBtnText:        { fontSize: 13, fontWeight: '800', color: '#fff' },
+    navBtnText:        { fontSize: 13, fontWeight: '800', color: '#fff', textAlign: 'center' },
 
     // Times row
     timesRow:      { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
@@ -239,14 +244,14 @@ function createS(c: AppColors) {
     // reading start: the app is laid out right to left and mirrored at the root
     // for the left-to-right languages (rtlRows in lib/LanguageContext).
     calAddBtn:          { alignSelf: 'flex-end', minHeight: 34, justifyContent: 'center', backgroundColor: c.blueLight, borderWidth: 1, borderColor: c.blueBorder, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6 },
-    calAddBtnText:      { fontSize: 12.5, fontWeight: '800', color: c.blue },
+    calAddBtnText:      { fontSize: 12.5, fontWeight: '800', color: c.blue, textAlign: 'center' },
 
     ratedRow:    { flexDirection: 'row', alignItems: 'center' },
     ratedLabel:  { fontSize: 12, color: c.textSub },
 
     // Photos
     photoBtn:     { ...BTN_SM, backgroundColor: c.blueLight, paddingHorizontal: 10, borderWidth: 1, borderColor: c.blueBorder },
-    photoBtnText: { fontSize: 13, fontWeight: '800', color: c.blue },
+    photoBtnText: { fontSize: 13, fontWeight: '800', color: c.blue, textAlign: 'center' },
 
     // Dashboard
     dashRow:  { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
@@ -263,7 +268,7 @@ function createS(c: AppColors) {
     seg:          { gap: 6, backgroundColor: c.blueLight, borderRadius: 12, padding: 4, marginBottom: 12 },
     segBtn:       { flex: 1, borderRadius: 9, paddingVertical: 9, alignItems: 'center' },
     segBtnOn:     { backgroundColor: c.white, elevation: 2, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } },
-    segBtnText:   { fontSize: 14, fontWeight: '700', color: c.textSub },
+    segBtnText:   { fontSize: 14, fontWeight: '700', color: c.textSub, textAlign: 'center' },
     segBtnTextOn: { color: c.blue },
 
     // Insurance card
@@ -271,7 +276,7 @@ function createS(c: AppColors) {
     insuranceCardTitle:   { fontSize: 15, fontWeight: '800', color: '#1E3A8A', marginBottom: 4, textAlign: 'center' },
     insuranceCardSub:     { fontSize: 13, color: '#3B82F6', marginBottom: 14, lineHeight: 20, textAlign: 'center' },
     insuranceBtnLarge:    { ...BTN, backgroundColor: '#2563EB', width: '100%' },
-    insuranceBtnLargeText:{ fontSize: 15, fontWeight: '800', color: '#FFFFFF' },
+    insuranceBtnLargeText:{ fontSize: 15, fontWeight: '800', color: '#FFFFFF', textAlign: 'center' },
     areaBtnActive:    { backgroundColor: c.blue, borderColor: c.blue },
     areaBtnTextActive:{ color: c.white },
     langBtnActive:    { backgroundColor: c.blue, borderColor: c.blue },
@@ -284,17 +289,17 @@ function createS(c: AppColors) {
     dayHourLabel:     { fontSize: 13, fontWeight: '800', color: c.blue, minWidth: 42, textAlign: 'right' },
     dayBtn:           { ...BTN_SM, paddingHorizontal: 12, backgroundColor: c.white, borderWidth: 1.5, borderColor: c.blueBorder, minWidth: 52 },
     dayBtnActive:     { backgroundColor: c.blue, borderColor: c.blue },
-    dayBtnText:       { fontSize: 13, fontWeight: '800', color: c.textDark },
+    dayBtnText:       { fontSize: 13, fontWeight: '800', color: c.textDark, textAlign: 'center' },
     dayBtnTextActive: { color: c.white },
     hoursRow:         { flexDirection: 'row', alignItems: 'center', gap: 6 },
     hourCtrl:         { flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: c.blueLight, borderRadius: 10, paddingHorizontal: 6, paddingVertical: 4, borderWidth: 1, borderColor: c.blueBorder },
     hourArrow:        { padding: 4 },
-    hourArrowText:    { fontSize: 16, color: c.blue, fontWeight: '800' },
+    hourArrowText:    { fontSize: 16, color: c.blue, fontWeight: '800', textAlign: 'center' },
     hourVal:          { fontSize: 13, fontWeight: '900', color: c.textDark, minWidth: 42, textAlign: 'center' },
     hourDash:         { fontSize: 14, color: c.textSub, fontWeight: '600' },
 
     // Recurring badge
-    recurBadge: { backgroundColor: '#EDE9FE', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, fontSize: 10, fontWeight: '700', color: '#7C3AED' },
+    recurBadge: { alignSelf: 'center', backgroundColor: '#EDE9FE', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, fontSize: 10, fontWeight: '700', color: '#7C3AED' },
 
     // Status pills new
     statusPillOnWay:       { backgroundColor: '#FEF3C7', borderColor: '#FCD34D' },
@@ -322,7 +327,7 @@ function createS(c: AppColors) {
 
     // Report button (bottom of page)
     reportBtn:     { ...BTN, flexDirection: 'row', gap: 8, backgroundColor: '#FEE2E2', borderWidth: 1.5, borderColor: '#FCA5A5' },
-    reportBtnText: { fontSize: 15, fontWeight: '800', color: '#DC2626' },
+    reportBtnText: { fontSize: 15, fontWeight: '800', color: '#DC2626', textAlign: 'center' },
   });
 }
 
@@ -412,6 +417,8 @@ const SERVICE_DETAIL: Record<string, string[]> = {
 
 const DAYS_KEYS = ['sun','mon','tue','wed','thu','fri','sat'] as const;
 
+// Arabic dates come with right-to-left marks between the numbers, which turned
+// 20/12/2026 into 2026/12/20 on the screen — every date drops them (\u200F).
 const LOCALE_MAP: Record<string, string> = { he: 'he-IL', en: 'en-GB', ru: 'ru-RU', ar: 'ar-u-nu-latn', fr: 'fr-FR', hi: 'hi-IN', uk: 'uk-UA' };
 
 /**
@@ -429,7 +436,7 @@ function dateOnly(value: string): Date {
 
 function formatDate(iso: string, lang = 'he') {
   const d = dateOnly(iso);
-  return d.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  return d.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\u200F/g, '');
 }
 
 function formatTime(iso: string, lang = 'he') {
@@ -844,13 +851,23 @@ export default function ProfileScreen() {
         text: msg, from: 'cleaner', fromUid: myUid,
         createdAt: new Date().toISOString(),
       });
+      // As every other send: sorted participants, the unread mark added rather
+      // than replacing the list, un-hidden for a client who had hidden the
+      // thread, and a push. Without the push "I'm 10 minutes late" from this
+      // screen reached nobody (review 20.12.2026).
       await setDoc(doc(db, 'chats', chatId), {
-        participants: [myUid, clientUid],
+        participants: [myUid, clientUid].sort(),
         lastMessage: msg, lastMessageAt: new Date().toISOString(),
         lastSenderUid: myUid,
-        unreadBy: [clientUid],
+        unreadBy: arrayUnion(clientUid), deletedFor: [],
       }, { merge: true });
-    } catch (err) { logError('profile:write', err); }
+      void notify({ event: 'message', chatId });
+    } catch (err) {
+      // Not sent: the text comes back and she is told, as in messages.tsx.
+      logError('profile:write', err);
+      setConfirmChatInput(msg);
+      Alert.alert(t.error, (t as any).errNoInternet ?? t.error);
+    }
   };
 
 
@@ -919,11 +936,16 @@ export default function ProfileScreen() {
         unreadBy: arrayUnion(clientUid), deletedFor: [],
       }, { merge: true });
       void notify({ event: 'message', chatId });
-    } catch (err) { logError('profile:write', err); }
+    } catch (err) {
+      // Not sent: the text comes back and she is told (review 20.12.2026).
+      logError('profile:write', err);
+      if (!overrideText) setPendingChatInput(msg);
+      Alert.alert(t.error, (t as any).errNoInternet ?? t.error);
+    }
   };
 
   const suggestTimeChange = async () => {
-    const datePart = pendingNewDate || pendingPickerDate.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const datePart = pendingNewDate || pendingPickerDate.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\u200F/g, '');
     const timePart = pendingNewTime || pendingPickerDate.toLocaleTimeString(LOCALE_MAP[lang] || 'he-IL', { hour: '2-digit', minute: '2-digit' });
     const msg = trNow('timeProposalMsg', { date: datePart, time: timePart });
     await sendPendingChat(msg);
@@ -936,6 +958,9 @@ export default function ProfileScreen() {
   const [editOpen,         setEditOpen]         = useState(false);
   const [editName,         setEditName]         = useState('');
   const [editCity,         setEditCity]         = useState('');
+  // The town is stored in Hebrew and written here in the reader's language.
+  const townRef = useRef({ stored: '', shown: '' });
+  const townToSave = () => { const v = editCity.trim(); return v === townRef.current.shown ? townRef.current.stored : townInHebrew(v); };
   // כתובת מלאה ללקוח
   const [editStreet,       setEditStreet]       = useState('');
   const [editFloor,        setEditFloor]        = useState('');
@@ -1013,7 +1038,10 @@ export default function ProfileScreen() {
   const [insuranceSending, setInsuranceSending] = useState(false);
   const [insuranceSent,    setInsuranceSent]    = useState(false);
 
-  const ADMIN_EMAIL = 'itzikofek669@gmail.com';
+  // The support address, the one the terms give for reports (1.5, 15.5) —
+  // not a private one: every report opened the user's mail app addressed to
+  // the owner's own inbox (review 20.12.2026).
+  const ADMIN_EMAIL = 'cleantouchapp@gmail.com';
 
   const handleSendReport = async () => {
     if (!reportDesc.trim()) return;
@@ -1078,7 +1106,8 @@ export default function ProfileScreen() {
       const d = await fetchOwnProfile(uid);
       if (d) {
         setEditName(d.name        || '');
-        setEditCity(d.city        || '');
+        townRef.current = { stored: d.city || '', shown: String((t.cities as any)?.[d.city] || d.city || '') };
+        setEditCity(townRef.current.shown);
         setEditStreet(d.street    || '');
         setEditFloor(d.floor      || '');
         // Both spellings, as the website reads them: registration (app and site)
@@ -1188,7 +1217,7 @@ export default function ProfileScreen() {
       // לקוח: הרכבת כתובת מלאה (כמו בתצוגה המקדימה) — לשמירה והצגה
       const clientFullAddr = [
         editStreet.trim(),
-        editCity.trim(),
+        townToSave(),
         editAddrPrivate ? 'בית פרטי' : (editFloor.trim() ? `קומה ${editFloor.trim()}` : ''),
         (!editAddrPrivate && editApt.trim()) ? `דירה ${editApt.trim()}` : '',
       ].filter(Boolean).join(', ');
@@ -1198,7 +1227,7 @@ export default function ProfileScreen() {
       const profileBatch = writeBatch(db);
       batchProfile(profileBatch, uid, {
         name:          editName.trim(),
-        city:          isCleaner ? (geoExtra.city || editCity.trim()) : editCity.trim(),
+        city:          isCleaner ? (geoExtra.city || townToSave()) : townToSave(),
         ...(geoExtra.lat != null ? { lat: geoExtra.lat, lng: geoExtra.lng } : {}),
         ...(!isCleaner && clientFullAddr ? { address: clientFullAddr } : {}),
         street:        editStreet.trim(),
@@ -1352,7 +1381,7 @@ export default function ProfileScreen() {
       snap => {
         // A job the client edited was replaced by a new one (home.tsx PostJobModal);
         // listing the old one as "cancelled" would say they cancelled it.
-        const docs = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter((b: any) => !replacedByEdit(b));
+        const docs = snap.docs.map(d => ({ id: d.id, ...shapeJob(d.data()) })).filter((b: any) => !replacedByEdit(b));
         docs.sort((a: any, b: any) => (b.createdAt || '').localeCompare(a.createdAt || ''));
         setBookings(docs);
         setClientBksState('ready');
@@ -1380,7 +1409,7 @@ export default function ProfileScreen() {
     const unsubCleaner = onSnapshot(
       query(collection(db, 'bookings'), where('cleanerId', '==', uid)),
       snap => {
-        const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        const docs = snap.docs.map(d => ({ id: d.id, ...shapeJob(d.data()) }));
         docs.sort((a: any, b: any) => (b.createdAt || '').localeCompare(a.createdAt || ''));
         setIncomingBks(docs);
         setCleanerBksState('ready');
@@ -1393,15 +1422,25 @@ export default function ProfileScreen() {
       (err) => { logError('profile:cleanerBookings', err); setCleanerBksState('failed'); },
     );
 
+    return () => { unsubClient(); unsubCleaner(); };
+  }, [uid]);
+
+  // ── בקשות דחופות — בזמן אמת (אחרי שהתפקיד ידוע) ──
+  useEffect(() => {
+    if (!uid || !userRole) return;
     // ── בקשות דחופות — בזמן אמת ────────────────────────────────────────────
     let prevUrgentCount = -1;
+    // נותנת שירות: כל הבקשות הפתוחות (הלוח שלה). לקוח: רק שלו — הרשימה משמשת אותו
+    // רק לפינוי בקשות שפג תוקפן, וכל לקוח קרא את כל הבקשות של כולם, עם התמונות,
+    // בכל פתיחה (סקירה 20.12.2026). מחכים לתפקיד ולא מנחשים אותו.
+    const open = query(collection(db, 'urgentRequests'), where('status', '==', 'open'));
     const urgentUnsub = onSnapshot(
-      query(collection(db, 'urgentRequests'), where('status', '==', 'open')),
+      userRole === 'cleaner' ? open : query(open, where('clientUid', '==', uid)),
       snap => {
         const now = new Date();
         const expired: any[] = [];
         const reqs = snap.docs
-          .map(d => ({ id: d.id, ...d.data() }))
+          .map(d => ({ id: d.id, ...shapeJob(d.data()) }))
           .filter((r: any) => {
             // הסתרה ומחיקה הן שתי שאלות. בקשה שאי אפשר לתארך לא מוצגת לאיש,
             // ואת שלך אפשר גם לפנות — כי אחרת היא נשארת פתוחה, בלתי נראית,
@@ -1433,14 +1472,14 @@ export default function ProfileScreen() {
               // ואי אפשר לתקן מה שלא רואים.
               .catch(err => logError('profile:urgentExpiredDelete', err))));
         setUrgentRequests(reqs);
-        if (prevUrgentCount >= 0 && reqs.length > prevUrgentCount) setActiveTab('urgent');
+        if (userRole === 'cleaner' && prevUrgentCount >= 0 && reqs.length > prevUrgentCount) setActiveTab('urgent');
         prevUrgentCount = reqs.length;
       },
       (err) => { console.warn('[urgentRequests]', err); },
     );
 
-    return () => { unsubClient(); unsubCleaner(); urgentUnsub(); };
-  }, [uid]);
+    return () => urgentUnsub();
+  }, [uid, userRole]);
 
   // ── פופאפ ניקוי דחוף — מטופל ע"י המודל המותאם ב-home.tsx (שמרונדר מעל הכל).
   // כאן רק עוקבים אחרי הספירה כדי לפתוח את לשונית הדחוף (בלי Alert כפול).
@@ -1938,7 +1977,13 @@ export default function ProfileScreen() {
         // שכבר נמצא בצ'אט הזה. ראה lib/notify ו-lib/chatPresence.
         await notify({ event: 'message', chatId });
       } catch (_) {}
-    } catch (_) {}
+    } catch (err) {
+      // Not sent: the text comes back and she is told, as in messages.tsx. It
+      // was cleared and dropped without a word (review 20.12.2026).
+      logError('profile:sendCleanerMessage', err);
+      setChatInput(msg);
+      Alert.alert(t.error, (t as any).errNoInternet ?? t.error);
+    }
   };
 
   const sendCleanerImage = async () => {
@@ -2177,7 +2222,8 @@ export default function ProfileScreen() {
         // The job's score and the cleaner's average together. The score went
         // first on its own, and it is what marks a job rated — so a refused
         // average could never be retried.
-        await runTransaction(db, async (tx) => {
+        // Again when another client's rating of her landed in between (lib/crossing).
+        await whenCrossed(() => runTransaction(db, async (tx) => {
           const snap = await tx.get(cleanerRef);
           tx.update(bookingRef, { cleanerRating: stars });
           if (!snap.exists()) return;
@@ -2198,7 +2244,7 @@ export default function ProfileScreen() {
             reviews: newCount,
             reviewsCount: newCount,
           });
-        });
+        }));
       } catch (err) {
         logError('profile:submitRating', err);
         // The score still stands on the job, as it did before this was one write.
@@ -2254,7 +2300,10 @@ export default function ProfileScreen() {
     const today = new Date(); today.setHours(0, 0, 0, 0);
     return d < today;
   };
-  const thisMonthBks    = incomingBks.filter(b => { const d = new Date(b.createdAt); return d.getMonth() === nowDate.getMonth() && d.getFullYear() === nowDate.getFullYear(); });
+  // לפי יום העבודה (bookingDate) ולא יום ההזמנה: ביקורי סדרה נקבעים עד 8 שבועות
+  // מראש, והכסף של ינואר נרשם בנובמבר (סקירה 20.12.2026). כמו באתר.
+  const inMonthOf = (b: any, y: number, m: number) => String(b.bookingDate ?? '').startsWith(`${y}-${String(m + 1).padStart(2, '0')}-`);
+  const thisMonthBks    = incomingBks.filter(b => inMonthOf(b, nowDate.getFullYear(), nowDate.getMonth()));
   const thisMonthEarned = thisMonthBks.filter(isWork).reduce((sum, b) => sum + bookingAmount(b), 0);
   const completedBks    = incomingBks.filter(isWork);
   const cancelledBks    = incomingBks.filter(b => b.status === 'cancelled');
@@ -2278,7 +2327,7 @@ export default function ProfileScreen() {
   });
   const monthlyEarnings = last6Months.map(m =>
     incomingBks
-      .filter(b => isWork(b) && (() => { const d = new Date(b.createdAt); return d.getMonth() === m.month && d.getFullYear() === m.year; })())
+      .filter(b => isWork(b) && inMonthOf(b, m.year, m.month))
       .reduce((sum, b) => sum + bookingAmount(b), 0)
   );
   const maxMonthly = Math.max(...monthlyEarnings, 1);
@@ -2294,7 +2343,10 @@ export default function ProfileScreen() {
   };
 
   // ─── Status display ───────────────────────────────────────────────────────────
-  const handleConfirmBooking = async (b: any) => {
+  // One after the other: approved in a row on a slow line, two requests for one
+  // hour both looked before either wrote (lib/crossing).
+  const handleConfirmBooking = (b: any) => takeTurn(() => approveBooking(b));
+  const approveBooking = async (b: any) => {
     // ── מניעת חפיפה: אסור לאשר שתי הזמנות לאותו תאריך+שעה ──
     // רץ לפני כל מסלול, כולל הדחוף. קודם המסלול הדחוף יצא מהפונקציה בשורה
     // הראשונה ולא נבדק כלל: מנקה עם עבודה מאושרת ב-10:00–13:00 אישרה בקשה
@@ -2317,11 +2369,17 @@ export default function ProfileScreen() {
       }
       if (tDate && tTime) {
         try {
-          const snap = await getDocs(query(
-            collection(db, 'bookings'),
-            where('cleanerId', '==', uid),
-            where('bookingDate', '==', tDate),
-          ));
+          const [snap, own] = await Promise.all([
+            getDocs(query(
+              collection(db, 'bookings'),
+              where('cleanerId', '==', uid),
+              where('bookingDate', '==', tDate),
+            )),
+            // An urgent request is taken right here: the board and the website
+            // refuse one over hours she blocked in her work diary (`p`), this
+            // screen looked at her bookings only (simulation, 20.12.2026).
+            b?.urgentUnclaimed ? getDoc(doc(db, 'users', uid)) : null,
+          ]);
           const win = bookingBusyWindow({ bookingDate: tDate, startTime: tTime, hours: b.hours });
           const clash = win && snap.docs.some((d) => {
             const x: any = { id: d.id, ...d.data() };
@@ -2329,6 +2387,9 @@ export default function ProfileScreen() {
             const xw = bookingBusyWindow(x);
             return !!xw && windowsOverlap(win, xw);
           });
+          const blocked = win && ((own?.data()?.busySlots ?? []) as any[]).some((x) => x?.p && typeof x.date === 'string'
+            && windowsOverlap(win, { date: x.date, s: Number(x.s), e: Number(x.e) }));
+          if (blocked) { Alert.alert('', (t as any).alreadyBookedThenMsg ?? 'כבר יש לך עבודה בשעה הזו — לא ניתן לקחת שתיים חופפות'); return; }
           if (clash) { Alert.alert(t.error, (t as any).overlapConfirmMsg ?? 'כבר יש לך הזמנה מאושרת בשעה זו — לא ניתן לאשר שתי הזמנות חופפות.'); return; }
         } catch (err) {
           logError('profile:overlapCheck', err);
@@ -2407,16 +2468,20 @@ export default function ProfileScreen() {
           text: chatMsg, from: 'cleaner', fromUid: uid,
           createdAt: new Date().toISOString(),
         });
+        const autoAt = new Date().toISOString();
         await setDoc(doc(db, 'chats', chatId), {
           participants: [uid, b.clientUid],
-          lastMessage: chatMsg, lastMessageAt: new Date().toISOString(),
+          lastMessage: chatMsg, lastMessageAt: autoAt,
           lastSenderUid: uid,
           unreadBy: [b.clientUid],
           // Nobody typed this. The client is already being shown a booking-
           // confirmed dialog for the very same event, so a "new message"
           // alert on top of it is the same news twice. The message still
           // lands in the chat to read; it just does not interrupt.
-          lastMessageAuto: true,
+          // The message's own time, not `true`: nothing ever set it back, so
+          // after one approval no later message in that chat popped up
+          // (review 20.12.2026). _layout skips only the message it stamps.
+          lastMessageAuto: autoAt,
         }, { merge: true });
       } catch (err) { logError('profile:write', err); }
     } catch (e: any) {
@@ -2890,7 +2955,7 @@ export default function ProfileScreen() {
           {(b.bookingDate || b.startTime) && (
             <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6 }}>
               <T style={{ fontSize: 13, color: C.textDark, fontWeight: '700' }}>
-                {b.bookingDate ? dateOnly(b.bookingDate).toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { weekday: 'short', day: '2-digit', month: '2-digit', year: '2-digit' }) : ''}
+                {b.bookingDate ? dateOnly(b.bookingDate).toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { weekday: 'short', day: '2-digit', month: '2-digit', year: '2-digit' }).replace(/\u200F/g, '') : ''}
                 {b.startTime ? `  ${b.startTime}` : ''}
               </T>
             </View>
@@ -2983,7 +3048,7 @@ export default function ProfileScreen() {
           {b.serviceType && (
             <View style={{ gap: 4 }}>
               {(Array.isArray(b.serviceTypes) ? b.serviceTypes.length : String(b.serviceType).split(' + ').length) > 1 && (
-                <T style={{ fontSize: 12, fontWeight: '700', color: C.textDark }}>{t.types[b.serviceType] || b.serviceType}</T>
+                <T style={{ fontSize: 12, fontWeight: '700', color: C.textDark }}>{String(b.serviceType).split(' + ').map((k: string) => t.types[k] || k).join(' + ')}</T>
               )}
               {SERVICE_DETAIL[b.serviceType] && (
                 <View style={{ backgroundColor: C.bluePale, borderRadius: 8, padding: 8, borderWidth: 1, borderColor: C.blueBorder }}>
@@ -3332,7 +3397,7 @@ export default function ProfileScreen() {
                   onPress={() => setShowPendingTimeChange(v => !v)}
                   activeOpacity={0.82}
                 >
-                  <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{t.suggestTimeBtn}</T>
+                  <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{t.suggestTimeBtn}</T>
                 </TouchableOpacity>
                 )}
 
@@ -3348,8 +3413,8 @@ export default function ProfileScreen() {
                         style={{ backgroundColor: C.bg, borderRadius: 10, borderWidth: 1.5, borderColor: C.blueBorder, paddingHorizontal: 14, paddingVertical: 12, alignItems: 'center' }}
                         onPress={() => { setShowTimePicker(false); setShowDatePicker(true); }}
                       >
-                        <T style={{ fontSize: 15, fontWeight: '700', color: C.blue }}>
-                          {pendingPickerDate.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+                        <T style={{ fontSize: 15, fontWeight: '700', color: C.blue, textAlign: 'center' }}>
+                          {pendingPickerDate.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\u200F/g, '')}
                         </T>
                       </TouchableOpacity>
                     </View>
@@ -3381,7 +3446,7 @@ export default function ProfileScreen() {
                         style={{ backgroundColor: C.bg, borderRadius: 10, borderWidth: 1.5, borderColor: C.blueBorder, paddingHorizontal: 14, paddingVertical: 12, alignItems: 'center' }}
                         onPress={() => { setShowDatePicker(false); setShowTimePicker(true); }}
                       >
-                        <T style={{ fontSize: 15, fontWeight: '700', color: C.blue }}>
+                        <T style={{ fontSize: 15, fontWeight: '700', color: C.blue, textAlign: 'center' }}>
                           {pendingPickerDate.toLocaleTimeString(LOCALE_MAP[lang] || 'he-IL', { hour: '2-digit', minute: '2-digit' })}
                         </T>
                       </TouchableOpacity>
@@ -3412,7 +3477,7 @@ export default function ProfileScreen() {
                       style={{ ...BTN, backgroundColor: C.blue, flexDirection: 'row', gap: 8 }}
                       onPress={suggestTimeChange}
                     >
-                      <T style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>{t.sendProposalToClient}</T>
+                      <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{t.sendProposalToClient}</T>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -3466,6 +3531,10 @@ export default function ProfileScreen() {
                           <T style={{ fontSize: 10, color: C.textSub, marginTop: 2 }}>{timeLabel}</T>
                         </View>
                       );
+                    }
+                    // תשלום בביט — בלי טקסט משלה, ולכן הופיעה כאן בועה ריקה
+                    if (item.type === 'bit_payment') {
+                      return <View style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}><BitCard m={item} mine={isMe} /></View>;
                     }
                     // טקסט
                     return (
@@ -3530,7 +3599,7 @@ export default function ProfileScreen() {
                           </View>
                         )}
                         <TouchableOpacity style={{ ...BTN, backgroundColor: C.blue }} onPress={() => setPendingConfirmBooking(null)}>
-                          <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{(t as any).understoodClose ?? 'סגור'}</T>
+                          <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{(t as any).understoodClose ?? 'סגור'}</T>
                         </TouchableOpacity>
                       </View>
                     );
@@ -3541,7 +3610,7 @@ export default function ProfileScreen() {
                     style={{ ...BTN, flex: 1, backgroundColor: '#10B981' }}
                     onPress={() => handleConfirmBooking(pendingConfirmBooking)}
                   >
-                    <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>
+                    <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>
                       {isRecurring(pendingConfirmBooking?.recurring) && !pendingConfirmBooking?.seriesId ? trNow('serApproveBtn') : t.approveBookingBtn}
                     </T>
                   </TouchableOpacity>
@@ -3558,14 +3627,23 @@ export default function ProfileScreen() {
                         [
                         { text: t.cancelKeepBooking, style: 'cancel' },
                         { text: t.cancelConfirmBtn, style: 'destructive', onPress: async () => {
+                          const pcb = pendingConfirmBooking;
+                          // דחוף שעדיין לא נתפס — פשוט סוגרים; הבקשה נשארת פתוחה למנקים אחרים
+                          if (pcb?.urgentUnclaimed) { setPendingConfirmBooking(null); return; }
                           try {
-                            const pcb = pendingConfirmBooking;
-                            // דחוף שעדיין לא נתפס — פשוט סוגרים; הבקשה נשארת פתוחה למנקים אחרים
-                            if (pcb?.urgentUnclaimed) { setPendingConfirmBooking(null); return; }
-                            SHOWN_PENDING.add(pcb.id); // לא להקפיץ שוב את אותה הזמנה
                             // עבודה שהלקוח פרסם ללוח חוזרת ללוח ולא נמחקת —
                             // אותה החלטה כמו בצ'אט ובאתר. ראה lib/bookingActions.
                             await updateDoc(doc(db, 'bookings', pcb.id), rejectionUpdate(pcb));
+                          } catch (err) {
+                            // הדחייה לא נשמרה: נאמר לה, והגיליון נשאר פתוח כדי
+                            // שתלחץ שוב. קודם הגיליון נסגר כאילו נדחתה, וההזמנה
+                            // נשארה ממתינה ולא קפצה לה שוב (סקירה 20.12.2026).
+                            logError('profile:reject', err);
+                            Alert.alert(t.error, (t as any).errNoInternet ?? t.error);
+                            return;
+                          }
+                          SHOWN_PENDING.add(pcb.id); // לא להקפיץ שוב את אותה הזמנה
+                          try {
                             // המנקה דחה — הבקשה הדחופה חוזרת ללוח של השאר
                             await releaseUrgentRequest(pcb, 'cleaner');
                             setIncomingBks(prev => prev.filter(x => x.id !== pcb.id));
@@ -3582,7 +3660,7 @@ export default function ProfileScreen() {
                       ]);
                     }}
                   >
-                    <T style={{ fontSize: 15, fontWeight: '800', color: '#EF4444' }}>{t.rejectBtn}</T>
+                    <T style={{ fontSize: 15, fontWeight: '800', color: '#EF4444', textAlign: 'center' }}>{t.rejectBtn}</T>
                   </TouchableOpacity>
                 </View>
                   );
@@ -3636,7 +3714,7 @@ export default function ProfileScreen() {
                     {/* תאריך + שעה */}
                     <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <T style={{ fontSize: 15, fontWeight: '700', color: C.textDark }}>
-                        {b.bookingDate ? new Date(b.bookingDate).toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { weekday: 'long', day: '2-digit', month: '2-digit', year: '2-digit' }) : b.bookingDate}
+                        {b.bookingDate ? new Date(b.bookingDate).toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { weekday: 'long', day: '2-digit', month: '2-digit', year: '2-digit' }).replace(/\u200F/g, '') : b.bookingDate}
                       </T>
                       {b.startTime ? <T style={{ fontSize: 15, fontWeight: '700', color: C.textDark }}>{b.startTime}</T> : null}
                     </View>
@@ -3672,7 +3750,7 @@ export default function ProfileScreen() {
                     style={{ ...BTN, backgroundColor: C.blue }}
                     onPress={() => setActiveBookingDetail(null)}
                   >
-                    <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{t.closeBtn}</T>
+                    <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{t.closeBtn}</T>
                   </TouchableOpacity>
                 </>
               );
@@ -3707,7 +3785,7 @@ export default function ProfileScreen() {
                     <T style={{ fontSize: 16, color: C.textDark, flex: 1, lineHeight: 22 }}>{addressText(confirmedBookingView.address, trLang())}</T>
                   </View>
                   <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
-                    <T style={{ fontSize: 17, fontWeight: '700', color: C.textDark }}>{confirmedBookingView.bookingDate}</T>
+                    <T style={{ fontSize: 17, fontWeight: '700', color: C.textDark }}>{confirmedBookingView.bookingDate ? String(confirmedBookingView.bookingDate).split('-').reverse().join('/') : ''}</T>
                     <T style={{ fontSize: 17, fontWeight: '700', color: C.textDark }}>{confirmedBookingView.startTime}</T>
                   </View>
                   <View style={{ flexDirection: 'row-reverse', gap: 20, flexWrap: 'wrap' }}>
@@ -3727,7 +3805,7 @@ export default function ProfileScreen() {
                   style={{ ...BTN, backgroundColor: C.blue }}
                   onPress={() => setConfirmedBookingView(null)}
                 >
-                  <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{t.understoodClose}</T>
+                  <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{t.understoodClose}</T>
                 </TouchableOpacity>
               </>
             )}
@@ -3857,6 +3935,7 @@ export default function ProfileScreen() {
                     );
                   })}
                 </View>
+                {isCleaner && bookingsTab === 'active' && <BlockedHoursLine uid={uid} />}
                 {state === 'loading' ? (
                   <ActivityIndicator size="large" color={C.blue} style={{ marginVertical: 24 }} />
                 ) : state === 'failed' && showing.length === 0 ? (
@@ -3963,7 +4042,7 @@ export default function ProfileScreen() {
                   >
                     {calToggleLoading
                       ? <ActivityIndicator size="small" color="#fff" />
-                      : <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{(t as any).calEnableBtn ?? 'אפשר סנכרון יומן'}</T>}
+                      : <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{(t as any).calEnableBtn ?? 'אפשר סנכרון יומן'}</T>}
                   </TouchableOpacity>
                 )}
               </View>
@@ -3987,7 +4066,10 @@ export default function ProfileScreen() {
                     const urgentDayLabel = (r: any) => {
                       const ymd = (ms: number) => { const x = new Date(ms); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
                       if (r.dateStr === ymd(nowMs)) return t.urgentToday;
-                      if (r.dateStr === ymd(nowMs + 86400000)) return t.urgentTomorrow;
+                      // The calendar's next day, not now + 24 h: on the night the clocks
+                      // go forward that was two days on (review 20.12.2026).
+                      const nx = new Date(nowMs); nx.setDate(nx.getDate() + 1);
+                      if (r.dateStr === ymd(nx.getTime())) return t.urgentTomorrow;
                       const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(r.dateStr || ''));
                       return m ? `${m[3]}/${m[2]}` : (r.date === 'today' ? t.urgentToday : t.urgentTomorrow);
                     };
@@ -4019,7 +4101,7 @@ export default function ProfileScreen() {
                           style={{ ...BTN, backgroundColor: '#10B981', marginTop: 4 }}
                           onPress={() => handleAcceptUrgent(req)}
                         >
-                          <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{t.urgentAcceptBtn}</T>
+                          <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{t.urgentAcceptBtn}</T>
                         </TouchableOpacity>
                       </View>
                     );
@@ -4120,7 +4202,7 @@ export default function ProfileScreen() {
                 <View style={{ alignItems: 'center', marginBottom: 12, gap: 4 }}>
                   <T style={[s.sectionTitle, { textAlign: 'center' }]}>{t.portfolioTitle}</T>
                   <TouchableOpacity onPress={pickPortfolioPhoto}>
-                    <T style={{ fontSize: 13, color: C.blue, fontWeight: '700' }}>+ {t.portfolioAdd}</T>
+                    <T style={{ fontSize: 13, color: C.blue, fontWeight: '700', textAlign: 'center' }}>+ {t.portfolioAdd}</T>
                   </TouchableOpacity>
                 </View>
                 {portfolio.length === 0 ? (
@@ -4173,7 +4255,7 @@ export default function ProfileScreen() {
                         )}
                         <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark, textAlign: 'right' }}>{addressText(a.address, trLang())}</T>
                         <T style={{ fontSize: 10, color: C.textSub, textAlign: 'right' }}>
-                          {t.lastUsedLabel}: {new Date(a.lastUsed).toLocaleDateString(LOCALE_MAP[lang] || 'he-IL')}
+                          {t.lastUsedLabel}: {new Date(a.lastUsed).toLocaleDateString(LOCALE_MAP[lang] || 'he-IL').replace(/\u200F/g, '')}
                         </T>
                       </View>
                       {/* כפתורים */}
@@ -4183,7 +4265,7 @@ export default function ProfileScreen() {
                             style={{ ...BTN_SM, backgroundColor: C.blueLight, paddingHorizontal: 10 }}
                             onPress={() => handleSetPrimary(a.id)}
                           >
-                            <T style={{ fontSize: 13, fontWeight: '800', color: C.blue }}>{t.primaryShort}</T>
+                            <T style={{ fontSize: 13, fontWeight: '800', color: C.blue, textAlign: 'center' }}>{t.primaryShort}</T>
                           </TouchableOpacity>
                         )}
                         <TouchableOpacity
@@ -4193,7 +4275,7 @@ export default function ProfileScreen() {
                             { text: t.portfolioDeleteBtn, style: 'destructive', onPress: () => handleDeleteAddr(a.id) },
                           ])}
                         >
-                          <T style={{ fontSize: 13, fontWeight: '800', color: '#EF4444' }}>{t.deleteX}</T>
+                          <T style={{ fontSize: 13, fontWeight: '800', color: '#EF4444', textAlign: 'center' }}>{t.deleteX}</T>
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -4221,7 +4303,7 @@ export default function ProfileScreen() {
                     style={{ ...BTN, backgroundColor: C.blue }}
                     onPress={handleAddAddr}
                   >
-                    <T style={{ fontSize: 15, fontWeight: '800', color: C.white }}>
+                    <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>
                       {savedAddrs.length > 0 ? ((t as any).addAnotherAddrBtn ?? '+ הוסף כתובת נוספת') : t.addAddressBtn}
                     </T>
                   </TouchableOpacity>
@@ -4248,10 +4330,10 @@ export default function ProfileScreen() {
                 stores ask that the app reach them too). */}
             <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 16 }}>
               <TouchableOpacity accessibilityRole="link" onPress={() => Linking.openURL(`https://smartclean1-db1fb.web.app/privacy?lang=${trLang()}`).catch(() => {})}>
-                <T style={{ fontSize: 13, fontWeight: '700', color: C.blue }}>{(t as any).privacyLink ?? 'מדיניות פרטיות'}</T>
+                <T style={{ fontSize: 13, fontWeight: '700', color: C.blue, textAlign: 'center' }}>{(t as any).privacyLink ?? 'מדיניות פרטיות'}</T>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="link" onPress={() => Linking.openURL(`https://smartclean1-db1fb.web.app/terms?lang=${trLang()}`).catch(() => {})}>
-                <T style={{ fontSize: 13, fontWeight: '700', color: C.blue }}>{(t as any).termsLink ?? 'תנאי שימוש'}</T>
+                <T style={{ fontSize: 13, fontWeight: '700', color: C.blue, textAlign: 'center' }}>{(t as any).termsLink ?? 'תנאי שימוש'}</T>
               </TouchableOpacity>
             </View>
             {/* Deleting the account (Ofek, 2.12.2026; the App Store requires it):
@@ -4262,7 +4344,7 @@ export default function ProfileScreen() {
               style={{ ...BTN_SM, alignSelf: 'center', backgroundColor: 'transparent', opacity: deletingAccount ? 0.5 : 1 }}
               onPress={confirmDeleteAccount}
             >
-              <T style={{ fontSize: 13, fontWeight: '800', color: '#DC2626', textDecorationLine: 'underline' }}>
+              <T style={{ fontSize: 13, fontWeight: '800', color: '#DC2626', textDecorationLine: 'underline', textAlign: 'center' }}>
                 {deletingAccount ? '…' : ((t as any).deleteAccountBtn ?? 'מחיקת חשבון')}
               </T>
             </TouchableOpacity>
@@ -4295,7 +4377,7 @@ export default function ProfileScreen() {
                     borderWidth: 1.5, borderColor: paySheetTab === tab ? C.blue : C.blueBorder }}
                   onPress={() => setPaySheetTab(tab)}
                 >
-                  <T style={{ fontSize: 12, fontWeight: '800', color: paySheetTab === tab ? C.white : C.textDark }}>
+                  <T style={{ fontSize: 12, fontWeight: '800', color: paySheetTab === tab ? C.white : C.textDark, textAlign: 'center' }}>
                     {tab === 'bit' ? t.paySheetBitTab : tab === 'paybox' ? t.paySheetPayboxTab : t.paySheetBankTab}
                   </T>
                 </TouchableOpacity>
@@ -4330,13 +4412,13 @@ export default function ProfileScreen() {
                         else Alert.alert('', t.noClientPhone);
                       }}
                     >
-                      <T style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>{t.paySheetBitSend} </T>
+                      <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{t.paySheetBitSend} </T>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={{ ...BTN, backgroundColor: C.blueLight, borderWidth: 1, borderColor: C.blueBorder }}
                       onPress={() => Linking.openURL('https://www.bitpay.co.il')}
                     >
-                      <T style={{ color: C.blue, fontWeight: '800', fontSize: 15 }}>{t.paySheetBitOpen}</T>
+                      <T style={{ color: C.blue, fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{t.paySheetBitOpen}</T>
                     </TouchableOpacity>
                   </>
                 ) : (
@@ -4344,7 +4426,7 @@ export default function ProfileScreen() {
                     <T style={{ color: C.textSub, textAlign: 'center' }}>{t.paySheetBitNoPhone}</T>
                     <TouchableOpacity onPress={() => { setPaySheetOpen(false); openEditProfile(); }}
                       style={{ backgroundColor: C.blue, borderRadius: 10, paddingHorizontal: 20, paddingVertical: 10 }}>
-                      <T style={{ color: C.white, fontWeight: '700' }}>{t.setupNow}</T>
+                      <T style={{ color: C.white, fontWeight: '700', textAlign: 'center' }}>{t.setupNow}</T>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -4381,13 +4463,13 @@ export default function ProfileScreen() {
                         else Linking.openURL(link);
                       }}
                     >
-                      <T style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>{t.paySheetPayboxSend} </T>
+                      <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{t.paySheetPayboxSend} </T>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={{ ...BTN, backgroundColor: '#F3E8FF', borderWidth: 1, borderColor: '#C084FC' }}
                       onPress={() => Linking.openURL(cleanerPayboxLink)}
                     >
-                      <T style={{ color: '#7C3AED', fontWeight: '800', fontSize: 15 }}>{t.openPaybox}</T>
+                      <T style={{ color: '#7C3AED', fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{t.openPaybox}</T>
                     </TouchableOpacity>
                   </>
                 ) : (
@@ -4395,7 +4477,7 @@ export default function ProfileScreen() {
                     <T style={{ color: C.textSub, textAlign: 'center' }}>{t.paySheetPayboxNoLink}</T>
                     <TouchableOpacity onPress={() => { setPaySheetOpen(false); openEditProfile(); }}
                       style={{ backgroundColor: '#7C3AED', borderRadius: 10, paddingHorizontal: 20, paddingVertical: 10 }}>
-                      <T style={{ color: C.white, fontWeight: '700' }}>{t.setupNow}</T>
+                      <T style={{ color: C.white, fontWeight: '700', textAlign: 'center' }}>{t.setupNow}</T>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -4447,7 +4529,7 @@ export default function ProfileScreen() {
                         else Alert.alert('', t.noClientPhone);
                       }}
                     >
-                      <T style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>{t.paySheetBankSend} </T>
+                      <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{t.paySheetBankSend} </T>
                     </TouchableOpacity>
                   </>
                 ) : (
@@ -4455,7 +4537,7 @@ export default function ProfileScreen() {
                     <T style={{ color: C.textSub, textAlign: 'center' }}>{t.paySheetBankNoDetails}</T>
                     <TouchableOpacity onPress={() => { setPaySheetOpen(false); openEditProfile(); }}
                       style={{ backgroundColor: '#1E3A5F', borderRadius: 10, paddingHorizontal: 20, paddingVertical: 10 }}>
-                      <T style={{ color: C.white, fontWeight: '700' }}>{t.setupNow}</T>
+                      <T style={{ color: C.white, fontWeight: '700', textAlign: 'center' }}>{t.setupNow}</T>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -4467,7 +4549,7 @@ export default function ProfileScreen() {
               style={{ marginTop: 16, paddingVertical: 12, alignItems: 'center' }}
               onPress={() => setPaySheetOpen(false)}
             >
-              <T style={{ color: C.textSub, fontSize: 13, fontWeight: '600' }}>{t.paySheetSkip}</T>
+              <T style={{ color: C.textSub, fontSize: 13, fontWeight: '600', textAlign: 'center' }}>{t.paySheetSkip}</T>
             </TouchableOpacity>
           </View>
         </View>
@@ -4526,6 +4608,9 @@ export default function ProfileScreen() {
                     </TouchableOpacity>
                   </View>
                 );
+              }
+              if (m.type === 'bit_payment') {
+                return <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}><BitCard m={m} mine={isMe} /></View>;
               }
               return (
                 <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
@@ -4620,7 +4705,7 @@ export default function ProfileScreen() {
                     <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark }}>{t.insuranceNameLabel}: {userName}</T>
                     <T style={{ fontSize: 13, color: C.textSub }}>{t.insurancePhoneLabel}: {userPhone || '—'}</T>
                     {bookings[0] && (
-                      <T style={{ fontSize: 13, color: C.textSub }}>{t.insuranceBookingLabel}: {bookings[0].cleanerName} • {bookings[0].bookingDate}</T>
+                      <T style={{ fontSize: 13, color: C.textSub }}>{t.insuranceBookingLabel}: {bookings[0].cleanerName} • {bookings[0].bookingDate ? String(bookings[0].bookingDate).split('-').reverse().join('/') : ''}</T>
                     )}
                   </View>
                   <View style={{ gap: 6 }}>
@@ -4639,7 +4724,7 @@ export default function ProfileScreen() {
                       style={{ ...BTN, flex: 1, backgroundColor: C.grayBg, borderWidth: 1, borderColor: C.grayBorder }}
                       onPress={() => setInsuranceOpen(false)}
                     >
-                      <T style={{ fontWeight: '700', color: C.textSub }}>{t.cancel}</T>
+                      <T style={{ fontWeight: '700', color: C.textSub, textAlign: 'center' }}>{t.cancel}</T>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={[{ ...BTN, flex: 2 }, s.insuranceBtnLarge, (!insuranceMsg.trim() || insuranceSending) && { opacity: 0.5 }]}
@@ -4660,6 +4745,7 @@ export default function ProfileScreen() {
       {/* ── מודל עריכת פרופיל מנקה ── */}
       <Modal visible={editOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setEditOpen(false)}>
         <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
+          {Platform.OS === 'android' && <StatusBar barStyle="dark-content" />}
           <View style={[s.header, { justifyContent: 'space-between' }]}>
             <HeaderButton label={trNow('closeBtn')} onPress={() => setEditOpen(false)} />
             <T style={s.headerTitle}>{t.editProfileTitle}</T>
@@ -4723,13 +4809,13 @@ export default function ProfileScreen() {
                       style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: !editAddrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: !editAddrPrivate ? C.blue : C.blueBorder }}
                       onPress={() => setEditAddrPrivate(false)}
                     >
-                      <T style={{ fontWeight: '700', color: !editAddrPrivate ? C.white : C.textDark, fontSize: 14 }}>{t.apartmentLabel}</T>
+                      <T style={{ fontWeight: '700', color: !editAddrPrivate ? C.white : C.textDark, fontSize: 14, textAlign: 'center' }}>{t.apartmentLabel}</T>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: editAddrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: editAddrPrivate ? C.blue : C.blueBorder }}
                       onPress={() => setEditAddrPrivate(true)}
                     >
-                      <T style={{ fontWeight: '700', color: editAddrPrivate ? C.white : C.textDark, fontSize: 14 }}>{t.privateHouseLabel}</T>
+                      <T style={{ fontWeight: '700', color: editAddrPrivate ? C.white : C.textDark, fontSize: 14, textAlign: 'center' }}>{t.privateHouseLabel}</T>
                     </TouchableOpacity>
                   </View>
 
@@ -4768,7 +4854,7 @@ export default function ProfileScreen() {
                     <View style={{ backgroundColor: C.bluePale, borderRadius: 10, padding: 10, borderWidth: 1, borderColor: C.blueBorder }}>
                       <T style={{ fontSize: 11, color: C.textSub, marginBottom: 2, textAlign: 'right' }}>{t.fullAddrLabel}</T>
                       <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark, textAlign: 'right' }}>
-                        {addressText([editStreet.trim(), editCity.trim(), editAddrPrivate ? 'בית פרטי' : (editFloor ? `קומה ${editFloor}` : ''), (!editAddrPrivate && editApt) ? `דירה ${editApt}` : ''].filter(Boolean).join(', '), trLang())}
+                        {addressText([editStreet.trim(), townInHebrew(editCity), editAddrPrivate ? 'בית פרטי' : (editFloor ? `קומה ${editFloor}` : ''), (!editAddrPrivate && editApt) ? `דירה ${editApt}` : ''].filter(Boolean).join(', '), trLang())}
                       </T>
                     </View>
                   )}
@@ -5062,6 +5148,7 @@ export default function ProfileScreen() {
       {/* ── מודל דיווח ── */}
       <Modal visible={reportOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setReportOpen(false)}>
         <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
+          {Platform.OS === 'android' && <StatusBar barStyle="dark-content" />}
           <View style={[s.header, { justifyContent: 'space-between' }]}>
             <HeaderButton label={trNow('closeBtn')} onPress={() => setReportOpen(false)} />
             <T style={s.headerTitle}>{t.reportTitle}</T>
@@ -5085,7 +5172,7 @@ export default function ProfileScreen() {
                     borderWidth: 1.5, borderColor: reportType === opt.key ? C.blue : C.blueBorder,
                   }}
                 >
-                  <T style={{ fontSize: 15, fontWeight: '700', color: reportType === opt.key ? C.white : C.textDark }}>{opt.label}</T>
+                  <T style={{ fontSize: 15, fontWeight: '700', color: reportType === opt.key ? C.white : C.textDark, textAlign: 'center' }}>{opt.label}</T>
                 </TouchableOpacity>
               ))}
             </View>
@@ -5123,11 +5210,11 @@ export default function ProfileScreen() {
 
             {/* שליחה */}
             <TouchableOpacity
-              style={{ ...BTN, backgroundColor: reportDesc.trim() ? C.error : C.blueBorder }}
+              style={{ ...BTN, backgroundColor: reportDesc.trim() ? C.error : '#94A3B8' }}
               onPress={handleSendReport}
               disabled={!reportDesc.trim() || reportSending}
             >
-              <T style={{ fontSize: 15, fontWeight: '800', color: C.white }}>
+              <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>
                 {reportSending ? '...' : t.reportSubmit}
               </T>
             </TouchableOpacity>
@@ -5165,7 +5252,7 @@ function SegPair({ first, second, busy, onPress }: {
         opacity: busy ? 0.6 : 1,
       }}
     >
-      <T style={{ fontSize: 14, fontWeight: '900', color: o.on ? '#fff' : C.textSub }} numberOfLines={1} adjustsFontSizeToFit>{o.label}</T>
+      <T style={{ fontSize: 14, fontWeight: '900', color: o.on ? '#fff' : C.textSub, textAlign: 'center' }} numberOfLines={1} adjustsFontSizeToFit>{o.label}</T>
     </TouchableOpacity>
   );
   return (

@@ -2,7 +2,6 @@ import { arrayRemove, deleteField, doc, runTransaction, updateDoc, writeBatch } 
 import { db } from './firebase';
 import { notify } from './notify';
 import { fetchBookingDetails } from './bookingDetails';
-import { bookingOrigin } from './bookingOrigin';
 import { workingHoursVerdict } from './cleanerTraits';
 import { termsBeforeExtension } from './bookingAmount';
 
@@ -47,8 +46,13 @@ export async function endJob(b: any, me: EndJobCleaner): Promise<{ actualHours: 
     const actualTotal = Number(cur.total) || 0;
     tx.update(ref, {
       status: 'done', finishedAt: now, actualHours, actualTotal,
-      reviewRequired: true,
-      reviewDeadline: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+      // Not when the client has rated already: the rules freeze the prompt
+      // once a rating is in, so writing it again refused her "סיום" for good
+      // (review 20.12.2026). Same in the site's endJob.
+      ...(cur.cleanerRating ? {} : {
+        reviewRequired: true,
+        reviewDeadline: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+      }),
       // A request for more time nobody answered ends with the job: it can no
       // longer be approved, and a finished record keeps no open question.
       ...(cur.extRequest ? { extRequest: deleteField() } : {}),
@@ -119,7 +123,9 @@ export async function endJob(b: any, me: EndJobCleaner): Promise<{ actualHours: 
         // ו-occupiesCleanerTime קרא אותו כעבודה שהמנקה תפסה: השעה ננעלה
         // ליומן שלה, והסוויפ ביטל אותה בשם המנקה. האתר עושה את זה מאז
         // cleanerActions.ts; האפליקציה לא עודכנה.
-        origin: bookingOrigin(b),
+        // 'direct' תמיד: ביקור חוזר הוא בין הלקוח למנקה הזו. בירושה מעבודת לוח
+        // (origin 'open') דחייה שלו שחררה אותו ללוח הציבורי (סקירה 20.12.2026).
+        origin: 'direct',
         serviceType: b.serviceType || '',
         pricePerHour: b.pricePerHour || (typeof terms.total === 'number' ? terms.total / nextHours : 0),
         source: 'auto_recurring',

@@ -7,7 +7,7 @@ import {
   EXTENSION_LIVE, canAskForExtension, extensionOptions, extensionTotal, lastExtensionAnswer,
   pendingExtension, type ExtensionRequest,
 } from './bookingAmount';
-import { answerExtension, ExtensionChangedError, requestExtension, withdrawExtension } from './jobExtension';
+import { answerExtension, ExtensionChangedError, ExtensionOverlapError, requestExtension, withdrawExtension } from './jobExtension';
 import { BTN, BTN_SM } from './buttonStyles';
 
 /**
@@ -101,6 +101,7 @@ function ExtensionPicker({ b, open, onClose }: { b: any; open: boolean; onClose:
       Alert.alert(trNow('extPickTitle'), trNow(asked ? 'extSent' : 'extFailed'));
       if (asked) close();
     } catch (err) {
+      if (err instanceof ExtensionOverlapError) { Alert.alert(trNow('extPickTitle'), trNow('extNextJob', { time: err.at })); return; }
       logError('extension:request', err);
       Alert.alert(trNow('extPickTitle'), trNow('extFailed'));
     } finally {
@@ -199,7 +200,7 @@ export function ExtensionStrip({ b, forCleaner, allowAsk = true }: { b: any; for
           </T>
           <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={withdraw}
             style={{ ...BTN_SM, borderWidth: 1, borderColor: C.blue, paddingHorizontal: 10, opacity: busy ? 0.5 : 1 }}>
-            <T style={{ fontSize: 13, fontWeight: '800', color: C.blue }}>{trNow('extWithdrawBtn')}</T>
+            <T style={{ fontSize: 13, fontWeight: '800', color: C.blue, textAlign: 'center' }}>{trNow('extWithdrawBtn')}</T>
           </TouchableOpacity>
         </View>
       )}

@@ -32,6 +32,7 @@ function serviceName(t: any, key: string): string {
 }
 
 export default function ServiceInfoBtn({ serviceKey, inlinePill, label, pillStyle, pillTextStyle, hideInfo, onPressOverride }: Props) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const C = useAppColors();
   const { isRTL, lang, t } = useLanguage();
   const [open, setOpen] = useState(false);
@@ -131,7 +132,7 @@ function InfoModal({ open, onClose, icon, serviceKey, desc }: {
 
 const styles = StyleSheet.create({
   btn:          { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  icon:         { fontSize: 12, fontWeight: '800', textDecorationLine: 'underline' },
+  icon:         { fontSize: 12, fontWeight: '800', textDecorationLine: 'underline', textAlign: 'center' },
   backdrop:     { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 24 },
   card:         { width: 300, maxHeight: '100%', borderRadius: 18, overflow: 'hidden', borderWidth: 1, elevation: 12, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 10 },
   cardHeader:   { paddingHorizontal: 16, paddingVertical: 12 },
@@ -139,5 +140,5 @@ const styles = StyleSheet.create({
   line:         { flexDirection: 'row', justifyContent: 'center' },
   lineText:     { fontSize: 13, lineHeight: 22, textAlign: 'center' },
   closeBtn:     { ...BTN, margin: 12, marginTop: 4 },
-  closeBtnText: { fontSize: 15, fontWeight: '800', color: '#fff' },
+  closeBtnText: { fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' },
 });

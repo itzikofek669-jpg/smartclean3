@@ -108,6 +108,8 @@ const SHARED_PAIRS = [
   ['lib/nextJob.ts',       'src/lib/nextJob.ts'],
   ['lib/recurringSeries.ts', 'src/lib/recurringSeries.ts'],
   ['lib/reschedulePick.ts', 'src/lib/reschedulePick.ts'],
+  ['lib/crossing.ts',      'src/lib/crossing.ts'],
+  ['lib/docShape.ts',      'src/lib/docShape.ts'],
   ['lib/navigate.ts',      'src/lib/navigate.ts'],
   ['scripts/shared-hash.mjs', 'scripts/shared-hash.mjs'],
   ['firestore.rules',      'firestore.rules'],

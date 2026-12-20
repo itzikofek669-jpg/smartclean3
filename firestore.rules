@@ -264,6 +264,18 @@ service cloud.firestore {
           && (f.size() < 2 || (f[1] is map && f[1].keys().hasOnly(['id', 'date', 's', 'e', 'createdAt'])));
       }
 
+      // Her name is on every client's list and in every push and chat header,
+      // and nothing typed it: a map written as a name threw on every client's
+      // home screen in both products, and a 100,000-character one was accepted
+      // (security test, 20.12.2026). Text, of a length no real name reaches:
+      // neither sign-up form caps the field, and refusing a real registration
+      // is the failure that matters most here. Absent or null is left as it
+      // was.
+      function nameSane() {
+        let n = request.resource.data.get('name', null);
+        return n == null || (n is string && n.size() <= 300);
+      }
+
       function emailVerifiedIsHonest() {
         return request.resource.data.get('emailVerified', false) != true
           || request.auth.token.get('email_verified', false) == true;
@@ -295,6 +307,7 @@ service cloud.firestore {
         ])
         && emailVerifiedIsHonest()
         && newCleanerMarkedUnverified()
+        && nameSane()
         && bioSane()
         && (!request.resource.data.keys().hasAny(['freeSlots']) || freeSlotsSane());
 
@@ -318,6 +331,7 @@ service cloud.firestore {
                 || request.resource.data.get('emailVerified', null) == false
                 || request.auth.token.get('email_verified', false) == true)
             && (!changed().hasAny(['bio']) || bioSane())
+            && (!changed().hasAny(['name']) || nameSane())
             && (!changed().hasAny(['freeSlots']) || freeSlotsSane()))
         || (signedIn() && uid() != userId && isValidRatingUpdate(userId));
 

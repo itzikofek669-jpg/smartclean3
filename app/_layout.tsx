@@ -225,9 +225,17 @@ export default function RootLayout() {
       // their board job hands it back. It had no case here, so tapping the
       // notification went nowhere at all.
       router.push('/profile');
-    } else if (data.type === 'booking_claimed') {
-      // A cleaner took the client's posted job. Same destination as a
-      // confirmation — their bookings list, where it now shows as pending.
+    } else if (data.type === 'admin_review_alert') {
+      // The admins' own alert (a low review): the admin screen. Not 'admin' —
+      // that is a broadcast FROM the admin to everyone, and a client tapping it
+      // was sent to /admin and bounced home (review 20.12.2026).
+      router.push('/admin');
+    } else if (typeof data.type === 'string' && data.type.startsWith('booking_')) {
+      // Cancelled, on the way, started, done: the bookings, where the card says
+      // so (and asks for the review once done). These had no case, and a tap
+      // left the app on whatever screen it last showed (review 20.12.2026).
+      // booking_claimed too (a cleaner took the client's posted job): it now
+      // shows there as pending.
       router.push('/profile');
     } else if (data.type === 'extension_requested' || data.type === 'extension_answered') {
       // More time: asked (the client) or answered (the provider). The job's
@@ -607,7 +615,10 @@ export default function RootLayout() {
           // An automatic message announcing something the user is already
           // being told about by a dialog. It belongs in the chat, not on top
           // of the dialog that says the same thing.
-          if (c.lastMessageAuto === true) return;
+          // Only that very message: lastMessageAuto holds its time. It was a
+          // `true` that nothing reset, and every later message in the chat was
+          // skipped too; an old `true` is ignored now (review 20.12.2026).
+          if (typeof c.lastMessageAuto === 'string' && c.lastMessageAuto === cur) return;
           const forMe     = Array.isArray(c.unreadBy) && c.unreadBy.includes(uid);
           // הודעה נכנסת בלבד — לא הודעה ששלחתי בעצמי (לפי lastSenderUid אם קיים)
           const fromOther = c.lastSenderUid ? c.lastSenderUid !== uid : forMe;

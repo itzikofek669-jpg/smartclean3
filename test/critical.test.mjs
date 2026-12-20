@@ -9,6 +9,7 @@ import { mustVerifyEmail, VERIFY_REQUIRED_FROM } from '../.tsbuild/verifyRule.mj
 import { isAvailableNow, busyUntilNow, compareJobs } from '../.tsbuild/displayOrder.mjs';
 import { rescheduleDays, slotsExcept, firstFree, addDays, withinWorkingHours } from '../.tsbuild/reschedulePick.mjs';
 import { forwardKeeps } from '../.tsbuild/recurringSeries.mjs';
+import { trNow, setTrLang, pinDirection } from '../.tsbuild/trNow.mjs';
 import { cityFromAddress } from '../.tsbuild/cityFromAddress.mjs';
 import { canRepost, replacedByEdit, cancelledNotice, serverRepostWait, SERVER_REPOST_GRACE_MS } from '../.tsbuild/bookingOrigin.mjs';
 import { urgentBackOut } from '../.tsbuild/urgentRequest.mjs';
@@ -22,7 +23,7 @@ import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../.t
 import { matchJob, jobOnBoard, jobCityOf, nearestCity, filterBoard } from '../.tsbuild/jobSearch.mjs';
 import { normText, resolvePlace, textMatches, servesPlace, searchCleaners, servicesAsked } from '../.tsbuild/search.mjs';
 import { CITY_NAMES, cityNamesFor } from '../.tsbuild/cityNames.mjs';
-import { workingHoursVerdict, workDaysFromAvailability, normalizeAvailability, worksAt, bookableStarts, busyWindowsOn, isOnShiftNow, ringsNow } from '../.tsbuild/cleanerTraits.mjs';
+import { workingHoursVerdict, workDaysFromAvailability, normalizeAvailability, worksAt, bookableStarts, freeStretches, busyWindowsOn, isOnShiftNow, ringsNow } from '../.tsbuild/cleanerTraits.mjs';
 import { declinedByCleaner, claimUpdate, rejectionUpdate, rejectionReleasesToBoard, awaitsMyApproval, occupiesCleanerTime, busyWindowOf, busyFieldsOf, pendingSlotMissed, isBoardJobOfferable, pendingSlotExpired, expiryUpdate } from '../.tsbuild/bookingActions.mjs';
 
 // Every case here is a bug that reached a real user. They are regression tests,
@@ -1334,6 +1335,31 @@ test('the clock skips hours she is already booked', () => {
   assert.equal(full.first, 9);
 });
 
+test('a day with no room for the length asked is not a full day', () => {
+  // Ofek, 20.12.2026: one job at 13:30 and hours blocked at 10:00 — the form
+  // said "all her hours are taken" for a two-hour cleaning, with 8:30 on the clock.
+  const week = { sun: { active: true, start: 8.5, end: 17 } };
+  const opts = { earliest: 0, fallback: { min: 7, max: 20, first: 9 }, cap: 20 };
+  const busy = [{ s: 600, e: 720 }, { s: 810, e: 930 }];
+  assert.equal(bookableStarts(week, 0, 2, true, { ...opts, busy }).allBusy, true);
+  assert.deepEqual(freeStretches(week, 0, true, { ...opts, busy }), [{ s: 510, e: 600 }, { s: 720, e: 810 }, { s: 930, e: 1020 }]);
+  // Only the job at 13:30: there is room, and the clock opens on it.
+  assert.equal(bookableStarts(week, 0, 2, true, { ...opts, busy: [{ s: 810, e: 930 }] }).allBusy, false);
+  // Half an hour is no cleaning: that day is full.
+  assert.deepEqual(freeStretches(week, 0, true, { ...opts, busy: [{ s: 540, e: 1020 }] }), []);
+  // Today only from now on; a day off has nothing.
+  assert.deepEqual(freeStretches(week, 0, true, { ...opts, busy, earliest: 12.5 }), [{ s: 750, e: 810 }, { s: 930, e: 1020 }]);
+  assert.deepEqual(freeStretches(week, 5, true, { ...opts, busy }), []);
+  // Hours never set: the general range.
+  assert.deepEqual(freeStretches(undefined, 3, false, { ...opts, busy: [{ s: 480, e: 1200 }] }), [{ s: 420, e: 480 }, { s: 1200, e: 1260 }]);
+  // Said in every language.
+  const dict = readFileSync(new URL('../lib/translations.ts', import.meta.url), 'utf8');
+  for (const key of ['cleanerNoStretchMsg', 'cleanerFreeOnDay']) {
+    const entry = new RegExp(`\\n  ${key}: \\{[\\s\\S]*?\\},\\n`).exec(dict)?.[0] ?? '';
+    for (const lang of ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk']) assert.match(entry, new RegExp(`\\b${lang}: '`), `${key} ${lang}`);
+  }
+});
+
 test('busy slots land on the right day, in both stored shapes', () => {
   assert.deepEqual(busyWindowsOn([{ date: '2026-10-04', s: 600, e: 720 }], '2026-10-04'), [{ s: 600, e: 720 }]);
   // The next day is kept, shifted by a day: a late job that runs past midnight
@@ -1805,6 +1831,12 @@ test('past bookings offer only what can be booked again', () => {
   assert.deepEqual(rebookableBookings(list, new Set(['e'])).map((b) => b.id), ['a', 'f'], 'removed a moment ago');
   const many = Array.from({ length: 12 }, (_, i) => ({ id: String(i), status: 'done', cleanerId: 'c' }));
   assert.equal(rebookableBookings(many, new Set()).length, 10, 'the ten newest');
+  // A weekly cleaning is one card, not one a visit.
+  const visit = (id, bookingDate, extra = {}) => ({ id, bookingDate, status: 'confirmed', cleanerId: 'k', recurring: 'weekly', seriesId: 'w', ...extra });
+  const weekly = [visit('w-s2', '2026-12-28'), visit('w-s1', '2026-12-21'), visit('w', '2026-12-14', { seriesId: undefined, status: 'done' }), { id: 'one', status: 'done', cleanerId: 'k' }];
+  assert.deepEqual(rebookableBookings(weekly, new Set(), '2026-12-22').map((b) => b.id), ['w-s1', 'one'], 'the latest visit that has been');
+  assert.deepEqual(rebookableBookings(weekly, new Set(), '2026-12-01').map((b) => b.id), ['w', 'one'], 'or the first one ahead');
+  assert.deepEqual(rebookableBookings(weekly, new Set(['w-s1']), '2026-12-22').map((b) => b.id), ['one'], 'removed: the whole series is');
 });
 
 test('a repeated booking opens on its own address and nothing else', () => {
@@ -2409,4 +2441,41 @@ test('reschedule: a provider who never set her hours gets the general range, and
   assert.equal(days[0].hours[0].time, '07:00'); assert.equal(days[0].hours.at(-1).time, '20:00');
   assert.ok(days[0].hours.every((h) => h.busy));
   assert.equal(firstFree(days), null);
+});
+
+// Seen in Russian, 20.12.2026: a warning that opened with the cleaner's Hebrew
+// name was laid out right to left, its words in the wrong order.
+test('a sentence opening with a name in the other script keeps the screen\'s direction', () => {
+  try {
+    setTrLang('ru');
+    assert.equal(pinDirection('13/1: מנקה занят(а)'), '\u200E13/1: מנקה занят(а)');
+    assert.equal(pinDirection('Отправить · מנקה'), 'Отправить · מנקה');
+    assert.equal(pinDirection('10:00–13:00'), '10:00–13:00');
+    assert.ok(trNow('rsSkip', { dates: '13/1', name: 'מנקה' }).startsWith('\u200E'));
+    assert.equal(trNow('rsSkip', { dates: '13/1', name: 'Анна' })[0], '1');
+    setTrLang('he');
+    assert.equal(pinDirection('John כבר תפוס'), '\u200FJohn כבר תפוס');
+    assert.equal(pinDirection('דנה כבר תפוסה'), 'דנה כבר תפוסה');
+  } finally { setTrLang('he'); }
+});
+
+// The one-page reschedule sheet (Ofek, 20.12.2026): its words in every language.
+test('the reschedule sheet has its words in all seven languages', () => {
+  try {
+    for (const L of ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk']) {
+      setTrLang(L);
+      for (const k of ['rsBtn', 'rsWhichVisit', 'rsThisVisit', 'rsFwdWeekly', 'rsFwdMonthly', 'rsNewDay', 'rsNewHour', 'rsSameTime', 'rsNoFree', 'rsTaken', 'rsCounter']) {
+        const said = trNow(k);
+        assert.notEqual(said, k, `${L} ${k}`);
+        if (L !== 'he') assert.doesNotMatch(said, /[\u0590-\u05FF]/, `${L} ${k} is in Hebrew`);
+      }
+      // An offer of another time (20.12.2026): who it is from and what was asked for.
+      for (const k of ['rsSendFor', 'rsTheyAsked', 'rsOffers', 'rsYouAsked', 'rsSameAsked']) {
+        const said = trNow(k, { name: 'Dana', when: '24/12' });
+        assert.ok(said.includes(k === 'rsYouAsked' ? '24/12' : 'Dana'), `${L} ${k}`);
+        if (L !== 'he') assert.doesNotMatch(said, /[\u0590-\u05FF]/, `${L} ${k} is in Hebrew`);
+      }
+      assert.ok(trNow('rsTheyAsked', { name: 'Dana', when: '24/12' }).includes('24/12'), L);
+    }
+  } finally { setTrLang('he'); }
 });

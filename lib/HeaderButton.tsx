@@ -11,7 +11,7 @@ import { BTN_SM, BTN_RADIUS } from './buttonStyles';
  * (home.tsx s.hdrBtn) share the height and the corners.
  */
 export const HEADER_BTN: ViewStyle = { ...BTN_SM, height: BTN_SM.minHeight, minWidth: 72, paddingHorizontal: 14, paddingVertical: 0 };
-export const HEADER_BTN_TEXT: TextStyle = { fontSize: 14, fontWeight: '800' };
+export const HEADER_BTN_TEXT: TextStyle = { fontSize: 14, fontWeight: '800', textAlign: 'center' };
 /**
  * The send button beside a chat's text field, one size and one shape in every
  * chat (they were 38, 40, 42 and 44 points, half of them circles). It carries an

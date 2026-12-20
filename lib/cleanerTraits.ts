@@ -381,3 +381,34 @@ export function bookableStarts(
   for (let h = min; h < from - 1e-9; h += 0.5) if (free(h)) return { min, max, first: h, allBusy: false, fromProfile };
   return { min, max, first: from, allBusy: true, fromProfile };
 }
+
+/**
+ * What is still open on a day on which no start fits the whole job
+ * (bookableStarts `allBusy`): her free stretches of an hour or more, in minutes
+ * from midnight, in order.
+ *
+ * `allBusy` answers for the length asked: with one job at 13:30 and hours
+ * blocked at 10:00, a two-hour cleaning fits nowhere, and the form said "all
+ * her hours are taken" over a day with three of them open (Ofek, 20.12.2026).
+ * Empty when not even an hour — the shortest cleaning — fits: that day is full.
+ */
+export function freeStretches(
+  availability: unknown,
+  day: number,
+  daysChosen: boolean,
+  opts: Parameters<typeof bookableStarts>[4],
+): DayWindow[] {
+  const w = bookableStarts(availability, day, 1, daysChosen, opts);
+  if (!w || w.allBusy) return [];
+  const busy = opts.busy ?? [];
+  const out: DayWindow[] = [];
+  for (let h = w.min; h <= w.max + 1e-9; h += 0.5) {
+    const s = h * 60;
+    const e = s + 60;
+    if (busy.some((b) => s < b.e && e > b.s)) continue;
+    const last = out[out.length - 1];
+    if (last && s <= last.e) last.e = e;
+    else out.push({ s, e });
+  }
+  return out;
+}

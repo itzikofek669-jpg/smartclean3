@@ -1,3 +1,4 @@
+import { ALL_SERVICE_TYPES } from '../lib/serviceDescriptions';
 import { addressText } from '../lib/addressText';
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
@@ -20,6 +21,7 @@ import TextInput from '../lib/DirTextInput';
 import { useAnimatedValue, useAnimatedValues } from '../lib/useAnimatedValue';
 import { useNow } from '../lib/useNow';
 import { markHasBooked } from '../lib/firstBooking';
+import { takeTurn, whenCrossed } from '../lib/crossing';
 import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../lib/rebookList';
 import { withBookingDetails, migrateOpenJobDetails, healJobTown, fetchBookingDetails, urgentDetailsRef, DETAIL_KEYS } from '../lib/bookingDetails';
 
@@ -30,7 +32,8 @@ import { withBookingDetails, migrateOpenJobDetails, healJobTown, fetchBookingDet
  */
 function sameSlotsStored(stored: unknown, next: { date: string; s: number; e: number; from: string; until: string }[]): boolean {
   if (!Array.isArray(stored) || stored.length !== next.length) return false;
-  const key = (x: any) => `${x?.date}|${x?.s}|${x?.e}|${x?.from}|${x?.until}`;
+  // `p`: hours she blocked herself, which a booking's cancellation must not free (worker/notify.js).
+  const key = (x: any) => `${x?.date}|${x?.s}|${x?.e}|${x?.from}|${x?.until}|${x?.p ?? 0}`;
   return stored.every((x, i) => key(x) === key(next[i]));
 }
 
@@ -53,7 +56,7 @@ import * as Location from 'expo-location';
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
 
 import * as SecureStore from 'expo-secure-store';
-import { collection, addDoc, getDocs, query, where, doc, getDoc, setDoc, onSnapshot, orderBy, updateDoc, arrayUnion, arrayRemove, runTransaction, writeBatch } from 'firebase/firestore';
+import { collection, addDoc, documentId, getDocs, query, where, doc, getDoc, setDoc, onSnapshot, orderBy, updateDoc, arrayUnion, arrayRemove, runTransaction, writeBatch } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { useScreenCovered } from '../lib/screenCover';
 import { setAnnouncedBooking, wasAnnounced } from '../lib/confirmPresence';
@@ -61,7 +64,8 @@ import {
   getSavedAddresses, upsertStructuredAddress, setPrimaryAddress, deleteAddressById,
   MAX_ADDRESSES, upsertAddress, replaceSavedAddresses, type SavedAddress,
 } from '../lib/savedAddresses';
-import { resolvePhoto, chatImageUri, isBitLink } from '../lib/photos';
+import { resolvePhoto, chatImageUri } from '../lib/photos';
+import { BitCard, BIT_URL } from '../lib/BitCard';
 import { useAvatar } from '../lib/useAvatar';
 import { fetchPortfolio } from '../lib/portfolio';
 import { demoCleanersEnabled } from '../lib/demoMode';
@@ -87,7 +91,7 @@ import FreeSlotSheet, { FREE_TEAL, FREE_TEAL_BG, FREE_TEAL_TEXT, freeWhen, freeD
 import { cityFromAddress } from '../lib/cityFromAddress';
 import {
   LANGUAGE_FLAGS, groupConsecutiveDays, normalizeLanguages, workDaysFromAvailability,
-  workingHoursVerdict, worksAt, bookableStarts, busyWindowsOn, isOnShiftNow, ringsNow,
+  workingHoursVerdict, worksAt, bookableStarts, freeStretches, busyWindowsOn, isOnShiftNow, ringsNow,
 } from '../lib/cleanerTraits';
 import { filterBoard, nearestCity } from '../lib/jobSearch';
 import { notify } from '../lib/notify';
@@ -110,6 +114,7 @@ import { unansweredPast } from '../lib/bookingTabs';
 import { claimUpdate, occupiesCleanerTime, pendingSlotMissed, pendingSlotExpired, expiryUpdate, rejectionUpdate, isBoardJobOfferable, busySlotOf, declinedByCleaner } from '../lib/bookingActions';
 import { diaryBusySlots, todayYmd, type DiaryEntry } from '../lib/workDiary';
 import { nextJob, dayWord } from '../lib/nextJob';
+import { modalTop } from '../lib/modalTop';
 import { splitAddressLine, joinAddressLine } from '../lib/addressLine';
 import { resolveRole } from '../lib/resolveRole';
 import { MAP_STYLE_LIGHT, MAP_STYLE_DARK } from '../lib/mapStyle';
@@ -140,6 +145,7 @@ import { logError } from '../lib/logError';
 import { pendingExtension, bookingAmount, termsBeforeExtension } from '../lib/bookingAmount';
 import { ExtensionAskSheet } from '../lib/JobExtensionUI';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
+import { shapeCleaner, shapeJob } from '../lib/docShape';
 
 /** A city key in the screen's language — own keys only, so typed text such as
  *  "__proto__" can't come back as an object and crash the render (review 26.11.2026). */
@@ -685,6 +691,23 @@ async function isCleanerBusy(
   });
 }
 
+/** Does she already hold work over these hours? Her own bookings, read now. Same as holdsThatHour on the website. */
+async function holdsThatHour(uid: string, job: any): Promise<boolean> {
+  const win = bookingBusyWindow(job);
+  if (!win || !job.bookingDate) return false;
+  const mine = await getDocs(query(
+    collection(db, 'bookings'),
+    where('cleanerId', '==', uid),
+    where('bookingDate', '==', job.bookingDate),
+  ));
+  return mine.docs.some((d) => {
+    const other: any = { id: d.id, ...d.data() };
+    if (other.id === job.id || !occupiesCleanerTime(other)) return false;
+    const otherWin = bookingBusyWindow(other);
+    return !!otherWin && windowsOverlap(win, otherWin);
+  });
+}
+
 // No fix, fresh or recent (lib/devicePosition). Says what to do about it — the
 // bare "שגיאת מיקום" it replaces told the user nothing.
 function alertNoPosition(t: any) {
@@ -786,6 +809,7 @@ function ModalBackHandler({ onBack }: { onBack: () => void }) {
 const PANEL_W = 270;
 
 function DrawerMenu({ visible, onClose, onProfile, onLogout, onMessages, onReport, onSupport, onActiveBookings, onAccessibility, onDiary }: any) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const { t, lang, setLang, flipSide, setFlipSide, isRTL } = useLanguage();
   const C = useAppColors();
   const s = createS(C);
@@ -984,9 +1008,11 @@ function DrawerMenu({ visible, onClose, onProfile, onLogout, onMessages, onRepor
 
 // ─── Reviews modal ────────────────────────────────────────────────────────────
 function ReviewsModal({ cleaner, visible, onClose }: any) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const { t } = useLanguage();
   const C = useAppColors();
   const s = createS(C);
+  const insets = useSafeAreaInsets();
   const [loadedReviews, setLoadedReviews] = React.useState<any[]>([]);
   React.useEffect(() => {
     if (!visible || !cleaner?.id) { setLoadedReviews([]); return; }
@@ -1005,7 +1031,7 @@ function ReviewsModal({ cleaner, visible, onClose }: any) {
   const reviewsToShow = loadedReviews.length > 0 ? loadedReviews : (cleaner.reviewsList || []);
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
+      <SafeAreaView style={[{ flex: 1, backgroundColor: C.bluePale }, modalTop(insets)]}>
         <View style={s.modalHeader}>
           <HeaderButton label={trNow('closeBtn')} onPress={onClose} />
           <T style={s.modalTitle}>{t.reviewsSuffix} — {cleaner.name}</T>
@@ -1122,6 +1148,7 @@ function CleanerTraitsSection({ cleaner, s, t }: any) {
 }
 
 function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShowReviews, onOpenPhotos }: any) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const { t, isRTL } = useLanguage();
   const C = useAppColors();
   const s = rtlRows(createS(C), isRTL, ['statsRow']);
@@ -1171,7 +1198,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
   const reviewsToShow = loadedReviews.length > 0 ? loadedReviews : (cleaner.reviewsList || []);
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
+      <SafeAreaView style={[{ flex: 1, backgroundColor: C.bluePale }, modalTop(insets)]}>
         <View style={s.profileHeader}>
           <HeaderButton label={trNow('wordBack')} accessibilityLabel={trNow('a11yBack')} onPress={onClose} />
           <T style={s.profileHeaderTitle}>{t.cleanerProfileTitle}</T>
@@ -1222,7 +1249,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
               const lv = cleanerLevel(cleaner);
               if (!lv) return null;
               return (
-                <T style={{ marginTop: 10, fontSize: 13, color: C.textDark, textAlign: 'center', lineHeight: 19 }}>
+                <T style={{ marginTop: 10, fontSize: 13, color: '#fff', textAlign: 'center', lineHeight: 19 }}>
                   {levelExplain(lv, trLang())}
                 </T>
               );
@@ -1547,6 +1574,7 @@ const monthTitle = (year: number, month: number, lang: string) =>
 function CalendarPicker({ visible, value, onChange, onClose }: {
   visible: boolean; value: Date; onChange: (d: Date) => void; onClose: () => void;
 }) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const { t, lang, isRTL } = useLanguage();
   const today = new Date(); today.setHours(0,0,0,0);
   const [viewYear,  setViewYear]  = useState(value.getFullYear());
@@ -1583,13 +1611,13 @@ function CalendarPicker({ visible, value, onChange, onClose }: {
             {/* Header */}
             <View style={{ flexDirection: 'row-reverse', alignItems:'center', justifyContent:'space-between', marginBottom:16 }}>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yPrev')} onPress={prevMonth} style={{ padding:8 }}>
-                <T style={{ fontSize:14, color:'#2563EB', fontWeight:'800' }}>{trNow('a11yPrev')}</T>
+                <T style={{ fontSize:14, color:'#2563EB', fontWeight:'800', textAlign: 'center' }}>{trNow('a11yPrev')}</T>
               </TouchableOpacity>
               <T style={{ fontSize:17, fontWeight:'900', color:'#1E3A5F' }}>
                 {monthTitle(viewYear, viewMonth, lang)}
               </T>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yNext')} onPress={nextMonth} style={{ padding:8 }}>
-                <T style={{ fontSize:14, color:'#2563EB', fontWeight:'800' }}>{trNow('a11yNext')}</T>
+                <T style={{ fontSize:14, color:'#2563EB', fontWeight:'800', textAlign: 'center' }}>{trNow('a11yNext')}</T>
               </TouchableOpacity>
             </View>
 
@@ -1619,7 +1647,7 @@ function CalendarPicker({ visible, value, onChange, onClose }: {
                         borderRadius:100,
                         backgroundColor: isSelected ? '#2563EB' : isToday ? '#EFF6FF' : 'transparent' }}>
                       <T style={{ fontSize:14, fontWeight: isSelected || isToday ? '900' : '400',
-                        color: isPast ? '#CBD5E1' : isSelected ? '#fff' : isToday ? '#2563EB' : '#1E3A5F' }}>
+                        color: isPast ? '#CBD5E1' : isSelected ? '#fff' : isToday ? '#2563EB' : '#1E3A5F', textAlign: 'center' }}>
                         {day}
                       </T>
                     </TouchableOpacity>
@@ -1631,7 +1659,7 @@ function CalendarPicker({ visible, value, onChange, onClose }: {
             {/* Close */}
             <TouchableOpacity onPress={onClose}
               style={{ ...BTN, marginTop:14, backgroundColor:'#F1F5F9' }}>
-              <T style={{ color:'#64748B', fontWeight:'700' }}>{t.closeBtn}</T>
+              <T style={{ color:'#64748B', fontWeight:'700', textAlign: 'center' }}>{t.closeBtn}</T>
             </TouchableOpacity>
         </View>
       </View>
@@ -1965,10 +1993,10 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
+      <SafeAreaView style={[{ flex: 1, backgroundColor: C.bluePale }, modalTop(insets)]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: C.blueDark, padding: 16 }}>
           <HeaderButton label={trNow('closeBtn')} onPress={onClose} />
-          <T style={{ fontSize: 17, fontWeight: '900', color: '#fff' }}>{editJob?.id ? `${(t as any).editJobTitle ?? 'עריכת מודעה'}` : `${(t as any).postJobTitle ?? 'פרסם עבודה פתוחה'}`}</T>
+          <T style={{ fontSize: 17, fontWeight: '900', color: '#fff', flex: 1, marginHorizontal: 8, textAlign: 'center' }} numberOfLines={2}>{editJob?.id ? `${(t as any).editJobTitle ?? 'עריכת מודעה'}` : `${(t as any).postJobTitle ?? 'פרסם עבודה פתוחה'}`}</T>
           <View style={{ width: 72 }} />
         </View>
         {/* הפער נמדד: ה-pageSheet מתחיל מתחת לשורת המצב, ובלעדיו המקלדת מכסה את
@@ -1988,16 +2016,16 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
                   </T>
                   <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
                     <TouchableOpacity accessibilityRole="button" disabled={!!cancellingId} onPress={() => onEditJob?.(j.id, true)} style={pendingBtn('#EFF6FF', C.blue)}>
-                      <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 14, fontWeight: '800', color: C.blue }}>{(t as any).urgentEditBtn ?? 'עריכת הבקשה'}</T>
+                      <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 14, fontWeight: '800', color: C.blue, textAlign: 'center' }}>{(t as any).urgentEditBtn ?? 'עריכת הבקשה'}</T>
                     </TouchableOpacity>
                     <TouchableOpacity accessibilityRole="button" disabled={!!cancellingId} onPress={() => cancelOpenJob(j)} style={pendingBtn('#FEE2E2', '#FCA5A5')}>
-                      <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 14, fontWeight: '800', color: '#EF4444' }}>{cancellingId === j.id ? '…' : t.urgentCancelBtn}</T>
+                      <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 14, fontWeight: '800', color: '#EF4444', textAlign: 'center' }}>{cancellingId === j.id ? '…' : t.urgentCancelBtn}</T>
                     </TouchableOpacity>
                   </View>
                 </View>
               ))}
               <TouchableOpacity accessibilityRole="button" onPress={() => setWantsAnother(true)} style={{ paddingVertical: 8 }}>
-                <T style={{ fontSize: 14, fontWeight: '800', color: C.blue }}>+ {(t as any).postAnotherJob ?? 'פרסום עבודה נוספת'}</T>
+                <T style={{ fontSize: 14, fontWeight: '800', color: C.blue, textAlign: 'center' }}>+ {(t as any).postAnotherJob ?? 'פרסום עבודה נוספת'}</T>
               </TouchableOpacity>
             </View>
           </ScrollView>
@@ -2036,7 +2064,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
                         accessibilityRole="button"
                         style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, borderWidth: 1.5, borderColor: C.blue, backgroundColor: C.white }}
                       >
-                        <T style={{ fontSize: 13, fontWeight: '800', color: C.blue }}>{(t as any).editShortBtn ?? 'עריכה'}</T>
+                        <T style={{ fontSize: 13, fontWeight: '800', color: C.blue, textAlign: 'center' }}>{(t as any).editShortBtn ?? 'עריכה'}</T>
                       </TouchableOpacity>
                     </View>
                   ))}
@@ -2071,7 +2099,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
                       accessibilityState={{ checked: on }}
                       style={{ width: '48.5%', minHeight: 42, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, borderRadius: 12, borderWidth: 1.5, borderColor: on ? C.blue : C.blueBorder, backgroundColor: on ? C.blue : C.white }}
                     >
-                      <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 13, fontWeight: '700', color: on ? '#fff' : C.textDark }}>{stripEmoji(String(t.types[k] || k))}</T>
+                      <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 13, fontWeight: '700', color: on ? '#fff' : C.textDark, textAlign: 'center' }}>{stripEmoji(String(t.types[k] || k))}</T>
                     </TouchableOpacity>
                   );
                 })}
@@ -2109,7 +2137,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
                 return (
                   <TouchableOpacity key={opt} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setJobRecurring(opt)}
                     style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: on ? C.blue : C.blueBorder, backgroundColor: on ? C.blue : C.white, alignItems: 'center' }}>
-                    <T style={{ fontSize: 13, fontWeight: '700', color: on ? '#fff' : C.textDark }}>{opt === 'once' ? t.recurOnce : opt === 'weekly' ? t.recurWeekly : t.recurMonthly}</T>
+                    <T style={{ fontSize: 13, fontWeight: '700', color: on ? '#fff' : C.textDark, textAlign: 'center' }}>{opt === 'once' ? t.recurOnce : opt === 'weekly' ? t.recurWeekly : t.recurMonthly}</T>
                   </TouchableOpacity>
                 );
               })}
@@ -2130,7 +2158,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
                   activeOpacity={0.8}
                   style={{ flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 10, borderWidth: 1.5, backgroundColor: budget === p ? C.blue : C.white, borderColor: budget === p ? C.blue : C.blueBorder }}
                 >
-                  <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 12, fontWeight: '800', color: budget === p ? '#fff' : C.textDark }}>₪{p}</T>
+                  <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 12, fontWeight: '800', color: budget === p ? '#fff' : C.textDark, textAlign: 'center' }}>₪{p}</T>
                 </TouchableOpacity>
               ))}
             </View>
@@ -2139,8 +2167,8 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
           <View style={{ gap: 6 }}>
             <T style={fieldLabel}>{(t as any).propertyTypeLabel ?? 'סוג נכס'}</T>
             <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
-              <TouchableOpacity onPress={() => { privateChosenRef.current = true; setIsPrivate(true); }} style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: isPrivate ? C.blue : C.blueBorder, backgroundColor: isPrivate ? C.blue : C.white, alignItems: 'center' }}><T style={{ fontSize: 13, fontWeight: '700', color: isPrivate ? '#fff' : C.textDark }}>{(t as any).privateHouseLabel ?? 'בית פרטי'}</T></TouchableOpacity>
-              <TouchableOpacity onPress={() => { privateChosenRef.current = true; setIsPrivate(false); }} style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: !isPrivate ? C.blue : C.blueBorder, backgroundColor: !isPrivate ? C.blue : C.white, alignItems: 'center' }}><T style={{ fontSize: 13, fontWeight: '700', color: !isPrivate ? '#fff' : C.textDark }}>{(t as any).aptBuildingLabel ?? 'דירה'}</T></TouchableOpacity>
+              <TouchableOpacity onPress={() => { privateChosenRef.current = true; setIsPrivate(true); }} style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: isPrivate ? C.blue : C.blueBorder, backgroundColor: isPrivate ? C.blue : C.white, alignItems: 'center' }}><T style={{ fontSize: 13, fontWeight: '700', color: isPrivate ? '#fff' : C.textDark, textAlign: 'center' }}>{(t as any).privateHouseLabel ?? 'בית פרטי'}</T></TouchableOpacity>
+              <TouchableOpacity onPress={() => { privateChosenRef.current = true; setIsPrivate(false); }} style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: !isPrivate ? C.blue : C.blueBorder, backgroundColor: !isPrivate ? C.blue : C.white, alignItems: 'center' }}><T style={{ fontSize: 13, fontWeight: '700', color: !isPrivate ? '#fff' : C.textDark, textAlign: 'center' }}>{(t as any).aptBuildingLabel ?? 'דירה'}</T></TouchableOpacity>
             </View>
           </View>
 
@@ -2187,7 +2215,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
             <T style={{ color: '#B45309', fontSize: 13, fontWeight: '800', textAlign: 'center' }}>{missing}</T>
           )}
           <TouchableOpacity disabled={busy || photoBusy} onPress={pressPublish} style={{ ...BTN, backgroundColor: !busy && !photoBusy ? C.green : C.grayBorder }}>
-            <T style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>{busy ? '…' : editJob?.id ? `${(t as any).saveChangesBtn ?? 'שמור שינויים'}` : `${(t as any).postJobBtn ?? 'פרסם עבודה'}`}</T>
+            <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{busy ? '…' : editJob?.id ? `${(t as any).saveChangesBtn ?? 'שמור שינויים'}` : `${(t as any).postJobBtn ?? 'פרסם עבודה'}`}</T>
           </TouchableOpacity>
         </View>
         </KeyboardAvoidingView>
@@ -2207,6 +2235,7 @@ function SpinnerPicker({ value, onChange, values, display, compact, accent = '#7
   /** The − / + colour: purple in "ניקיון דחוף", blue in "ניקיון בזמן שלך". */
   accent?: string;
 }) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const C = useAppColors();
   const idx = values.indexOf(value);
   const dec = () => { if (idx > 0) onChange(values[idx - 1]); };
@@ -2220,11 +2249,11 @@ function SpinnerPicker({ value, onChange, values, display, compact, accent = '#7
     return (
       <View style={{ direction: 'ltr', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 46, backgroundColor: C.white, borderRadius: 12, borderWidth: 1.5, borderColor: C.blueBorder, paddingHorizontal: 2 }}>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yDecrease')} onPress={dec} disabled={idx === 0} style={{ paddingHorizontal: 8, paddingVertical: 8 }}>
-          <T style={{ fontSize: 18, color: idx === 0 ? '#CBD5E1' : accent }}>−</T>
+          <T style={{ fontSize: 18, color: idx === 0 ? '#CBD5E1' : accent, textAlign: 'center' }}>−</T>
         </TouchableOpacity>
         <T numberOfLines={1} maxFontSizeMultiplier={1.2} style={{ fontSize: 14, fontWeight: '800', color: C.textDark }}>{label}</T>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yIncrease')} onPress={inc} disabled={idx === values.length - 1} style={{ paddingHorizontal: 8, paddingVertical: 8 }}>
-          <T style={{ fontSize: 18, color: idx === values.length - 1 ? '#CBD5E1' : accent }}>+</T>
+          <T style={{ fontSize: 18, color: idx === values.length - 1 ? '#CBD5E1' : accent, textAlign: 'center' }}>+</T>
         </TouchableOpacity>
       </View>
     );
@@ -2234,14 +2263,14 @@ function SpinnerPicker({ value, onChange, values, display, compact, accent = '#7
       backgroundColor: '#F1F5F9', borderRadius: 16, overflow: 'hidden', borderWidth: 1.5, borderColor: '#2563EB' }}>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yDecrease')} onPress={dec} disabled={idx === 0}
         style={{ paddingHorizontal: 20, paddingVertical: 14, backgroundColor: idx === 0 ? '#E2E8F0' : '#EDE9FE' }}>
-        <T style={{ fontSize: 22, fontWeight: '900', color: idx === 0 ? '#CBD5E1' : '#7C3AED' }}>−</T>
+        <T style={{ fontSize: 22, fontWeight: '900', color: idx === 0 ? '#CBD5E1' : '#7C3AED', textAlign: 'center' }}>−</T>
       </TouchableOpacity>
       <View style={{ paddingHorizontal: 28, paddingVertical: 14, backgroundColor: '#fff', minWidth: 90, alignItems: 'center' }}>
         <T style={{ fontSize: 26, fontWeight: '900', color: '#2563EB' }}>{label}</T>
       </View>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yIncrease')} onPress={inc} disabled={idx === values.length - 1}
         style={{ paddingHorizontal: 20, paddingVertical: 14, backgroundColor: idx === values.length - 1 ? '#E2E8F0' : '#EDE9FE' }}>
-        <T style={{ fontSize: 22, fontWeight: '900', color: idx === values.length - 1 ? '#CBD5E1' : '#7C3AED' }}>+</T>
+        <T style={{ fontSize: 22, fontWeight: '900', color: idx === values.length - 1 ? '#CBD5E1' : '#7C3AED', textAlign: 'center' }}>+</T>
       </TouchableOpacity>
     </View>
   );
@@ -2281,6 +2310,7 @@ function InlineBookingChat({ open, onToggle, messages, text, onChangeText, onSen
   onStopRecording?: () => void;
   isRecording?: boolean;
 }) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const { t, isRTL } = useLanguage();
   const unreadCount = messages.filter(m => m.fromUid !== clientUid).length;
 
@@ -2294,9 +2324,9 @@ function InlineBookingChat({ open, onToggle, messages, text, onChangeText, onSen
       >
         <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8 }}>
           <T style={{ fontSize: 14, fontWeight: '800', color: accentColor }}>{t.questionForCleaner}</T>
-          {messages.length > 0 && (
+          {messages.some(m => m.type !== 'bit_payment') && (
             <View style={{ backgroundColor: accentColor, borderRadius: 10, paddingHorizontal: 7, paddingVertical: 2 }}>
-              <T style={{ fontSize: 11, color: '#fff', fontWeight: '800' }}>{messages.length}</T>
+              <T style={{ fontSize: 11, color: '#fff', fontWeight: '800' }}>{messages.filter(m => m.type !== 'bit_payment').length}</T>
             </View>
           )}
         </View>
@@ -2313,7 +2343,7 @@ function InlineBookingChat({ open, onToggle, messages, text, onChangeText, onSen
             showsVerticalScrollIndicator={false}
             onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
           >
-            {messages.length === 0 ? (
+            {!messages.some(m => m.type !== 'bit_payment') ? (
               <View style={{ alignItems: 'center', paddingVertical: 16 }}>
                 <T style={{ fontSize: 13, color: '#9CA3AF', textAlign: 'center' }}>
                   {trNow('chatEmptyHint')}
@@ -2626,16 +2656,21 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       .catch(() => { if (alive) setMyDay({ day: pickedDay, held: [] }); });
     return () => { alive = false; };
   }, [visible, pickedDay]);
+  const dayOpts = (d: Date, isTodayDate: boolean) => ({
+    earliest: isTodayDate ? rawMinHour : 0,
+    fallback: { min: 7, max: MAX_BOOKING_HOUR, first: 9 },
+    busy: busyWindowsOn(cleanerSlots ?? [], ymd(d)),
+    cap: MAX_BOOKING_HOUR,
+  });
   const windowFor = (d: Date, isTodayDate: boolean) => bookableStarts(
-    cleaner?.availability, d.getDay(), hours, cleaner?.availabilitySet === true,
-    {
-      earliest: isTodayDate ? rawMinHour : 0,
-      fallback: { min: 7, max: MAX_BOOKING_HOUR, first: 9 },
-      busy: busyWindowsOn(cleanerSlots ?? [], ymd(d)),
-      cap: MAX_BOOKING_HOUR,
-    },
+    cleaner?.availability, d.getDay(), hours, cleaner?.availabilitySet === true, dayOpts(d, isTodayDate),
   );
   const bookWindow = windowFor(bookingDate, isToday);
+  // No start fits this length: what a shorter cleaning could still take. Empty
+  // on a day that really is full.
+  const openStretches = bookWindow?.allBusy
+    ? freeStretches(cleaner?.availability, bookingDate.getDay(), cleaner?.availabilitySet === true, dayOpts(bookingDate, isToday))
+    : [];
   const clockMin = bookWindow?.min ?? minHour;
   const clockMax = bookWindow?.max ?? MAX_BOOKING_HOUR;
 
@@ -2736,7 +2771,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     : 0;
   const total   = effectivePrice * hours;
   const LOCALE_MAP: Record<string, string> = { he: 'he-IL', en: 'en-GB', ru: 'ru-RU', ar: 'ar-u-nu-latn', fr: 'fr-FR', hi: 'hi-IN', uk: 'uk-UA' };
-  const fmtDate = (d: Date) => d.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const fmtDate = (d: Date) => d.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\u200F/g, '');
 
   const handleBook = async () => {
     if (bookingLock.current || saving) return;   // כבר בתהליך — מנע הזמנה כפולה
@@ -2866,7 +2901,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     const stH = String(Math.floor(startHour)).padStart(2, '0');
     const stM = startHour % 1 === 0.5 ? '30' : '00';
     const startTimeStr = `${stH}:${stM}`;
-    const dateStr = bookingDate.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { weekday: 'short', day: 'numeric', month: 'numeric' });
+    const dateStr = bookingDate.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { weekday: 'short', day: 'numeric', month: 'numeric' }).replace(/\u200F/g, '');
     setBookedDetails({ name: cleaner.name, hours, total, cleanerUid, startTime: startTimeStr, dateStr, address });
     setShowWaiting(true);
 
@@ -2961,16 +2996,11 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       // ── Bit payment message in chat ────────────────────────────────────
       if (payment === 'bit') {
         try {
-          const cleanerDoc = await getDoc(doc(db, 'users', cleaner.uid || cleaner.id));
-          const cleanerPhone = (cleanerDoc.data()?.phone || '').replace(/[^0-9]/g, '');
           const bitChatId = [clientUid, cleaner.uid || cleaner.id].sort().join('_');
-          const bitLink = cleanerPhone
-            ? `https://bitpay.co.il/?amount=${total}&phone=${cleanerPhone}`
-            : `https://bitpay.co.il/?amount=${total}`;
           await addDoc(collection(db, 'chats', bitChatId, 'messages'), {
             type: 'bit_payment',
             amount: total,
-            bitLink,
+            bitLink: BIT_URL,
             senderUid: clientUid,
             fromUid: clientUid,
             from: 'client',
@@ -3075,7 +3105,12 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       // דרך שרת ההתראות: הוא בודק שהשולח בשיחה, כותב את הנוסח, ולא שולח למי
       // שכבר נמצא בצ'אט הזה. ראה lib/notify ו-lib/chatPresence.
       void notify({ event: 'message', chatId });
-    } catch (err) { logError('home:write', err); }
+    } catch (err) {
+      // לא נשלחה: הטקסט חוזר ונאמר לו, כמו ב-messages.tsx (סקירה 20.12.2026).
+      logError('home:write', err);
+      setInlineChatText(msg);
+      Alert.alert(t.error, (t as any).errNoInternet ?? t.error);
+    }
   };
 
   // שליחת תמונה בצ'אט המוטמע
@@ -3193,7 +3228,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   if (showWaiting && bookedDetails) {
     return (
       <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}>
-        <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }}>
+        <SafeAreaView style={[{ flex: 1, backgroundColor: C.bg }, modalTop(insets)]}>
           <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 16, gap: 12 }}>
 
             {/* אנימציית המתנה */}
@@ -3269,7 +3304,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               onPress={handleCancelPending}
               disabled={cancellingBooking}
             >
-              <T style={{ fontSize: 15, fontWeight: '800', color: cancellingBooking ? '#9CA3AF' : '#DC2626' }}>
+              <T style={{ fontSize: 15, fontWeight: '800', color: cancellingBooking ? '#9CA3AF' : '#DC2626', textAlign: 'center' }}>
                 {cancellingBooking ? t.cancellingText : t.cancelBookingBtn}
               </T>
             </TouchableOpacity>
@@ -3279,7 +3314,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               style={{ ...BTN, backgroundColor: '#fff', width: '100%', borderWidth: 1, borderColor: '#D1D5DB' }}
               onPress={() => { handleClose(); pushAfterSheet(router, '/profile'); }}
             >
-              <T style={{ fontSize: 15, fontWeight: '800', color: '#6B7280' }}>{t.viewMyBookings}</T>
+              <T style={{ fontSize: 15, fontWeight: '800', color: '#6B7280', textAlign: 'center' }}>{t.viewMyBookings}</T>
             </TouchableOpacity>
 
             {/* כפתור חזרה למסך הבית */}
@@ -3299,7 +3334,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   if (showSuccess && bookedDetails) {
     return (
       <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}>
-        <SafeAreaView style={{ flex: 1, backgroundColor: '#F0FDF4' }}>
+        <SafeAreaView style={[{ flex: 1, backgroundColor: '#F0FDF4' }, modalTop(insets)]}>
           <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 16, gap: 12 }}>
             <T style={{ fontSize: 20, fontWeight: '900', color: '#065F46', textAlign: 'center' }}>
               {t.confirmedTitle}
@@ -3368,7 +3403,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               style={{ ...BTN, backgroundColor: '#2563EB', paddingHorizontal: 32, width: '100%' }}
               onPress={() => { handleClose(); pushAfterSheet(router, '/profile'); }}
             >
-              <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{t.viewMyBookings}</T>
+              <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{t.viewMyBookings}</T>
             </TouchableOpacity>
 
             {/* כפתור חזרה למסך הבית */}
@@ -3376,7 +3411,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               style={{ ...BTN, backgroundColor: '#fff', paddingHorizontal: 32, width: '100%', borderWidth: 1, borderColor: '#D1D5DB', flexDirection: 'row', gap: 8 }}
               onPress={handleClose}
             >
-              <T style={{ fontSize: 15, fontWeight: '800', color: '#6B7280' }}>{t.closeBtn}</T>
+              <T style={{ fontSize: 15, fontWeight: '800', color: '#6B7280', textAlign: 'center' }}>{t.closeBtn}</T>
             </TouchableOpacity>
           </View>
         </SafeAreaView>
@@ -3389,12 +3424,12 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     minHeight: 40, justifyContent: 'center' as const, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999,
     borderWidth: 1.5, borderColor: on ? C.blue : C.blueBorder, backgroundColor: on ? C.blueLight : C.white,
   });
-  const pillText = (on: boolean) => ({ fontSize: 14, fontWeight: (on ? '800' : '600') as '800' | '600', color: on ? C.blue : C.textDark });
+  const pillText = (on: boolean) => ({ fontSize: 14, fontWeight: (on ? '800' : '600') as '800' | '600', color: on ? C.blue : C.textDark, textAlign: 'center' as const });
   const sectionLabel = { fontSize: 13, fontWeight: '800' as const, color: C.textSub, textAlign: 'right' as const };
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
+      <SafeAreaView style={[{ flex: 1, backgroundColor: C.bluePale }, modalTop(insets)]}>
         <View style={s.modalHeader}>
           <HeaderButton label={trNow('closeBtn')} onPress={handleClose} />
           <T style={s.modalTitle}>{(t as any).bookingCleaningTitle ?? 'הזמנת ניקיון'}</T>
@@ -3463,7 +3498,9 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                 whole form is filled and "book" is pressed. */}
             {bookWindow?.allBusy && (
               <T style={{ fontSize: 12.5, color: '#DC2626', fontWeight: '700', textAlign: 'right', marginTop: 6 }}>
-                {(t as any).cleanerDayFullMsg ?? 'כל השעות של נותן השירות ביום הזה תפוסות — בחר/י יום אחר.'}
+                {openStretches.length
+                  ? ((t as any).cleanerNoStretchMsg ?? 'אין ביום הזה {n} שעות פנויות ברצף. אפשר לקצר את הניקיון או לבחור יום אחר.').replace('{n}', String(hours))
+                  : ((t as any).cleanerDayFullMsg ?? 'כל השעות של נותן השירות ביום הזה תפוסות — בחר/י יום אחר.')}
               </T>
             )}
             {(() => {
@@ -3490,12 +3527,13 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               );
             })()}
             {/* Her taken hours that day, so the client can see what is free
-                rather than find out by trying (9.12.2026). Only on a day with
-                some of both: a full day says so above. */}
-            {!bookWindow?.allBusy && (() => {
+                rather than find out by trying (9.12.2026). On a day with no room
+                for this length, the hours that are still open instead. */}
+            {(() => {
+              const open = openStretches.length > 0;
               // This day's part of each, in order: a job from the night before
               // can run past midnight into it, and one can start late tonight.
-              const taken = busyWindowsOn(cleanerSlots ?? [], pickedDay)
+              const taken = open ? openStretches : busyWindowsOn(cleanerSlots ?? [], pickedDay)
                 .filter(b => b.e > 0 && b.s < 1440)
                 .map(b => ({ s: Math.max(0, b.s), e: Math.min(1440, b.e) }))
                 .sort((x, y) => x.s - y.s);
@@ -3503,10 +3541,10 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
               return (
                 <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 4 }}>
-                  <T style={{ fontSize: 12.5, color: C.textSub, fontWeight: '700' }}>{(t as any).cleanerTakenOnDay ?? 'תפוס ביום הזה:'}</T>
+                  <T style={{ fontSize: 12.5, color: C.textSub, fontWeight: '700' }}>{open ? ((t as any).cleanerFreeOnDay ?? 'פנוי ביום הזה:') : ((t as any).cleanerTakenOnDay ?? 'תפוס ביום הזה:')}</T>
                   {taken.map((b, i) => (
-                    <View key={i} style={{ backgroundColor: '#FEE2E2', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 }}>
-                      <T style={{ fontSize: 12.5, color: '#991B1B', fontWeight: '700' }}>{'\u200E'}{hm(b.s)}–{hm(b.e)}</T>
+                    <View key={i} style={{ backgroundColor: open ? '#DCFCE7' : '#FEE2E2', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 }}>
+                      <T style={{ fontSize: 12.5, color: open ? '#166534' : '#991B1B', fontWeight: '700' }}>{'\u200E'}{hm(b.s)}–{hm(b.e)}</T>
                     </View>
                   ))}
                 </View>
@@ -3514,7 +3552,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
             })()}
             {/* The client's own cleaning at these hours — said now, not after "book". */}
             {(() => {
-              if (!myDay || myDay.day !== pickedDay) return null;
+              // With no room that day the hour on the clock is not on offer at all.
+              if (!myDay || myDay.day !== pickedDay || bookWindow?.allBusy) return null;
               const pad = (n: number) => String(n).padStart(2, '0');
               const start = `${pad(Math.floor(startHour))}:${startHour % 1 ? '30' : '00'}`;
               if (!myDay.held.some(d => sameDayOverlap(start, hours, d?.startTime, d?.hours))) return null;
@@ -3572,13 +3611,13 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                   style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: !addrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: !addrPrivate ? C.blue : C.blueBorder }}
                   onPress={() => setAddrPrivate(false)}
                 >
-                  <T style={{ fontWeight: '700', color: !addrPrivate ? C.white : C.textDark, fontSize: 14 }}>{t.apartmentLabel}</T>
+                  <T style={{ fontWeight: '700', color: !addrPrivate ? C.white : C.textDark, fontSize: 14, textAlign: 'center' }}>{t.apartmentLabel}</T>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: addrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: addrPrivate ? C.blue : C.blueBorder }}
                   onPress={() => setAddrPrivate(true)}
                 >
-                  <T style={{ fontWeight: '700', color: addrPrivate ? C.white : C.textDark, fontSize: 14 }}>{t.privateHouseLabel}</T>
+                  <T style={{ fontWeight: '700', color: addrPrivate ? C.white : C.textDark, fontSize: 14, textAlign: 'center' }}>{t.privateHouseLabel}</T>
                 </TouchableOpacity>
               </View>
               {/* קומה + דירה (רק אם לא בית פרטי) */}
@@ -3672,10 +3711,10 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
             {/* אשר הזמנה / ביטול — זה לצד זה */}
             <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
               <TouchableOpacity accessibilityRole="button" style={{ ...BTN, flex: 1, backgroundColor: C.blue, opacity: saving ? 0.7 : 1 }} onPress={handleBook} disabled={saving}>
-                <T style={{ fontSize: 15, fontWeight: '800', color: C.white }}>{saving ? t.savingText : t.confirmBtnText}</T>
+                <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>{saving ? t.savingText : t.confirmBtnText}</T>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" style={{ ...BTN, flex: 1, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue }} onPress={handleClose} disabled={saving}>
-                <T style={{ fontSize: 15, fontWeight: '800', color: C.blue }}>{t.cancel}</T>
+                <T style={{ fontSize: 15, fontWeight: '800', color: C.blue, textAlign: 'center' }}>{t.cancel}</T>
               </TouchableOpacity>
             </View>
           </ScrollView>
@@ -3880,6 +3919,8 @@ function ChatModal({ cleaner, visible, onClose }: any) {
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: C.bluePale }}>
+        {/* White clock and battery on this blue header: home's dark ones were hard to see on it. */}
+        <StatusBar barStyle="light-content" />
         {/* safe-area-context insets are 0 inside a Modal — use insets.top directly */}
         <View style={{ backgroundColor: C.blueDark, paddingTop: insets.top }}>
           <View style={s.modalHeader}>
@@ -3899,22 +3940,9 @@ function ChatModal({ cleaner, visible, onClose }: any) {
             )}
             {messages.map(m => {
               if (m.type === 'bit_payment') {
-                // Only a real Bit link becomes a payment card (lib/photos isBitLink).
-                if (!isBitLink(m.bitLink)) return null;
                 return (
-                  <View key={m.id} style={{ alignItems: 'flex-start' }}>
-                    <View style={s.bitCard}>
-                      <T style={s.bitCardTitle}>{t.paymentRequestTitle}</T>
-                      <T style={s.bitCardAmount}>₪{m.amount}</T>
-                      <TouchableOpacity
-                        style={s.bitBtn}
-                        onPress={() => Linking.openURL(m.bitLink).catch(() =>
-                          Alert.alert(t.payBit, t.payWithBit)
-                        )}
-                      >
-                        <T style={s.bitBtnText}>{t.payWithBit}</T>
-                      </TouchableOpacity>
-                    </View>
+                  <View key={m.id} style={{ alignItems: m.fromUid === clientUid ? 'flex-end' : 'flex-start' }}>
+                    <BitCard m={m} mine={m.fromUid === clientUid} />
                   </View>
                 );
               }
@@ -3992,6 +4020,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
 /** One empty list for every card, so the memo below is not broken by a new [] each render. */
 const NO_TYPES: string[] = [];
 function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat, isPending, onShowOnMap, onEnlarge, onReviews, onBookSlot, askedQuery = '', askedTypes = NO_TYPES }: any) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const { t, flipSide, highContrast, textScale, isRTL } = useLanguage();
   const C = useAppColors();
   const s = createS(C);
@@ -4118,7 +4147,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               onPress={() => { onShowOnMap?.(cleaner); onSelect(cleaner.id); }}
               style={{ paddingVertical: 5, paddingHorizontal: 10, borderRadius: 9, borderWidth: 1, borderColor: C.blueBorder }}
             >
-              <T style={{ fontSize: fs(10), fontWeight: '700', color: C.textSub }}>
+              <T style={{ fontSize: fs(10), fontWeight: '700', color: C.textSub, textAlign: 'center' }}>
                 {String((t as any).freeMore ?? '+{n} שירותים').replace('{n}', String(cleaner.types.length - 2))}
               </T>
             </TouchableOpacity>
@@ -4151,7 +4180,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
                     onPress={() => onBookSlot?.(cleaner, f)}
                     style={{ borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: FREE_TEAL_BG, borderWidth: 1, borderColor: FREE_TEAL }}
                   >
-                    <T style={{ fontSize: fs(12), fontWeight: '800', color: FREE_TEAL_TEXT }} numberOfLines={1}>{freeWhen(t, f as any)}</T>
+                    <T style={{ fontSize: fs(12), fontWeight: '800', color: FREE_TEAL_TEXT, textAlign: 'center' }} numberOfLines={1}>{freeWhen(t, f as any)}</T>
                   </TouchableOpacity>
                 ))}
               </View>
@@ -4194,17 +4223,19 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
             <View accessibilityRole="summary" style={{ marginTop: 8, paddingVertical: 6, paddingHorizontal: 9, flexDirection: flipSide ? 'row-reverse' : 'row', alignItems: 'center', gap: 8, backgroundColor: '#F3F7FC', borderWidth: 1, borderColor: '#D6E4F5', borderRadius: 10 }}>
               <T style={{ flex: 1, fontSize: fs(12.5), lineHeight: fs(18), color: '#4A6385', textAlign: 'right' }}>
                 <T style={{ fontWeight: '800', color: '#1F3F66' }}>
-                  {String(cleaner.busyUntil ? ((t as any).busyNoteTitle ?? '{name} באמצע עבודה עד {time}.') : ((t as any).busyNoteNow ?? '{name} באמצע עבודה כרגע.'))
-                    .replace('{name}', firstName).replace('{time}', cleaner.busyUntil || '')}
+                  {String(cleaner.busyUntil ? ((t as any).busyNoteTitle ?? '{name} תפוס/ה עד {time}.') : ((t as any).busyNoteNow ?? '{name} תפוס/ה כרגע.'))
+                    // The name isolated (FSI…PDI): a Latin name first set the whole Hebrew
+                    // sentence left-to-right, and it read backwards (review 20.12.2026).
+                    .replace('{name}', `\u2068${firstName}\u2069`).replace('{time}', cleaner.busyUntil || '')}
                 </T>
                 {' '}{freeList.length ? ((t as any).busyNoteFree ?? 'אפשר לבחור מקום שהתפנה למעלה, או מועד אחר.') : ((t as any).busyNoteLater ?? 'אפשר להזמין למועד אחר.')}
               </T>
               <TouchableOpacity accessibilityRole="button" onPress={() => { setBusyNote(false); onBook(cleaner); }}
                 style={{ paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8, backgroundColor: C.blue }}>
-                <T style={{ fontSize: fs(12), fontWeight: '800', color: '#fff' }} numberOfLines={1}>{(t as any).bookLaterBtn ?? 'הזמנה למועד אחר'}</T>
+                <T style={{ fontSize: fs(12), fontWeight: '800', color: '#fff', textAlign: 'center' }} numberOfLines={1}>{(t as any).bookLaterBtn ?? 'הזמנה למועד אחר'}</T>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).closeBtn ?? 'סגור'} onPress={() => setBusyNote(false)} hitSlop={8} style={{ paddingHorizontal: 2 }}>
-                <T style={{ fontSize: fs(13), color: '#7A93B3' }}>✕</T>
+                <T style={{ fontSize: fs(13), color: '#7A93B3', textAlign: 'center' }}>✕</T>
               </TouchableOpacity>
             </View>
           )}
@@ -4281,11 +4312,11 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
+      <SafeAreaView style={[{ flex: 1, backgroundColor: C.bluePale }, modalTop(insets)]}>
         {/* Header */}
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#1E5FA8', padding: 16 }}>
           <HeaderButton label={trNow('closeBtn')} onPress={onClose} />
-          <T style={{ fontSize: 17, fontWeight: '900', color: '#fff' }}>{t.prevBookingsTitle}</T>
+          <T style={{ fontSize: 17, fontWeight: '900', color: '#fff', flex: 1, marginHorizontal: 8, textAlign: 'center' }} numberOfLines={2}>{t.prevBookingsTitle}</T>
           <View style={{ width: 72 }} />
         </View>
 
@@ -4304,7 +4335,7 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
               {/* A client whose bookings were all cancelled still has the banner,
                   and this is their way back to who worked for them. */}
               <TouchableOpacity accessibilityRole="button" onPress={onHistory} style={{ ...BTN_SM, borderWidth: 1.5, borderColor: C.blue, paddingHorizontal: 18 }}>
-                <T style={{ fontSize: 13, fontWeight: '800', color: C.blue }}>{t.historyTitle}</T>
+                <T style={{ fontSize: 13, fontWeight: '800', color: C.blue, textAlign: 'center' }}>{t.historyTitle}</T>
               </TouchableOpacity>
             </View>
           ) : (
@@ -4332,7 +4363,7 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
                           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                           style={{ minWidth: 28, paddingHorizontal: 8, height: 28, borderRadius: 14, backgroundColor: '#FEE2E2', alignItems: 'center', justifyContent: 'center' }}
                         >
-                          <T style={{ fontSize: 12, color: '#EF4444', fontWeight: '800' }}>{trNow('deleteBtn')}</T>
+                          <T style={{ fontSize: 12, color: '#EF4444', fontWeight: '800', textAlign: 'center' }}>{trNow('deleteBtn')}</T>
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -4358,7 +4389,7 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
                       style={{ ...BTN, backgroundColor: '#1E6FB8', marginTop: 2 }}
                       onPress={() => handleRebook(b)}
                     >
-                      <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{t.rebookSameCleaner}</T>
+                      <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{t.rebookSameCleaner}</T>
                     </TouchableOpacity>
                   </View>
                 );
@@ -4580,7 +4611,7 @@ export default function HomeScreen() {
     paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1.5,
     borderColor: on ? C.blue : C.blueBorder, backgroundColor: on ? C.blue : C.white,
   });
-  const fPillText = (on: boolean) => ({ fontSize: 13, fontWeight: (on ? '700' : '600') as '700' | '600', color: on ? C.white : C.textDark });
+  const fPillText = (on: boolean) => ({ fontSize: 13, fontWeight: (on ? '700' : '600') as '700' | '600', color: on ? C.white : C.textDark, textAlign: 'center' as const });
   const [filterMinRating,setFilterMinRating]= useState(0);
   const [filterMaxPrice, setFilterMaxPrice] = useState(999);
   const [filterAvailOnly,setFilterAvailOnly]= useState(false);
@@ -4839,8 +4870,8 @@ export default function HomeScreen() {
     const pendingSlots = own.pending;
     // The board hides jobs that overlap these — a private visit included.
     setCleanerBusy([...own.windows, ...diary.slots.map(({ date, s, e }) => ({ date, s, e }))]);
-    const sameList = (a: { from: string; until: string }[], b: { from: string; until: string }[]) =>
-      a.length === b.length && a.every((p, i) => p.from === b[i].from && p.until === b[i].until);
+    const sameList = (a: { from: string; until: string; p?: number }[], b: { from: string; until: string; p?: number }[]) =>
+      a.length === b.length && a.every((x, i) => x.from === b[i].from && x.until === b[i].until && (x.p ?? 0) === (b[i].p ?? 0));
     // Always publish on the first snapshot of a session. Falling back to
     // empty lists meant a cleaner with no live bookings compared empty to
     // empty and wrote nothing — so a slot the other side cancelled while
@@ -5009,6 +5040,10 @@ export default function HomeScreen() {
     void Promise.resolve().then(() => openEditJob(id));
   }, [navParams?.editJobId]);
   const [urgentDate,      setUrgentDate]      = useState<'today'|'tomorrow'>('today');
+  // היום שבו נפתח הטופס: "מחר" הוא היום שאחריו, כפי שהלקוח ראה. נפתח ב-23:55 על
+  // "מחר 08:00" ונשלח ב-00:03 — הבקשה נשמרה ליום שאחרי (סקירה 20.12.2026).
+  const urgentOpenedOn = useRef<Date>(new Date());
+  useEffect(() => { if (urgentOpen) urgentOpenedOn.current = new Date(); }, [urgentOpen]);
   const [urgentHour,      setUrgentHour]      = useState(10);
   const [urgentHours,     setUrgentHours]     = useState(2);
   // שעת מינימום לדחוף: ל"היום" — מהשעה הנוכחית מעוגלת לחצי שעה הבא; ל"מחר" — 7:00
@@ -5188,7 +5223,18 @@ export default function HomeScreen() {
       },
       err => {
         logError('home:urgentWatch', err);
-        if (urgentUnsubRef.current === unsub) urgentUnsubRef.current = null;
+        if (urgentUnsubRef.current !== unsub) return;
+        urgentUnsubRef.current = null;
+        // Deleted while it was being watched: the read rule looks at the
+        // document's own fields, so a document that is gone answers "denied",
+        // not "does not exist", and the card above waited on it for ever
+        // (20.12.2026). Signing out is denied the same way, and needs nothing.
+        if ((err as { code?: string })?.code === 'permission-denied' && auth.currentUser) {
+          if (urgentExpiryTimer.current) { clearTimeout(urgentExpiryTimer.current); urgentExpiryTimer.current = null; }
+          setUrgentWaiting(false);
+          setUrgentRequestId(null);
+          if (!urgentEditBusy.current && urgentEditedId.current !== id) { urgentTimeDefaults(); resetUrgentChoices(); }
+        }
       },
     );
     urgentUnsubRef.current = unsub;
@@ -5373,8 +5419,10 @@ export default function HomeScreen() {
         clientName = snap.data()?.name || 'לקוח';
       } catch (_) {}
 
-      const today = new Date();
-      const targetDate = new Date(today);
+      // היום שבו נפתח הטופס — רק אם נפתח לפני פחות משעה. טופס שנשאר פתוח כל
+      // הלילה ונשלח בבוקר: "היום" הוא היום של עכשיו, כמו שבדיקות הטופס מניחות.
+      const opened = Date.now() - urgentOpenedOn.current.getTime() < 3600e3 ? urgentOpenedOn.current : new Date();
+      const targetDate = new Date(opened.getFullYear(), opened.getMonth(), opened.getDate());
       if (urgentDate === 'tomorrow') targetDate.setDate(targetDate.getDate() + 1);
       // תאריך מקומי (לא UTC) — אחרת התאריך עלול לזוז ביום
       const dateStr = `${targetDate.getFullYear()}-${String(targetDate.getMonth()+1).padStart(2,'0')}-${String(targetDate.getDate()).padStart(2,'0')}`;
@@ -5478,6 +5526,8 @@ export default function HomeScreen() {
 
         for (const cd of cleanersSnap.docs) {
           const cData = cd.data();
+          // מי שהמנהל חסם לא מקבלת בקשות (סקירה 20.12.2026).
+          if (cData.blocked === true) continue;
 
           // מרחק ההגעה המקסימלי שהמנקה בחר/ה בהרשמה (ברירת מחדל 30 ק"מ אם לא הוגדר)
           const cleanerMaxKm = Number(cData.maxDistance) > 0 ? Number(cData.maxDistance) : 30;
@@ -6196,7 +6246,8 @@ export default function HomeScreen() {
     // The service in the screen's language, found by either name: it was
     // offered in Hebrew whatever the language (Ofek, 7.11.2026).
     const svcShown = (tp: string) => String((t.types as any)?.[tp] || tp);
-    const types   = Array.from(new Set(ALL_CLEANERS.flatMap(c => Array.isArray(c.types) ? c.types : [])))
+    // A provider's list holds only herself, so her board offers every service by name.
+    const types   = Array.from(new Set([...ALL_CLEANERS.flatMap(c => Array.isArray(c.types) ? c.types : []), ...(myRole === 'cleaner' ? ALL_SERVICE_TYPES.map(x => x.key) : [])]))
       .filter(tp => String(tp).toLowerCase().includes(sq) || normText(svcShown(String(tp))).includes(nq))
       .slice(0, 3)
       .map(tp => ({ label: svcShown(String(tp)), kind: 'type' as const }));
@@ -6679,7 +6730,7 @@ export default function HomeScreen() {
     // ללא orderBy כדי להימנע מ-composite index — המיון נעשה ב-JS
     getDocs(query(collection(db, 'bookings'), where('clientUid', '==', uid)))
       .then(async snap => {
-        const bks = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        const bks = snap.docs.map(d => ({ id: d.id, ...shapeJob(d.data()) }));
         bks.sort((a: any, b: any) => (b.createdAt || '').localeCompare(a.createdAt || ''));
         setMyBookings(bks);
         // A waiting job with no town — on the board or with a provider — gets
@@ -6724,7 +6775,11 @@ export default function HomeScreen() {
           if (b.status === 'cancelled') return false;    // בוטל
           // 1) המנקה סימן סיום עבודה
           if (b.status === 'done' && b.reviewRequired === true) return true;
-          // 2) זמן ההזמנה עבר (גם אם המנקה לא סימן סיום) — רק אם ההזמנה אושרה
+          // 2) זמן ההזמנה עבר (גם אם המנקה לא סימן סיום) — רק אם ההזמנה אושרה.
+          // לא בהזמנה חוזרת, כמו במאזין החי למטה: רק "סיום" שלה סוגר אותה. דירוג
+          // של ביקור שעוד confirmed נדחה (ביקורת דורשת done), הגיבוי כתב
+          // reviewRequired:false, ומאז כל "סיום" שלה נדחה (סקירה 20.12.2026).
+          if (isRecurring(b.recurring)) return false;
           if (['confirmed','active','onway'].includes(b.status) && pastEndTime(b)) return true;
           return false;
         });
@@ -6781,7 +6836,7 @@ export default function HomeScreen() {
       return end.getTime() + grace < now.getTime() && end > new Date(now.getTime() - 3 * 86400000);
     };
     const unsub = onSnapshot(qDone, async snap => {
-      const all = snap.docs.map(d => ({ id: d.id, ...d.data() } as any));
+      const all = snap.docs.map(d => ({ id: d.id, ...shapeJob(d.data()) } as any));
       // הערה: פופ-אפ אישור ההזמנה ללקוח מטופל אך ורק במאזין הייעודי (setConfirmedPopup)
       // כדי למנוע הקפצה כפולה. כאן מטפלים רק בדירוג חובה.
       const pend = all.filter((b: any) => {
@@ -6839,7 +6894,7 @@ export default function HomeScreen() {
     const unsubB = onSnapshot(
       query(collection(db, 'bookings'), where('open', '==', true), where('status', '==', 'pending')),
       snap => setOpenBookings(
-        snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))
+        snap.docs.map(d => ({ id: d.id, ...shapeJob(d.data() as any) }))
           // A job whose hour has passed is dropped in the board below, against
           // the clock — not here, where it was judged once per snapshot.
           .filter(b => !b.cleanerId && b.clientUid !== uid)
@@ -7062,6 +7117,7 @@ export default function HomeScreen() {
   const claimingRef = useRef(false);
   // עבודות שהמנקה תפסה בריצה הזו — לא להקפיץ עליהן "הזמנה חדשה".
   const claimedByMeRef = useRef<Set<string>>(new Set());
+  // בתור אחד עם האישורים (lib/crossing): שתי פעולות צמודות לא יבדקו שתיהן לפני שאחת נכתבה.
   const claimJob = async (job: any) => {
     if (claimingRef.current) return;
     if (job._bot) {
@@ -7074,11 +7130,17 @@ export default function HomeScreen() {
       return;
     }
     claimingRef.current = true;
+    try { await takeTurn(() => claimJobNow(job)); } finally { claimingRef.current = false; }
+  };
+  const claimJobNow = async (job: any) => {
     try {
       const uid = auth.currentUser?.uid || '';
       // הלוח כבר מסתיר עבודות חופפות, אבל זה תצלום רגעי — כרטיס ישן עדיין ניתן
       // ללחיצה, ולכן הפעולה עצמה חייבת לבדוק שהמנקה באמת פנוי.
-      if (await isCleanerBusy(uid, String(job.bookingDate || ''), String(job.startTime || ''), Number(job.hours) || 2)) {
+      // וגם ההזמנות שלה עצמה, נקראות עכשיו: השעות המפורסמות יכולות לפגר אחרי
+      // עבודה שלקחה לפני רגע (סימולציה, 20.12.2026).
+      if (await isCleanerBusy(uid, String(job.bookingDate || ''), String(job.startTime || ''), Number(job.hours) || 2)
+        || await holdsThatHour(uid, job)) {
         Alert.alert('', (t as any).alreadyBookedThenMsg ?? 'כבר יש לך עבודה בשעה הזו — לא ניתן לקחת שתיים חופפות');
         return;
       }
@@ -7130,8 +7192,6 @@ export default function HomeScreen() {
       openClientChat(job.clientUid, job.clientName);
     } catch (e) {
       Alert.alert(t.error, (t as any).jobClaimError ?? 'שגיאה בתפיסת העבודה — נסה שוב');
-    } finally {
-      claimingRef.current = false;
     }
   };
 
@@ -7269,7 +7329,7 @@ export default function HomeScreen() {
     const q = query(collection(db, 'urgentRequests'), where('status', '==', 'open'));
     const unsub = onSnapshot(q, async snap => {
       const now = new Date();
-      const reqs = snap.docs.map(d => ({ id: d.id, ...d.data() } as any)).filter((r: any) => isUrgentRequestLive(r, now) && !releasedByMe(r, auth.currentUser?.uid));
+      const reqs = snap.docs.map(d => ({ id: d.id, ...shapeJob(d.data()) } as any)).filter((r: any) => isUrgentRequestLive(r, now) && !releasedByMe(r, auth.currentUser?.uid));
       // A request someone took, or the client withdrew, leaves this set: a popup
       // still waiting for it (e.g. behind a gate) goes with it.
       liveUrgentIdsRef.current = new Set(reqs.map((r: any) => r.id));
@@ -7533,13 +7593,25 @@ export default function HomeScreen() {
   }, []);
 
   // Load real cleaners from Firestore — בזמן אמת (מנקה חדש מופיע מיד)
+  //
+  // נותן שירות רואה כאן את לוח העבודות, לא את הרשימה: בלי התנאי הזה כל פתיחה
+  // שלו קראה את כל נותני השירות, וכל שינוי אצל אחד מהם נשלח לכולם (20.12.2026).
+  // הוא מאזין למסמך שלו בלבד — ממנו נקבע המיקום שלו למטה. ממתינים לתפקיד; עד
+  // שהוא ידוע המסך ממילא לא מצייר כלום.
   useEffect(() => {
-    const unsub = onSnapshot(query(collection(db, 'users'), where('role', '==', 'cleaner')), snap => {
+    const myId = auth.currentUser?.uid;
+    if (myRole === null || (myRole === 'cleaner' && !myId)) return;
+    // The role stays in the query for her too: the rules allow a listing only of providers.
+    const all = query(collection(db, 'users'), where('role', '==', 'cleaner'));
+    const unsub = onSnapshot(myRole === 'cleaner' ? query(all, where(documentId(), '==', myId)) : all, snap => {
       // false מופיע רק על חשבון שנרשם תחת דרישת אימות המייל ועדיין לא אימת — הוא
       // אינו יכול להתחבר, ולכן הצגתו הייתה מציעה ללקוחות מנקה שלעולם לא יענה.
       // לכל מסמך ישן אין את השדה הזה, והוא ממשיך להופיע.
-      const list = snap.docs.filter(d => d.data().emailVerified !== false).map(d => {
-        const data = d.data();
+      // וגם לא מי שהמנהל חסם (blocked) — היא הופיעה ואפשר היה להזמין אותה (סקירה 20.12.2026).
+      const list = snap.docs.filter(d => d.data().emailVerified !== false && d.data().blocked !== true).map(d => {
+        // Every field at the type the screens expect (lib/docShape): a profile with a
+        // map for a workAreas list threw here on every client's phone (20.12.2026).
+        const data: any = shapeCleaner(d.data());
         const coords = getCoordsForCleaner(data);
         return {
           id: d.id,
@@ -7651,7 +7723,7 @@ export default function HomeScreen() {
       });
     }, () => {});
     return () => unsub();
-  }, []);
+  }, [myRole]);
 
   // Zoom to user location whenever nearbyMode turns on (or coords arrive while mode is on)
   // ── מאזין הודעות לא נקראות ────────────────────────────────────────────────
@@ -7739,7 +7811,8 @@ export default function HomeScreen() {
         createdAt: new Date().toISOString(),
       };
       try {
-        await runTransaction(db, async (tx) => {
+        // Again when another client's rating of her landed in between (lib/crossing).
+        await whenCrossed(() => runTransaction(db, async (tx) => {
           const snap = await tx.get(cleanerRef);
           tx.update(bookingRef, bookingFields);
           tx.set(reviewRef, reviewFields);
@@ -7759,7 +7832,7 @@ export default function HomeScreen() {
             reviews: newCount,
             reviewsCount: newCount,
           });
-        });
+        }));
       } catch (err) {
         logError('home:mandatoryReview', err);
         // Never leave the client locked on this screen because the average was
@@ -8072,7 +8145,7 @@ export default function HomeScreen() {
               />
               {search.length > 0 && (
                 <TouchableOpacity onPress={() => { setSearch(''); setSearchSugg([]); setShowSearchSugg(false); }}>
-                  <T style={{ color: C.textSub, fontSize: 13, fontWeight: '800' }}>{trNow('wordClear')}</T>
+                  <T style={{ color: C.textSub, fontSize: 13, fontWeight: '800', textAlign: 'center' }}>{trNow('wordClear')}</T>
                 </TouchableOpacity>
               )}
             </View>
@@ -8235,7 +8308,7 @@ export default function HomeScreen() {
                       {!!statusWord && <View style={s.nextJobStatus}><T style={s.nextJobStatusText}>{statusWord}</T></View>}
                     </View>
                     <T style={s.nextJobWhen}>{isRtlNow() ? '' : '\u200E'}{dayLabel} · {n.startTime}{n.hours ? ` · ${n.hours} ${(t as any).hoursUnit ?? 'שעות'}` : ''}</T>
-                    <T style={s.nextJobWhat} numberOfLines={1}>{[svcName, place, n.clientName].filter(Boolean).join(' · ')}</T>
+                    <T style={s.nextJobWhat} numberOfLines={2}>{[svcName, place, n.clientName].filter(Boolean).join(' · ')}</T>
                     <T style={s.nextJobOpen}>{(t as any).nextJobOpen ?? 'לפרטי ההזמנה ←'}</T>
                   </TouchableOpacity>
                 );
@@ -8514,7 +8587,7 @@ export default function HomeScreen() {
                 </ScrollView>
               )}
               <TouchableOpacity style={{ ...BTN, margin: 12, marginTop: 4, backgroundColor: C.blue }} onPress={() => setBoardHelpOpen(false)}>
-                <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{t.closeBtn}</T>
+                <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{t.closeBtn}</T>
               </TouchableOpacity>
           </View>
         </View>
@@ -8565,7 +8638,7 @@ export default function HomeScreen() {
           <View style={{ maxHeight: '92%', backgroundColor: C.white, borderTopStartRadius: 24, borderTopEndRadius: 24, paddingTop: 16, paddingBottom: insets.bottom }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, marginBottom: 6 }}>
               <HeaderButton label={trNow('closeBtn')} accessibilityLabel={t.closeBtn} onDark={false} onPress={() => setFilterVisible(false)} />
-              <T style={{ flex: 1, fontSize: 18, fontWeight: '900', color: C.blue, textAlign: 'center' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{t.filterTitle}</T>
+              <T style={{ flex: 1, marginHorizontal: 8, fontSize: 18, fontWeight: '900', color: C.blue, textAlign: 'center' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{t.filterTitle}</T>
               {/* The same shape as "סגור" opposite it (30.11.2026); the ↺ was the last icon here. */}
               <HeaderButton label={t.filterReset} onDark={false} onPress={() => { setFilterMinRating(0); setFilterMaxPrice(999); setFilterAvailOnly(false); setFilterTypes([]); setFilterCity(''); setRegion('all'); setFreeOnly(false); showToast(t.filterReset, 'info'); }} />
             </View>
@@ -8672,7 +8745,7 @@ export default function HomeScreen() {
               </T>
             </View>
             <TouchableOpacity accessibilityRole="button" style={{ ...BTN, backgroundColor: C.blue }} onPress={() => setFilterVisible(false)}>
-              <T style={{ color: C.white, fontSize: 15, fontWeight: '800' }}>{(t as any).showLabel ?? 'הצג'} {filtered.length}</T>
+              <T style={{ color: C.white, fontSize: 15, fontWeight: '800', textAlign: 'center' }}>{(t as any).showLabel ?? 'הצג'} {filtered.length}</T>
             </TouchableOpacity>
             </ScrollView>
           </View>
@@ -8742,13 +8815,13 @@ export default function HomeScreen() {
                 style={{ ...BTN, flex: 1, backgroundColor: '#10B981' }}
                 onPress={() => { const id = urgentPopupReq?.id; setUrgentPopupReq(null); if (id) router.push({ pathname: '/profile', params: { tab: 'urgent', acceptReqId: id } }); }}
               >
-                <T style={{ color: '#fff', fontWeight: '800', fontSize: 15 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{trNow('enterChatApprove')}</T>
+                <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{trNow('enterChatApprove')}</T>
               </TouchableOpacity>
               <TouchableOpacity
                 style={{ ...BTN, flex: 1, backgroundColor: '#FEE2E2', borderWidth: 1.5, borderColor: '#FCA5A5' }}
                 onPress={() => setUrgentPopupReq(null)}
               >
-                <T style={{ color: '#DC2626', fontWeight: '800', fontSize: 15 }}>{t.rejectBtn}</T>
+                <T style={{ color: '#DC2626', fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{t.rejectBtn}</T>
               </TouchableOpacity>
             </View>
           </View>
@@ -8773,7 +8846,7 @@ export default function HomeScreen() {
                 <View style={{ marginBottom: 18, gap: 5 }}>
                   {!!b.clientName && <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, textAlign: 'right' }}>{b.clientName}</T>}
                   {!!svc && <T style={{ fontSize: 14, color: C.textDark, textAlign: 'right' }}>{svc}</T>}
-                  {(!!b.bookingDate || !!b.startTime) && <T style={{ fontSize: 14, color: C.textDark, textAlign: 'right' }}>{b.bookingDate || ''}{b.startTime ? ` · ${b.startTime}` : ''}</T>}
+                  {(!!b.bookingDate || !!b.startTime) && <T style={{ fontSize: 14, color: C.textDark, textAlign: 'right' }}>{b.bookingDate ? formatJobDate(String(b.bookingDate)) : ''}{b.startTime ? ` · ${b.startTime}` : ''}</T>}
                   {!!b.hours && <T style={{ fontSize: 14, color: C.textDark, textAlign: 'right' }}>{b.hours} {t.hoursUnit || 'שעות'}</T>}
                   {!!(b.address || b.addrCity) && <T style={{ fontSize: 14, color: C.textDark, textAlign: 'right' }}>{(b.address ? addressText(b.address, trLang()) : '') || cityOf(t, b.addrCity)}</T>}
                   {!!pay && <T style={{ fontSize: 14, color: C.textDark, textAlign: 'right' }}>{pay}</T>}
@@ -8786,13 +8859,13 @@ export default function HomeScreen() {
                 style={{ ...BTN, flex: 1, backgroundColor: '#10B981' }}
                 onPress={() => { const id = newBookingModal?.id; setNewBookingModal(null); markPendingSeen(); if (id) router.push({ pathname: '/profile', params: { tab: 'bookings', confirmBookingId: id } }); }}
               >
-                <T style={{ color: '#fff', fontWeight: '800', fontSize: 15 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{`${trNow('enterChatApprove')}`}</T>
+                <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{`${trNow('enterChatApprove')}`}</T>
               </TouchableOpacity>
               <TouchableOpacity
                 style={{ ...BTN, flex: 0.6, backgroundColor: '#EEF4FB', borderWidth: 1.5, borderColor: C.blueBorder }}
                 onPress={() => setNewBookingModal(null)}
               >
-                <T style={{ color: C.blueDark, fontWeight: '800', fontSize: 15 }}>{t.closeBtn || 'סגור'}</T>
+                <T style={{ color: C.blueDark, fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{t.closeBtn || 'סגור'}</T>
               </TouchableOpacity>
             </View>
           </View>
@@ -8839,7 +8912,7 @@ export default function HomeScreen() {
               onPress={handleMandatoryReviewSubmit}
               disabled={mandatoryStars === 0 || mandatorySubmitting}
             >
-              <T style={{ fontSize: 15, fontWeight: '800', color: C.white }}>
+              <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>
                 {mandatorySubmitting ? '...' : t.reviewSubmitNow}
               </T>
             </TouchableOpacity>
@@ -8852,7 +8925,7 @@ export default function HomeScreen() {
                 setShowMandatoryReview(false); setIsBlocked(false); setMandatoryStars(0); setMandatoryComment('');
               }}
             >
-              <T style={{ fontSize: 14, fontWeight: '700', color: C.textSub }}>{trNow('laterBtn')}</T>
+              <T style={{ fontSize: 14, fontWeight: '700', color: C.textSub, textAlign: 'center' }}>{trNow('laterBtn')}</T>
             </TouchableOpacity>
           </View>
         </View>
@@ -8967,7 +9040,7 @@ export default function HomeScreen() {
 
             {/* Back out by itself: big and plain, in the app's blue (Ofek, 16.12.2026). */}
             {cancelledBack && (
-              <View style={{ width: '100%', flexDirection: isRTL ? 'row-reverse' : 'row', alignItems: 'center', gap: 12, backgroundColor: C.blueLight, borderWidth: 1.5, borderColor: C.blueBorder, borderRadius: 16, padding: 16 }}>
+              <View style={{ width: '100%', flexDirection: 'row-reverse', alignItems: 'center', gap: 12, backgroundColor: C.blueLight, borderWidth: 1.5, borderColor: C.blueBorder, borderRadius: 16, padding: 16 }}>
                 <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: C.blue, alignItems: 'center', justifyContent: 'center' }}>
                   <MaterialIcons name="check" size={26} color="#fff" />
                 </View>
@@ -9128,19 +9201,19 @@ export default function HomeScreen() {
             style={{ ...BTN, backgroundColor: C.blue, paddingHorizontal: 40 }}
             onPress={() => setShowMandatoryReview(true)}
           >
-            <T style={{ fontSize: 15, fontWeight: '800', color: C.white }}>{t.reviewSubmitNow}</T>
+            <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>{t.reviewSubmitNow}</T>
           </TouchableOpacity>
         </View>
       )}
 
       {/* ── מודל ניקוי דחוף ── */}
       <Modal visible={urgentOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={closeUrgentSheet}>
-        <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
+        <SafeAreaView style={[{ flex: 1, backgroundColor: C.bluePale }, modalTop(insets)]}>
           {/* Header */}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#7C3AED', padding: 16 }}>
             {/* ✕ תמיד, גם כשהבקשה ממתינה: הסגירה לא נוגעת בבקשה, היא נשארת בחוץ */}
             <HeaderButton label={trNow('closeBtn')} accessibilityLabel={t.closeBtn} onPress={closeUrgentSheet} />
-            <T style={{ fontSize: 17, fontWeight: '900', color: C.white }}>{t.urgentTitle}</T>
+            <T style={{ fontSize: 17, fontWeight: '900', color: C.white, flex: 1, marginHorizontal: 8, textAlign: 'center' }} numberOfLines={2}>{t.urgentTitle}</T>
             <View style={{ width: 72 }} />
           </View>
 
@@ -9168,13 +9241,13 @@ export default function HomeScreen() {
                     style={pendingBtn('#EDE9FE', '#DDD6FE')}
                     onPress={handleEditUrgent}
                   >
-                    <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 14, fontWeight: '800', color: '#6D28D9' }}>{(t as any).urgentEditBtn ?? 'עריכת הבקשה'}</T>
+                    <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 14, fontWeight: '800', color: '#6D28D9', textAlign: 'center' }}>{(t as any).urgentEditBtn ?? 'עריכת הבקשה'}</T>
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={pendingBtn('#FEE2E2', '#FCA5A5')}
                     onPress={handleCancelUrgent}
                   >
-                    <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 14, fontWeight: '800', color: '#EF4444' }}>{t.urgentCancelBtn}</T>
+                    <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 14, fontWeight: '800', color: '#EF4444', textAlign: 'center' }}>{t.urgentCancelBtn}</T>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -9191,14 +9264,14 @@ export default function HomeScreen() {
                     style={{ ...BTN, backgroundColor: C.white, paddingHorizontal: 30, borderWidth: 1.5, borderColor: C.green }}
                     onPress={() => { const uid2 = urgentFoundUid, name2 = urgentFoundName; setUrgentOpen(false); setUrgentFoundName(''); setUrgentFoundUid(''); setUrgentRequestId(null); setUrgentAddress(''); setUrgentServiceTypes([]); setUrgentServiceDropOpen(false); setUrgentPhotos([]); setUrgentNotes(''); setTimeout(() => openClientChat(uid2, name2), 400); }}
                   >
-                    <T style={{ fontSize: 15, fontWeight: '800', color: '#065F46' }}>{t.chatBtn}</T>
+                    <T style={{ fontSize: 15, fontWeight: '800', color: '#065F46', textAlign: 'center' }}>{t.chatBtn}</T>
                   </TouchableOpacity>
                 )}
                 <TouchableOpacity
                   style={{ ...BTN, backgroundColor: C.green, paddingHorizontal: 36, marginTop: 6 }}
                   onPress={() => { setUrgentOpen(false); setUrgentFoundName(''); setUrgentRequestId(null); setUrgentAddress(''); setUrgentServiceTypes([]); setUrgentServiceDropOpen(false); setUrgentPhotos([]); setUrgentNotes(''); }}
                 >
-                  <T style={{ fontSize: 15, fontWeight: '800', color: C.white }}>{t.closeBtn}</T>
+                  <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>{t.closeBtn}</T>
                 </TouchableOpacity>
               </View>
             )}
@@ -9234,7 +9307,7 @@ export default function HomeScreen() {
                             accessibilityState={{ checked: sel }}
                             style={{ width: '48.5%', minHeight: 42, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, borderRadius: 12, borderWidth: 1.5, borderColor: sel ? '#7C3AED' : C.blueBorder, backgroundColor: sel ? '#7C3AED' : C.white }}
                           >
-                            <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 13, fontWeight: '700', color: sel ? '#fff' : C.textDark }}>{stripEmoji(String(t.types[tp] || tp))}</T>
+                            <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 13, fontWeight: '700', color: sel ? '#fff' : C.textDark, textAlign: 'center' }}>{stripEmoji(String(t.types[tp] || tp))}</T>
                           </TouchableOpacity>
                         );
                       })}
@@ -9257,7 +9330,7 @@ export default function HomeScreen() {
                           style={{ flex: 1, minHeight: 46, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2, borderRadius: 12, borderWidth: 1.5, backgroundColor: urgentDate === opt.key ? '#7C3AED' : C.white, borderColor: urgentDate === opt.key ? '#7C3AED' : C.blueBorder, opacity: opt.key === 'today' && urgentTodayIsClosed ? 0.4 : 1 }}
                           onPress={() => setUrgentDate(opt.key)}
                         >
-                          <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={{ fontSize: 13, fontWeight: '800', color: urgentDate === opt.key ? '#fff' : C.textDark }}>{opt.label}</T>
+                          <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={{ fontSize: 13, fontWeight: '800', color: urgentDate === opt.key ? '#fff' : C.textDark, textAlign: 'center' }}>{opt.label}</T>
                         </TouchableOpacity>
                       ))}
                     </View>
@@ -9283,7 +9356,7 @@ export default function HomeScreen() {
                         activeOpacity={0.8}
                         style={{ flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 10, borderWidth: 1.5, backgroundColor: urgentMaxPrice === p ? '#7C3AED' : C.white, borderColor: urgentMaxPrice === p ? '#7C3AED' : C.blueBorder }}
                       >
-                        <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 12, fontWeight: '800', color: urgentMaxPrice === p ? '#fff' : C.textDark }}>₪{p}</T>
+                        <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 12, fontWeight: '800', color: urgentMaxPrice === p ? '#fff' : C.textDark, textAlign: 'center' }}>₪{p}</T>
                       </TouchableOpacity>
                     ))}
                   </View>
@@ -9379,7 +9452,7 @@ export default function HomeScreen() {
               >
                 {urgentSending
                   ? <ActivityIndicator color="#fff" />
-                  : <T style={{ fontSize: 15, fontWeight: '800', color: C.white }}>{t.urgentSendBtn}</T>
+                  : <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>{t.urgentSendBtn}</T>
                 }
               </TouchableOpacity>
             </View>
@@ -9390,10 +9463,10 @@ export default function HomeScreen() {
 
       {/* ── מודל דיווח ── */}
       <Modal visible={reportOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setReportOpen(false)}>
-        <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
+        <SafeAreaView style={[{ flex: 1, backgroundColor: C.bluePale }, modalTop(insets)]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: C.blueDark, padding: 16 }}>
             <HeaderButton label={trNow('closeBtn')} onPress={() => setReportOpen(false)} />
-            <T style={{ fontSize: 16, fontWeight: '800', color: C.white }}>{t.reportTitle}</T>
+            <T style={{ fontSize: 16, fontWeight: '800', color: C.white, flex: 1, marginHorizontal: 8, textAlign: 'center' }} numberOfLines={2}>{t.reportTitle}</T>
             <View style={{ width: 72 }} />
           </View>
           <ScrollView contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: insets.bottom + 16 }}>
@@ -9408,7 +9481,7 @@ export default function HomeScreen() {
                   onPress={() => setReportType(opt.key)}
                   style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 12, backgroundColor: reportType === opt.key ? C.blue : C.white, borderRadius: 12, padding: 14, borderWidth: 1.5, borderColor: reportType === opt.key ? C.blue : C.grayBorder }}
                 >
-                  <T style={{ fontSize: 15, fontWeight: '700', color: reportType === opt.key ? C.white : C.textDark }}>{opt.label}</T>
+                  <T style={{ fontSize: 15, fontWeight: '700', color: reportType === opt.key ? C.white : C.textDark, textAlign: 'center' }}>{opt.label}</T>
                 </TouchableOpacity>
               ))}
             </View>
@@ -9432,11 +9505,11 @@ export default function HomeScreen() {
               multiline
             />
             <TouchableOpacity
-              style={{ ...BTN, backgroundColor: reportDesc.trim() ? '#EF4444' : C.grayBorder }}
+              style={{ ...BTN, backgroundColor: reportDesc.trim() ? '#EF4444' : '#94A3B8' }}
               onPress={handleSendReport}
               disabled={!reportDesc.trim() || reportSending}
             >
-              <T style={{ fontSize: 15, fontWeight: '800', color: C.white }}>{reportSending ? '...' : t.reportSubmit}</T>
+              <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>{reportSending ? '...' : t.reportSubmit}</T>
             </TouchableOpacity>
           </ScrollView>
         </SafeAreaView>
@@ -9530,9 +9603,9 @@ function createS(c: AppColors) {
   jobNote:          { fontSize: 13, color: c.textSub, textAlign: 'right', lineHeight: 19 },
   jobBtn:           { ...BTN_SM, flex: 1, paddingHorizontal: 6 },
   jobBtnPrimary:    { backgroundColor: c.green },
-  jobBtnPrimaryText:{ color: '#fff', fontWeight: '800', fontSize: 13 },
+  jobBtnPrimaryText:{ color: '#fff', fontWeight: '800', fontSize: 13, textAlign: 'center' },
   jobBtnGhost:      { backgroundColor: c.white, borderWidth: 1.5, borderColor: c.blueBorder },
-  jobBtnGhostText:  { color: c.blue, fontWeight: '800', fontSize: 13 },
+  jobBtnGhostText:  { color: c.blue, fontWeight: '800', fontSize: 13, textAlign: 'center' },
   jobBtnDismiss:    { flex: 0, width: 40, paddingHorizontal: 0, backgroundColor: c.grayBg },
   pinHead:      { alignItems: 'center', justifyContent: 'center', borderWidth: 2.5, borderColor: c.white, elevation: 6, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.3, shadowRadius: 3 },
   pinTail:      { width: 0, height: 0, borderStartWidth: 7, borderEndWidth: 7, borderTopWidth: 10, borderStartColor: 'transparent', borderEndColor: 'transparent', marginTop: -1 },
@@ -9632,15 +9705,15 @@ function createS(c: AppColors) {
   areaPillText: { fontSize: 12, fontWeight: '700', color: c.blue },
   payPill:      { backgroundColor: c.blue, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6 },
   payPillText:  { fontSize: 12, fontWeight: '600', color: c.white },
-  seeAllBtn:    { fontSize: 13, color: c.blue, fontWeight: '700' },
+  seeAllBtn:    { fontSize: 13, color: c.blue, fontWeight: '700', textAlign: 'center' },
   allReviewsBtn:     { ...BTN_SM, backgroundColor: c.blueLight, marginTop: 8, borderWidth: 1, borderColor: c.blueBorder },
-  allReviewsBtnText: { fontSize: 13, fontWeight: '800', color: c.blue },
+  allReviewsBtnText: { fontSize: 13, fontWeight: '800', color: c.blue, textAlign: 'center' },
   profileFooter:     { flexDirection: 'row', gap: 10, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 6, backgroundColor: c.bluePale, borderTopWidth: 1, borderColor: c.blueBorder },
   footerChat:   { ...BTN, flex: 1, backgroundColor: c.blueLight, borderWidth: 1, borderColor: c.blueBorder },
-  footerChatText: { fontSize: 15, fontWeight: '800', color: c.blue },
+  footerChatText: { fontSize: 15, fontWeight: '800', color: c.blue, textAlign: 'center' },
   // Green, like "take the job": the one action each screen is there for.
   footerBook:   { ...BTN, flex: 2, backgroundColor: c.green },
-  footerBookText: { fontSize: 15, fontWeight: '800', color: c.white },
+  footerBookText: { fontSize: 15, fontWeight: '800', color: c.white, textAlign: 'center' },
   availBadge:   { backgroundColor: c.greenBg, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6 },
   availBadgeOff:{ backgroundColor: 'rgba(255,255,255,0.15)' },
   availBadgeText: { fontSize: 12, fontWeight: '700', color: c.green },
@@ -9681,11 +9754,6 @@ function createS(c: AppColors) {
   bubble:       { maxWidth: '80%', padding: 12, borderRadius: 16 },
   bubbleClient: { backgroundColor: c.white, borderWidth: 1, borderColor: c.blueBorder },
   bubbleCleaner:{ backgroundColor: c.blue },
-  bitCard:      { backgroundColor: '#EEF6FF', borderRadius: 14, padding: 14, marginVertical: 4, borderWidth: 1.5, borderColor: '#3B82F6', minWidth: 160, alignItems: 'center' },
-  bitCardTitle: { fontSize: 13, fontWeight: '700', color: '#1D4ED8', marginBottom: 4 },
-  bitCardAmount:{ fontSize: 24, fontWeight: '900', color: '#1D4ED8', marginBottom: 10 },
-  bitBtn:       { ...BTN, backgroundColor: '#2563EB', paddingHorizontal: 20 },
-  bitBtnText:   { fontSize: 15, fontWeight: '800', color: '#FFFFFF', textAlign: 'center' },
   chatRow:      { flexDirection: 'row', gap: 8, padding: 12, backgroundColor: c.white, borderTopWidth: 1, borderColor: c.blueBorder, alignItems: 'center' },
   chatField:    { backgroundColor: c.bluePale, borderRadius: CHAT_FIELD_RADIUS, borderWidth: 1, borderColor: c.blueBorder },
   sendBtn:      { ...CHAT_BTN, backgroundColor: c.blue },

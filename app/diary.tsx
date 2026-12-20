@@ -18,7 +18,7 @@ import {
   View, ScrollView, TouchableOpacity, Modal, Alert, Platform, StatusBar, KeyboardAvoidingView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import {
   collection, query, where, onSnapshot, doc, updateDoc, deleteDoc, writeBatch,
 } from 'firebase/firestore';
@@ -81,11 +81,11 @@ function Stepper({ C, value, onMinus, onPlus, compact }: { C: AppColors; value: 
   return (
     <View style={{ flex: compact ? 1 : undefined, flexDirection: 'row', direction: 'ltr', alignItems: 'center', borderWidth: 1, borderColor: C.blueBorder, borderRadius: 12, overflow: 'hidden', backgroundColor: C.white }}>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel="−" onPress={onMinus} style={{ paddingHorizontal: pad, paddingVertical: 10, backgroundColor: C.blueLight }}>
-        <T style={{ fontSize: 18, fontWeight: '900', color: C.blue }}>−</T>
+        <T style={{ fontSize: 18, fontWeight: '900', color: C.blue, textAlign: 'center' }}>−</T>
       </TouchableOpacity>
       <T style={{ flex: 1, textAlign: 'center', fontSize: 15, fontWeight: '800', color: C.textDark }}>{value}</T>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel="+" onPress={onPlus} style={{ paddingHorizontal: pad, paddingVertical: 10, backgroundColor: C.blueLight }}>
-        <T style={{ fontSize: 18, fontWeight: '900', color: C.blue }}>+</T>
+        <T style={{ fontSize: 18, fontWeight: '900', color: C.blue, textAlign: 'center' }}>+</T>
       </TouchableOpacity>
     </View>
   );
@@ -96,7 +96,8 @@ function Label({ C, children }: { C: AppColors; children: React.ReactNode }) {
 }
 
 export default function DiaryScreen() {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const rtl = lang === 'he' || lang === 'ar';
   const tt = t as any;
   const C = useAppColors();
   const insets = useSafeAreaInsets();
@@ -114,7 +115,9 @@ export default function DiaryScreen() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [view, setView] = useState<CalView>('day');
-  const [sel, setSel] = useState(today);
+  // A day to open on: the line above her active bookings leads to its block.
+  const { day: askedDay } = useLocalSearchParams<{ day?: string }>();
+  const [sel, setSel] = useState(/^20\d{2}-\d{2}-\d{2}$/.test(String(askedDay ?? '')) ? String(askedDay) : today);
 
   useEffect(() => {
     if (!uid) return;
@@ -520,8 +523,10 @@ export default function DiaryScreen() {
   const navBtn = (dir: 1 | -1) => (
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={dir < 0 ? (tt.diaryPrev ?? 'הקודם') : (tt.diaryNext ?? 'הבא')} onPress={() => move(dir)}
       style={{ width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: C.blueLight }}>
-      {/* The earlier days lie to the right, as the days run in Hebrew. */}
-      <T style={{ fontSize: 20, fontWeight: '900', color: C.blue }}>{dir < 0 ? '›' : '‹'}</T>
+      {/* The earlier days lie to the right in Hebrew and Arabic, to the left in
+          the other languages: the row is mirrored there, the arrow itself is
+          not. Between left-to-right marks, or right to left it is drawn mirrored. */}
+      <T style={{ fontSize: 20, fontWeight: '900', color: C.blue, textAlign: 'center' }}>{(dir < 0) === rtl ? '\u200E›\u200E' : '\u200E‹\u200E'}</T>
     </TouchableOpacity>
   );
 
@@ -577,7 +582,7 @@ export default function DiaryScreen() {
         {/* Blocking hours, said plainly: hers alone, and closed to clients (Ofek, 12.12.2026). */}
         <View style={{ gap: 6 }}>
           <TouchableOpacity accessibilityRole="button" onPress={() => openNew()} style={{ ...BTN, backgroundColor: C.blue }}>
-            <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>＋ {tt.diaryAddBlockBtn ?? 'חסימת שעות לעבודה פרטית'}</T>
+            <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>＋ {tt.diaryAddBlockBtn ?? 'חסימת שעות לעבודה פרטית'}</T>
           </TouchableOpacity>
           <T style={{ fontSize: 12, color: C.textSub, textAlign: 'center', lineHeight: 18 }}>{tt.diaryAddHint ?? 'רק אתה רואה את החסימות. בשעות האלה לקוחות לא יוכלו להזמין אותך.'}</T>
         </View>
@@ -592,7 +597,7 @@ export default function DiaryScreen() {
             {(['day', 'week', 'month'] as CalView[]).map(v => (
               <TouchableOpacity key={v} accessibilityRole="tab" accessibilityState={{ selected: view === v }} onPress={() => setView(v)}
                 style={{ flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: 10, backgroundColor: view === v ? C.white : 'transparent' }}>
-                <T style={{ fontSize: 14, fontWeight: view === v ? '900' : '700', color: view === v ? C.blueDark : C.textSub }}>{viewLabel(v)}</T>
+                <T style={{ fontSize: 14, fontWeight: view === v ? '900' : '700', color: view === v ? C.blueDark : C.textSub, textAlign: 'center' }}>{viewLabel(v)}</T>
               </TouchableOpacity>
             ))}
           </View>
@@ -602,7 +607,7 @@ export default function DiaryScreen() {
             <T style={{ flex: 1, textAlign: 'center', fontSize: 15, fontWeight: '900', color: C.textDark }}>{navTitle}</T>
             {!showsToday && (
               <TouchableOpacity accessibilityRole="button" onPress={() => setSel(today)} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: C.blueBorder }}>
-                <T style={{ fontSize: 12, fontWeight: '800', color: C.blue }}>{tt.diaryToday ?? 'היום'}</T>
+                <T style={{ fontSize: 12, fontWeight: '800', color: C.blue, textAlign: 'center' }}>{tt.diaryToday ?? 'היום'}</T>
               </TouchableOpacity>
             )}
             {navBtn(1)}
@@ -661,7 +666,7 @@ export default function DiaryScreen() {
                           {form.rows.length > 1 && (
                             <TouchableOpacity accessibilityRole="button" accessibilityLabel={tt.diaryRemoveBlock ?? 'הסרת החסימה'} hitSlop={10}
                               onPress={() => setForm(f => f && { ...f, rows: f.rows.filter((_, j) => j !== i) })}>
-                              <T style={{ fontSize: 18, color: C.textSub, fontWeight: '800' }}>✕</T>
+                              <T style={{ fontSize: 18, color: C.textSub, fontWeight: '800', textAlign: 'center' }}>✕</T>
                             </TouchableOpacity>
                           )}
                         </View>
@@ -674,14 +679,16 @@ export default function DiaryScreen() {
                               <TouchableOpacity key={wd} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={dayNames[wd]}
                                 onPress={() => setRow(i, { days: on ? r.days.filter(x => x !== wd) : [...r.days, wd] })}
                                 style={{ minWidth: 38, height: 38, paddingHorizontal: 4, borderRadius: 19, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: on ? C.blueDark : C.blueBorder, backgroundColor: on ? C.blueDark : C.white }}>
-                                <T style={{ fontSize: 13, fontWeight: '800', color: on ? '#fff' : C.textDark }}>{d}</T>
+                                <T style={{ fontSize: 13, fontWeight: '800', color: on ? '#fff' : C.textDark, textAlign: 'center' }}>{d}</T>
                               </TouchableOpacity>
                             );
                           })}
                         </View>
                       )}
-                      {/* From on the reading side: right in Hebrew and Arabic, left in the rest — "12:00 until 09:00" read backwards in English. */}
-                      <View style={{ flexDirection: ['he', 'ar'].includes(trLang()) ? 'row-reverse' : 'row', alignItems: 'center', gap: 6 }}>
+                      {/* From on the reading side: right in Hebrew and Arabic, left in the rest, where
+                          the whole tree is mirrored (LayoutDirection). Turning the row as well put
+                          it back to "12:00 until 09:00". */}
+                      <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6 }}>
                         <Stepper C={C} compact value={r.start}
                           onMinus={() => setRow(i, { start: step30(r.start, -30, 0, 23 * 60 + 30) })}
                           onPlus={() => setRow(i, { start: step30(r.start, 30, 0, 23 * 60 + 30) })} />
@@ -697,7 +704,7 @@ export default function DiaryScreen() {
                     <TouchableOpacity accessibilityRole="button"
                       onPress={() => setForm(f => f && { ...f, rows: [...f.rows, { ...f.rows[f.rows.length - 1], days: [] }] })}
                       style={{ borderWidth: 1.5, borderStyle: 'dashed', borderColor: C.blueBorder, borderRadius: 14, paddingVertical: 12, alignItems: 'center' }}>
-                      <T style={{ fontSize: 14, fontWeight: '800', color: C.blue }}>＋ {tt.diaryAddAnother ?? 'הוספת חסימה נוספת'}</T>
+                      <T style={{ fontSize: 14, fontWeight: '800', color: C.blue, textAlign: 'center' }}>＋ {tt.diaryAddAnother ?? 'הוספת חסימה נוספת'}</T>
                     </TouchableOpacity>
                   )}
 
@@ -706,8 +713,8 @@ export default function DiaryScreen() {
                     <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
                       {(['once', 'weekly', 'biweekly'] as DiaryRepeat[]).map(rp => (
                         <TouchableOpacity key={rp} accessibilityRole="button" accessibilityState={{ selected: form.repeat === rp }} onPress={() => setForm(f => f && { ...f, repeat: rp })}
-                          style={{ flex: 1, borderRadius: 999, borderWidth: 1.5, borderColor: form.repeat === rp ? C.blue : C.blueBorder, backgroundColor: form.repeat === rp ? C.blueLight : C.white, paddingVertical: 9, alignItems: 'center' }}>
-                          <T style={{ fontSize: 13, fontWeight: '800', color: form.repeat === rp ? C.blue : C.textDark }}>
+                          style={{ flex: 1, borderRadius: 999, borderWidth: 1.5, borderColor: form.repeat === rp ? C.blue : C.blueBorder, backgroundColor: form.repeat === rp ? C.blueLight : C.white, paddingVertical: 9, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' }}>
+                          <T style={{ fontSize: 13, fontWeight: '800', color: form.repeat === rp ? C.blue : C.textDark, textAlign: 'center' }}>
                             {rp === 'once' ? (tt.diaryOnce ?? 'חד-פעמי') : rp === 'weekly' ? (tt.diaryWeekly ?? 'כל שבוע') : (tt.diaryBiweekly ?? 'כל שבועיים')}
                           </T>
                         </TouchableOpacity>
@@ -717,23 +724,23 @@ export default function DiaryScreen() {
 
                   {!!formError && <T style={{ fontSize: 13, color: C.error, textAlign: 'right' }} accessibilityLiveRegion="polite">{formError}</T>}
                   <TouchableOpacity accessibilityRole="button" disabled={saving} onPress={save} style={{ ...BTN, backgroundColor: saving ? C.textSub : C.blue, marginTop: 4 }}>
-                    <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{saving ? '…' : saveLabel}</T>
+                    <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{saving ? '…' : saveLabel}</T>
                   </TouchableOpacity>
                   {!!plannedLine && <T style={{ fontSize: 12, color: C.textSub, textAlign: 'center', lineHeight: 18 }}>{plannedLine}</T>}
                   {!!form.id && form.repeat !== 'once' && !!form.occurrence && (
                     <TouchableOpacity accessibilityRole="button" onPress={skipOne} style={{ ...BTN, borderWidth: 1.5, borderColor: C.blueBorder }}>
-                      <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark }}>
+                      <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, textAlign: 'center' }}>
                         {String(tt.diarySkipOne ?? 'לשחרר רק את {date}').replace('{date}', formatJobDate(form.occurrence))}
                       </T>
                     </TouchableOpacity>
                   )}
                   {!!form.id && (
                     <TouchableOpacity accessibilityRole="button" onPress={remove} style={{ paddingVertical: 12, alignItems: 'center' }}>
-                      <T style={{ fontSize: 14, fontWeight: '800', color: C.error }}>{tt.diaryDelete ?? 'מחיקה'}</T>
+                      <T style={{ fontSize: 14, fontWeight: '800', color: C.error, textAlign: 'center' }}>{tt.diaryDelete ?? 'מחיקה'}</T>
                     </TouchableOpacity>
                   )}
                   <TouchableOpacity accessibilityRole="button" onPress={() => setForm(null)} style={{ paddingVertical: 10, alignItems: 'center' }}>
-                    <T style={{ fontSize: 14, color: C.textSub, fontWeight: '700' }}>{t.cancel}</T>
+                    <T style={{ fontSize: 14, color: C.textSub, fontWeight: '700', textAlign: 'center' }}>{t.cancel}</T>
                   </TouchableOpacity>
                 </>
               )}

@@ -1,3 +1,4 @@
+import { takeTurn } from '../lib/crossing';
 import { addressText } from '../lib/addressText';
 import { isRtlNow, trNow, trLang } from '../lib/trNow';
 import React, { useState, useEffect, useRef } from 'react';
@@ -22,10 +23,11 @@ import { releaseUrgentRequest } from '../lib/urgentRelease';
 import { bookingBusyWindow, windowsOverlap } from '../lib/jobUtils';
 import { addBookingToCalendar, removeBookingFromCalendar } from '../lib/calendarSync';
 import { logError } from '../lib/logError';
+import { BitCard } from '../lib/BitCard';
 import { notify } from '../lib/notify';
 import { SeriesApproveBox, useOwnBusyWindows } from '../lib/SeriesUI';
 import { isRecurring } from '../lib/recurringSeries';
-import { fetchBookingDetails } from '../lib/bookingDetails';
+import { fetchDetailsWhenReadable } from '../lib/bookingDetails';
 // Firebase Storage לא נדרש — תמונות ואודיו נשמרים כ-base64 ב-Firestore
 import { pickPhotoUri } from '../lib/JobPhotos';
 import * as ImageManipulator from 'expo-image-manipulator';
@@ -84,6 +86,9 @@ function createS(c: AppColors) {
 }
 
 // ─── Inline Chat Modal ────────────────────────────────────────────────────────
+/** "2026-12-28" as people write it: 28/12/2026. */
+const dmy = (d: unknown) => String(d || '').split('-').reverse().join('/') || '—';
+
 function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDecided }: any) {
   const { t, flipSide, isRTL } = useLanguage();
   const C = useAppColors();
@@ -131,8 +136,12 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
         // The bar the claim message sends the cleaner to had no address, and
         // approving from it added a calendar event without one. Fold the
         // private half in, but only onto the same booking still showing.
+        // Through fetchDetailsWhenReadable: the rules give her the street only
+        // once she has said yes, so a plain read of a request still waiting
+        // for her was refused on every open of the chat (sweep 20.12.2026).
+        // The diary event fetches it itself after the approval.
         if (first && !first.address) {
-          fetchBookingDetails(first.id)
+          fetchDetailsWhenReadable(first)
             .then(d => setPendingBooking((cur: any) => (cur?.id === first.id ? { ...cur, ...d } : cur)))
             .catch(err => logError('messages:pendingDetails', err));
         }
@@ -157,9 +166,13 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
     });
   };
 
+  // One approval after the other (lib/crossing); both buttons rest meanwhile.
   const decide = async (approve: boolean) => {
-    const b = pendingBooking;
-    if (!b || deciding) return;
+    if (!pendingBooking || deciding) return;
+    setDeciding(true);
+    try { await takeTurn(() => decideNow(pendingBooking, approve)); } finally { setDeciding(false); }
+  };
+  const decideNow = async (b: any, approve: boolean) => {
 
     // אותה בדיקת חפיפה שיש במסך האישור. בלעדיה אפשר היה לאשר מכאן עבודה
     // שנייה על אותה שעה בלי שום אזהרה — שני לקוחות, אותה שעה, מנקה אחת.
@@ -193,7 +206,6 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
       }
     }
 
-    setDeciding(true);
     try {
       if (approve) {
         await updateDoc(doc(db, 'bookings', b.id), { status: 'confirmed' });
@@ -220,8 +232,6 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
     } catch (err) {
       logError('messages:decide', err);
       Alert.alert(t.error, (t as any).genericError ?? 'שגיאה');
-    } finally {
-      setDeciding(false);
     }
   };
 
@@ -523,6 +533,9 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={requestClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
+        {/* Android: this window starts at the top of the screen, and the screen's
+            own white clock was lost on its light strip. */}
+        {Platform.OS === 'android' && <StatusBar barStyle="dark-content" />}
 
         {/* ── Header ── */}
         {msgSelecting ? (
@@ -579,7 +592,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                   return (
                     <View style={{ gap: 2 }}>
                       <T style={{ fontSize: 13, fontWeight: '800', color: '#1C1917', textAlign: 'right' }} numberOfLines={1}>
-                        {b.clientName || '—'} · {b.bookingDate || '—'} {b.startTime || ''} · ₪{b.total ?? '—'}
+                        {b.clientName || '—'} · {dmy(b.bookingDate)} {b.startTime || ''} · ₪{b.total ?? '—'}
                       </T>
                       {offHours}
                     </View>
@@ -604,7 +617,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                     </View>
                     {!!svc && <T style={{ fontSize: 13, color: '#1C1917', textAlign: 'right' }}>{svc}</T>}
                     <T style={{ fontSize: 13, color: '#44403C', textAlign: 'right' }}>
-                      {b.bookingDate || '—'}  {b.startTime || '--:--'}  {b.hours ?? '—'} {t.hoursUnit}{pay ? `  ${pay}` : ''}
+                      {dmy(b.bookingDate)}  {b.startTime || '--:--'}  {b.hours ?? '—'} {t.hoursUnit}{pay ? `  ${pay}` : ''}
                     </T>
                     {/* As the approval screen on the profile: the town, then that the
                         address comes after the yes (Ofek, 12.12.2026 — here it said "—"). */}
@@ -636,7 +649,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                   style={{ ...BTN, flex: 1, backgroundColor: deciding ? '#9CA3AF' : '#16A34A' }}
                   onPress={() => decide(true)}
                 >
-                  <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>{pendingSeries ? trNow('serApproveBtn') : t.approveBookingBtn}</T>
+                  <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{pendingSeries ? trNow('serApproveBtn') : t.approveBookingBtn}</T>
                 </TouchableOpacity>
                 <TouchableOpacity
                   disabled={deciding}
@@ -658,7 +671,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                     );
                   }}
                 >
-                  <T style={{ fontSize: 15, fontWeight: '800', color: '#EF4444' }}>{t.rejectBtn}</T>
+                  <T style={{ fontSize: 15, fontWeight: '800', color: '#EF4444', textAlign: 'center' }}>{t.rejectBtn}</T>
                 </TouchableOpacity>
               </View>
             </View>
@@ -722,6 +735,8 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                         {playingId === m.id ? t.voicePlaying : t.voiceMessageLabel}
                       </T>
                     </TouchableOpacity>
+                  ) : m.type === 'bit_payment' ? (
+                    <BitCard m={m} mine={isMe} />
                   ) : (
                     <View style={[cs.bubble, isMe ? cs.bubbleMe : cs.bubbleOther]}>
                       <T style={{ color: isMe ? C.textDark : C.white, fontSize: 14 }}>{m.text}</T>
@@ -736,7 +751,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
           {msgSelecting ? (
             <View style={[cs.inputRow, { justifyContent: 'space-between', backgroundColor: '#FEF2F2', borderColor: '#FCA5A5' }]}>
               <TouchableOpacity onPress={cancelSelection} style={{ ...BTN_SM, paddingHorizontal: 16, backgroundColor: '#fff', borderWidth: 1, borderColor: '#FCA5A5' }}>
-                <T style={{ color: '#64748B', fontWeight: '800', fontSize: 13 }}>{t.cancel}</T>
+                <T style={{ color: '#64748B', fontWeight: '800', fontSize: 13, textAlign: 'center' }}>{t.cancel}</T>
               </TouchableOpacity>
               <T style={{ color: '#64748B', fontSize: 13, fontWeight: '600' }}>
                 {selectedMsgs.size > 0 ? `${selectedMsgs.size} ${t.msgsSelectedSuffix}` : t.tapToSelectMsg}
@@ -983,7 +998,7 @@ export default function MessagesScreen() {
     const n = new Date();
     if (d.toDateString() === n.toDateString())
       return d.toLocaleTimeString(LOCALE_MAP[lang] || 'he-IL', { hour: '2-digit', minute: '2-digit' });
-    return d.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit' });
+    return d.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit' }).replace(/\u200F/g, '');
   };
 
   return (
@@ -1035,7 +1050,7 @@ export default function MessagesScreen() {
                   setSelectedConvs(new Set(conversations.map(c => c.chatId)));
                 }
               }}>
-                <T style={{ color: '#EF4444', fontSize: 13, fontWeight: '700' }}>
+                <T style={{ color: '#EF4444', fontSize: 13, fontWeight: '700', textAlign: 'center' }}>
                   {selectedConvs.size === conversations.length ? t.deselectAll : t.selectAll}
                 </T>
               </TouchableOpacity>

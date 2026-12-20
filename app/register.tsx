@@ -47,7 +47,7 @@ function createTM(c: AppColors) {
     title:       { fontSize: 17, fontWeight: '800', color: c.white },
     body:        { fontSize: 14, color: c.textDark, lineHeight: 24, textAlign: 'right' },
     agreeBtn:    { ...BTN, backgroundColor: c.blue },
-    agreeBtnText:{ fontSize: 15, fontWeight: '800', color: c.white },
+    agreeBtnText:{ fontSize: 15, fontWeight: '800', color: c.white, textAlign: 'center' },
   });
 }
 
@@ -82,7 +82,7 @@ function createS(c: AppColors) {
     availRow:        { flexDirection: 'row-reverse', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 10, borderBottomWidth: 1, borderBottomColor: c.blueBorder },
     availDayBtn:     { ...BTN_SM, minWidth: 56, paddingHorizontal: 8, backgroundColor: c.white, borderWidth: 1.5, borderColor: c.blueBorder },
     availDayBtnActive: { backgroundColor: c.blue, borderColor: c.blue },
-    availDayText:    { fontSize: 12, fontWeight: '800', color: c.textDark },
+    availDayText:    { fontSize: 12, fontWeight: '800', color: c.textDark, textAlign: 'center' },
     availDayTextActive: { color: c.white },
     availTimePickers: { flex: 1, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'flex-start', gap: 6, paddingEnd: 8 },
     availTimeGroup:  { flexDirection: 'row', alignItems: 'center', gap: 4 },
@@ -95,7 +95,7 @@ function createS(c: AppColors) {
     availTimeChipTextActive: { color: c.white },
     pill:            { ...BTN_SM, paddingHorizontal: 12, backgroundColor: c.white, borderWidth: 1.5, borderColor: c.blueBorder },
     pillActive:      { backgroundColor: c.blue, borderColor: c.blue },
-    pillText:        { fontSize: 13, fontWeight: '800', color: c.textDark, fontFamily: 'sans-serif' },
+    pillText:        { fontSize: 13, fontWeight: '800', color: c.textDark, fontFamily: 'sans-serif', textAlign: 'center' },
     pillTextActive:  { color: c.white },
     termsBox:        { backgroundColor: c.blueLight, borderRadius: 14, padding: 14, marginBottom: 16, gap: 12, borderWidth: 1, borderColor: c.blueBorder },
     checkRow:        { flexDirection: 'row-reverse', alignItems: 'flex-start', gap: 10 },
@@ -106,7 +106,7 @@ function createS(c: AppColors) {
     checkLink:       { color: c.blue, fontWeight: '700', textDecorationLine: 'underline' },
     btn:             { ...BTN, backgroundColor: c.blue, marginTop: 4 },
     btnDisabled:     { backgroundColor: c.blueBorder },
-    btnText:         { fontSize: 15, fontWeight: '800', color: c.white },
+    btnText:         { fontSize: 15, fontWeight: '800', color: c.white, textAlign: 'center' },
     // Photo picker
     photoPickerWrap:        { alignItems: 'center', marginBottom: 20, gap: 8 },
     photoPickerBtn:         { width: 110, height: 110, borderRadius: 55, position: 'relative' },
@@ -160,6 +160,7 @@ const LANG_OPTS = [
 ];
 
 function TermsModal({ visible, onClose, closeLabel, title, terms }: { visible: boolean; onClose: () => void; closeLabel: string; title: string; terms: string }) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const C = useAppColors();
   const tm = createTM(C);
   const { isRTL } = useLanguage();
@@ -230,6 +231,7 @@ function RegisterFreeBanner({ label1, sub1, label2, sub2, color1, color2, bg1, b
   label1: string; sub1: string; label2: string; sub2: string;
   color1: string; color2: string; bg1: string; bg2: string; border1: string; border2: string;
 }) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const { isRTL } = useLanguage();
   const p1 = useAnimatedValue(1);
   const p2 = useAnimatedValue(1);
@@ -1193,7 +1195,7 @@ export default function RegisterScreen() {
           </TouchableOpacity>
 
           <TouchableOpacity style={{ alignItems: 'center', marginTop: 16 }} onPress={() => router.back()}>
-            <T style={{ color: C.sub, fontSize: 14 }}>{t.alreadyAccount}</T>
+            <T style={{ color: C.sub, fontSize: 14, textAlign: 'center' }}>{t.alreadyAccount}</T>
           </TouchableOpacity>
         </ScrollView>
 

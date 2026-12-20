@@ -9,7 +9,7 @@
 | מדיניות פרטיות (Privacy Policy URL) | https://smartclean1-db1fb.web.app/privacy |
 | תנאי שימוש | https://smartclean1-db1fb.web.app/terms |
 | אתר / תמיכה (Support / Marketing URL) | https://smartclean1-db1fb.web.app |
-| אימייל תמיכה | support@amclean.co.il |
+| אימייל תמיכה | cleantouchapp@gmail.com |
 | מחיקת חשבון (Play: "Delete account URL") | https://smartclean1-db1fb.web.app/privacy — וגם בתוך האפליקציה: פרופיל ← "מחיקת חשבון" |
 
 אם יהיה דומיין משלכם — להחליף כאן ובקוד (app/profile.tsx, public/sitemap.xml).

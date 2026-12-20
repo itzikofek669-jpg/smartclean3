@@ -142,7 +142,7 @@ export default function OnboardingScreen() {
 const s = StyleSheet.create({
   wrap:    { flex: 1 },
   skipBtn: { alignSelf: 'flex-end', paddingHorizontal: 20, paddingVertical: 16 },
-  skipTxt: { fontSize: 14, color: '#94A3B8', fontWeight: '600' },
+  skipTxt: { fontSize: 14, color: '#94A3B8', fontWeight: '600', textAlign: 'center' },
   content: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 36, gap: 20 },
   emoji:   { fontSize: H > 700 ? 100 : 80 },
   title:   { fontSize: 26, fontWeight: '900', textAlign: 'center', lineHeight: 34 },
@@ -153,7 +153,7 @@ const s = StyleSheet.create({
   dotActive:  { width: 24 },
   dotInactive:{ width: 8, backgroundColor: '#CBD5E1' },
   nextBtn: { ...BTN, width: '100%', elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } },
-  nextTxt: { fontSize: 17, fontWeight: '900', color: '#fff', letterSpacing: 0.3 },
+  nextTxt: { fontSize: 17, fontWeight: '900', color: '#fff', letterSpacing: 0.3, textAlign: 'center' },
   brand:   { fontSize: 13, color: '#94A3B8', fontWeight: '600', marginTop: -8 },
 });
 

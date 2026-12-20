@@ -146,7 +146,7 @@ const ms = StyleSheet.create({
   thumbOn:      { alignSelf: 'flex-end' },
   scaleBtns:    { flexDirection: 'row', gap: 6 },
   scaleBtn:     { ...BTN_SM, width: 48, paddingHorizontal: 0, borderWidth: 1.5 },
-  scaleBtnText: { fontWeight: '800' },
+  scaleBtnText: { fontWeight: '800', textAlign: 'center' },
   closeBtn:     { ...BTN, marginTop: 8, borderWidth: 2 },
-  closeBtnText: { fontSize: 15, fontWeight: '800' },
+  closeBtnText: { fontSize: 15, fontWeight: '800', textAlign: 'center' },
 });

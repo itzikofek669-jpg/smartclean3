@@ -3,10 +3,12 @@
  * Pure, so it can be tested; the write is in lib/firstBooking.
  */
 import { bookingOrigin } from './bookingOrigin';
+import { seriesIdOf } from './recurringSeries';
 
 type PastBooking = {
   id?: string; status?: string; cleanerId?: string; hiddenFromRebook?: boolean;
   origin?: string; urgent?: boolean; open?: boolean; repostedFrom?: string;
+  seriesId?: unknown; recurring?: unknown; bookingDate?: string;
 };
 
 /**
@@ -31,12 +33,38 @@ const REBOOKABLE = ['done', 'confirmed', 'active', 'pending'];
  * The bookings worth repeating, newest first as they arrive. A job still on the
  * board is left out: nobody has taken it, so there is no "same service provider"
  * to book again, and pressing the button only said the provider was not found.
+ *
+ * A weekly cleaning is many bookings, one a visit. It is listed once: its visits
+ * filled all ten places with the same card and pushed every other booking off
+ * the list (20.12.2026). The card is the latest visit that has been, or the
+ * first one ahead; removing it removes the whole series from the list.
  */
-export function rebookableBookings<T extends PastBooking>(bookings: readonly T[], hidden: ReadonlySet<string>): T[] {
-  return bookings
-    .filter((b) => REBOOKABLE.includes(String(b.status)) && !!b.cleanerId
-      && !b.hiddenFromRebook && !hidden.has(String(b.id)))
-    .slice(0, 10);
+export function rebookableBookings<T extends PastBooking>(
+  bookings: readonly T[], hidden: ReadonlySet<string>, today: string = localYmd(),
+): T[] {
+  const isHidden = (b: T) => !!b.hiddenFromRebook || hidden.has(String(b.id));
+  const hiddenSeries = new Set(bookings.filter(isHidden).map((b) => seriesIdOf(b)).filter(Boolean));
+  const better = (a: T, b: T) => {
+    const x = String(a.bookingDate || ''), y = String(b.bookingDate || '');
+    const ax = x <= today, by = y <= today;
+    return ax !== by ? ax : ax ? x > y : x < y;
+  };
+  const out: T[] = [];
+  const at = new Map<string, number>();
+  for (const b of bookings) {
+    if (!REBOOKABLE.includes(String(b.status)) || !b.cleanerId || isHidden(b)) continue;
+    const sid = seriesIdOf(b);
+    if (!sid) { out.push(b); continue; }
+    if (hiddenSeries.has(sid)) continue;
+    const i = at.get(sid);
+    if (i === undefined) { at.set(sid, out.length); out.push(b); }
+    else if (better(b, out[i])) out[i] = b;
+  }
+  return out.slice(0, 10);
+}
+
+function localYmd(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 type BookedAddress = {

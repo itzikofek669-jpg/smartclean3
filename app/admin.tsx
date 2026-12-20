@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import {
   collection, onSnapshot, query, orderBy, limit,
-  updateDoc, doc, getDoc, addDoc, deleteDoc, writeBatch,
+  updateDoc, doc, getDoc, getDocs, where, addDoc, deleteDoc, writeBatch,
 } from 'firebase/firestore';
 
 import * as SecureStore from 'expo-secure-store';
@@ -24,10 +24,11 @@ import { fetchPrivateProfile } from '../lib/privateProfile';
 import { broadcast, notify } from '../lib/notify';
 import AppVersionAdmin from '../lib/AppVersionAdmin';
 import { replacedByEdit } from '../lib/bookingOrigin';
-import { bookingAmount } from '../lib/bookingAmount';
+import { bookingAmount, countsAsDoneWork } from '../lib/bookingAmount';
 import { pairRetention, repeatRate, GONE_AFTER_DAYS } from '../lib/retention';
 import { logError } from '../lib/logError';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
+import { shapeCleaner, shapeJob } from '../lib/docShape';
 
 // ─── Palette ──────────────────────────────────────────────────────────────────
 const C_DEFAULT = {
@@ -140,7 +141,7 @@ export default function AdminScreen() {
     let latestPub: any[] = [];
     const showUsers = () => setUsers(latestPub.map(u => ({ ...u, ...(privateByUid.get(u.uid) ?? {}) })));
     const unsubUsers = onSnapshot(collection(db, 'users'), snap => {
-      latestPub = snap.docs.map(d => ({ uid: d.id, ...d.data() }));
+      latestPub = snap.docs.map(d => ({ uid: d.id, ...shapeCleaner(d.data()) }));
       showUsers();
       setLoading(false);
       const missing = latestPub.filter(u => !privateByUid.has(u.uid));
@@ -155,7 +156,7 @@ export default function AdminScreen() {
       query(collection(db, 'bookings'), orderBy('createdAt', 'desc'), limit(300)),
       // Without the old copies of jobs their clients edited: an edit is not a
       // cancellation, and each one counted as a cancelled booking here.
-      snap => setBookings(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter((b: any) => !replacedByEdit(b)))
+      snap => setBookings(snap.docs.map(d => ({ id: d.id, ...shapeJob(d.data()) })).filter((b: any) => !replacedByEdit(b)))
     );
     const unsubPromo = onSnapshot(collection(db, 'promoCodes'), snap => {
       setPromoCodes(snap.docs.map(d => ({ id: d.id, ...d.data() })));
@@ -182,12 +183,19 @@ export default function AdminScreen() {
   });
   // Every amount through lib/bookingAmount — the same figure the cleaner's
   // earnings and the website's admin show.
-  const thisMonthRevenue = thisMonthBookings
-    .filter(b => b.status !== 'cancelled')
+  // Work done, by the day it was done (lib/bookingAmount countsAsDoneWork), not
+  // every booking created this month: unanswered requests, expired ones and a
+  // whole series booked eight weeks ahead all counted, so "this month" could
+  // exceed "all time" (review 20.12.2026).
+  const revToday = (() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; })();
+  const doneIn = (b: { bookingDate?: unknown; status?: unknown }, y: number, m: number) =>
+    countsAsDoneWork(b, revToday) && String(b.bookingDate ?? '').startsWith(`${y}-${String(m + 1).padStart(2, '0')}-`);
+  const thisMonthRevenue = bookings
+    .filter((b) => doneIn(b, now.getFullYear(), now.getMonth()))
     .reduce((sum, b) => sum + bookingAmount(b), 0);
 
   const allTimeRevenue = bookings
-    .filter(b => b.status === 'done')
+    .filter(b => countsAsDoneWork(b, revToday))
     .reduce((sum, b) => sum + bookingAmount(b), 0);
 
   // Revenue chart — last 6 months
@@ -198,10 +206,7 @@ export default function AdminScreen() {
     const d = new Date(now.getFullYear(), now.getMonth() - (5 - i), 1);
     const m = d.getMonth(), y = d.getFullYear();
     const rev = bookings
-      .filter(b => {
-        const bd = new Date(b.createdAt || 0);
-        return bd.getMonth() === m && bd.getFullYear() === y && b.status !== 'cancelled';
-      })
+      .filter((b) => doneIn(b, y, m))
       .reduce((sum, b) => sum + bookingAmount(b), 0);
     return {
       label: d.toLocaleDateString('he-IL', { month: 'short' }),
@@ -246,7 +251,17 @@ export default function AdminScreen() {
             // Deleting the profile alone left the sign-in account able to write
             // a fresh, unblocked one — the rules read a missing profile as "not
             // blocked" — and left the bank details and ID photo behind.
+            // Their phone's index entry too, and the photos, gallery and push
+            // token: left behind, the number read as "already registered" to
+            // everyone for good, the photo stayed readable, and the phone kept
+            // ringing (review 20.12.2026). The account's own deletion
+            // (worker/notify.js deleteAccount) removes the same.
+            const phones = await getDocs(query(collection(db, 'phoneIndex'), where('uid', '==', uid))).catch(() => null);
             const batch = writeBatch(db);
+            phones?.docs.forEach(d => batch.delete(d.ref));
+            batch.delete(doc(db, 'userPhotos', uid));
+            batch.delete(doc(db, 'userPortfolios', uid));
+            batch.delete(doc(db, 'pushTokens', uid));
             batch.delete(doc(db, 'users', uid));
             batch.delete(doc(db, 'users', uid, 'private', 'profile'));
             batch.delete(doc(db, 'users', uid, 'private', 'idPhoto'));

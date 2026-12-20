@@ -44,7 +44,7 @@ function createS(c: AppColors) {
     label:        { fontSize: 13, fontWeight: '700', color: c.textDark, marginBottom: 8, textAlign: 'right' },
     input:        { backgroundColor: c.blueLight, borderRadius: 12, padding: 14, fontSize: 15, color: c.textDark, borderWidth: 1, borderColor: c.blueBorder },
     btn:          { ...BTN, backgroundColor: c.blue, marginTop: 8 },
-    btnText:      { fontSize: 15, fontWeight: '800', color: c.white },
+    btnText:      { fontSize: 15, fontWeight: '800', color: c.white, textAlign: 'center' },
     divider:      { flexDirection: 'row', alignItems: 'center', marginVertical: 20, gap: 12 },
     dividerLine:  { flex: 1, height: 1, backgroundColor: c.blueBorder },
     dividerText:  { fontSize: 13, color: c.textSub, fontWeight: '600' },
@@ -54,7 +54,7 @@ function createS(c: AppColors) {
     checkmark:        { color: c.white, fontSize: 13, fontWeight: '900', lineHeight: 16 },
     rememberText:     { fontSize: 13, color: c.textDark, fontWeight: '600', flex: 1, textAlign: 'right' },
     registerBtn:  { ...BTN, borderWidth: 1.5, borderColor: c.blue, marginBottom: 12 },
-    registerBtnText: { fontSize: 15, fontWeight: '800', color: c.blue },
+    registerBtnText: { fontSize: 15, fontWeight: '800', color: c.blue, textAlign: 'center' },
 
     socialRow:         { flexDirection: 'row', gap: 12, marginBottom: 16 },
     socialBtnTextGoogle:   { fontSize: 13, fontWeight: '700', color: '#3C4043' },
@@ -207,7 +207,7 @@ export default function LoginScreen() {
                 style={{ position: 'absolute', start: 8, top: 0, bottom: 0, justifyContent: 'center', paddingHorizontal: 8 }}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
-                <T style={{ fontSize: 13, fontWeight: '800', color: '#185FA5' }}>{showPass ? trNow('wordHide') : trNow('wordShow')}</T>
+                <T style={{ fontSize: 13, fontWeight: '800', color: '#185FA5', textAlign: 'center' }}>{showPass ? trNow('wordHide') : trNow('wordShow')}</T>
               </TouchableOpacity>
             </View>
           </View>
@@ -232,7 +232,7 @@ export default function LoginScreen() {
               Alert.alert(t.error, e?.code === 'auth/network-request-failed' ? t.loginErrNetwork : e?.code === 'auth/invalid-email' ? t.loginErrInvalidEmail : t.emailNotFound);
             }
           }} style={{ alignItems: 'flex-end', paddingVertical: 6, marginBottom: 4 }}>
-            <T style={{ color: C.blue, fontSize: 13, fontWeight: '600' }}>{t.forgotPasswordBtn}</T>
+            <T style={{ color: C.blue, fontSize: 13, fontWeight: '600', textAlign: 'center' }}>{t.forgotPasswordBtn}</T>
           </TouchableOpacity>
 
           <TouchableOpacity style={[s.btn, loading && { opacity: 0.7 }]} onPress={handleLogin} disabled={loading}>

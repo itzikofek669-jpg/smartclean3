@@ -86,6 +86,11 @@ export const SHARED = [
   // A new time for a visit of one (17.12.2026): the days and hours on offer,
   // a busy hour never among them, the same on both.
   { name: 'reschedulePick', app: 'lib/reschedulePick.ts', web: 'src/lib/reschedulePick.ts' },
+  // Two approvals, or two ratings, in the same moment (20.12.2026).
+  { name: 'crossing',       app: 'lib/crossing.ts',       web: 'src/lib/crossing.ts' },
+  // What a screen reads of a document someone else wrote (20.12.2026): one
+  // account with a map for a name took the cleaner list down for every client.
+  { name: 'docShape',       app: 'lib/docShape.ts',       web: 'src/lib/docShape.ts' },
   // The guard itself. Two copies of this script that disagree are two
   // different ideas of what "in step" means.
   { name: 'sharedHash',     app: 'scripts/shared-hash.mjs', web: 'scripts/shared-hash.mjs' },

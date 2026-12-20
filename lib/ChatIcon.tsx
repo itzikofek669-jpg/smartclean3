@@ -13,6 +13,7 @@ export type ChatIconName = 'send' | 'photo' | 'record';
 const GLYPH = { send: 'send', photo: 'photo-camera', record: 'mic' } as const;
 
 export function ChatIcon({ name, color, size = 22 }: { name: ChatIconName; color: string; size?: number }) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   // The paper plane points the way the line reads: to the left in Hebrew and Arabic.
   const flip = name === 'send' && isRtlNow();
   return (

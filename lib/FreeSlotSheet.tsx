@@ -53,11 +53,11 @@ function Stepper({ value, onMinus, onPlus, C, label }: { value: string; onMinus:
   return (
     <View style={{ flex: 1, flexDirection: 'row', direction: 'ltr', alignItems: 'center', borderWidth: 1, borderColor: C.blueBorder, borderRadius: 12, overflow: 'hidden' }}>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${label} −`} onPress={onMinus} style={{ paddingHorizontal: 14, paddingVertical: 10, backgroundColor: FREE_TEAL_BG }}>
-        <T style={{ fontSize: 18, fontWeight: '900', color: FREE_TEAL }}>−</T>
+        <T style={{ fontSize: 18, fontWeight: '900', color: FREE_TEAL, textAlign: 'center' }}>−</T>
       </TouchableOpacity>
       <T style={{ flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '800', color: C.textDark }}>{value}</T>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${label} +`} onPress={onPlus} style={{ paddingHorizontal: 14, paddingVertical: 10, backgroundColor: FREE_TEAL_BG }}>
-        <T style={{ fontSize: 18, fontWeight: '900', color: FREE_TEAL }}>+</T>
+        <T style={{ fontSize: 18, fontWeight: '900', color: FREE_TEAL, textAlign: 'center' }}>+</T>
       </TouchableOpacity>
     </View>
   );
@@ -154,10 +154,10 @@ export default function FreeSlotSheet({ visible, onClose, uid, mine }: {
           <T style={{ fontSize: 12, fontWeight: '900', color: FREE_TEAL_TEXT, backgroundColor: '#fff', borderRadius: 10, paddingHorizontal: 7, overflow: 'hidden' }}>{n + 1}</T>
           <T style={{ flex: 1, fontSize: 14, fontWeight: '800', color: FREE_TEAL_TEXT, textAlign: 'right' }}>{freeWhen(t, f)}</T>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={tt.freeEdit ?? 'עריכה'} onPress={() => { setError(''); setDraft({ ...f }); }} hitSlop={8}>
-            <T style={{ fontSize: 13, fontWeight: '800', color: FREE_TEAL_TEXT }}>{tt.freeEdit ?? 'עריכה'}</T>
+            <T style={{ fontSize: 13, fontWeight: '800', color: FREE_TEAL_TEXT, textAlign: 'center' }}>{tt.freeEdit ?? 'עריכה'}</T>
           </TouchableOpacity>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={tt.freeDelete ?? 'הסרה'} onPress={() => remove(f)} hitSlop={8}>
-            <T style={{ fontSize: 13, fontWeight: '800', color: '#B91C1C' }}>{tt.freeDelete ?? 'הסרה'}</T>
+            <T style={{ fontSize: 13, fontWeight: '800', color: '#B91C1C', textAlign: 'center' }}>{tt.freeDelete ?? 'הסרה'}</T>
           </TouchableOpacity>
         </View>
       );
@@ -234,7 +234,7 @@ export default function FreeSlotSheet({ visible, onClose, uid, mine }: {
                   onPress={save}
                   style={{ ...BTN, backgroundColor: saving ? C.textSub : FREE_TEAL }}
                 >
-                  <T style={{ fontSize: 15, fontWeight: '800', color: '#fff' }}>
+                  <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>
                     {saving ? '…' : editing.id
                       ? (tt.freeSave ?? 'שמירה')
                       : String(tt.freePublish ?? 'פרסום מקום {n}').replace('{n}', String(spotNumber))}
@@ -242,7 +242,7 @@ export default function FreeSlotSheet({ visible, onClose, uid, mine }: {
                 </TouchableOpacity>
                 {draft !== null && active.length > 0 && (
                   <TouchableOpacity accessibilityRole="button" onPress={() => { setDraft(null); setError(''); }} style={{ alignItems: 'center', paddingVertical: 6 }}>
-                    <T style={{ fontSize: 14, color: C.textSub, fontWeight: '700' }}>{t.cancel}</T>
+                    <T style={{ fontSize: 14, color: C.textSub, fontWeight: '700', textAlign: 'center' }}>{t.cancel}</T>
                   </TouchableOpacity>
                 )}
               </View>

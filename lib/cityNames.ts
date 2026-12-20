@@ -237,3 +237,15 @@ export function cityNamesFor(lang: string): Record<string, string> {
 export function allCityNames(city: string): string[] {
   return [city, ...Object.values(CITY_NAMES[city] ?? {})];
 }
+
+/**
+ * A town as it is stored — in Hebrew, whichever of its names was typed. Only
+ * from Hebrew can every screen name it in its own reader's language. What is
+ * not one of our towns stays as typed.
+ */
+export function townInHebrew(typed: string): string {
+  const v = String(typed ?? '').trim();
+  if (!v || CITY_NAMES[v]) return v;
+  const low = v.toLowerCase();
+  return Object.keys(CITY_NAMES).find((c) => allCityNames(c).some((n) => n.toLowerCase() === low)) ?? v;
+}

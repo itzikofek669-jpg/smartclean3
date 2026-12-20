@@ -137,7 +137,9 @@ export function T({ style, children, ...props }: TextProps) {
   const rtlAlign = !nested && flat.textAlign == null ? { textAlign: 'right' as const } : null;
 
   // הינדי: הקטנת פונט אוטומטית אם הטקסט לא מתאים לכפתור
-  const hiAdjust = needsDevanagari && !props.numberOfLines
+  // Labels only. Given to every Hindi text, it cut each paragraph after its
+  // second line: the support's answers, the explanations (20.12.2026).
+  const hiAdjust = needsDevanagari && !props.numberOfLines && children.length <= 32 && !children.includes('\n')
     ? { adjustsFontSizeToFit: true, numberOfLines: 2, minimumFontScale: 0.65 }
     : {};
 

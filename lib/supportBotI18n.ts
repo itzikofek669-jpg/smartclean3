@@ -43,6 +43,15 @@ const STATUS: Record<string, L> = {
   cancelled: { en: 'The booking was cancelled', ru: 'Заказ отменён', ar: 'تم إلغاء الحجز', fr: 'La réservation a été annulée', hi: 'बुकिंग रद्द हुई', uk: 'Замовлення скасовано' },
 };
 
+/**
+ * The same words from the provider's side. "My bookings" told a provider
+ * "The provider is on the way to you now!" about her own job (20.12.2026).
+ */
+const STATUS_PROVIDER: Record<string, L> = {
+  pending: { en: 'Waiting for your approval', ru: 'Ждёт вашего подтверждения', ar: 'بانتظار موافقتك', fr: 'En attente de votre accord', hi: 'आपकी मंज़ूरी का इंतज़ार', uk: 'Чекає на ваше підтвердження' },
+  onway:   { en: 'You are on your way', ru: 'Вы в пути', ar: 'أنت في الطريق', fr: 'Vous êtes en route', hi: 'आप रास्ते में हैं', uk: 'Ви в дорозі' },
+};
+
 /** Quick-reply buttons. A tap sends the label back, and is recognised by it. */
 const QR: Record<string, L> = {
   status:       { en: "What's my status?", ru: 'Какой у меня статус?', ar: 'ما حالة حجزي؟', fr: 'Où en est ma réservation ?', hi: 'मेरी स्थिति क्या है?', uk: 'Який у мене статус?' },
@@ -303,7 +312,7 @@ const A: Record<string, L> = {
   },
   cancel: {
     en: 'Cancelling a booking:\n\nOpen the booking in your profile and tap "Cancel booking".\n\n• More than 24 hours before — free\n• Less than 24 hours before — please agree it with the provider in the chat\n\nPayment goes directly between you and the provider, so any refund is arranged with them.',
-    ru: 'Отмена заказа:\n\nОткройте заказ в профиле и нажмите «Отменить заказ».\n\n• Более чем за 24 часа — бесплатно\n• Менее чем за 24 часа — согласуйте с исполнителем в чате\n\nОплата идёт напрямую между вами и исполнителем, поэтому возврат согласуется с ним.',
+    ru: 'Отмена заказа:\n\nОткройте заказ в профиле и нажмите «Отменить».\n\n• Более чем за 24 часа — бесплатно\n• Менее чем за 24 часа — согласуйте с исполнителем в чате\n\nОплата идёт напрямую между вами и исполнителем, поэтому возврат согласуется с ним.',
     ar: 'إلغاء حجز:\n\nافتح الحجز في ملفك الشخصي واضغط "إلغاء الحجز".\n\n• قبل أكثر من 24 ساعة — مجانًا\n• قبل أقل من 24 ساعة — يرجى الاتفاق مع مقدم الخدمة في المحادثة\n\nالدفع يتم مباشرة بينك وبين مقدم الخدمة، لذا يتم ترتيب أي استرداد معه.',
     fr: "Annuler une réservation :\n\nOuvrez la réservation dans votre profil et touchez « Annuler la réservation ».\n\n• Plus de 24 h avant — gratuit\n• Moins de 24 h avant — merci de vous mettre d'accord avec le prestataire dans la discussion\n\nLe paiement se fait directement entre vous et le prestataire : un éventuel remboursement se règle avec lui.",
     hi: 'बुकिंग रद्द करना:\n\nप्रोफ़ाइल में बुकिंग खोलें और "बुकिंग रद्द करें" दबाएँ।\n\n• 24 घंटे से पहले — मुफ़्त\n• 24 घंटे से कम पहले — कृपया चैट में सेवा प्रदाता से तय करें\n\nभुगतान सीधे आपके और सेवा प्रदाता के बीच होता है, इसलिए रिफंड उन्हीं से तय होता है।',
@@ -359,7 +368,7 @@ const A: Record<string, L> = {
     uk: 'Як замовити прибирання:\n\n1 На головному екрані оберіть виконавця (за рейтингом, ціною чи відстанню)\n2 Натисніть «Замовити»\n3 Оберіть послугу, години й дату\n4 Підтвердьте адресу й надішліть\n\nВиконавець підтвердить замовлення, і ви отримаєте сповіщення.',
   },
   urgent: {
-    en: 'Urgent cleaning:\n\nNeed it today or tomorrow? On the home screen tap "Express Cleaning", choose the service, time and budget. Every available provider within 30 km gets the request — the first to take it arranges the details with you in the chat.',
+    en: 'Urgent cleaning:\n\nNeed it today or tomorrow? On the home screen tap "Urgent Cleaning", choose the service, time and budget. Every available provider within 30 km gets the request — the first to take it arranges the details with you in the chat.',
     ru: 'Срочная уборка:\n\nНужно сегодня или завтра? На главном экране нажмите «Срочная уборка», выберите услугу, время и бюджет. Запрос получат все свободные исполнители в радиусе 30 км — первый, кто примет, согласует детали с вами в чате.',
     ar: 'تنظيف عاجل:\n\nتحتاجه اليوم أو غدًا؟ في الشاشة الرئيسية اضغط "تنظيف عاجل"، واختر الخدمة والوقت والميزانية. يصل الطلب لكل مقدمي الخدمة المتاحين ضمن 30 كم — أول من يقبله يرتب التفاصيل معك في المحادثة.',
     fr: "Ménage urgent :\n\nBesoin pour aujourd'hui ou demain ? Sur l'écran d'accueil, touchez « Ménage urgent », choisissez le service, l'heure et le budget. Tous les prestataires disponibles dans un rayon de 30 km reçoivent la demande — le premier qui l'accepte règle les détails avec vous dans la discussion.",
@@ -376,16 +385,16 @@ const A: Record<string, L> = {
   },
   safety: {
     en: 'Something went wrong?\n\nA&M Clean connects clients and independent providers; damage or a dispute is settled directly between the two sides. If you want us to know about a problem or a person — use "Report" in the menu, or contact us and we will look into it.',
-    ru: 'Что-то пошло не так?\n\nA&M Clean связывает клиентов и независимых исполнителей; ущерб или спор решаются напрямую между сторонами. Чтобы сообщить нам о проблеме или человеке — используйте «Сообщить» в меню или свяжитесь с нами, и мы разберёмся.',
+    ru: 'Что-то пошло не так?\n\nA&M Clean связывает клиентов и независимых исполнителей; ущерб или спор решаются напрямую между сторонами. Чтобы сообщить нам о проблеме или человеке — используйте «Жалоба» в меню или свяжитесь с нами, и мы разберёмся.',
     ar: 'حدث خطأ ما؟\n\nتربط A&M Clean بين العملاء ومقدمي خدمة مستقلين؛ يُحلّ الضرر أو الخلاف مباشرة بين الطرفين. إذا أردت إبلاغنا بمشكلة أو بشخص — استخدم "إبلاغ" في القائمة، أو تواصل معنا وسنتابع الأمر.',
     fr: "Un souci ?\n\nA&M Clean met en relation clients et prestataires indépendants ; un dommage ou un litige se règle directement entre les deux. Pour nous signaler un problème ou une personne, utilisez « Signaler » dans le menu, ou contactez-nous et nous examinerons.",
     hi: 'कुछ गलत हुआ?\n\nA&M Clean ग्राहकों और स्वतंत्र सेवा प्रदाताओं को जोड़ता है; नुकसान या विवाद दोनों पक्षों के बीच सीधे सुलझाया जाता है। किसी समस्या या व्यक्ति की सूचना देने के लिए मेनू में "रिपोर्ट" का उपयोग करें, या हमसे संपर्क करें।',
-    uk: 'Щось пішло не так?\n\nA&M Clean поєднує клієнтів і незалежних виконавців; шкода чи суперечка вирішуються напряму між сторонами. Щоб повідомити нам про проблему чи людину — скористайтеся «Повідомити» в меню або зв’яжіться з нами, і ми розберемося.',
+    uk: 'Щось пішло не так?\n\nA&M Clean поєднує клієнтів і незалежних виконавців; шкода чи суперечка вирішуються напряму між сторонами. Щоб повідомити нам про проблему чи людину — скористайтеся «Поскаржитися» в меню або зв’яжіться з нами, і ми розберемося.',
   },
   account: {
     en: 'Your account:\n\nForgot your password? On the sign-in screen tap "Forgot password" and we will e-mail you a reset link. Your name, phone and address can be changed in your profile under "Edit profile".',
     ru: 'Ваш аккаунт:\n\nЗабыли пароль? На экране входа нажмите «Забыли пароль», и мы пришлём ссылку для сброса. Имя, телефон и адрес меняются в профиле — «Редактировать профиль».',
-    ar: 'حسابك:\n\nنسيت كلمة المرور؟ في شاشة تسجيل الدخول اضغط "نسيت كلمة المرور" وسنرسل لك رابطًا لإعادة تعيينها. يمكن تغيير الاسم والهاتف والعنوان في ملفك الشخصي عبر "تعديل الملف".',
+    ar: 'حسابك:\n\nنسيت كلمة المرور؟ في شاشة تسجيل الدخول اضغط "نسيت كلمة المرور" وسنرسل لك رابطًا لإعادة تعيينها. يمكن تغيير الاسم والهاتف والعنوان في ملفك الشخصي عبر "تعديل الملف الشخصي".',
     fr: "Votre compte :\n\nMot de passe oublié ? Sur l'écran de connexion, touchez « Mot de passe oublié » et nous vous enverrons un lien. Nom, téléphone et adresse se modifient dans votre profil, « Modifier le profil ».",
     hi: 'आपका खाता:\n\nपासवर्ड भूल गए? साइन-इन स्क्रीन पर "पासवर्ड भूल गए" दबाएँ, हम रीसेट लिंक ईमेल करेंगे। नाम, फ़ोन और पता प्रोफ़ाइल में "प्रोफ़ाइल संपादित करें" से बदलें।',
     uk: 'Ваш обліковий запис:\n\nЗабули пароль? На екрані входу натисніть «Забули пароль», і ми надішлемо посилання. Ім’я, телефон і адреса змінюються в профілі — «Редагувати профіль».',
@@ -404,7 +413,7 @@ const A: Record<string, L> = {
     ar: 'العمل معنا:\n\nسجّل الخروج، اضغط "تسجيل جديد" واختر "مقدم خدمة". املأ خدماتك وأسعارك ومنطقتك وساعات عملك — سيجدك العملاء، وتعرض لوحة الأعمال الطلبات القريبة منك.',
     fr: "Travailler avec nous :\n\nDéconnectez-vous, touchez « Nouvelle inscription » et choisissez « Prestataire ». Indiquez vos services, tarifs, zone et horaires — les clients vous trouveront, et le tableau affiche les missions près de chez vous.",
     hi: 'हमारे साथ काम:\n\nसाइन आउट करें, "नया पंजीकरण" दबाएँ और "सेवा प्रदाता" चुनें। अपनी सेवाएँ, कीमतें, क्षेत्र और काम के घंटे भरें — ग्राहक आपको ढूँढेंगे और बोर्ड पर पास के काम दिखेंगे।',
-    uk: 'Робота з нами:\n\nВийдіть з облікового запису, натисніть «Нова реєстрація» й оберіть «Виконавець». Вкажіть послуги, ціни, район і години роботи — клієнти знайдуть вас, а на дошці з’являться замовлення поруч.',
+    uk: 'Робота з нами:\n\nВийдіть з облікового запису, натисніть «Реєстрація» й оберіть «Виконавець». Вкажіть послуги, ціни, район і години роботи — клієнти знайдуть вас, а на дошці з’являться замовлення поруч.',
   },
   language: {
     en: 'Language:\n\nOpen the menu and tap "Change language". The whole app — screens, messages and notifications — switches to it.',
@@ -555,8 +564,11 @@ function topicOf(msg: string, lang: BotLang, order: string[]): string | null {
 }
 
 const dateOf = (b: any) => String(b?.bookingDate || b?.date || '');
-const whenOf = (b: any) => `${dateOf(b) || '—'}${b?.startTime ? ` · ${b.startTime}` : ''}`;
-const statusOf = (b: any, lang: BotLang) => STATUS[b?.status]?.[lang] ?? String(b?.status ?? '');
+/** The day as a person writes it, "20/12/2026" — it was read out as stored, "2026-12-20". */
+export const botDate = (b: any) => dateOf(b).replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1') || '—';
+const whenOf = (b: any) => `${botDate(b)}${b?.startTime ? ` · ${b.startTime}` : ''}`;
+const statusOf = (b: any, lang: BotLang, provider = false) =>
+  (provider ? STATUS_PROVIDER[b?.status]?.[lang] : undefined) ?? STATUS[b?.status]?.[lang] ?? String(b?.status ?? '');
 const LIVE = ['pending', 'confirmed', 'onway', 'active'];
 
 /**
@@ -654,7 +666,7 @@ function replyFor(input: string, ctx: I18nBotCtx, lang: BotLang): I18nBotResp {
         if (!upcoming.length) return { text: t('jobsNone', lang), quickReplies: q(lang, 'getJobs', 'availability', 'menu') };
         const n = upcoming[0];
         return {
-          text: `${t('jobsHead', lang, { n: upcoming.length })}\n\n${statusOf(n, lang)}\n${whenOf(n)}${n.clientName ? `\n${n.clientName}` : ''}\n\n${t('myBookingsMore', lang)}`,
+          text: `${t('jobsHead', lang, { n: upcoming.length })}\n\n${statusOf(n, lang, true)}\n${whenOf(n)}${n.clientName ? `\n${n.clientName}` : ''}\n\n${t('myBookingsMore', lang)}`,
           quickReplies: q(lang, 'earnings', 'menu'),
           navigateTo: '/profile',
         };

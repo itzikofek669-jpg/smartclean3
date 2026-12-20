@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, ScrollView, TouchableOpacity, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { collection, doc, getDoc, getDocs, limit, query, where, writeBatch } from 'firebase/firestore';
@@ -14,7 +14,7 @@ import {
   SERIES_AHEAD, isRecurring, seriesDate, seriesDates, seriesClashes, forwardKeeps, minutesOfTime, shortDate, type BusyWindow,
 } from './recurringSeries';
 import { busyWindowsOn } from './cleanerTraits';
-import { rescheduleDays, withinWorkingHours, slotsExcept, firstFree, type DayChoice } from './reschedulePick';
+import { rescheduleDays, withinWorkingHours, slotsExcept, type DayChoice } from './reschedulePick';
 
 /**
  * A regular cleaning as a series approved once (lib/recurringSeries,
@@ -98,6 +98,7 @@ function Heading({ text }: { text: string }) {
 export function SeriesPreview({ date, startTime, hours, recurring }: {
   date: string; startTime: string; hours: number; recurring: unknown;
 }) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const C = useAppColors();
   if (!isRecurring(recurring) || !date) return null;
   const dates = [date, ...seriesDates(date, recurring, SERIES_AHEAD[recurring]).map(w => w.date)];
@@ -201,6 +202,7 @@ export function collapseSeries<B extends { id: string; seriesId?: string; bookin
 
 /** Under the next visit of a series: the visits after it, and calling some off. */
 export function SeriesStrip({ first, rest, all: every, forCleaner, uid, inCard = false }: { first: any; rest: any[]; all?: any[]; forCleaner: boolean; uid?: string; inCard?: boolean }) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const C = useAppColors();
   const [open, setOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
@@ -237,14 +239,14 @@ export function SeriesStrip({ first, rest, all: every, forCleaner, uid, inCard =
           <SeriesDateChips dates={open ? dates : dates.slice(0, SHOW)} />
           {dates.length > SHOW && (
             <TouchableOpacity accessibilityRole="button" onPress={() => setOpen(o => !o)} style={{ alignSelf: 'flex-end', paddingVertical: 2 }}>
-              <T style={{ fontSize: 13, fontWeight: '800', color: C.blue }}>
+              <T style={{ fontSize: 13, fontWeight: '800', color: C.blue, textAlign: 'center' }}>
                 {open ? trNow('serHide') : trNow('serMore', { n: dates.length - SHOW })}
               </T>
             </TouchableOpacity>
           )}
         </>
       )}
-      {asked && <RescheduleRequest visit={asked} forCleaner={forCleaner} name={name} />}
+      {asked && <RescheduleRequest visit={asked} visits={all} forCleaner={forCleaner} name={name} />}
       {/* Small, side by side — not across the card (Ofek 18.12.2026). */}
       <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8, marginTop: 2 }}>
         {!asked && (
@@ -253,7 +255,7 @@ export function SeriesStrip({ first, rest, all: every, forCleaner, uid, inCard =
             onPress={() => setMoveSheet(true)}
             style={{ ...BTN_SM, backgroundColor: C.blue }}
           >
-            <T style={{ ...BTN_SM_TEXT, color: '#fff' }}>{trNow('rsBtn')}</T>
+            <T style={{ ...BTN_SM_TEXT, color: '#fff', textAlign: 'center' }}>{trNow('rsBtn')}</T>
           </TouchableOpacity>
         )}
         <TouchableOpacity
@@ -261,7 +263,7 @@ export function SeriesStrip({ first, rest, all: every, forCleaner, uid, inCard =
           onPress={() => setSheet(true)}
           style={{ ...BTN_SM, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue }}
         >
-          <T style={{ ...BTN_SM_TEXT, color: C.blue }}>{trNow('serCancelBtn')}</T>
+          <T style={{ ...BTN_SM_TEXT, color: C.blue, textAlign: 'center' }}>{trNow('serCancelBtn')}</T>
         </TouchableOpacity>
       </View>
       {moveSheet && (
@@ -438,7 +440,7 @@ export function SeriesCancelSheet({ visible, visits, forCleaner, uid, onClose }:
             <TouchableOpacity accessibilityRole="button" disabled={busy || n === 0} onPress={() => run(false)}
               style={{ ...BTN, backgroundColor: C.blue, opacity: busy || n === 0 ? 0.55 : 1 }}>
               {busy ? <ActivityIndicator color="#fff" /> : (
-                <T style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>
+                <T style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>
                   {n === 0 ? trNow('serCancelBtn') : n === 1 ? trNow('serCancelOne') : trNow('serCancelN', { n })}
                 </T>
               )}
@@ -447,11 +449,11 @@ export function SeriesCancelSheet({ visible, visits, forCleaner, uid, onClose }:
           {list.length > 0 && (
             <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={askAll}
               style={{ ...BTN, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue, opacity: busy ? 0.55 : 1 }}>
-              <T style={{ fontSize: 15, fontWeight: '900', color: C.blue }}>{trNow('serCancelAll')}</T>
+              <T style={{ fontSize: 15, fontWeight: '900', color: C.blue, textAlign: 'center' }}>{trNow('serCancelAll')}</T>
             </TouchableOpacity>
           )}
           <TouchableOpacity accessibilityRole="button" onPress={onClose} style={{ alignItems: 'center', paddingVertical: 8 }}>
-            <T style={{ fontSize: 14, color: C.textSub, fontWeight: '600' }}>{trNow('closeBtn')}</T>
+            <T style={{ fontSize: 14, color: C.textSub, fontWeight: '600', textAlign: 'center' }}>{trNow('closeBtn')}</T>
           </TouchableOpacity>
         </View>
       </View>
@@ -470,8 +472,26 @@ function localToday(): { today: string; nowMinutes: number } {
 }
 
 /** A field with an arrow that opens its list — as on the booking form. */
-function PickField({ label, value, open, onPress, disabled }: { label: string; value: string; open: boolean; onPress: () => void; disabled?: boolean }) {
+function PickField({ label, value, open, onPress, disabled, stacked }: {
+  label: string; value: string; open: boolean; onPress: () => void; disabled?: boolean; stacked?: boolean;
+}) {
   const C = useAppColors();
+  // Two side by side (the day and the hour): the label above, the value under it.
+  if (stacked) {
+    return (
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${label}: ${value}`} accessibilityState={{ expanded: open, disabled }}
+        disabled={disabled} onPress={onPress}
+        style={{ flex: 1, gap: 3, paddingVertical: 9, paddingHorizontal: 12, borderRadius: 14,
+          borderWidth: 1.5, borderColor: open ? C.blue : C.blueBorder, backgroundColor: C.white, opacity: disabled ? 0.5 : 1 }}>
+        <T style={{ fontSize: 12.5, fontWeight: '700', color: C.textSub }}>{label}</T>
+        <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 4 }}>
+          <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
+            style={{ flex: 1, fontSize: 15, fontWeight: '900', color: C.textDark, textAlign: 'right' }}>{value}</T>
+          <MaterialIcons name={open ? 'expand-less' : 'expand-more'} size={20} color={C.blue} />
+        </View>
+      </TouchableOpacity>
+    );
+  }
   return (
     <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: open, disabled }} disabled={disabled} onPress={onPress}
       style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 14,
@@ -488,14 +508,17 @@ function PickList<V>({ rows, chosen, onPick }: {
   rows: { key: string; label: string; value: V; off?: string }[]; chosen: string; onPick: (v: V) => void;
 }) {
   const C = useAppColors();
+  const list = useRef<ScrollView>(null);
   return (
-    <ScrollView style={{ maxHeight: 230, borderWidth: 1, borderColor: C.blueBorder, borderRadius: 14, backgroundColor: C.white }}
+    <ScrollView ref={list} style={{ maxHeight: 230, borderWidth: 1, borderColor: C.blueBorder, borderRadius: 14, backgroundColor: C.white }}
       contentContainerStyle={{ paddingVertical: 4 }} nestedScrollEnabled>
       {rows.map(r => {
         const on = r.key === chosen;
         return (
           <TouchableOpacity key={r.key} accessibilityRole="button" accessibilityState={{ selected: on, disabled: !!r.off }} disabled={!!r.off}
             onPress={() => onPick(r.value)}
+            // It opens on the one chosen — a visit weeks ahead is far down the list.
+            onLayout={on ? e => list.current?.scrollTo({ y: Math.max(0, e.nativeEvent.layout.y - 80), animated: false }) : undefined}
             style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8, paddingVertical: 11, paddingHorizontal: 14,
               backgroundColor: on ? C.blueLight : 'transparent' }}>
             <T style={{ flex: 1, fontSize: 15, fontWeight: on ? '900' : '700', color: r.off ? C.textSub : C.textDark,
@@ -512,26 +535,31 @@ function PickList<V>({ rows, chosen, onPick }: {
 const rsKey = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 /**
- * Ask for a new time: which visit and whether only it or it and every one after
- * it; then the day and the hour — only her working days, a busy hour shown and
- * never pickable; then send. Nothing moves until the other side approves.
+ * Ask for a new time, all on one page (Ofek, 20.12.2026): which visit, whether
+ * only it or it and every one after it, the day and the hour — only her working
+ * days, a busy hour shown and never pickable — and send. Nothing moves until
+ * the other side approves.
+ *
+ * `counter` (20.12.2026): the other side's open request, answered with another
+ * time instead of a yes or a no. The visit and the scope are the request's, so
+ * only the day and the hour are chosen.
  */
-export function RescheduleSheet({ visits, forCleaner, name, onClose }: {
-  visits: any[]; forCleaner: boolean; name: string; onClose: () => void;
+export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, counterId }: {
+  visits: any[]; forCleaner: boolean; name: string; onClose: () => void; counter?: any; counterId?: string;
 }) {
   const C = useAppColors();
   const align = { textAlign: 'right' } as const;
   const ahead = useMemo(() => cancellable(visits), [visits]);
-  const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [visitId, setVisitId] = useState<string>(ahead[0]?.id ?? '');
-  const [scope, setScope] = useState<'one' | 'forward'>('one');
+  const [visitId, setVisitId] = useState<string>(counterId ?? ahead[0]?.id ?? '');
+  const [scope, setScope] = useState<'one' | 'forward'>(counter?.scope === 'forward' ? 'forward' : 'one');
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
   const [openList, setOpenList] = useState<'visit' | 'day' | 'hour' | null>(null);
   const [prof, setProf] = useState<{ availability: unknown; availabilitySet: boolean; slots: unknown[] } | null>(null);
   const [sending, setSending] = useState(false);
   const [reload, setReload] = useState(0);
-  const visit = ahead.find(v => v.id === visitId) ?? ahead[0];
+  // An offer is for the visit that was asked about, never another one.
+  const visit = ahead.find(v => v.id === visitId) ?? (counter ? undefined : ahead[0]);
   const cleanerId = String(visit?.cleanerId || '');
   const recurring = visit?.recurring;
   const hours = Number(visit?.hours) > 0 ? Number(visit.hours) : 2;
@@ -580,16 +608,36 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose }: {
   }, [prof, hours, slots, prevDate]);
   const day = days.find(d => d.date === date);
   const hourBusy = !!day?.hours.find(h => h.time === time)?.busy;
-  const fits = !!date && !!time && !!day?.works && !hourBusy && !(date === visit?.bookingDate && time === String(visit?.startTime || '').trim());
+  const ownDate = String(visit?.bookingDate || '');
+  const ownTime = String(visit?.startTime || '').trim();
+  const same = !!time && date === ownDate && time === ownTime;
+  // An offer of the very time they asked for is no other time: that is a yes.
+  const askedDate = String(counter?.date || '');
+  const askedTime = String(counter?.time || '').trim();
+  const sameAsked = !!time && date === askedDate && time === askedTime;
+  const fits = !!date && !!time && !!day?.works && !hourBusy && !same && !sameAsked;
 
-  // Where the pickers open: the first free hour.
+  // A free hour that day: the one chosen if it is free there, else the first.
+  // Never the visit's own time — that is no change — nor the one just asked
+  // for; an offer starts from the free hour nearest to that one.
+  const freeHour = useCallback((d: DayChoice, keep = '') => {
+    const free = d.hours.filter(h => !h.busy && !(d.date === ownDate && h.time === ownTime) && !(d.date === askedDate && h.time === askedTime));
+    const far = (t: string) => Math.abs((minutesOfTime(t) ?? 0) - (minutesOfTime(askedTime) ?? 0));
+    const first = askedTime ? [...free].sort((a, z) => far(a.time) - far(z.time))[0] : free[0];
+    return (free.find(h => h.time === keep) ?? first)?.time ?? '';
+  }, [ownDate, ownTime, askedDate, askedTime]);
+
+  // Where the pickers open: the visit's own day at another hour — one tap on
+  // send must never ask for a day nobody chose — else the first free day. An
+  // offer opens on the day that was asked for.
   useEffect(() => {
-    if (step !== 2 || !days.length || (date && days.some(d => d.date === date))) return;
-    const f = firstFree(days);
-    if (f) { setDate(f.date); setTime(f.time); }
-  }, [step, days, date]);
+    if (!days.length || (date && days.some(d => d.date === date))) return;
+    const open = days.filter(x => x.works && freeHour(x));
+    const d = open.find(x => x.date === askedDate) ?? open.find(x => x.date === ownDate) ?? open[0];
+    setDate(d?.date ?? '');
+    setTime(d ? freeHour(d) : '');
+  }, [days, date, freeHour, ownDate, askedDate]);
 
-  // "From now on": the visits ahead that would land on an hour she is busy at — they stay.
   // "From now on": the visits ahead that stay where they are — her new date
   // taken, or a day she does not work. Each keeps its old hour, which the
   // others then count as busy (forwardKeeps, as the server works it out); if
@@ -621,11 +669,17 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose }: {
     if (!visit || sending || !ready) return;
     setSending(true);
     try {
-      const r = await notify({ event: 'reschedule_ask', bookingId: visit.id, scope, date, time, key: rsKey() });
+      const r = await notify({ event: 'reschedule_ask', bookingId: visit.id, scope, date, time, key: rsKey(), ...(counter ? { counter: String(counter.key || '') } : {}) });
       if (r.ok) { onClose(); return; }
+      if (r.status === 409 && r.why && r.why !== 'busy') {
+        // The visit or the request changed meanwhile: the card shows what is true now.
+        Alert.alert('', trNow('rsChanged'));
+        onClose();
+        return;
+      }
       if (r.status === 409) {
         Alert.alert('', trNow('rsTaken'));
-        setTime(''); setStep(2); setReload(n => n + 1);
+        setTime(''); setReload(n => n + 1);
         return;
       }
       Alert.alert('', trNow('rsFailed'));
@@ -634,29 +688,28 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose }: {
     }
   };
 
-  const radio = (on: boolean, title: string, sub: string, onPress: () => void) => (
-    <TouchableOpacity accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={onPress}
-      style={{ flexDirection: 'row-reverse', gap: 10, alignItems: 'flex-start', padding: 12, borderRadius: 14, borderWidth: 1.5,
-        borderColor: on ? C.blue : C.blueBorder, backgroundColor: on ? C.blueLight : C.white }}>
-      <MaterialIcons name={on ? 'radio-button-checked' : 'radio-button-unchecked'} size={22} color={C.blue} />
-      <View style={{ flex: 1, gap: 2 }}>
-        <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, ...align }}>{title}</T>
-        <T style={{ fontSize: 12.5, color: C.textSub, lineHeight: 18, ...align }}>{sub}</T>
-      </View>
+  const segment = (on: boolean, title: string, hint: string, onPress: () => void) => (
+    <TouchableOpacity accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityHint={hint} onPress={onPress}
+      style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 11, paddingHorizontal: 6, backgroundColor: on ? C.blue : C.white }}>
+      <T style={{ fontSize: 14, fontWeight: '800', color: on ? '#fff' : C.textDark, textAlign: 'center' }}>{title}</T>
     </TouchableOpacity>
+  );
+  const warn = (text: string) => (
+    <T style={{ fontSize: 13, fontWeight: '700', color: '#B45309', lineHeight: 19, ...align }}>{text}</T>
   );
   const primary = (label: string, onPress: () => void, disabled = false) => (
     <TouchableOpacity accessibilityRole="button" disabled={disabled || sending} onPress={onPress}
       style={{ ...BTN, backgroundColor: C.blue, opacity: disabled || sending ? 0.55 : 1 }}>
-      {sending ? <ActivityIndicator color="#fff" /> : <T style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>{label}</T>}
+      {sending ? <ActivityIndicator color="#fff" /> : <T style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>{label}</T>}
     </TouchableOpacity>
   );
   const quiet = (label: string, onPress: () => void) => (
     <TouchableOpacity accessibilityRole="button" onPress={onPress} style={{ alignItems: 'center', paddingVertical: 8 }}>
-      <T style={{ fontSize: 14, color: C.textSub, fontWeight: '600' }}>{label}</T>
+      <T style={{ fontSize: 14, color: C.textSub, fontWeight: '600', textAlign: 'center' }}>{label}</T>
     </TouchableOpacity>
   );
-  const oldLabel = visit ? visitLabel(String(visit.bookingDate), String(visit.startTime || '').trim()) : '';
+  const oldLabel = visit ? visitLabel(ownDate, ownTime) : '';
+  const toggle = (l: 'visit' | 'day' | 'hour') => setOpenList(o => (o === l ? null : l));
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
@@ -667,80 +720,64 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose }: {
               <T style={{ fontSize: 15, color: C.textSub, textAlign: 'center' }}>{trNow('rsNoneAhead')}</T>
               {quiet(trNow('closeBtn'), onClose)}
             </>
-          ) : step === 1 ? (
-            <>
-              <T style={{ fontSize: 20, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>{trNow('rsWhat')}</T>
-              {ahead.length > 1 && (
-                <>
-                  <PickField label={trNow('rsWhichVisit')} value={oldLabel} open={openList === 'visit'}
-                    onPress={() => setOpenList(o => (o === 'visit' ? null : 'visit'))} />
-                  {openList === 'visit' && (
-                    <PickList chosen={visit.id} onPick={(id: string) => { setVisitId(id); setOpenList(null); setDate(''); setTime(''); }}
-                      rows={ahead.map(v => ({ key: v.id, value: v.id, label: visitLabel(String(v.bookingDate), String(v.startTime || '').trim()) }))} />
-                  )}
-                </>
-              )}
-              {radio(scope === 'one', trNow('rsOnlyThis', { visit: oldLabel }), trNow('rsOnlyThisSub'), () => setScope('one'))}
-              {radio(scope === 'forward', trNow(recurring === 'monthly' ? 'rsFwdMonthly' : 'rsFwdWeekly'), trNow('rsFwdSub'), () => setScope('forward'))}
-              {primary(trNow('rsContinue'), () => { setOpenList(null); setStep(2); })}
-              {quiet(trNow('closeBtn'), onClose)}
-            </>
-          ) : step === 2 ? (
-            <>
-              <T style={{ fontSize: 20, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>{trNow('rsWhen')}</T>
-              {!prof ? <ActivityIndicator color={C.blue} style={{ marginVertical: 24 }} /> : (
-                <>
-                  <PickField label={trNow('rsDay')} value={date ? `${dayName(date)} ${shortDate(date)}` : '—'} open={openList === 'day'}
-                    onPress={() => setOpenList(o => (o === 'day' ? null : 'day'))} />
-                  {openList === 'day' && (
-                    <PickList chosen={date}
-                      onPick={(d: DayChoice) => {
-                        setDate(d.date);
-                        // The hour stays if it is free on the new day; else the first free one.
-                        const keep = d.hours.find(h => h.time === time && !h.busy);
-                        setTime(keep ? keep.time : (d.hours.find(h => !h.busy)?.time ?? ''));
-                        setOpenList(null);
-                      }}
-                      rows={days.map(d => ({
-                        key: d.date, value: d, label: `${dayName(d.date)} ${shortDate(d.date)}`,
-                        off: !d.works ? trNow('rsDayOff') : d.hours.every(h => h.busy) ? trNow('rsBusy') : undefined,
-                      }))} />
-                  )}
-                  <PickField label={trNow('rsHour')} value={time || '—'} open={openList === 'hour'} disabled={!day?.works}
-                    onPress={() => setOpenList(o => (o === 'hour' ? null : 'hour'))} />
-                  {openList === 'hour' && day && (
-                    <PickList chosen={time} onPick={(t: string) => { setTime(t); setOpenList(null); }}
-                      rows={day.hours.map(h => ({ key: h.time, value: h.time, label: h.time, off: h.busy ? trNow('rsBusy') : undefined }))} />
-                  )}
-                  {day && day.works && day.hours.every(h => h.busy) && (
-                    <T style={{ fontSize: 13, fontWeight: '700', color: '#B45309', ...align }}>{trNow('rsNoFree')}</T>
-                  )}
-                  {mainBlocked && (
-                    <T style={{ fontSize: 13, fontWeight: '700', color: '#B45309', ...align }}>{trNow('rsTaken')}</T>
-                  )}
-                  <T style={{ fontSize: 13, color: C.textSub, ...align }}>{trNow('rsInstead', { when: oldLabel })}</T>
-                </>
-              )}
-              {primary(trNow('rsContinue'), () => { setOpenList(null); setStep(3); }, !ready)}
-              {quiet(trNow('rsBack'), () => { setOpenList(null); setStep(1); })}
-            </>
           ) : (
             <>
-              <T style={{ fontSize: 20, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>{trNow('rsSendTo', { name })}</T>
-              <View style={{ ...box(C), alignItems: 'center' }}>
-                <T style={{ fontSize: 15, color: C.textSub, textDecorationLine: 'line-through' }}>{oldLabel}</T>
-                <MaterialIcons name="arrow-downward" size={20} color={C.blue} />
-                <T style={{ fontSize: 20, fontWeight: '900', color: C.textDark }}>{visitLabel(date, time)}</T>
-                {scope === 'forward' && <T style={{ fontSize: 13, fontWeight: '800', color: C.blue }}>{trNow(recurring === 'monthly' ? 'rsFwdMonthly' : 'rsFwdWeekly')}</T>}
-              </View>
-              {skip.length > 0 && (
-                <T style={{ fontSize: 13, fontWeight: '700', color: '#B45309', lineHeight: 19, ...align }}>
-                  {trNow(forCleaner ? 'rsSkipMe' : 'rsSkip', { dates: skip.map(shortDate).join(', '), name })}
-                </T>
+              <T style={{ fontSize: 20, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>{trNow(counter ? 'rsCounter' : 'rsBtn')}</T>
+              {counter && (
+                <View style={{ alignItems: 'center', gap: 2 }}>
+                  <T style={{ fontSize: 14, color: C.textSub, textAlign: 'center' }}>{trNow('rsTheyAsked', { name, when: visitLabel(askedDate, askedTime) })}</T>
+                  {scope === 'forward' && <T style={{ fontSize: 13, fontWeight: '800', color: C.blue, textAlign: 'center' }}>{trNow(recurring === 'monthly' ? 'rsFwdMonthly' : 'rsFwdWeekly')}</T>}
+                </View>
               )}
-              <T style={{ fontSize: 13, color: C.textSub, textAlign: 'center' }}>{trNow('rsSendSub', { name })}</T>
-              {primary(trNow('rsSend'), () => { void send(); })}
-              {quiet(trNow('rsBack'), () => setStep(2))}
+              <ScrollView style={{ flexShrink: 1, flexGrow: 0 }} contentContainerStyle={{ gap: 12 }} nestedScrollEnabled>
+                {!counter && ahead.length > 1 && (
+                  <PickField label={trNow('rsWhichVisit')} value={oldLabel} open={openList === 'visit'} onPress={() => toggle('visit')} />
+                )}
+                {openList === 'visit' && (
+                  <PickList chosen={visit.id} onPick={(id: string) => { setVisitId(id); setOpenList(null); setDate(''); setTime(''); }}
+                    rows={ahead.map(v => ({ key: v.id, value: v.id, label: visitLabel(String(v.bookingDate), String(v.startTime || '').trim()) }))} />
+                )}
+                {!counter && <View accessibilityRole="radiogroup"
+                  style={{ flexDirection: 'row-reverse', borderRadius: 14, borderWidth: 1.5, borderColor: C.blueBorder, overflow: 'hidden' }}>
+                  {segment(scope === 'one', trNow('rsThisVisit'), trNow('rsOnlyThisSub'), () => setScope('one'))}
+                  {segment(scope === 'forward', trNow(recurring === 'monthly' ? 'rsFwdMonthly' : 'rsFwdWeekly'), trNow('rsFwdSub'), () => setScope('forward'))}
+                </View>}
+                {!prof ? <ActivityIndicator color={C.blue} style={{ marginVertical: 24 }} /> : (
+                  <>
+                    <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
+                      <PickField stacked label={trNow('rsNewDay')} value={date ? `${dayName(date)} ${shortDate(date)}` : '—'}
+                        open={openList === 'day'} onPress={() => toggle('day')} />
+                      <PickField stacked label={trNow('rsNewHour')} value={time || '—'} disabled={!day?.works}
+                        open={openList === 'hour'} onPress={() => toggle('hour')} />
+                    </View>
+                    {openList === 'day' && (
+                      <PickList chosen={date} onPick={(d: DayChoice) => { setDate(d.date); setTime(freeHour(d, time)); setOpenList(null); }}
+                        rows={days.map(d => ({
+                          key: d.date, value: d, label: `${dayName(d.date)} ${shortDate(d.date)}`,
+                          off: !d.works ? trNow('rsDayOff') : d.hours.every(h => h.busy) ? trNow('rsBusy') : undefined,
+                        }))} />
+                    )}
+                    {openList === 'hour' && day && (
+                      <PickList chosen={time} onPick={(t: string) => { setTime(t); setOpenList(null); }}
+                        rows={day.hours.map(h => ({ key: h.time, value: h.time, label: h.time, off: h.busy ? trNow('rsBusy') : undefined }))} />
+                    )}
+                    {day && day.works && day.hours.every(h => h.busy) ? warn(trNow('rsNoFree'))
+                      : mainBlocked || hourBusy ? warn(trNow('rsTaken'))
+                      : same ? warn(trNow('rsSameTime'))
+                      : sameAsked ? warn(trNow('rsSameAsked', { name })) : null}
+                    {/* What is asked, in one look — out of the way while a list is open. */}
+                    {ready && openList === null && (
+                      <View style={{ ...box(C), alignItems: 'center', gap: 2 }}>
+                        <T style={{ fontSize: 14, color: C.textSub, textDecorationLine: 'line-through', textAlign: 'center' }}>{oldLabel}</T>
+                        <T style={{ fontSize: 18, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>{visitLabel(date, time)}</T>
+                      </View>
+                    )}
+                    {ready && skip.length > 0 && warn(trNow(forCleaner ? 'rsSkipMe' : 'rsSkip', { dates: skip.map(shortDate).join(', '), name }))}
+                  </>
+                )}
+              </ScrollView>
+              {primary(trNow('rsSendFor', { name }), () => { void send(); }, !ready)}
+              {quiet(trNow('closeBtn'), onClose)}
             </>
           )}
         </View>
@@ -749,10 +786,15 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose }: {
   );
 }
 
-/** A request waiting on a visit: the asker can take it back; the other side approves or declines. */
-export function RescheduleRequest({ visit, forCleaner, name }: { visit: any; forCleaner: boolean; name: string }) {
+/**
+ * A request waiting on a visit: the asker can take it back; the other side
+ * approves, offers another time (20.12.2026) or declines.
+ */
+export function RescheduleRequest({ visit, visits, forCleaner, name }: { visit: any; visits: any[]; forCleaner: boolean; name: string }) {
   const C = useAppColors();
   const [busy, setBusy] = useState(false);
+  // The request the offer sheet was opened for: another one never finds it open.
+  const [offer, setOffer] = useState('');
   const r = visit.reschedule || {};
   const mine = r.by === (forCleaner ? 'cleaner' : 'client');
   const answer = async (ok: boolean) => {
@@ -769,13 +811,16 @@ export function RescheduleRequest({ visit, forCleaner, name }: { visit: any; for
   return (
     <View style={{ backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue, borderRadius: 14, padding: 12, gap: 8, alignItems: 'center' }}>
       <T style={{ fontSize: 14, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
-        {mine ? trNow('rsWaiting', { name }) : trNow('rsAsks', { name })}
+        {trNow(mine ? 'rsWaiting' : r.counter ? 'rsOffers' : 'rsAsks', { name })}
       </T>
       <T style={{ fontSize: 14, color: C.textSub, textDecorationLine: 'line-through' }}>{visitLabel(String(r.oldDate || ''), String(r.oldTime || ''))}</T>
       <T style={{ fontSize: 17, fontWeight: '900', color: C.textDark }}>
         {visitLabel(String(r.date || ''), String(r.time || ''))}
       </T>
       {r.scope === 'forward' && <T style={{ fontSize: 12.5, fontWeight: '800', color: C.blue }}>{trNow(visit?.recurring === 'monthly' ? 'rsFwdMonthly' : 'rsFwdWeekly')}</T>}
+      {!mine && r.counter && !!r.askedDate && (
+        <T style={{ fontSize: 12.5, color: C.textSub, textAlign: 'center' }}>{trNow('rsYouAsked', { when: visitLabel(String(r.askedDate), String(r.askedTime || '')) })}</T>
+      )}
       {/* The visits that stay where they are — the one who approves sees them too (review 18.12.2026). */}
       {r.scope === 'forward' && Array.isArray(r.skip) && r.skip.length > 0 && (
         <T style={{ fontSize: 12.5, fontWeight: '700', color: '#B45309', textAlign: 'center', lineHeight: 18 }}>
@@ -787,16 +832,23 @@ export function RescheduleRequest({ visit, forCleaner, name }: { visit: any; for
           {busy ? <ActivityIndicator color={C.blue} /> : <T style={{ fontSize: 14, fontWeight: '800', color: C.blue }}>{trNow('rsWithdraw')}</T>}
         </TouchableOpacity>
       ) : (
-        <View style={{ flexDirection: 'row-reverse', gap: 8, alignSelf: 'stretch' }}>
+        <View style={{ gap: 8, alignSelf: 'stretch' }}>
           <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => { void answer(true); }}
-            style={{ ...BTN, flex: 1, backgroundColor: C.blue, opacity: busy ? 0.55 : 1 }}>
-            {busy ? <ActivityIndicator color="#fff" /> : <T style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>{trNow('rsApprove')}</T>}
+            style={{ ...BTN, backgroundColor: C.blue, opacity: busy ? 0.55 : 1 }}>
+            {busy ? <ActivityIndicator color="#fff" /> : <T style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>{trNow('rsApprove')}</T>}
+          </TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => setOffer(String(r.key || ''))}
+            style={{ ...BTN, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue, opacity: busy ? 0.55 : 1 }}>
+            <T style={{ fontSize: 15, fontWeight: '900', color: C.blue, textAlign: 'center' }}>{trNow('rsCounter')}</T>
           </TouchableOpacity>
           <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => { void answer(false); }}
-            style={{ ...BTN, flex: 1, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue, opacity: busy ? 0.55 : 1 }}>
-            <T style={{ fontSize: 15, fontWeight: '900', color: C.blue }}>{trNow('rsDecline')}</T>
+            style={{ alignItems: 'center', paddingVertical: 8 }}>
+            <T style={{ fontSize: 14, fontWeight: '700', color: C.textSub, textAlign: 'center' }}>{trNow('rsDecline')}</T>
           </TouchableOpacity>
         </View>
+      )}
+      {!!offer && offer === r.key && !mine && (
+        <RescheduleSheet visits={visits} forCleaner={forCleaner} name={name} counter={r} counterId={String(visit.id)} onClose={() => setOffer('')} />
       )}
     </View>
   );

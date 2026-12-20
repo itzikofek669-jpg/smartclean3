@@ -1,5 +1,8 @@
-import { deleteField, doc, runTransaction } from 'firebase/firestore';
-import { db } from './firebase';
+import { collection, deleteField, doc, getDoc, getDocs, query, runTransaction, where } from 'firebase/firestore';
+import { whenCrossed } from './crossing';
+import { auth, db } from './firebase';
+import { bookingBusyWindow, windowsOverlap } from './jobUtils';
+import { occupiesCleanerTime } from './bookingActions';
 import { notify } from './notify';
 import {
   extensionApproval, extensionDecline, extensionRequestOf, pendingExtension, sameExtension,
@@ -23,10 +26,49 @@ export class ExtensionChangedError extends Error {
   }
 }
 
-/** The provider asks for `extra` more hours. False when it may not be asked (any more). */
+/** More time would run into the next job she has approved that day. `at` is its hour. */
+export class ExtensionOverlapError extends Error {
+  readonly at: string;
+  constructor(at: string) {
+    super('extension-overlap');
+    this.name = 'ExtensionOverlapError';
+    this.at = at;
+  }
+}
+
+/**
+ * The hour of an approved job of hers that this one, `extra` hours longer,
+ * would run into. Nothing looked: the client of the longer job agreed, and the
+ * next client was left waiting (simulation, 20.12.2026). Hours she blocked
+ * herself are hers to give up, so they are not looked at.
+ */
+async function nextJobInTheWay(bookingId: string, extra: number): Promise<string | null> {
+  const uid = auth.currentUser?.uid;
+  const b: any = (await getDoc(doc(db, 'bookings', bookingId))).data();
+  const win = b ? bookingBusyWindow({ ...b, hours: (Number(b.hours) || 0) + extra }) : null;
+  if (!uid || !win) return null;
+  const day = await getDocs(query(
+    collection(db, 'bookings'),
+    where('cleanerId', '==', uid),
+    where('bookingDate', '==', b.bookingDate),
+  ));
+  let at: string | null = null;
+  for (const d of day.docs) {
+    const x: any = { id: d.id, ...d.data() };
+    if (d.id === bookingId || x.status === 'done' || !occupiesCleanerTime(x)) continue;
+    const w = bookingBusyWindow(x);
+    if (!w || !windowsOverlap(win, w)) continue;
+    if (!at || String(x.startTime) < at) at = String(x.startTime);
+  }
+  return at;
+}
+
+/** The provider asks for `extra` more hours. Throws ExtensionOverlapError when her next job is in the way. False when it may not be asked (any more). */
 export async function requestExtension(bookingId: string, extra: number): Promise<boolean> {
+  const next = await nextJobInTheWay(bookingId, extra);
+  if (next) throw new ExtensionOverlapError(next);
   const ref = doc(db, 'bookings', bookingId);
-  const asked = await runTransaction(db, async (tx) => {
+  const asked = await whenCrossed(() => runTransaction(db, async (tx) => {
     const cur = (await tx.get(ref)).data();
     const req = cur ? extensionRequestOf(cur, extra) : null;
     if (!req) return false;
@@ -34,7 +76,7 @@ export async function requestExtension(bookingId: string, extra: number): Promis
     // question would read as the answer to it.
     tx.update(ref, { extRequest: req, ...(cur?.extResult ? { extResult: deleteField() } : {}) });
     return true;
-  });
+  }));
   if (asked) void notify({ event: 'extension_requested', bookingId });
   return asked;
 }
@@ -42,12 +84,12 @@ export async function requestExtension(bookingId: string, extra: number): Promis
 /** The provider takes her request back. False when there was none left to take. */
 export async function withdrawExtension(bookingId: string): Promise<boolean> {
   const ref = doc(db, 'bookings', bookingId);
-  return runTransaction(db, async (tx) => {
+  return whenCrossed(() => runTransaction(db, async (tx) => {
     const cur = (await tx.get(ref)).data();
     if (!cur?.extRequest) return false;
     tx.update(ref, { extRequest: deleteField() });
     return true;
-  });
+  }));
 }
 
 /**
@@ -57,12 +99,14 @@ export async function withdrawExtension(bookingId: string): Promise<boolean> {
  */
 export async function answerExtension(bookingId: string, shown: ExtensionRequest, approve: boolean): Promise<void> {
   const ref = doc(db, 'bookings', bookingId);
-  await runTransaction(db, async (tx) => {
+  // Again when the job changed in between: then it reads that the question is
+  // gone and says so, where a refusal read as a fault.
+  await whenCrossed(() => runTransaction(db, async (tx) => {
     const cur = (await tx.get(ref)).data();
     if (!cur || !sameExtension(pendingExtension(cur), shown)) throw new ExtensionChangedError();
     const write = approve ? extensionApproval(cur) : extensionDecline(cur);
     if (!write) throw new ExtensionChangedError();
     tx.update(ref, { ...write, extRequest: deleteField() });
-  });
+  }));
   void notify({ event: 'extension_answered', bookingId });
 }
