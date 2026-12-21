@@ -8944,7 +8944,7 @@ export default function HomeScreen() {
                               {/* The town in the screen's language; in a left-to-right
                                   one an LRM after it, or a Hebrew name left the
                                   distance reading "km 3". */}
-                              <T style={s.jobFactText}>{[area ? cityShown(area, trLang()) + (isRtlNow() ? '' : '‎') : '', typeof j._distKm === 'number' ? `${j._distKm < 1 ? '<1' : Math.round(j._distKm)} ${trNow('kmUnit')}` : ''].filter(Boolean).join(' · ')}</T>
+                              <T style={s.jobFactText}>{[area ? cityShown(area, trLang()) + (isRtlNow() ? '' : '‎') : '', typeof j._distKm === 'number' ? `${j._distKm < 1 ? '\u2066<1\u2069' : Math.round(j._distKm)} ${trNow('kmUnit')}` : ''].filter(Boolean).join(' · ')}</T>
                             </View>
                           )}
                           {!!j.clientName && <View style={s.jobFact}><T style={s.jobFactText}>{j.clientName}</T></View>}
