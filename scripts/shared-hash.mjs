@@ -91,6 +91,17 @@ export const SHARED = [
   // What a screen reads of a document someone else wrote (20.12.2026): one
   // account with a map for a name took the cleaner list down for every client.
   { name: 'docShape',       app: 'lib/docShape.ts',       web: 'src/lib/docShape.ts' },
+  // Which chat messages are translated, and the device side of /translate.
+  { name: 'chatTranslate',  app: 'lib/chatTranslate.ts',  web: 'src/lib/chatTranslate.ts' },
+  // How many rooms the home has (21.12.2026): the question, the hours it
+  // fills in, and the provider's tag, in the same words on both.
+  { name: 'rooms',          app: 'lib/rooms.ts',          web: 'src/lib/rooms.ts' },
+  // Her bookings that can hold hours on a day (21.12.2026): that day's and the
+  // day either side, as the same two-equality query on both products.
+  { name: 'bookingsAround', app: 'lib/bookingsAround.ts', web: 'src/lib/bookingsAround.ts' },
+  // The client's own "post again" (21.12.2026): written at the id the notify
+  // Worker gives its copy, in a transaction, so the job is never up twice.
+  { name: 'repostCopy',     app: 'lib/repostCopy.ts',     web: 'src/lib/repostCopy.ts' },
   // The guard itself. Two copies of this script that disagree are two
   // different ideas of what "in step" means.
   { name: 'sharedHash',     app: 'scripts/shared-hash.mjs', web: 'scripts/shared-hash.mjs' },

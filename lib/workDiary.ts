@@ -12,6 +12,12 @@
  * Blocks earn no rating and no level: those come from jobs done through the
  * app only (lib/retention cleanerLevel).
  *
+ * A block may carry one short line of her own (Ofek, 21.12.2026 — "שורה קטנה
+ * שיכול לכתוב מה יש לו באותה חסימה רק הוא רואה את זה"), stored as `notes`: it
+ * titles the block in her diary and goes nowhere else. Not into the busySlots
+ * (diaryBusySlots carries a date and hours only), not into a push, a log or a
+ * screen of anyone else's — a client still sees only that she is busy.
+ *
  * Shared by the app and the website, byte for byte (scripts/shared-hash.mjs).
  */
 import { busySlotOf } from './bookingActions';
@@ -33,6 +39,11 @@ export interface DiaryEntry {
   hours: number;
   /** Before 9.12.2026 only: ₪ for one visit. */
   price?: number | null;
+  /**
+   * Since 21.12.2026: the block's own line, what she has in it — DIARY_NOTE_MAX
+   * long at most, seen by her alone. Before 9.12.2026: the private job's notes,
+   * which may be longer (up to DIARY_LIMITS.notes).
+   */
   notes?: string;
   repeat: DiaryRepeat;
   /** Visits of a series that are off (YYYY-MM-DD). */
@@ -52,6 +63,27 @@ export const DIARY_BLOCK_NAME = '—';
 
 /** The bounds firestore.rules holds a diary entry to — kept in step by hand. */
 export const DIARY_LIMITS = { name: 80, phone: 30, address: 200, notes: 500, skip: 60, maxHours: 12, maxPrice: 100000 };
+
+/**
+ * How long a block's line may be (Ofek, 21.12.2026): one short line, what the
+ * block is for. The form's cap and diaryNote's, not the rules': DIARY_LIMITS.notes
+ * stays 500, since a lower bound there would make diaryEntryProblem refuse an
+ * entry from before 9.12 with longer notes, diaryVisits would skip it, and its
+ * busy hours would vanish from the busySlots.
+ */
+export const DIARY_NOTE_MAX = 80;
+
+/**
+ * A block's line as it is saved: trimmed, and cut at DIARY_NOTE_MAX — never
+ * through the middle of an emoji, which would leave half a character behind.
+ * '' when there is nothing to save.
+ */
+export function diaryNote(text: unknown): string {
+  const s = String(text ?? '').trim();
+  if (s.length <= DIARY_NOTE_MAX) return s;
+  const cut = s.slice(0, DIARY_NOTE_MAX);
+  return (/[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut).trimEnd();
+}
 
 /** How far ahead diary blocks are published as busy hours. */
 export const DIARY_DAYS_PUBLISHED = 56;
@@ -94,6 +126,21 @@ export function todayYmd(now: Date = new Date()): string {
 export function addDays(ymd: string, n: number): string {
   const d = dayNum(ymd);
   return d === null ? ymd : dayStr(d + n);
+}
+
+/**
+ * The dates whose bookings can hold hours on `ymd`: the day before, the day
+ * itself and the day after. A job is stored under the day it starts, with its
+ * end past 1440 when it runs past midnight (bookingActions busySlotOf), so a
+ * 20:00 job of twelve hours holds 07:00 the next morning, and a job tonight
+ * can run into one tomorrow. The checks that read `bookingDate == ymd` alone
+ * saw neither, and both could be approved (21.12.2026). No screen writes a
+ * job long enough to reach two days on (twelve hours plus four more at most).
+ * A date that cannot be read is asked for alone, as before.
+ */
+export function daysAround(ymd: string): string[] {
+  const d = dayNum(ymd);
+  return d === null ? [ymd] : [dayStr(d - 1), ymd, dayStr(d + 1)];
 }
 
 /**
@@ -241,6 +288,7 @@ export interface DiaryItem {
   startTime: string;
   hours: number;
   price: number | null;
+  /** An app job's client; a block's own line (privateTitleOf), '' when it has none. */
   title: string;
   place: string;
   /** The booking's status for an app job ('pending' awaits her answer). */
@@ -252,6 +300,17 @@ export interface DiaryItem {
 
 /** App bookings that belong in her diary: still to happen, under way, or done. */
 const DIARY_STATUSES = ['pending', 'confirmed', 'onway', 'active', 'done'];
+
+/**
+ * What her block is called in the day and the week (Ofek, 21.12.2026): its own
+ * line. An entry from before 9.12 may hold a client's name too — then "name ·
+ * line", or whichever of them it has. '' for neither, and the screen puts its
+ * own word there ("עבודה פרטית" in the day, "חסום" in the week). Notes written
+ * before then could run to several lines; a title is one.
+ */
+function privateTitleOf(v: DiaryVisit): string {
+  return [v.clientName, v.notes.replace(/\s+/g, ' ').trim()].filter(Boolean).join(' · ');
+}
 
 export interface DiaryTotals { count: number; hours: number; money: number }
 
@@ -286,7 +345,7 @@ export function diaryAgenda(
   for (const v of diaryVisits(entries, fromYmd, days)) {
     items.push({
       kind: 'private', id: `${v.entryId}|${v.date}`, date: v.date, startTime: v.startTime, hours: v.hours,
-      price: v.price, title: v.clientName, place: v.address, visit: v,
+      price: v.price, title: privateTitleOf(v), place: v.address, visit: v,
     });
   }
   for (const f of free) {
@@ -320,6 +379,28 @@ export function minutesOfTime(hhmm: string): number {
 export function timeOfMinutes(min: number): string {
   const m = Math.max(0, Math.min(24 * 60, Math.round(min)));
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+
+/**
+ * An item on the day's or the week's line of hours, which ends at `gridEnd`
+ * (minutes; 24:00 at the latest). A job through the app may run on past
+ * midnight — one starting 20:00 may be twelve hours long, an urgent one from
+ * 22:00 too, and an extension adds up to four — and its bar ran on below the
+ * last hour (21.12.2026). `e` is where it really ends, past 1440 on the next
+ * day; `shown` where its bar stops, never after the grid; `cut` when the two
+ * differ. `end` is the end as its time says it: "02:00 +1" on the next day,
+ * so the day's "11:00–24:00" no longer hides two more hours. A block of her
+ * own cannot get there: diaryEntryProblem refuses one past 24:00.
+ */
+export function diarySpan(
+  it: { startTime: string; hours: number },
+  gridEnd: number = 24 * 60,
+): { s: number; e: number; shown: number; cut: boolean; end: string } {
+  const s = minutesOfTime(it.startTime);
+  const e = s + Math.max(0, Math.round(Number(it.hours) * 60) || 0);
+  const shown = Math.max(s, Math.min(e, gridEnd));
+  const later = e > 24 * 60 ? Math.floor((e - 1) / (24 * 60)) : 0;
+  return { s, e, shown, cut: e > shown, end: later ? `${timeOfMinutes(e - later * 24 * 60)} +${later}` : timeOfMinutes(e) };
 }
 
 /** The weekday of a YYYY-MM-DD date, 0 for Sunday, or -1. (1.1.1970 was a Thursday.) */
@@ -421,8 +502,11 @@ export function diaryCoveredMinutes(items: readonly { startTime: string; hours: 
   return total;
 }
 
-/** One block of the form that saves several at once: its weekdays (0 = Sunday) and its hours. */
-export interface DiaryBlockRow { days: number[]; start: string; end: string }
+/**
+ * One block of the form that saves several at once: its weekdays (0 = Sunday),
+ * its hours, and what she has in it (21.12.2026; optional, hers alone).
+ */
+export interface DiaryBlockRow { days: number[]; start: string; end: string; note?: string }
 
 /**
  * The blocks to save from that form (Ofek, 12.12.2026 — "שיהיה אופציה להכניס כמה
@@ -431,6 +515,8 @@ export interface DiaryBlockRow { days: number[]; start: string; end: string }
  * give it once. The first problem stops it, with the row it is in (0-based):
  * 'days' — a row with no day; 'order' — it ends before it starts; or one of
  * diaryEntryProblem's. No cap on how many: the rules hold each entry, not their count.
+ * A row's line goes on every block it gives, as `notes` (diaryNote), and only
+ * when there is one; of two rows that give the same block, the first one's.
  */
 export function diaryBlocksFromRows(
   rows: readonly DiaryBlockRow[],
@@ -447,9 +533,10 @@ export function diaryBlocksFromRows(
     const s = minutesOfTime(row.start);
     const e = minutesOfTime(row.end);
     if (e <= s) return { entries: [], problem: 'order', row: r };
+    const notes = diaryNote(row.note);
     for (const d of days) {
       const date = addDays(fromYmd, (d - weekdayOf(fromYmd) + 7) % 7);
-      const entry: DiaryEntry = { date, startTime: row.start, hours: (e - s) / 60, repeat, skip: [] };
+      const entry: DiaryEntry = { date, startTime: row.start, hours: (e - s) / 60, repeat, skip: [], ...(notes ? { notes } : {}) };
       const problem = diaryEntryProblem(entry);
       if (problem) return { entries: [], problem, row: r };
       const key = `${date}|${row.start}|${entry.hours}`;

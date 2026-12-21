@@ -144,3 +144,44 @@ export function serverRepostWait(
   const left = at + SERVER_REPOST_GRACE_MS - now;
   return left > 0 ? Math.min(left, SERVER_REPOST_GRACE_MS) : 0;
 }
+
+/**
+ * Where a job put back on the board after `origId` was cancelled is written:
+ * the same id by both hands (21.12.2026). The notify Worker always wrote its
+ * copy here, created only if nothing was there. The client's own "post again"
+ * wrote under a new id after looking for the Worker's, and when the Worker's
+ * push came in between the look and the write, the job was on the board twice
+ * and two providers could take one home (simulation, 21.12.2026). Now the
+ * client writes here too, in a transaction (lib/repostCopy): whichever comes
+ * second finds the other.
+ */
+export function repostCopyId(origId: string): string {
+  return `${origId}-r`;
+}
+
+/**
+ * What the client's "post again" of `origId` does, given what it finds at
+ * repostCopyId(origId) (null: nothing there), the client being `uid`:
+ *
+ *   'write'     — nothing there: the copy is written there.
+ *   'server'    — the server's copy of this job, live: it is back on the board
+ *                 already, and the client is told so (ServerRepostedError).
+ *   'duplicate' — another live copy of theirs (a second device, a second
+ *                 press): "you already posted for this hour" (DuplicateJobError).
+ *   'elsewhere' — the id is taken by a copy that was cancelled since (put back
+ *                 and taken down again), or by a booking that is not theirs:
+ *                 written under a new id, as before. The Worker writes nothing
+ *                 once the id is taken, so nothing races that copy.
+ */
+export type RepostSlot = 'write' | 'server' | 'duplicate' | 'elsewhere';
+
+export function repostSlot(
+  origId: string,
+  existing: (BookingLike & { clientUid?: unknown; status?: unknown; autoReposted?: unknown }) | null | undefined,
+  uid: string,
+): RepostSlot {
+  if (!existing) return 'write';
+  if (!uid || existing.clientUid !== uid || existing.status === 'cancelled') return 'elsewhere';
+  if (existing.autoReposted === true && existing.repostedFrom === origId) return 'server';
+  return 'duplicate';
+}

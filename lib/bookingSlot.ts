@@ -131,3 +131,154 @@ export function bookingHoldsHours(b: BookingSlot & { status?: string }, now: Dat
   }
   return true;
 }
+
+/** The day of a YYYY-MM-DD date as a whole number, NaN when it cannot be read — as windowsOverlap reads it. */
+function dayNumber(date: string): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86400000 : NaN;
+}
+
+/** A request of a client's: the date it starts, its start time, its length in hours. */
+export interface DatedRequest {
+  date: string;
+  startTime?: unknown;
+  hours?: unknown;
+}
+
+/**
+ * Do two of one client's requests share any time — across midnight too?
+ *
+ * The client's own guard (hasClashingRequest, in both products) read that one
+ * day and compared within it, so an urgent request at 22:00 for six hours did
+ * not stop a board job at 01:00 the next morning, nor the other way round: two
+ * providers sent to one home (review 21.12.2026). On the same date this is
+ * sameDayOverlap, exactly as before. On different dates both go on one line of
+ * minutes, as the products' windowsOverlap reads two bookingBusyWindows: the
+ * date as YYYY-MM-DD, the start as H:MM or HH:MM, the end the start plus
+ * bookingHours. One that cannot be read clashes with nothing on another day.
+ */
+export function requestsOverlap(a: DatedRequest, b: DatedRequest): boolean {
+  if (a.date === b.date) return sameDayOverlap(a.startTime, a.hours, b.startTime, b.hours);
+  const at = (r: DatedRequest): number | null => {
+    const t = /^(\d{1,2}):(\d{2})$/.exec(String(r.startTime ?? '').trim());
+    const d = dayNumber(String(r.date ?? '').trim());
+    return t && Number.isFinite(d) ? d * 1440 + Number(t[1]) * 60 + Number(t[2]) : null;
+  };
+  const as = at(a);
+  const bs = at(b);
+  if (as === null || bs === null) return false;
+  return as < bs + bookingHours({ hours: b.hours as number }) * 60
+    && bs < as + bookingHours({ hours: a.hours as number }) * 60;
+}
+
+/** Hours on a day: minutes from that day's midnight, the end past 1440 when it runs past midnight. */
+export interface DayWindow {
+  date: string;
+  s: number;
+  e: number;
+}
+
+/**
+ * The first of `others` that `extra` more hours on `job` would run into, or null.
+ *
+ * Only the stretch the extension adds, from where the job ends now to `extra`
+ * hours later, and only jobs that start no earlier than this one. Measured over
+ * the job's whole length, a job from the evening before that still ran into
+ * this one's first hour — read since the checks look at the day either side
+ * (21.12.2026) — refused every extension and was named as "your job at 20:00",
+ * with nothing booked after this one (review 21.12.2026).
+ *
+ * The first by when it starts, on one line of minutes across days. Windows as
+ * bookingBusyWindow gives them; one whose date cannot be read counts only on
+ * the job's own date, as windowsOverlap does.
+ */
+export function extensionRunsInto<W extends DayWindow>(
+  job: DayWindow | null | undefined,
+  extra: number,
+  others: readonly (W | null | undefined)[],
+): W | null {
+  if (!job || !Number.isFinite(job.s) || !Number.isFinite(job.e) || !(extra > 0)) return null;
+  const jobDay = dayNumber(job.date);
+  const shift = (date: string): number | null => {
+    const d = dayNumber(date);
+    if (Number.isFinite(jobDay) && Number.isFinite(d)) return (d - jobDay) * 1440;
+    return date === job.date ? 0 : null;
+  };
+  const from = job.e;
+  const to = job.e + extra * 60;
+  let first: W | null = null;
+  let firstStart = Infinity;
+  for (const w of others) {
+    if (!w || !Number.isFinite(w.s) || !Number.isFinite(w.e)) continue;
+    const off = shift(String(w.date ?? ''));
+    if (off === null) continue;
+    const s = off + w.s;
+    const e = off + w.e;
+    if (s < job.s || !(s < to && e > from)) continue;
+    if (s < firstStart) { first = w; firstStart = s; }
+  }
+  return first;
+}
+
+/**
+ * An instant on Israel's wall clock — the clock bookings' dates and hours are
+ * kept on: its date and its minutes from that midnight. The device's own clock
+ * only where Intl cannot say (as lib/urgentRequest israelNow).
+ */
+function israelWall(d: Date): { date: string; min: number } {
+  let v = [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()];
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Jerusalem', hourCycle: 'h23',
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    }).formatToParts(d);
+    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+    const il = [get('year'), get('month'), get('day'), get('hour') % 24, get('minute')];
+    if (il.every(Number.isFinite)) v = il;
+  } catch {
+    // The device's clock, as before.
+  }
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return { date: `${v[0]}-${pad(v[1])}-${pad(v[2])}`, min: v[3] * 60 + v[4] };
+}
+
+/**
+ * Her approved work, as she publishes it on her profile (`busySlots`), as
+ * windows: not the hours she blocked herself in her diary (`p`), which an
+ * extension may run into as it may when she asks (21.12.2026). A slot from a
+ * build that published instants only is read on Israel's clock, as the date
+ * and hours beside it are: on this device's clock, a phone east of Israel
+ * moved the job's own slot past its end, and every extension was refused as
+ * running into "a job at 12:00" — the job itself (review 21.12.2026).
+ */
+export function approvedWindows(busySlots: unknown): DayWindow[] {
+  const out: DayWindow[] = [];
+  for (const x of Array.isArray(busySlots) ? busySlots : []) {
+    if (!x || typeof x !== 'object' || x.p) continue;
+    if (typeof x.date === 'string' && Number.isFinite(x.s) && Number.isFinite(x.e)) {
+      out.push({ date: x.date, s: x.s, e: x.e });
+      continue;
+    }
+    const from = new Date(String(x.from ?? ''));
+    const until = new Date(String(x.until ?? ''));
+    if (isNaN(from.getTime()) || isNaN(until.getTime())) continue;
+    const at = israelWall(from);
+    out.push({ date: at.date, s: at.min, e: at.min + (until.getTime() - from.getTime()) / 60000 });
+  }
+  return out;
+}
+
+/**
+ * When the client approves `extra` more hours on `job`: the hour (HH:MM) of
+ * her first approved job those hours would run into, from what she publishes
+ * (approvedWindows, extensionRunsInto), or null (21.12.2026). A job she
+ * approved while the request waited ran into the hours the client then
+ * approved, and nothing looked again (verify, 21.12.2026); the client cannot
+ * read her bookings, only her profile.
+ */
+export function extensionBlockedAt(job: DayWindow | null | undefined, extra: number, busySlots: unknown): string | null {
+  const hit = extensionRunsInto(job, extra, approvedWindows(busySlots));
+  if (!hit) return null;
+  const m = ((Math.round(hit.s) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}

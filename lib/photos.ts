@@ -2,6 +2,7 @@ import { trNow } from './trNow';
 import { doc, getDoc, setDoc, deleteDoc } from 'firebase/firestore';
 import * as FileSystem from 'expo-file-system/legacy';
 import { db } from './firebase';
+import { avatarUri } from './docShape';
 
 /**
  * Profile photo storage — mobile side. Mirrors A-M-Clean-web/src/lib/photos.ts;
@@ -107,9 +108,13 @@ export function fetchAvatar(uid: string): Promise<string> {
  *
  * `photoUrl` was the short-lived Cloud Storage URL, `photo` an intermediate
  * spelling, `photoB64` the original inline blob.
+ *
+ * Only an inline image or a known host (lib/docShape avatarUri): the owner
+ * writes these fields, and an address on her own server was loaded by every
+ * client who saw the cleaner list (security review, 21.12.2026).
  */
 export function resolvePhoto(d: any): string {
-  return d?.photoUrl || d?.photo || d?.photoB64 || '';
+  return avatarUri(d?.photoUrl) || avatarUri(d?.photo) || avatarUri(d?.photoB64);
 }
 
 /**

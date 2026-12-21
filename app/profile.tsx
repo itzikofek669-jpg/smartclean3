@@ -3,7 +3,7 @@ import { takeTurn, whenCrossed } from '../lib/crossing';
 import { BitCard } from '../lib/BitCard';
 import { addressText } from '../lib/addressText';
 import { navigationQuery, wazeUrl, googleMapsUrl } from '../lib/navigate';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import {
   View, Text, StyleSheet, ScrollView, FlatList, TouchableOpacity,
@@ -23,6 +23,7 @@ import {
 import { pushTokenRef } from '../lib/pushTokenStore';
 import { turnPushOn, pushPermission } from '../lib/pushSwitch';
 import { auth, db } from '../lib/firebase';
+import { myBookingsAround } from '../lib/bookingsAround';
 import {
   getSavedAddresses, upsertAddress, setPrimaryAddress, deleteAddressById,
   type SavedAddress,
@@ -88,13 +89,27 @@ import { BTN, BTN_SM } from '../lib/buttonStyles';
 import * as SecureStore from 'expo-secure-store';
 import { deleteMyAccount } from '../lib/deleteAccount';
 import { signOutOfDevice } from '../lib/signOutDevice';
-import { shapeJob } from '../lib/docShape';
+import { shapeJob, shapeOwnProfile } from '../lib/docShape';
+import { ROOMS, ROOM_HOURS, ROOMS_SERVICE, roomsOf, roomsField, roomsWords, type Rooms } from '../lib/rooms';
+import { IncomingText } from '../lib/IncomingText';
+import { TRANSLATE_LAST } from '../lib/chatTranslate';
+import { toEnd, useStickToEnd } from '../lib/useStickToEnd';
+import { setTranslateConsent, useTranslateConsent } from '../lib/translateConsent';
+import { translator } from '../lib/translateMessage';
 
 /** A city key in the screen's language — own keys only, so typed text such as
  *  "__proto__" can't come back as an object and crash the render (review 26.11.2026). */
 function cityOf(t: any, x: any): string {
   const c = t?.cities;
   return typeof x === 'string' && c && Object.prototype.hasOwnProperty.call(c, x) ? String(c[x]) : (x ?? '');
+}
+
+/** A job's services as a list: `serviceTypes`, else the joined `serviceType` —
+ *  an urgent request carries only the second. For roomsField when a booking is
+ *  made from a request (21.12.2026). */
+function serviceListOf(x: any): string[] {
+  if (Array.isArray(x?.serviceTypes) && x.serviceTypes.length) return x.serviceTypes.map(String);
+  return typeof x?.serviceType === 'string' ? x.serviceType.split(' + ').filter(Boolean) : [];
 }
 
 
@@ -333,6 +348,7 @@ function createS(c: AppColors) {
 
 const PAY_ICONS: Record<string, string> = { bit: '', cash: '', paybox: '', bank: '' };
 // מעקב הזמנות שכבר הוצגו לאישור — ברמת המודול כדי לשרוד טעינות-מחדש של הפרופיל (ניווט מפוש)
+const NO_MESSAGES: any[] = [];
 const SHOWN_PENDING = new Set<string>();
 // מעקב הזמנות שכבר אושרו — מונע שליחת פוש/הודעת אישור פעמיים
 const CONFIRM_SENT = new Set<string>();
@@ -541,6 +557,10 @@ export default function ProfileScreen() {
   const { tab, requestId, section, acceptReqId, confirmBookingId } = useLocalSearchParams<{ tab?: string; requestId?: string; section?: string; acceptReqId?: string; confirmBookingId?: string }>();
   const { t, lang, setLang, flipSide, isRTL } = useLanguage();
   const C = useAppColors();
+  // How many rooms the home has, beside the hours wherever a job's facts are
+  // shown (lib/rooms, 21.12.2026). Empty for a job without it.
+  const rw = roomsWords(lang);
+  const roomsTagOf = (x: any): string => { const r = roomsOf(x?.rooms); return r ? rw.tag(r) : ''; };
   const s = rtlRows(createS(C), isRTL, ['phoneToggleRow', 'bookingTop', 'bookingDetails', 'timesRow', 'ratedRow', 'referralCodeRow', 'chatAudioBubble', 'reportBtn']);
   const ep = rtlRows(createEP(C), isRTL, ['pfGrid']);
   const insets = useSafeAreaInsets();
@@ -880,7 +900,10 @@ export default function ProfileScreen() {
   }, []);
 
   // ── צ'אט לפני אישור הזמנה ──
-  const [pendingChatMsgs,      setPendingChatMsgs]      = useState<any[]>([]);
+  // With the client they came from: the next waiting booking opened on the
+  // last client's messages for a moment, under its own chat id.
+  const [pendingChat,          setPendingChat]          = useState<{ clientUid: string; list: any[] }>({ clientUid: '', list: NO_MESSAGES });
+  const pendingChatMsgs = pendingChat.clientUid === (pendingConfirmBooking?.clientUid ?? '') ? pendingChat.list : NO_MESSAGES;
   const [pendingChatInput,     setPendingChatInput]      = useState('');
   const [showPendingTimeChange,setShowPendingTimeChange] = useState(false);
   const [pendingNewDate,       setPendingNewDate]        = useState('');
@@ -890,10 +913,11 @@ export default function ProfileScreen() {
   const [showTimePicker,       setShowTimePicker]        = useState(false);
   const pendingChatScrollRef   = useRef<FlatList>(null);
   const pendingChatUnsubRef    = useRef<(() => void) | null>(null);
+  const pendingStick = useStickToEnd(pendingChatScrollRef, `${pendingConfirmBooking?.clientUid ?? ''}:${pendingChatMsgs.length}`);
 
   useEffect(() => {
     if (pendingChatUnsubRef.current) { pendingChatUnsubRef.current(); pendingChatUnsubRef.current = null; }
-    if (!pendingConfirmBooking) { setPendingChatMsgs([]); setShowPendingTimeChange(false); return; }
+    if (!pendingConfirmBooking) { setPendingChat({ clientUid: '', list: NO_MESSAGES }); setShowPendingTimeChange(false); return; }
     const clientUid = pendingConfirmBooking.clientUid;
     if (!uid || !clientUid) return;
     const chatId = [uid, clientUid].sort().join('_');
@@ -908,8 +932,8 @@ export default function ProfileScreen() {
     const q = query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc'));
     pendingChatUnsubRef.current = onSnapshot(q, snap => {
       const msgs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      setPendingChatMsgs(msgs);
-      setTimeout(() => pendingChatScrollRef.current?.scrollToEnd({ animated: true }), 80);
+      setPendingChat({ clientUid, list: msgs });
+      setTimeout(() => toEnd(pendingChatScrollRef.current), 80);
     }, () => {});
     return () => { if (pendingChatUnsubRef.current) pendingChatUnsubRef.current(); };
   }, [pendingConfirmBooking]);
@@ -1014,6 +1038,7 @@ export default function ProfileScreen() {
   const [chatInput,     setChatInput]     = useState('');
   const [chatOpen,      setChatOpen]      = useState(false);
   const chatScrollRef = useRef<ScrollView>(null);
+  const chatStick = useStickToEnd(chatScrollRef, `${chatClientUid}:${chatMessages.length}`);
   const chatUnsubRef  = useRef<(() => void) | null>(null);
   // Voice recording (cleaner chat)
   const [chatPlayingId,    setChatPlayingId]    = useState<string | null>(null);
@@ -1309,7 +1334,8 @@ export default function ProfileScreen() {
         const d = await fetchOwnProfile(uid).catch(async err => {
           logError('profile:ownProfile', err);
           const snap = await getDoc(doc(db, 'users', uid));
-          return snap.exists() ? snap.data() : null;
+          // Shaped as fetchOwnProfile shapes it (lib/docShape).
+          return snap.exists() ? shapeOwnProfile(snap.data(), {}) as Record<string, any> : null;
         });
         if (d) {
           setUserName(d.name        || '');
@@ -2369,19 +2395,16 @@ export default function ProfileScreen() {
       }
       if (tDate && tTime) {
         try {
-          const [snap, own] = await Promise.all([
-            getDocs(query(
-              collection(db, 'bookings'),
-              where('cleanerId', '==', uid),
-              where('bookingDate', '==', tDate),
-            )),
+          const [mine, own] = await Promise.all([
+            // The day either side too: a job tonight can run into tomorrow morning.
+            myBookingsAround(uid, tDate),
             // An urgent request is taken right here: the board and the website
             // refuse one over hours she blocked in her work diary (`p`), this
             // screen looked at her bookings only (simulation, 20.12.2026).
             b?.urgentUnclaimed ? getDoc(doc(db, 'users', uid)) : null,
           ]);
           const win = bookingBusyWindow({ bookingDate: tDate, startTime: tTime, hours: b.hours });
-          const clash = win && snap.docs.some((d) => {
+          const clash = win && mine.some((d) => {
             const x: any = { id: d.id, ...d.data() };
             if (x.id === b.id || !occupiesCleanerTime(x)) return false;
             const xw = bookingBusyWindow(x);
@@ -2667,6 +2690,8 @@ export default function ProfileScreen() {
         pricePerHour: Math.round(req.total / req.hours),
         source: 'urgent', urgentRequestId: req.id,
         publicNotes: req.publicNotes || '',
+        // For the details line of the approval sheet (21.12.2026).
+        ...roomsField(roomsOf(req.rooms), serviceListOf(req)),
       };
       setActiveTab('urgent');
       setPendingConfirmBooking(pseudo);
@@ -2709,6 +2734,10 @@ export default function ProfileScreen() {
             source: 'urgent', urgentRequestId: req.id,
             // ההערות של הלקוח מהבקשה כפי שנקראה בטרנזקציה — לכרטיס ההזמנה של נותן השירות.
             ...(fresh.data()?.publicNotes ? { publicNotes: fresh.data()?.publicNotes } : {}),
+            // How many rooms, as the request now says: the client may have
+            // changed it after the list was read (21.12.2026). The create rule
+            // for a claim is a blacklist, so the field passes.
+            ...roomsField(roomsOf(fresh.data()?.rooms), serviceListOf(fresh.data())),
             // השעות שהעבודה תופסת. בלעדיהן toSlots מפיל את ההזמנה — הוא מסנן
             // על busyFrom && busyUntil — ולכן busySlots נשאר ריק, המנקה הציגה
             // נקודה ירוקה "זמינה עכשיו" לאורך כל העבודה, ו-isCleanerBusy נתן
@@ -2918,7 +2947,7 @@ export default function ProfileScreen() {
                 <View style={getStatusStyle(st)}><T style={getStatusTextStyle(st)}>{getStatusLabel(st)}</T></View>
               </View>
               <T style={{ fontSize: 13, color: C.textSub, textAlign: align, writingDirection: isRTL ? 'rtl' : 'ltr' }}>
-                {b.bookingDate ? formatJobDate(String(b.bookingDate)) : '—'} {(t as any).atHour ?? 'בשעה'} {b.startTime || '--:--'}   {hours} {t.hoursUnit}
+                {b.bookingDate ? formatJobDate(String(b.bookingDate)) : '—'} {(t as any).atHour ?? 'בשעה'} {b.startTime || '--:--'}   {hours} {t.hoursUnit}{roomsTagOf(b) ? `   ${roomsTagOf(b)}` : ''}
               </T>
               {b.address ? <T style={{ fontSize: 13, color: C.textSub, textAlign: align, writingDirection: isRTL ? 'rtl' : 'ltr' }}>{addressText(b.address, trLang())}</T> : null}
               <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, textAlign: align }}>₪{total}</T>
@@ -2974,6 +3003,11 @@ export default function ProfileScreen() {
             <View style={s.detailPill}>
               <T style={s.detailPillText}>{hours} {t.hoursUnit}</T>
             </View>
+            {!!roomsTagOf(b) && (
+              <View style={s.detailPill}>
+                <T style={s.detailPillText}>{roomsTagOf(b)}</T>
+              </View>
+            )}
             {/* No payment on the booking (an old one, or one written without it): no
                 pill, rather than an empty one between the hours and the status. */}
             {!!b.payment && (
@@ -3377,6 +3411,7 @@ export default function ProfileScreen() {
                   <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 10 }}>
                     <T style={{ fontSize: 12, color: C.textSub }}>{formatJobDate(String(pendingConfirmBooking.bookingDate || ''))}  {pendingConfirmBooking.startTime}</T>
                     <T style={{ fontSize: 12, color: C.textSub }}>{pendingConfirmBooking.hours} {t.hoursUnit}</T>
+                    {!!roomsTagOf(pendingConfirmBooking) && <T style={{ fontSize: 12, color: C.textSub }}>{roomsTagOf(pendingConfirmBooking)}</T>}
                     <T style={{ fontSize: 12, color: C.textSub }}>
                       {pendingConfirmBooking.payment === 'bit' ? t.payBit : pendingConfirmBooking.payment === 'cash' ? t.payCash : pendingConfirmBooking.payment === 'paybox' ? t.payPaybox : pendingConfirmBooking.payment === 'bank' ? t.payBank : pendingConfirmBooking.payment === 'card' ? t.payCard : pendingConfirmBooking.payment}
                     </T>
@@ -3493,13 +3528,13 @@ export default function ProfileScreen() {
                   contentContainerStyle={{ paddingVertical: 6, gap: 8 }}
                   keyboardDismissMode="on-drag"
                   keyboardShouldPersistTaps="handled"
-                  onContentSizeChange={() => pendingChatScrollRef.current?.scrollToEnd({ animated: true })}
+                  {...pendingStick}
                   ListEmptyComponent={
                     <View style={{ alignItems: 'center', paddingVertical: 20, gap: 6 }}>
                       <T style={{ fontSize: 12, color: C.textSub, textAlign: 'center' }}>{t.msgBeforeApproval}</T>
                     </View>
                   }
-                  renderItem={({ item }) => {
+                  renderItem={({ item, index }) => {
                     // identify "mine" by sender uid so it stays in sync with the
                     // main chat (which sends only fromUid, no `from` field)
                     const isMe = item.fromUid ? item.fromUid === uid : item.from === 'cleaner';
@@ -3540,7 +3575,9 @@ export default function ProfileScreen() {
                     return (
                       <View style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
                         <View style={{ backgroundColor: isMe ? C.blue : C.white, borderRadius: 16, borderBottomEndRadius: isMe ? 3 : 16, borderBottomStartRadius: isMe ? 16 : 3, paddingHorizontal: 13, paddingVertical: 9, maxWidth: '80%', elevation: 1, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } }}>
-                          <T style={{ fontSize: 14, color: isMe ? '#fff' : C.textDark, lineHeight: 20 }}>{item.text}</T>
+                          {isMe
+                            ? <T style={{ fontSize: 14, color: '#fff', lineHeight: 20 }}>{item.text}</T>
+                            : <IncomingText chatId={[uid, pendingConfirmBooking.clientUid].sort().join('_')} messageId={item.id} text={item.text} recent={index >= pendingChatMsgs.length - TRANSLATE_LAST} style={{ fontSize: 14, color: C.textDark, lineHeight: 20 }} />}
                           <T style={{ fontSize: 10, color: isMe ? 'rgba(255,255,255,0.6)' : C.textSub, marginTop: 2 }}>{timeLabel}</T>
                         </View>
                       </View>
@@ -3722,6 +3759,7 @@ export default function ProfileScreen() {
                     {/* שעות + תשלום */}
                     <View style={{ flexDirection: 'row-reverse', gap: 16, flexWrap: 'wrap' }}>
                       <T style={{ fontSize: 15, fontWeight: '700', color: C.textDark }}>{b.hours} {t.hoursUnit}</T>
+                      {!!roomsTagOf(b) && <T style={{ fontSize: 15, fontWeight: '700', color: C.textDark }}>{roomsTagOf(b)}</T>}
                       <T style={{ fontSize: 15, fontWeight: '700', color: C.textDark }}>
                         {b.payment === 'bit' ? t.payBit : b.payment === 'cash' ? t.payCash : b.payment === 'paybox' ? t.payPaybox : b.payment === 'bank' ? t.payBank : b.payment === 'card' ? t.payCard : b.payment}
                       </T>
@@ -3790,6 +3828,7 @@ export default function ProfileScreen() {
                   </View>
                   <View style={{ flexDirection: 'row-reverse', gap: 20, flexWrap: 'wrap' }}>
                     <T style={{ fontSize: 16, fontWeight: '700', color: C.textDark }}>{confirmedBookingView.hours} {t.hoursUnit}</T>
+                    {!!roomsTagOf(confirmedBookingView) && <T style={{ fontSize: 16, fontWeight: '700', color: C.textDark }}>{roomsTagOf(confirmedBookingView)}</T>}
                     <T style={{ fontSize: 16, fontWeight: '700', color: C.textDark }}>
                       {confirmedBookingView.payment === 'bit' ? t.payBit : confirmedBookingView.payment === 'cash' ? t.payCash : confirmedBookingView.payment === 'paybox' ? t.payPaybox : confirmedBookingView.payment === 'bank' ? t.payBank : confirmedBookingView.payment === 'card' ? t.payCard : confirmedBookingView.payment}
                     </T>
@@ -4047,6 +4086,7 @@ export default function ProfileScreen() {
                 )}
               </View>
               )}
+              <TranslateSetting />
           </View>
 
           </>)}
@@ -4089,9 +4129,11 @@ export default function ProfileScreen() {
                         <T style={{ fontSize: 14, color: C.textDark, fontWeight: '700' }}>{req.clientName}</T>
                         <T style={{ fontSize: 13, color: C.textDark }}>{(req.address ? addressText(req.address, trLang()) : '') || cityOf(t, req.addrCity)}</T>
                         {req.publicNotes ? <T style={{ fontSize: 13, color: C.textDark, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>{req.publicNotes}</T> : null}
-                        <View style={{ flexDirection: 'row-reverse', gap: 12 }}>
+                        {/* Wraps: a fourth fact (the rooms) no longer fits one line in every language. */}
+                        <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 12 }}>
                           <T style={{ fontSize: 12, color: C.textSub }}>{urgentDayLabel(req)} {req.startTime}</T>
                           <T style={{ fontSize: 12, color: C.textSub }}>{req.hours} {t.hoursUnit}</T>
+                          {!!roomsTagOf(req) && <T style={{ fontSize: 12, color: C.textSub }}>{roomsTagOf(req)}</T>}
                           <T style={{ fontSize: 12, color: C.textSub }}>₪{req.total}</T>
                         </View>
                         <T style={{ fontSize: 12, color: C.textSub }}>
@@ -4576,8 +4618,8 @@ export default function ProfileScreen() {
             </View>
           </View>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
-          <ScrollView ref={chatScrollRef} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 8 }} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" onContentSizeChange={() => chatScrollRef.current?.scrollToEnd({ animated: true })}>
-            {chatMessages.map(m => {
+          <ScrollView ref={chatScrollRef} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 8 }} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" {...chatStick}>
+            {chatMessages.map((m, i) => {
               const isMe = m.fromUid === uid;
               if (m.type === 'audio') {
                 const isPlaying = chatPlayingId === m.id;
@@ -4615,7 +4657,9 @@ export default function ProfileScreen() {
               return (
                 <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
                   <View style={[s.chatBubble, isMe ? s.chatBubbleMe : s.chatBubbleOther]}>
-                    <T style={{ color: isMe ? C.textDark : C.white, fontSize: 14 }}>{m.text}</T>
+                    {isMe
+                      ? <T style={{ color: C.textDark, fontSize: 14 }}>{m.text}</T>
+                      : <IncomingText chatId={[uid, chatClientUid].sort().join('_')} messageId={m.id} text={m.text} recent={i >= chatMessages.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} />}
                   </View>
                 </View>
               );
@@ -4988,7 +5032,8 @@ export default function ProfileScreen() {
                   ].map(svc => {
                     const active = editTypes.includes(svc.key);
                     return (
-                      <View key={svc.key} style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8 }}>
+                      <React.Fragment key={svc.key}>
+                      <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8 }}>
                         {/* כפתור בחירה */}
                         <TouchableOpacity
                           style={[ep.pill, active && ep.pillActive, { flex: 1, alignItems: 'flex-end' }]}
@@ -5012,6 +5057,13 @@ export default function ProfileScreen() {
                         />
                         <ServiceInfoBtn serviceKey={svc.key} />
                       </View>
+                      {/* What a client pays by home size, worked out from the hourly
+                          price as she types it (Ofek chose option A, 21.12.2026).
+                          Read only: nothing new is saved. */}
+                      {svc.key === ROOMS_SERVICE && active && (
+                        <RoomPrices rate={Number(String(editServicePricing[svc.key] ?? '').trim())} lang={lang} />
+                      )}
+                      </React.Fragment>
                     );
                   })}
                 </View>
@@ -5224,6 +5276,70 @@ export default function ProfileScreen() {
 
 
     </SafeAreaView>
+  );
+}
+
+/**
+ * Automatic chat translation, on or off (20.12.2026). Shown once the server
+ * translates at all, or to whoever already agreed: the way to take it back.
+ */
+function TranslateSetting() {
+  const { t: tBase } = useLanguage();
+  const t = tBase as any;
+  const C = useAppColors();
+  const agreed = useTranslateConsent(true);
+  const available = useSyncExternalStore(translator.subscribe, translator.isOn);
+  useEffect(() => translator.needOn(), []);
+  if (agreed === undefined || (!agreed && !available)) return null;
+  // Nothing to wait for: the switch moves with the phone's own write, and back
+  // if the server refuses it. Waited for, it stayed locked with no connection.
+  const choose = (yes: boolean) => { setTranslateConsent(yes).catch(() => Alert.alert(t.error)); };
+  return (
+    <View style={{ backgroundColor: C.white, borderRadius: 16, borderWidth: 1.5, borderColor: C.grayBorder, padding: 14, marginBottom: 16 }}>
+      <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+        <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, flexShrink: 1, textAlign: 'right' }}>{t.trTitle}</T>
+        <T style={{ fontSize: 13, fontWeight: '800', color: agreed ? '#059669' : '#475569' }}>{agreed ? t.notifStatusOn : t.notifStatusOff}</T>
+      </View>
+      <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', marginBottom: 12, lineHeight: 18 }}>{t.trHint}</T>
+      <SegPair
+        first={{ label: t.notifOnBtn, on: agreed, color: '#10B981' }}
+        second={{ label: t.notifOffBtn, on: !agreed, color: '#475569' }}
+        busy={false}
+        onPress={choose}
+      />
+    </View>
+  );
+}
+
+/**
+ * The provider's price of a regular cleaning for each home size, under its
+ * hourly price in the profile edit (option A, Ofek 21.12.2026): the hours a
+ * size fills in (ROOM_HOURS) times her rate. Nothing on a rate that is not a
+ * positive number — an empty field, or one half typed.
+ */
+function RoomPrices({ rate, lang }: { rate: number; lang: string }) {
+  const C = useAppColors();
+  if (!Number.isFinite(rate) || rate <= 0) return null;
+  const w = roomsWords(lang);
+  // The word under each size ("חדרים"; Russian and Ukrainian "комнат" from five on).
+  const caption = (r: Rooms) => w.caption(r);
+  return (
+    <View style={{ backgroundColor: C.bluePale, borderRadius: 12, padding: 10, gap: 8 }}>
+      <View>
+        <T style={{ fontSize: 13, fontWeight: '800', color: C.textDark, textAlign: 'right' }}>{w.priceTitle}</T>
+        <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', marginTop: 1 }}>{w.priceSub(rate)}</T>
+      </View>
+      <View style={{ flexDirection: 'row-reverse', gap: 6 }}>
+        {ROOMS.map(r => (
+          <View key={r} style={{ flex: 1, alignItems: 'center', gap: 2 }}>
+            <T numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 13, fontWeight: '800', color: C.textDark, textAlign: 'center' }}>{w.button(r)}</T>
+            {!!caption(r) && <T numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 11, color: C.textSub, textAlign: 'center' }}>{caption(r)}</T>}
+            <T numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 16, fontWeight: '900', color: C.blue, textAlign: 'center' }}>{`₪${Math.round(rate * ROOM_HOURS[r])}`}</T>
+            <T numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 11, color: C.textSub, textAlign: 'center' }}>{w.hours(ROOM_HOURS[r])}</T>
+          </View>
+        ))}
+      </View>
+    </View>
   );
 }
 

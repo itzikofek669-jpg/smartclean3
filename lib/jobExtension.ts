@@ -1,8 +1,10 @@
-import { collection, deleteField, doc, getDoc, getDocs, query, runTransaction, where } from 'firebase/firestore';
+import { deleteField, doc, getDoc, runTransaction } from 'firebase/firestore';
+import { myBookingsAround } from './bookingsAround';
 import { whenCrossed } from './crossing';
 import { auth, db } from './firebase';
-import { bookingBusyWindow, windowsOverlap } from './jobUtils';
+import { bookingBusyWindow } from './jobUtils';
 import { occupiesCleanerTime } from './bookingActions';
+import { extensionBlockedAt, extensionRunsInto, type DayWindow } from './bookingSlot';
 import { notify } from './notify';
 import {
   extensionApproval, extensionDecline, extensionRequestOf, pendingExtension, sameExtension,
@@ -40,27 +42,43 @@ export class ExtensionOverlapError extends Error {
  * The hour of an approved job of hers that this one, `extra` hours longer,
  * would run into. Nothing looked: the client of the longer job agreed, and the
  * next client was left waiting (simulation, 20.12.2026). Hours she blocked
- * herself are hers to give up, so they are not looked at.
+ * herself are hers to give up, so they are not looked at. Only the hours the
+ * extension adds, and only jobs from this one's start on (lib/bookingSlot
+ * extensionRunsInto): a job the evening before that ran into this one's first
+ * hour refused every extension (review 21.12.2026).
  */
 async function nextJobInTheWay(bookingId: string, extra: number): Promise<string | null> {
   const uid = auth.currentUser?.uid;
   const b: any = (await getDoc(doc(db, 'bookings', bookingId))).data();
-  const win = b ? bookingBusyWindow({ ...b, hours: (Number(b.hours) || 0) + extra }) : null;
-  if (!uid || !win) return null;
-  const day = await getDocs(query(
-    collection(db, 'bookings'),
-    where('cleanerId', '==', uid),
-    where('bookingDate', '==', b.bookingDate),
-  ));
-  let at: string | null = null;
-  for (const d of day.docs) {
+  const job = b ? bookingBusyWindow(b) : null;
+  if (!uid || !job) return null;
+  // The day either side too: a job tonight can run into tomorrow morning.
+  const mine = await myBookingsAround(uid, b.bookingDate);
+  const others: (DayWindow & { at: string })[] = [];
+  for (const d of mine) {
     const x: any = { id: d.id, ...d.data() };
     if (d.id === bookingId || x.status === 'done' || !occupiesCleanerTime(x)) continue;
     const w = bookingBusyWindow(x);
-    if (!w || !windowsOverlap(win, w)) continue;
-    if (!at || String(x.startTime) < at) at = String(x.startTime);
+    if (w) others.push({ ...w, at: String(x.startTime) });
   }
-  return at;
+  return extensionRunsInto(job, extra, others)?.at ?? null;
+}
+
+/**
+ * The same question when the client approves (21.12.2026): a job she approved
+ * while the request waited ran into the hours the client then approved, and
+ * nothing looked again (verify, 21.12.2026). The client cannot read her
+ * bookings, so this reads the hours she publishes on her profile (busySlots,
+ * which every client already reads when booking her): her approved work, not
+ * the hours she blocked herself (lib/bookingSlot extensionBlockedAt). The hour
+ * of the first in the way, or null.
+ */
+async function nextJobAtApproval(b: any, extra: number): Promise<string | null> {
+  const job = b ? bookingBusyWindow(b) : null;
+  if (!job || typeof b?.cleanerId !== 'string' || !b.cleanerId) return null;
+  // Not readable (offline): approved as before, not refused over a read.
+  const her = await getDoc(doc(db, 'users', b.cleanerId)).then((x) => x.data(), () => undefined);
+  return extensionBlockedAt(job, extra, her?.busySlots);
 }
 
 /** The provider asks for `extra` more hours. Throws ExtensionOverlapError when her next job is in the way. False when it may not be asked (any more). */
@@ -95,10 +113,17 @@ export async function withdrawExtension(bookingId: string): Promise<boolean> {
 /**
  * The client approves or declines the request she was shown. Throws
  * ExtensionChangedError when it is no longer the one standing — withdrawn,
- * or withdrawn and asked again for other hours, which is a new question.
+ * or withdrawn and asked again for other hours, which is a new question —
+ * and ExtensionOverlapError when approving would run into her next job.
  */
 export async function answerExtension(bookingId: string, shown: ExtensionRequest, approve: boolean): Promise<void> {
   const ref = doc(db, 'bookings', bookingId);
+  // Her next job may have come in since she asked: then the extra hours are
+  // refused here too, as when she asked (ExtensionOverlapError).
+  if (approve) {
+    const at = await nextJobAtApproval((await getDoc(ref)).data(), shown.hours);
+    if (at) throw new ExtensionOverlapError(at);
+  }
   // Again when the job changed in between: then it reads that the question is
   // gone and says so, where a refusal read as a fault.
   await whenCrossed(() => runTransaction(db, async (tx) => {

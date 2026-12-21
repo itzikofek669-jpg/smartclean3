@@ -4,6 +4,7 @@ import { logError } from './logError';
 import { CITY_COORDS } from './jobUtils';
 import { cityFromAddress } from './cityFromAddress';
 import { isBoardJobOfferable } from './bookingActions';
+import { shapeDetails } from './docShape';
 
 /**
  * The part of a booking that says where the client actually lives.
@@ -65,7 +66,10 @@ export async function fetchBookingDetails(bookingId: string): Promise<BookingDet
       // app restarted.
       return {};
     }
-    const d = snap.data() as BookingDetails;
+    // Its six fields as text, and nothing else (lib/docShape): the client
+    // writes it, also after the job is done, and a map in the notes threw the
+    // provider's whole bookings screen (security review, 21.12.2026).
+    const d: BookingDetails = shapeDetails(snap.data());
     cache.set(bookingId, d);
     return d;
   } catch (err) {
@@ -132,7 +136,7 @@ export async function fetchUrgentDetails(reqId: string): Promise<BookingDetails>
   try {
     const snap = await getDoc(urgentDetailsRef(reqId));
     if (!snap.exists()) return {};
-    const d = snap.data() as BookingDetails;
+    const d: BookingDetails = shapeDetails(snap.data());
     urgentCache.set(reqId, d);
     return d;
   } catch (err) {

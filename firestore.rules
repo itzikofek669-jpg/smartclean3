@@ -276,6 +276,30 @@ service cloud.firestore {
         return n == null || (n is string && n.size() <= 300);
       }
 
+      // The photo as builds before 12.8.2026 kept it, on the profile itself:
+      // `photoB64`, and the older spellings `photo` and `photoUrl`. Builds
+      // since keep it in userPhotos and only ever delete these; the old ones
+      // still write `photoB64` as a data:image URI. Unchecked, a provider put
+      // an address on her own server here and saw the IP of every client who
+      // opened the cleaner list — and an 800 KB "photo" was accepted
+      // (security test, 21.12.2026). Removing one is always fine; a value
+      // written is a picture. `photo` and `photoUrl` under the userPhotos cap.
+      // `photoB64` under a larger one (review 21.12.2026, R-PHOTO-1): those
+      // builds saved the picker's square crop as it came (quality 0.15, no
+      // resize), and one at camera resolution can pass 250000 characters —
+      // refused, an old phone could no longer save its photo at all. 900000
+      // still leaves the profile under Firestore's 1 MiB per document.
+      function legacyPhotoOk(v, cap) {
+        return v == null || v == ''
+          || (v is string && v.size() > 11 && v.size() <= cap && v[0:11] == 'data:image/');
+      }
+      function legacyPhotosSane(keys) {
+        let d = request.resource.data;
+        return (!keys.hasAny(['photoB64']) || legacyPhotoOk(d.get('photoB64', null), 900000))
+          && (!keys.hasAny(['photo']) || legacyPhotoOk(d.get('photo', null), 250000))
+          && (!keys.hasAny(['photoUrl']) || legacyPhotoOk(d.get('photoUrl', null), 250000));
+      }
+
       function emailVerifiedIsHonest() {
         return request.resource.data.get('emailVerified', false) != true
           || request.auth.token.get('email_verified', false) == true;
@@ -309,7 +333,8 @@ service cloud.firestore {
         && newCleanerMarkedUnverified()
         && nameSane()
         && bioSane()
-        && (!request.resource.data.keys().hasAny(['freeSlots']) || freeSlotsSane());
+        && (!request.resource.data.keys().hasAny(['freeSlots']) || freeSlotsSane())
+        && legacyPhotosSane(request.resource.data.keys());
 
       allow update: if isAdmin()
         || (signedIn() && uid() == userId && !touchesOwnRating()
@@ -332,7 +357,8 @@ service cloud.firestore {
                 || request.auth.token.get('email_verified', false) == true)
             && (!changed().hasAny(['bio']) || bioSane())
             && (!changed().hasAny(['name']) || nameSane())
-            && (!changed().hasAny(['freeSlots']) || freeSlotsSane()))
+            && (!changed().hasAny(['freeSlots']) || freeSlotsSane())
+            && legacyPhotosSane(changed()))
         || (signedIn() && uid() != userId && isValidRatingUpdate(userId));
 
       allow delete: if isAdmin();
@@ -364,8 +390,28 @@ service cloud.firestore {
           && request.resource.data.get('text', '').size() <= 2000
           && request.resource.data.stars is number
           && request.resource.data.stars >= 1
-          && request.resource.data.stars <= 5;
+          && request.resource.data.stars <= 5
+          && reviewShapeSane();
         allow update, delete: if isAdmin();
+
+        // Text where both products print text. size() alone passed a map, and
+        // a map as the text or the name threw on every client opening that
+        // cleaner's profile, in both products — for good, since only an admin
+        // may delete a review (security test, 21.12.2026). The fields are the
+        // ones every writer sends (the app's home.tsx and profile.tsx, the
+        // website's lib/reviews.ts — the same set since reviews were keyed by
+        // the booking, 17.9.2026); the name is capped as users.name is
+        // (nameSane), since it is copied from there; `rating` is `stars`
+        // again, for the website, which shows it first.
+        function reviewShapeSane() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['authorId', 'authorName', 'clientName', 'stars', 'rating', 'text', 'createdAt'])
+            && d.get('text', '') is string
+            && d.get('authorName', '') is string && d.get('authorName', '').size() <= 300
+            && d.get('clientName', '') is string && d.get('clientName', '').size() <= 300
+            && (!('rating' in d) || d.rating == d.stars)
+            && d.get('createdAt', '') is string && d.get('createdAt', '').size() <= 40;
+        }
       }
 
       // The half of a profile no one else needs: email, home addresses with
@@ -383,19 +429,33 @@ service cloud.firestore {
       match /private/{docId} {
         allow read: if isAdmin() || (signedIn() && uid() == userId);
         allow delete: if isAdmin();
-        allow create, update: if isAdmin()
+        allow create: if isAdmin()
           || (signedIn() && uid() == userId
-              && ((docId == 'profile' && privateProfileSane())
+              && ((docId == 'profile' && privateProfileSane(request.resource.data.keys()))
+                  || (docId == 'idPhoto' && idPhotoSane() && notYetVerified())));
+        allow update: if isAdmin()
+          || (signedIn() && uid() == userId
+              && ((docId == 'profile' && privateProfileSane(request.resource.data.diff(resource.data).affectedKeys()))
                   || (docId == 'idPhoto' && idPhotoSane() && notYetVerified())));
 
         // Bounded strings, so the document stays a profile and not a store.
-        function privateProfileSane() {
-          return request.resource.data.keys().size() <= 40
-            && request.resource.data.get('email', '').size() <= 200
-            && request.resource.data.get('bitPhone', '').size() <= 40
-            && request.resource.data.get('payboxLink', '').size() <= 300
-            && request.resource.data.get('cleanerAddress', '').size() <= 300
-            && request.resource.data.get('address', '').size() <= 300;
+        // Strings: size() alone passed a map, and a map as the email or the
+        // phone threw on the admin's user list in both products (security
+        // test, 21.12.2026). The phone had no bound at all; both products
+        // store it as typed digits (validate.ts normalizePhone), and 30 is
+        // what a booking's private half and the diary already allow for it.
+        // `keys`: every field on create, the ones written on an update — so a
+        // value stored before these checks does not block an unrelated write
+        // (the translation switch, an address), and a removed one is fine.
+        function privateProfileSane(keys) {
+          let d = request.resource.data;
+          return d.keys().size() <= 40
+            && (!keys.hasAny(['email']) || (d.get('email', '') is string && d.get('email', '').size() <= 200))
+            && (!keys.hasAny(['bitPhone']) || (d.get('bitPhone', '') is string && d.get('bitPhone', '').size() <= 40))
+            && (!keys.hasAny(['payboxLink']) || (d.get('payboxLink', '') is string && d.get('payboxLink', '').size() <= 300))
+            && (!keys.hasAny(['cleanerAddress']) || (d.get('cleanerAddress', '') is string && d.get('cleanerAddress', '').size() <= 300))
+            && (!keys.hasAny(['address']) || (d.get('address', '') is string && d.get('address', '').size() <= 300))
+            && (!keys.hasAny(['phone']) || (d.get('phone', '') is string && d.get('phone', '').size() <= 30));
         }
         function idPhotoSane() {
           return request.resource.data.keys().hasOnly(['dataUrl', 'submittedAt'])
@@ -619,6 +679,16 @@ service cloud.firestore {
         || (signedIn() && resource.data.get('cleanerId', '') == uid()
             && resource.data.get('status', '') != 'cancelled')
         || isOpenJob();
+
+      // Whether a job put back on the board is there yet (21.12.2026). The
+      // client's own "post again" writes its copy at `${id}-r`, the id the
+      // notify Worker gives its own copy, in a transaction that reads that id
+      // first — so whichever of the two comes second finds the other, and the
+      // job is never on the board twice (lib/repostCopy). A transaction must
+      // read what it creates, and every branch above reads `resource.data`,
+      // which a booking that does not exist has not: refused. Nothing is shown
+      // here — there is no document. Single reads of a `-r` id only.
+      allow get: if signedIn() && resource == null && bookingId.matches('.*-r$');
 
       // The creator must own the booking they are creating — and a booking is
       // only ever born pending.
@@ -1323,15 +1393,21 @@ service cloud.firestore {
         }
         // One document, of these fields, of a sane size. Anything was accepted —
         // 900 KB of "notes" included, which the cleaner then downloads.
+        // And text: size() alone passed a map or a list, and a map in the notes
+        // or the phone threw on the cleaner's bookings screen in both products,
+        // a done job's included — for good (security test, 21.12.2026). A
+        // number or null was already refused (size() has none); every writer
+        // sends strings.
         function detailsSane() {
+          let d = request.resource.data;
           return detailId == 'details'
-            && request.resource.data.keys().hasOnly(['address', 'addrStreet', 'addrFloor', 'addrApt', 'notes', 'phone'])
-            && request.resource.data.get('address', '').size() <= 300
-            && request.resource.data.get('addrStreet', '').size() <= 200
-            && request.resource.data.get('addrFloor', '').size() <= 20
-            && request.resource.data.get('addrApt', '').size() <= 20
-            && request.resource.data.get('notes', '').size() <= 3000
-            && request.resource.data.get('phone', '').size() <= 30;
+            && d.keys().hasOnly(['address', 'addrStreet', 'addrFloor', 'addrApt', 'notes', 'phone'])
+            && d.get('address', '') is string && d.get('address', '').size() <= 300
+            && d.get('addrStreet', '') is string && d.get('addrStreet', '').size() <= 200
+            && d.get('addrFloor', '') is string && d.get('addrFloor', '').size() <= 20
+            && d.get('addrApt', '') is string && d.get('addrApt', '').size() <= 20
+            && d.get('notes', '') is string && d.get('notes', '').size() <= 3000
+            && d.get('phone', '') is string && d.get('phone', '').size() <= 30;
         }
         // The cleaner's side mirrors the booking itself, which stops being her
         // business once it is cancelled. Without the same guard here, the
@@ -1440,11 +1516,20 @@ service cloud.firestore {
       // hid the conversation from the OTHER — and the thread is what a report
       // is adjudicated against. Removing entries stays open: a new message
       // clears the list, which is what brings a hidden thread back.
+      //
+      // Judged only when the write changes it, and against a stored value that
+      // is not a list as against an empty one: a thread planted with a map
+      // there made .toSet() throw on every update, so the person it targeted
+      // could neither mark it read nor hide it (security test, 21.12.2026).
+      // Hiding it now replaces the map with a list of herself.
       function hidesOnlyForSelf() {
-        return !('deletedFor' in request.resource.data)
-          || request.resource.data.deletedFor.toSet()
-               .difference(resource.data.get('deletedFor', []).toSet())
-               .hasOnly([uid()]);
+        let before = resource.data.get('deletedFor', []);
+        return !changed().hasAny(['deletedFor'])
+          || !('deletedFor' in request.resource.data)
+          || (request.resource.data.deletedFor is list
+              && request.resource.data.deletedFor.toSet()
+                   .difference((before is list ? before : []).toSet())
+                   .hasOnly([uid()]));
       }
       // What the push about a message is made of — the sender's name and the
       // preview — of a sane size, by participants only. Unbounded, a 5000-
@@ -1462,7 +1547,25 @@ service cloud.firestore {
                 && request.resource.data.lastMessage.size() <= 4000))
           && (!keys.hasAny(['participantNames'])
             || (names.get(ids[0], '') is string && names.get(ids[0], '').size() <= 200
-                && (ids.size() < 2 || (names.get(ids[1], '') is string && names.get(ids[1], '').size() <= 200))));
+                && (ids.size() < 2 || (names.get(ids[1], '') is string && names.get(ids[1], '').size() <= 200))))
+          // The list both products sort, filter and badge by. Nothing typed
+          // these three, so any account could create a thread with the person
+          // it chose and a number or a map in one of them — and that person's
+          // whole conversation list stopped loading in both products, for
+          // good: only an admin may delete a thread (security test,
+          // 21.12.2026). Every writer sends an ISO time and lists of the two
+          // uids (arrayUnion / arrayRemove arrive here as the list they make);
+          // removing one of them stays open.
+          && (!keys.hasAny(['lastMessageAt'])
+            || !('lastMessageAt' in request.resource.data)
+            || (request.resource.data.lastMessageAt is string
+                && request.resource.data.lastMessageAt.size() <= 40))
+          && (!keys.hasAny(['unreadBy'])
+            || !('unreadBy' in request.resource.data)
+            || (request.resource.data.unreadBy is list && request.resource.data.unreadBy.size() <= 2))
+          && (!keys.hasAny(['deletedFor'])
+            || !('deletedFor' in request.resource.data)
+            || (request.resource.data.deletedFor is list && request.resource.data.deletedFor.size() <= 2));
       }
       allow create: if isAdmin() || (inChatId() && participantsMatchId() && callerNotBlocked()
         && threadFieldsSane(request.resource.data.keys()));
@@ -1499,6 +1602,13 @@ service cloud.firestore {
           && (!('bitLink' in request.resource.data)
               || (request.resource.data.bitLink is string
                   && request.resource.data.bitLink.matches('https://(www[.])?bitpay[.]co[.]il/.*')))
+          // The sum on a "pay with Bit" card, which the website prints as it
+          // stands: a map there threw on the thread for both people (security
+          // test, 21.12.2026). The app writes the booking's total, a number.
+          && (!('amount' in request.resource.data)
+              || (request.resource.data.amount is number
+                  && request.resource.data.amount >= 0
+                  && request.resource.data.amount < 100000))
           && (!('imageBase64' in request.resource.data)
               || (request.resource.data.imageBase64 is string
                   && request.resource.data.imageBase64.size() <= 1000000))
@@ -1593,6 +1703,12 @@ service cloud.firestore {
 
       allow create: if signedIn() && callerNotBlocked()
         && request.resource.data.get('clientUid', '') == uid()
+        // Born open and held by nobody, as both products write it. A request
+        // created 'taken' and naming a cleaner was accepted (security test,
+        // 21.12.2026): off every board from the start, and it named her as
+        // its holder without her having claimed anything.
+        && request.resource.data.get('status', '') == 'open'
+        && !request.resource.data.keys().hasAny(['takenByUid', 'takenBy'])
         && urgentFieldsSane(request.resource.data, request.resource.data.keys())
         && jobPhotosAreBounded(request.resource.data)
         && publicNotesAreBounded(request.resource.data);

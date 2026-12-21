@@ -13,6 +13,11 @@
 // Their hours are published as busy by the home screen's listener (app/home.tsx
 // syncBusySlots), so no client books her into one. The website has the same
 // screen (src/pages/Diary.tsx); the logic both use is lib/workDiary.
+//
+// A block's own line (Ofek, 21.12.2026 — "שורה קטנה שיכול לכתוב מה יש לו באותה
+// חסימה רק הוא רואה את זה"): optional, DIARY_NOTE_MAX long, saved as `notes`. It
+// titles the block in her day and week and goes nowhere else — the busy hours
+// clients see carry a date and hours only.
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   View, ScrollView, TouchableOpacity, Modal, Alert, Platform, StatusBar, KeyboardAvoidingView,
@@ -24,18 +29,20 @@ import {
 } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
 import HeaderButton from '../lib/HeaderButton';
+import TextInput from '../lib/DirTextInput';
 import { logError } from '../lib/logError';
 import { useLanguage, useAppColors, T, type AppColors } from '../lib/LanguageContext';
 import { trNow, trLang } from '../lib/trNow';
 import { formatJobDate } from '../lib/jobUtils';
 import { useNow } from '../lib/useNow';
 import {
-  diaryAgenda, diaryEntryProblem, todayYmd, addDays, prunedSkip, DIARY_BLOCK_NAME,
+  diaryAgenda, diaryEntryProblem, todayYmd, addDays, prunedSkip, DIARY_BLOCK_NAME, DIARY_NOTE_MAX, diaryNote,
   minutesOfTime, timeOfMinutes, weekdayOf, weekStartOf, monthSpanOf, monthGridOf, diaryLanes, diaryGaps, diaryBlocksFromRows,
-  type DiaryEntry, type DiaryItem, type DiaryRepeat, type DiaryBlockRow, diaryCoveredMinutes, rowsFollowingDate,
+  type DiaryEntry, type DiaryItem, type DiaryRepeat, type DiaryBlockRow, diaryCoveredMinutes, rowsFollowingDate, diarySpan,
 } from '../lib/workDiary';
 import { levelProgress, levelName as levelNameIn, levelNeedsText, levelExplain } from '../lib/retention';
 import { activeFreeSlots } from '../lib/freeSlots';
+import { roomsOf, roomsWords } from '../lib/rooms';
 import { FREE_TEAL, FREE_TEAL_BG, FREE_TEAL_TEXT } from '../lib/FreeSlotSheet';
 import { BTN } from '../lib/buttonStyles';
 
@@ -48,9 +55,13 @@ function cityOf(t: any, x: any): string {
 
 type CalView = 'day' | 'week' | 'month';
 
-/** One block being written: a new form has its weekdays, an edit has its date. */
+/**
+ * One block being written: a new form has its weekdays, an edit has its date.
+ * `noteWas`: an edit's line as the field opened with it, so saving writes the
+ * line only once she changes it ('' for a new form).
+ */
 type Form = {
-  id: string; occurrence: string; date: string; rows: DiaryBlockRow[]; repeat: DiaryRepeat; skip: string[];
+  id: string; occurrence: string; date: string; rows: DiaryBlockRow[]; repeat: DiaryRepeat; skip: string[]; noteWas: string;
 };
 
 const HOUR_H = 52;
@@ -141,6 +152,9 @@ export default function DiaryScreen() {
   // The days on screen: the week of the chosen day (its strip and the week), or its month.
   const span = useMemo(() => (view === 'month' ? monthSpanOf(sel) : { from: weekStartOf(sel), days: 7 }), [view, sel]);
   const agenda = useMemo(() => diaryAgenda(appJobs, entries, span.from, span.days, freeActive), [appJobs, entries, span, freeActive]);
+  // How many rooms each job's home has (lib/rooms, 21.12.2026), on its block.
+  // Looked up here: the agenda (lib/workDiary, shared with the website) does not carry it.
+  const roomsById = useMemo(() => new Map(appJobs.map(b => [String(b.id), roomsOf(b.rooms)])), [appJobs]);
   const itemsOf = useMemo(() => {
     const m = new Map<string, DiaryItem[]>();
     for (const d of agenda.days) m.set(d.date, d.items);
@@ -161,16 +175,19 @@ export default function DiaryScreen() {
   // Once by default: a block that repeats every week is chosen, not stumbled into.
   const openNew = (date = sel < today ? today : sel, row?: DiaryBlockRow) => {
     setFormError('');
-    setForm({ id: '', occurrence: '', date, rows: [row ?? blankRow(date)], repeat: 'once', skip: [] });
+    setForm({ id: '', occurrence: '', date, rows: [row ?? blankRow(date)], repeat: 'once', skip: [], noteWas: '' });
   };
   const openEdit = (it: DiaryItem) => {
     const e = entries.find(x => x.id === it.visit?.entryId);
     if (!e) return;
     setFormError('');
     const start = e.startTime;
+    // Its line on one line, as its title reads it: notes from before 9.12 may
+    // run over several.
+    const note = String(e.notes ?? '').replace(/\s+/g, ' ').trim();
     setForm({
-      id: String(e.id), occurrence: it.date, date: e.date, repeat: e.repeat, skip: Array.isArray(e.skip) ? e.skip : [],
-      rows: [{ days: [], start, end: timeOfMinutes(minutesOfTime(start) + Math.round((Number(e.hours) || 2) * 60)) }],
+      id: String(e.id), occurrence: it.date, date: e.date, repeat: e.repeat, skip: Array.isArray(e.skip) ? e.skip : [], noteWas: note,
+      rows: [{ days: [], start, end: timeOfMinutes(minutesOfTime(start) + Math.round((Number(e.hours) || 2) * 60)), note }],
     });
   };
   // A job through the app opens where it is answered: a request on its approval.
@@ -206,7 +223,12 @@ export default function DiaryScreen() {
       const s = minutesOfTime(row.start);
       const e = minutesOfTime(row.end);
       if (e <= s) { setFormError(problemText('order')); return; }
-      const entry: DiaryEntry = { date: form.date, startTime: row.start, hours: (e - s) / 60, repeat: form.repeat, skip: prunedSkip(form.skip, today) };
+      // Her line only once she changed it ('' when she cleared it): notes from
+      // before 9.12 may be longer than a line, and changing only the hours must
+      // not cut them. Such notes, edited, are kept as long as the field let them be (noteCap).
+      const note = String(row.note ?? '').trim();
+      const notes = note === form.noteWas ? {} : { notes: form.noteWas.length > DIARY_NOTE_MAX ? note : diaryNote(note) };
+      const entry: DiaryEntry = { date: form.date, startTime: row.start, hours: (e - s) / 60, repeat: form.repeat, skip: prunedSkip(form.skip, today), ...notes };
       const problem = diaryEntryProblem(entry);
       if (problem) { setFormError(problemText(problem)); return; }
       setSaving(true);
@@ -356,16 +378,20 @@ export default function DiaryScreen() {
           ))}
           {items.map((it, i) => {
             const look = kindLook(C, it);
-            const s = minutesOfTime(it.startTime);
-            const h = Math.max(26, top(s + it.hours * 60) - top(s) - 4);
+            // Past midnight: the bar stops at the last hour, square at its foot,
+            // and the time says the next day's end (lib/workDiary diarySpan).
+            const { s, shown, cut, end } = diarySpan(it, endH * 60);
+            const h = Math.max(26, top(shown) - top(s) - 4);
             const { lane, lanes: n } = lanes[i];
             const tall = h >= 60;
+            // A block by its own line, or "name · line" from before 9.12 (lib/workDiary).
             const title = it.kind === 'private' ? (it.title || (tt.diaryPrivateTitle ?? 'עבודה פרטית'))
               : it.kind === 'free' ? (tt.diaryFreeTag ?? 'פנוי · פורסם')
               : `${it.title || '—'}${it.place ? ` · ${cityOf(t, it.place)}` : ''}`;
+            const rooms = it.kind === 'app' ? roomsById.get(it.id) : null;
             const sub = it.kind === 'private'
               ? `${it.visit?.repeat === 'biweekly' ? (tt.diaryBiweekly ?? 'כל שבועיים') : it.visit?.repeat === 'weekly' ? (tt.diaryWeekly ?? 'כל שבוע') : (tt.diaryOnce ?? 'חד-פעמי')} · ${tt.diaryOnlyYou ?? 'רק אתה רואה'}`
-              : it.kind === 'app' ? `${it.series ? `${tt.serTitle ?? 'ניקיון קבוע'} · ` : ''}${it.status === 'pending' ? (tt.diaryPending ?? 'ממתין לאישורך') : it.status === 'done' ? (tt.diaryDone ?? 'הושלם') : (tt.diaryAppJobs ?? 'דרך האפליקציה')}` : '';
+              : it.kind === 'app' ? `${it.series ? `${tt.serTitle ?? 'ניקיון קבוע'} · ` : ''}${it.status === 'pending' ? (tt.diaryPending ?? 'ממתין לאישורך') : it.status === 'done' ? (tt.diaryDone ?? 'הושלם') : (tt.diaryAppJobs ?? 'דרך האפליקציה')}${rooms ? ` · ${roomsWords(lang).tag(rooms)}` : ''}` : '';
             return (
               <TouchableOpacity
                 key={it.kind + it.id}
@@ -376,10 +402,10 @@ export default function DiaryScreen() {
                   position: 'absolute', top: top(s) + 2, height: h, right: `${(lane / n) * 100}%` as `${number}%`, width: `${100 / n}%` as `${number}%`, paddingHorizontal: 2,
                 }}
               >
-                <View style={{ flex: 1, borderRadius: 12, backgroundColor: look.bg, borderWidth: look.dashed ? 1 : 0, borderStyle: look.dashed ? 'dashed' : 'solid', borderColor: '#A3A19A', paddingHorizontal: 10, paddingVertical: tall ? 7 : 3, gap: 2, overflow: 'hidden' }}>
+                <View style={{ flex: 1, borderRadius: 12, ...(cut ? { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 } : null), backgroundColor: look.bg, borderWidth: look.dashed ? 1 : 0, borderStyle: look.dashed ? 'dashed' : 'solid', borderColor: '#A3A19A', paddingHorizontal: 10, paddingVertical: tall ? 7 : 3, gap: 2, overflow: 'hidden' }}>
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                     <T style={{ fontSize: 11, color: look.fg, fontWeight: '700' }} numberOfLines={1}>
-                      {it.kind === 'private' ? '🔒 ' : it.series ? '🔁 ' : ''}{it.startTime}–{timeOfMinutes(s + it.hours * 60)}
+                      {it.kind === 'private' ? '🔒 ' : it.series ? '🔁 ' : ''}{'\u202A'}{it.startTime}–{end}{'\u202C'}
                     </T>
                     {it.kind === 'app' && it.price != null && <T style={{ fontSize: 13, color: look.fg, fontWeight: '900' }}>₪{it.price}</T>}
                   </View>
@@ -447,16 +473,18 @@ export default function DiaryScreen() {
                   style={{ flex: 1, borderRightWidth: 1, borderRightColor: C.grayBorder, backgroundColor: d === today ? 'rgba(24,95,165,0.05)' : 'transparent' }}>
                   {items.map((it, i) => {
                     const look = kindLook(C, it);
-                    const s = minutesOfTime(it.startTime);
+                    // To the grid's last hour at most (diarySpan), as in the day.
+                    const { s, shown, cut } = diarySpan(it, endH * 60);
                     const { lane, lanes: n } = lanes[i];
-                    const label = it.kind === 'private' ? (tt.diaryBlockLabel ?? 'חסום') : it.kind === 'free' ? (tt.diaryWeekFree ?? 'פנוי')
+                    // A block by its own line (21.12.2026), "חסום" when it has none.
+                    const label = it.kind === 'private' ? (it.title || (tt.diaryBlockLabel ?? 'חסום')) : it.kind === 'free' ? (tt.diaryWeekFree ?? 'פנוי')
                       : it.status === 'pending' ? (tt.diaryToApprove ?? 'לאישור') : (it.title || '—');
                     return (
                       <View key={it.kind + it.id} pointerEvents="none" style={{
-                        position: 'absolute', top: top(s) + 1, height: Math.max(14, top(s + it.hours * 60) - top(s) - 2),
+                        position: 'absolute', top: top(s) + 1, height: Math.max(14, top(shown) - top(s) - 2),
                         right: `${(lane / n) * 100}%` as `${number}%`, width: `${100 / n}%` as `${number}%`, padding: 1,
                       }}>
-                        <View style={{ flex: 1, borderRadius: 5, backgroundColor: look.bg, borderWidth: look.dashed ? 1 : 0, borderStyle: 'dashed', borderColor: '#A3A19A', paddingHorizontal: 2, overflow: 'hidden' }}>
+                        <View style={{ flex: 1, borderRadius: 5, ...(cut ? { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 } : null), backgroundColor: look.bg, borderWidth: look.dashed ? 1 : 0, borderStyle: 'dashed', borderColor: '#A3A19A', paddingHorizontal: 2, overflow: 'hidden' }}>
                           <T style={{ fontSize: 9, color: look.fg, fontWeight: '800', textAlign: 'right' }} numberOfLines={2}>{label}</T>
                         </View>
                       </View>
@@ -533,6 +561,11 @@ export default function DiaryScreen() {
   // ── The form ────────────────────────────────────────────────────────────────
   const setRow = (i: number, patch: Partial<DiaryBlockRow>) =>
     setForm(f => f && { ...f, rows: f.rows.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
+  const noteLabel: string = tt.diaryNoteLabel ?? 'מה יש לך בחסימה הזאת?';
+  const onlyYou: string = tt.diaryOnlyYou ?? 'רק אתה רואה';
+  // A line, DIARY_NOTE_MAX long. Notes from before 9.12 may be longer: the field
+  // takes them whole, or a cap below their length cuts them on opening (Android).
+  const noteCap = Math.max(DIARY_NOTE_MAX, form?.noteWas.length ?? 0);
   // Each range held left to right (U+202A…U+202C): in a Hebrew line "08:00–11:00" came out "11:00–08:00".
   const plannedLine = (() => {
     if (!planned || planned.problem !== null || !planned.entries.length) return '';
@@ -697,12 +730,32 @@ export default function DiaryScreen() {
                           onMinus={() => setRow(i, { end: step30(r.end, -30, 30, 24 * 60) })}
                           onPlus={() => setRow(i, { end: step30(r.end, 30, 30, 24 * 60) })} />
                       </View>
+                      {/* What she has in this block (Ofek, 21.12.2026): one optional line,
+                          hers alone. The label is read out on the field itself. */}
+                      <View style={{ gap: 6 }}>
+                        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+                          style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 6 }}>
+                          <T style={{ fontSize: 13, fontWeight: '800', color: C.textDark }}>{`🔒 ${noteLabel}`}</T>
+                          <T style={{ fontSize: 11, fontWeight: '600', color: C.textSub }}>{onlyYou}</T>
+                        </View>
+                        <TextInput
+                          value={r.note ?? ''}
+                          onChangeText={v => setRow(i, { note: v })}
+                          maxLength={noteCap}
+                          placeholder={tt.diaryNotePlaceholder ?? 'לדוגמה: ניקיון אצל משפחת כהן, נתניה'}
+                          placeholderTextColor={C.textSub}
+                          accessibilityLabel={`${noteLabel} · ${onlyYou}`}
+                          returnKeyType="done"
+                          style={{ minHeight: 44, borderWidth: 1, borderColor: C.blueBorder, borderRadius: 12, backgroundColor: C.white, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, color: C.textDark, textAlign: 'right' }}
+                        />
+                      </View>
                     </View>
                   ))}
 
+                  {/* The last row's hours again, with no days and no line of its own. */}
                   {!form.id && (
                     <TouchableOpacity accessibilityRole="button"
-                      onPress={() => setForm(f => f && { ...f, rows: [...f.rows, { ...f.rows[f.rows.length - 1], days: [] }] })}
+                      onPress={() => setForm(f => f && { ...f, rows: [...f.rows, { ...f.rows[f.rows.length - 1], days: [], note: '' }] })}
                       style={{ borderWidth: 1.5, borderStyle: 'dashed', borderColor: C.blueBorder, borderRadius: 14, paddingVertical: 12, alignItems: 'center' }}>
                       <T style={{ fontSize: 14, fontWeight: '800', color: C.blue, textAlign: 'center' }}>＋ {tt.diaryAddAnother ?? 'הוספת חסימה נוספת'}</T>
                     </TouchableOpacity>

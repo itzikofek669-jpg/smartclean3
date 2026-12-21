@@ -5,6 +5,7 @@ import Constants from 'expo-constants';
 import { auth, db } from './firebase';
 import { clearPhoneToken } from './pushTokenStore';
 import { logError } from './logError';
+import { translator } from './translateMessage';
 import { Platform } from 'react-native';
 
 const within = <T,>(p: Promise<T>, ms: number): Promise<T> =>
@@ -54,5 +55,7 @@ export async function signOutOfDevice(): Promise<void> {
       logError('signOutOfDevice', err);
     }
   }
+  // Translations of this account's chats, kept on the phone (lib/chatTranslate).
+  await translator.forget().catch(() => {});
   await signOut(auth);
 }

@@ -11,6 +11,7 @@ import { getActiveChat } from '../lib/chatPresence';
 import { logError } from '../lib/logError';
 import { loadDemoMode } from '../lib/demoMode';
 import { fetchDetailsWhenReadable } from '../lib/bookingDetails';
+import { shapeChat } from '../lib/docShape';
 import { addBookingToCalendar, removeBookingFromCalendar, calendarSyncMessage, hasWarnedCalendar, markCalendarWarned, onCalendarGranted } from '../lib/calendarSync';
 // Imported for its side effect as well as the helper: the background task is
 // defined at module scope there, and a cold start triggered by a push must find
@@ -25,6 +26,7 @@ import LocationGate from '../lib/LocationGate';
 import EmailVerifyGate from '../lib/EmailVerifyGate';
 import VersionGate from '../lib/VersionGate';
 import { trNow } from '../lib/trNow';
+import { translateAccount } from '../lib/translateConsent';
 import { setupNotificationChannels, ensureNotificationChannels } from '../lib/notifChannels';
 
 // Hide the Expo Go push-notification warnings (remote push isn't supported in
@@ -307,6 +309,7 @@ export default function RootLayout() {
       readyRef.current = true;
       setReady(true);
       setAuthUser(user);
+      translateAccount(user?.uid ?? null);
       if (user) {
         // פעם אחת לכל חשבון, לא בכל הרשמה מחדש של המאזין.
         if (pushRegisteredFor.current !== user.uid) {
@@ -599,7 +602,8 @@ export default function RootLayout() {
       const uid = user.uid;
       const qChats = query(collection(db, 'chats'), where('participants', 'array-contains', uid));
       chatUnsub = onSnapshot(qChats, snap => {
-        const docs = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+        // Every field at its type (lib/docShape): any account can plant a thread.
+        const docs = snap.docs.map(d => ({ ...shapeChat(d.data()), id: d.id }));
         if (!inited) {
           docs.forEach((c: any) => { stamps[c.id] = c.lastMessageAt || ''; });
           inited = true;

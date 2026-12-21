@@ -21,6 +21,11 @@ export interface I18nBotCtx {
   role: 'client' | 'cleaner' | 'admin' | null;
   activeBooking: any | null;
   allBookings: any[];
+  /**
+   * Which screen asks. The app's home has the "when" card where the website
+   * still has its header buttons (21.12.2026); absent means the website.
+   */
+  product?: 'app' | 'site';
 }
 
 export interface I18nBotResp {
@@ -367,18 +372,30 @@ const A: Record<string, L> = {
     hi: 'सफ़ाई बुक करना:\n\n1 होम स्क्रीन पर सेवा प्रदाता चुनें (रेटिंग, कीमत या दूरी से)\n2 "अभी बुक करें" दबाएँ\n3 सेवा, घंटे और तारीख चुनें\n4 पता पुष्टि करें और भेजें\n\nसेवा प्रदाता पुष्टि करेगा और आपको सूचना मिलेगी।',
     uk: 'Як замовити прибирання:\n\n1 На головному екрані оберіть виконавця (за рейтингом, ціною чи відстанню)\n2 Натисніть «Замовити»\n3 Оберіть послугу, години й дату\n4 Підтвердьте адресу й надішліть\n\nВиконавець підтвердить замовлення, і ви отримаєте сповіщення.',
   },
+  // The website: its header still has the "Urgent Cleaning" button.
   urgent: {
-    en: 'Urgent cleaning:\n\nNeed it today or tomorrow? On the home screen tap "Urgent Cleaning", choose the service, time and budget. Every available provider within 30 km gets the request — the first to take it arranges the details with you in the chat.',
-    ru: 'Срочная уборка:\n\nНужно сегодня или завтра? На главном экране нажмите «Срочная уборка», выберите услугу, время и бюджет. Запрос получат все свободные исполнители в радиусе 30 км — первый, кто примет, согласует детали с вами в чате.',
-    ar: 'تنظيف عاجل:\n\nتحتاجه اليوم أو غدًا؟ في الشاشة الرئيسية اضغط "تنظيف عاجل"، واختر الخدمة والوقت والميزانية. يصل الطلب لكل مقدمي الخدمة المتاحين ضمن 30 كم — أول من يقبله يرتب التفاصيل معك في المحادثة.',
-    fr: "Ménage urgent :\n\nBesoin pour aujourd'hui ou demain ? Sur l'écran d'accueil, touchez « Ménage urgent », choisissez le service, l'heure et le budget. Tous les prestataires disponibles dans un rayon de 30 km reçoivent la demande — le premier qui l'accepte règle les détails avec vous dans la discussion.",
-    hi: 'तत्काल सफ़ाई:\n\nआज या कल चाहिए? होम स्क्रीन पर "तत्काल सफ़ाई" दबाएँ, सेवा, समय और बजट चुनें। 30 किमी के भीतर हर उपलब्ध प्रदाता को अनुरोध मिलता है — जो पहले लेता है, वह चैट में आपसे विवरण तय करता है।',
-    uk: 'Термінове прибирання:\n\nПотрібно сьогодні чи завтра? На головному екрані натисніть «Термінове прибирання», оберіть послугу, час і бюджет. Запит отримають усі вільні виконавці в радіусі 30 км — перший, хто прийме, узгодить деталі з вами в чаті.',
+    en: 'Urgent cleaning:\n\nNeed it today or tomorrow? On the home screen tap "Urgent Cleaning", choose the service, time and budget. Every available provider who serves your area gets the request — the first to take it arranges the details with you in the chat.',
+    ru: 'Срочная уборка:\n\nНужно сегодня или завтра? На главном экране нажмите «Срочная уборка», выберите услугу, время и бюджет. Запрос получат все свободные исполнители, которые выезжают в ваш район — первый, кто примет, согласует детали с вами в чате.',
+    ar: 'تنظيف عاجل:\n\nتحتاجه اليوم أو غدًا؟ في الشاشة الرئيسية اضغط "تنظيف عاجل"، واختر الخدمة والوقت والميزانية. يصل الطلب لكل مقدمي الخدمة المتاحين الذين يصلون إلى منطقتك — أول من يقبله يرتب التفاصيل معك في المحادثة.',
+    fr: "Ménage urgent :\n\nBesoin pour aujourd'hui ou demain ? Sur l'écran d'accueil, touchez « Ménage urgent », choisissez le service, l'heure et le budget. Tous les prestataires disponibles qui se déplacent dans votre secteur reçoivent la demande — le premier qui l'accepte règle les détails avec vous dans la discussion.",
+    hi: 'तत्काल सफ़ाई:\n\nआज या कल चाहिए? होम स्क्रीन पर "तत्काल सफ़ाई" दबाएँ, सेवा, समय और बजट चुनें। आपके इलाके तक आने वाले हर उपलब्ध प्रदाता को अनुरोध मिलता है — जो पहले लेता है, वह चैट में आपसे विवरण तय करता है।',
+    uk: 'Термінове прибирання:\n\nПотрібно сьогодні чи завтра? На головному екрані натисніть «Термінове прибирання», оберіть послугу, час і бюджет. Запит отримають усі вільні виконавці, які виїжджають у ваш район — перший, хто прийме, узгодить деталі з вами в чаті.',
+  },
+  // The app: the two header buttons became the "when" card (21.12.2026), so the
+  // answer names the card and its row, as they read on the screen. Only the app
+  // asks for it (ctx.product); the website has no such card in this build.
+  urgentApp: {
+    en: 'Urgent cleaning:\n\nNeed it today or tomorrow? On the home screen, under "When do you need a cleaning?", choose today or tomorrow, a start time and how many hours. Then tap "Urgent cleaning: one request to all" and fill in the service, budget and address. Every available provider who serves your area gets the request — the first to take it arranges the details with you in the chat.\n\nFor a later day choose "Another date": the job is posted to all providers in your area.',
+    ru: 'Срочная уборка:\n\nНужно сегодня или завтра? На главном экране в блоке «Когда нужна уборка?» выберите сегодня или завтра, время начала и сколько часов. Затем нажмите «Срочная уборка: один запрос всем» и укажите услугу, бюджет и адрес. Запрос получат все свободные исполнители, которые выезжают в ваш район — первый, кто примет, согласует детали с вами в чате.\n\nНа другой день выберите «Другая дата»: работа будет опубликована для всех исполнителей рядом.',
+    ar: 'تنظيف عاجل:\n\nتحتاجه اليوم أو غدًا؟ في الشاشة الرئيسية، في "متى تحتاج التنظيف؟"، اختر اليوم أو غدًا ووقت البدء وعدد الساعات. ثم اضغط "تنظيف عاجل: طلب واحد للجميع" واملأ الخدمة والميزانية والعنوان. يصل الطلب لكل مقدمي الخدمة المتاحين الذين يصلون إلى منطقتك — أول من يقبله يرتب التفاصيل معك في المحادثة.\n\nليوم لاحق اختر "تاريخ آخر": يُنشر العمل لجميع مقدمي الخدمة في منطقتك.',
+    fr: "Ménage urgent :\n\nBesoin pour aujourd'hui ou demain ? Sur l'écran d'accueil, dans « Quand avez-vous besoin d’un ménage ? », choisissez aujourd'hui ou demain, l'heure de début et le nombre d'heures. Touchez ensuite « Ménage urgent : une demande à tous » et indiquez le service, le budget et l'adresse. Tous les prestataires disponibles qui se déplacent dans votre secteur reçoivent la demande — le premier qui l'accepte règle les détails avec vous dans la discussion.\n\nPour un jour plus lointain, choisissez « Autre date » : la mission est publiée pour tous les prestataires du secteur.",
+    hi: 'तत्काल सफ़ाई:\n\nआज या कल चाहिए? होम स्क्रीन पर "सफ़ाई कब चाहिए?" में आज या कल, शुरू का समय और कितने घंटे चुनें। फिर "तत्काल सफ़ाई: सबको एक अनुरोध" दबाएँ और सेवा, बजट और पता भरें। आपके इलाके तक आने वाले हर उपलब्ध प्रदाता को अनुरोध मिलता है — जो पहले लेता है, वह चैट में आपसे विवरण तय करता है।\n\nबाद के दिन के लिए "दूसरी तारीख" चुनें: काम आपके इलाके के सभी सेवा प्रदाताओं के लिए पोस्ट होता है।',
+    uk: 'Термінове прибирання:\n\nПотрібно сьогодні чи завтра? На головному екрані в блоці «Коли потрібне прибирання?» оберіть сьогодні чи завтра, час початку й скільки годин. Потім натисніть «Термінове прибирання: один запит усім» і вкажіть послугу, бюджет і адресу. Запит отримають усі вільні виконавці, які виїжджають у ваш район — перший, хто прийме, узгодить деталі з вами в чаті.\n\nНа інший день оберіть «Інша дата»: роботу буде опубліковано для всіх виконавців поруч.',
   },
   rating: {
     en: 'Ratings:\n\nWhen a cleaning ends you are asked to rate the provider (1–5 stars) and leave a few words. Ratings help other clients choose and keep the quality high.',
     ru: 'Оценки:\n\nПосле уборки вас попросят оценить исполнителя (1–5 звёзд) и оставить пару слов. Оценки помогают другим клиентам выбрать и поддерживают качество.',
-    ar: 'التقييمات:\n\nعند انتهاء التنظيف يُطلب منك تقييم مقدم الخدمة (1–5 نجوم) وكتابة بضع كلمات. تساعد التقييمات العملاء الآخرين على الاختيار وتحافظ على الجودة.',
+    ar: 'التقييمات:\n\nعند انتهاء التنظيف يُطلب منك تقييم مقدم الخدمة (من 1 إلى 5 نجوم) وكتابة بضع كلمات. تساعد التقييمات العملاء الآخرين على الاختيار وتحافظ على الجودة.',
     fr: "Les notes :\n\nÀ la fin du ménage, on vous demande de noter le prestataire (1 à 5 étoiles) et de laisser quelques mots. Les notes aident les autres clients à choisir et maintiennent la qualité.",
     hi: 'रेटिंग:\n\nसफ़ाई पूरी होने पर आपसे सेवा प्रदाता को रेट करने (1–5 स्टार) और कुछ शब्द लिखने को कहा जाता है। रेटिंग से दूसरे ग्राहकों को चुनने में मदद मिलती है।',
     uk: 'Оцінки:\n\nПісля прибирання вас попросять оцінити виконавця (1–5 зірок) і залишити кілька слів. Оцінки допомагають іншим клієнтам обирати й тримають якість.',
@@ -522,7 +539,7 @@ const A: Record<string, L> = {
   ratingCleaner: {
     en: 'Ratings:\n\nClients rate you (1–5 stars) after each job. Good ratings move you up the list. Arriving on time, keeping in touch in the chat and finishing what was agreed are what clients mention most.',
     ru: 'Оценки:\n\nКлиенты оценивают вас (1–5 звёзд) после каждой работы. Хорошие оценки поднимают вас в списке. Чаще всего клиенты отмечают пунктуальность, связь в чате и выполнение договорённостей.',
-    ar: 'التقييمات:\n\nيقيّمك العملاء (1–5 نجوم) بعد كل عمل. التقييمات الجيدة ترفعك في القائمة. أكثر ما يذكره العملاء: الالتزام بالموعد، والتواصل في المحادثة، وإنجاز ما تم الاتفاق عليه.',
+    ar: 'التقييمات:\n\nيقيّمك العملاء (من 1 إلى 5 نجوم) بعد كل عمل. التقييمات الجيدة ترفعك في القائمة. أكثر ما يذكره العملاء: الالتزام بالموعد، والتواصل في المحادثة، وإنجاز ما تم الاتفاق عليه.',
     fr: "Les notes :\n\nLes clients vous notent (1 à 5 étoiles) après chaque mission. De bonnes notes vous font monter dans la liste. La ponctualité, le contact dans la discussion et le respect de ce qui était convenu sont ce que les clients citent le plus.",
     hi: 'रेटिंग:\n\nहर काम के बाद ग्राहक आपको रेट करते हैं (1–5 स्टार)। अच्छी रेटिंग आपको सूची में ऊपर ले जाती है। समय पर पहुँचना, चैट में संपर्क रखना और तय काम पूरा करना — ग्राहक सबसे ज़्यादा इन्हीं का ज़िक्र करते हैं।',
     uk: 'Оцінки:\n\nКлієнти оцінюють вас (1–5 зірок) після кожної роботи. Добрі оцінки піднімають вас у списку. Найчастіше клієнти відзначають пунктуальність, зв’язок у чаті й виконання домовленостей.',
@@ -739,7 +756,7 @@ function replyFor(input: string, ctx: I18nBotCtx, lang: BotLang): I18nBotResp {
     case 'cancel':
       return { text: t('cancel', lang), quickReplies: q(lang, 'status', 'contact', 'menu') };
     case 'urgent':
-      return { text: t('urgent', lang), quickReplies: q(lang, 'price', 'menu') };
+      return { text: t(ctx.product === 'app' ? 'urgentApp' : 'urgent', lang), quickReplies: q(lang, 'price', 'menu') };
     case 'price': {
       const active = b && Number(b.total) > 0
         ? `\n\n${t('priceActive', lang, { total: Number(b.total), hours: b.hours ? t('hoursPart', lang, { h: b.hours }) : '' })}`

@@ -2,6 +2,7 @@ import { deleteField, doc, getDoc, writeBatch, type WriteBatch } from 'firebase/
 import { db } from './firebase';
 import { logError } from './logError';
 import { pendingMove, privateKeysFor, publicCity, publicCoord, reconcile, splitFields } from './profileFields';
+import { shapeOwnProfile } from './docShape';
 
 /**
  * The half of a profile only its owner (and an admin) may read:
@@ -60,12 +61,15 @@ export async function fetchPrivateProfile(uid: string): Promise<Record<string, a
  * alone opens with the phone, addresses and bank details blank, and saving it
  * writes those blanks over the real values — offline, the public half still
  * answers from the cache while the private one does not.
+ *
+ * As text where text is shown (lib/docShape shapeOwnProfile): a map for the
+ * email or the phone took the owner's own profile screen down (21.12.2026).
  */
 export async function fetchOwnProfile(uid: string): Promise<Record<string, any> | null> {
   if (!uid) return null;
   const [snap, privSnap] = await Promise.all([getDoc(doc(db, 'users', uid)), getDoc(privateProfileRef(uid))]);
   if (!snap.exists()) return null;
-  return { ...snap.data(), ...(privSnap.exists() ? privSnap.data() : {}) };
+  return shapeOwnProfile(snap.data(), privSnap.exists() ? privSnap.data() : {}) as Record<string, any>;
 }
 
 /**

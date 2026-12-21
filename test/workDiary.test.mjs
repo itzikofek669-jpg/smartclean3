@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { blocksAhead, diaryVisits, diaryBusySlots, diaryAgenda, diaryEntryProblem, addDays, prunedSkip, DIARY_DAYS_PUBLISHED, DIARY_BLOCK_NAME,
-  minutesOfTime, timeOfMinutes, weekdayOf, weekStartOf, monthSpanOf, monthGridOf, diaryLanes, diaryGaps, diaryCoveredMinutes, diaryBlocksFromRows, rowsFollowingDate } from '../.tsbuild/workDiary.mjs';
+  minutesOfTime, timeOfMinutes, weekdayOf, weekStartOf, monthSpanOf, monthGridOf, diaryLanes, diaryGaps, diaryCoveredMinutes, diaryBlocksFromRows, rowsFollowingDate,
+  DIARY_NOTE_MAX, diaryNote, diarySpan } from '../.tsbuild/workDiary.mjs';
 
 const base = { id: 'e1', clientName: 'משפחת כהן', date: '2026-11-24', startTime: '09:00', hours: 3, price: 270, repeat: 'weekly' };
 
@@ -211,4 +212,128 @@ test('the blocked-hours line has its words in every language', () => {
       assert.ok(text && text.includes(hole), `${key}.${L}`);
     }
   }
+});
+
+// ── A block's own line (Ofek, 21.12.2026): "שורה קטנה שיכול לכתוב מה יש לו
+// באותה חסימה רק הוא רואה את זה". It titles the block in her diary, nowhere else.
+
+test('a row\'s line reaches every block of that row, trimmed; no line, no notes field', () => {
+  const r = diaryBlocksFromRows([
+    { days: [0, 2], start: '08:00', end: '11:00', note: '  ניקיון אצל משפחת כהן, נתניה  ' },
+    { days: [4], start: '16:00', end: '19:00' },
+    { days: [5], start: '09:00', end: '10:00', note: '' },
+    { days: [6], start: '09:00', end: '10:00', note: ' \n\t ' },
+  ], '2026-12-10', 'weekly');
+  assert.equal(r.problem, null);
+  const by = Object.fromEntries(r.entries.map((e) => [e.date, e]));
+  assert.equal(by['2026-12-13'].notes, 'ניקיון אצל משפחת כהן, נתניה');
+  assert.equal(by['2026-12-15'].notes, 'ניקיון אצל משפחת כהן, נתניה');
+  // Blank or only spaces: no field at all, not an empty one.
+  for (const d of ['2026-12-10', '2026-12-11', '2026-12-12']) assert.ok(!('notes' in by[d]), d);
+  for (const e of r.entries) assert.equal(diaryEntryProblem(e), null);
+  // The same block from two rows is saved once, with the first row's line.
+  const twice = diaryBlocksFromRows([{ days: [1], start: '08:00', end: '09:00', note: 'ראשונה' }, { days: [1], start: '08:00', end: '09:00', note: 'שנייה' }], '2026-12-10', 'once');
+  assert.deepEqual(twice.entries.map((e) => e.notes), ['ראשונה']);
+  // "+ הוספת חסימה נוספת" after a date move: the row keeps its line.
+  assert.equal(rowsFollowingDate([{ days: [6], start: '09:00', end: '12:00', note: 'x' }], '2026-12-12', '2026-12-15')[0].note, 'x');
+});
+
+test('a block\'s line is cut at 80, never through an emoji', () => {
+  assert.equal(DIARY_NOTE_MAX, 80);
+  const long = diaryBlocksFromRows([{ days: [1], start: '08:00', end: '09:00', note: 'א'.repeat(120) }], '2026-12-10', 'once');
+  assert.equal(long.entries[0].notes, 'א'.repeat(80));
+  assert.equal(diaryNote('x'.repeat(80)), 'x'.repeat(80));
+  assert.equal(diaryNote(`  ${'x'.repeat(80)}  `), 'x'.repeat(80));
+  // An emoji is two UTF-16 units; one that straddles the cap goes whole.
+  assert.equal(diaryNote('x'.repeat(79) + '🧹yy'), 'x'.repeat(79));
+  assert.equal(diaryNote('x'.repeat(78) + '🧹yy'), 'x'.repeat(78) + '🧹');
+  assert.equal(diaryNote(undefined), '');
+  // The rules' bound stays 500: an entry from before 9.12 with longer notes is
+  // still read, and its hours still published.
+  const old = { ...base, date: '2026-11-24', notes: 'n'.repeat(300) };
+  assert.equal(diaryEntryProblem(old), null);
+  assert.equal(diaryBusySlots([old], '2026-11-24', 1).length, 1);
+});
+
+test('a block is titled by its line; an older entry by its name and line; empty for the screen\'s own word', () => {
+  const titleOf = (e) => diaryAgenda([], [e], '2026-12-20', 7).days[0].items[0];
+  const block = { id: 'n1', clientName: DIARY_BLOCK_NAME, date: '2026-12-21', startTime: '09:00', hours: 3, repeat: 'once' };
+  // A new block with its line, and without one.
+  assert.equal(titleOf({ ...block, notes: 'ניקיון אצל משפחת כהן, נתניה' }).title, 'ניקיון אצל משפחת כהן, נתניה');
+  assert.equal(titleOf(block).title, '');
+  assert.equal(titleOf({ ...block, notes: '   ' }).title, '');
+  // From before 9.12: a client's name alone, and a name with notes.
+  assert.equal(titleOf({ ...block, clientName: 'דנה' }).title, 'דנה');
+  assert.equal(titleOf({ ...block, clientName: 'דנה', notes: 'קומה 3, בלי מעלית' }).title, 'דנה · קומה 3, בלי מעלית');
+  // Old notes over several lines read as one.
+  assert.equal(titleOf({ ...block, clientName: 'דנה', notes: 'קומה 3\nבלי מעלית ' }).title, 'דנה · קומה 3 בלי מעלית');
+  // Still a private item, its visit as it was.
+  const it = titleOf({ ...block, notes: 'x' });
+  assert.equal(it.kind, 'private');
+  assert.equal(it.visit.notes, 'x');
+  // App jobs keep their client's name as the title.
+  const a = diaryAgenda([{ id: 'b', status: 'confirmed', bookingDate: '2026-12-21', startTime: '13:00', hours: 2, clientName: 'רון' }], [], '2026-12-20', 7);
+  assert.equal(a.days[0].items[0].title, 'רון');
+});
+
+test('the busy hours a client sees never carry a block\'s line', () => {
+  const secret = 'ניקיון אצל משפחת כהן, נתניה';
+  const r = diaryBlocksFromRows([{ days: [0, 1, 2], start: '08:00', end: '11:00', note: secret }], '2026-12-20', 'weekly');
+  const entries = r.entries.map((e, i) => ({ ...e, id: `s${i}`, clientName: DIARY_BLOCK_NAME }));
+  const slots = diaryBusySlots([...entries, { ...base, date: '2026-12-22', notes: secret }], '2026-12-20');
+  assert.ok(slots.length > 0);
+  for (const s of slots) assert.deepEqual(Object.keys(s).sort(), ['date', 'e', 'from', 'p', 's', 'until']);
+  const json = JSON.stringify(slots);
+  assert.ok(!json.includes(secret) && !json.includes('נתניה') && !json.includes('משפחת כהן'));
+});
+
+test('the diary\'s form: a line in every block, in every language, hers alone', () => {
+  const dict = readFileSync(new URL('../lib/translations.ts', import.meta.url), 'utf8');
+  const words = dict.slice(dict.indexOf('const DIARY_NOTE_TEXT'), dict.indexOf('for (const L of Object.keys(DIARY_NOTE_TEXT))'));
+  assert.ok(dict.includes('for (const L of Object.keys(DIARY_NOTE_TEXT)) Object.assign((translations as any)[L], DIARY_NOTE_TEXT[L]);'), 'wired');
+  for (const L of ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk']) {
+    const m = new RegExp(`\\n  ${L}: \\{ diaryNoteLabel: '([^']+)', diaryNotePlaceholder: '([^']+)' \\},`).exec(words);
+    assert.ok(m, `${L}: both words`);
+    // The lock is drawn by the screen, not written into the words.
+    assert.ok(!m[1].includes('🔒') && m[2].length < DIARY_NOTE_MAX, L);
+  }
+  assert.ok(words.includes("he: { diaryNoteLabel: 'מה יש לך בחסימה הזאת?', diaryNotePlaceholder: 'לדוגמה: ניקיון אצל משפחת כהן, נתניה' }"));
+
+  const screen = readFileSync(new URL('../app/diary.tsx', import.meta.url), 'utf8');
+  // One line, capped at DIARY_NOTE_MAX — or at an older entry's longer notes,
+  // so opening one never cuts them.
+  assert.match(screen, /const noteCap = Math\.max\(DIARY_NOTE_MAX, form\?\.noteWas\.length \?\? 0\);/);
+  assert.match(screen, /maxLength=\{noteCap\}/);
+  // "+ הוספת חסימה נוספת": the last row's hours, with no line of its own.
+  assert.match(screen, /\{ \.\.\.f\.rows\[f\.rows\.length - 1\], days: \[\], note: '' \}/);
+  // An edit writes the line only once she changed it.
+  assert.match(screen, /const notes = note === form\.noteWas \? \{\} : \{ notes: /);
+  // The week names a block by its line, the day as well, each with its own word when there is none.
+  assert.match(screen, /it\.kind === 'private' \? \(it\.title \|\| \(tt\.diaryBlockLabel \?\? 'חסום'\)\)/);
+  assert.match(screen, /it\.kind === 'private' \? \(it\.title \|\| \(tt\.diaryPrivateTitle \?\? 'עבודה פרטית'\)\)/);
+  // Never into a log: logError is given the error alone.
+  for (const m of screen.matchAll(/logError\(([^)]*)\)/g)) assert.ok(!/note/i.test(m[1]), m[0]);
+});
+
+test('a job past midnight: its bar stops at the grid\'s last hour, and its time says the next day', () => {
+  // 11:00 + 15 hours ends 02:00 the next day: drawn to 24:00, square at its foot.
+  assert.deepEqual(diarySpan({ startTime: '11:00', hours: 15 }, 24 * 60), { s: 660, e: 1560, shown: 1440, cut: true, end: '02:00 +1' });
+  // 20:00 + 12 (the latest a direct booking or a post may start, the longest it may be).
+  assert.deepEqual(diarySpan({ startTime: '20:00', hours: 12 }), { s: 1200, e: 1920, shown: 1440, cut: true, end: '08:00 +1' });
+  // Ending at midnight exactly is today's 24:00, not cut and not the next day.
+  assert.deepEqual(diarySpan({ startTime: '18:00', hours: 6 }, 24 * 60), { s: 1080, e: 1440, shown: 1440, cut: false, end: '24:00' });
+  // Within the day: as before, the grid's end changes nothing.
+  assert.deepEqual(diarySpan({ startTime: '09:30', hours: 2.5 }, 20 * 60), { s: 570, e: 720, shown: 720, cut: false, end: '12:00' });
+  // A grid that ends sooner stops the bar there too; never before it starts.
+  assert.equal(diarySpan({ startTime: '19:00', hours: 3 }, 20 * 60).shown, 1200);
+  assert.equal(diarySpan({ startTime: '21:00', hours: 1 }, 20 * 60).shown, 1260);
+  // Two days on (a document written by hand): "+2".
+  assert.equal(diarySpan({ startTime: '23:00', hours: 26 }).end, '01:00 +2');
+  assert.deepEqual(diarySpan({ startTime: '10:00', hours: Number.NaN }), { s: 600, e: 600, shown: 600, cut: false, end: '10:00' });
+
+  // Both screens draw the bar to `shown` and say `end` — no bar runs on below the grid.
+  const app = readFileSync(new URL('../app/diary.tsx', import.meta.url), 'utf8');
+  assert.equal((app.match(/diarySpan\(it, endH \* 60\)/g) || []).length, 2);
+  assert.doesNotMatch(app, /top\(s \+ it\.hours \* 60\)/);
+  assert.match(app, /\{it\.startTime\}–\{end\}/);
 });

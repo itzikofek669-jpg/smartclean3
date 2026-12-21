@@ -12,10 +12,11 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { TAB_BAR_CONTENT_HEIGHT } from '../lib/BottomTabBar';
 import {
-  collection, query, where, onSnapshot, orderBy, getDocs,
+  collection, query, where, onSnapshot, orderBy,
   addDoc, doc, getDoc, setDoc, updateDoc, deleteDoc, arrayUnion, arrayRemove,
 } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
+import { myBookingsAround } from '../lib/bookingsAround';
 import { setActiveChat } from '../lib/chatPresence';
 import { awaitsMyApproval, rejectionUpdate, rejectionReleasesToBoard, occupiesCleanerTime } from '../lib/bookingActions';
 import { workingHoursVerdict } from '../lib/cleanerTraits';
@@ -28,6 +29,8 @@ import { notify } from '../lib/notify';
 import { SeriesApproveBox, useOwnBusyWindows } from '../lib/SeriesUI';
 import { isRecurring } from '../lib/recurringSeries';
 import { fetchDetailsWhenReadable } from '../lib/bookingDetails';
+import { shapeChat } from '../lib/docShape';
+import { roomsOf, roomsWords } from '../lib/rooms';
 // Firebase Storage לא נדרש — תמונות ואודיו נשמרים כ-base64 ב-Firestore
 import { pickPhotoUri } from '../lib/JobPhotos';
 import * as ImageManipulator from 'expo-image-manipulator';
@@ -38,6 +41,9 @@ import { chatImageUri } from '../lib/photos';
 import { voiceFileName } from '../lib/voiceFile';
 import { Image } from 'expo-image';
 import { chatPreview } from '../lib/chatPreview';
+import { IncomingText } from '../lib/IncomingText';
+import { TRANSLATE_LAST } from '../lib/chatTranslate';
+import { useStickToEnd } from '../lib/useStickToEnd';
 import { useLanguage, T, useAppColors, AppColors } from '../lib/LanguageContext';
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
@@ -89,12 +95,19 @@ function createS(c: AppColors) {
 /** "2026-12-28" as people write it: 28/12/2026. */
 const dmy = (d: unknown) => String(d || '').split('-').reverse().join('/') || '—';
 
+const NO_MESSAGES: any[] = [];
+
 function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDecided }: any) {
   const { t, flipSide, isRTL } = useLanguage();
   const C = useAppColors();
   const cs = createCS(C);
   const insets = useSafeAreaInsets();
-  const [messages, setMessages]       = useState<any[]>([]);
+  // With the chat they belong to: another conversation opened in the same
+  // window still held the last one's for a moment, under its own chat id.
+  const [loaded, setLoaded]           = useState<{ chatId: string; list: any[] }>({ chatId: '', list: NO_MESSAGES });
+  // While the window slides away it has no chat any more, and still shows the last one.
+  const shownId                       = chatId || loaded.chatId;
+  const messages                      = loaded.chatId === shownId ? loaded.list : NO_MESSAGES;
   const [text, setText]               = useState('');
   const [selectedMsgs, setSelectedMsgs] = useState<Set<string>>(new Set());
   const [msgSelecting, setMsgSelecting] = useState(false);
@@ -179,13 +192,10 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
     if (approve && b.bookingDate && b.startTime) {
       const myUid = auth.currentUser?.uid;
       try {
-        const snap = await getDocs(query(
-          collection(db, 'bookings'),
-          where('cleanerId', '==', myUid),
-          where('bookingDate', '==', b.bookingDate),
-        ));
+        // The day either side too: a job tonight can run into tomorrow morning.
+        const mine = await myBookingsAround(myUid, b.bookingDate);
         const win = bookingBusyWindow(b);
-        const clash = win && snap.docs.some(d => {
+        const clash = win && mine.some(d => {
           const x: any = { id: d.id, ...d.data() };
           if (x.id === b.id || !occupiesCleanerTime(x)) return false;
           const xw = bookingBusyWindow(x);
@@ -236,6 +246,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
   };
 
   const scrollRef                     = useRef<ScrollView>(null);
+  const stick                         = useStickToEnd(scrollRef, `${shownId}:${messages.length}`);
   const myUid                         = auth.currentUser?.uid || '';
 
   // גלילה לסוף הצ'אט כשהמקלדת נפתחת — שההודעה האחרונה תמיד גלויה.
@@ -260,7 +271,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
     }
     const q = query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc'));
     const unsub = onSnapshot(q, snap => {
-      setMessages(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      setLoaded({ chatId, list: snap.docs.map(d => ({ id: d.id, ...d.data() })) });
       // Read only with the app in front: Android keeps this listener running
       // in the background, and a message that came then lost its unread mark
       // and its badge (audit 22.11.2026).
@@ -609,6 +620,8 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                   : b.payment === 'card' ? (t as any).payCard
                   : b.payment;
                 const PAY_ICON: Record<string, string> = { bit: '', cash: '', paybox: '', bank: '' };
+                // How many rooms, beside the hours, as on the approval sheet (21.12.2026).
+                const rooms = roomsOf(b.rooms);
                 return (
                   <View style={{ backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: C.blueBorder, paddingHorizontal: 10, paddingVertical: 6, gap: 1 }}>
                     <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -617,7 +630,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                     </View>
                     {!!svc && <T style={{ fontSize: 13, color: '#1C1917', textAlign: 'right' }}>{svc}</T>}
                     <T style={{ fontSize: 13, color: '#44403C', textAlign: 'right' }}>
-                      {dmy(b.bookingDate)}  {b.startTime || '--:--'}  {b.hours ?? '—'} {t.hoursUnit}{pay ? `  ${pay}` : ''}
+                      {dmy(b.bookingDate)}  {b.startTime || '--:--'}  {b.hours ?? '—'} {t.hoursUnit}{rooms ? `  ${roomsWords(trLang()).tag(rooms)}` : ''}{pay ? `  ${pay}` : ''}
                     </T>
                     {/* As the approval screen on the profile: the town, then that the
                         address comes after the yes (Ofek, 12.12.2026 — here it said "—"). */}
@@ -682,9 +695,9 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
             contentContainerStyle={{ padding: 16, gap: 8 }}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
-            onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
+            {...stick}
           >
-            {messages.map(m => {
+            {messages.map((m, i) => {
               const isMe       = m.fromUid === myUid;
               const isSelected = selectedMsgs.has(m.id);
               return (
@@ -693,6 +706,9 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                   activeOpacity={msgSelecting ? 0.6 : 1}
                   onLongPress={() => handleLongPress(m.id)}
                   onPress={() => handleTap(m.id)}
+                  // Only her own can be picked; as one element, the other side's hid
+                  // what is inside them from VoiceOver: the recording, the photo, "show original".
+                  accessible={isMe}
                   style={{
                     alignItems: isMe ? 'flex-end' : 'flex-start',
                     backgroundColor: isSelected ? 'rgba(239,68,68,0.12)' : 'transparent',
@@ -739,7 +755,11 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                     <BitCard m={m} mine={isMe} />
                   ) : (
                     <View style={[cs.bubble, isMe ? cs.bubbleMe : cs.bubbleOther]}>
-                      <T style={{ color: isMe ? C.textDark : C.white, fontSize: 14 }}>{m.text}</T>
+                      {isMe ? (
+                        <T style={{ color: C.textDark, fontSize: 14 }}>{m.text}</T>
+                      ) : (
+                        <IncomingText chatId={shownId} messageId={m.id} text={m.text} recent={i >= messages.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} />
+                      )}
                     </View>
                   )}
                 </TouchableOpacity>
@@ -857,20 +877,21 @@ export default function MessagesScreen() {
     let seq = 0;
     const unsub = onSnapshot(q, async snap => {
       const my = ++seq;
-      const convs = snap.docs.filter(d => {
+      // Every field at its type (lib/docShape): any account can open a thread
+      // with anyone, and one with a number for its time or a map for who hid it
+      // threw here, and the list stayed empty (security review, 21.12.2026).
+      const convs = snap.docs.map(d => ({ id: d.id, data: shapeChat(d.data()) })).filter(({ data }) => {
         // מה שהמשתמש הזה הסתיר. הסינון לכל קורא בנפרד — מסמך השיחה משותף.
-        const hidden = (d.data()?.deletedFor || []) as string[];
-        return !hidden.includes(uid);
-      }).map(d => {
-        const data = d.data();
+        return !data.deletedFor.includes(uid);
+      }).map(({ id, data }) => {
         // self-chat (participants are all the same uid) → fall back to own uid
-        const otherUid  = (data.participants || []).find((p: string) => p !== uid) || uid;
-        const stored    = data.participantNames?.[otherUid];
+        const otherUid  = data.participants.find((p: string) => p !== uid) || uid;
+        const stored    = data.participantNames[otherUid];
         const otherName = (stored && stored !== '?') ? stored : '';   // treat '?' as missing
         return {
-          chatId: d.id, otherUid, otherName,
-          lastMessage:   data.lastMessage   || '',
-          lastMessageAt: data.lastMessageAt || '',
+          chatId: id, otherUid, otherName,
+          lastMessage:   data.lastMessage,
+          lastMessageAt: data.lastMessageAt,
         };
       }).sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt));
       // Fill in any missing names from the users collection (some chat docs are
@@ -881,8 +902,10 @@ export default function MessagesScreen() {
         try {
           const us = await getDoc(doc(db, 'users', c.otherUid));
           const d  = (us.data() as any) || {};
-          const nm = d.name || d.fullName || d.displayName || d.cleanerName ||
-                     (d.email ? String(d.email).split('@')[0] : '');
+          // Text only: the row prints it.
+          const txt = (v: unknown) => (typeof v === 'string' ? v : '');
+          const nm = txt(d.name) || txt(d.fullName) || txt(d.displayName) || txt(d.cleanerName) ||
+                     txt(d.email).split('@')[0];
           if (nm) { nameCache[c.otherUid] = nm; c.otherName = nm; }
         } catch (_) {}
       }));

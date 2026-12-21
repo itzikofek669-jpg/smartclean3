@@ -28,7 +28,7 @@ import { bookingAmount, countsAsDoneWork } from '../lib/bookingAmount';
 import { pairRetention, repeatRate, GONE_AFTER_DAYS } from '../lib/retention';
 import { logError } from '../lib/logError';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
-import { shapeCleaner, shapeJob } from '../lib/docShape';
+import { shapeCleaner, shapeJob, shapePrivateProfile } from '../lib/docShape';
 
 // ─── Palette ──────────────────────────────────────────────────────────────────
 const C_DEFAULT = {
@@ -139,7 +139,10 @@ export default function AdminScreen() {
     // an older build reads these off the public document.
     const privateByUid = new Map<string, Record<string, any>>();
     let latestPub: any[] = [];
-    const showUsers = () => setUsers(latestPub.map(u => ({ ...u, ...(privateByUid.get(u.uid) ?? {}) })));
+    // The private half's own fields only, as text (lib/docShape): its owner
+    // writes it, and a map for a phone threw this whole list (security review,
+    // 21.12.2026).
+    const showUsers = () => setUsers(latestPub.map(u => ({ ...u, ...shapePrivateProfile(privateByUid.get(u.uid)) })));
     const unsubUsers = onSnapshot(collection(db, 'users'), snap => {
       latestPub = snap.docs.map(d => ({ uid: d.id, ...shapeCleaner(d.data()) }));
       showUsers();
@@ -380,17 +383,19 @@ export default function AdminScreen() {
   };
 
   // ── Filtered lists ──────────────────────────────────────────────────────────
+  // String(): an older document's phone or name can be a number, which has no includes().
+  const has = (v: unknown, q: string) => v != null && String(v).includes(q);
   const filteredCleaners = cleaners.filter(c =>
-    !cleanerSearch || c.name?.includes(cleanerSearch) || c.city?.includes(cleanerSearch) || c.email?.includes(cleanerSearch)
+    !cleanerSearch || has(c.name, cleanerSearch) || has(c.city, cleanerSearch) || has(c.email, cleanerSearch)
   );
   const filteredClients = clients.filter(c =>
-    !clientSearch || c.name?.includes(clientSearch) || c.email?.includes(clientSearch) || c.phone?.includes(clientSearch)
+    !clientSearch || has(c.name, clientSearch) || has(c.email, clientSearch) || has(c.phone, clientSearch)
   );
   const filteredBookings = bookings.filter(b =>
     !bookingSearch ||
-    b.clientName?.includes(bookingSearch) ||
-    b.cleanerName?.includes(bookingSearch) ||
-    b.address?.includes(bookingSearch)
+    has(b.clientName, bookingSearch) ||
+    has(b.cleanerName, bookingSearch) ||
+    has(b.address, bookingSearch)
   );
 
   // ── Loading ──────────────────────────────────────────────────────────────────

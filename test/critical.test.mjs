@@ -8,7 +8,7 @@ import { resolveRole } from '../.tsbuild/resolveRole.mjs';
 import { mustVerifyEmail, VERIFY_REQUIRED_FROM } from '../.tsbuild/verifyRule.mjs';
 import { isAvailableNow, busyUntilNow, compareJobs } from '../.tsbuild/displayOrder.mjs';
 import { rescheduleDays, slotsExcept, firstFree, addDays, withinWorkingHours } from '../.tsbuild/reschedulePick.mjs';
-import { forwardKeeps } from '../.tsbuild/recurringSeries.mjs';
+import { forwardKeeps, seriesClashes } from '../.tsbuild/recurringSeries.mjs';
 import { trNow, setTrLang, pinDirection } from '../.tsbuild/trNow.mjs';
 import { cityFromAddress } from '../.tsbuild/cityFromAddress.mjs';
 import { canRepost, replacedByEdit, cancelledNotice, serverRepostWait, SERVER_REPOST_GRACE_MS } from '../.tsbuild/bookingOrigin.mjs';
@@ -2431,6 +2431,22 @@ test('reschedule: "from now on" — a visit that stays keeps its old hour, and a
   // A chain: visit 3 stays (busy 20/1), its old hour 13/1 10:00 blocks visit 2's new one, and so on back.
   const chain = forwardKeeps(moving, '10:00', 3, [{ date: '2027-01-20', s: 0, e: 1440 }]);
   assert.deepEqual([...chain].sort(), ['s1', 's2', 's3']);
+});
+
+test('a series visit and a job past midnight: one line of minutes across the days, not the date alone', () => {
+  // Her job on 5/1 from 20:00 for twelve hours, stored under 5/1 with its end past 1440 (busySlotOf).
+  const night = [{ date: '2027-01-05', s: 20 * 60, e: 32 * 60 }];
+  // A visit on 6/1 at 07:00 is inside it (until 08:00); at 08:00 it is not.
+  assert.deepEqual([...seriesClashes(['2027-01-06'], '07:00', 2, night)], ['2027-01-06']);
+  assert.deepEqual([...seriesClashes(['2027-01-06'], '08:00', 2, night)], []);
+  // A visit that itself runs past midnight meets her job the next morning.
+  assert.deepEqual([...seriesClashes(['2027-01-12'], '20:00', 12, [{ date: '2027-01-13', s: 7 * 60, e: 9 * 60 }])], ['2027-01-12']);
+  // Across the turn of the year, and only the date it touches.
+  assert.deepEqual([...seriesClashes(['2026-12-31', '2027-01-01', '2027-01-02'], '06:00', 3, [{ date: '2026-12-31', s: 22 * 60, e: 31 * 60 }])], ['2027-01-01']);
+  // Within one day, as before; a date that cannot be read is matched with its own alone.
+  assert.deepEqual([...seriesClashes(['2027-01-06'], '10:00', 3, [{ date: '2027-01-06', s: 12 * 60, e: 14 * 60 }])], ['2027-01-06']);
+  assert.deepEqual([...seriesClashes(['2027-01-06'], '10:00', 3, [{ date: '2027-01-07', s: 0, e: 600 }])], []);
+  assert.deepEqual([...seriesClashes(['bad'], '10:00', 3, [{ date: 'bad', s: 600, e: 700 }, { date: '2027-01-06', s: 600, e: 700 }])], ['bad']);
 });
 
 test('reschedule: a provider who never set her hours gets the general range, and a day with nothing free offers nothing', () => {

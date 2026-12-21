@@ -524,9 +524,11 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
   }
 
   // ── ניקוי דחוף ───────────────────────────────────────────────────────────
+  // The header button became the "when" card (21.12.2026): the answer names the
+  // card and its row, as they read on the screen.
   if (matchAny(msg, ['דחוף', 'מיידי', 'עכשיו', 'היום', 'הכי מהר', 'ניקוי מהיר', 'ניקוי דחוף'])) {
     return {
-      text: 'ניקוי דחוף:\n\n1 במסך הבית לחץ "ניקוי דחוף"\n2 בחר שירות, שעה, תקציב וכתובת\n3 הבקשה נשלחת לכל נותני השירות הזמינים עד 30 ק"מ ממך\n4 הראשון שלוקח אותה — תקבל התראה, ומתאמים בצ׳אט',
+      text: 'ניקיון דחוף:\n\n1 במסך הבית, בכרטיס "מתי צריך ניקיון?", בוחרים "היום" או "מחר", שעת התחלה וכמה שעות\n2 לוחצים "ניקיון דחוף: בקשה אחת לכולם"\n3 בוחרים שירות, תקציב וכתובת ושולחים\n4 הבקשה נשלחת לכל נותני השירות הזמינים שמגיעים לאזור שלך\n5 הראשון שמאשר מתאם איתך בצ׳אט, ותקבל התראה\n\nליום אחר בוחרים "תאריך אחר": העבודה מתפרסמת לכל נותני השירות באזור.',
       quickReplies: ['כמה זה עולה?', 'פרטי נותן השירות', 'חזור לתפריט'],
     };
   }
@@ -558,7 +560,7 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
   // ── הזמנה חוזרת ──────────────────────────────────────────────────────────
   if (matchAny(msg, ['הזמנה חוזרת', 'כל שבוע', 'כל חודש', 'קבועה', 'תדירות', 'להזמין קבוע', 'weekly', 'monthly'])) {
     return {
-      text: 'הזמנה חוזרת:\n\nניתן לקבוע ניקוי קבוע:\nשבועי — כל שבוע באותו יום\nחודשי — פעם בחודש\n\nאיך:\n1 הזמן כרגיל\n2 בחלון ההזמנה, תחת "תדירות", בחר "כל שבוע" או "כל חודש"\n3 שלח — נותן השירות מאשר פעם אחת, וכל הביקורים נקבעים',
+      text: 'הזמנה חוזרת:\n\nניתן לקבוע ניקוי קבוע:\nשבועי — כל שבוע באותו יום\nחודשי — פעם בחודש\n\nאיך:\n1 הזמן כרגיל\n2 בחלון ההזמנה, בתיבה "פעם אחת או ניקיון קבוע?", בחר "כל שבוע" או "כל חודש"\n3 שלח — נותן השירות מאשר פעם אחת, וכל הביקורים נקבעים',
       quickReplies: ['איך להזמין?', 'חזור לתפריט'],
     };
   }
@@ -1046,7 +1048,7 @@ export default function SupportScreen() {
         }
         pushBotMessage(
           'היי! שמחים שפנית\nעל מה תרצה עזרה?',
-          ['מה הסטטוס שלי?', 'כמה זה עולה?', 'ניקוי דחוף', 'צור קשר'],
+          ['מה הסטטוס שלי?', 'כמה זה עולה?', 'ניקיון דחוף', 'צור קשר'],
         );
       }, 600);
       return;
@@ -1122,7 +1124,7 @@ export default function SupportScreen() {
         } else {
           pushBotMessage(
             `היי ${userName}! שמחים שפנית\nעל מה תרצה עזרה?`,
-            ['מה הסטטוס שלי?', 'רוצה לבטל', 'כמה זה עולה?', 'פרטי נותן השירות', 'ניקוי דחוף'],
+            ['מה הסטטוס שלי?', 'רוצה לבטל', 'כמה זה עולה?', 'פרטי נותן השירות', 'ניקיון דחוף'],
             ctx
           );
         }
@@ -1183,7 +1185,9 @@ export default function SupportScreen() {
           pushBotMessage(trNow('botProfileLoading'));
           return;
         }
-        const resp = botReplyI18n(trimmed, ctx, botLang);
+        // product: the app's home has the "when" card the website does not
+        // (21.12.2026), and the urgent answer names it only here.
+        const resp = botReplyI18n(trimmed, { ...ctx, product: 'app' }, botLang);
         pushBotMessage(resp.text, resp.quickReplies);
         if (resp.action === 'sendEmail') {
           const isCleaner = ctx.role === 'cleaner';

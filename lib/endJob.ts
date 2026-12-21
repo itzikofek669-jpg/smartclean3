@@ -4,6 +4,7 @@ import { notify } from './notify';
 import { fetchBookingDetails } from './bookingDetails';
 import { workingHoursVerdict } from './cleanerTraits';
 import { termsBeforeExtension } from './bookingAmount';
+import { roomsField, roomsOf } from './rooms';
 
 /** The cleaner ending the job: who she is and the hours she works. */
 export type EndJobCleaner = { uid: string; name: string; availability: unknown; availabilitySet: boolean };
@@ -127,6 +128,9 @@ export async function endJob(b: any, me: EndJobCleaner): Promise<{ actualHours: 
         // (origin 'open') דחייה שלו שחררה אותו ללוח הציבורי (סקירה 20.12.2026).
         origin: 'direct',
         serviceType: b.serviceType || '',
+        // The same home: how many rooms it has goes on with the hours (21.12.2026).
+        ...roomsField(roomsOf(b.rooms), Array.isArray(b.serviceTypes) && b.serviceTypes.length
+          ? b.serviceTypes.map(String) : String(b.serviceType || '').split(' + ').filter(Boolean)),
         pricePerHour: b.pricePerHour || (typeof terms.total === 'number' ? terms.total / nextHours : 0),
         source: 'auto_recurring',
         parentBookingId: b.id,

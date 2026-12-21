@@ -104,7 +104,7 @@ const he = `תקנון שימוש, מדיניות פרטיות והגבלת אח
 
 9. פרטיות ואבטחת מידע
 9.1 האפליקציה אוספת מידע אישי לצורך מתן השירות בלבד.
-9.2 המידע לא יועבר לצדדים שלישיים ללא הסכמת המשתמש, למעט כנדרש על פי דין.
+9.2 המידע לא יועבר לצדדים שלישיים ללא הסכמת המשתמש, למעט לספקים שמפעילים עבורנו את השירות כמפורט במדיניות הפרטיות, ובכלל זה לצורך תרגום אוטומטי של הודעות צ׳אט, ולמעט כנדרש על פי דין.
 9.3 המשתמש מסכים לאיסוף ועיבוד מידעו לצורך פעילות האפליקציה.
 
 10. שינויים בתקנון
@@ -278,7 +278,7 @@ Chapter F — Additional Provisions
 
 9. Privacy and Data Security
 9.1 The App collects personal information solely for the purpose of providing the service.
-9.2 The information will not be transferred to third parties without the user's consent, except as required by law.
+9.2 The information will not be transferred to third parties without the user's consent, except to providers that run the service for us as listed in the Privacy Policy, including for automatic translation of chat messages, and except as required by law.
 9.3 The user consents to the collection and processing of their information for the App's operation.
 
 10. Changes to the Terms
@@ -452,7 +452,7 @@ const ru = `В случае любого расхождения между эт�
 
 9. Конфиденциальность и защита данных
 9.1 Приложение собирает личную информацию исключительно для целей предоставления услуги.
-9.2 Информация не будет передана третьим лицам без согласия пользователя, кроме случаев, предусмотренных законом.
+9.2 Информация не будет передана третьим лицам без согласия пользователя, за исключением поставщиков, которые обеспечивают для нас работу сервиса и указаны в Политике конфиденциальности, в том числе для автоматического перевода сообщений чата, а также случаев, предусмотренных законом.
 9.3 Пользователь соглашается на сбор и обработку его информации для работы Приложения.
 
 10. Изменения в Условиях
@@ -626,7 +626,7 @@ const ar = `في حال وجود أي تعارض بين هذه الترجمة و
 
 9. الخصوصية وأمن المعلومات
 9.1 يجمع التطبيق المعلومات الشخصية لغرض تقديم الخدمة فقط.
-9.2 لن تُنقل المعلومات إلى أطراف ثالثة دون موافقة المستخدم، إلا حسبما يقتضيه القانون.
+9.2 لن تُنقل المعلومات إلى أطراف ثالثة دون موافقة المستخدم، باستثناء مزوّدي الخدمات الذين يشغّلون الخدمة لصالحنا كما هو مفصّل في سياسة الخصوصية، بما في ذلك الترجمة التلقائية لرسائل الدردشة، وباستثناء ما يقتضيه القانون.
 9.3 يوافق المستخدم على جمع ومعالجة معلوماته لغرض تشغيل التطبيق.
 
 10. تغييرات الشروط
@@ -800,7 +800,7 @@ Chapitre F — Dispositions supplémentaires
 
 9. Confidentialité et sécurité des données
 9.1 L'Application collecte des informations personnelles uniquement aux fins de la prestation du service.
-9.2 Les informations ne seront pas transmises à des tiers sans le consentement de l'utilisateur, sauf si la loi l'exige.
+9.2 Les informations ne seront pas transmises à des tiers sans le consentement de l'utilisateur, sauf aux prestataires qui font fonctionner le service pour nous, indiqués dans la Politique de confidentialité, y compris pour la traduction automatique des messages du chat, et sauf si la loi l'exige.
 9.3 L'utilisateur consent à la collecte et au traitement de ses informations pour le fonctionnement de l'Application.
 
 10. Modifications des conditions
@@ -974,7 +974,7 @@ A&M Clean ऐप
 
 9. गोपनीयता और डेटा सुरक्षा
 9.1 ऐप केवल सेवा प्रदान करने के उद्देश्य से व्यक्तिगत जानकारी एकत्र करता है।
-9.2 कानून द्वारा अपेक्षित को छोड़कर, उपयोगकर्ता की सहमति के बिना जानकारी तीसरे पक्ष को नहीं दी जाएगी।
+9.2 उपयोगकर्ता की सहमति के बिना जानकारी तीसरे पक्ष को नहीं दी जाएगी, सिवाय उन सेवा प्रदाताओं के जो हमारे लिए सेवा चलाते हैं और गोपनीयता नीति में बताए गए हैं, जिसमें चैट संदेशों का अपने-आप अनुवाद शामिल है, और सिवाय कानून द्वारा अपेक्षित मामलों के।
 9.3 उपयोगकर्ता ऐप के संचालन के लिए अपनी जानकारी के संग्रह और प्रसंस्करण के लिए सहमति देता है।
 
 10. शर्तों में परिवर्तन
@@ -1148,7 +1148,7 @@ const uk = `У разі будь-якої розбіжності між цим �
 
 9. Конфіденційність і захист інформації
 9.1 Застосунок збирає особисту інформацію виключно з метою надання послуги.
-9.2 Інформація не передаватиметься третім особам без згоди користувача, за винятком випадків, передбачених законом.
+9.2 Інформація не передаватиметься третім особам без згоди користувача, за винятком постачальників, які забезпечують для нас роботу сервісу й зазначені в Політиці конфіденційності, зокрема для автоматичного перекладу повідомлень чату, а також випадків, передбачених законом.
 9.3 Користувач погоджується на збирання та обробку його інформації для роботи Застосунку.
 
 10. Зміни в Умовах

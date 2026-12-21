@@ -118,6 +118,12 @@ export interface BusyWindow { date: string; s: number; e: number }
  * Which of `dates` clash with something she already has — a booking or a
  * private visit from her work diary — at [startTime, startTime + hours).
  * Returns the clashing dates. A window with no date or bad minutes is ignored.
+ *
+ * On one line of minutes across the days, as windowsOverlap reads them: a job
+ * that runs past midnight is stored under the day it starts, with its end past
+ * 1440 (lib/bookingActions busySlotOf). Compared within its own date only, a
+ * 20:00 job of twelve hours left the next morning's 07:00 free for a visit,
+ * and a visit running past midnight missed her job the next morning (21.12.2026).
  */
 export function seriesClashes(
   dates: string[], startTime: unknown, hours: unknown, busy: BusyWindow[],
@@ -127,13 +133,19 @@ export function seriesClashes(
   const h = Number(hours);
   if (s === null || !(Number.isFinite(h) && h > 0)) return out;
   const e = s + h * 60;
-  const want = new Set(dates);
+  const dayOf = (d: string) => { const t = utcDay(d); return t ? t.getTime() / DAY_MS : null; };
+  const want = dates.map((date) => ({ date, day: dayOf(date) }));
   for (const w of busy || []) {
-    if (!w || !want.has(w.date)) continue;
+    if (!w) continue;
     const ws = Number(w.s);
     const we = Number(w.e);
     if (!Number.isFinite(ws) || !Number.isFinite(we)) continue;
-    if (ws < e && we > s) out.add(w.date);
+    const wd = dayOf(w.date);
+    for (const v of want) {
+      // A date that cannot be read is compared with its own date alone, as before.
+      const shift = v.day !== null && wd !== null ? (wd - v.day) * 1440 : (v.date === w.date ? 0 : null);
+      if (shift !== null && ws + shift < e && we + shift > s) out.add(v.date);
+    }
   }
   return out;
 }

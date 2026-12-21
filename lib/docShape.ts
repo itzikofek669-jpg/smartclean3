@@ -16,6 +16,16 @@
  * since all of them are optional. Fields not named are left alone: dropping
  * one a screen reads by a shape this file does not know would trade a crash on
  * bad data for a crash on good data.
+ *
+ * The same goes for every other document one person writes and another reads:
+ * a chat thread (either participant), a review (the client), a booking's
+ * private half (the client), and the private half of a profile, which the
+ * admin console folds over the public one. In the security review of
+ * 21.12.2026 each of them, with a map where text belongs, took a screen down
+ * for good: a thread a stranger planted emptied its victim's conversation list,
+ * one review broke a provider's profile for every client, one client's notes
+ * her whole bookings screen, and one account's phone the admin's user list.
+ * Stored data is not cleaned by a rule written later, so the readers must cope.
  */
 
 type Doc = Record<string, unknown>;
@@ -25,49 +35,65 @@ const isPlain = (v: unknown): v is Doc => !!v && typeof v === 'object' && !Array
 const isTimestamp = (v: unknown): boolean => isPlain(v) && typeof (v as { toDate?: unknown }).toDate === 'function';
 
 interface Shape {
-  /** Text. A Timestamp passes too, for the older documents that hold times as one. */
-  strings: readonly string[];
+  /**
+   * Text, and only text. A Timestamp is an object too: printed, it throws as a
+   * map does, and any account can store one where a name belongs.
+   */
+  strings?: readonly string[];
+  /** Times: text, or a Timestamp, for the older documents that hold times as one. */
+  times?: readonly string[];
   /** Text where a number or a yes/no is printable as well; older builds wrote some that way. */
-  loose: readonly string[];
+  loose?: readonly string[];
   /** Numbers, or a short numeric string (older builds wrote prices as text). */
-  numbers: readonly string[];
-  booleans: readonly string[];
+  numbers?: readonly string[];
+  booleans?: readonly string[];
   /** Lists of text: anything else in them is taken out. */
-  stringLists: readonly string[];
+  stringLists?: readonly string[];
   /** Maps by design. */
-  maps: readonly string[];
+  maps?: readonly string[];
 }
 
 function apply(raw: unknown, s: Shape): Doc {
   const d: Doc = isPlain(raw) ? { ...raw } : {};
   const drop = (k: string) => { delete d[k]; };
-  for (const k of s.strings) {
+  for (const k of s.strings ?? []) {
+    const v = d[k];
+    if (v != null && typeof v !== 'string') drop(k);
+  }
+  for (const k of s.times ?? []) {
     const v = d[k];
     if (v != null && typeof v !== 'string' && !isTimestamp(v)) drop(k);
   }
-  for (const k of s.loose) {
+  for (const k of s.loose ?? []) {
     const v = d[k];
     if (v != null && typeof v !== 'string' && typeof v !== 'number' && typeof v !== 'boolean') drop(k);
   }
-  for (const k of s.numbers) {
+  for (const k of s.numbers ?? []) {
     const v = d[k];
     if (v != null && !(typeof v === 'number' && Number.isFinite(v)) && !(typeof v === 'string' && v.length <= 20)) drop(k);
   }
-  for (const k of s.booleans) {
+  for (const k of s.booleans ?? []) {
     const v = d[k];
     if (v != null && typeof v !== 'boolean') drop(k);
   }
-  for (const k of s.stringLists) {
+  for (const k of s.stringLists ?? []) {
     const v = d[k];
     if (v == null) continue;
     if (Array.isArray(v)) d[k] = v.filter((x) => typeof x === 'string');
     else drop(k);
   }
-  for (const k of s.maps) {
+  for (const k of s.maps ?? []) {
     const v = d[k];
     if (v != null && !isPlain(v)) drop(k);
   }
   return d;
+}
+
+/** Text as text, and a number as its text (a floor or a phone some older form stored as one); else nothing. */
+function asText(v: unknown): string | undefined {
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+  return undefined;
 }
 
 /** Busy and pending windows: maps with a `from` in text, and an `until` in text if any. */
@@ -81,11 +107,16 @@ function windows(v: unknown): Doc[] | undefined {
 const JOB: Shape = {
   strings: [
     'cleanerId', 'clientUid', 'serviceType', 'paymentStatus', 'address', 'addrCity', 'status',
-    'bookingDate', 'startTime', 'seriesId', 'seriesCancel', 'createdAt', 'onwayAt', 'startedAt',
-    'finishedAt', 'busyFrom', 'busyUntil', 'reviewDeadline', 'cancelledBy', 'cancelledAt',
+    'bookingDate', 'startTime', 'seriesId', 'seriesCancel', 'cancelledBy',
     'repostedFrom', 'urgentRequestId', 'origin', 'cleanerReviewText',
+    // How many rooms (lib/rooms.ts); shown only through roomsOf().
+    'rooms',
     // urgent requests
-    'date', 'dateStr', 'takenBy', 'takenByUid', 'takenAt', 'expiresAt',
+    'date', 'dateStr', 'takenBy', 'takenByUid',
+  ],
+  times: [
+    'createdAt', 'onwayAt', 'startedAt', 'finishedAt', 'busyFrom', 'busyUntil', 'reviewDeadline',
+    'cancelledAt', 'takenAt', 'expiresAt',
   ],
   loose: [
     'cleanerName', 'clientName', 'notes', 'publicNotes', 'payment', 'addrStreet', 'addrFloor',
@@ -115,7 +146,11 @@ export function shapeJob<T extends object>(raw: T): T {
 }
 
 const CLEANER: Shape = {
-  strings: ['name', 'city', 'cleanerAddress', 'region', 'bio', 'photoUrl', 'photo', 'photoB64', 'level', 'role'],
+  strings: [
+    'name', 'city', 'cleanerAddress', 'region', 'bio', 'photoUrl', 'photo', 'photoB64', 'level', 'role',
+    // Still on the public half of older profiles; the admin console prints it and searches it.
+    'email',
+  ],
   loose: ['phone', 'gender', 'experience'],
   numbers: ['rating', 'reviewCount', 'reviewsCount', 'price', 'maxDistance', 'lat', 'lng'],
   booleans: [
@@ -144,4 +179,201 @@ export function shapeCleaner<T extends object>(raw: T): T {
   // Her free windows: a list; each entry is checked where it is read (isFreeSlot).
   if (d.freeSlots != null && !Array.isArray(d.freeSlots)) delete d.freeSlots;
   return d as T;
+}
+
+/** A chat thread as the conversation lists read it: always these, at these types. */
+export interface ChatThread {
+  participants: string[];
+  participantNames: Record<string, string>;
+  lastMessage: string;
+  /** The last message's ISO time, which the lists sort by; '' when it is not text. */
+  lastMessageAt: string;
+  unreadBy: string[];
+  deletedFor: string[];
+}
+
+const CHAT: Shape = {
+  strings: ['lastMessage', 'lastMessageAt', 'lastSenderUid'],
+  stringLists: ['participants', 'unreadBy', 'deletedFor'],
+  maps: ['participantNames'],
+};
+
+/**
+ * A chat thread, as either participant wrote it.
+ *
+ * Any account may open a thread with any other (that is how a conversation
+ * starts), so this is the one document a stranger can put in someone's list,
+ * and only an admin can delete one. In the security review of 21.12.2026 a
+ * thread with a number for `lastMessageAt`, or a map for `unreadBy` or
+ * `deletedFor`, left its victim's conversation list loading forever on the
+ * website, and threw in the app's lists and in the unread badge on its home
+ * screen. The fields the lists read always come back, at their types.
+ */
+export function shapeChat(raw: unknown): Doc & ChatThread {
+  const d = apply(raw, CHAT);
+  const list = (v: unknown): string[] => (Array.isArray(v) ? v : []);
+  const names = isPlain(d.participantNames) ? d.participantNames : {};
+  return {
+    ...d,
+    participants: list(d.participants),
+    participantNames: Object.fromEntries(Object.entries(names).filter(([, v]) => typeof v === 'string')) as Record<string, string>,
+    lastMessage: typeof d.lastMessage === 'string' ? d.lastMessage : '',
+    lastMessageAt: typeof d.lastMessageAt === 'string' ? d.lastMessageAt : '',
+    unreadBy: list(d.unreadBy),
+    deletedFor: list(d.deletedFor),
+  };
+}
+
+const REVIEW: Shape = {
+  // `name` and `clientName` are the app's older spellings of `authorName`;
+  // `date` is an older `createdAt`.
+  strings: ['authorId', 'authorName', 'name', 'clientName', 'text', 'createdAt', 'date'],
+};
+
+/** A score of one to five stars, or undefined. */
+function starsOf(v: unknown): number | undefined {
+  const n = typeof v === 'number' ? v : (typeof v === 'string' && v.trim() !== '' && v.length <= 20 ? Number(v) : NaN);
+  return Number.isFinite(n) && n >= 1 && n <= 5 ? n : undefined;
+}
+
+/**
+ * A review, as the client who wrote it left it. Reviews cannot be changed or
+ * deleted except by an admin, and every client who opens the provider's profile
+ * reads them.
+ *
+ * `stars` and `rating` come back as one score: `stars`, which the rules require
+ * and the notification server counts, else `rating`, from reviews written
+ * before the two were kept together. A review with 5 in one and 1 in the
+ * other showed one score on the website while the average counted the other.
+ */
+export function shapeReview<T extends object>(raw: T): T {
+  const d = apply(raw, REVIEW);
+  const score = starsOf(d.stars) ?? starsOf(d.rating);
+  if (score === undefined) {
+    delete d.stars;
+    delete d.rating;
+  } else {
+    d.stars = score;
+    d.rating = score;
+  }
+  return d as T;
+}
+
+/** The private half of a booking or an urgent request (lib/bookingDetails). */
+export interface BookingDetailsText {
+  address?: string;
+  addrStreet?: string;
+  addrFloor?: string;
+  addrApt?: string;
+  notes?: string;
+  phone?: string;
+}
+
+const DETAIL_FIELDS = ['address', 'addrStreet', 'addrFloor', 'addrApt', 'notes', 'phone'] as const;
+
+/**
+ * A booking's or an urgent request's private half: its six fields, as text,
+ * and nothing else.
+ *
+ * Written by the client (or by the provider, copying the client's words), and
+ * folded over the booking on both sides' screens (withBookingDetails). A map
+ * in the notes threw the provider's whole bookings screen, and the client can
+ * write one after the job is done, which keeps it in her history for good. Any
+ * other key is dropped too: folded over the booking, it would replace the
+ * booking's own status, price or times on her screen.
+ */
+export function shapeDetails(raw: unknown): BookingDetailsText {
+  const out: BookingDetailsText = {};
+  if (!isPlain(raw)) return out;
+  for (const k of DETAIL_FIELDS) {
+    const v = asText(raw[k]);
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+
+/** What the private half of a profile holds (lib/profileFields), as text. */
+const PRIVATE_TEXT = [
+  'email', 'phone', 'city', 'address', 'street', 'floor', 'apt', 'apartment',
+  'cleanerAddress', 'cleanerFloor', 'cleanerApt',
+  'bitPhone', 'payboxLink', 'bankName', 'bankNum', 'bankBranch', 'bankAccount',
+] as const;
+
+/**
+ * The private half of a profile, for the admin console, which folds it over the
+ * public half.
+ *
+ * Its owner writes it, so any account can put anything in its own: a map for
+ * the phone or the email threw the console's user list, for every admin, in
+ * both products. Only the keys that belong to the private half come back, so
+ * nothing else in it can stand in for the public half's own (a `blocked` or a
+ * `role`, say) on the admin's screen.
+ */
+export function shapePrivateProfile(raw: unknown): Doc {
+  const out: Doc = {};
+  if (!isPlain(raw)) return out;
+  for (const k of PRIVATE_TEXT) {
+    const v = asText(raw[k]);
+    if (v !== undefined) out[k] = v;
+  }
+  for (const k of ['lat', 'lng']) {
+    const v = raw[k];
+    if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+  }
+  for (const k of ['addresses', 'savedAddresses']) {
+    if (Array.isArray(raw[k])) out[k] = raw[k];
+  }
+  // The ID photo from before it moved to a document of its own: inline only.
+  // An address on another host would tell it who opened the console, and when.
+  if (typeof raw.idPhotoB64 === 'string' && raw.idPhotoB64.startsWith('data:image/')) out.idPhotoB64 = raw.idPhotoB64;
+  return out;
+}
+
+/**
+ * Your own profile, both halves, as your own screens read it: the private half
+ * wins where both hold a key, as it always did.
+ *
+ * Its owner writes both, but a map for the email or the phone in either took
+ * the owner's own profile page down for good, in both products ("Objects are
+ * not valid as a React child"; verify, 21.12.2026). The public half as every
+ * other profile is read (shapeCleaner); the private half's own keys as
+ * shapePrivateProfile gives them; any other key of the private half (the
+ * translation switch, say) only as plain text, a number or a yes/no.
+ */
+export function shapeOwnProfile(pub: unknown, priv: unknown): Doc {
+  const own: readonly string[] = [...PRIVATE_TEXT, 'lat', 'lng', 'addresses', 'savedAddresses', 'idPhotoB64'];
+  const rest: Doc = {};
+  if (isPlain(priv)) {
+    for (const [k, v] of Object.entries(priv)) {
+      if (own.includes(k)) continue;
+      if (typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))) rest[k] = v;
+    }
+  }
+  return { ...shapeCleaner(isPlain(pub) ? pub : {}), ...rest, ...shapePrivateProfile(priv) };
+}
+
+/**
+ * Where an avatar from a user document's older inline fields may come from:
+ * the project's own Storage bucket, where `photoUrl` pointed before photos moved
+ * to `userPhotos/{uid}`, and Google's account pictures. The bucket is named in
+ * full: a download URL can name anyone's bucket.
+ */
+const AVATAR_HOSTS = [
+  /^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/smartclean1-db1fb\.(appspot\.com|firebasestorage\.app)\/o\//,
+  /^https:\/\/lh3\.googleusercontent\.com\//,
+];
+
+/**
+ * An avatar a screen may load, or ''.
+ *
+ * An inline image, or a file on one of the hosts above. A profile's photo
+ * fields took any address, and the cleaner list loaded each one for every
+ * client who opened it: a provider who set hers to a server of her own learned
+ * the address and the hour of every client browsing (security review,
+ * 21.12.2026). It works the other way too, from a client's avatar.
+ */
+export function avatarUri(v: unknown): string {
+  if (typeof v !== 'string') return '';
+  if (v.startsWith('data:image/')) return v;
+  return AVATAR_HOSTS.some((re) => re.test(v)) ? v : '';
 }

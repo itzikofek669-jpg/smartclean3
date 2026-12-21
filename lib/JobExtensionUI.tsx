@@ -49,6 +49,9 @@ export function ExtensionAnswerBox({ b, req, onAnswered, onLater }: {
       if (err instanceof ExtensionChangedError) {
         Alert.alert(trNow('extAskTitle'), trNow('extChanged'));
         onAnswered?.();
+      } else if (err instanceof ExtensionOverlapError) {
+        // Her next job came in since she asked: the question stays, to decline.
+        Alert.alert(trNow('extAskTitle'), trNow('extNextJobClient', { time: err.at }));
       } else {
         logError('extension:answer', err);
         Alert.alert(trNow('extAskTitle'), trNow('extAnswerFailed'));
