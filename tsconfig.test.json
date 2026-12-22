@@ -33,6 +33,7 @@
     "lib/search.ts",
     "lib/pushState.ts",
     "lib/rebookList.ts",
+    "lib/whenDatePick.ts",
     "lib/voiceFile.ts",
     "lib/bookingTabs.ts",
     "lib/bookingAmount.ts",

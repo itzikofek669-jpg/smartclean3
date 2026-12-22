@@ -1,6 +1,9 @@
 /**
- * Who sees the "past bookings" banner on the home screen, and what it opens.
- * Pure, so it can be tested; the write is in lib/firstBooking.
+ * What the "past bookings" banner on the home screen opens, and whether a
+ * client has ever booked. Pure, so it can be tested; the write is in
+ * lib/firstBooking. Since 22.12.2026 the banner itself shows only when
+ * rebookableBookings has something in it, once the bookings have loaded
+ * (app/home.tsx, hasRebookable) — not on hasBookedACleaner.
  */
 import { bookingOrigin } from './bookingOrigin';
 import { seriesIdOf } from './recurringSeries';
@@ -19,6 +22,10 @@ type PastBooking = {
  * and the banner went with the list. The flag on the profile cannot stop being
  * true. The list still counts, for a client who booked before the flag existed
  * and until their profile has been marked.
+ *
+ * Since 22.12.2026 this no longer decides the banner: it kept it up for a
+ * client whose only requests were declined or cancelled, and it opened on an
+ * empty list. It is what marks the flag, the record of a first booking.
  */
 export function hasBookedACleaner(flag: unknown, bookings: readonly PastBooking[]): boolean {
   // Not a board job a cleaner has only just claimed: she can still turn it down,
@@ -53,6 +60,12 @@ export function rebookableBookings<T extends PastBooking>(
   const at = new Map<string, number>();
   for (const b of bookings) {
     if (!REBOOKABLE.includes(String(b.status)) || !b.cleanerId || isHidden(b)) continue;
+    // Nor one a cleaner has only just claimed (22.12.2026): she can still turn
+    // it down, which clears her name, and nobody has been booked until she has
+    // approved — hasBookedACleaner's rule. Now that the banner stands on this
+    // list, it put the banner up for a client who never booked. The website's
+    // lib/rebookList rebookable skips it too: KEEP THE TWO LISTS THE SAME.
+    if (bookingOrigin(b) === 'open' && b.status === 'pending') continue;
     const sid = seriesIdOf(b);
     if (!sid) { out.push(b); continue; }
     if (hiddenSeries.has(sid)) continue;

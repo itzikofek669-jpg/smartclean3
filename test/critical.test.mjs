@@ -1798,23 +1798,45 @@ test('the client is told a cancelled booking was posted again only when it was',
   }
 });
 
-test('the past-bookings banner waits for a first booking, then never leaves', () => {
-  // A client who had only posted a job counted as having booked, and the banner
-  // went with the list. The flag on the profile cannot stop being true.
+test('the past-bookings banner shows only with a booking to repeat', () => {
+  // A client who had only posted a job counted as having booked. The flag on
+  // the profile cannot stop being true, and is still written (markHasBooked).
   assert.equal(hasBookedACleaner(undefined, []), false, 'a new client sees nothing');
   assert.equal(hasBookedACleaner(false, [{ status: 'pending', cleanerId: '' }]), false, 'a posted job with nobody on it is not a booking');
   assert.equal(hasBookedACleaner(undefined, [{ status: 'done', cleanerId: 'c1' }]), true, 'booked before the flag existed');
-  assert.equal(hasBookedACleaner(true, []), true, 'the list emptied and the banner stayed');
+  assert.equal(hasBookedACleaner(true, []), true, 'the flag stays once written');
   assert.equal(hasBookedACleaner('true', []), false, 'only the real flag counts');
   assert.equal(hasBookedACleaner(undefined, [{ status: 'pending', cleanerId: 'c1', origin: 'open' }]), false,
     'a board job a cleaner claimed and has not approved: she can still turn it down');
   assert.equal(hasBookedACleaner(undefined, [{ status: 'confirmed', cleanerId: 'c1', origin: 'open' }]), true, 'approved, it counts');
   assert.equal(hasBookedACleaner(undefined, [{ status: 'pending', cleanerId: 'c1', origin: 'direct' }]), true, 'a client who picked a cleaner has booked');
 
+  // Since 22.12.2026 (Ofek) the banner hangs on the list the rebook window
+  // opens on, not on the flag: a client whose only requests were turned down
+  // or cancelled had a banner that opened on nothing. Not before the bookings
+  // have arrived. See test/whenDatePick.test.mjs.
   const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
-  assert.match(home, /myRole === 'client' && hasBooked \?/, 'the banner hangs on it');
+  assert.match(home, /myRole === 'client' && hasRebookable \?/, 'the banner hangs on the list');
+  assert.match(home, /bookingsState !== 'loading' && rebookableBookings\(myBookings, new Set\(\)\)\.length > 0/, 'the rebook window\'s own list, once loaded');
+  // A request the cleaner turned down is not `status: 'declined'` — no booking
+  // has that status — but `cancelled` with cancelledFrom 'pending' (declinedByCleaner).
+  const declined = { id: 'z', status: 'cancelled', cancelledBy: 'cleaner', cancelledFrom: 'pending', cleanerId: 'c1' };
+  assert.equal(declinedByCleaner(declined), true, 'the fixture is what the app calls declined');
+  assert.equal(rebookableBookings([
+    declined,
+    { id: 'x', status: 'cancelled', cleanerId: 'c1' },
+    { id: 'y', status: 'pending', cleanerId: '' },
+  ], new Set()).length, 0, 'declined, cancelled, or still on the board: no banner');
+  // A board job a cleaner claimed and has not approved (22.12.2026): nobody has
+  // been booked yet, so no banner and no card — as on the website (its
+  // lib/rebookList rebookable, the seed's seedclaimed0). Approved, it counts.
+  const claimed = { id: 'k1', status: 'pending', cleanerId: 'c1', origin: 'open', open: false };
+  assert.deepEqual(rebookableBookings([claimed], new Set()), [], 'claimed, not yet approved: not listed');
+  assert.deepEqual(rebookableBookings([{ ...claimed, status: 'confirmed' }], new Set()).map((b) => b.id), ['k1'], 'approved: listed');
+  assert.deepEqual(rebookableBookings([{ ...claimed, origin: 'direct' }], new Set()).map((b) => b.id), ['k1'],
+    'a direct request she has not answered yet is listed, as before');
   assert.ok(!home.includes('זמין לאחר הזמנה ראשונה'), 'and nothing stands in for it before the first booking');
-  assert.ok(!home.includes('myBookings.length > 0 ?'), 'the list no longer decides');
+  assert.ok(!home.includes('myBookings.length > 0 ?'), 'not the bare length of the list');
   assert.match(home, /await bookingBatch\.commit\(\);\n\s+void markHasBooked\(clientUid\);/, 'written by the first booking');
 });
 

@@ -1,0 +1,115 @@
+// The "when" card and "ניקיון בזמן שלך" as changed on 22.12.2026 (Ofek, from
+// the mockups): a calendar day opens the post form at once (lib/whenDatePick),
+// the form starts with the day and the hours and shows the service types open,
+// its waiting jobs are called what they are, and the past-bookings band shows
+// only with something to book again.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { datePickStart, DATE_PICK_HOUR, DATE_PICK_HOURS } from '../.tsbuild/whenDatePick.mjs';
+
+const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
+const between = (from, to) => {
+  const a = home.indexOf(from);
+  assert.ok(a >= 0, `found: ${from}`);
+  const b = home.indexOf(to, a + from.length);
+  assert.ok(b > a, `found after it: ${to}`);
+  return home.slice(a, b);
+};
+
+test('a calendar day opens on 10:00 for two hours, moved into the day', () => {
+  assert.equal(DATE_PICK_HOUR, 10);
+  assert.equal(DATE_PICK_HOURS, 2);
+  // Any other day: the board's 06:00–20:00.
+  assert.deepEqual(datePickStart({ lo: 6, hi: 20 }), { h: 10, n: 2 });
+  // Today is the same 10:00, moved into what is left of it — as the website's
+  // calendarPostStart does (22.12.2026: the app opened early today on its first
+  // hour, 09:00 at 07:40, where the website said 10:00).
+  assert.deepEqual(datePickStart({ lo: 9, hi: 20 }), { h: 10, n: 2 }, 'early today: 10:00, as on the website');
+  assert.deepEqual(datePickStart({ lo: 8, hi: 20 }), { h: 10, n: 2 });
+  assert.deepEqual(datePickStart({ lo: 10, hi: 20 }), { h: 10, n: 2 });
+  assert.deepEqual(datePickStart({ lo: 15, hi: 20 }), { h: 15, n: 2 }, 'past 10:00: the first hour still open');
+  assert.deepEqual(datePickStart({ lo: 20, hi: 20 }), { h: 20, n: 2 }, 'the last start of the day');
+  // A range that ends before 10:00 (not one the card makes, but the rule holds).
+  assert.deepEqual(datePickStart({ lo: 6, hi: 9 }), { h: 9, n: 2 });
+  for (let lo = 6; lo <= 20; lo++) {
+    const { h, n } = datePickStart({ lo, hi: 20 });
+    assert.equal(h, Math.max(lo, 10), `10:00 or the first open hour after it (${lo})`);
+    assert.ok(h >= lo && h <= 20, `start inside the range (${lo})`);
+    assert.ok(n >= 1 && h + n <= 22, `ends by 22:00 (${lo})`);
+  }
+});
+
+test('"תאריך אחר" opens the post form on its day and leaves the card at rest', () => {
+  const cal = between('<CalendarPicker\n        key={whenCalOpen', 'onClose={() => setWhenCalOpen(false)}');
+  assert.ok(!cal.includes('setWhenPick({ urgent: false'), 'the card is not turned on for a calendar day');
+  assert.ok(!home.includes('setWhenPick({ urgent: false'), 'nowhere');
+  assert.match(cal, /const range = whenRangeOf\(\{ urgent: false, ymd \}\);/, 'the day\'s own board range');
+  assert.match(cal, /setWhenPick\(null\);/, 'a today or tomorrow chosen before is let go');
+  assert.match(cal, /openPostJobAt\(\{ ymd, \.\.\.datePickStart\(range\), seq: Date\.now\(\) \}\)/);
+  assert.match(cal, /else openNewPostJob\(\);/, 'a day no longer open: the form without a preset');
+  assert.match(cal, /\}, SHEET_EXIT_MS\);/, 'once the calendar has faded (iOS drops a sheet presented over a leaving modal)');
+  // No blue row and no chosen date chip any more: the send row is the urgent one.
+  assert.ok(!home.includes('whenIsDateChip'), 'the date chip is never chosen');
+  assert.match(home, /\{whenOn && whenPick && whenUrgent && !urgentWaitShown && \(/);
+  assert.ok(!home.includes("tw.whenPostRow ??"), 'the blue "post" row is gone');
+});
+
+test('the "when" card is a filled blue card with white chips', () => {
+  const card = between('const whenCard = myRole !== \'client\' ? null : (', '{/* What the header buttons used to lead back to');
+  assert.match(card, /<LinearGradient colors=\{\['#2E7CC4', '#185FA5'\]\}/);
+  assert.match(card, /<MaterialIcons name="calendar-month"/, 'a calendar before the title');
+  assert.match(card, /accessibilityElementsHidden importantForAccessibility="no-hide-descendants"/, 'and hidden from screen readers');
+  assert.match(card, /fontSize: 18, fontWeight: '900', color: '#fff'/, 'the title white and bigger');
+  // Readable in high contrast too: nothing in the card takes a C.* colour,
+  // which turns black there (the steppers keep their own white boxes).
+  assert.ok(!/C\.(textDark|textSub|blueBorder|grayBorder|grayBg|blue)\b/.test(card), 'no palette colour on the blue');
+  const chips = between('const whenChipStyle = ', 'const whenIsTodayChip');
+  assert.match(chips, /backgroundColor: on \? '#7C3AED' : off \? 'rgba\(255,255,255,0\.55\)' : '#FFFFFF'/);
+  assert.match(chips, /color: on \? '#fff' : off \? '#64748B' : rest/);
+  assert.ok(!/C\./.test(chips), 'fixed colours only');
+  assert.match(card, /whenChipText\(whenIsTodayChip, !whenTodayUrgentOpen, '#7C3AED'\)/, 'today purple');
+  assert.match(card, /whenChipText\(whenIsTomorrowChip, false, '#7C3AED'\)/, 'tomorrow purple');
+  assert.match(card, /whenChipText\(false, false, '#185FA5'\)\}>\{tw\.whenOtherDate \?\? 'תאריך אחר'\}/, 'another date blue');
+});
+
+test('the past-bookings band shows only with something to book again, once loaded', () => {
+  assert.match(home, /const hasRebookable = React\.useMemo\(\n\s+\(\) => bookingsState !== 'loading' && rebookableBookings\(myBookings, new Set\(\)\)\.length > 0,/,
+    'the same list the rebook window opens on');
+  assert.match(home, /\{!whenOn && myRole === 'client' && hasRebookable \? \(/);
+  const band = between("{!whenOn && myRole === 'client' && hasRebookable ? (", ') : null}');
+  assert.match(band, /backgroundColor: '#FFFFFF'/, 'white, so the blue card leads');
+  assert.ok(!band.includes('LinearGradient'), 'no longer a blue gradient');
+});
+
+test('"ניקיון בזמן שלך" starts with the day and the hours, with the service types open', () => {
+  const form = between('function PostJobModal(', '\nfunction ');
+  assert.match(form, /const \[svcOpen, setSvcOpen\] {3}= useState\(true\);/, 'open by default');
+  assert.match(form, /if \(visible\) \{ setWantsAnother\(false\); setSvcOpen\(true\); \}/, 'and on every opening');
+  assert.ok(!form.includes('setSvcOpen(false)'), 'not folded away after posting');
+  const body = form.slice(form.indexOf('<ScrollView ref={formScrollRef}'));
+  const day = body.indexOf("(t as any).dateLabel ?? 'תאריך'");
+  const jobs = body.indexOf('{!ej && (openJobs?.length ?? 0) > 0 && (');
+  const svc = body.indexOf("(t as any).serviceTypeLabel ?? 'סוג ניקיון'");
+  const rooms = body.indexOf('roomsApply(types) && <RoomsRow');
+  const recur = body.indexOf('<RecurBox value={jobRecurring}');
+  assert.ok(day > 0 && jobs > 0 && svc > 0 && rooms > 0 && recur > 0, 'all found');
+  assert.ok(day < jobs && jobs < svc && svc < rooms && rooms < recur, 'day → waiting jobs → service types → rooms → frequency');
+  assert.match(body, /\(t as any\)\.whenStartLbl \?\? 'שעת התחלה'/, 'the card\'s words for the start');
+  assert.match(body, /\(t as any\)\.whenLenLbl \?\? 'כמה שעות'/, 'and for the length');
+  assert.ok(!body.includes("(t as any).timeLabel ?? 'שעה'"), 'not the bare "שעה"');
+});
+
+test('the form\'s waiting jobs are called what they are, not "past bookings"', () => {
+  const form = between('function PostJobModal(', '\nfunction ');
+  assert.ok(!form.includes('prevBookingsShort'), '"הזמנות קודמות (N)" is gone');
+  assert.match(form, /openJobs!\.length === 1\n\s+\? \(\(t as any\)\.whenJobsWaitOne \?\? 'עבודה שפרסמת ממתינה לנותן שירות'\)/);
+  assert.match(form, /String\(\(t as any\)\.whenJobsWaitMany \?\? '\{n\} עבודות שפרסמת ממתינות'\)\.replace\('\{n\}', String\(openJobs!\.length\)\)/);
+});
+
+test('the texts the change uses are in all seven languages', () => {
+  const tr = readFileSync(new URL('../lib/translations.ts', import.meta.url), 'utf8');
+  for (const k of ['whenJobsWaitOne', 'whenJobsWaitMany', 'whenStartLbl', 'whenLenLbl', 'whenOtherDate', 'whenTitle']) {
+    assert.equal((tr.match(new RegExp(`\\b${k}: '`, 'g')) ?? []).length, 7, k);
+  }
+});

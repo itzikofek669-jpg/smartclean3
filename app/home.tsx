@@ -23,6 +23,7 @@ import { useNow } from '../lib/useNow';
 import { markHasBooked } from '../lib/firstBooking';
 import { takeTurn, whenCrossed } from '../lib/crossing';
 import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../lib/rebookList';
+import { datePickStart } from '../lib/whenDatePick';
 import { withBookingDetails, migrateOpenJobDetails, healJobTown, fetchBookingDetails, urgentDetailsRef, DETAIL_KEYS } from '../lib/bookingDetails';
 
 /**
@@ -1888,7 +1889,9 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   const [photos, setPhotos]     = useState<string[]>(ej ? jobPhotosOf(ej.photos) : []);   // base64 (data URIs) — עד 3
   const [photoBusy, setPhotoBusy] = useState(false);   // a photo still being picked/compressed
   const [busy, setBusy]         = useState(false);
-  const [svcOpen, setSvcOpen]   = useState(false);   // רשימת סוגי הניקיון
+  // The service types are laid out open (Ofek, 22.12.2026: all ten to choose
+  // from at a glance); the head row still folds them away.
+  const [svcOpen, setSvcOpen]   = useState(true);    // רשימת סוגי הניקיון
   const [jobsOpen, setJobsOpen] = useState(false);   // המודעות שכבר פורסמו
   const [tried, setTried]       = useState(false);   // נלחץ "פרסם" על טופס חסר
   const formScrollRef = useRef<ScrollView>(null);
@@ -1899,10 +1902,13 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   const [, setPressCount] = useState(0);
   const [cancellingId, setCancellingId] = useState('');
   // מתאפס בפתיחה ולא בסגירה: אחרת החלון הראה את מסך ההמתנה בזמן שהוא יורד.
-  useLayoutEffect(() => { if (visible) setWantsAnother(false); }, [visible]);
-  // Sent from the card's blue row: the client asked for a new job, so the form
-  // opens even while others wait — the waiting line on the home screen is the
-  // way to those (21.12.2026).
+  // The service types open again on every opening (22.12.2026), even if they
+  // were folded away last time: the form is kept between openings.
+  useLayoutEffect(() => { if (visible) { setWantsAnother(false); setSvcOpen(true); } }, [visible]);
+  // Sent from the card's "תאריך אחר" (a day picked in its calendar, since
+  // 22.12.2026): the client asked for a new job, so the form opens even while
+  // others wait — the waiting line on the home screen is the way to those
+  // (21.12.2026).
   const pendingNow = !ej && !startAt && !wantsAnother && (openJobs?.length ?? 0) > 0;
   const cancelOpenJob = async (j: any) => {
     if (cancellingId) return;
@@ -1933,6 +1939,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   // ניתן להסרה.
   const svcKeys = [...new Set([...Object.keys(SERVICE_DESCRIPTIONS), ...types])];
   const cityYRef = useRef(0);
+  const svcYRef = useRef(0);
 
   // עריכה: הכתובת המלאה וההערות נטענו לפני שהטופס נפתח (editJobId).
   const ejId = ej?.id;
@@ -2102,7 +2109,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
       onClose();
       setTypes([]); setCity(''); setCitySugg([]); setBudget(80); setNotes(''); setPhotos([]); privateChosenRef.current = false;
       setRooms(null);
-      setSvcOpen(false); setTried(false);
+      setSvcOpen(true); setTried(false);
     } catch (err: any) {
       if (err?.message === 'JOB_TAKEN') {
         if (visibleRef.current) Alert.alert('', (t as any).jobEditTakenMsg ?? 'נותן שירות כבר לקח את העבודה, ולכן אי אפשר לערוך אותה. אפשר לדבר איתו בצ\'אט או לבטל את ההזמנה.');
@@ -2119,8 +2126,10 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
     if (valid && !jobInPast()) { submit(); return; }
     setTried(true);
     setPressCount(n => n + 1);   // השעה עברה בלי רינדור: בלי זה הכפתור לא ענה כלום
-    // הרשימה סגורה ובראש הטופס, אז פשוט לא ראו שהיא חסרה.
-    if (types.length === 0) { setSvcOpen(true); formScrollRef.current?.scrollTo({ y: 0, animated: true }); }
+    // The list may have been folded away, so nobody saw it was missing. To
+    // the field itself, not the top: since 22.12.2026 the day and the hours
+    // sit above it.
+    if (types.length === 0) { setSvcOpen(true); formScrollRef.current?.scrollTo({ y: Math.max(0, svcYRef.current - 8), animated: true }); }
     else if (!postTown) revealCity();
   };
 
@@ -2174,6 +2183,30 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}>
         <ScrollView ref={formScrollRef} contentContainerStyle={{ padding: 16, gap: 14 }} keyboardShouldPersistTaps="handled">
 
+          {/* תאריך, שעה ומספר שעות — שורה אחת. התאריך פותח את החודש בלוח שנה.
+              The first thing in the form (Ofek, 22.12.2026): the day is what
+              the client came with, and the "when" card's words name the hour
+              and the length — "שעת התחלה", "כמה שעות". */}
+          <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
+            <View style={{ flex: 1.3, gap: 6 }}>
+              <T style={fieldLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{(t as any).dateLabel ?? 'תאריך'}</T>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).selectDate ?? 'בחר תאריך'} onPress={() => setCalOpen(true)}
+                style={{ minHeight: 46, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', gap: 4, paddingHorizontal: 8, backgroundColor: isPastJob ? '#FEF2F2' : C.white, borderRadius: 12, borderWidth: 1.5, borderColor: isPastJob ? '#DC2626' : C.blueBorder }}>
+                <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={1.2} style={{ flexShrink: 1, fontSize: 13, fontWeight: '800', color: isPastJob ? '#DC2626' : C.textDark }}>
+                  {date.toLocaleDateString(dayLocale, { weekday: 'short' })} {date.getDate()}.{date.getMonth() + 1}
+                </T>
+              </TouchableOpacity>
+            </View>
+            <View style={{ flex: 1.25, gap: 6 }}>
+              <T style={fieldLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{(t as any).whenStartLbl ?? 'שעת התחלה'}</T>
+              <TimeWheelPicker compact accent={C.blue} value={hour} onChange={setHour} minHour={postMinHour} maxHour={POST_LAST_HOUR} />
+            </View>
+            <View style={{ flex: 0.9, gap: 6 }}>
+              <T style={fieldLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{(t as any).whenLenLbl ?? 'כמה שעות'}</T>
+              <HoursWheelPicker compact accent={C.blue} value={hours} onChange={setHours} values={[...new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, hours])].sort((x, y) => x - y)} />
+            </View>
+          </View>
+
           {/* המודעות שהלקוח כבר פרסם ועוד לא נלקחו — עם ✏️ לכל אחת. בלי זה
               כפתור העריכה היה רק בכרטיס ההזמנה בפרופיל, ומי שחזר לכאן כדי
               לתקן מודעה מצא טופס ריק. שורה אחת שנפתחת, כדי לא לדחוף את הטופס. */}
@@ -2185,7 +2218,14 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
                 accessibilityState={{ expanded: jobsOpen }}
                 style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 10 }}
               >
-                <T style={fieldLabel}>{(t as any).prevBookingsShort ?? 'הזמנות קודמות'} ({openJobs!.length})</T>
+                {/* What it lists by name (22.12.2026): the client's own jobs still
+                    waiting — "הזמנות קודמות" read as past bookings. The home
+                    screen's waiting line says the same. */}
+                <T style={{ ...fieldLabel, flexShrink: 1 }}>
+                  {openJobs!.length === 1
+                    ? ((t as any).whenJobsWaitOne ?? 'עבודה שפרסמת ממתינה לנותן שירות')
+                    : String((t as any).whenJobsWaitMany ?? '{n} עבודות שפרסמת ממתינות').replace('{n}', String(openJobs!.length))}
+                </T>
               </TouchableOpacity>
               {jobsOpen && (
                 <View style={{ paddingHorizontal: 12, paddingBottom: 12, gap: 10 }}>
@@ -2216,7 +2256,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
           )}
 
           {/* סוג ניקיון — שורה אחת שנפתחת. אפשר לבחור כמה, אז היא נשארת פתוחה */}
-          <View style={{ gap: 6 }}>
+          <View style={{ gap: 6 }} onLayout={e => { svcYRef.current = e.nativeEvent.layout.y; }}>
             <T style={fieldLabel}>{(t as any).serviceTypeLabel ?? 'סוג ניקיון'}</T>
             <TouchableOpacity
               onPress={() => setSvcOpen(o => !o)}
@@ -2248,29 +2288,9 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
             )}
           </View>
 
-          {/* כמה חדרים — fills the hours on the row below; optional (21.12.2026). */}
+          {/* כמה חדרים — fills the hours on the top row (since 22.12.2026 the day
+              and the hours sit above the service types); optional (21.12.2026). */}
           {roomsApply(types) && <RoomsRow value={rooms} accent={C.blue} onPick={r => { setRooms(r); setHours(ROOM_HOURS[r]); }} />}
-
-          {/* תאריך, שעה ומספר שעות — שורה אחת. התאריך פותח את החודש בלוח שנה */}
-          <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
-            <View style={{ flex: 1.3, gap: 6 }}>
-              <T style={fieldLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{(t as any).dateLabel ?? 'תאריך'}</T>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).selectDate ?? 'בחר תאריך'} onPress={() => setCalOpen(true)}
-                style={{ minHeight: 46, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', gap: 4, paddingHorizontal: 8, backgroundColor: isPastJob ? '#FEF2F2' : C.white, borderRadius: 12, borderWidth: 1.5, borderColor: isPastJob ? '#DC2626' : C.blueBorder }}>
-                <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={1.2} style={{ flexShrink: 1, fontSize: 13, fontWeight: '800', color: isPastJob ? '#DC2626' : C.textDark }}>
-                  {date.toLocaleDateString(dayLocale, { weekday: 'short' })} {date.getDate()}.{date.getMonth() + 1}
-                </T>
-              </TouchableOpacity>
-            </View>
-            <View style={{ flex: 1.25, gap: 6 }}>
-              <T style={fieldLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{(t as any).timeLabel ?? 'שעה'}</T>
-              <TimeWheelPicker compact accent={C.blue} value={hour} onChange={setHour} minHour={postMinHour} maxHour={POST_LAST_HOUR} />
-            </View>
-            <View style={{ flex: 0.9, gap: 6 }}>
-              <T style={fieldLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{(t as any).hoursLabel ?? 'שעות'}</T>
-              <HoursWheelPicker compact accent={C.blue} value={hours} onChange={setHours} values={[...new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, hours])].sort((x, y) => x - y)} />
-            </View>
-          </View>
 
           {/* תדירות — ניקיון קבוע גם בלוח (17.12.2026), as its own framed
               question since 21.12.2026 (RecurBox). */}
@@ -4450,8 +4470,10 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
 
   const pastBookings = rebookableBookings(myBookings, hiddenIds);
 
-  // The banner stands on a stored flag, so this screen can open before the lists
-  // have arrived. "Not found" is said only once the cleaners have loaded, and the
+  // The banner stood on a stored flag, so this screen could open before the lists
+  // had arrived. Since 22.12.2026 it shows only once the bookings have loaded and
+  // this same list (rebookableBookings) has something in it — but the cleaners
+  // can still be on their way. "Not found" is said only once they have loaded, and the
   // street is read here rather than taken from the row: it arrives after the
   // booking (private/details), and the form keeps what it opens with.
   const rebooking = useRef(false);
@@ -4511,8 +4533,10 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
             <View style={{ alignItems: 'center', paddingVertical: 60, gap: 14 }}>
               <T style={{ fontSize: 18, fontWeight: '800', color: C.textDark, textAlign: 'center' }}>{t.noPrevBookings}</T>
               <T style={{ fontSize: 14, color: C.textSub, textAlign: 'center', lineHeight: 22 }}>{t.noPrevBookingsSub}</T>
-              {/* A client whose bookings were all cancelled still has the banner,
-                  and this is their way back to who worked for them. */}
+              {/* Since 22.12.2026 the banner shows only with something in this list,
+                  so a client whose bookings were all cancelled no longer gets here
+                  from it. This stays for the last one removed while the window is
+                  open: their way back to who worked for them. */}
               <TouchableOpacity accessibilityRole="button" onPress={onHistory} style={{ ...BTN_SM, borderWidth: 1.5, borderColor: C.blue, paddingHorizontal: 18 }}>
                 <T style={{ fontSize: 13, fontWeight: '800', color: C.blue, textAlign: 'center' }}>{t.historyTitle}</T>
               </TouchableOpacity>
@@ -5108,8 +5132,17 @@ export default function HomeScreen() {
   const [bookingsState, setBookingsState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [profileHasBooked, setProfileHasBooked] = useState(false);
   const hasBooked = hasBookedACleaner(profileHasBooked, myBookings);
+  // The past-bookings band under the "when" card (Ofek, 22.12.2026): only with
+  // something in it — the list QuickRebookModal opens on — once the bookings
+  // have arrived. The stored flag alone kept it up for a client whose only
+  // requests were turned down or cancelled, and it opened on an empty list.
+  const hasRebookable = React.useMemo(
+    () => bookingsState !== 'loading' && rebookableBookings(myBookings, new Set()).length > 0,
+    [bookingsState, myBookings],
+  );
   // Clients who booked before the flag existed: their bookings say so, so mark
-  // them, or the banner would go on depending on a list for them alone. The role
+  // them. The past-bookings band no longer reads it (hasRebookable, just above,
+  // 22.12.2026), but the flag stays the record of a first booking. The role
   // arrives with the flag, in the same snapshot, so a client here has been read.
   useEffect(() => {
     const uid = auth.currentUser?.uid;
@@ -5239,6 +5272,10 @@ export default function HomeScreen() {
   // a job on the board (blue, the post form's 06:00–20:00) — even when it is
   // tomorrow. The choice is screen state only. The list below shows who is free
   // for all of it, and one row sends the request to everybody.
+  // Since 22.12.2026 (Ofek) a calendar day no longer turns the card on: it
+  // opens the post form on that day at once (lib/whenDatePick), so whenPick
+  // holds today or tomorrow only. whenRangeOf still answers for a calendar day
+  // — the form's start hour comes from it.
   const [whenPick, setWhenPick] = useState<{ urgent: boolean; ymd: string } | null>(null);
   const [whenHour, setWhenHour] = useState(10);
   const [whenLen, setWhenLen] = useState(2);
@@ -8255,23 +8292,20 @@ export default function HomeScreen() {
   };
   const onBookCard = whenOn ? bookAtChosen : setBooking;
   const profileAtChosen = whenOn && !!profile && filtered.some((c: any) => c.id === profile.id);
+  // The card is a filled blue card with white chips (Ofek, 22.12.2026: "לא
+  // מספיק בולטת"). Fixed colours, not C.*: the high-contrast palette turns its
+  // text and borders black, unreadable on the blue. The same at rest and with a
+  // day chosen — only the chosen chip changes.
   const whenChipStyle = (on: boolean, off: boolean) => ({
-    flex: 1, minHeight: 44, borderRadius: 12, borderWidth: 1.5, alignItems: 'center' as const, justifyContent: 'center' as const, paddingHorizontal: 4,
-    borderColor: on ? whenColor : off ? C.grayBorder : C.blueBorder,
-    backgroundColor: on ? whenColor : off ? C.grayBg : C.white,
+    flex: 1, minHeight: 48, borderRadius: 12, alignItems: 'center' as const, justifyContent: 'center' as const, paddingHorizontal: 4,
+    backgroundColor: on ? '#7C3AED' : off ? 'rgba(255,255,255,0.55)' : '#FFFFFF',
+    shadowColor: '#042C53', shadowOpacity: off ? 0 : 0.18, shadowRadius: 3, shadowOffset: { width: 0, height: 2 }, elevation: off ? 0 : 2,
   });
-  const whenChipText = (on: boolean, off: boolean) => ({ fontSize: 14, fontWeight: '800' as const, color: on ? '#fff' : off ? '#94A3B8' : C.textDark, textAlign: 'center' as const });
+  // `rest`: the chip's own colour while not chosen — purple for today and
+  // tomorrow (an urgent request), blue for another date (the board).
+  const whenChipText = (on: boolean, off: boolean, rest: string) => ({ fontSize: 16, fontWeight: '800' as const, color: on ? '#fff' : off ? '#64748B' : rest, textAlign: 'center' as const });
   const whenIsTodayChip = whenOn && whenUrgent && whenPick?.ymd === whenTodayYmd;
   const whenIsTomorrowChip = whenOn && whenUrgent && whenPick?.ymd === whenTomorrowYmd;
-  const whenIsDateChip = whenOn && !whenUrgent;
-  const whenDateChipLabel = whenIsDateChip && whenPick
-    ? (() => {
-        const d = dateOfYmd(whenPick.ymd);
-        return String(tw.whenChipDate ?? 'יום {wd}׳ {dm}')
-          .replace('{wd}', String(tw.dayNamesShort?.[d.getDay()] ?? ''))
-          .replace('{dm}', `${d.getDate()}/${d.getMonth() + 1}`);
-      })()
-    : (tw.whenOtherDate ?? 'תאריך אחר');
   const whenHourValues = whenRange ? Array.from({ length: whenRange.hi - whenRange.lo + 1 }, (_, i) => whenRange.lo + i) : [whenHour];
   const whenQuiet = whenUrgent && urgentPushQuiet(israelNow(new Date(nowMs)));
   // The request that is out, as its waiting line names it (its own day and hour).
@@ -8304,12 +8338,21 @@ export default function HomeScreen() {
   const whenReasons = whenOn && !whenLate && filtered.length === 0 ? emptyReasons() : [];
   const whenCard = myRole !== 'client' ? null : (
     <View style={{ gap: 10, marginBottom: 4 }}>
-      <View style={{ backgroundColor: C.white, borderRadius: 14, borderWidth: 1.5, borderColor: whenOn ? whenColor : C.blueBorder, padding: 10, gap: 8, shadowColor: '#185FA5', shadowOpacity: 0.08, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 2 }}>
+      {/* The shadow on an outer view of the same blue: on Android elevation
+          casts nothing without a background, and on iOS overflow:hidden would
+          clip it. */}
+      <View style={{ borderRadius: 16, backgroundColor: '#185FA5', shadowColor: '#185FA5', shadowOpacity: 0.38, shadowRadius: 11, shadowOffset: { width: 0, height: 8 }, elevation: 6 }}>
+      <LinearGradient colors={['#2E7CC4', '#185FA5']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ borderRadius: 16, paddingVertical: 14, paddingHorizontal: 16, gap: 10 }}>
         <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <T style={{ flexShrink: 1, fontSize: 15, fontWeight: '900', color: C.textDark, textAlign: 'right' }}>{tw.whenTitle ?? 'מתי צריך ניקיון?'}</T>
+          <View style={{ flexShrink: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 6 }}>
+            <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <MaterialIcons name="calendar-month" size={21} color="#fff" />
+            </View>
+            <T style={{ flexShrink: 1, fontSize: 18, fontWeight: '900', color: '#fff', textAlign: 'right' }}>{tw.whenTitle ?? 'מתי צריך ניקיון?'}</T>
+          </View>
           {whenOn && (
             <TouchableOpacity accessibilityRole="button" onPress={() => setWhenPick(null)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <T style={{ fontSize: 13, fontWeight: '700', color: C.textSub, textAlign: 'center' }}>{tw.whenClear ?? 'ביטול הבחירה'}</T>
+              <T style={{ fontSize: 13, fontWeight: '700', color: '#fff', textAlign: 'center' }}>{tw.whenClear ?? 'ביטול הבחירה'}</T>
             </TouchableOpacity>
           )}
         </View>
@@ -8321,35 +8364,36 @@ export default function HomeScreen() {
             disabled={!whenTodayUrgentOpen}
             onPress={() => setWhenPick({ urgent: true, ymd: whenTodayYmd })}
             style={whenChipStyle(whenIsTodayChip, !whenTodayUrgentOpen)}>
-            <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={whenChipText(whenIsTodayChip, !whenTodayUrgentOpen)}>{t.urgentToday}</T>
+            <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={whenChipText(whenIsTodayChip, !whenTodayUrgentOpen, '#7C3AED')}>{t.urgentToday}</T>
           </TouchableOpacity>
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityState={{ selected: whenIsTomorrowChip }}
             onPress={() => setWhenPick({ urgent: true, ymd: whenTomorrowYmd })}
             style={whenChipStyle(whenIsTomorrowChip, false)}>
-            <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={whenChipText(whenIsTomorrowChip, false)}>{t.urgentTomorrow}</T>
+            <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={whenChipText(whenIsTomorrowChip, false, '#7C3AED')}>{t.urgentTomorrow}</T>
           </TouchableOpacity>
+          {/* Never chosen itself since 22.12.2026: its day opens the post form. */}
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityState={{ selected: whenIsDateChip }}
             onPress={() => setWhenCalOpen(true)}
-            style={[whenChipStyle(whenIsDateChip, false), { flex: 1.25 }]}>
-            <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={whenChipText(whenIsDateChip, false)}>{whenDateChipLabel}</T>
+            style={[whenChipStyle(false, false), { flex: 1.25 }]}>
+            <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={whenChipText(false, false, '#185FA5')}>{tw.whenOtherDate ?? 'תאריך אחר'}</T>
           </TouchableOpacity>
         </View>
         {whenOn && (
           <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
             <View style={{ flex: 1, gap: 4 }}>
-              <T style={{ fontSize: 12.5, fontWeight: '700', color: C.textDark, textAlign: 'right' }} numberOfLines={1}>{tw.whenStartLbl ?? 'שעת התחלה'}</T>
+              <T style={{ fontSize: 12.5, fontWeight: '700', color: '#fff', textAlign: 'right' }} numberOfLines={1}>{tw.whenStartLbl ?? 'שעת התחלה'}</T>
               <SpinnerPicker compact accent={whenColor} value={whenHour} onChange={setWhenHour} values={whenHourValues} display={v => hhOf(v)} />
             </View>
             <View style={{ flex: 1, gap: 4 }}>
-              <T style={{ fontSize: 12.5, fontWeight: '700', color: C.textDark, textAlign: 'right' }} numberOfLines={1}>{tw.whenLenLbl ?? 'כמה שעות'}</T>
+              <T style={{ fontSize: 12.5, fontWeight: '700', color: '#fff', textAlign: 'right' }} numberOfLines={1}>{tw.whenLenLbl ?? 'כמה שעות'}</T>
               <SpinnerPicker compact accent={whenColor} value={whenLen} onChange={setWhenLen} values={[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]} />
             </View>
           </View>
         )}
+      </LinearGradient>
       </View>
 
       {/* What the header buttons used to lead back to: the urgent request that
@@ -8396,27 +8440,24 @@ export default function HomeScreen() {
           {whenReasons.length > 0 && <View style={{ alignSelf: 'stretch', marginTop: 6 }}>{emptyReasonsBox(whenReasons)}</View>}
         </View>
       )}
-      {/* One request to everybody — the urgent sheet or the post form, already
-          on this day, hour and length. While an urgent request is out, its
-          waiting line above stands in for the purple row: one at a time. */}
-      {whenOn && whenPick && !(whenUrgent && urgentWaitShown) && (
+      {/* One request to everybody — the urgent sheet, already on this day,
+          hour and length. While an urgent request is out, its waiting line
+          above stands in for the purple row: one at a time. The blue row of a
+          calendar day went with 22.12.2026: that day opens the post form at
+          once (the calendar below). */}
+      {whenOn && whenPick && whenUrgent && !urgentWaitShown && (
         <TouchableOpacity activeOpacity={0.85} accessibilityRole="button"
           onPress={() => {
-            if (whenUrgent) {
-              urgentPresetRef.current = { date: whenPick.ymd === whenTodayYmd ? 'today' : 'tomorrow', h: whenHour, n: whenLen };
-              setUrgentOpen(true);
-            } else {
-              openPostJobAt({ ymd: whenPick.ymd, h: whenHour, n: whenLen, seq: Date.now() });
-            }
+            urgentPresetRef.current = { date: whenPick.ymd === whenTodayYmd ? 'today' : 'tomorrow', h: whenHour, n: whenLen };
+            setUrgentOpen(true);
           }}
           style={{ borderRadius: 16, overflow: 'hidden', elevation: 4, shadowColor: whenColor, shadowOpacity: 0.35, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }}>
-          <LinearGradient colors={whenUrgent ? ['#8B5CF6', '#7C3AED'] : ['#3E8DE3', '#1E5FA8']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ paddingVertical: 11, paddingHorizontal: 12 }}>
+          <LinearGradient colors={['#8B5CF6', '#7C3AED']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ paddingVertical: 11, paddingHorizontal: 12 }}>
             <T style={{ color: '#fff', fontSize: 15, fontWeight: '900', textAlign: 'center' }}>
-              {whenUrgent ? (tw.whenUrgentRow ?? 'ניקיון דחוף: בקשה אחת לכולם') : (tw.whenPostRow ?? 'ניקיון בזמן שלך: בקשה אחת לכולם')}
+              {tw.whenUrgentRow ?? 'ניקיון דחוף: בקשה אחת לכולם'}
             </T>
             <T style={{ color: 'rgba(255,255,255,0.92)', fontSize: 12, marginTop: 1, textAlign: 'center' }}>
-              {!whenUrgent ? (tw.whenPostRowSub ?? 'מי שלוקח את העבודה מתאם איתך בצ\'אט')
-                : whenQuiet ? String(tw.whenUrgentRowQuiet ?? 'בין {from} ל-{to} בלי התראות, הבקשה מופיעה בלוח')
+              {whenQuiet ? String(tw.whenUrgentRowQuiet ?? 'בין {from} ל-{to} בלי התראות, הבקשה מופיעה בלוח')
                     .replace('{from}', hhOf(URGENT_PUSH_LAST_HOUR)).replace('{to}', hhOf(URGENT_PUSH_FIRST_HOUR))
                 : (tw.whenUrgentRowSub ?? 'הראשון שמאשר מתאם איתך בצ\'אט')}
             </T>
@@ -8430,31 +8471,43 @@ export default function HomeScreen() {
         </T>
       )}
 
-      {/* Past bookings, while no day is chosen. Nothing at all before the first
-          booking, then always: a stored flag, not the list, so it cannot go
-          away. See lib/rebookList. */}
-      {!whenOn && myRole === 'client' && hasBooked ? (
+      {/* Past bookings, while no day is chosen — only with one to book again
+          (hasRebookable, 22.12.2026; it stood on the stored flag before). White
+          since 22.12.2026, so the blue card above leads. See lib/rebookList. */}
+      {!whenOn && myRole === 'client' && hasRebookable ? (
         <TouchableOpacity
           onPress={() => setQuickRebookOpen(true)}
-          style={{ borderRadius: 16, overflow: 'hidden', elevation: 4, shadowColor: '#1E6FB8', shadowOpacity: 0.35, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }}
+          accessibilityRole="button"
+          style={{ borderRadius: 16, borderWidth: 1.5, borderColor: C.blueBorder, backgroundColor: '#FFFFFF', paddingVertical: 12, paddingHorizontal: 14, alignItems: 'center',
+            elevation: 2, shadowColor: '#185FA5', shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}
           activeOpacity={0.85}
         >
-          <LinearGradient colors={['#3E8DE3', '#1E5FA8']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ padding: 14, flexDirection: 'row-reverse', alignItems: 'center', gap: 12 }}>
-            <View style={{ flex: 1, alignItems: 'center' }}>
-              <T style={{ color: '#fff', fontSize: 14, fontWeight: '900', textAlign: 'center' }}>{t.prevBookingsShort}</T>
-              <T style={{ color: 'rgba(255,255,255,0.85)', fontSize: 11, marginTop: 1, textAlign: 'center' }}>{t.rebookSubtitle}</T>
-            </View>
-          </LinearGradient>
+          <T style={{ color: C.blue, fontSize: 14, fontWeight: '900', textAlign: 'center' }}>{t.prevBookingsShort}</T>
+          <T style={{ color: C.textSub, fontSize: 11, marginTop: 1, textAlign: 'center' }}>{t.rebookSubtitle}</T>
         </TouchableOpacity>
       ) : null}
 
-      {/* "תאריך אחר": no past day, and not today once no board hour is left. */}
+      {/* "תאריך אחר": no past day, and not today once no board hour is left.
+          A day picked opens "ניקיון בזמן שלך" on it at once (Ofek, 22.12.2026),
+          10:00 (moved into the day's hours, today too, as on the website)
+          for two hours (lib/whenDatePick) — the card itself stays at
+          rest, and a today or tomorrow chosen on it is let go. Once the
+          calendar has faded: a sheet presented while another modal is still
+          leaving is dropped on iOS (see SHEET_EXIT_MS). */}
       <CalendarPicker
         key={whenCalOpen ? 'when-open' : 'when-shut'}
         visible={whenCalOpen}
-        value={whenIsDateChip && whenPick ? dateOfYmd(whenPick.ymd) : dateOfYmd(whenTodayBoardOpen ? whenTodayYmd : whenTomorrowYmd)}
+        value={dateOfYmd(whenTodayBoardOpen ? whenTodayYmd : whenTomorrowYmd)}
         minDate={dateOfYmd(whenTodayBoardOpen ? whenTodayYmd : whenTomorrowYmd)}
-        onChange={d => setWhenPick({ urgent: false, ymd: ymdOf(d) })}
+        onChange={d => {
+          const ymd = ymdOf(d);
+          const range = whenRangeOf({ urgent: false, ymd });
+          setWhenPick(null);
+          setTimeout(() => {
+            if (range) openPostJobAt({ ymd, ...datePickStart(range), seq: Date.now() });
+            else openNewPostJob();
+          }, SHEET_EXIT_MS);
+        }}
         onClose={() => setWhenCalOpen(false)}
       />
     </View>
