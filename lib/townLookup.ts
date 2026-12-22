@@ -15,6 +15,12 @@
  * and is given none: a header of ours there would cost a preflight the
  * services do not answer.
  *
+ * A settlement only — a city, a town, a village, a kibbutz or moshav. Both
+ * services list streets, bus stops and neighbourhoods under the same name, and
+ * often first: "דגניה" came back as a street in Holon, "נווה שאנן" as a quarter
+ * of Tel Aviv before Haifa's (checked against both, 22.12.2026). A name that
+ * is only a street or a neighbourhood is in no one place, and gets none.
+ *
  * Null when neither knows it, or neither answers in time: the caller falls back
  * to what it has, and never invents a place.
  */
@@ -25,6 +31,9 @@ export function inIsrael(p: { lat?: unknown; lng?: unknown } | null | undefined)
   return typeof p?.lat === 'number' && typeof p?.lng === 'number'
     && p.lat >= 29.3 && p.lat <= 33.5 && p.lng >= 34.1 && p.lng <= 36;
 }
+
+/** What OpenStreetMap calls a place people live in that has one position (not a suburb or a quarter of one). */
+const SETTLEMENTS = ['city', 'town', 'village', 'hamlet', 'municipality'];
 
 async function getJson(url: string, ms: number, headers?: Record<string, string>): Promise<unknown> {
   const ctrl = new AbortController();
@@ -44,14 +53,17 @@ export async function lookUpTown(name: string, headers?: Record<string, string>,
   const q = String(name ?? '').trim().slice(0, 100);
   if (q.length < 2) return null;
   const photon = await getJson(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lang=default&limit=8&lat=31.8&lon=34.9`, ms, headers) as
-    { features?: { properties?: { countrycode?: string }; geometry?: { coordinates?: unknown[] } }[] } | null;
+    { features?: { properties?: { countrycode?: string; osm_key?: string; osm_value?: string }; geometry?: { coordinates?: unknown[] } }[] } | null;
   for (const f of Array.isArray(photon?.features) ? photon.features : []) {
     if ((f?.properties?.countrycode ?? 'IL') !== 'IL') continue;
+    if (f?.properties?.osm_key !== 'place' || !SETTLEMENTS.includes(String(f.properties.osm_value))) continue;
     const at = { lat: Number(f?.geometry?.coordinates?.[1]), lng: Number(f?.geometry?.coordinates?.[0]) };
     if (inIsrael(at)) return at;
   }
   const nominatim = await getJson(`https://nominatim.openstreetmap.org/search?format=jsonv2&accept-language=he&countrycodes=il&limit=3&q=${encodeURIComponent(q)}`, ms, headers);
-  for (const r of Array.isArray(nominatim) ? nominatim as { lat?: unknown; lon?: unknown }[] : []) {
+  for (const r of Array.isArray(nominatim) ? nominatim as { lat?: unknown; lon?: unknown; addresstype?: unknown }[] : []) {
+    // `addresstype`: a town listed as its boundary ("קדימה - צורן") still says village.
+    if (!SETTLEMENTS.includes(String(r?.addresstype))) continue;
     const at = { lat: Number(r?.lat), lng: Number(r?.lon) };
     if (inIsrael(at)) return at;
   }

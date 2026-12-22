@@ -94,7 +94,8 @@ const withFetch = async (answers, fn) => {
   };
   try { return [await fn(), asked]; } finally { globalThis.fetch = real; }
 };
-const hit = (lng, lat, countrycode = 'IL') => ({ properties: { countrycode }, geometry: { coordinates: [lng, lat] } });
+const hit = (lng, lat, countrycode = 'IL', osm_key = 'place', osm_value = 'village') => ({ properties: { countrycode, osm_key, osm_value }, geometry: { coordinates: [lng, lat] } });
+const found = (lat, lon, addresstype = 'village') => ({ lat: String(lat), lon: String(lon), addresstype });
 
 test('a town by name: the first hit in Israel, and only the name goes out', async () => {
   const [at, asked] = await withFetch({ photon: { features: [hit(2.35, 48.85, 'FR'), hit(34.88, 32.38)] } }, () => lookUpTown('כפר ויתקין'));
@@ -109,7 +110,7 @@ test('a town by name: the first hit in Israel, and only the name goes out', asyn
 
 test('a town by name: the second service when the first knows nothing or is down', async () => {
   for (const photon of [{ features: [] }, 'down', 'refused', { features: [hit(-73.9, 40.7)] }]) {
-    const [at, asked] = await withFetch({ photon, nominatim: [{ lat: '32.38', lon: '34.88' }] }, () => lookUpTown('כפר ויתקין'));
+    const [at, asked] = await withFetch({ photon, nominatim: [found(32.38, 34.88)] }, () => lookUpTown('כפר ויתקין'));
     assert.deepEqual(at, { lat: 32.38, lng: 34.88 });
     assert.equal(asked.length, 2);
   }
@@ -118,12 +119,28 @@ test('a town by name: the second service when the first knows nothing or is down
 test('a town nobody knows, or a hit outside Israel, is no place at all', async () => {
   assert.equal((await withFetch({ photon: { features: [] }, nominatim: [] }, () => lookUpTown('מקום שלא קיים')))[0], null);
   assert.equal((await withFetch({ photon: 'down', nominatim: 'down' }, () => lookUpTown('כפר ויתקין')))[0], null);
-  assert.equal((await withFetch({ photon: { features: [hit(2.35, 48.85)] }, nominatim: [{ lat: '51.5', lon: '-0.1' }] }, () => lookUpTown('פריז')))[0], null);
+  assert.equal((await withFetch({ photon: { features: [hit(2.35, 48.85)] }, nominatim: [found(51.5, -0.1)] }, () => lookUpTown('פריז')))[0], null);
   const [none, asked] = await withFetch({}, () => lookUpTown(' '));
   assert.equal(none, null);
   assert.equal(asked.length, 0, 'nothing to ask about');
   assert.equal(inIsrael({ lat: 32.08, lng: 34.78 }), true);
   assert.equal(inIsrael({ lat: NaN, lng: 34.78 }), false);
+});
+
+test('a town by name: a settlement only, never a street or a neighbourhood of that name', async () => {
+  // As the services answered on 22.12.2026: "דגניה" is a street in Holon first; the kibbutz is the second service's.
+  const streets = { features: [hit(34.778, 32.014, 'IL', 'highway', 'residential'), hit(34.807, 31.926, 'IL', 'highway', 'residential')] };
+  const [kibbutz] = await withFetch({ photon: streets, nominatim: [found(32.708, 35.574), found(31.783, 35.189, 'road')] }, () => lookUpTown('דגניה'));
+  assert.deepEqual(kibbutz, { lat: 32.708, lng: 35.574 });
+  // A street listed before the village in one answer: the village.
+  const mixed = { features: [hit(34.801, 32.076, 'IL', 'highway', 'residential'), hit(35.197, 32.69)] };
+  assert.deepEqual((await withFetch({ photon: mixed }, () => lookUpTown('נהלל')))[0], { lat: 32.69, lng: 35.197 });
+  // A town listed as its boundary is a town.
+  assert.deepEqual((await withFetch({ photon: { features: [] }, nominatim: [found(32.276, 34.912, 'village')] }, () => lookUpTown('קדימה')))[0], { lat: 32.276, lng: 34.912 });
+  // A neighbourhood two cities have ("נווה שאנן"), or only streets ("הרצל"): no place.
+  const quarters = { features: [hit(34.777, 32.057, 'IL', 'place', 'suburb'), hit(35.019, 32.787, 'IL', 'place', 'suburb')] };
+  assert.equal((await withFetch({ photon: quarters, nominatim: [found(32.787, 35.018, 'suburb'), found(32.056, 34.777, 'suburb')] }, () => lookUpTown('נווה שאנן')))[0], null);
+  assert.equal((await withFetch({ photon: streets, nominatim: [found(32.081, 34.816, 'road')] }, () => lookUpTown('הרצל')))[0], null);
 });
 
 // The rule is one function; these pin the three places the app calls it from
