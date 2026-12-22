@@ -138,6 +138,35 @@ export const REGION_CENTER: Record<string, { lat: number; lng: number }> = {
   south:  { lat: 31.0,  lng: 34.8  },
 };
 
+/**
+ * Is this point one of the region centres getCoordsForCleaner falls back to?
+ *
+ * That fallback is a guess, not a location: a provider with no saved position
+ * and no town the table lists sits at the middle of her region. A search
+ * measured from there hid her — 36 km from Netanya — although nothing said she
+ * was far away, and an urgent request rang her, or did not, by a place she
+ * never named: one placed so is not rung for it, and her home screen asks her
+ * for her address (Ofek, 22.12.2026). The website's isRegionCentre
+ * (src/lib/cityCoords) is the same test.
+ */
+export function isRegionGuess(p: { lat?: number; lng?: number }): boolean {
+  return Object.values(REGION_CENTER).some((r) => r.lat === p.lat && r.lng === p.lng);
+}
+
+/**
+ * Does anything real place this provider — a position she saved, or a town the
+ * table lists in her city, her address or her areas? Asked of the PROFILE, not
+ * of the point getCoordsForCleaner gives: a saved position is rounded to 0.01°
+ * and each region's centre sits on that grid, so one saved in north Kfar Chabad
+ * (32.00, 34.85) read as a guess — never rung, and shown a notice she could not
+ * clear (review 23.12.2026). The website's hasKnownPlace (src/lib/cityCoords)
+ * and the notify server (providerPlace) ask the same way.
+ */
+export function hasKnownPlace(d: any): boolean {
+  if (typeof d?.lat === 'number' && typeof d?.lng === 'number' && !isNaN(d.lat) && !isNaN(d.lng)) return true;
+  return !isRegionGuess(getCoordsForCleaner(d ?? {}));
+}
+
 // city names sorted longest-first so e.g. "קריית אתא" matches before "אתא"
 export const CITY_KEYS_BY_LEN = Object.keys(CITY_COORDS).sort((a, b) => b.length - a.length);
 
@@ -169,12 +198,14 @@ export function getCoordsForCleaner(d: any): { lat: number; lng: number } {
     if (city && CITY_COORDS[city]) return CITY_COORDS[city];
   }
   // נסה עיר ראשונה בworkAreas
-  if (d.workAreas) {
-    for (const area of d.workAreas) {
-      if (CITY_COORDS[area]) return CITY_COORDS[area];
-    }
+  // A list only: a profile is its owner's to write, and one whose areas were a
+  // map threw here — in the loop that decides whom an urgent request rings, so
+  // nobody was rung at all (23.12.2026).
+  const areas = Array.isArray(d.workAreas) ? d.workAreas : [];
+  for (const area of areas) {
+    if (typeof area === 'string' && CITY_COORDS[area]) return CITY_COORDS[area];
   }
-  const area = d.workAreas?.[0] || d.region;
+  const area = (typeof areas[0] === 'string' && areas[0]) || d.region;
   const base = REGION_CENTER[area] || REGION_CENTER.center;
   return { lat: base.lat, lng: base.lng };
 }

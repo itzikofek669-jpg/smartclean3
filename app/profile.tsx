@@ -85,6 +85,7 @@ import { rejectionUpdate, occupiesCleanerTime, awaitsMyApproval, rejectionReleas
 import { cityFromAddress } from '../lib/cityFromAddress';
 import { bookingOrigin, replacedByEdit } from '../lib/bookingOrigin';
 import { bookingBusyWindow, windowsOverlap, CITY_COORDS } from '../lib/jobUtils';
+import { lookUpAddress, inIsrael } from '../lib/townLookup';
 import { releaseUrgentRequest } from '../lib/urgentRelease';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
 import * as SecureStore from 'expo-secure-store';
@@ -1240,15 +1241,28 @@ export default function ProfileScreen() {
       // מנקה: איתור מיקום לפי הכתובת (גיאוקודינג) — שמירת קואורדינטות + עיר מתוך הכתובת
       let geoExtra: { lat?: number; lng?: number; city?: string } = {};
       if (isCleaner && editCleanerAddress.trim()) {
-        try {
-          const Location = await import('expo-location');
-          const res = await Location.geocodeAsync(editCleanerAddress.trim());
-          if (res && res[0]) { geoExtra.lat = res[0].latitude; geoExtra.lng = res[0].longitude; }
-        } catch (_) {}
         // The city, read the way every job is — the last comma part was often the
         // flat number or the street, and discovery places a cleaner by this field.
         const cityGuess = cityFromAddress(editCleanerAddress.trim(), CITY_COORDS);
         if (cityGuess) geoExtra.city = cityGuess;
+        // Her position: the lookup the website's form makes (lib/townLookup) —
+        // her street when it can be found, else her town — over HTTP, so it
+        // needs no location permission. The phone's own geocoder was the only
+        // way, and on Android it refuses without that permission: nothing was
+        // stored, nothing was said, and the notice asking for her address
+        // stayed up with her urgent pushes off (review 23.12.2026). It is the
+        // fallback now, and only for an answer inside Israel.
+        const listed = cityGuess && Object.prototype.hasOwnProperty.call(CITY_COORDS, cityGuess) ? CITY_COORDS[cityGuess] : null;
+        let at = cityGuess ? await lookUpAddress(editCleanerAddress.trim(), cityGuess, listed, { 'User-Agent': 'A&M CleanApp/1.0' }) : null;
+        if (!at) {
+          try {
+            const Location = await import('expo-location');
+            const res = await Location.geocodeAsync(editCleanerAddress.trim());
+            const hit = res && res[0] ? { lat: res[0].latitude, lng: res[0].longitude } : null;
+            if (inIsrael(hit)) at = hit;
+          } catch (_) {}
+        }
+        if (at) { geoExtra.lat = at.lat; geoExtra.lng = at.lng; }
       }
 
       // לקוח: הרכבת כתובת מלאה (כמו בתצוגה המקדימה) — לשמירה והצגה

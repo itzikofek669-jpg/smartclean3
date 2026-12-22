@@ -6461,6 +6461,28 @@ const ADDED: Record<string, Record<string, string>> = {
     hi: 'इस डिवाइस पर सूचनाएँ चालू नहीं हो सकीं। थोड़ी देर में फिर प्रयास करें।',
     uk: 'Не вдалося ввімкнути сповіщення на цьому пристрої. Спробуйте ще раз за мить.',
   },
+  // A provider nothing places — no saved position, no town the table lists — is
+  // not rung for an urgent cleaning, and the banner on her home screen asks her
+  // for her address (Ofek, 22.12.2026; app/home.tsx). The website's strip says
+  // the same, word for word.
+  placeNeededTitle: {
+    he: 'חסרה כתובת בפרופיל',
+    en: 'Your profile has no address',
+    ru: 'В профиле нет адреса',
+    ar: 'لا يوجد عنوان في ملفك',
+    fr: 'Votre profil n’a pas d’adresse',
+    hi: 'आपकी प्रोफ़ाइल में पता नहीं है',
+    uk: 'У профілі немає адреси',
+  },
+  placeNeededSub: {
+    he: 'בלי כתובת לא יגיעו אליך התראות על ניקיון דחוף באזור שלך. הקש/י כדי לעדכן.',
+    en: 'Without an address, alerts for urgent cleanings in your area will not reach you. Tap to update.',
+    ru: 'Без адреса уведомления о срочных уборках в вашем районе не будут приходить. Нажмите, чтобы обновить.',
+    ar: 'بدون عنوان لن تصلك تنبيهات التنظيف العاجل في منطقتك. اضغط للتحديث.',
+    fr: 'Sans adresse, les alertes de ménage urgent dans votre secteur ne vous parviendront pas. Appuyez pour la mettre à jour.',
+    hi: 'पते के बिना आपके इलाके की तत्काल सफ़ाई के अलर्ट आप तक नहीं पहुँचेंगे। अपडेट करने के लिए टैप करें।',
+    uk: 'Без адреси сповіщення про термінові прибирання у вашому районі не надходитимуть. Натисніть, щоб оновити.',
+  },
 };
 for (const [key, byLang] of Object.entries(ADDED)) {
   for (const [L, text] of Object.entries(byLang)) {

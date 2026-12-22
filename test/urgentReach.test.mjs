@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { busyAt, urgentReach } from '../.tsbuild/urgentReach.mjs';
-import { lookUpTown, inIsrael } from '../.tsbuild/townLookup.mjs';
-import { getCoordsForCleaner, CITY_COORDS } from '../.tsbuild/jobUtils.mjs';
+import { lookUpTown, lookUpStreet, lookUpAddress, inIsrael, STREET_MAX_KM } from '../.tsbuild/townLookup.mjs';
+import { getCoordsForCleaner, hasKnownPlace, isRegionGuess, CITY_COORDS } from '../.tsbuild/jobUtils.mjs';
+import translations from '../.tsbuild/translations.mjs';
 
 // Whom an urgent request rings (Ofek, 22.12.2026): only those within the range
 // they set, and not already at work at that hour. Thursday 14:00–16:00.
@@ -143,6 +144,124 @@ test('a town by name: a settlement only, never a street or a neighbourhood of th
   assert.equal((await withFetch({ photon: streets, nominatim: [found(32.081, 34.816, 'road')] }, () => lookUpTown('הרצל')))[0], null);
 });
 
+test('a town by name: a long name is cut between characters, not through an emoji', async () => {
+  // Half an emoji makes encodeURIComponent throw, and the request was not sent at all.
+  const name = `${'א'.repeat(99)}🧹${'ב'.repeat(20)}`;
+  const [at, asked] = await withFetch({ photon: { features: [hit(34.88, 32.38)] } }, () => lookUpTown(name));
+  assert.deepEqual(at, { lat: 32.38, lng: 34.88 });
+  assert.equal(new URL(asked[0]).searchParams.get('q'), 'א'.repeat(99));
+});
+
+// ── The street inside its town (lib/townLookup lookUpStreet; Ofek, 22.12.2026:
+// the range is measured from the full address, not from the town's centre) ──
+const RAMAT_GAN = { lat: 32.082, lng: 34.813 };
+const feature = (lng, lat, properties) => ({ properties: { countrycode: 'IL', ...properties }, geometry: { coordinates: [lng, lat] } });
+const building = (lng, lat, housenumber = '100') => feature(lng, lat, { osm_key: 'building', osm_value: 'apartments', housenumber });
+const road = (lng, lat) => feature(lng, lat, { osm_key: 'highway', osm_value: 'residential' });
+const queryOf = (asked) => new URL(asked[0]).searchParams.get('q');
+const street = (photon, address = "ז'בוטינסקי 100, רמת גן", town = 'רמת גן', near = RAMAT_GAN, ...more) =>
+  withFetch({ photon, nominatim: [found(32.0853, 34.8021, 'road')] }, () => lookUpStreet(address, town, near, ...more));
+
+test('a street: an addressed building in the town, in one request that leans to the town', async () => {
+  const [at, asked] = await street({ features: [building(34.8021, 32.0853)] });
+  assert.deepEqual(at, { lat: 32.0853, lng: 34.8021 });
+  assert.equal(asked.length, 1);
+  const url = new URL(asked[0]);
+  assert.equal(url.origin + url.pathname, 'https://photon.komoot.io/api/');
+  assert.equal(url.searchParams.get('q'), "ז'בוטינסקי 100, רמת גן");
+  assert.deepEqual([url.searchParams.get('lat'), url.searchParams.get('lon'), url.searchParams.get('limit')], ['32.082', '34.813', '8']);
+  assert.equal(asked.headers, undefined, 'a browser is given no header of ours');
+  // The app names itself, as for a town.
+  const [, named] = await street({ features: [building(34.8021, 32.0853)] }, undefined, undefined, undefined, { 'User-Agent': 'x' });
+  assert.deepEqual(named.headers, { 'User-Agent': 'x' });
+  // A street with no number on it is a street too.
+  assert.deepEqual((await street({ features: [road(34.815, 32.08)] }, 'הרצל, רמת גן'))[0], { lat: 32.08, lng: 34.815 });
+});
+
+test('a street: the same name in another town is skipped, however high it is listed', async () => {
+  // חדרה's הרצל, 41 km away, first; then נס ציונה's, 17 km; then רמת גן's own.
+  const [at] = await street({ features: [road(34.92, 32.44), building(34.797, 31.93, '10'), building(34.8235, 32.0689, '10')] }, 'הרצל 10, רמת גן');
+  assert.deepEqual(at, { lat: 32.0689, lng: 34.8235 });
+  // Only the far ones: no street, and the caller keeps the town's point.
+  assert.equal((await street({ features: [road(34.92, 32.44), building(34.797, 31.93, '10')] }, 'הרצל 10, רמת גן'))[0], null);
+  // The line is STREET_MAX_KM from the town's point: 0.085° of latitude is 9.5 km, 0.095° is 10.6.
+  assert.equal(STREET_MAX_KM, 10);
+  assert.deepEqual((await street({ features: [road(34.813, 32.167)] }))[0], { lat: 32.167, lng: 34.813 });
+  assert.equal((await street({ features: [road(34.813, 32.177)] }))[0], null);
+  // Another country's, or one with no position.
+  assert.equal((await street({ features: [feature(34.8021, 32.0853, { countrycode: 'JO', osm_key: 'highway' }), building(2.35, 48.85), { properties: { osm_key: 'highway' } }] }))[0], null);
+});
+
+test('a street: the town itself, or a shop with no number, is not one', async () => {
+  // Only the town came back: the street was not found.
+  const [none, asked] = await street({ features: [feature(34.813, 32.082, { osm_key: 'place', osm_value: 'city' }), feature(34.82, 32.07, { osm_key: 'place', osm_value: 'suburb' })] });
+  assert.equal(none, null);
+  assert.equal(asked.length, 1, 'no second service is asked');
+  // A shop of that name is not the address — unless it carries a house number.
+  const shop = (housenumber) => feature(34.81, 32.09, { osm_key: 'shop', osm_value: 'supermarket', ...(housenumber === undefined ? {} : { housenumber }) });
+  assert.equal((await street({ features: [shop()] }))[0], null);
+  assert.equal((await street({ features: [shop('')] }))[0], null);
+  assert.equal((await street({ features: [shop('  ')] }))[0], null);
+  assert.deepEqual((await street({ features: [shop('100')] }))[0], { lat: 32.09, lng: 34.81 });
+  // An address drawn as a point is an address; the town is not one, whatever it carries.
+  assert.deepEqual((await street({ features: [feature(34.8021, 32.0853, { osm_key: 'place', osm_value: 'house', housenumber: '100' })] }))[0], { lat: 32.0853, lng: 34.8021 });
+  assert.equal((await street({ features: [feature(34.8021, 32.0853, { osm_key: 'place', osm_value: 'house' })] }))[0], null);
+  assert.equal((await street({ features: [feature(34.813, 32.082, { osm_key: 'place', osm_value: 'city', housenumber: '1' })] }))[0], null);
+  // The town first, the shop second, the street third: the street.
+  assert.deepEqual((await street({ features: [feature(34.813, 32.082, { osm_key: 'place', osm_value: 'city' }), shop(), road(34.8, 32.085)] }))[0], { lat: 32.085, lng: 34.8 });
+});
+
+test('a street: the service down, refusing or answering nonsense is no street, and nothing throws', async () => {
+  for (const photon of ['down', 'refused', null, {}, { features: 'x' }, { features: [null, 7, {}] }, []]) {
+    const [at, asked] = await street(photon);
+    assert.equal(at, null);
+    assert.equal(asked.length, 1, 'one request, and no second service');
+  }
+});
+
+test('a street: an address with no street asks nothing', async () => {
+  const silent = async (address, town = 'רמת גן', near = RAMAT_GAN) => {
+    const [at, asked] = await street({ features: [road(34.815, 32.08)] }, address, town, near);
+    assert.equal(at, null, address);
+    assert.equal(asked.length, 0, address);
+  };
+  await silent('רמת גן');
+  await silent(' רמת גן , ');
+  await silent('רמת גן, קומה 2, דירה 3');
+  await silent('רמת גן (בית פרטי)');
+  await silent('רמת גן, בית פרטי');
+  await silent('רמת גן, רמת גן');
+  await silent('');
+  await silent(null);
+  // The town as people type it.
+  await silent('תל-אביב', 'תל אביב');
+  await silent('קרית אונו', 'קריית אונו');
+  // No town to look in, or no point to look near.
+  await silent('הרצל 5', '');
+  await silent('הרצל 5, רמת גן', 'רמת גן', null);
+  await silent('הרצל 5, רמת גן', 'רמת גן', { lat: NaN, lng: 34.8 });
+});
+
+test('a street: the floor, the flat and the entrance are not sent', async () => {
+  const sent = async (address, town = 'רמת גן') => queryOf((await street({ features: [] }, address, town))[1]);
+  assert.equal(await sent('הרצל 5, רמת גן, קומה 2, דירה 3'), 'הרצל 5, רמת גן');
+  assert.equal(await sent('הרצל 5, רמת גן, כניסה ב, קומה 2, דירה 3'), 'הרצל 5, רמת גן');
+  assert.equal(await sent('הרצל 5, רמת גן (בית פרטי)'), 'הרצל 5, רמת גן');
+  assert.equal(await sent('הרצל 5, רמת גן, בית פרטי'), 'הרצל 5, רמת גן');
+  assert.equal(await sent('קומה 2, דירה 3, הרצל 5, רמת גן'), 'הרצל 5, רמת גן');
+  assert.equal(await sent('Herzl 5, Floor 2, Apt 3, apartment 4, Entrance B, FLAT 6, apt. 7'), 'Herzl 5, רמת גן');
+  // A word that only begins like one is a street.
+  assert.equal(await sent('Flatbush 5, רמת גן'), 'Flatbush 5, רמת גן');
+  assert.equal(await sent('דירות הגן 5, רמת גן'), 'דירות הגן 5, רמת גן');
+  // The town goes into the query when the address does not name it as the table does.
+  assert.equal(await sent('הרצל 5'), 'הרצל 5, רמת גן');
+  assert.equal(await sent('הרצל 5, תל-אביב', 'תל אביב'), 'הרצל 5, תל-אביב, תל אביב');
+  assert.equal(await sent('הרצל 5 רמת גן'), 'הרצל 5 רמת גן');
+  // A hundred characters of it, cut between characters, and the town after them.
+  assert.equal(await sent(`${'א'.repeat(150)} 5`), `${'א'.repeat(100)}, רמת גן`);
+  assert.equal(await sent(`${'א'.repeat(99)}🧹 5`), `${'א'.repeat(99)}, רמת גן`);
+});
+
 // The rule is one function; these pin the three places the app calls it from
 // (review 22.12.2026: a window opened for 'board', or a profile read without
 // her hours, would pass every test above).
@@ -150,11 +269,9 @@ test('the app sends by the rule, and its full-screen window opens only on "ring"
   const src = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
   const send = src.slice(src.indexOf("const slot = { dateStr, startTime: `${hh}:${mm}`, hours: urgentHours, maxPrice: urgentMaxPrice };"));
   assert.match(send.slice(0, 900), /const reach = urgentReach\(cData, km, slot, nowIL\);\s+if \(reach === 'no'\) continue;\s+notified\.push\(cd\.id\);\s+if \(reach === 'ring'\) ring\.push\(cd\.id\);/);
-  assert.match(src, /const km = jobAt \? getDistanceKm\(jobAt\.lat, jobAt\.lng, at\.lat, at\.lng\) : null;/);
-  // A town the table does not list: by name, and the app names itself to the services.
-  assert.match(src, /if \(!jobAt && jobCity\) jobAt = await lookUpTown\(jobCity, \{ 'User-Agent': '[^']+' \}\);/);
-  // One rounded point, stored and measured from.
-  assert.match(src, /if \(jobAt\) jobAt = \{ lat: publicCoord\(jobAt\.lat\), lng: publicCoord\(jobAt\.lng\) \};/);
+  // A provider whose place is a guess (the middle of her region) has no distance: km is null, and the rule says no.
+  assert.match(src, /const at = getCoordsForCleaner\(cData\);\s+(?:\/\/[^\n]*\n\s*)*const km = jobAt && hasKnownPlace\(cData\) \? getDistanceKm\(jobAt\.lat, jobAt\.lng, at\.lat, at\.lng\) : null;\s+const reach = urgentReach\(cData, km, slot, nowIL\);/);
+  // The stored point is the measured one.
   assert.match(src, /\.\.\.\(jobAt \? \{ lat: jobAt\.lat, lng: jobAt\.lng \} : \{\}\),/);
   // Her window measures from the request's stored point to her own place.
   assert.match(src, /const at = getJobCoords\(r\);\s+const km = at && me\.coords \? getDistanceKm\(me\.coords\.lat, me\.coords\.lng, at\.lat, at\.lng\) : null;\s+return urgentReach\(me, km,/);
@@ -163,4 +280,130 @@ test('the app sends by the rule, and its full-screen window opens only on "ring"
   for (const field of ['availability: data.availability', 'availabilitySet:', 'pushOffHours:', 'maxDistance: data.maxDistance', 'price:', 'busySlots: data.busySlots', 'blocked:']) {
     assert.ok(mine.includes(field), `her own profile for the window carries ${field}`);
   }
+});
+
+// The street is looked for once the town is known, near the town's own point,
+// and the one point that comes of it is rounded once (Ofek, 22.12.2026).
+test('the app measures from the street: after the town, and rounded once', () => {
+  const src = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
+  // A town the table does not list: by name. Then the street in the town. The
+  // app names itself to the services for both, by the one name.
+  assert.match(src, /const asApp = \{ 'User-Agent': '[^']+' \};/);
+  assert.match(src, /const jobCity = cityFromAddress\(urgentAddress, CITY_COORDS\);\s+(?:\/\/[^\n]*\n\s*)*const asApp = [^\n]+\n\s+(?:\/\/[^\n]*\n\s*)*const jobTown = !jobCity \? null : CITY_COORDS\[jobCity\] \|\| await lookUpTown\(jobCity, asApp\);\s+(?:\/\/[^\n]*\n\s*)*const jobStreet = jobTown \? await lookUpStreet\(urgentAddress, jobCity, jobTown, asApp\) : null;\s+let jobAt: \{ lat: number; lng: number \} \| null = jobStreet \?\? jobTown \?\? userCoords;\s+(?:\/\/[^\n]*\n\s*)*if \(jobAt\) jobAt = \{ lat: publicCoord\(jobAt\.lat\), lng: publicCoord\(jobAt\.lng\) \};/);
+  assert.equal(src.match(/lookUpStreet\(/g).length, 1);
+  assert.equal(src.match(/lookUpTown\(/g).length, 1);
+  // Nothing rounds the town or the street on its own: one rounding, of the one point, before it is stored.
+  const sending = src.slice(src.indexOf('const handleSendUrgent = async () => {'), src.indexOf('await reqBatch.commit();'));
+  assert.ok(sending.includes('const jobStreet = ') && sending.includes('...(jobAt ? { lat: jobAt.lat, lng: jobAt.lng } : {}),'));
+  assert.deepEqual(sending.match(/publicCoord\([^)]*\)/g), ['publicCoord(jobAt.lat)', 'publicCoord(jobAt.lng)']);
+});
+
+// ── A provider nothing places (Ofek, 22.12.2026): not rung, and asked for her address ──
+test('a provider with no saved position and no town the table lists is placed by a guess', () => {
+  const guess = (d) => !hasKnownPlace(d);
+  assert.equal(isRegionGuess(getCoordsForCleaner({})), true, 'the point she is drawn at is a region\'s centre');
+  assert.equal(guess({}), true);
+  assert.equal(guess({ city: '' }), true);
+  assert.equal(guess({ city: '', region: 'north' }), true);
+  assert.equal(guess({ workAreas: ['south'] }), true);
+  assert.equal(guess({ city: 'כפר שאינו ברשימה', region: 'center' }), true);
+  // A town the table lists — in her city, her address or her areas — or a position she saved, is a place.
+  assert.equal(guess({ city: 'חריש' }), false);
+  assert.equal(guess({ city: '', cleanerAddress: 'רקפת 27, חריש' }), false);
+  assert.equal(guess({ city: '', workAreas: ['center', 'אור יהודה'] }), false);
+  assert.equal(guess({ city: '', lat: 32.46, lng: 35.05 }), false);
+  // A position she saved is a place wherever it is — even one that, rounded as
+  // every public position is, lands on a region's own centre (review 23.12.2026).
+  assert.equal(guess({ lat: 32.0, lng: 34.85 }), false);
+  assert.equal(guess({ lat: 32.8, lng: 35.2, city: '' }), false);
+  // Areas that are not a list (a profile is its owner's to write) place nobody, and throw nothing.
+  assert.equal(guess({ workAreas: { 0: 'חריש' } }), true);
+  assert.equal(guess({ workAreas: 'חריש' }), true);
+  assert.equal(guess({ workAreas: [null, 7, 'חריש'] }), false);
+  // …and the rule gives her no reach at all, whatever range she set.
+  assert.equal(urgentReach({ maxDistance: 200 }, null, SLOT, NOON), 'no');
+  // One test of it in the app: the list's own copy is gone.
+  const src = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
+  assert.ok(!/(?:const|function) isRegionGuess\b/.test(src), 'home.tsx uses the one in lib/jobUtils');
+  assert.match(src, /import \{[^}]*\bisRegionGuess\b[^}]*\} from '\.\.\/lib\/jobUtils';/);
+});
+
+test('her own window has no place to measure from when hers is a guess', () => {
+  const src = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
+  // Read off the public document, as whoever sends a request reads her.
+  assert.match(src, /const unsubUserDoc = onSnapshot\(doc\(db, 'users', uid\), snap => \{\s+if \(snap\.exists\(\)\) \{\s+const data = snap\.data\(\);/);
+  assert.match(src, /try \{ coords = getCoordsForCleaner\(data\); setMyCleanerCoords\(coords\); \} catch \(_\) \{\}\s+(?:\/\/[^\n]*\n\s*)*const placed = !!coords && hasKnownPlace\(data\);\s+setMyPlaceUnknown\(!placed\);\s+myUrgentProfileRef\.current = \{/);
+  const mine = src.slice(src.indexOf('myUrgentProfileRef.current = {'), src.indexOf('myUrgentProfileRef.current = {') + 500);
+  assert.match(mine, /\n\s+coords: placed \? coords : null,\n/);
+  assert.equal(src.match(/myUrgentProfileRef\.current = \{/g).length, 1, 'written in one place');
+});
+
+test('the app asks her for her address under the alerts banner, and opens her profile', () => {
+  const src = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
+  assert.match(src, /\{myRole === 'cleaner' && myPlaceUnknown && \(\s+<TouchableOpacity\s+style=\{\{ backgroundColor: '#B45309', [^}]*\}\}\s+onPress=\{\(\) => router\.push\('\/profile'\)\}\s+activeOpacity=\{0\.88\}\s+>\s+<View style=\{\{ flex: 1 \}\}>\s+<T style=\{\{ color: '#fff', [^}]*\}\}>\{\(t as any\)\.placeNeededTitle \?\? 'חסרה כתובת בפרופיל'\}<\/T>\s+<T style=\{\{ color: '#fff', [^}]*\}\}>\{\(t as any\)\.placeNeededSub \?\? '[^']+'\}<\/T>\s+<\/View>\s+<\/TouchableOpacity>\s+\)\}/);
+  // Directly under the red "alerts are off" banner, above the pending-bookings one.
+  const red = src.indexOf('(t as any).pushOffBannerTitle ??');
+  const amber = src.indexOf("{myRole === 'cleaner' && myPlaceUnknown && (");
+  const next = src.indexOf("{myRole === 'cleaner' && cleanerPendingCount > 0 && hasUnseenPending && (");
+  assert.ok(red > 0 && red < amber && amber < next);
+  assert.equal(src.slice(red, amber).match(/<TouchableOpacity/g), null, 'no other banner between them');
+  // The fallback in the code is the Hebrew text itself.
+  assert.ok(src.includes(`(t as any).placeNeededSub ?? '${translations.he.placeNeededSub}'`));
+});
+
+test('the notice is written in all seven languages, in the website\'s words', () => {
+  const texts = {
+    he: ['חסרה כתובת בפרופיל', 'בלי כתובת לא יגיעו אליך התראות על ניקיון דחוף באזור שלך. הקש/י כדי לעדכן.'],
+    en: ['Your profile has no address', 'Without an address, alerts for urgent cleanings in your area will not reach you. Tap to update.'],
+    ru: ['В профиле нет адреса', 'Без адреса уведомления о срочных уборках в вашем районе не будут приходить. Нажмите, чтобы обновить.'],
+    ar: ['لا يوجد عنوان في ملفك', 'بدون عنوان لن تصلك تنبيهات التنظيف العاجل في منطقتك. اضغط للتحديث.'],
+    fr: ['Votre profil n’a pas d’adresse', 'Sans adresse, les alertes de ménage urgent dans votre secteur ne vous parviendront pas. Appuyez pour la mettre à jour.'],
+    hi: ['आपकी प्रोफ़ाइल में पता नहीं है', 'पते के बिना आपके इलाके की तत्काल सफ़ाई के अलर्ट आप तक नहीं पहुँचेंगे। अपडेट करने के लिए टैप करें।'],
+    uk: ['У профілі немає адреси', 'Без адреси сповіщення про термінові прибирання у вашому районі не надходитимуть. Натисніть, щоб оновити.'],
+  };
+  for (const [L, [title, sub]] of Object.entries(texts)) {
+    assert.equal(translations[L]?.placeNeededTitle, title, `${L}.placeNeededTitle`);
+    assert.equal(translations[L]?.placeNeededSub, sub, `${L}.placeNeededSub`);
+  }
+});
+
+test('a street: a neighbouring town\'s street of the same name, inside the bound, is not taken', async () => {
+  // As the service answered for "שדרות ירושלים 60, תל אביב" on 23.12.2026: Ramat Gan's first, 4 km from Tel Aviv's point.
+  const at = (lng, lat, city, more = {}) => ({ properties: { countrycode: 'IL', osm_key: 'building', osm_value: 'yes', housenumber: '60', city, ...more }, geometry: { coordinates: [lng, lat] } });
+  const telAviv = { lat: 32.087, lng: 34.789 };
+  const answers = { photon: { features: [at(34.8263, 32.0743, 'רמת גן'), at(34.7585, 32.0487, 'תל אביב–יפו', { osm_key: 'place', osm_value: 'house' })] } };
+  assert.deepEqual((await withFetch(answers, () => lookUpStreet('שדרות ירושלים 60, תל אביב', 'תל אביב', telAviv)))[0], { lat: 32.0487, lng: 34.7585 });
+  // Only the neighbour's: no street, and the caller keeps the town's point.
+  assert.equal((await withFetch({ photon: { features: [at(34.8263, 32.0743, 'רמת גן')] } }, () => lookUpStreet('שדרות ירושלים 60, תל אביב', 'תל אביב', telAviv)))[0], null);
+  // An answer that names no town is judged by the distance alone, and a town written a little differently is the same town.
+  assert.deepEqual((await withFetch({ photon: { features: [at(34.7741, 32.0792, undefined)] } }, () => lookUpStreet('דיזנגוף 100, תל אביב', 'תל אביב', telAviv)))[0], { lat: 32.0792, lng: 34.7741 });
+  assert.deepEqual((await withFetch({ photon: { features: [at(34.7741, 32.0792, 'תל-אביב יפו')] } }, () => lookUpStreet('דיזנגוף 100, תל אביב', 'תל אביב', telAviv)))[0], { lat: 32.0792, lng: 34.7741 });
+});
+
+// ── Where an address is: its street, else its town (lib/townLookup lookUpAddress) ──
+test('an address: a listed town asks only for the street; an unlisted one is found first', async () => {
+  const house = { properties: { countrycode: 'IL', osm_key: 'building', osm_value: 'yes', housenumber: '25' }, geometry: { coordinates: [34.857, 32.329] } };
+  const netanya = { lat: 32.332, lng: 34.86 };
+  const [street, asked] = await withFetch({ photon: { features: [house] } }, () => lookUpAddress('הרצל 25, נתניה', 'נתניה', netanya));
+  assert.deepEqual(street, { lat: 32.329, lng: 34.857 });
+  assert.equal(asked.length, 1, 'the town is the table\'s: one request, for the street');
+  // The street is not found: the town's own point.
+  assert.deepEqual((await withFetch({ photon: { features: [] } }, () => lookUpAddress('רחוב שאין 9, נתניה', 'נתניה', netanya)))[0], netanya);
+  // A town the table does not list: looked up by name, then its street near it.
+  const village = hit(34.88, 32.38);
+  const [inVillage, asks] = await withFetch({ photon: { features: [village] } }, () => lookUpAddress('הגפן 3, כפר ויתקין', 'כפר ויתקין', null));
+  assert.deepEqual(inVillage, { lat: 32.38, lng: 34.88 }, 'no street among the answers: the village');
+  assert.equal(asks.length, 2);
+  // A town nobody knows, or no town at all: no place, and for none nothing is asked.
+  assert.equal((await withFetch({ photon: { features: [] }, nominatim: [] }, () => lookUpAddress('הרצל 5, מקום שלא קיים', 'מקום שלא קיים', undefined)))[0], null);
+  const [none, nothing] = await withFetch({}, () => lookUpAddress('הרצל 5', '', null));
+  assert.equal(none, null);
+  assert.equal(nothing.length, 0);
+});
+
+test('the app\'s profile form stores a position with the address: the shared lookup first, the phone\'s own only after it', () => {
+  const src = readFileSync(new URL('../app/profile.tsx', import.meta.url), 'utf8');
+  assert.match(src, /let at = cityGuess \? await lookUpAddress\(editCleanerAddress\.trim\(\), cityGuess, listed, \{ 'User-Agent': '[^']+' \}\) : null;\s+if \(!at\) \{\s+try \{\s+const Location = await import\('expo-location'\);/);
+  assert.match(src, /if \(inIsrael\(hit\)\) at = hit;/);
+  assert.match(src, /if \(at\) \{ geoExtra\.lat = at\.lat; geoExtra\.lng = at\.lng; \}/);
 });

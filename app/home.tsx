@@ -112,7 +112,7 @@ import {
   workingHoursVerdict, bookableStarts, freeStretches, busyWindowsOn, isOnShiftNow,
 } from '../lib/cleanerTraits';
 import { urgentReach, type ReachProfile } from '../lib/urgentReach';
-import { lookUpTown } from '../lib/townLookup';
+import { lookUpStreet, lookUpTown } from '../lib/townLookup';
 import { filterBoard, nearestCity } from '../lib/jobSearch';
 import { notify } from '../lib/notify';
 import { SeriesPreview, SeriesDateChips, seriesHeadline } from '../lib/SeriesUI';
@@ -121,8 +121,8 @@ import { devicePosition } from '../lib/devicePosition';
 import { JobPhotosField, jobPhotosOf, pickPhotoUri } from '../lib/JobPhotos';
 import { normText, resolvePlace, searchCleaners, servicesAsked } from '../lib/search';
 import {
-  CITY_COORDS, CITY_KEYS_BY_LEN, REGION_CENTER, regionFromLat,
-  cityNameOf, getCoordsForCleaner, getJobCoords, spreadStacked,
+  CITY_COORDS, CITY_KEYS_BY_LEN, regionFromLat,
+  cityNameOf, getCoordsForCleaner, getJobCoords, hasKnownPlace, isRegionGuess, spreadStacked,
   getDistanceKm, getDistanceMeters,
   formatJobDate, bookingBusyWindow, windowsOverlap,
   stripEmoji, countWords, limitWords, buildFullAddress,
@@ -5155,6 +5155,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const [seenPendingIds, setSeenPendingIds] = useState<string[]>([]);
   const [myMaxKm, setMyMaxKm] = useState(30);                              // מרחק מקסימלי שהמנקה בחר
   const [myCleanerCoords, setMyCleanerCoords] = useState<{ lat: number; lng: number } | null>(null);
+  // Nothing on her profile places her — no saved position, no town the table
+  // lists — so no urgent request rings her, and a banner asks her for her
+  // address (Ofek, 22.12.2026). False until her profile has been read.
+  const [myPlaceUnknown, setMyPlaceUnknown] = useState(false);
   // מה שהחלון הקופץ של בקשה דחופה צריך לדעת על המנקה עצמה. ref ולא state: המאזין
   // לבקשות מוקם פעם אחת, ו-state בתוכו היה נשאר בערך של רגע ההקמה.
   const myUrgentProfileRef = useRef<ReachProfile & { availability: unknown; availabilitySet: boolean; coords: { lat: number; lng: number } | null }>(
@@ -5980,10 +5984,18 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // nothing. (It used to win over the town when within 15 km of it — a
       // neighbouring town, for the range check.)
       const jobCity = cityFromAddress(urgentAddress, CITY_COORDS);
-      const jobTown = jobCity ? CITY_COORDS[jobCity] : undefined;
-      let jobAt: { lat: number; lng: number } | null = jobTown ?? null;
-      if (!jobAt && jobCity) jobAt = await lookUpTown(jobCity, { 'User-Agent': 'A&M CleanApp/1.0' });
-      if (!jobAt) jobAt = userCoords;
+      // The app names itself to the two services, for the town and the street
+      // alike: both refuse the name Android's client gives (lib/townLookup).
+      const asApp = { 'User-Agent': 'A&M CleanApp/1.0' };
+      // The town first: the table's point, or by its name — enough for a range
+      // in kilometres.
+      const jobTown = !jobCity ? null : CITY_COORDS[jobCity] || await lookUpTown(jobCity, asApp);
+      // Then the street in it (Ofek, 22.12.2026: "למדוד מהכתובת המלאה"). The town's
+      // one point is kilometres from the street inside a large town, and a
+      // provider in Jaffa with a 5 km range never rang for a job in "תל אביב".
+      // Not found, or not in time: the town's point, as before.
+      const jobStreet = jobTown ? await lookUpStreet(urgentAddress, jobCity, jobTown, asApp) : null;
+      let jobAt: { lat: number; lng: number } | null = jobStreet ?? jobTown ?? userCoords;
       // Rounded as every public position, once: the point the request stores is
       // the one each provider's range is measured from — here, on the website,
       // in her own app's window and on the server alike.
@@ -6077,7 +6089,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         for (const cd of cleanersSnap.docs) {
           const cData = cd.data();
           const at = getCoordsForCleaner(cData);
-          const km = jobAt ? getDistanceKm(jobAt.lat, jobAt.lng, at.lat, at.lng) : null;
+          // One whom nothing places — no saved position, no listed town — would be
+          // measured from the middle of her region, a guess: no distance can be
+          // said of her, and she is not rung (Ofek, 22.12.2026). Her home screen
+          // asks her for her address; the server holds the same line.
+          const km = jobAt && hasKnownPlace(cData) ? getDistanceKm(jobAt.lat, jobAt.lng, at.lat, at.lng) : null;
           const reach = urgentReach(cData, km, slot, nowIL);
           if (reach === 'no') continue;
           notified.push(cd.id);
@@ -6805,9 +6821,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const searchQ = search.trim();
   const cityNameOf = (c: string) => String((t.cities as any)?.[c] || '');
   const distKm = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => getDistanceKm(a.lat, a.lng, b.lat, b.lng);
-  // מרכז אזור הוא ניחוש, לא מיקום: מנקה בעיר שלא בטבלה "ממוקמת" במרכז האזור,
-  // ושם היא נראתה 36 ק"מ מנתניה והוסתרה. בלי מיקום — לא מסתירים.
-  const isRegionGuess = (c: any) => Object.values(REGION_CENTER).some((r: any) => r.lat === c.lat && r.lng === c.lng);
+  // A region's centre is a guess, not a place (isRegionGuess, lib/jobUtils): a
+  // provider in a town the table does not list was "placed" there, 36 km from
+  // Netanya, and hidden. One with no place is not hidden.
   // לחיפוש: גם שם העיר והשירותים בשפה שנבחרה, וה-types של האפליקציה כ-services.
   const asSearchable = (c: any) => ({
     name: c.name,
@@ -7201,11 +7217,20 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           setMyMaxKm(Number(data.maxDistance) > 0 ? Number(data.maxDistance) : 30);
           let coords: { lat: number; lng: number } | null = null;
           try { coords = getCoordsForCleaner(data); setMyCleanerCoords(coords); } catch (_) {}
+          // The middle of her region is a guess, not her place: whoever sends an
+          // urgent request measures no distance to it and does not ring her
+          // (handleSendUrgent, the website and the server alike), so her own
+          // window has no place to measure from either, and the banner asks her
+          // for her address (Ofek, 22.12.2026). `data` is the public document —
+          // what a sender reads of her: a town named only in her private address
+          // places her for nobody.
+          const placed = !!coords && hasKnownPlace(data);
+          setMyPlaceUnknown(!placed);
           myUrgentProfileRef.current = {
             availability: data.availability,
             availabilitySet: data.availabilitySet === true,
             pushOffHours: data.pushOffHours === true,
-            coords,
+            coords: placed ? coords : null,
             maxDistance: data.maxDistance,
             price: Number(data.price || 0),
             busySlots: data.busySlots,
@@ -9060,6 +9085,23 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               {pushTurningOn
                 ? <ActivityIndicator size="small" color="#fff" />
                 : null}
+            </TouchableOpacity>
+          )}
+
+          {/* A provider nothing places — no saved position, no town the table
+              lists — is not rung for an urgent cleaning (Ofek, 22.12.2026). She
+              is told so here, and the banner opens her profile, where the
+              address is saved. The website's strip above her board is the same. */}
+          {myRole === 'cleaner' && myPlaceUnknown && (
+            <TouchableOpacity
+              style={{ backgroundColor: '#B45309', borderRadius: 14, padding: 14, marginBottom: 8, flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}
+              onPress={() => router.push('/profile')}
+              activeOpacity={0.88}
+            >
+              <View style={{ flex: 1 }}>
+                <T style={{ color: '#fff', fontSize: 15, fontWeight: '900' }}>{(t as any).placeNeededTitle ?? 'חסרה כתובת בפרופיל'}</T>
+                <T style={{ color: '#fff', fontSize: 12 }}>{(t as any).placeNeededSub ?? 'בלי כתובת לא יגיעו אליך התראות על ניקיון דחוף באזור שלך. הקש/י כדי לעדכן.'}</T>
+              </View>
             </TouchableOpacity>
           )}
 

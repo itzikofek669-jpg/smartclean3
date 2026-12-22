@@ -56,9 +56,12 @@ export function busyAt(busySlots: unknown, slot: Pick<UrgentSlot, 'dateStr' | 's
  *   'no'    — out of her range, above the client's price, at work at that hour,
  *             or blocked by the admin.
  *
- * `km` is how far the job is from her. Null when the job's place is not known:
- * then nobody can be said to be in range of it, and nobody is rung. It used to
- * ring everyone in the country.
+ * `km` is how far the job is from her. Null when either place is not known.
+ * The job's: then nobody can be said to be in range of it, and nobody is rung
+ * (it used to ring everyone in the country). Or hers: nothing on her profile
+ * places her — no saved position, no town the table lists — and the middle of
+ * her region, where the map puts her, is a guess; she is not rung by it, and
+ * her home screen asks her for her address (Ofek, 22.12.2026).
  */
 export function urgentReach(
   her: ReachProfile | null | undefined,
