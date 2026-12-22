@@ -1,8 +1,13 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { setTrLang } from './trNow';
 import { useLangSync } from './langSync';
-import { Text as RNText, TextProps, StyleSheet as RNStyleSheet } from 'react-native';
+import { Text as RNText, TextProps, StyleSheet as RNStyleSheet, Platform, Settings, I18nManager } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { onAuthStateChanged } from 'firebase/auth';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { auth, db } from './firebase';
+import { guessLang, langAfterSignIn } from './deviceLang';
 import translations, { Lang, Translations } from './translations';
 
 export type TextScale = 1 | 1.15 | 1.3;
@@ -25,6 +30,110 @@ const STORAGE_KEY    = 'app_lang';
 const FLIP_KEY       = 'flip_side';
 const SCALE_KEY      = 'text_scale';
 const CONTRAST_KEY   = 'high_contrast';
+/**
+ * Set while the language on screen is the phone's guess, cleared once a pick or
+ * a sign-in saves one (setLang). A launch that closed before the profile
+ * answered left no saved language, and the next one — signed in, so "used here
+ * before" — opened in Hebrew, not a guess, and useLangSync wrote Hebrew over
+ * the account's own language (review 21.12.2026).
+ */
+const GUESS_KEY      = 'lang_guess_open';
+
+/**
+ * The phone's languages, the one it shows first (lib/deviceLang decides).
+ *
+ * iPhone: its own list of languages (AppleLanguages, from RN's Settings).
+ * Not Intl there: it reads NSLocale.currentLocale, whose language follows the
+ * app's own localisations (app.json "locales" has no Hebrew and no Arabic), so
+ * a Hebrew iPhone could read as English. Android: the language it is set to,
+ * as Android names it ('iw_IL' for Hebrew on many phones), Intl if missing.
+ * Neither seen on a device yet (21.12.2026): nothing readable means Hebrew.
+ */
+function phoneLocales(): unknown[] {
+  try {
+    if (Platform.OS === 'ios') {
+      const list = Settings.get('AppleLanguages');
+      return Array.isArray(list) ? list : [];
+    }
+    const id = (I18nManager.getConstants() as { localeIdentifier?: string | null }).localeIdentifier;
+    return [id || Intl.DateTimeFormat().resolvedOptions().locale];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Has anyone used the app on this phone before? The phone's language is a
+ * guess for a first launch only: everyone else opens in Hebrew, as always,
+ * until they pick another. Besides a saved language (read by the caller): the
+ * email kept by "remember me", a session still signed in, and the first-run
+ * help and the calendar question that everyone reaching the home screen is
+ * shown. On an iPhone what SecureStore keeps (the keychain) outlives a
+ * reinstall too.
+ */
+async function usedHereBefore(): Promise<boolean> {
+  const [email, calendar, help, signedIn] = await Promise.all([
+    SecureStore.getItemAsync('remember_email').catch(() => null),
+    SecureStore.getItemAsync('cal_perm_asked').catch(() => null),
+    AsyncStorage.multiGet(['am-help-seen-client', 'am-help-seen-cleaner']).catch(() => []),
+    auth.authStateReady().then(() => !!auth.currentUser, () => false),
+  ]);
+  return !!email || !!calendar || help.some(([, v]) => v != null) || signedIn;
+}
+
+type StartPrefs = { lang: Lang; guessed: boolean; flip: boolean; scale: TextScale | null; contrast: boolean };
+let startPrefs: StartPrefs | null = null;
+let startLoad: Promise<void> | null = null;
+
+/**
+ * What the app opens with — the language, and whether it is only the phone's
+ * guess (lib/deviceLang) — read once, before the first frame. It used to be
+ * read after it: everything was drawn in Hebrew, right to left, and switched
+ * once storage answered.
+ */
+function loadStartPrefs(): Promise<void> {
+  startLoad ??= (async () => {
+    const [savedLang, savedFlip, savedScale, savedContrast, guessOpen] = await Promise.all(
+      [STORAGE_KEY, FLIP_KEY, SCALE_KEY, CONTRAST_KEY, GUESS_KEY].map(k => SecureStore.getItemAsync(k).catch(() => null)),
+    );
+    let lang: Lang = 'he';
+    let guessed = false;
+    if (savedLang && VALID_LANGS.includes(savedLang as Lang)) lang = savedLang as Lang;
+    // Still a guess when the last launch's was never settled (GUESS_KEY).
+    else if (guessOpen || !(await usedHereBefore())) {
+      lang = guessLang(phoneLocales());
+      guessed = true;
+      if (!guessOpen) SecureStore.setItemAsync(GUESS_KEY, '1').catch(() => {});
+    }
+    startPrefs = {
+      lang, guessed,
+      flip: savedFlip === 'true',
+      scale: savedScale ? parseFloat(savedScale) as TextScale : null,
+      contrast: savedContrast === 'true',
+    };
+    setTrLang(lang);
+  })().catch(() => {});
+  return startLoad;
+}
+
+/**
+ * For the root layout: true once the start preferences are read. It draws
+ * nothing before, the Stack included — so no redirect runs before the Stack is
+ * there (expo-router throws), and the first frame is in the language and faces
+ * its way (LayoutDirection). Storage that never answers still gets the app on
+ * screen after 2.5 s, in Hebrew, as it always started.
+ */
+export function useStartPrefsReady(): boolean {
+  const [ready, setReady] = useState(() => startPrefs != null);
+  useEffect(() => {
+    if (ready) return;
+    let alive = true;
+    const late = setTimeout(() => { if (alive) setReady(true); }, 2500);
+    void loadStartPrefs().then(() => { if (alive) setReady(true); });
+    return () => { alive = false; clearTimeout(late); };
+  }, [ready]);
+  return ready;
+}
 
 const LanguageContext = createContext<LanguageContextType>({
   lang: 'he',
@@ -40,35 +149,68 @@ const LanguageContext = createContext<LanguageContextType>({
 });
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
-  const [lang,         setLangState]         = useState<Lang>('he');
-  const [flipSide,     setFlipSideState]     = useState(false);
-  const [textScale,    setTextScaleState]    = useState<TextScale>(1);
-  const [highContrast, setHighContrastState] = useState(false);
-  const [langLoaded,   setLangLoaded]          = useState(false);
-  useLangSync(lang, langLoaded);
+  // Read before the root layout draws anything (useStartPrefsReady); the
+  // defaults only if storage did not answer in time.
+  const [lang,         setLangState]         = useState<Lang>(() => startPrefs?.lang ?? 'he');
+  const [flipSide,     setFlipSideState]     = useState(() => startPrefs?.flip ?? false);
+  const [textScale,    setTextScaleState]    = useState<TextScale>(() => startPrefs?.scale ?? 1);
+  const [highContrast, setHighContrastState] = useState(() => startPrefs?.contrast ?? false);
+  const [langLoaded,   setLangLoaded]          = useState(() => startPrefs != null);
+  // The phone's language on a first launch (lib/deviceLang): shown, not saved,
+  // until a pick or a sign-in settles it. Meanwhile the profile is not written:
+  // a guess must not replace the language an account already has.
+  const [guessed,      setGuessed]             = useState(() => startPrefs?.guessed ?? false);
+  const picked = useRef(false);
+  useLangSync(lang, langLoaded && !guessed);
 
   useEffect(() => {
-    (async () => {
-      const savedLang = await SecureStore.getItemAsync(STORAGE_KEY).catch(() => null);
-      if (savedLang && VALID_LANGS.includes(savedLang as Lang)) { setLangState(savedLang as Lang); setTrLang(savedLang as Lang); }
-
-      const savedFlip = await SecureStore.getItemAsync(FLIP_KEY).catch(() => null);
-      if (savedFlip === 'true') setFlipSideState(true);
-
-      const savedScale = await SecureStore.getItemAsync(SCALE_KEY).catch(() => null);
-      if (savedScale) setTextScaleState(parseFloat(savedScale) as TextScale);
-
-      const savedContrast = await SecureStore.getItemAsync(CONTRAST_KEY).catch(() => null);
-      if (savedContrast === 'true') setHighContrastState(true);
+    if (langLoaded) return;
+    // Storage answered after the app was already on screen.
+    void loadStartPrefs().then(() => {
+      const p = startPrefs;
+      if (p && !picked.current) {
+        setLangState(p.lang);
+        setTrLang(p.lang);
+        setGuessed(p.guessed);
+      }
+      if (p?.flip) setFlipSideState(true);
+      if (p?.scale) setTextScaleState(p.scale);
+      if (p?.contrast) setHighContrastState(true);
       setLangLoaded(true);
-    })();
-  }, []);
+    });
+  }, [langLoaded]);
 
   const setLang = (l: Lang) => {
+    picked.current = true;
+    setGuessed(false);
     setLangState(l);
     setTrLang(l);
-    SecureStore.setItemAsync(STORAGE_KEY, l).catch(() => {});
+    // The guess is settled once the language is saved, not before (GUESS_KEY).
+    SecureStore.setItemAsync(STORAGE_KEY, l).then(() => SecureStore.deleteItemAsync(GUESS_KEY)).catch(() => {});
   };
+
+  // Signed in with the language still a guess: the account's own takes over
+  // (langAfterSignIn), and is saved here as if picked. A snapshot, not one
+  // read: mid sign-up the account exists before its profile, and the profile
+  // brings the language the form was filled in. Picking a language first ends
+  // this, and nothing is changed.
+  useEffect(() => {
+    if (!guessed) return;
+    let stopDoc: (() => void) | undefined;
+    const stopAuth = onAuthStateChanged(auth, (user) => {
+      stopDoc?.();
+      stopDoc = undefined;
+      if (!user) return;
+      const stop = onSnapshot(doc(db, 'users', user.uid), (snap) => {
+        if (!snap.exists()) return;
+        stop();
+        if (picked.current) return;
+        setLang(langAfterSignIn(snap.data()) ?? startPrefs?.lang ?? 'he');
+      }, () => { /* offline or refused: the guess stays until the next sign-in */ });
+      stopDoc = stop;
+    });
+    return () => { stopAuth(); stopDoc?.(); };
+  }, [guessed]);
 
   const setFlipSide = (v: boolean) => {
     setFlipSideState(v);

@@ -17,7 +17,7 @@ import { addBookingToCalendar, removeBookingFromCalendar, calendarSyncMessage, h
 // defined at module scope there, and a cold start triggered by a push must find
 // it already defined. See lib/calendarTask.ts.
 import { registerCalendarPushTask } from '../lib/calendarTask';
-import { LanguageProvider, useLanguage } from '../lib/LanguageContext';
+import { LanguageProvider, useLanguage, useStartPrefsReady } from '../lib/LanguageContext';
 import { ThemeProvider } from '../lib/ThemeContext';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts, NotoSansDevanagari_400Regular } from '@expo-google-fonts/noto-sans-devanagari';
@@ -212,6 +212,12 @@ export default function RootLayout() {
   const segments = useSegments();
   const [ready,  setReady]  = useState(false);
   const [fontsLoaded, fontError] = useFonts({ NotoSansDevanagari_400Regular });
+  // The language the app opens in, read before anything is drawn (lib/LanguageContext).
+  const prefsReady = useStartPrefsReady();
+  // The Stack is drawn only once all three are in. Whatever navigates waits for
+  // this, not for `ready` alone: a redirect before the Stack is there throws
+  // ("Attempted to navigate before mounting the Root Layout component").
+  const shown = ready && prefsReady && (!!fontsLoaded || !!fontError);
   const readyRef = useRef(false); // ref לגישה בטוחה מתוך callbacks
   const pendingNavRef  = useRef<any>(null);   // ניווט מפוש שהגיע לפני מוכנות
   const launchHandledRef = useRef(false);     // טופלה ההתראה שהפעילה את האפליקציה
@@ -333,9 +339,9 @@ export default function RootLayout() {
   // deps never change. Its only run was the one on mount, which bailed out
   // because auth had not answered yet — and a signed-out user deep-linked to a
   // protected screen was left sitting on it. setReady(true) is the render that
-  // has to bring us back here.
+  // has to bring us back here (`shown`, which follows it).
   useEffect(() => {
-    if (!ready) return;
+    if (!shown) return;
     const seg0 = segments[0] as string | undefined;
     const inAuth = seg0 === undefined || seg0 === 'index' || seg0 === 'register';
     // חייב להיות זהה ל-isAdmin() ב-firestore.rules ולרשימות בווב ובפונקציות.
@@ -348,7 +354,7 @@ export default function RootLayout() {
         router.replace('/home');
       }
     }
-  }, [ready, authUser, segments]);
+  }, [shown, authUser, segments]);
 
   // ── סנכרון יומן — גלובלי, בכל מסך ──────────────────────────────────────────
   //
@@ -671,7 +677,7 @@ export default function RootLayout() {
 
   // כשהאפליקציה מוכנה — בצע את הניווט מהלחיצה על הפוש (גם cold start)
   useEffect(() => {
-    if (!ready) return;
+    if (!shown) return;
     // 1) ניווט שנשמר ממאזין שרץ לפני מוכנות
     if (pendingNavRef.current) {
       const d = pendingNavRef.current; pendingNavRef.current = null;
@@ -689,9 +695,9 @@ export default function RootLayout() {
         if (data) setTimeout(() => navForNotification(data), 350);
       }).catch(() => {});
     }
-  }, [ready]);
+  }, [shown]);
 
-  if (!ready || (!fontsLoaded && !fontError)) return null;
+  if (!shown) return null;
 
   // הגבול יושב בתוך הספקים ולא מחוץ להם: מסך הקריסה צריך להיות מסוגל להציג
   // עברית בערכת הנושא של המשתמש. בלעדיו, שגיאת רינדור אחת מפרקת את כל העץ

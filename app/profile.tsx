@@ -55,6 +55,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
 import { bookingTabs, unansweredPast } from '../lib/bookingTabs';
+import { underWayNow, notOverYet } from '../lib/bookingSlot';
 import { formatJobDate } from '../lib/jobUtils';
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
@@ -110,6 +111,14 @@ function cityOf(t: any, x: any): string {
 function serviceListOf(x: any): string[] {
   if (Array.isArray(x?.serviceTypes) && x.serviceTypes.length) return x.serviceTypes.map(String);
   return typeof x?.serviceType === 'string' ? x.serviceType.split(' + ').filter(Boolean) : [];
+}
+
+/** An urgent request's hours as a number, as the website's claim reads them
+ *  (cleanerActions takeUrgentRequest): a request from an old build with none, or
+ *  with text, made a booking here with no numeric hours — no "more time" on it,
+ *  and a pricePerHour of NaN (21.12.2026). */
+function urgentHoursOf(req: any): number {
+  return Number(req?.hours) || 2;
 }
 
 
@@ -2326,6 +2335,13 @@ export default function ProfileScreen() {
     const today = new Date(); today.setHours(0, 0, 0, 0);
     return d < today;
   };
+  // Still being cleaned past midnight (lib/bookingSlot underWayNow): under
+  // "פעילות" with its "more time" until its end, every kind of booking (21.12.2026).
+  const stillUnderWay = (b: any) => underWayNow(b, new Date(nowMs));
+  // A day gone by, unless its booked hours are still running across midnight
+  // (lib/bookingSlot notOverYet): such a job keeps its card under "פעילות",
+  // and "בדרך", "התחל ניקיון" and "more time" on it (review 21.12.2026).
+  const pastAndOver = (b: any) => isPastBooking(b) && !notOverYet(b, new Date(nowMs));
   // לפי יום העבודה (bookingDate) ולא יום ההזמנה: ביקורי סדרה נקבעים עד 8 שבועות
   // מראש, והכסף של ינואר נרשם בנובמבר (סקירה 20.12.2026). כמו באתר.
   const inMonthOf = (b: any, y: number, m: number) => String(b.bookingDate ?? '').startsWith(`${y}-${String(m + 1).padStart(2, '0')}-`);
@@ -2673,13 +2689,14 @@ export default function ProfileScreen() {
     try {
       // ⚠️ לא תופסים עדיין! ההקשה רק פותחת את פרטי ההזמנה.
       // התפיסה האטומית (כולל ההודעה לשאר המנקים) קורית רק באישור בפועל (handleConfirmBooking).
+      const hours = urgentHoursOf(req);
       const pseudo = {
         id: `urgent_${req.id}`,        // מזהה זמני — עדיין אין הזמנה אמיתית
         urgentUnclaimed: true,
         urgentReq: req,
         cleanerId: uid,
         clientUid: req.clientUid, clientName: req.clientName,
-        hours: req.hours, payment: req.paymentMethod, paymentStatus: `awaiting_${req.paymentMethod}`,
+        hours, payment: req.paymentMethod, paymentStatus: `awaiting_${req.paymentMethod}`,
         // The city until she takes it: the street is in the request's private
         // half, which is hers to read once she holds it.
         address: req.address || req.addrCity || '', total: req.total,
@@ -2687,7 +2704,7 @@ export default function ProfileScreen() {
         status: 'pending', createdAt: new Date().toISOString(),
         bookingDate: req.dateStr, startTime: req.startTime,
         recurring: 'once', serviceType: req.serviceType || '',
-        pricePerHour: Math.round(req.total / req.hours),
+        pricePerHour: Math.round(Number(req.total) / hours) || 0,
         source: 'urgent', urgentRequestId: req.id,
         publicNotes: req.publicNotes || '',
         // For the details line of the approval sheet (21.12.2026).
@@ -2713,6 +2730,7 @@ export default function ProfileScreen() {
       // The request's id and hers — the only booking id the rules accept for a
       // claim, so one claim makes one booking (audit 22.11.2026).
       const bookingRef = doc(db, 'bookings', urgentBookingId(req.id, uid));
+      const hours = urgentHoursOf(req);
       try {
         await runTransaction(db, async (tx) => {
           const fresh = await tx.get(reqRef);
@@ -2724,13 +2742,13 @@ export default function ProfileScreen() {
           tx.set(bookingRef, {
             cleanerId: uid, cleanerName,
             clientUid: req.clientUid, clientName: req.clientName,
-            hours: req.hours, payment: req.paymentMethod, paymentStatus: `awaiting_${req.paymentMethod}`,
+            hours, payment: req.paymentMethod, paymentStatus: `awaiting_${req.paymentMethod}`,
             total: req.total, addrCity: req.addrCity || cityFromAddress(req.address || '', CITY_COORDS),
             origin: 'urgent',
             status: 'confirmed', createdAt: new Date().toISOString(),
             bookingDate: req.dateStr, startTime: req.startTime,
             recurring: 'once', serviceType: req.serviceType || '',
-            pricePerHour: Math.round(req.total / req.hours),
+            pricePerHour: Math.round(Number(req.total) / hours) || 0,
             source: 'urgent', urgentRequestId: req.id,
             // ההערות של הלקוח מהבקשה כפי שנקראה בטרנזקציה — לכרטיס ההזמנה של נותן השירות.
             ...(fresh.data()?.publicNotes ? { publicNotes: fresh.data()?.publicNotes } : {}),
@@ -2742,7 +2760,7 @@ export default function ProfileScreen() {
             // על busyFrom && busyUntil — ולכן busySlots נשאר ריק, המנקה הציגה
             // נקודה ירוקה "זמינה עכשיו" לאורך כל העבודה, ו-isCleanerBusy נתן
             // ללקוח שני להזמין את אותה שעה. מסלול הלוח קיבל את זה, הדחוף לא.
-            ...busyFieldsOf({ bookingDate: req.dateStr, startTime: req.startTime, hours: req.hours }),
+            ...busyFieldsOf({ bookingDate: req.dateStr, startTime: req.startTime, hours }),
           });
           // הכתובת בפרטים הפרטיים, באותה טרנזקציה — לא על ההזמנה, שרשימת המנקה
           // ממשיכה להחזיר גם אחרי ביטול.
@@ -2908,7 +2926,8 @@ export default function ProfileScreen() {
     // יום העבודה עבר: "בדרך" ו"התחל" על עבודה משבוע שעבר היו שולחים ללקוח פוש.
     // אבל היא לא יכולה להיתקע: מנקה ששכחה ללחוץ עדיין מסיימת אותה, ומה שלא קרה
     // היא מבטלת. "סיום" בלי "התחל" מחייב לפי השעות שסוכמו (handleEndCleaning).
-    const pastDay = isPastBooking(b);
+    // Not while its booked hours still run past midnight (pastAndOver).
+    const pastDay = pastAndOver(b);
     // אף אחד לא לקח או אישר עד השעה שנקבעה — היא נגמרה, לא "ממתינה".
     // אין עריכה, והתווית "פג תוקף" (lib/bookingSlot, כמו באתר). גם אצל נותן
     // השירות (9.12.2026): בקשה שלא ענה עליה עוברת להיסטוריה, ושם היא הייתה
@@ -3906,7 +3925,7 @@ export default function ProfileScreen() {
             <View style={s.statBox}>
               <T style={s.statVal}>
                 {isCleaner
-                  ? incomingBks.filter(b => b.status === 'active' && !isPastBooking(b)).length
+                  ? incomingBks.filter(b => b.status === 'active' && (!isPastBooking(b) || stillUnderWay(b))).length
                   : bookings.filter(b => b.status === 'pending' && !isPastBooking(b)).length}
               </T>
               <T style={s.statLabel}>{isCleaner ? ((t as any).statActive ?? 'פעיל') : t.pendingLabel}</T>
@@ -3942,7 +3961,8 @@ export default function ProfileScreen() {
               המספרים מחכים לתשובה מהשרת: לפניה הרשימה ריקה, ו-(0) היה ניחוש. */}
           {(() => {
             // מה שאף אחד לא לקח עד השעה שלו עובר להיסטוריה מיד, לא בחצות.
-            const { active, history } = bookingTabs(isCleaner ? incomingBks : bookings, (b: any) => isPastBooking(b) || unansweredPast(b));
+            // A job whose hours still run past midnight stays here (pastAndOver).
+            const { active, history } = bookingTabs(isCleaner ? incomingBks : bookings, (b: any) => pastAndOver(b) || unansweredPast(b));
             const state = isCleaner ? cleanerBksState : clientBksState;
             // In date order; a visit of a regular cleaning is a card of its own
             // from two weeks before it, the ones further on under the series'
@@ -4095,8 +4115,9 @@ export default function ProfileScreen() {
           {isCleaner && (
             <View style={s.section}>
 
-              {/* 1. בקשות דחופות — רק אם יש */}
-              {urgentRequests.length > 0 && (
+              {/* 1. בקשות דחופות — רק אם יש. Only under "פעילות": under
+                  "היסטוריה" they read as part of the past (21.12.2026). The board keeps them. */}
+              {bookingsTab === 'active' && urgentRequests.length > 0 && (
                 <>
                   <T style={[s.sectionTitle, { color: '#4C1D95', textAlign: 'center' }]}>{t.urgentTabLabel} ({urgentRequests.length})</T>
                   {urgentRequests.map((req: any) => {

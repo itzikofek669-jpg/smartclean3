@@ -84,6 +84,79 @@ export function endDateOf(b: BookingSlot): Date | null {
 }
 
 /**
+ * How long after its booked end a job she is on her way to, or cleaning, is
+ * still hers to finish: the three hours the client's phone waits before it
+ * closes one by itself (app/home.tsx pastEnd, `grace`).
+ */
+export const UNDER_WAY_GRACE_MS = 3 * 3600000;
+
+/** A booking as far as "is it being cleaned right now" goes. */
+export interface UnderWayFields extends BookingSlot {
+  status?: string | null;
+  /** When she pressed "start" (ISO). */
+  startedAt?: unknown;
+  /** Her request for more time, while it waits for the client's answer. */
+  extRequest?: unknown;
+}
+
+/**
+ * Is this job being cleaned right now — started, and not yet at its end?
+ *
+ * The two tabs, in both products, put a job whose day has gone by under
+ * "היסטוריה" by the date alone. A job still being cleaned after midnight went
+ * with it, and the history card has no "more time": she could not ask, her
+ * waiting request lost its card, and the client lost the answer box on theirs.
+ * Every kind of booking, and an urgent one for tonight most of all (Ofek,
+ * 21.12.2026: more time from "start cleaning", "in every kind of booking …
+ * in everything under active bookings"). Until its end it stays under "פעילות".
+ *
+ * Its end is the later of the booked one (endDateOf — with the hours an
+ * approved extension has already raised) and her own start plus those hours,
+ * for a job she began late. A start stamped ahead of `now` (another device's
+ * clock) is not read. And while a request of hers waits for the client, the
+ * job is under way whatever the hour: the question does not vanish from both
+ * cards at the booked end. Closing the job clears it.
+ *
+ * Plus UNDER_WAY_GRACE_MS after that end. Without it the card went to history
+ * at the very minute she runs over — the minute she needs more time — but
+ * only past midnight: a job that ran over before 00:00 kept the button. And a
+ * "no" that came after the end took the card, so she never saw it on hers
+ * (review 21.12.2026).
+ */
+export function underWayNow(b: UnderWayFields | null | undefined, now: Date = new Date()): boolean {
+  if (!b || b.status !== 'active') return false;
+  if (b.extRequest && typeof b.extRequest === 'object') return true;
+  const t = now.getTime();
+  const end = endDateOf(b);
+  if (end && end.getTime() + UNDER_WAY_GRACE_MS > t) return true;
+  const started = typeof b.startedAt === 'string' ? Date.parse(b.startedAt) : NaN;
+  return Number.isFinite(started) && started <= t
+    && started + bookingHours(b) * 3600000 + UNDER_WAY_GRACE_MS > t;
+}
+
+/**
+ * Is this job's booked time not over yet — agreed, and not finished?
+ *
+ * The tabs, and the "on my way" and "start cleaning" buttons, go by the day: a
+ * job whose date has gone by is history, and has neither. A job booked across
+ * midnight went with it at 00:00 while its hours were still running: an urgent
+ * one at 22:00 for three hours, the provider there at 00:05, could no longer
+ * be started — so it never reached "more time" either (review 21.12.2026).
+ *
+ * Until it would be closed for her by the client's phone (app/home.tsx
+ * pastEnd): agreed and not started, until its booked end; on her way, three
+ * hours past it; started, as long as underWayNow says.
+ */
+export function notOverYet(b: UnderWayFields | null | undefined, now: Date = new Date()): boolean {
+  if (!b) return false;
+  if (b.status === 'active') return underWayNow(b, now);
+  if (b.status !== 'confirmed' && b.status !== 'onway') return false;
+  const end = endDateOf(b);
+  if (!end) return false;
+  return end.getTime() + (b.status === 'onway' ? UNDER_WAY_GRACE_MS : 0) > now.getTime();
+}
+
+/**
  * Do two jobs on the same day share any time?
  *
  * A client could not ask for two cleanings that START at the same minute, and

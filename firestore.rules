@@ -817,7 +817,17 @@ service cloud.firestore {
           // without a total keeps the old leniency.
           && (get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.get('total', null) == null
               || request.resource.data.get('total', null)
-                 == get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.get('total', null)))
+                 == get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.get('total', null))
+          // And for the hours the client asked for, as both products write
+          // them (Number(req.hours) || 2). Left free, the claimer chose the rate
+          // every "more time" is priced at — total over hours: half an hour on
+          // a three-hour request let each extra hour cost six of the agreed
+          // ones, and the client's approval of it passed (review 21.12.2026).
+          // A request with no numeric hours, or 0, keeps the old leniency.
+          && (!(get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.get('hours', null) is number)
+              || get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.hours == 0
+              || request.resource.data.get('hours', null)
+                 == get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.hours))
 
       // A cleaner creating the next visit of a recurring job she has just
       // finished. Both products do this from the cleaner's session with the
@@ -863,6 +873,16 @@ service cloud.firestore {
           && request.resource.data.get('total', null)
              == get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('origTotal',
                   get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('total', null))
+          // And for the hours first agreed, as both products write them
+          // (termsBeforeExtension): `origHours` when the parent was extended,
+          // its `hours` when it was not. Left free, they set the rate every
+          // "more time" on the next visit is priced at (review 21.12.2026). A
+          // parent with no numeric hours keeps the old leniency.
+          && (!(get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('origHours',
+                  get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('hours', null)) is number)
+              || request.resource.data.get('hours', null)
+                 == get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('origHours',
+                      get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('hours', null)))
           && request.resource.data.get('recurring', '')
              == get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('recurring', 'once')));
 
@@ -1043,6 +1063,10 @@ service cloud.firestore {
             'hours', 'serviceType', 'serviceTypes', 'notes',
             // The client's words, which every cleaner on the board read.
             'publicNotes', 'payment', 'isPrivateHouse', 'cleanerName',
+            // How many rooms the home has (lib/rooms, 21.12.2026): the client
+            // says it, and it set the hours agreed. A provider could rewrite it
+            // on a confirmed job; she reads it, she does not answer it.
+            'rooms',
             // The cadence too: the recurring create branch keys on exactly that.
             'recurring', 'recurringDates',
             // The score is the client's.

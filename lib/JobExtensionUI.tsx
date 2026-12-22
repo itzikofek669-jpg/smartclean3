@@ -29,7 +29,20 @@ import { BTN, BTN_SM } from './buttonStyles';
  * otherwise turn the whole line right to left.
  */
 
-const hoursText = (h: number) => String(Math.round(h * 100) / 100);
+/**
+ * A length in words, as each language says it: "חצי שעה", "שעה", "שעה וחצי",
+ * "שעתיים", "3 שעות". A bare number with "שע׳" after it read "עוד 0.5 שע׳" on
+ * the provider's choices — a form, not a sentence (21.12.2026). The words are
+ * the dictionary's extDur* keys; the website's JobExtension picks them alike.
+ */
+const hoursText = (h: number) => {
+  const n = Math.round(h * 100) / 100;
+  if (n === 0.5) return trNow('extDurHalf');
+  if (n === 1) return trNow('extDurOne');
+  if (n === 1.5) return trNow('extDurOneHalf');
+  if (n === 2) return trNow('extDurTwo');
+  return trNow('extDurN', { h: n });
+};
 
 /** The client's question: who asks for how long, the new total, approve / decline. */
 export function ExtensionAnswerBox({ b, req, onAnswered, onLater }: {

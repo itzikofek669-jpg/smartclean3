@@ -46,6 +46,7 @@
     "lib/addressLine.ts",
     "lib/voiceHold.ts",
     "lib/trNow.ts",
-    "lib/terms.ts"
+    "lib/terms.ts",
+    "lib/deviceLang.ts"
   ]
 }

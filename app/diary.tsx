@@ -18,9 +18,9 @@
 // חסימה רק הוא רואה את זה"): optional, DIARY_NOTE_MAX long, saved as `notes`. It
 // titles the block in her day and week and goes nowhere else — the busy hours
 // clients see carry a date and hours only.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  View, ScrollView, TouchableOpacity, Modal, Alert, Platform, StatusBar, KeyboardAvoidingView,
+  View, ScrollView, TouchableOpacity, Modal, Alert, Platform, StatusBar, KeyboardAvoidingView, type LayoutChangeEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -120,7 +120,13 @@ export default function DiaryScreen() {
 
   const [entries, setEntries] = useState<DiaryEntry[]>([]);
   const [appJobs, setAppJobs] = useState<any[]>([]);
+  // The first answer for each, failed or not: the day view waits for both
+  // before it scrolls to the day's first item (dayFocus below).
+  const [entriesIn, setEntriesIn] = useState(false);
+  const [jobsIn, setJobsIn] = useState(false);
   const [me, setMe] = useState<any>(null);
+  // Her own document: the free windows she published come from it.
+  const [meIn, setMeIn] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [form, setForm] = useState<Form | null>(null);
   const [saving, setSaving] = useState(false);
@@ -134,12 +140,12 @@ export default function DiaryScreen() {
     if (!uid) return;
     const unsubs = [
       onSnapshot(collection(db, 'users', uid, 'diary'),
-        snap => { setLoadError(false); setEntries(snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))); },
-        err => { logError('diary:entries', err); setLoadError(true); }),
+        snap => { setLoadError(false); setEntries(snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))); setEntriesIn(true); },
+        err => { logError('diary:entries', err); setLoadError(true); setEntriesIn(true); }),
       onSnapshot(query(collection(db, 'bookings'), where('cleanerId', '==', uid)),
-        snap => setAppJobs(snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))),
-        err => logError('diary:bookings', err)),
-      onSnapshot(doc(db, 'users', uid), snap => setMe(snap.data() || null), err => logError('diary:me', err)),
+        snap => { setAppJobs(snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))); setJobsIn(true); },
+        err => { logError('diary:bookings', err); setJobsIn(true); }),
+      onSnapshot(doc(db, 'users', uid), snap => { setMe(snap.data() || null); setMeIn(true); }, err => { logError('diary:me', err); setMeIn(true); }),
     ];
     return () => unsubs.forEach(u => u());
   }, [uid]);
@@ -342,19 +348,81 @@ export default function DiaryScreen() {
     return out;
   })();
 
+  const hoursRange = (items: DiaryItem[]) => ({
+    startH: Math.min(8, ...items.map(i => Math.floor(minutesOfTime(i.startTime) / 60))),
+    endH: Math.min(24, Math.max(20, ...items.map(i => Math.ceil((minutesOfTime(i.startTime) + i.hours * 60) / 60)))),
+  });
+
+  // The day opened at 08:00 whatever it held: a job at 19:00 was 570 points
+  // down, under the fold (21.12.2026). Where the chosen day should be seen
+  // from: its first item; today, the first not yet over, or the line of "now"
+  // when nothing is left. As a stretch of the day's line, in points from its
+  // top: from the hour's label just above to three hours on, so what follows
+  // is seen too. Null: a day with nothing in it — stay where we are.
+  const dayFocus = (() => {
+    if (view !== 'day') return null;
+    const items = itemsOf(sel);
+    const { startH, endH } = hoursRange(items);
+    const ahead = sel === today ? items.filter(i => minutesOfTime(i.startTime) + i.hours * 60 > nowMin) : items;
+    const first = ahead.length ? Math.min(...ahead.map(i => minutesOfTime(i.startTime))) : sel === today ? nowMin : null;
+    if (first === null) return null;
+    const at = ((Math.min(Math.max(first, startH * 60), endH * 60) - startH * 60) / 60) * HOUR_H;
+    return { top: Math.max(0, at - 12), bottom: Math.min((endH - startH) * HOUR_H, at + 3 * HOUR_H) };
+  })();
+  // Where things are, for the scroll: the screen's ScrollView, its height and
+  // offset, the calendar card in it and the day's line in the card.
+  const scrollRef = useRef<ScrollView>(null);
+  const scrollY = useRef(0);
+  const viewH = useRef(0);
+  const cardY = useRef<number | null>(null);
+  const dayY = useRef<number | null>(null);
+  const focused = useRef(false);
+  const pendingFocus = useRef<{ top: number; bottom: number } | null>(null);
+  // Scrolled only if that stretch is off the screen, the least distance that
+  // brings it in (the website's scrollIntoView 'nearest'). Waits for the
+  // layouts it needs; each onLayout below tries again.
+  const applyFocus = useCallback(() => {
+    const f = pendingFocus.current;
+    if (!f || cardY.current === null || dayY.current === null || !viewH.current) return;
+    pendingFocus.current = null;
+    const top = cardY.current + dayY.current + f.top;
+    const bottom = cardY.current + dayY.current + f.bottom;
+    const y = scrollY.current;
+    if (top >= y && bottom <= y + viewH.current) return;
+    const to = top < y ? top : Math.min(top, bottom - viewH.current);
+    scrollRef.current?.scrollTo({ y: Math.max(0, to), animated: true });
+  }, []);
+  // Once each time the day view opens (on load, or from the week or the
+  // month), when her jobs, her blocks and her own document (the free windows)
+  // have loaded. Not on moving to the next day with the arrows or the strip:
+  // on a phone that scrolled them off the top each time, and the next day was
+  // a scroll back up away (review, 21.12.2026). Not again each minute as "now"
+  // moves, or a reader scrolling the day is pulled back.
+  const loaded = jobsIn && entriesIn && meIn;
+  const focusTop = dayFocus?.top ?? null;
+  const focusBottom = dayFocus?.bottom ?? null;
+  useEffect(() => {
+    if (view !== 'day') { focused.current = false; return; }
+    if (!loaded || focused.current) return;
+    focused.current = true;
+    pendingFocus.current = focusTop === null || focusBottom === null ? null : { top: focusTop, bottom: focusBottom };
+    // After this render's layout is on the screen.
+    requestAnimationFrame(applyFocus);
+  }, [view, sel, loaded, focusTop, focusBottom, applyFocus]);
+  const onDayLayout = useCallback((e: LayoutChangeEvent) => { dayY.current = e.nativeEvent.layout.y; applyFocus(); }, [applyFocus]);
+
   // ── The day: a line of hours ────────────────────────────────────────────────
   const renderDay = () => {
     const items = itemsOf(sel);
     const lanes = diaryLanes(items);
-    const startH = Math.min(8, ...items.map(i => Math.floor(minutesOfTime(i.startTime) / 60)));
-    const endH = Math.min(24, Math.max(20, ...items.map(i => Math.ceil((minutesOfTime(i.startTime) + i.hours * 60) / 60))));
+    const { startH, endH } = hoursRange(items);
     const top = (min: number) => ((min - startH * 60) / 60) * HOUR_H;
     // Free time only ahead of now: a gap in the past is no use to block.
     const from = sel === today ? Math.max(startH * 60, Math.ceil(nowMin / 30) * 30) : startH * 60;
     const gaps = sel < today ? [] : diaryGaps(items, from, endH * 60, 60);
     const hours = Array.from({ length: endH - startH + 1 }, (_, i) => startH + i);
     return (
-      <View style={{ flexDirection: 'row-reverse' }}>
+      <View style={{ flexDirection: 'row-reverse' }} onLayout={onDayLayout}>
         <View style={{ width: HOURS_W, height: (endH - startH) * HOUR_H }}>
           {hours.map(h => (
             <T key={h} style={{ position: 'absolute', top: (h - startH) * HOUR_H - 7, right: 0, fontSize: 11, color: C.textSub }}>{timeOfMinutes(h * 60)}</T>
@@ -389,9 +457,11 @@ export default function DiaryScreen() {
               : it.kind === 'free' ? (tt.diaryFreeTag ?? 'פנוי · פורסם')
               : `${it.title || '—'}${it.place ? ` · ${cityOf(t, it.place)}` : ''}`;
             const rooms = it.kind === 'app' ? roomsById.get(it.id) : null;
+            // A job taken and not yet done says "אושר": it said "דרך האפליקציה",
+            // which is no state, and untrue on the website (21.12.2026).
             const sub = it.kind === 'private'
               ? `${it.visit?.repeat === 'biweekly' ? (tt.diaryBiweekly ?? 'כל שבועיים') : it.visit?.repeat === 'weekly' ? (tt.diaryWeekly ?? 'כל שבוע') : (tt.diaryOnce ?? 'חד-פעמי')} · ${tt.diaryOnlyYou ?? 'רק אתה רואה'}`
-              : it.kind === 'app' ? `${it.series ? `${tt.serTitle ?? 'ניקיון קבוע'} · ` : ''}${it.status === 'pending' ? (tt.diaryPending ?? 'ממתין לאישורך') : it.status === 'done' ? (tt.diaryDone ?? 'הושלם') : (tt.diaryAppJobs ?? 'דרך האפליקציה')}${rooms ? ` · ${roomsWords(lang).tag(rooms)}` : ''}` : '';
+              : it.kind === 'app' ? `${it.series ? `${tt.serTitle ?? 'ניקיון קבוע'} · ` : ''}${it.status === 'pending' ? (tt.diaryPending ?? 'ממתין לאישורך') : it.status === 'done' ? (tt.diaryDone ?? 'הושלם') : (tt.stConfirmed ?? 'אושר')}${rooms ? ` · ${roomsWords(lang).tag(rooms)}` : ''}` : '';
             return (
               <TouchableOpacity
                 key={it.kind + it.id}
@@ -592,7 +662,13 @@ export default function DiaryScreen() {
         <T style={{ flex: 1, fontSize: 18, fontWeight: '900', color: '#fff', textAlign: 'right' }}>{tt.diaryTitle ?? 'יומן עבודה'}</T>
       </View>
 
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: insets.bottom + 40 }}>
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: insets.bottom + 40 }}
+        onLayout={e => { viewH.current = e.nativeEvent.layout.height; applyFocus(); }}
+        onScroll={e => { scrollY.current = e.nativeEvent.contentOffset.y; }}
+        scrollEventThrottle={32}
+      >
         {/* Her level — earned by rated jobs through the app only. */}
         <View style={card}>
           <View style={row}>
@@ -624,7 +700,7 @@ export default function DiaryScreen() {
           <T style={{ fontSize: 13, color: C.error, textAlign: 'right' }}>{tt.diaryLoadError ?? 'לא הצלחנו לטעון את השעות החסומות. בדקו את החיבור ונסו שוב.'}</T>
         )}
 
-        <View style={[card, { gap: 12 }]}>
+        <View style={[card, { gap: 12 }]} onLayout={e => { cardY.current = e.nativeEvent.layout.y; applyFocus(); }}>
           {/* Day, week or month. */}
           <View accessibilityRole="tablist" style={{ flexDirection: 'row-reverse', backgroundColor: C.blueLight, borderRadius: 12, padding: 3 }}>
             {(['day', 'week', 'month'] as CalView[]).map(v => (
@@ -662,7 +738,12 @@ export default function DiaryScreen() {
             )}
           </View>
 
-          {view === 'day' ? renderDay() : view === 'week' ? renderWeek() : renderMonth()}
+          {/* Each view drawn afresh: from the week, the day took over the week's
+              views in place and its line came out wider than the card, the
+              left third of every job off the screen (verify, 22.12.2026). */}
+          <React.Fragment key={view}>
+            {view === 'day' ? renderDay() : view === 'week' ? renderWeek() : renderMonth()}
+          </React.Fragment>
         </View>
       </ScrollView>
 

@@ -32,7 +32,6 @@ import { logError } from '../lib/logError';
 import { devicePosition } from '../lib/devicePosition';
 import { claimPhone } from '../lib/accountChecks';
 import { sendVerificationEmail } from '../lib/emailVerification';
-import { confirmLangChange } from '../lib/confirmLang';
 import { cityFromAddress } from '../lib/cityFromAddress';
 import { CITY_COORDS } from '../lib/jobUtils';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
@@ -915,7 +914,8 @@ export default function RegisterScreen() {
                     key={l.key}
                     label={`${l.flag} ${l.label}`}
                     active={prefLang === l.key}
-                    onPress={() => { if (l.key === lang) { setPrefLang(l.key); return; } confirmLangChange(t, l.label, () => { setPrefLang(l.key); setLang(l.key as Lang); }); }}
+                    // At once, as on the sign-in screen: nobody is signed in yet (21.12.2026).
+                    onPress={() => { setPrefLang(l.key); setLang(l.key as Lang); }}
                     devanagari={false}
                   />
                 ))}
@@ -1157,7 +1157,8 @@ export default function RegisterScreen() {
                       key={l.key}
                       label={`${l.flag} ${l.label}`}
                       active={prefLang === l.key}
-                      onPress={() => { if (l.key === lang) { setPrefLang(l.key); return; } confirmLangChange(t, l.label, () => { setPrefLang(l.key); setLang(l.key as Lang); }); }}
+                      // At once, as on the sign-in screen: nobody is signed in yet (21.12.2026).
+                      onPress={() => { setPrefLang(l.key); setLang(l.key as Lang); }}
                       devanagari={false}
                     />
                   ))}

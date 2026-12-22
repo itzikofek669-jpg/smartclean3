@@ -102,6 +102,9 @@ export const SHARED = [
   // The client's own "post again" (21.12.2026): written at the id the notify
   // Worker gives its copy, in a transaction, so the job is never up twice.
   { name: 'repostCopy',     app: 'lib/repostCopy.ts',     web: 'src/lib/repostCopy.ts' },
+  // The language a first launch opens in, and the account's after sign-in
+  // (21.12.2026): the phone's or the browser's, read the same way on both.
+  { name: 'deviceLang',     app: 'lib/deviceLang.ts',     web: 'src/lib/deviceLang.ts' },
   // The guard itself. Two copies of this script that disagree are two
   // different ideas of what "in step" means.
   { name: 'sharedHash',     app: 'scripts/shared-hash.mjs', web: 'scripts/shared-hash.mjs' },

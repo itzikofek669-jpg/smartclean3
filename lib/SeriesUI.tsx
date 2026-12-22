@@ -15,6 +15,7 @@ import {
 } from './recurringSeries';
 import { busyWindowsOn } from './cleanerTraits';
 import { rescheduleDays, withinWorkingHours, slotsExcept, type DayChoice } from './reschedulePick';
+import { termsBeforeExtension } from './bookingAmount';
 
 /**
  * A regular cleaning as a series approved once (lib/recurringSeries,
@@ -224,14 +225,20 @@ export function SeriesStrip({ first, rest, all: every, forCleaner, uid, inCard =
   // (review 18.12.2026).
   const latest = [...all].filter(v => LIVE.includes(String(v.status))).sort((a, z) => whenKey(z).localeCompare(whenKey(a)));
   const rhythm = latest.find(v => v.rescheduleOne === false) ?? latest.find(v => v.rescheduleOne !== true) ?? first;
+  // The series' own terms, not one visit's more time: approved on today's
+  // visit, it read "every Tuesday · 07:35–10:35 · ₪360" while every other
+  // visit stays ₪270 (verify, 22.12.2026). An extension is for that visit
+  // only (lib/bookingAmount termsBeforeExtension); its card says it.
+  const rhythmHours = termsBeforeExtension(rhythm).hours;
+  const agreed = termsBeforeExtension(first).total;
   return (
     // Inside the client's card, which opens the booking when tapped: the box
     // takes its own touches, so a tap on its dates does not open it too.
     <View onStartShouldSetResponder={inCard ? () => true : undefined} style={inCard ? box(C) : { ...box(C), marginTop: -6, marginBottom: 12, borderTopStartRadius: 6, borderTopEndRadius: 6 }}>
       <Heading text={trNow('serWith', { name })} />
       <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark, ...align }}>
-        {seriesHeadline(String(rhythm.bookingDate), String(rhythm.startTime), Number(rhythm.hours) || 2, rhythm.recurring)}
-        {first.total != null ? ` · ₪${first.total}` : ''}
+        {seriesHeadline(String(rhythm.bookingDate), String(rhythm.startTime), Number(rhythmHours) || 2, rhythm.recurring)}
+        {agreed != null ? ` · ₪${String(agreed)}` : ''}
       </T>
       {dates.length > 0 && (
         <>

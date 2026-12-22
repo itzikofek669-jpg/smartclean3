@@ -84,6 +84,16 @@ function cityShown(city: string, lang: string): string {
   const names = cityNameCache[lang] ?? (cityNameCache[lang] = cityNamesFor(lang));
   return names[city] || city;
 }
+/**
+ * A town key by the name it goes by today, in Hebrew (what an address keeps):
+ * the town table keeps a former name ('נצרת עילית') as a key of its own, so an
+ * address that says it still finds the town, and the Hebrew dictionary names
+ * it 'נוף הגליל'. Only a name that is itself a town key; anything else as is.
+ */
+function cityNameToday(city: string): string {
+  const n = (translations.he.cities as Record<string, string>)[city];
+  return n && n !== city && CITY_COORDS[n] ? n : city;
+}
 import { canRepost, bookingOrigin, cancelledNotice, repostCopyId, repostSlot, serverRepostWait } from '../lib/bookingOrigin';
 import { writeRepostCopy } from '../lib/repostCopy';
 import { shouldOfferRebook, cleanerLevel, levelName, levelExplain, LEVEL_COLORS } from '../lib/retention';
@@ -110,7 +120,7 @@ import {
 } from '../lib/jobUtils';
 import { busyUntilNow, compareCleaners, compareJobs, isAvailableNow, rotationRank } from '../lib/displayOrder';
 import { isUrgentRequestLive, releasedByMe, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, hourOfTime, urgentEditContext, urgentPushPlan, urgentAlertedAfter, liveUrgentEdit, urgentAlertOutcome, urgentPushQuiet, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, israelNow, urgentExpiresAt, expiryOf, slotOf, urgentBackOut, UrgentEditContext } from '../lib/urgentRequest';
-import { sameDayOverlap, bookingHoldsHours, endDateOf, startDateOf, requestsOverlap, type DatedRequest } from '../lib/bookingSlot';
+import { bookingHoldsHours, endDateOf, startDateOf, requestsOverlap, type DatedRequest } from '../lib/bookingSlot';
 import { unansweredPast } from '../lib/bookingTabs';
 import { claimUpdate, occupiesCleanerTime, pendingSlotMissed, pendingSlotExpired, expiryUpdate, rejectionUpdate, isBoardJobOfferable, busySlotOf, declinedByCleaner } from '../lib/bookingActions';
 import { daysAround, diaryBusySlots, todayYmd, type DiaryEntry } from '../lib/workDiary';
@@ -132,7 +142,7 @@ import { setActiveChat } from '../lib/chatPresence';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useLanguage, HC, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
 import ServiceInfoBtn from '../lib/ServiceInfoBtn';
-import { Lang } from '../lib/translations';
+import translations, { Lang } from '../lib/translations';
 import AccessibilityModal from '../lib/AccessibilityModal';
 import { TAB_BAR_CONTENT_HEIGHT } from '../lib/BottomTabBar';
 import { removeBookingFromCalendar, primeCalendarPermission } from '../lib/calendarSync';
@@ -1963,7 +1973,10 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
     setCity(txt);
     const q = txt.trim();
     if (q.length < 1) { setCitySugg([]); return; }
-    setCitySugg(CITY_KEYS_BY_LEN.filter(c => c.includes(q)).slice(0, 6));
+    // A town by the name it goes by today, once: the table keeps 'נצרת עילית'
+    // as a key of its own, and it was offered beside 'נוף הגליל' — one town
+    // twice (review 21.12.2026). Typing the old name still finds it.
+    setCitySugg(Array.from(new Set(CITY_KEYS_BY_LEN.filter(c => c.includes(q)).map(cityNameToday))).slice(0, 6));
   };
   const toggle = (k: string) => setTypes(p => p.includes(k) ? p.filter(x => x !== k) : [...p, k]);
   // אי אפשר לפרסם לתאריך/שעה שכבר עברו (היום ושעה שחלפה)
@@ -2781,17 +2794,19 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   }, [cleanerKey, visible]);
 
   const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  // The client's own bookings that day (clientHeldOn), read when the day is
-  // picked, so a clash with one of them is said beside the clock — it used to
-  // come up only after "book", as "חפיפה בהזמנות". The check when booking
-  // still runs on its own; a read that fails here just says nothing.
+  // The client's own bookings that day and the day either side
+  // (clientHeldAround), read when the day is picked, so a clash with one of
+  // them is said beside the clock — it used to come up only after "book", as
+  // "חפיפה בהזמנות". The day alone missed one the evening before that runs
+  // past midnight, which the check at "book" refuses (21.12.2026). The check
+  // when booking still runs on its own; a read that fails here just says nothing.
   const pickedDay = ymd(bookingDate);
-  const [myDay, setMyDay] = useState<{ day: string; held: { startTime?: string; hours?: unknown }[] } | null>(null);
+  const [myDay, setMyDay] = useState<{ day: string; held: DatedRequest[] } | null>(null);
   useEffect(() => {
     const uid = auth.currentUser?.uid || '';
     if (!visible || !uid) return;
     let alive = true;
-    clientHeldOn(uid, pickedDay)
+    clientHeldAround(uid, pickedDay)
       .then(held => { if (alive) setMyDay({ day: pickedDay, held }); })
       .catch(() => { if (alive) setMyDay({ day: pickedDay, held: [] }); });
     return () => { alive = false; };
@@ -3709,7 +3724,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               if (!myDay || myDay.day !== pickedDay || bookWindow?.allBusy) return null;
               const pad = (n: number) => String(n).padStart(2, '0');
               const start = `${pad(Math.floor(startHour))}:${startHour % 1 ? '30' : '00'}`;
-              if (!myDay.held.some(d => sameDayOverlap(start, hours, d?.startTime, d?.hours))) return null;
+              if (!myDay.held.some(d => requestsOverlap({ date: pickedDay, startTime: start, hours }, d))) return null;
               return (
                 <T style={{ fontSize: 12.5, color: '#DC2626', fontWeight: '700', textAlign: 'right', marginTop: 6 }}>
                   {(t as any).jobDupMsg ?? 'כבר פרסמת/הזמנת ניקיון לתאריך ולשעה האלה — בחר/י שעה אחרת.'}

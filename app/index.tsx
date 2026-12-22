@@ -1,6 +1,5 @@
 import { isRtlNow, trNow } from '../lib/trNow';
 import React, { useState, useEffect, useRef } from 'react';
-import { confirmLangChange } from '../lib/confirmLang';
 import {
   View, Text,  TouchableOpacity, StyleSheet,
   SafeAreaView, StatusBar, KeyboardAvoidingView, Platform, Alert, ScrollView, Modal, Image,
@@ -256,7 +255,12 @@ export default function LoginScreen() {
               <TouchableOpacity
                 key={l.code}
                 style={[s.langMenuItem, lang === l.code && s.langMenuItemActive]}
-                onPress={() => { setShowLangMenu(false); if (l.code !== lang) setTimeout(() => confirmLangChange(t, l.nativeName, () => setLang(l.code)), 400); }}
+                // At once, with no "Change the language?": before signing in
+                // there is nothing to lose (Ofek, 21.12.2026). Signed in, the
+                // pickers still ask (lib/confirmLang). Also for the language
+                // already on screen: on a first launch that is the phone's,
+                // a guess, and this makes it the one picked (lib/deviceLang).
+                onPress={() => { setShowLangMenu(false); setLang(l.code); }}
               >
                 <T style={s.langMenuFlag}>{l.flag}</T>
                 <T style={[s.langMenuName, lang === l.code && s.langMenuNameActive]}>{l.nativeName}</T>

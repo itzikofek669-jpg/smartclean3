@@ -114,6 +114,7 @@ const SHARED_PAIRS = [
   ['lib/rooms.ts',         'src/lib/rooms.ts'],
   ['lib/bookingsAround.ts', 'src/lib/bookingsAround.ts'],
   ['lib/repostCopy.ts', 'src/lib/repostCopy.ts'],
+  ['lib/deviceLang.ts', 'src/lib/deviceLang.ts'],
   ['lib/navigate.ts',      'src/lib/navigate.ts'],
   ['scripts/shared-hash.mjs', 'scripts/shared-hash.mjs'],
   ['firestore.rules',      'firestore.rules'],
