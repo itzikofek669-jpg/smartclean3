@@ -9635,11 +9635,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 </ScrollView>
               ) : (
                 <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ padding: 16, gap: 14 }} persistentScrollbar>
-                  {/* The card "מתי צריך ניקיון?" and its two rows, since 21.12.2026 — these
-                      sections named the two header buttons it replaced. */}
+                  {/* What the card "מתי צריך ניקיון?" opens: the urgent request and the
+                      job on the board. The card itself needs no words (Ofek,
+                      22.12.2026). */}
                   {([
-                    [(t as any).whenTitle ?? 'מתי צריך ניקיון?', C.textDark, (t as any).helpWhen ?? 'בוחרים היום, מחר או תאריך אחר, שעת התחלה וכמה שעות. הרשימה מראה רק את מי שפנוי בזמן הזה, ואפשר להזמין ישירות.'],
-                    [(t as any).helpUrgentTitle ?? 'ניקיון דחוף', '#6D28D9', (t as any).helpWhenUrgent ?? 'בחרתם היום או מחר? אפשר לשלוח בקשה אחת לכל נותני השירות הזמינים שמגיעים לאזור שלכם. הראשון שמאשר מתאם איתכם בצ\'אט.'],
+                    [(t as any).helpUrgentDays ?? 'ניקיון דחוף היום / מחר', '#6D28D9', (t as any).helpWhenUrgent ?? 'הבקשה נשלחת לכל נותני השירות הזמינים שמגיעים לאזור שלך.'],
                     [stripEmoji((t as any).postJobHomeBtn ?? 'ניקיון בזמן שלך'), C.blue, (t as any).helpWhenPost ?? 'בחרתם תאריך אחר? אפשר לפרסם את העבודה לכל נותני השירות באזור, בלי לבחור מראש נותן שירות מסוים. מי שלוקח את העבודה מתאם איתכם בצ\'אט.'],
                     // What the forms ask since 21.12.2026: the rooms, and once or regular.
                     [(t as any).helpFormTitle ?? 'בטופס ההזמנה', C.textDark, (t as any).helpForm ?? 'שואלים כמה חדרים יש בבית, ומספר השעות מתמלא לבד (אפשר לשנות). בפרסום עבודה ובהזמנה ישירה בוחרים גם פעם אחת או ניקיון קבוע: אותו נותן שירות כל שבוע או כל חודש, באותו יום ובאותה שעה.'],
