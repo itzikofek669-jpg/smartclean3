@@ -12,7 +12,7 @@ import { Image } from 'expo-image';
 
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { writeBatch } from 'firebase/firestore';
 import { batchProfile } from '../lib/privateProfile';
@@ -24,6 +24,7 @@ import {
   validatePhone, validateAge, validateDistance, validatePrice, normalizePhone,
 } from '../lib/validate';
 import { trNow } from '../lib/trNow';
+import { clearIntent } from '../lib/guestIntent';
 import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
 import { Lang } from '../lib/translations';
 import { TERMS_BY_LANG } from '../lib/terms';
@@ -275,7 +276,10 @@ export default function RegisterScreen() {
   const [email,        setEmail]        = useState('');
   const [password,     setPassword]     = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [role,     setRole]     = useState<'client' | 'cleaner'>('client');
+  // "המשך להרשמה" on the providers' preview (app/providers) opens this with
+  // ?role=cleaner: the provider's role already chosen, still changeable.
+  const { role: roleParam } = useLocalSearchParams<{ role?: string }>();
+  const [role,     setRole]     = useState<'client' | 'cleaner'>(roleParam === 'cleaner' ? 'cleaner' : 'client');
   const [loading,  setLoading]  = useState(false);
   // The 280-point logo sits outside the scroll: with the keyboard up it left
   // a sliver for the form and hid the address suggestions (audit 22.11.2026).
@@ -581,6 +585,8 @@ export default function RegisterScreen() {
     let cred: any;
     try {
       cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      // An order a visitor started is a client's (lib/guestIntent), never a provider's.
+      if (role === 'cleaner') clearIntent();
     } catch (e: any) {
       console.error('[REGISTER AUTH ERROR]', e.code, e.message);
       const msg =
@@ -780,7 +786,8 @@ export default function RegisterScreen() {
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
 
         <View style={s.hero}>
-          <HeaderButton label={trNow('wordBack')} onDark={false} onPress={() => router.back()} style={s.backBtn} />
+          {/* Opened straight from a link, there is nothing to go back to: the visitor's home. */}
+          <HeaderButton label={trNow('wordBack')} onDark={false} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} style={s.backBtn} />
           <RNImage
             source={require('../assets/images/logo-ui.png')}
             style={kbOpen ? { width: 0, height: 0 } : { width: 280, height: 280, marginBottom: -40 }}
@@ -1195,7 +1202,9 @@ export default function RegisterScreen() {
             <T style={s.btnText}>{loading ? t.registering : t.registerBtn}</T>
           </TouchableOpacity>
 
-          <TouchableOpacity style={{ alignItems: 'center', marginTop: 16 }} onPress={() => router.back()}>
+          {/* To the sign-in form: back to it when it is under this one, in this
+              one's place otherwise (from the visitor's home, back was the home). */}
+          <TouchableOpacity style={{ alignItems: 'center', marginTop: 16 }} onPress={() => router.dismissTo('/login' as any)}>
             <T style={{ color: C.sub, fontSize: 14, textAlign: 'center' }}>{t.alreadyAccount}</T>
           </TouchableOpacity>
         </ScrollView>

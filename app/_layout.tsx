@@ -28,6 +28,8 @@ import VersionGate from '../lib/VersionGate';
 import { trNow } from '../lib/trNow';
 import { translateAccount } from '../lib/translateConsent';
 import { setupNotificationChannels, ensureNotificationChannels } from '../lib/notifChannels';
+import { authRedirect } from '../lib/authRoute';
+import { clearIntent } from '../lib/guestIntent';
 
 // Hide the Expo Go push-notification warnings (remote push isn't supported in
 // Expo Go since SDK 53; works in a real build). Avoids the red error overlay.
@@ -342,18 +344,22 @@ export default function RootLayout() {
   // has to bring us back here (`shown`, which follows it).
   useEffect(() => {
     if (!shown) return;
+    // '/' is the visitor's home since 22.12.2026 (the client home, signed out,
+    // as on the website), and the sign-in form is '/login' — lib/authRoute.
+    // Signed out from a gate's "back to sign-in": '/login' (setSignedOutTo).
     const seg0 = segments[0] as string | undefined;
-    const inAuth = seg0 === undefined || seg0 === 'index' || seg0 === 'register';
     // חייב להיות זהה ל-isAdmin() ב-firestore.rules ולרשימות בווב ובפונקציות.
     const ADMIN_EMAILS = ['cleantouchapp@gmail.com', 'itzikofek669@gmail.com'];
-    if (!authUser && !inAuth) router.replace('/');
-    else if (authUser && inAuth) {
-      if (authUser.email && ADMIN_EMAILS.includes(authUser.email.toLowerCase())) {
-        router.replace('/admin');
-      } else {
-        router.replace('/home');
-      }
-    }
+    const isAdmin = !!authUser?.email && ADMIN_EMAILS.includes(authUser.email.toLowerCase());
+    const to = authRedirect(seg0, !!authUser, isAdmin);
+    if (!to) return;
+    // Nothing left under the next screen: signed in from a pushed /login, the
+    // visitor's HomeScreen (map, timers) stayed mounted under /home, and an iOS
+    // edge-swipe went back to it; signed out from a pushed screen, the signed-in
+    // home stayed under the visitor's.
+    if (router.canDismiss()) router.dismissAll();
+    if (to === '/admin') clearIntent(); // an order a visitor started is a client's, never an admin's
+    router.replace(to as any); // '/login' is not in the generated route types until they regenerate
   }, [shown, authUser, segments]);
 
   // ── סנכרון יומן — גלובלי, בכל מסך ──────────────────────────────────────────

@@ -9,6 +9,7 @@ import { useLanguage, T, useAppColors } from './LanguageContext';
 import { logError } from './logError';
 import { signOutOfDevice } from './signOutDevice';
 import { BTN } from './buttonStyles';
+import { setSignedOutTo } from './authRoute';
 
 /**
  * נועל את האפליקציה למנקה שלא אישר גישה למיקום.
@@ -116,8 +117,12 @@ export default function LocationGate() {
         </T>
       </TouchableOpacity>
       {/* A way out: the lock covers every screen, the menu with "logout" too
-          (audit 22.11.2026). The website's lock has one. */}
-      <TouchableOpacity style={s.linkBtn} onPress={() => { void signOutOfDevice(); }}>
+          (audit 22.11.2026). The website's lock has one, and it lands on the
+          sign-in form — here too, not the visitor's home (lib/authRoute). */}
+      <TouchableOpacity style={s.linkBtn} onPress={() => {
+        setSignedOutTo('/login');
+        signOutOfDevice().catch(() => { setSignedOutTo(null); });
+      }}>
         <T style={[s.linkText, { color: C.textSub }]}>{tt.drawerLogout || 'התנתקות'}</T>
       </TouchableOpacity>
     </View>

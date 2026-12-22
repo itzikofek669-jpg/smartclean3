@@ -29,6 +29,7 @@ import { pairRetention, repeatRate, GONE_AFTER_DAYS } from '../lib/retention';
 import { logError } from '../lib/logError';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
 import { shapeCleaner, shapeJob, shapePrivateProfile } from '../lib/docShape';
+import { toFront } from '../lib/authRoute';
 
 // ─── Palette ──────────────────────────────────────────────────────────────────
 const C_DEFAULT = {
@@ -377,7 +378,7 @@ export default function AdminScreen() {
         await SecureStore.deleteItemAsync('remember_email').catch(() => {});
         await SecureStore.deleteItemAsync('remember_pass').catch(() => {});
         await signOutOfDevice();
-        router.replace('/');
+        toFront(router);
       }},
     ]);
   };

@@ -11,6 +11,7 @@ import { BACK_ARROW } from './BackIcon';
 import { logError } from './logError';
 import { BTN } from './buttonStyles';
 import { useCoverScreen } from './screenCover';
+import { setSignedOutTo } from './authRoute';
 
 /**
  * מחזיק חשבון שלא אומת בפתח — בלי לנתק אותו.
@@ -122,13 +123,18 @@ export default function EmailVerifyGate() {
     Linking.openURL('mailto:').catch(() => {});
   };
 
-  /** Sign out and clear remember-me, so the next launch does not land here again. */
+  /**
+   * Sign out and clear remember-me, so the next launch does not land here again.
+   * To the sign-in form, as the button says and as the website's gate does —
+   * not the visitor's home, where '/' leads since 22.12.2026 (lib/authRoute).
+   */
   const leave = async () => {
     try {
       await SecureStore.deleteItemAsync('remember_email');
       await SecureStore.deleteItemAsync('remember_pass');
     } catch (_) {}
-    await signOutOfDevice().catch(() => {});
+    setSignedOutTo('/login');
+    await signOutOfDevice().catch(() => { setSignedOutTo(null); });
   };
 
   const resend = async () => {

@@ -56,7 +56,7 @@ test('"תאריך אחר" opens the post form on its day and leaves the card at 
 });
 
 test('the "when" card is a filled blue card with white chips', () => {
-  const card = between('const whenCard = myRole !== \'client\' ? null : (', '{/* What the header buttons used to lead back to');
+  const card = between('const whenCard = myRole !== \'client\' && !visitor ? null : (', '{/* What the header buttons used to lead back to');
   assert.match(card, /<LinearGradient colors=\{\['#2E7CC4', '#185FA5'\]\}/);
   assert.match(card, /<MaterialIcons name="calendar-month"/, 'a calendar before the title');
   assert.match(card, /accessibilityElementsHidden importantForAccessibility="no-hide-descendants"/, 'and hidden from screen readers');

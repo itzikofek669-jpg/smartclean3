@@ -48,6 +48,10 @@
     "lib/voiceHold.ts",
     "lib/trNow.ts",
     "lib/terms.ts",
-    "lib/deviceLang.ts"
+    "lib/deviceLang.ts",
+    "lib/guestIntent.ts",
+    "lib/publicData.ts",
+    "lib/authRoute.ts",
+    "lib/jobUtils.ts"
   ]
 }

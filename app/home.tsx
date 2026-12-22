@@ -24,6 +24,10 @@ import { markHasBooked } from '../lib/firstBooking';
 import { takeTurn, whenCrossed } from '../lib/crossing';
 import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../lib/rebookList';
 import { datePickStart } from '../lib/whenDatePick';
+import { toFront } from '../lib/authRoute';
+import { usePublicProviders, usePublicFree } from '../lib/publicProviders';
+import { visitorMapStep } from '../lib/publicData';
+import { saveIntent, clearIntent, takeIntent, hasIntent, resumeGate, resumeAction, type IntentKind, type IntentWhen, type GuestIntent } from '../lib/guestIntent';
 import { withBookingDetails, migrateOpenJobDetails, healJobTown, fetchBookingDetails, urgentDetailsRef, DETAIL_KEYS } from '../lib/bookingDetails';
 
 /**
@@ -139,6 +143,8 @@ export {
   getJobCoords, formatJobDate, stripEmoji,
   countWords, limitWords, buildFullAddress,
 };
+// For the providers' preview (app/providers), drawn as the provider's own home.
+export { createS, JobMapMarker, cityShown };
 import { setActiveChat } from '../lib/chatPresence';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useLanguage, HC, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
@@ -843,7 +849,7 @@ function ModalBackHandler({ onBack }: { onBack: () => void }) {
 // ─── Drawer ──────────────────────────────────────────────────────────────────
 const PANEL_W = 270;
 
-function DrawerMenu({ visible, onClose, onProfile, onLogout, onMessages, onReport, onSupport, onActiveBookings, onAccessibility, onDiary }: any) {
+function DrawerMenu({ visible, onClose, onProfile, onLogout, onMessages, onReport, onSupport, onActiveBookings, onAccessibility, onDiary, visitor = false, onLogin, onRegister, onProviders }: any) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const { t, lang, setLang, flipSide, setFlipSide, isRTL } = useLanguage();
   const C = useAppColors();
@@ -917,6 +923,66 @@ function DrawerMenu({ visible, onClose, onProfile, onLogout, onMessages, onRepor
 
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: NAV_BAR_HEIGHT + 24 }} accessibilityLabel={trNow('a11yNavMenu')}>
 
+          {/* The visitor's menu, as on the website: sign in, sign up, "נותן
+              שירות?", the language at once (nothing to lose before signing in,
+              as on the sign-in screen), the privacy policy and the terms.
+              Accessibility too — the app's only way to text size and contrast. */}
+          {visitor && (
+            <>
+              <TouchableOpacity style={ds.item} onPress={() => { onClose(); onLogin(); }} accessibilityRole="button" accessibilityLabel={t.loginBtn}>
+                <T style={[ds.itemText, { flex: 1 }]}>{t.loginBtn}</T>
+              </TouchableOpacity>
+              <TouchableOpacity style={ds.item} onPress={() => { onClose(); onRegister(); }} accessibilityRole="button" accessibilityLabel={t.registerLink}>
+                <T style={[ds.itemText, { flex: 1 }]}>{t.registerLink}</T>
+              </TouchableOpacity>
+              <TouchableOpacity style={ds.item} onPress={() => { onClose(); onProviders(); }} accessibilityRole="button" accessibilityLabel={(t as any).guestProviderBtn ?? 'נותן שירות?'}>
+                <T style={[ds.itemText, { flex: 1 }]}>{(t as any).guestProviderBtn ?? 'נותן שירות?'}</T>
+              </TouchableOpacity>
+              {onAccessibility && (
+                <TouchableOpacity style={ds.item} onPress={() => { onClose(); onAccessibility(); }} accessibilityRole="button" accessibilityLabel={t.accessibilityTitle || 'נגישות'}>
+                  <T style={[ds.itemText, { flex: 1 }]}>{t.accessibilityTitle || 'נגישות'}</T>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                style={ds.item}
+                onPress={() => setShowLangs(v => !v)}
+                accessibilityRole="button"
+                accessibilityLabel={t.drawerLanguage}
+                accessibilityState={{ expanded: showLangs }}
+              >
+                <T style={[ds.itemText, { flex: 1 }]}>{t.drawerLanguage}</T>
+              </TouchableOpacity>
+              {showLangs && (
+                <View style={ds.langList}>
+                  {LANGS.map(l => (
+                    <TouchableOpacity
+                      key={l.code}
+                      style={[ds.langItem, lang === l.code && ds.langItemActive]}
+                      // At once, also for the language on screen: on a first
+                      // launch that is the phone's guess, and this makes it the
+                      // one picked (lib/deviceLang) — as on the sign-in screen.
+                      onPress={() => { setShowLangs(false); setLang(l.code); }}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: lang === l.code }}
+                      accessibilityLabel={l.label}
+                    >
+                      <T style={ds.langFlag}>{l.flag}</T>
+                      <T style={[ds.langLabel, lang === l.code && { color: C.blue, fontWeight: '700' }]}>{l.label}</T>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+              <TouchableOpacity style={ds.item} onPress={() => { Linking.openURL(`https://smartclean1-db1fb.web.app/privacy?lang=${trLang()}`).catch(() => {}); }} accessibilityRole="link" accessibilityLabel={(t as any).privacyLink ?? 'מדיניות פרטיות'}>
+                <T style={[ds.itemText, { flex: 1 }]}>{(t as any).privacyLink ?? 'מדיניות פרטיות'}</T>
+              </TouchableOpacity>
+              <TouchableOpacity style={ds.item} onPress={() => { Linking.openURL(`https://smartclean1-db1fb.web.app/terms?lang=${trLang()}`).catch(() => {}); }} accessibilityRole="link" accessibilityLabel={(t as any).termsLink ?? 'תנאי שימוש'}>
+                <T style={[ds.itemText, { flex: 1 }]}>{(t as any).termsLink ?? 'תנאי שימוש'}</T>
+              </TouchableOpacity>
+            </>
+          )}
+
+          {!visitor && (
+          <>
           {/* ── קבוצה ראשית ── */}
           <TouchableOpacity
             style={ds.item}
@@ -1028,6 +1094,8 @@ function DrawerMenu({ visible, onClose, onProfile, onLogout, onMessages, onRepor
           >
             <T style={[ds.itemText, { flex: 1, color: '#EF4444' }]}>{t.drawerLogout}</T>
           </TouchableOpacity>
+          </>
+          )}
 
           {/* זכויות יוצרים */}
           <View style={{ marginTop: 18, paddingTop: 14, alignItems: 'center', gap: 2 }}>
@@ -1118,7 +1186,8 @@ function CleanerTraitsSection({ cleaner, s, t }: any) {
   // From the `availability` map the profile screen writes — the single place a
   // cleaner sets their days. A parallel `workDays` array briefly existed and was
   // removed: two editors for one fact means the last screen used silently wins.
-  const workDays  = workDaysFromAvailability(cleaner?.availability);
+  // The visitor's list (lib/publicData) carries her days, not her week.
+  const workDays  = cleaner?.isPublic ? (Array.isArray(cleaner.workDays) ? cleaner.workDays : []) : workDaysFromAvailability(cleaner?.availability);
   const place     = cleaner?.cleanerAddress || cleaner?.city;
   const cityLabel = place ? cityOf(t, place) : '';
   const distance  = Number(cleaner?.maxDistance) || 0;
@@ -1184,7 +1253,11 @@ function CleanerTraitsSection({ cleaner, s, t }: any) {
   );
 }
 
-function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShowReviews, onOpenPhotos, atChosenTime = false }: any) {
+// `visitor`: opened from the visitor's home (lib/publicData) — no reviews, phone,
+// bio or gallery are read or shown, one line says they come after signing in,
+// and "הזמן" and chat ask for an account over the profile, which stays open
+// (`askNode`, drawn inside this Modal: iOS shows no second Modal over a pageSheet).
+function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShowReviews, onOpenPhotos, atChosenTime = false, visitor = false, askNode = null, onAskBack }: any) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const { t, isRTL } = useLanguage();
   const C = useAppColors();
@@ -1202,13 +1275,13 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
   const [gallery, setGallery] = React.useState<string[]>([]);
   React.useEffect(() => {
     const uid = cleaner?.uid || cleaner?.id;
-    if (!visible || !uid) { setGallery([]); return; }
+    if (!visible || !uid || visitor) { setGallery([]); return; }
     let alive = true;
     fetchPortfolio(String(uid), cleaner?.portfolio).then(list => {
       if (alive) setGallery(list);
     });
     return () => { alive = false; };
-  }, [visible, cleaner?.uid, cleaner?.id]);
+  }, [visible, cleaner?.uid, cleaner?.id, visitor]);
   // כשנפתח מלחיצה על ביקורת בכרטיס — לגלול אל חלק הביקורות
   React.useEffect(() => {
     if (visible && initialShowReviews) {
@@ -1219,7 +1292,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
     }
   }, [visible, initialShowReviews, cleaner?.id]);
   React.useEffect(() => {
-    if (!visible || !cleaner?.id) { setLoadedReviews([]); return; }
+    if (!visible || !cleaner?.id || visitor) { setLoadedReviews([]); return; }
     let alive = true;
     (async () => {
       try {
@@ -1232,11 +1305,11 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
       } catch (_) { if (alive) setLoadedReviews([]); }
     })();
     return () => { alive = false; };
-  }, [visible, cleaner?.id]);
+  }, [visible, cleaner?.id, visitor]);
   if (!cleaner) return null;
   const reviewsToShow = loadedReviews.length > 0 ? loadedReviews : (cleaner.reviewsList || []);
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={askNode ? onAskBack : onClose}>
       <SafeAreaView style={[{ flex: 1, backgroundColor: C.bluePale }, modalTop(insets)]}>
         <View style={s.profileHeader}>
           <HeaderButton label={trNow('wordBack')} accessibilityLabel={trNow('a11yBack')} onPress={onClose} />
@@ -1299,6 +1372,16 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
               );
             })()}
           </View>
+          {visitor ? (
+            // In the bio's place: what comes after signing in (the website's line).
+            <View
+              onLayout={e => { reviewsY.current = e.nativeEvent.layout.y; }}
+              style={{ marginHorizontal: 16, marginVertical: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 14, backgroundColor: '#EAF3FC' }}>
+              <T style={{ color: '#264A6E', fontSize: 14, fontWeight: '700', lineHeight: 20, textAlign: 'center' }}>
+                {(t as any).guestMoreAfterLogin ?? 'את הביקורות והפרופיל המלא רואים אחרי כניסה'}
+              </T>
+            </View>
+          ) : (
           <View style={s.profileSection}>
             <T style={s.profileSectionTitle}>{t.aboutLabel}</T>
             <T style={s.profileBio} numberOfLines={4} ellipsizeMode="tail">
@@ -1308,6 +1391,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
                 : ''}
             </T>
           </View>
+          )}
 
           {/* Service details: where they are, whether they travel, how far,
               which languages they speak and which days they work. Each row is
@@ -1330,7 +1414,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
           )}
 
           {/* Phone */}
-          {(cleaner.phone || cleaner.isReal) && (
+          {!visitor && (cleaner.phone || cleaner.isReal) && (
             <View style={s.profileSection}>
               <T style={s.profileSectionTitle}>{t.phoneLabel}</T>
               {cleaner.phone && cleaner.showPhone !== false ? (
@@ -1381,6 +1465,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
               {cleaner.payment.map((p: string) => <View key={p} style={[s.payPill, p === 'paybox' && { flexDirection: 'row-reverse', alignItems: 'center', gap: 3 }]}><T style={s.payPillText}>{p === 'paybox' ? t.payPaybox : `${p === 'bit' ? t.payBit : p === 'cash' ? t.payCash : p === 'bank' ? t.payBank : p === 'card' ? t.payCard : p === 'kochavit' ? ((t as any).payKochavit ?? 'כוכבית') : p}`}</T></View>)}
             </View>
           </View>
+          {!visitor && (
           <View style={s.profileSection} onLayout={e => { reviewsY.current = e.nativeEvent.layout.y; }}>
             <View style={{ flexDirection: 'row-reverse', justifyContent: 'center', alignItems: 'center', marginBottom: 12, gap: 10 }}>
               <T style={s.profileSectionTitle}>{t.reviewsSuffix} ({loadedReviews.length > 0 ? loadedReviews.length : cleaner.reviews})</T>
@@ -1411,9 +1496,10 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
               </TouchableOpacity>
             )}
           </View>
+          )}
 
           {/* Portfolio gallery */}
-          {gallery.length > 0 && (
+          {!visitor && gallery.length > 0 && (
             <View style={s.profileSection}>
               <T style={s.profileSectionTitle}>{t.portfolioTitle}</T>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -1440,13 +1526,14 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
         {/* על אנדרואיד עם ניווט 3 כפתורים insets.bottom הוא 0, אז +6 בלבד הצמיד
             את הכפתורים לסרגל המערכת. Math.max מבטיח מרווח נשימה בכל מכשיר. */}
         <View style={[s.profileFooter, { paddingBottom: Math.max(insets.bottom, 12) + 10 }]}>
-          <TouchableOpacity style={s.footerChat} onPress={() => { onClose(); onChat(cleaner); }}>
+          {/* A visitor's ask opens over the profile, which stays (the website's). */}
+          <TouchableOpacity style={s.footerChat} onPress={() => { if (!visitor) onClose(); onChat(cleaner); }}>
             <T style={s.footerChatText}>{t.chatBtn}</T>
           </TouchableOpacity>
           <TouchableOpacity
             style={[s.footerBook, !atChosenTime && !cleaner.available && !cleaner.busyNow && { backgroundColor: C.blueBorder }]}
             disabled={!atChosenTime && !cleaner.available && !cleaner.busyNow}
-            onPress={() => { onClose(); onBook(cleaner); }}>
+            onPress={() => { if (!visitor) onClose(); onBook(cleaner); }}>
             {/* "Now" only while the badge above says she is at work now: outside
                 today's hours she is still bookable, for later — and "לא זמין"
                 over "הזמן עכשיו" contradicted itself (9.12.2026). With a day
@@ -1459,6 +1546,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
           </TouchableOpacity>
         </View>
       </SafeAreaView>
+      {askNode}
       <ReviewsModal cleaner={cleaner} visible={showReviews} onClose={() => setShowReviews(false)} />
     </Modal>
   );
@@ -4697,7 +4785,127 @@ function useWindowQueue(
   return { shown, busy: active !== null || first !== null || !settled || !quiet, onShow };
 }
 
-export default function HomeScreen() {
+// ─── The visitor's home (Ofek, 22.12.2026: the app as the website) ──────────
+// Someone signed out sees the client home: the map, the "when" card and the
+// real providers (lib/publicProviders — public fields only). An account is
+// asked for only when they go to order, in this one window.
+function GuestAskOverlay({ onLogin, onClose }: { onLogin: () => void; onClose: () => void }) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
+  const { t } = useLanguage();
+  const tw = t as any;
+  return (
+    <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 }]}>
+      {/* "לא עכשיו" and a tap beside the box only close it: the screen stays as it was. */}
+      <TouchableOpacity
+        style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.5)' }]}
+        activeOpacity={1}
+        onPress={onClose}
+        accessibilityRole="button"
+        accessibilityLabel={tw.notNowBtn ?? 'לא עכשיו'}
+      />
+      <View accessibilityViewIsModal style={{ width: '100%', maxWidth: 380, backgroundColor: '#FFFFFF', borderRadius: 20, paddingTop: 26, paddingHorizontal: 22, paddingBottom: 18, gap: 12 }}>
+        <T accessibilityRole="header" style={{ fontSize: 19, fontWeight: '900', color: '#264A6E', lineHeight: 26, textAlign: 'center', marginBottom: 6 }}>
+          {tw.guestAskTitle ?? 'כדי להזמין צריך להיכנס או להירשם'}
+        </T>
+        <TouchableOpacity accessibilityRole="button" onPress={onLogin} style={{ ...BTN, backgroundColor: '#185FA5' }}>
+          <T style={{ color: '#fff', fontSize: 16, fontWeight: '800', textAlign: 'center' }}>{tw.guestLoginBtn ?? 'כניסה או הרשמה'}</T>
+        </TouchableOpacity>
+        <TouchableOpacity accessibilityRole="button" onPress={onClose} style={{ padding: 8, alignItems: 'center' }}>
+          <T style={{ color: '#185FA5', fontSize: 15, fontWeight: '800', textAlign: 'center' }}>{tw.notNowBtn ?? 'לא עכשיו'}</T>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
+
+// The visitor's list did not come (no network, or the server said no — before
+// it takes the app's marker, 403): never "no providers". Try again, or sign in.
+function VisitorListFailed({ onRetry, onLogin }: { onRetry: () => void; onLogin: () => void }) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
+  const { t } = useLanguage();
+  const tw = t as any;
+  return (
+    <View accessibilityRole="alert" style={{ margin: 6, padding: 16, borderRadius: 14, backgroundColor: '#FEF2F2', borderWidth: 1.5, borderColor: '#FCA5A5', gap: 12 }}>
+      <T style={{ color: '#991B1B', fontWeight: '700', lineHeight: 21, textAlign: 'center' }}>
+        {tw.guestListFailed ?? 'לא הצלחנו לטעון את נותני השירות. אפשר לנסות שוב או להיכנס'}
+      </T>
+      <View style={{ flexDirection: 'row-reverse', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+        <TouchableOpacity accessibilityRole="button" onPress={onRetry} style={{ ...BTN_SM, backgroundColor: '#185FA5' }}>
+          <T style={{ color: '#fff', fontWeight: '800', textAlign: 'center' }}>{tw.tryAgainBtn ?? 'נסה שוב'}</T>
+        </TouchableOpacity>
+        <TouchableOpacity accessibilityRole="button" onPress={onLogin} style={{ ...BTN_SM, backgroundColor: '#FFFFFF', borderWidth: 1.5, borderColor: '#185FA5' }}>
+          <T style={{ color: '#185FA5', fontWeight: '800', textAlign: 'center' }}>{tw.guestLoginBtn ?? 'כניסה או הרשמה'}</T>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
+
+// The website's floating language button: a globe and the language's own name,
+// bottom left in every language (`left` is physical), the globe at the start of
+// the reading direction. A pick switches at once, with no "change the language?"
+// — before signing in there is nothing to lose (as on the sign-in screen), also
+// for the language on screen, which on a first launch is the phone's guess.
+function LangFab() {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
+  const { t, lang, setLang, isRTL } = useLanguage();
+  const C = useAppColors();
+  const insets = useSafeAreaInsets();
+  const ls = rtlRows(createLangSheetS(C), isRTL, ['langMenuItem']);
+  const [open, setOpen] = useState(false);
+  const cur = LANGS.find(l => l.code === lang) || LANGS[0];
+  return (
+    <>
+      <TouchableOpacity
+        onPress={() => setOpen(true)}
+        accessibilityRole="button"
+        accessibilityLabel={`${t.drawerLanguage}: ${cur.nativeName}`}
+        style={{ position: 'absolute', left: 12, bottom: insets.bottom + 12, zIndex: 45, height: 40, paddingHorizontal: 12,
+          borderRadius: 999, backgroundColor: '#FFFFFF', borderWidth: 1.5, borderColor: '#B5D4F4',
+          flexDirection: 'row-reverse', alignItems: 'center', gap: 8,
+          shadowColor: '#185FA5', shadowOpacity: 0.25, shadowRadius: 9, shadowOffset: { width: 0, height: 6 }, elevation: 6 }}>
+        <MaterialIcons name="language" size={20} color="#185FA5" />
+        <T style={{ color: '#185FA5', fontSize: 13, fontWeight: '800' }} maxFontSizeMultiplier={1.2}>{cur.nativeName}</T>
+      </TouchableOpacity>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+        <TouchableOpacity style={ls.langOverlay} activeOpacity={1} onPress={() => setOpen(false)}>
+          <View style={ls.langMenu}>
+            <T style={ls.langMenuTitle}>{t.drawerLanguage}</T>
+            {LANGS.map(l => (
+              <TouchableOpacity
+                key={l.code}
+                style={[ls.langMenuItem, lang === l.code && ls.langMenuItemActive]}
+                onPress={() => { setOpen(false); setLang(l.code); }}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: lang === l.code }}
+                accessibilityLabel={l.nativeName}
+              >
+                <T style={ls.langMenuFlag}>{l.flag}</T>
+                <T style={[ls.langMenuName, lang === l.code && ls.langMenuNameActive]}>{l.nativeName}</T>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </TouchableOpacity>
+      </Modal>
+    </>
+  );
+}
+
+// The sign-in screen's language window (app/login), for LangFab.
+function createLangSheetS(c: AppColors) {
+  return StyleSheet.create({
+    langOverlay:        { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', alignItems: 'center', padding: 32 },
+    langMenu:           { backgroundColor: c.white, borderRadius: 20, width: '100%', maxWidth: 320, overflow: 'hidden' },
+    langMenuTitle:      { fontSize: 15, fontWeight: '900', color: c.textDark, padding: 18, paddingBottom: 12, textAlign: 'center', borderBottomWidth: 1, borderBottomColor: c.blueBorder },
+    langMenuItem:       { flexDirection: 'row', alignItems: 'center', padding: 16, paddingHorizontal: 20, gap: 14, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
+    langMenuItemActive: { backgroundColor: c.blueLight },
+    langMenuFlag:       { fontSize: 26 },
+    langMenuName:       { flex: 1, fontSize: 16, fontWeight: '600', color: c.textDark },
+    langMenuNameActive: { color: c.blue, fontWeight: '800' },
+  });
+}
+
+export default function HomeScreen({ visitor = false }: { visitor?: boolean } = {}) {
   const router   = useRouter();
   const navParams = useLocalSearchParams<{ editJobId?: string }>();
   const { t, lang, setLang, flipSide, isRTL } = useLanguage();
@@ -4871,8 +5079,38 @@ export default function HomeScreen() {
     setHomeFocused(true);
     return () => setHomeFocused(false);
   }, []));
+  // Signed in from the visitor's home to order: what they pressed comes back
+  // (lib/guestIntent) — read once, as a client, with the providers loaded and
+  // no gate up (a new account waits under "verify your email", lib/screenCover).
+  const resumeVisit = useRef(!visitor && hasIntent()); // this visit: no help popping up over the order
+  const resumeRead = useRef(false);
+  const [resume, setResume] = useState<GuestIntent | null>(null);
+  // Filled after the spinner's early return, where bookAtChosen and the list exist (actOnIntent).
+  const actOnIntentRef = useRef<(it: GuestIntent) => void>(() => {});
+  useEffect(() => {
+    if (visitor || resumeRead.current) return;
+    const gate = resumeGate({ role: myRole, cleanersLoaded, screenCovered });
+    if (gate === 'wait') return;
+    resumeRead.current = true;
+    if (gate === 'drop') { clearIntent(); return; }
+    const it = takeIntent();
+    if (!it) return;
+    // Read once from outside React (lib/guestIntent), and the day it names put back.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (it.q) { setSearch(it.q); setShowSearchSugg(false); }
+    if (it.when?.urgent) { setWhenPick({ urgent: true, ymd: it.when.ymd }); setWhenHour(it.when.h); setWhenLen(it.when.n); }
+    setResume(it);
+  }, [visitor, myRole, cleanersLoaded, screenCovered]);
+  useEffect(() => {
+    if (!resume) return;
+    const it = resume;
+    // On the render the restored day built (its list and handlers), once any sheet has gone.
+    const tm = setTimeout(() => { setResume(null); actOnIntentRef.current(it); }, SHEET_EXIT_MS);
+    return () => clearTimeout(tm);
+  }, [resume]);
   useEffect(() => {
     if (!myRole || screenCovered) return;
+    if (resumeVisit.current) return;
     const key = `am-help-seen-${myRole}`;
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -5263,9 +5501,12 @@ export default function HomeScreen() {
     const id = navParams?.editJobId;
     if (!id) return;
     router.setParams({ editJobId: undefined });
+    // A visitor ('/' since 22.12.2026, e.g. cleantouch:///?editJobId=…) has no
+    // job to edit and reads nothing that needs an account (lib/publicProviders).
+    if (visitor) return;
     // Everything it sets comes after its reads; nothing changes during the effect itself.
     void Promise.resolve().then(() => openEditJob(id));
-  }, [navParams?.editJobId]);
+  }, [navParams?.editJobId, visitor]);
   // ── "מתי צריך ניקיון?" — the card at the top of the client's list ──────────
   // (Ofek, 21.12.2026: in place of the two header buttons.) Today or tomorrow
   // is an urgent request (purple, 07:00–22:00); a day picked in the calendar is
@@ -5282,7 +5523,14 @@ export default function HomeScreen() {
   const [whenCalOpen, setWhenCalOpen] = useState(false);
   // The day and hour the urgent sheet opens on, read once by its opening effect.
   const urgentPresetRef = useRef<{ date: 'today' | 'tomorrow'; h: number; n: number } | null>(null);
-  const whenNow = new Date(nowMs);
+  // The visitor's one window that asks for an account (GuestAskOverlay): what
+  // they were about to do. A calendar day travels with it; today or tomorrow is
+  // read off the card when they go to sign in (askLogin).
+  const [guestAsk, setGuestAsk] = useState<{ kind: IntentKind; cleanerId?: string; when?: IntentWhen | null } | null>(null);
+  const requireAccount = (kind: IntentKind, cleanerId?: string, when?: IntentWhen | null) => setGuestAsk({ kind, cleanerId, when });
+  // A visitor's day and hour are Israel's, as the server judges "past" and "late"
+  // by (/public/free). Signed in, the phone's clock as before.
+  const whenNow = visitor ? israelNow(new Date(nowMs)) : new Date(nowMs);
   const whenTodayYmd = ymdOf(whenNow);
   const whenTomorrowYmd = ymdOf(new Date(whenNow.getFullYear(), whenNow.getMonth(), whenNow.getDate() + 1));
   // Today's first whole hour at least half an hour from now — never before
@@ -5312,6 +5560,23 @@ export default function HomeScreen() {
   const whenColor = whenUrgent ? '#7C3AED' : C.blue;
   // Past the last start of a direct booking: only the request to everybody.
   const whenLate = whenOn && whenHour > MAX_BOOKING_HOUR;
+  // The visitor's providers and "who is free then", from the notification
+  // server's public routes (lib/publicProviders). Signed in, nothing is read.
+  const pub = usePublicProviders(visitor);
+  const pubFree = usePublicFree(visitor && whenOn && !whenLate && whenPick ? { ymd: whenPick.ymd, h: whenHour, n: whenLen } : null);
+  // "Who is free" is still on its way, or failed: the card says so, and says nothing else.
+  const visitorChecking = visitor && whenOn && !whenLate && (pubFree.pending || pubFree.failed);
+  // A visitor's list is read straight from the hook (ALL_CLEANERS), never copied
+  // into realCleaners: a copy lags a frame, and that frame said "no providers".
+  const pubRef = useRef(pub);
+  useEffect(() => { pubRef.current = pub; });
+  // Back on the visitor's home: an order started before is let go (as on the
+  // website), and a list five minutes old is read again.
+  useFocusEffect(useCallback(() => {
+    if (!visitor) return;
+    if (!auth.currentUser) clearIntent();
+    pubRef.current.refreshIfStale();
+  }, [visitor]));
   const hhOf = (h: number) => `${String(Math.floor(h)).padStart(2, '0')}:${h % 1 ? '30' : '00'}`;
   // "מחר", "היום", or "ביום ה׳ 24/12" — for a sentence.
   const whenDayPhrase = (ymd: string) => {
@@ -5608,6 +5873,7 @@ export default function HomeScreen() {
   // quit the app (audit 22.11.2026).
   useFocusEffect(useCallback(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (guestAsk) { setGuestAsk(null); return true; }
       // סגור תפריט/מודל פתוח תחילה
       if (showSearchSugg || search.trim()) { setSearch(''); setSearchSugg([]); setShowSearchSugg(false); return true; }
       if (drawer)        { setDrawer(false);       return true; }
@@ -5619,6 +5885,8 @@ export default function HomeScreen() {
       if (quickRebookOpen)  { setQuickRebookOpen(false);  return true; }
       if (photoViewerOpen)  { setPhotoViewerOpen(false);   return true; }
       if (reportOpen)    { setReportOpen(false);    return true; }
+      // The visitor's home has no "press again to leave", as on the website.
+      if (visitor) return false;
 
       // שתי לחיצות לצאת
       const now = Date.now();
@@ -5637,7 +5905,7 @@ export default function HomeScreen() {
       return true;
     });
     return () => sub.remove();
-  }, [drawer, profile, booking, chatWith, filterVisible, urgentOpen, quickRebookOpen, photoViewerOpen, reportOpen, search, showSearchSugg]));
+  }, [drawer, profile, booking, chatWith, filterVisible, urgentOpen, quickRebookOpen, photoViewerOpen, reportOpen, search, showSearchSugg, guestAsk, visitor]));
 
   // מה חסר נאמר רק אחרי לחיצה על "שלח", במקום אחד ליד הכפתור: אזהרה אדומה ליד כל
   // שדה הופיעה עוד לפני שנגעו בטופס, והכפתור היה אפור בלי להסביר למה.
@@ -6512,6 +6780,10 @@ export default function HomeScreen() {
   // את אותה תשובה.
   const demoOn = demoCleanersEnabled();
   const ALL_CLEANERS = React.useMemo(() => {
+    // The visitor's list as the server gave it: its green dot is the server's
+    // (worked out again here from an empty week, every dot would be on), and no
+    // demo cards — their ratings are invented.
+    if (visitor) return pub.cleaners;
     const at = new Date(nowMs);
     return [
       ...realCleaners.filter(r => !CLEANERS.some(c => c.id === r.id)),
@@ -6534,7 +6806,7 @@ export default function HomeScreen() {
     });
     // demoOn: the demo list switches on/off with the flag, as it did before.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [realCleaners, nowMs, demoOn]);
+  }, [realCleaners, nowMs, demoOn, visitor, pub.cleaners]);
 
   // ── Search autocomplete ────────────────────────────────────────────────────
   const handleSearchChange = (text: string) => {
@@ -6672,30 +6944,47 @@ export default function HomeScreen() {
   // both places are known — a region guess is no place, as in the search. No
   // falling back to the whole country when nobody fits: the card says so. Past
   // the last hour of a direct booking there is no list, only the request.
+  // Free then: her switch, her hours and nothing booked or waiting (signed in);
+  // the server's answer (a visitor — by hours and switch alone, as on the
+  // website). Also asked by the resume after signing in (actOnIntent).
+  const whenDay = whenPick ? dateOfYmd(whenPick.ymd) : null;
+  const whenS0 = whenHour * 60;
+  const whenE0 = (whenHour + whenLen) * 60;
+  const whenFreeVerdict = (c: any): 'ok' | 'unset' | null => {
+    if (!whenPick || !whenDay) return null;
+    if (visitor) {
+      const fr = pubFree.value;
+      if (!fr || !fr.free.has(String(c.id))) return null;
+      return fr.noHours.has(String(c.id)) ? 'unset' : 'ok';
+    }
+    const raw = 'availableFlag' in c ? c.availableFlag : c.available;
+    if (raw === false) return null;
+    const v = workingHoursVerdict(c.availability, whenDay.getDay(), whenHour, whenLen, c.availabilitySet === true).verdict;
+    if (v !== 'ok' && v !== 'unset') return null;
+    // No hours of her own: the booking form offers 07:00 to 20:00 then.
+    if (v === 'unset' && whenHour < 7) return null;
+    const held = [
+      ...(Array.isArray(c.busySlots) ? c.busySlots : []),
+      ...(Array.isArray(c.pendingSlots) ? c.pendingSlots : []),
+    ];
+    if (busyWindowsOn(held, whenPick.ymd).some(b => whenS0 < b.e && whenE0 > b.s)) return null;
+    return v;
+  };
+  // Her reach is measured from the phone only when no place is searched or
+  // filtered: a search for another town (or a provider by name) is that town
+  // — the list below skips its distance cut then too (review, 21.12.2026).
+  const withinReachNow = (c: any): boolean => {
+    if (userCoords && !search.trim() && !filterCity.trim() && typeof c.lat === 'number' && typeof c.lng === 'number' && !isRegionGuess(c)) {
+      const reach = Number(c.maxDistance) > 0 ? Number(c.maxDistance) : NEARBY_KM;
+      if (getDistanceKm(userCoords.lat, userCoords.lng, c.lat, c.lng) > reach) return false;
+    }
+    return true;
+  };
   const whenNoHours = new Set<any>();
   if (whenOn && whenPick) {
-    const day = dateOfYmd(whenPick.ymd);
-    const s0 = whenHour * 60;
-    const e0 = (whenHour + whenLen) * 60;
     filtered = whenLate ? [] : filtered.filter((c: any) => {
-      const raw = 'availableFlag' in c ? c.availableFlag : c.available;
-      if (raw === false) return false;
-      const v = workingHoursVerdict(c.availability, day.getDay(), whenHour, whenLen, c.availabilitySet === true).verdict;
-      if (v !== 'ok' && v !== 'unset') return false;
-      // No hours of her own: the booking form offers 07:00 to 20:00 then.
-      if (v === 'unset' && whenHour < 7) return false;
-      const held = [
-        ...(Array.isArray(c.busySlots) ? c.busySlots : []),
-        ...(Array.isArray(c.pendingSlots) ? c.pendingSlots : []),
-      ];
-      if (busyWindowsOn(held, whenPick.ymd).some(b => s0 < b.e && e0 > b.s)) return false;
-      // Her reach is measured from the phone only when no place is searched or
-      // filtered: a search for another town (or a provider by name) is that town
-      // — the list below skips its distance cut then too (review, 21.12.2026).
-      if (userCoords && !search.trim() && !filterCity.trim() && typeof c.lat === 'number' && typeof c.lng === 'number' && !isRegionGuess(c)) {
-        const reach = Number(c.maxDistance) > 0 ? Number(c.maxDistance) : NEARBY_KM;
-        if (getDistanceKm(userCoords.lat, userCoords.lng, c.lat, c.lng) > reach) return false;
-      }
+      const v = whenFreeVerdict(c);
+      if (!v || !withinReachNow(c)) return false;
       if (v === 'unset') whenNoHours.add(c);
       return true;
     });
@@ -6770,9 +7059,26 @@ export default function HomeScreen() {
 
   useEffect(() => {
     if (!mapRef.current || !selected) return;
-    const c = [...CLEANERS, ...realCleaners].find(x => x.id === selected);
+    const c = (visitor ? pub.cleaners : [...CLEANERS, ...realCleaners]).find((x: any) => x.id === selected);
     if (c) mapRef.current.animateToRegion({ latitude: c.lat, longitude: c.lng, latitudeDelta: 0.05, longitudeDelta: 0.05 }, 600);
-  }, [selected, realCleaners]);
+  }, [selected, realCleaners, visitor, pub.cleaners]);
+
+  // A visitor's place is unknown (no location is asked on the way in), so the
+  // map opens on the providers, once, as on the website — not on the whole
+  // country, which on a phone's short map reaches Cairo. Never once the visitor
+  // put the map somewhere (lib/publicData visitorMapStep); a pan or a pinch
+  // counts too (onRegionChangeComplete below).
+  const [mapReady, setMapReady] = useState(false);
+  const visitorMapFitted = useRef(false);
+  useEffect(() => {
+    const step = visitorMapStep({
+      visitor, fitted: visitorMapFitted.current, ready: mapReady && !!mapRef.current,
+      moved: nearbyMode || !!search.trim() || !!filterCity.trim() || !!selected,
+      pins: pub.cleaners,
+    });
+    if (step.latch) visitorMapFitted.current = true;
+    if (step.region) mapRef.current?.animateToRegion(step.region, 0);
+  }, [visitor, mapReady, pub.cleaners, nearbyMode, search, filterCity, selected]);
 
   // גלול לכרטיס הנבחר ברשימה
   useEffect(() => {
@@ -6829,6 +7135,7 @@ export default function HomeScreen() {
   // your email" (lib/screenCover).
   const locationAsked = useRef(false);
   useEffect(() => {
+    if (visitor) return;
     if (screenCovered || locationAsked.current) return;
     locationAsked.current = true;
     (async () => {
@@ -6844,17 +7151,19 @@ export default function HomeScreen() {
         setTimeout(() => setDotTracks(false), 2500);
       } catch (err) { logError('home:initialLocation', err); }
     })();
-  }, [screenCovered]);
+  }, [screenCovered, visitor]);
 
   // חזרה למיקום המשתמש (כפתור צף על המפה)
   const handleRecenter = async () => {
+    // A visitor is told one thing whatever went wrong, and where to go instead (the website's).
+    const guestBlocked = () => Alert.alert('', (t as any).locationBlockedGuest ?? 'לא הצלחנו לאתר את המיקום. אפשר לחפש עיר בשורת החיפוש');
     try {
       let coords = userCoords;
       if (!coords) {
         const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted') { Alert.alert(t.error, t.locationPermDenied); return; }
+        if (status !== 'granted') { if (visitor) guestBlocked(); else Alert.alert(t.error, t.locationPermDenied); return; }
         coords = await devicePosition();
-        if (!coords) { alertNoPosition(t); return; }
+        if (!coords) { if (visitor) guestBlocked(); else alertNoPosition(t); return; }
         setUserCoords(coords);
       }
       setNearbyMode(true);
@@ -6862,7 +7171,7 @@ export default function HomeScreen() {
         { latitude: coords.lat, longitude: coords.lng, latitudeDelta: 0.5, longitudeDelta: 0.58 },
         600,
       );
-    } catch (_) { Alert.alert(t.error, t.locationError); }
+    } catch (_) { if (visitor) guestBlocked(); else Alert.alert(t.error, t.locationError); }
   };
 
   // ביצועי מפה — אפשר מעקב סמנים לזמן קצר אחרי שינוי, ואז כבה (גלילה חלקה)
@@ -8257,7 +8566,7 @@ export default function HomeScreen() {
           await SecureStore.deleteItemAsync('remember_email').catch(() => {});
           await SecureStore.deleteItemAsync('remember_pass').catch(() => {});
           await signOutOfDevice();
-          router.replace('/');
+          toFront(router);
         }
       },
     ]);
@@ -8270,7 +8579,8 @@ export default function HomeScreen() {
   // לצד הלקוח: מנקה שפתחה את האפליקציה קיבלה את מסך הלקוח — רשימת המנקים,
   // כותרת ההזמנה, מצב ריק של לקוח — עד שהמסמך הגיע, ואם הוא לא הגיע (פתיחה
   // בלי רשת) גם אחרי. משם היא יכלה להיכנס לזרימת הזמנה של לקוח.
-  if (myRole === null) {
+  // A visitor has no role at all (app/index): the visitor's home, not the spinner.
+  if (myRole === null && !visitor) {
     return (
       <SafeAreaViewCtx style={[s.wrap, { alignItems: 'center', justifyContent: 'center' }]} edges={['left', 'right']}>
         <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
@@ -8291,6 +8601,70 @@ export default function HomeScreen() {
     setBooking(cl);
   };
   const onBookCard = whenOn ? bookAtChosen : setBooking;
+  // The visitor's ask → sign in: what they were about to do is kept
+  // (lib/guestIntent) and done once they are in (actOnIntent, signed in).
+  // "לא עכשיו" only closes the ask: scroll, filters, search, day and an open
+  // profile all stay.
+  const askLogin = () => {
+    if (!guestAsk) return;
+    saveIntent({
+      kind: guestAsk.kind, cleanerId: guestAsk.cleanerId,
+      // A calendar day travels with the ask; today / tomorrow is read off the card.
+      when: guestAsk.when !== undefined ? guestAsk.when
+        : whenOn && whenPick ? { urgent: whenPick.urgent, ymd: whenPick.ymd, h: whenHour, n: whenLen } : null,
+      q: search.trim() || undefined,
+    });
+    setGuestAsk(null);
+    setProfile(null);                 // an RN Modal stays over a pushed screen
+    pushAfterSheet(router, '/login'); // once the sheet has gone (SHEET_EXIT_MS)
+  };
+  const visitorBook = (cl: any) => requireAccount('book', String(cl.id));
+  const visitorChat = (cl: any) => requireAccount('chat', String(cl.id));
+  // Signed in from the visitor's home: what they pressed, on this render's list
+  // (the resume effects above wait for the restored day to be drawn).
+  const actOnIntent = (it: GuestIntent) => {
+    const find = (id: string) => ALL_CLEANERS.find((c: any) => c.id === id || c.uid === id) ?? null;
+    const inList = (id: string) => filtered.find((x: any) => x.id === id) ?? null;
+    // Where it leads (lib/guestIntent, tested); here it is only carried out.
+    const step = resumeAction(it, {
+      bookable: whenOn && !!whenPick && !whenLate,
+      urgentCard: whenOn && !!whenPick?.urgent,
+      inList: (id) => !!inList(id),
+      freeThen: (id) => { const c = find(id); return !!c && !!whenFreeVerdict(c); },
+      boardRange: (ymd) => whenRangeOf({ urgent: false, ymd }),
+    });
+    switch (step.act) {
+      case 'bookAt': {
+        const c = inList(step.cleanerId) ?? find(step.cleanerId);
+        if (c) bookAtChosen(c);
+        return;
+      }
+      case 'taken':
+        showToast((t as any).guestResumeTaken ?? 'נותן השירות שבחרתם כבר לא פנוי בזמן הזה. הנה מי שפנוי', 'info');
+        return;
+      case 'book':
+      case 'chat': {
+        const c = find(step.cleanerId);
+        if (!c) { Alert.alert('', t.cleanerNotFound); return; }
+        if (step.act === 'chat') { setChatWith(c); return; }
+        setPrebookData(null); setBookingPreset(null); setBooking(c);
+        return;
+      }
+      case 'post':
+        openPostJobAt({ ymd: step.ymd, h: step.h, n: step.n, seq: Date.now() });
+        return;
+      case 'postNew':
+        openNewPostJob();
+        return;
+      case 'urgent':
+        if (step.preset && whenPick) {
+          urgentPresetRef.current = { date: whenPick.ymd === whenTodayYmd ? 'today' : 'tomorrow', h: whenHour, n: whenLen };
+        }
+        setUrgentOpen(true);
+        return;
+    }
+  };
+  actOnIntentRef.current = actOnIntent;
   const profileAtChosen = whenOn && !!profile && filtered.some((c: any) => c.id === profile.id);
   // The card is a filled blue card with white chips (Ofek, 22.12.2026: "לא
   // מספיק בולטת"). Fixed colours, not C.*: the high-contrast palette turns its
@@ -8336,7 +8710,7 @@ export default function HomeScreen() {
     </View>
   );
   const whenReasons = whenOn && !whenLate && filtered.length === 0 ? emptyReasons() : [];
-  const whenCard = myRole !== 'client' ? null : (
+  const whenCard = myRole !== 'client' && !visitor ? null : (
     <View style={{ gap: 10, marginBottom: 4 }}>
       {/* The shadow on an outer view of the same blue: on Android elevation
           casts nothing without a background, and on iOS overflow:hidden would
@@ -8429,9 +8803,21 @@ export default function HomeScreen() {
           {String(tw.whenLateOnly ?? 'אחרי {last} אפשר רק לשלוח בקשה דחופה לכולם').replace('{last}', hhOf(MAX_BOOKING_HOUR))}
         </T>
       )}
+      {/* A visitor's "who is free then" comes from the server (lib/publicProviders):
+          while it is on its way the card says so, and when it did not come it
+          says that — never "nobody is free". */}
+      {visitor && whenOn && whenPick && !whenLate && pubFree.pending && !pubFree.failed && (
+        <T accessibilityLiveRegion="polite" style={{ fontSize: 14, fontWeight: '800', color: C.textDark, textAlign: 'center' }}>{tw.whenLoading ?? 'בודקים מי פנוי…'}</T>
+      )}
+      {visitor && whenOn && whenPick && !whenLate && pubFree.failed && (
+        <T style={{ fontSize: 14, fontWeight: '800', color: C.textDark, textAlign: 'center' }}>
+          {tw.whenCheckFailed ?? 'לא הצלחנו לבדוק מי פנוי כרגע'}{' '}
+          <T onPress={pubFree.retry} accessibilityRole="button" style={{ color: C.blue, textDecorationLine: 'underline' }}>{tw.tryAgainBtn ?? 'נסה שוב'}</T>
+        </T>
+      )}
       {/* Not before the providers have loaded: an empty list then is no answer.
           When his own search or filters hide them, he is told so below. */}
-      {whenOn && whenPick && !whenLate && filtered.length === 0 && (cleanersLoaded || ALL_CLEANERS.length > 0) && (
+      {whenOn && whenPick && !whenLate && !visitorChecking && filtered.length === 0 && ((visitor ? pub.loaded : cleanersLoaded) || ALL_CLEANERS.length > 0) && (
         <View style={{ alignItems: 'center', gap: 2, paddingVertical: 4 }}>
           <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, textAlign: 'center' }}>
             {String(tw.whenNobody ?? 'אין כרגע מי שפנוי באזור שלך {day} ב-{at}').replace('{day}', whenDayPhrase(whenPick.ymd)).replace('{at}', hhOf(whenHour))}
@@ -8448,6 +8834,7 @@ export default function HomeScreen() {
       {whenOn && whenPick && whenUrgent && !urgentWaitShown && (
         <TouchableOpacity activeOpacity={0.85} accessibilityRole="button"
           onPress={() => {
+            if (visitor) { requireAccount('urgent'); return; }
             urgentPresetRef.current = { date: whenPick.ymd === whenTodayYmd ? 'today' : 'tomorrow', h: whenHour, n: whenLen };
             setUrgentOpen(true);
           }}
@@ -8464,7 +8851,7 @@ export default function HomeScreen() {
           </LinearGradient>
         </TouchableOpacity>
       )}
-      {whenOn && whenPick && !whenLate && filtered.length > 0 && (
+      {whenOn && whenPick && !whenLate && !visitorChecking && filtered.length > 0 && (
         <T style={{ fontSize: 14, fontWeight: '800', color: C.textDark, textAlign: 'right' }}>
           {String(tw.whenListLine ?? 'או לבחור מהרשימה מי שפנוי {day} בין {from} ל-{to}')
             .replace('{day}', whenDayPhrase(whenPick.ymd)).replace('{from}', hhOf(whenHour)).replace('{to}', hhOf((whenHour + whenLen) % 24))}
@@ -8504,6 +8891,8 @@ export default function HomeScreen() {
           const range = whenRangeOf({ urgent: false, ymd });
           setWhenPick(null);
           setTimeout(() => {
+            // A visitor: the ask, with the day and the start the post form would open on.
+            if (visitor) { requireAccount('post', undefined, range ? { urgent: false, ymd, ...datePickStart(range) } : null); return; }
             if (range) openPostJobAt({ ymd, ...datePickStart(range), seq: Date.now() });
             else openNewPostJob();
           }, SHEET_EXIT_MS);
@@ -8561,11 +8950,14 @@ export default function HomeScreen() {
                 ל-6–7 נקודות. שתי שורות קריאות תמיד; הטקסט המוגדל של המערכת
                 מוגבל ל-1.2 כדי שגם הן ייכנסו. */}
             <View
-              style={!slimHead
+              style={[!slimHead
                 ? { flexGrow: 4, flexShrink: 1, flexDirection: 'row', gap: 6, alignItems: 'stretch', paddingVertical: 2 }
-                : { flexGrow: 1, flexShrink: 1, flexBasis: 0, flexDirection: 'row', gap: 4, alignItems: 'stretch', paddingVertical: 2 }}
+                : { flexGrow: 1, flexShrink: 1, flexBasis: 0, flexDirection: 'row', gap: 4, alignItems: 'stretch', paddingVertical: 2 },
+                // The visitor's whole row mirrors with the menu's side.
+                visitor && flipSide && { flexDirection: 'row-reverse' }]}
             >
-              {/* הודעות */}
+              {/* הודעות — not for a visitor, who has no chats yet */}
+              {!visitor && (
               <TouchableOpacity
                 onPress={() => router.push('/messages')}
                 style={[s.hdrBtn, s.hdrBtnLight, !slimHead ? { flexGrow: 1, flexShrink: 0, minWidth: 44 } : { width: myRole === 'client' ? 44 : 40 }]}
@@ -8579,6 +8971,7 @@ export default function HomeScreen() {
                   </View>
                 )}
               </TouchableOpacity>
+              )}
 
               {/* "התפנה לי מקום" — she puts up room this week (lib/FreeSlotSheet).
                   Turquoise: the logo's colour, apart from the board's blue and
@@ -8610,16 +9003,38 @@ export default function HomeScreen() {
               {/* In the slim row it may shrink, so "Фильтр (2)" or "Filtrer (2)"
                   goes to two lines on a 360-point Android rather than run into
                   the logo: each side has about 144 points (review 21.12.2026). */}
-              {myRole === 'client' && (
+              {(myRole === 'client' || visitor) && (
                 <TouchableOpacity
                   onPress={() => setFilterVisible(true)}
-                  style={[s.hdrBtn, activeFilterCount > 0 ? { backgroundColor: C.blue } : s.hdrBtnLight, slimHead ? { flexShrink: 1, minWidth: 44, paddingHorizontal: 10 } : { flexGrow: 1, flexShrink: 0 }]}
+                  style={[s.hdrBtn, activeFilterCount > 0 ? { backgroundColor: C.blue } : s.hdrBtnLight, visitor ? { flexGrow: 1, flexBasis: 0, flexShrink: 1 } : slimHead ? { flexShrink: 1, minWidth: 44, paddingHorizontal: 10 } : { flexGrow: 1, flexShrink: 0 }]}
                   accessibilityRole="button"
                   accessibilityLabel={activeFilterCount > 0 ? trNow('a11yFiltersActive', { label: t.filterBtn, n: activeFilterCount }) : t.filterBtn}
                 >
                   <T style={[s.hdrBtnText, { color: activeFilterCount > 0 ? '#fff' : C.blueDark }]} numberOfLines={2} maxFontSizeMultiplier={1.2}>
                     {stripEmoji(t.filterBtn)}{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
                   </T>
+                </TouchableOpacity>
+              )}
+
+              {/* The visitor's two, as on the website: "נותן שירות?" (a sample of
+                  the providers' screen, app/providers) and "כניסה או הרשמה". The
+                  three share the row alike, and a long label takes two lines. */}
+              {visitor && (
+                <TouchableOpacity
+                  onPress={() => router.push('/providers' as any)}
+                  style={[s.hdrBtn, { backgroundColor: '#EAF3FC', borderWidth: 1.5, borderColor: '#B5D4F4', flexGrow: 1, flexBasis: 0, flexShrink: 1, paddingHorizontal: 6 }]}
+                  accessibilityRole="button"
+                >
+                  <T style={[s.hdrBtnText, { color: '#185FA5', textAlign: 'center' }]} numberOfLines={2} maxFontSizeMultiplier={1.2}>{(t as any).guestProviderBtn ?? 'נותן שירות?'}</T>
+                </TouchableOpacity>
+              )}
+              {visitor && (
+                <TouchableOpacity
+                  onPress={() => router.push('/login' as any)}
+                  style={[s.hdrBtn, { backgroundColor: '#185FA5', flexGrow: 1, flexBasis: 0, flexShrink: 1, paddingHorizontal: 6 }]}
+                  accessibilityRole="button"
+                >
+                  <T style={[s.hdrBtnText, { color: '#fff', textAlign: 'center' }]} numberOfLines={2} maxFontSizeMultiplier={1.2}>{(t as any).guestLoginBtn ?? 'כניסה או הרשמה'}</T>
                 </TouchableOpacity>
               )}
             </View>
@@ -8723,7 +9138,7 @@ export default function HomeScreen() {
                 board's legend (instead of a box over the jobs), for a client what
                 the "when" card and the cleaner cards are. */}
             <View style={{ flexDirection: flipSide ? 'row-reverse' : 'row', alignItems: 'center', gap: 8 }}>
-            {!!myRole && (
+            {(!!myRole || visitor) && (
               <TouchableOpacity onPress={() => setBoardHelpOpen(true)} style={[s.hdrBtn, { backgroundColor: C.blue, paddingHorizontal: 16 }]} accessibilityRole="button">
                 <T style={s.hdrBtnText} numberOfLines={1} maxFontSizeMultiplier={1.2}>{(t as any).boardHelpBtn ?? 'הסבר'}</T>
               </TouchableOpacity>
@@ -8775,7 +9190,9 @@ export default function HomeScreen() {
             // Follows the app's theme, not the phone's. See lib/mapStyle.
             customMapStyle={themeDark ? MAP_STYLE_DARK : MAP_STYLE_LIGHT}
             userInterfaceStyle={themeDark ? 'dark' : 'light'}
-            initialRegion={REGION_DEFAULTS.all} showsUserLocation={false} showsMyLocationButton={false} onRegionChangeComplete={setMapRegion}
+            initialRegion={REGION_DEFAULTS.all} showsUserLocation={false} showsMyLocationButton={false}
+            onRegionChangeComplete={(r: any, d: any) => { setMapRegion(r); if (d?.isGesture) visitorMapFitted.current = true; }}
+            onMapReady={() => setMapReady(true)}
             // No +/− buttons, as on the website: Android draws Google's by default; a pinch zooms.
             zoomControlEnabled={false}
             // A tap on the map itself, not on a pin, lets go of the picked job.
@@ -8834,7 +9251,12 @@ export default function HomeScreen() {
               const padLng = (mapRegion?.longitudeDelta || 4) * 0.6;
               const cLat = mapRegion?.latitude  ?? REGION_DEFAULTS.all.latitude;
               const cLng = mapRegion?.longitude ?? REGION_DEFAULTS.all.longitude;
-              return mapFiltered.filter((c: any) =>
+              // A visitor's providers sit on their town's centre: fanned out, as
+              // on the website, so each one can be tapped.
+              const pins = visitor
+                ? spreadStacked(mapFiltered, (c: any) => ({ lat: c.lat, lng: c.lng })).map(p => ({ ...p.item, lat: p.lat, lng: p.lng }))
+                : mapFiltered;
+              return pins.filter((c: any) =>
                 Math.abs(c.lat - cLat) <= padLat && Math.abs(c.lng - cLng) <= padLng
               ).slice(0, 80);
             })().map(c => (
@@ -8867,8 +9289,10 @@ export default function HomeScreen() {
           ref={flatListRef}
           style={s.list} data={myRole === 'cleaner' ? jobBoard : filtered} keyExtractor={i => i._id || i.id}
           // The ring on the card picked on the map lives outside `data`.
-          extraData={pickedJobId}
-          contentContainerStyle={{ padding: 10, gap: 10, paddingBottom: insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16 }}
+          // The visitor's cards dim while "who is free" is on its way.
+          extraData={visitor ? `${pickedJobId}|${pubFree.pending}` : pickedJobId}
+          // A visitor's last card clears the language button (LangFab).
+          contentContainerStyle={{ padding: 10, gap: 10, paddingBottom: visitor ? Math.max(insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16, insets.bottom + 72) : insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16 }}
           showsVerticalScrollIndicator={false}
           initialNumToRender={6}
           maxToRenderPerBatch={5}
@@ -8919,7 +9343,13 @@ export default function HomeScreen() {
             </View>
           ) : whenCard}
           // With a day chosen the card above says who is free, or that nobody is.
-          ListEmptyComponent={whenOn ? null : myRole === 'cleaner' ? (
+          // A visitor's list that did not come: try again or sign in — never
+          // "no providers" (before the server takes the app's marker, 403).
+          ListEmptyComponent={visitor && pub.error && pub.cleaners.length === 0
+            ? <VisitorListFailed onRetry={pub.retry} onLogin={() => router.push('/login' as any)} />
+            : visitor && pub.loading && pub.cleaners.length === 0
+              ? <ActivityIndicator style={{ marginTop: 40 }} size="large" color={C.blue} />
+              : whenOn ? null : myRole === 'cleaner' ? (
             <View style={{ alignItems: 'center', marginTop: 50, paddingHorizontal: 24 }}>
               <T style={[s.empty, { marginBottom: 6 }]}>{(t as any).noJobsTitle ?? 'אין עבודות זמינות כרגע'}</T>
               <T style={{ fontSize: 13, color: C.textSub, textAlign: 'center' }}>{(t as any).noJobsSub ?? 'ברגע שלקוח יפרסם ניקיון — הוא יופיע כאן'}</T>
@@ -9045,23 +9475,31 @@ export default function HomeScreen() {
                   </TouchableOpacity>
                 );
               }
-            : ({ item: c }) => (
+            : ({ item: c }) => {
+            // A visitor's "הזמן", chat and opening ask for an account first; the
+            // profile opens as it is (no reviews to scroll to).
+            const card = (
             <CleanerCard
               cleaner={c} isSel={selected === c.id} onSelect={handleSelectCleaner}
-              onProfile={(c: any) => { setProfileReviews(false); setProfile(c); }} onReviews={openProfileReviews} onBook={onBookCard} onChat={setChatWith}
+              onProfile={(c: any) => { setProfileReviews(false); setProfile(c); }} onReviews={visitor ? (cl: any) => { setProfileReviews(false); setProfile(cl); } : openProfileReviews} onBook={visitor ? visitorBook : onBookCard} onChat={visitor ? visitorChat : setChatWith}
               atChosenTime={whenOn}
               isPending={pendingCleanerIds.has(c.id)}
               onShowOnMap={handleShowOnMap} onEnlarge={setEnlargedPhoto}
-              onBookSlot={(cl: any, f: { date: string; s: number; e: number }) => { setPrebookData(null); setBookingPreset({ date: f.date, s: f.s, e: f.e }); setBooking(cl); }}
+              onBookSlot={visitor ? visitorBook : (cl: any, f: { date: string; s: number; e: number }) => { setPrebookData(null); setBookingPreset({ date: f.date, s: f.s, e: f.e }); setBooking(cl); }}
               askedQuery={searchQ} askedTypes={filterTypes}
             />
-          )}
+            );
+            // While the visitor's "who is free" is on its way: the last answer, dimmed.
+            return visitor && whenOn && !whenLate && pubFree.pending ? <View style={{ opacity: 0.55 }}>{card}</View> : card;
+          }}
         />
       </View>
+      {visitor && <LangFab />}
 
       {/* פרסום עבודה פתוחה (לקוח) */}
       {/* Keyed: switching between editing a job and posting a new one starts
           from a clean form, not from the other one's fields. */}
+      {!visitor && (
       <PostJobModal
         key={postJobKey}
         visible={postJobOpen}
@@ -9074,6 +9512,7 @@ export default function HomeScreen() {
         // job sent clears the "when" card's choice: it is done with.
         onPosted={edited => { if (!edited) setWhenPick(null); showToast(edited ? ((t as any).jobEditedOk ?? 'המודעה עודכנה.') : ((t as any).requestSentToast ?? 'הבקשה נשלחה')); }}
       />
+      )}
 
       <CleanerProfile
         cleaner={profile}
@@ -9082,10 +9521,15 @@ export default function HomeScreen() {
         // A day chosen on the "when" card: the profile's "הזמן" books that time
         // too, and the profile speaks about that time — for a provider the list
         // shows free then, which is where a profile opens from.
-        onBook={profileAtChosen ? bookAtChosen : setBooking}
+        onBook={visitor ? visitorBook : profileAtChosen ? bookAtChosen : setBooking}
         atChosenTime={profileAtChosen}
-        onChat={setChatWith}
+        onChat={visitor ? visitorChat : setChatWith}
         initialShowReviews={profileReviews}
+        visitor={visitor}
+        // The visitor's ask over the profile, inside its Modal (iOS shows no
+        // second Modal over a pageSheet); Android back closes the ask first.
+        askNode={visitor && guestAsk && profile ? <GuestAskOverlay onLogin={askLogin} onClose={() => setGuestAsk(null)} /> : null}
+        onAskBack={() => setGuestAsk(null)}
         // The full-size viewer below was built and never wired to anything —
         // `setPhotoViewerOpen(true)` had no callers at all. Tapping a gallery
         // photo now opens it, matching the web.
@@ -9100,6 +9544,14 @@ export default function HomeScreen() {
         <FreeSlotSheet visible={freeSheetOpen} onClose={() => setFreeSheetOpen(false)} uid={auth.currentUser?.uid || ''} mine={myFreeDoc} />
       )}
 
+      {/* A visitor's ask, anywhere but over the profile (that one is inside it). */}
+      {visitor && (
+        <Modal visible={!!guestAsk && !profile} transparent animationType="fade" onRequestClose={() => setGuestAsk(null)}>
+          <GuestAskOverlay onLogin={askLogin} onClose={() => setGuestAsk(null)} />
+        </Modal>
+      )}
+
+      {!visitor && (
       <BookingModal
         cleaner={booking}
         visible={!!booking}
@@ -9111,7 +9563,8 @@ export default function HomeScreen() {
           if (nb) setMyBookings(prev => [nb, ...prev]);
         }}
       />
-      <ChatModal      cleaner={chatWith} visible={!!chatWith} onClose={() => setChatWith(null)} />
+      )}
+      {!visitor && <ChatModal      cleaner={chatWith} visible={!!chatWith} onClose={() => setChatWith(null)} />}
       <AccessibilityModal visible={a11yOpen} onClose={() => setA11yOpen(false)} />
 
       {/* מציג תמונת מנקה במסך מלא */}
@@ -9173,7 +9626,8 @@ export default function HomeScreen() {
                     [(t as any).helpFormTitle ?? 'בטופס ההזמנה', C.textDark, (t as any).helpForm ?? 'שואלים כמה חדרים יש בבית, ומספר השעות מתמלא לבד (אפשר לשנות). בפרסום עבודה ובהזמנה ישירה בוחרים גם פעם אחת או ניקיון קבוע: אותו נותן שירות כל שבוע או כל חודש, באותו יום ובאותה שעה.'],
                     [(t as any).helpCleanersTitle ?? 'נותני השירות ברשימה', '#047857', (t as any).helpCleaners ?? 'כאן בוחרים בעצמכם את נותן השירות שהכי מתאים לכם. כל כרטיס מציג מחיר לשעה, עיר וסוגי ניקיון ונקודה ירוקה מסמנת מי פנוי עכשיו, או בזמן שבחרתם. מהכרטיס אפשר לפתוח צ\'אט ופרופיל או להזמין ישירות ונותן השירות מאשר את ההזמנה'],
                     // The filter is skipped while a day is chosen on the card (freeOnly && !whenOn).
-                    [(t as any).freeFilterShort ?? 'פנויים השבוע', FREE_TEAL_TEXT, `${(t as any).freeFilterExplain ?? 'ב"סינון" מסמנים "פנויים השבוע" ורואים רק נותני שירות באזור שלך שהתפנה להם מקום השבוע, מהקרוב לרחוק. לוחצים על הכרטיס ומזמינים ישר לשעה הפנויה.'} ${(t as any).freeFilterWhenNote ?? 'זה עובד כשלא נבחר יום למעלה.'}`],
+                    // Not for a visitor, whose filter has no such row (the website's).
+                    ...(visitor ? [] : [[(t as any).freeFilterShort ?? 'פנויים השבוע', FREE_TEAL_TEXT, `${(t as any).freeFilterExplain ?? 'ב"סינון" מסמנים "פנויים השבוע" ורואים רק נותני שירות באזור שלך שהתפנה להם מקום השבוע, מהקרוב לרחוק. לוחצים על הכרטיס ומזמינים ישר לשעה הפנויה.'} ${(t as any).freeFilterWhenNote ?? 'זה עובד כשלא נבחר יום למעלה.'}`] as [string, string, string]]),
                   ] as [string, string, string][]).map(([title, colour, body]) => (
                     <View key={title} style={{ gap: 3 }}>
                       <T style={{ fontSize: 15, fontWeight: '900', color: colour, textAlign: 'center' }}>{title}</T>
@@ -9202,6 +9656,7 @@ export default function HomeScreen() {
       </Modal>
 
       {/* ── הזמנות קודמות (חזרה על הזמנה קודמת) ── */}
+      {!visitor && (
       <QuickRebookModal
         visible={quickRebookOpen}
         onClose={() => setQuickRebookOpen(false)}
@@ -9212,6 +9667,7 @@ export default function HomeScreen() {
         onBook={(cleaner, prevB) => { setQuickRebookOpen(false); setPrebookData(prevB || null); setTimeout(() => setBooking(cleaner), SHEET_EXIT_MS); }}
         onHistory={() => { setQuickRebookOpen(false); setTimeout(() => router.push({ pathname: '/profile', params: { section: 'history' } }), SHEET_EXIT_MS); }}
       />
+      )}
 
       <Toast msg={toastMsg} visible={toastVisible} type={toastType} />
       <DrawerMenu
@@ -9225,6 +9681,10 @@ export default function HomeScreen() {
         onSupport={() => router.push('/support')}
         onAccessibility={() => { setDrawer(false); setTimeout(() => setA11yOpen(true), SHEET_EXIT_MS); }}
         onDiary={myRole === 'cleaner' ? () => router.push('/diary' as any) : undefined}
+        visitor={visitor}
+        onLogin={() => router.push('/login' as any)}
+        onRegister={() => router.push('/register')}
+        onProviders={() => router.push('/providers' as any)}
       />
 
       {/* Advanced Filter Modal — the website's filter: a sheet from the bottom with
@@ -9246,6 +9706,8 @@ export default function HomeScreen() {
             {/* "פנויים השבוע" (Ofek, 21.11.2026): here rather than on the main
                 screen — only who put up room this week, nearest first. What it
                 means is in "הסבר". */}
+            {/* Not for a visitor: the public list carries no openings (the website's). */}
+            {!visitor && (
             <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', backgroundColor: FREE_TEAL_BG, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, borderWidth: 1.5, borderColor: FREE_TEAL }}>
               <T style={{ fontSize: 14, fontWeight: '900', color: FREE_TEAL_TEXT }}>{(t as any).freeFilterShort ?? 'פנויים השבוע'}</T>
               <Switch
@@ -9256,6 +9718,7 @@ export default function HomeScreen() {
                 accessibilityLabel={(t as any).freeFilterBtn ?? 'התפנה מקום השבוע'}
               />
             </View>
+            )}
 
             {/* ── חיפוש לפי עיר ───────────────────────────────────────────── */}
             <View style={{ zIndex: 50 }}>
@@ -9807,6 +10270,7 @@ export default function HomeScreen() {
       )}
 
       {/* ── מודל ניקוי דחוף ── */}
+      {!visitor && (
       <Modal visible={urgentOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={closeUrgentSheet}>
         <SafeAreaView style={[{ flex: 1, backgroundColor: C.bluePale }, modalTop(insets)]}>
           {/* Header */}
@@ -10063,6 +10527,7 @@ export default function HomeScreen() {
           </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
+      )}
 
       {/* ── מודל דיווח ── */}
       <Modal visible={reportOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setReportOpen(false)}>

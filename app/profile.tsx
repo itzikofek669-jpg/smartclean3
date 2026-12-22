@@ -97,6 +97,7 @@ import { TRANSLATE_LAST } from '../lib/chatTranslate';
 import { toEnd, useStickToEnd } from '../lib/useStickToEnd';
 import { setTranslateConsent, useTranslateConsent } from '../lib/translateConsent';
 import { translator } from '../lib/translateMessage';
+import { toFront } from '../lib/authRoute';
 
 /** A city key in the screen's language — own keys only, so typed text such as
  *  "__proto__" can't come back as an object and crash the render (review 26.11.2026). */
@@ -548,7 +549,9 @@ export default function ProfileScreen() {
     await SecureStore.deleteItemAsync('remember_pass').catch(() => {});
     // The account is gone on the server; this device only forgets it.
     await signOutOfDevice().catch(() => {});
-    router.replace('/');
+    // The visitor's home with nothing under it: this screen and the signed-in
+    // home stayed mounted under a plain replace (lib/authRoute).
+    toFront(router);
     Alert.alert('', tx.deleteAccountDone);
   };
   const confirmDeleteAccount = () => {
