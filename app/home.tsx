@@ -9566,16 +9566,19 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 </ScrollView>
               ) : (
                 <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ padding: 16, gap: 14 }} persistentScrollbar>
-                  {/* Four lines, in Ofek's words (22.12.2026, as the website's
-                      window): the urgent request, a job for another date, the
-                      list, payment — a coloured head, then the line. */}
+                  {/* Ofek's words (22.12.2026, as the website's window): the urgent
+                      request, a job for another date, the list, payment — a
+                      coloured head, then the line, all centred. "פנויים השבוע"
+                      is back between them for whoever is signed in: the filter
+                      has no such row for a visitor. */}
                   {([
                     ['#6D28D9', (t as any).helpUrgentHead ?? 'ניקיון דחוף – להיום או מחר:', (t as any).helpUrgentBody ?? 'הבקשה נשלחת לכל נותני השירות הזמינים באזור והראשון שמאשר מתאם איתכם בצ\'אט.'],
                     [C.blue, (t as any).helpOtherHead ?? 'ניקיון בזמן אחר – לתאריך אחר:', (t as any).helpOtherBody ?? 'מפרסמים את העבודה לכל נותני השירות באזור בלי לבחור מראש ומי שמאשר אותה מתאם איתכם בצ\'אט.'],
                     ['#047857', (t as any).helpListHead ?? 'נותני השירות ברשימה –', `${(t as any).helpListBody ?? 'בכל כרטיס מופיעים מחיר לשעה, עיר, סוגי ניקיון שנותן השירות מציע ונקודה ירוקה לזמינות.'}\n${(t as any).helpListMore ?? 'אפשר לפתוח צ\'אט לתיאום ולהזמין אותו ישירות.'}`],
+                    ...(visitor ? [] : [[FREE_TEAL_TEXT, `${(t as any).freeFilterShort ?? 'פנויים השבוע'} –`, `${(t as any).freeFilterExplain ?? 'ב"סינון" מסמנים "פנויים השבוע" ורואים רק נותני שירות באזור שלך שהתפנה להם מקום השבוע, מהקרוב לרחוק. לוחצים על הכרטיס ומזמינים ישר לשעה הפנויה.'} ${(t as any).freeFilterWhenNote ?? 'זה עובד כשלא נבחר יום למעלה.'}`] as [string, string, string]]),
                     [C.textDark, (t as any).helpPayHead ?? 'תשלום –', (t as any).helpPayBody ?? 'ישירות לנותן השירות באחת הדרכים שמופיעות בכרטיס שלו.'],
                   ] as [string, string, string][]).map(([colour, head, body]) => (
-                    <T key={head} style={{ fontSize: 14, color: C.textDark, lineHeight: 22, textAlign: 'right' }}>
+                    <T key={head} style={{ fontSize: 14, color: C.textDark, lineHeight: 22, textAlign: 'center' }}>
                       {'• '}<T style={{ fontWeight: '900', color: colour }}>{head}</T><T>{` ${body}`}</T>
                     </T>
                   ))}
