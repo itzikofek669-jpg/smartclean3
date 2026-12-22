@@ -46,7 +46,7 @@ export type NotifyEvent =
  * were skipped. Never throws: whatever happened already happened, whether or
  * not a phone buzzes about it.
  */
-export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: number; ok?: boolean; status?: number; why?: string; note?: string; quiet?: boolean; offHours?: boolean; reached?: string[] }> {
+export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: number; ok?: boolean; status?: number; why?: string; note?: string; quiet?: boolean; offHours?: boolean; asked?: number; reached?: string[] }> {
   // `ok`: the server took the request — for an event that does something
   // (series_cancel), whether it was done.
   const none = { sent: 0, skipped: 0, ok: false };
@@ -82,7 +82,8 @@ export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: n
     // `quiet`: an urgent request sent between 20:00 and 08:00 Israel time —
     // the server rang nobody on purpose (lib/urgentRequest urgentPushQuiet).
     // `offHours`: everyone asked for is off duty right now, so nobody was rung.
-    // `reached`: for an urgent request, who the server actually rang.
+    // `reached`: for an urgent request, who the server actually rang; `asked`:
+    // how many it meant to — those asked for, less the busy, far or off duty.
     return {
       ok: true,
       sent: Number(body?.sent) || 0,
@@ -90,6 +91,7 @@ export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: n
       quiet: body?.note === 'quiet-hours',
       offHours: body?.note === 'off_hours',
       ...(typeof body?.note === 'string' ? { note: body.note } : {}),
+      ...(typeof body?.asked === 'number' ? { asked: body.asked } : {}),
       ...(Array.isArray(body?.reached) ? { reached: body.reached.filter((u: unknown): u is string => typeof u === 'string') } : {}),
     };
   } catch (err) {

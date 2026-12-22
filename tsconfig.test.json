@@ -16,6 +16,8 @@
     "lib/bookingSlot.ts",
     "lib/calendarPush.ts",
     "lib/urgentRequest.ts",
+    "lib/urgentReach.ts",
+    "lib/townLookup.ts",
     "lib/bookingActions.ts",
     "lib/bookingOrigin.ts",
     "lib/mapStyle.ts",

@@ -109,8 +109,10 @@ import FreeSlotSheet, { FREE_TEAL, FREE_TEAL_BG, FREE_TEAL_TEXT, freeWhen, freeD
 import { cityFromAddress } from '../lib/cityFromAddress';
 import {
   LANGUAGE_FLAGS, groupConsecutiveDays, normalizeLanguages, workDaysFromAvailability,
-  workingHoursVerdict, worksAt, bookableStarts, freeStretches, busyWindowsOn, isOnShiftNow, ringsNow,
+  workingHoursVerdict, bookableStarts, freeStretches, busyWindowsOn, isOnShiftNow,
 } from '../lib/cleanerTraits';
+import { urgentReach, type ReachProfile } from '../lib/urgentReach';
+import { lookUpTown } from '../lib/townLookup';
 import { filterBoard, nearestCity } from '../lib/jobSearch';
 import { notify } from '../lib/notify';
 import { SeriesPreview, SeriesDateChips, seriesHeadline } from '../lib/SeriesUI';
@@ -5155,8 +5157,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const [myCleanerCoords, setMyCleanerCoords] = useState<{ lat: number; lng: number } | null>(null);
   // מה שהחלון הקופץ של בקשה דחופה צריך לדעת על המנקה עצמה. ref ולא state: המאזין
   // לבקשות מוקם פעם אחת, ו-state בתוכו היה נשאר בערך של רגע ההקמה.
-  const myUrgentProfileRef = useRef<{ availability: unknown; availabilitySet: boolean; pushOffHours?: boolean; coords: { lat: number; lng: number } | null; maxKm: number; price: number }>(
-    { availability: undefined, availabilitySet: false, coords: null, maxKm: 30, price: 0 },
+  const myUrgentProfileRef = useRef<ReachProfile & { availability: unknown; availabilitySet: boolean; coords: { lat: number; lng: number } | null }>(
+    { availability: undefined, availabilitySet: false, coords: null },
   );
   const myNameRef = useRef('');
 
@@ -5972,16 +5974,20 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // phone's GPS fix — or at a fixed point in Tel Aviv when location was off
       // — and the address the client typed was ignored: ordering from the
       // office for a home in another town alerted the cleaners around the
-      // office, and none near the home. The town in the address decides; the
-      // phone's own position is used only when it is in that town (it is then
-      // the more exact of the two), or when the address names no known town.
+      // office, and none near the home. The town in the address decides, as on
+      // the website; one the table does not list is looked up by name
+      // (lib/townLookup). The phone's own position only when that finds
+      // nothing. (It used to win over the town when within 15 km of it — a
+      // neighbouring town, for the range check.)
       const jobCity = cityFromAddress(urgentAddress, CITY_COORDS);
       const jobTown = jobCity ? CITY_COORDS[jobCity] : undefined;
-      const jobAt: { lat: number; lng: number } | null = jobTown && userCoords
-        ? (getDistanceKm(userCoords.lat, userCoords.lng, jobTown.lat, jobTown.lng) <= 15 ? userCoords : jobTown)
-        : (jobTown ?? userCoords ?? null);
-      const clientLat = jobAt?.lat ?? 32.08;
-      const clientLng = jobAt?.lng ?? 34.78;
+      let jobAt: { lat: number; lng: number } | null = jobTown ?? null;
+      if (!jobAt && jobCity) jobAt = await lookUpTown(jobCity, { 'User-Agent': 'A&M CleanApp/1.0' });
+      if (!jobAt) jobAt = userCoords;
+      // Rounded as every public position, once: the point the request stores is
+      // the one each provider's range is measured from — here, on the website,
+      // in her own app's window and on the server alike.
+      if (jobAt) jobAt = { lat: publicCoord(jobAt.lat), lng: publicCoord(jobAt.lng) };
       setUrgentFoundName('');   // a new request: the last one's "found" card is over
       try {
         const snap = await getDoc(doc(db, 'users', uid));
@@ -6025,7 +6031,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         addrCity: cityFromAddress(urgentAddress, CITY_COORDS),
         // No position at all (no known town, no GPS): none is written, rather
         // than a made-up one that puts the job in the wrong place on every board.
-        ...(jobAt ? { lat: publicCoord(clientLat), lng: publicCoord(clientLng) } : {}),
+        ...(jobAt ? { lat: jobAt.lat, lng: jobAt.lng } : {}),
         date: urgentDate, dateStr,
         startTime: `${hh}:${mm}`,
         hours: urgentHours,
@@ -6064,88 +6070,18 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         const cleanersSnap = await getDocs(query(collection(db,'users'), where('role','==','cleaner')));
         const notified: string[] = [];
         const ring: string[] = []; // מתוך notified — מי שגם עובד/ת בשעות האלה
-        const noLocation = !jobAt; // אין מיקום — שלח לכולם
-
-        // ── מנקים שכבר תפוסים בניקיון אחר בשעות החופפות לדחוף — לא נשלח להם פוש ──
-        const urgentStart = new Date(`${dateStr}T${hh}:${mm}`);
-        const urgentEnd   = new Date(urgentStart.getTime() + urgentHours * 3600000);
-        const busyByCleaner: Record<string, boolean> = {};
-        // Busy cleaners come from each cleaner's own `busySlots`, which they
-        // derive from their live bookings and publish on their user document.
-        //
-        // This used to query `bookings where bookingDate == today` — every
-        // booking that day, belonging to everyone. The rules deny that, and
-        // correctly so: those documents carry other clients' addresses and
-        // phone numbers. It was wrapped in a bare try/catch, so the denial was
-        // invisible and `busyByCleaner` simply stayed empty — the urgent push
-        // went to every cleaner including the ones already working.
-        //
-        // `busySlots` exists precisely so nobody has to read other people's
-        // bookings to check availability (see the header of firestore.rules).
-        // The cleaner documents are already in hand from the query above, so
-        // this also costs one fewer round trip.
-        for (const cd of cleanersSnap.docs) {
-          const slots: { from?: string; until?: string }[] = (cd.data() as any)?.busySlots || [];
-          for (const s of slots) {
-            const bStart = new Date(String(s?.from ?? ''));
-            const bEnd   = new Date(String(s?.until ?? ''));
-            if (isNaN(bStart.getTime()) || isNaN(bEnd.getTime())) continue;
-            if (urgentStart < bEnd && urgentEnd > bStart) { busyByCleaner[cd.id] = true; break; }
-          }
-        }
-
+        // בטווח שהגדיר/ה, בתקציב ולא בעבודה באותה שעה — והטלפון מצלצל רק בשעות
+        // שהוא/היא עובד/ת (lib/urgentReach, אותו קובץ באתר). השעות לפי ישראל.
+        const slot = { dateStr, startTime: `${hh}:${mm}`, hours: urgentHours, maxPrice: urgentMaxPrice };
+        const nowIL = israelNow();
         for (const cd of cleanersSnap.docs) {
           const cData = cd.data();
-          // מי שהמנהל חסם לא מקבלת בקשות (סקירה 20.12.2026).
-          if (cData.blocked === true) continue;
-
-          // מרחק ההגעה המקסימלי שהמנקה בחר/ה בהרשמה (ברירת מחדל 30 ק"מ אם לא הוגדר)
-          const cleanerMaxKm = Number(cData.maxDistance) > 0 ? Number(cData.maxDistance) : 30;
-
-          // בדוק מרחק — אם אין מיקום ללקוח או למנקה, שלח בכל מקרה
-          let inRange = noLocation;
-          if (!noLocation) {
-            // lat/lng מהפרופיל, ואם אין — נגזרים מהעיר/אזורי העבודה.
-            //
-            // קודם זה חיפש התאמה במערך הדמו הקשיח CLEANERS, כלומר מיקומו של
-            // מנקה אמיתי נקבע לפי פרופיל מומצא שבמקרה חלק איתו עיר. getCoordsForCleaner
-            // עושה את אותו הדבר נכון, מול טבלת הערים, ולא תלוי בנתוני דמו.
-            let cLat = cData.lat;
-            let cLng = cData.lng;
-            if (!cLat || !cLng) {
-              const coords = getCoordsForCleaner(cData);
-              if (coords) { cLat = coords.lat; cLng = coords.lng; }
-            }
-            if (cLat && cLng) {
-              // שולחים רק אם הלקוח בתוך טווח ההגעה שהמנקה בחר/ה
-              inRange = getDistanceKm(clientLat, clientLng, cLat, cLng) <= cleanerMaxKm;
-            } else {
-              inRange = true; // אין מיקום למנקה — שלח לו בכל מקרה
-            }
-          }
-
-          if (!inRange) continue;
-
-          // סינון לפי טווח מחיר — שולחים רק למנקה שמחירו לשעה ≤ הסכום המקסימלי שהלקוח בחר
-          const cPrice = Number(cData.price || 0);
-          if (cPrice > 0 && cPrice > urgentMaxPrice) continue;
-
-          // מנקה תפוס בניקיון אחר בשעות החופפות — לא לשלוח לו פוש
-          if (busyByCleaner[cd.id]) continue;
-
+          const at = getCoordsForCleaner(cData);
+          const km = jobAt ? getDistanceKm(jobAt.lat, jobAt.lng, at.lat, at.lng) : null;
+          const reach = urgentReach(cData, km, slot, nowIL);
+          if (reach === 'no') continue;
           notified.push(cd.id);
-
-          // מנקה שהגדיר שאינו עובד ביום הזה, או לא בשעות האלה, לא מקבל פוש.
-          // הבקשה עדיין מופיעה לו בלוח — רק ההתראה נחסכת. מי שלא הגדיר שעות
-          // בכלל ממשיך לקבל, אחרת זה היה משתיק את כל מי שדילג על השלב הזה
-          // בהרשמה. ההחלטה עצמה יושבת ב-lib/cleanerTraits, משותפת עם האתר.
-          if (!worksAt(cData.availability, targetDate.getDay(), urgentHour, urgentHours, cData.availabilitySet === true)) continue;
-          // וגם לא מי שלא עובד/ת עכשיו — יום שלא עובדים בו, או לפני/אחרי השעות שהוגדרו
-          // להיום (אופק, 5.11.2026). הטלפון שקט, והבקשה מחכה בלוח. בלי שעות = עובד/ת.
-          // …unless she allowed alerts outside her hours in her profile (29.11.2026).
-          if (!ringsNow(cData, new Date())) continue;
-
-          ring.push(cd.id);
+          if (reach === 'ring') ring.push(cd.id);
         }
 
         // בעריכה: רק מי שעוד לא קיבל התראה על הבקשה הזאת (lib/urgentRequest).
@@ -6175,7 +6111,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             .then(r => {
               const q = !!r.quiet;   // the server's clock had already passed 20:00
               // The server left everyone out as off duty right now: no phone to ring.
-              const asked = r.offHours ? 0 : plan.push.length;
+              const asked = r.offHours ? 0 : r.asked ?? plan.push.length;
               setUrgentAlertInfo(cur => (cur && cur.id === reqRef.id ? { ...cur, asked, sent: r.sent, skipped: r.skipped, quiet: q } : cur));
               announceUrgentAlert(urgentAlertOutcome(asked, r.sent, alertedBefore, r.skipped, q));
               return r.sent > 0 ? updateDoc(reqDoc, { pushedCleaners: urgentAlertedAfter(plan, editCtx, r.sent, r.reached) }) : undefined;
@@ -7270,8 +7206,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             availabilitySet: data.availabilitySet === true,
             pushOffHours: data.pushOffHours === true,
             coords,
-            maxKm: Number(data.maxDistance) > 0 ? Number(data.maxDistance) : 30,
+            maxDistance: data.maxDistance,
             price: Number(data.price || 0),
+            busySlots: data.busySlots,
+            blocked: data.blocked === true,
           };
         }
 
@@ -8043,20 +7981,13 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         // 20:00–08:00: no push, and so no full-screen window either — the request
         // is on her board, where she sees it (lib/urgentRequest urgentPushQuiet).
         if (urgentPushQuiet(israelNow())) return false;
-        // ומחוץ לשעות שהיא הגדירה להיום — כמו הפוש.
-        if (!ringsNow(me, new Date())) return false;
         const start = hourOfTime(r.startTime);
-        if (r.dateStr && Number.isFinite(start)) {
-          if (!urgentStartAllowed(start)) return false;
-          const [yy, mo, dd] = String(r.dateStr).split('-').map(Number);
-          const day = new Date(yy, (mo || 1) - 1, dd || 1).getDay();
-          if (!worksAt(me.availability, day, start, Number(r.hours) || 2, me.availabilitySet)) return false;
-        }
-        if (me.coords && typeof r.lat === 'number' && typeof r.lng === 'number'
-            && getDistanceKm(me.coords.lat, me.coords.lng, r.lat, r.lng) > me.maxKm) return false;
-        const ceiling = Number(r.maxPrice || 0);
-        if (me.price > 0 && ceiling > 0 && me.price > ceiling) return false;
-        return true;
+        if (Number.isFinite(start) && !urgentStartAllowed(start)) return false;
+        // Range, price, hours, and the hours she is at work or blocked in her
+        // diary — the push's own test (lib/urgentReach).
+        const at = getJobCoords(r);
+        const km = at && me.coords ? getDistanceKm(me.coords.lat, me.coords.lng, at.lat, at.lng) : null;
+        return urgentReach(me, km, { dateStr: String(r.dateStr ?? ''), startTime: String(r.startTime ?? ''), hours: Number(r.hours) || 2, maxPrice: Number(r.maxPrice || 0) }, israelNow()) === 'ring';
       };
       for (const req of fresh.filter(forMe)) {
         // An earlier one's bookings read may have let this one go meanwhile.

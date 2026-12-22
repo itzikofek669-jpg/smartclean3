@@ -93,7 +93,7 @@ export const CITY_COORDS: Record<string, { lat: number; lng: number }> = {
   'כפר ורדים': { lat: 32.995, lng: 35.270 }, 'שלומי': { lat: 33.073, lng: 35.147 },
   'מעיליא': { lat: 33.028, lng: 35.258 }, 'פקיעין': { lat: 32.978, lng: 35.334 },
 
-  'רעננה':             { lat: 32.185, lng: 34.871 }, 'קרית אונו':         { lat: 32.064, lng: 34.855 },
+  'רעננה':             { lat: 32.184, lng: 34.871 }, 'קרית אונו':         { lat: 32.064, lng: 34.855 },
   'קריית אונו':        { lat: 32.064, lng: 34.855 }, 'באר יעקב':          { lat: 31.943, lng: 34.833 },
   'בית דגן':           { lat: 32, lng: 34.833 }, 'סביון':             { lat: 32.05, lng: 34.883 },
   'כפר שמריהו':        { lat: 32.189, lng: 34.82 }, 'פרדסיה':            { lat: 32.307, lng: 34.91 },
@@ -162,9 +162,11 @@ export function getCoordsForCleaner(d: any): { lat: number; lng: number } {
   const cityRaw = String(d.city || '').trim();
   if (cityRaw && CITY_COORDS[cityRaw]) return CITY_COORDS[cityRaw];
   // נסה למצוא שם עיר ידוע בתוך העיר/הכתובת המלאה (מנקה שומר כתובת ב-cleanerAddress)
-  const hay = `${cityRaw} ${d.cleanerAddress || ''} ${d.address || ''}`;
-  for (const key of CITY_KEYS_BY_LEN) {
-    if (hay.includes(key)) return CITY_COORDS[key];
+  // כמו שהיא נכתבת (lib/cityFromAddress), כמו באתר: "שדרות ירושלים 5, חריש" הוא
+  // בחריש. כל שם עיר שהופיע בטקסט הספיק, והטווח נמדד מעיר אחרת (22.12.2026).
+  for (const field of [d.city, d.cleanerAddress, d.address]) {
+    const city = cityFromAddress(String(field || ''), CITY_COORDS);
+    if (city && CITY_COORDS[city]) return CITY_COORDS[city];
   }
   // נסה עיר ראשונה בworkAreas
   if (d.workAreas) {
