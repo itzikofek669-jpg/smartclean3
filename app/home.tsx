@@ -9635,27 +9635,19 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 </ScrollView>
               ) : (
                 <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ padding: 16, gap: 14 }} persistentScrollbar>
-                  {/* What the card "מתי צריך ניקיון?" opens: the urgent request and the
-                      job on the board. The card itself needs no words (Ofek,
-                      22.12.2026). */}
+                  {/* Four lines, in Ofek's words (22.12.2026, as the website's
+                      window): the urgent request, a job for another date, the
+                      list, payment — a coloured head, then the line. */}
                   {([
-                    [(t as any).helpUrgentDays ?? 'ניקיון דחוף היום / מחר', '#6D28D9', (t as any).helpWhenUrgent ?? 'הבקשה נשלחת לכל נותני השירות הזמינים שמגיעים לאזור שלך.'],
-                    [stripEmoji((t as any).postJobHomeBtn ?? 'ניקיון בזמן שלך'), C.blue, (t as any).helpWhenPost ?? 'בחרתם תאריך אחר? אפשר לפרסם את העבודה לכל נותני השירות באזור, בלי לבחור מראש נותן שירות מסוים. מי שלוקח את העבודה מתאם איתכם בצ\'אט.'],
-                    // What the forms ask since 21.12.2026: the rooms, and once or regular.
-                    [(t as any).helpFormTitle ?? 'בטופס ההזמנה', C.textDark, (t as any).helpForm ?? 'שואלים כמה חדרים יש בבית, ומספר השעות מתמלא לבד (אפשר לשנות). בפרסום עבודה ובהזמנה ישירה בוחרים גם פעם אחת או ניקיון קבוע: אותו נותן שירות כל שבוע או כל חודש, באותו יום ובאותה שעה.'],
-                    [(t as any).helpCleanersTitle ?? 'נותני השירות ברשימה', '#047857', (t as any).helpCleaners ?? 'כאן בוחרים בעצמכם את נותן השירות שהכי מתאים לכם. כל כרטיס מציג מחיר לשעה, עיר וסוגי ניקיון ונקודה ירוקה מסמנת מי פנוי עכשיו, או בזמן שבחרתם. מהכרטיס אפשר לפתוח צ\'אט ופרופיל או להזמין ישירות ונותן השירות מאשר את ההזמנה'],
-                    // The filter is skipped while a day is chosen on the card (freeOnly && !whenOn).
-                    // Not for a visitor, whose filter has no such row (the website's).
-                    ...(visitor ? [] : [[(t as any).freeFilterShort ?? 'פנויים השבוע', FREE_TEAL_TEXT, `${(t as any).freeFilterExplain ?? 'ב"סינון" מסמנים "פנויים השבוע" ורואים רק נותני שירות באזור שלך שהתפנה להם מקום השבוע, מהקרוב לרחוק. לוחצים על הכרטיס ומזמינים ישר לשעה הפנויה.'} ${(t as any).freeFilterWhenNote ?? 'זה עובד כשלא נבחר יום למעלה.'}`] as [string, string, string]]),
-                  ] as [string, string, string][]).map(([title, colour, body]) => (
-                    <View key={title} style={{ gap: 3 }}>
-                      <T style={{ fontSize: 15, fontWeight: '900', color: colour, textAlign: 'center' }}>{title}</T>
-                      <T style={{ fontSize: 13.5, color: C.textDark, textAlign: 'center', lineHeight: 21 }}>{body}</T>
-                    </View>
+                    ['#6D28D9', (t as any).helpUrgentHead ?? 'ניקיון דחוף – להיום או מחר:', (t as any).helpUrgentBody ?? 'הבקשה נשלחת לכל נותני השירות הזמינים באזור והראשון שמאשר מתאם איתכם בצ\'אט.'],
+                    [C.blue, (t as any).helpOtherHead ?? 'ניקיון בזמן אחר – לתאריך אחר:', (t as any).helpOtherBody ?? 'מפרסמים את העבודה לכל נותני השירות באזור בלי לבחור מראש ומי שמאשר אותה מתאם איתכם בצ\'אט.'],
+                    ['#047857', (t as any).helpListHead ?? 'נותני השירות ברשימה –', `${(t as any).helpListBody ?? 'בכל כרטיס מופיעים מחיר לשעה, עיר, סוגי ניקיון שנותן השירות מציע ונקודה ירוקה לזמינות.'}\n${(t as any).helpListMore ?? 'אפשר לפתוח צ\'אט לתיאום ולהזמין אותו ישירות.'}`],
+                    [C.textDark, (t as any).helpPayHead ?? 'תשלום –', (t as any).helpPayBody ?? 'ישירות לנותן השירות באחת הדרכים שמופיעות בכרטיס שלו.'],
+                  ] as [string, string, string][]).map(([colour, head, body]) => (
+                    <T key={head} style={{ fontSize: 14, color: C.textDark, lineHeight: 22, textAlign: 'right' }}>
+                      {'• '}<T style={{ fontWeight: '900', color: colour }}>{head}</T><T>{` ${body}`}</T>
+                    </T>
                   ))}
-                  <T style={{ fontSize: 12.5, color: C.textSub, textAlign: 'center', lineHeight: 19 }}>
-                    {(t as any).helpPayment ?? 'התשלום ישירות לנותן השירות, באחת הדרכים שמופיעות בכרטיס שלו.'}
-                  </T>
                 </ScrollView>
               )}
               <TouchableOpacity style={{ ...BTN, margin: 12, marginTop: 4, backgroundColor: C.blue }} onPress={() => setBoardHelpOpen(false)}>
