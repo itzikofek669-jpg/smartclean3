@@ -1,9 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  View, Text,  TouchableOpacity, StyleSheet,
+  View,  TouchableOpacity, StyleSheet,
   StatusBar, KeyboardAvoidingView, Platform, Dimensions,
   Alert, ScrollView, Modal, ActivityIndicator, Animated, Keyboard,
  Image as RNImage } from 'react-native';
+import { PlainText as Text, TEXT_FACE } from '../lib/PlainText';
 import TextInput from '../lib/DirTextInput';
 import HeaderButton from '../lib/HeaderButton';
 import { useAnimatedValue } from '../lib/useAnimatedValue';
@@ -251,11 +252,11 @@ function RegisterFreeBanner({ label1, sub1, label2, sub2, color1, color2, bg1, b
       <Text style={{ fontSize: 13, fontWeight: '900', color: '#065F46', textAlign: 'center', marginBottom: 10 }}>{trNow('freeForever')}</Text>
       <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
         <View style={{ flex: 1, backgroundColor: bg1, borderRadius: 14, paddingVertical: 12, alignItems: 'center', borderWidth: 1.5, borderColor: border1 }}>
-          <Animated.Text style={{ fontSize: 26, fontWeight: '900', color: color1, transform: [{ scale: p1 }] }}>{label1}</Animated.Text>
+          <Animated.Text style={{ ...TEXT_FACE, fontSize: 26, fontWeight: '900', color: color1, transform: [{ scale: p1 }] }}>{label1}</Animated.Text>
           <Text style={{ fontSize: 11, fontWeight: '700', color: color1, marginTop: 2 }}>{sub1}</Text>
         </View>
         <View style={{ flex: 1, backgroundColor: bg2, borderRadius: 14, paddingVertical: 12, alignItems: 'center', borderWidth: 1.5, borderColor: border2 }}>
-          <Animated.Text style={{ fontSize: 26, fontWeight: '900', color: color2, transform: [{ scale: p2 }] }}>{label2}</Animated.Text>
+          <Animated.Text style={{ ...TEXT_FACE, fontSize: 26, fontWeight: '900', color: color2, transform: [{ scale: p2 }] }}>{label2}</Animated.Text>
           <Text style={{ fontSize: 11, fontWeight: '700', color: color2, marginTop: 2 }}>{sub2}</Text>
         </View>
       </View>

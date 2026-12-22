@@ -3088,7 +3088,7 @@ const ar: typeof he = {
   cleanerLabel: 'مقدم خدمة',
   registerBtn: 'تسجيل',
   registering: 'جارٍ التسجيل...',
-  alreadyAccount: 'هل لديك حساب؟ تسجيل الدخول',
+  alreadyAccount: 'لديك حساب بالفعل؟ سجّل دخولك',
   onboarding1Title: 'مرحباً بكم في A&M Clean',  onboarding1Sub: 'المنصة الرائدة للربط بين العملاء ومقدمي الخدمة المحترفين',
   onboarding2Title: 'احجز بسهولة وسرعة',         onboarding2Sub: 'اختر الخدمة والتاريخ والوقت — واحصل على مقدم خدمة في دقائق',
   onboarding3Title: 'مقدمو خدمة موثوقون ومُقيَّمون', onboarding3Sub: 'جميع مقدمي الخدمة مُقيَّمون من عملاء حقيقيين',
@@ -7661,6 +7661,7 @@ for (const L of Object.keys(DIARY_NOTE_TEXT)) Object.assign((translations as any
 const GUEST_HOME_TEXTS: Record<string, Record<string, string>> = {
   he: {
     guestLoginBtn: 'כניסה או הרשמה',
+    guestSignUpBtn: 'הרשמה',
     guestProviderBtn: 'נותן שירות?',
     guestAskTitle: 'כדי להזמין צריך להיכנס או להירשם',
     guestMoreAfterLogin: 'את הביקורות והפרופיל המלא רואים אחרי כניסה',
@@ -7686,6 +7687,7 @@ const GUEST_HOME_TEXTS: Record<string, Record<string, string>> = {
   },
   en: {
     guestLoginBtn: 'Sign in or sign up',
+    guestSignUpBtn: 'Sign up',
     guestProviderBtn: 'Service provider?',
     guestAskTitle: 'To book, please sign in or sign up',
     guestMoreAfterLogin: 'Reviews and the full profile are shown after you sign in',
@@ -7711,6 +7713,7 @@ const GUEST_HOME_TEXTS: Record<string, Record<string, string>> = {
   },
   ru: {
     guestLoginBtn: 'Вход или регистрация',
+    guestSignUpBtn: 'Регистрация',
     guestProviderBtn: 'Вы исполнитель?',
     guestAskTitle: 'Чтобы заказать, войдите или зарегистрируйтесь',
     guestMoreAfterLogin: 'Отзывы и полный профиль видны после входа',
@@ -7736,6 +7739,7 @@ const GUEST_HOME_TEXTS: Record<string, Record<string, string>> = {
   },
   ar: {
     guestLoginBtn: 'دخول أو تسجيل',
+    guestSignUpBtn: 'التسجيل',
     guestProviderBtn: 'مقدم خدمة؟',
     guestAskTitle: 'للحجز يجب تسجيل الدخول أو التسجيل',
     guestMoreAfterLogin: 'التقييمات والملف الكامل تظهر بعد تسجيل الدخول',
@@ -7761,6 +7765,7 @@ const GUEST_HOME_TEXTS: Record<string, Record<string, string>> = {
   },
   fr: {
     guestLoginBtn: 'Connexion ou inscription',
+    guestSignUpBtn: 'S’inscrire',
     guestProviderBtn: 'Prestataire ?',
     guestAskTitle: 'Pour réserver, connectez-vous ou inscrivez-vous',
     guestMoreAfterLogin: 'Les avis et le profil complet sont visibles après connexion',
@@ -7786,6 +7791,7 @@ const GUEST_HOME_TEXTS: Record<string, Record<string, string>> = {
   },
   hi: {
     guestLoginBtn: 'लॉग इन या रजिस्टर',
+    guestSignUpBtn: 'रजिस्टर',
     guestProviderBtn: 'सेवा प्रदाता हैं?',
     guestAskTitle: 'बुक करने के लिए लॉग इन या रजिस्टर करें',
     guestMoreAfterLogin: 'समीक्षाएँ और पूरी प्रोफ़ाइल लॉग इन के बाद दिखती हैं',
@@ -7811,6 +7817,7 @@ const GUEST_HOME_TEXTS: Record<string, Record<string, string>> = {
   },
   uk: {
     guestLoginBtn: 'Вхід або реєстрація',
+    guestSignUpBtn: 'Реєстрація',
     guestProviderBtn: 'Ви виконавець?',
     guestAskTitle: 'Щоб замовити, увійдіть або зареєструйтеся',
     guestMoreAfterLogin: 'Відгуки й повний профіль видно після входу',

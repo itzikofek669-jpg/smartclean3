@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { visitorHeaderText } from '../.tsbuild/visitorHeader.mjs';
 import {
   saveIntent, takeIntent, hasIntent, clearIntent, INTENT_KEY, INTENT_MAX_AGE_MS, resumeGate, resumeAction,
 } from '../.tsbuild/guestIntent.mjs';
@@ -523,7 +524,7 @@ test('routing: a gate\'s "back to sign-in" lands on the sign-in form, once (as t
 // ── 6. Texts, in every language ─────────────────────────────────────────────
 
 const NEW_KEYS = [
-  'guestLoginBtn', 'guestProviderBtn', 'guestAskTitle', 'guestMoreAfterLogin', 'guestResumeTaken', 'guestListFailed',
+  'guestLoginBtn', 'guestSignUpBtn', 'guestProviderBtn', 'guestAskTitle', 'guestMoreAfterLogin', 'guestResumeTaken', 'guestListFailed',
   'whenLoading', 'whenCheckFailed', 'locationBlockedGuest', 'provPreviewBadge', 'provJoinTitle', 'provJoinSub',
   'provWhy1Title', 'provWhy1Sub', 'provWhy2Title', 'provWhy2Sub', 'provWhy3Title', 'provWhy3Sub',
   'provWhy4Title', 'provWhy4Sub', 'provFreeLine', 'provContinueBtn', 'provSampleNames',
@@ -537,8 +538,8 @@ const REUSED_KEYS = [
 ];
 const LANGS = ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk'];
 
-test('texts: the 23 new ones, in all 7 languages, copied from the website', () => {
-  assert.equal(NEW_KEYS.length, 23);
+test('texts: the 24 new ones, in all 7 languages, copied from the website', () => {
+  assert.equal(NEW_KEYS.length, 24);
   const src = read('lib/translations.ts');
   for (const k of NEW_KEYS) {
     assert.equal(src.match(new RegExp(`\\b${k}: '`, 'g'))?.length ?? 0, 7, `${k}: once per language`);
@@ -592,6 +593,10 @@ test('screens: the app names itself and never fakes the website\'s Origin', () =
 test('screens: the visitor\'s home reads nothing that needs an account', () => {
   const home = read('app/home.tsx');
   assert.ok(home.includes('if (visitor) return pub.cleaners;'), 'the server\'s list as it is, read straight from the hook');
+  // The header's button says "הרשמה" and opens the sign-up form, where signing
+  // in is a link (Ofek, 22.12.2026).
+  assert.match(home, /onPress=\{\(\) => router\.push\('\/register'\)\}\n[^\n]*\n[^\n]*\n\s*>\n[^\n]*guestSignUpBtn/, 'the header: sign-up');
+  assert.ok(read('app/register.tsx').includes("router.dismissTo('/login' as any)"), 'and from there to sign-in');
   assert.ok(!home.includes('setRealCleaners(pub.cleaners)'), 'never copied a frame late ("no providers" for a frame)');
   assert.ok(home.includes('((visitor ? pub.loaded : cleanersLoaded) || ALL_CLEANERS.length > 0)'));
   assert.match(home, /router\.setParams\(\{ editJobId: undefined \}\);\n(\s*\/\/.*\n)*\s*if \(visitor\) return;\n/,
@@ -666,4 +671,29 @@ test('map: the visitor\'s map moves once, and never after they put it somewhere'
   assert.ok(home.includes('if (step.region) mapRef.current?.animateToRegion(step.region, 0);'));
   assert.ok(home.includes('if (d?.isGesture) visitorMapFitted.current = true;'));
   assert.ok(home.includes('onMapReady={() => setMapReady(true)}'));
+});
+
+test('the visitor header: labels shrink only where the row is too narrow for them', () => {
+  const size = (lang, w, scale = 1, filter = false) => {
+    const h = visitorHeaderText(lang, w, scale, filter);
+    return { app: Math.round(h.fontSize * scale * 100) / 100, phone: Math.round(h.fontSize * scale * h.maxFontSizeMultiplier * 100) / 100, gap: h.gap };
+  };
+  // Hebrew: the ordinary size everywhere, and it still grows with both settings.
+  for (const w of [320, 360, 384, 411, 800]) assert.equal(size('he', w).app, 13, `he ${w}`);
+  assert.equal(size('he', 384, 1.3).app, 16.9);
+  assert.equal(size('he', 384).phone, 15.6);
+  // Russian: 11 at 360 (seen on the emulator), its full size on a wide screen.
+  assert.equal(size('ru', 360).app, 11);
+  assert.equal(size('ru', 360, 1.3).phone, 11, 'neither setting may push the word out');
+  assert.equal(size('ru', 800, 1.3).app, 16.9, 'a tablet has the room');
+  assert.equal(size('fr', 393).app, 13, 'French fits at the ordinary size');
+  // The smallest screens: 10 points, closer together.
+  assert.deepEqual(size('ru', 320), { app: 10, phone: 10, gap: 4 });
+  // A filter's count takes room of its own.
+  assert.ok(size('en', 320, 1.3, true).app < size('en', 320, 1.3).app);
+  // Never above what the row was drawn for, never below 10.
+  for (const lang of ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk']) for (let w = 300; w <= 1000; w += 20) for (const sc of [1, 1.15, 1.3]) {
+    const h = size(lang, w, sc, w % 40 === 0);
+    assert.ok(h.app >= 10 && h.phone <= 16.91, `${lang} ${w} ${sc} ${h.app} ${h.phone}`);
+  }
 });

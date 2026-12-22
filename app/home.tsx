@@ -12,11 +12,12 @@ import { turnPushOn, pushPermission } from '../lib/pushSwitch';
 import * as NavigationBar from 'expo-navigation-bar';
 import { useSafeAreaInsets , SafeAreaView as SafeAreaViewCtx } from 'react-native-safe-area-context';
 import {
-  View, Text, StyleSheet, FlatList, TouchableOpacity,
+  View, StyleSheet, FlatList, TouchableOpacity,
    ScrollView, Modal, SafeAreaView, StatusBar,
-  Alert, Dimensions, Animated, Platform, Linking, Switch,
+  Alert, Dimensions, useWindowDimensions, Animated, Platform, Linking, Switch,
   KeyboardAvoidingView, ActivityIndicator, BackHandler, Keyboard, AppState, Pressable,
 } from 'react-native';
+import { PlainText as Text, TEXT_FACE } from '../lib/PlainText';
 import TextInput from '../lib/DirTextInput';
 import { useAnimatedValue, useAnimatedValues } from '../lib/useAnimatedValue';
 import { useNow } from '../lib/useNow';
@@ -24,6 +25,7 @@ import { markHasBooked } from '../lib/firstBooking';
 import { takeTurn, whenCrossed } from '../lib/crossing';
 import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../lib/rebookList';
 import { datePickStart } from '../lib/whenDatePick';
+import { visitorHeaderText } from '../lib/visitorHeader';
 import { toFront } from '../lib/authRoute';
 import { usePublicProviders, usePublicFree } from '../lib/publicProviders';
 import { visitorMapStep } from '../lib/publicData';
@@ -1607,7 +1609,7 @@ function AnimatedStarPicker({ value, onChange }: { value: number; onChange: (v: 
     <View style={{ flexDirection: 'row-reverse', justifyContent: 'center', gap: 10, marginBottom: 16 }}>
       {[0,1,2,3,4].map(i => (
         <TouchableOpacity key={i} onPress={() => handlePress(i)}>
-          <Animated.Text style={{ fontSize: 36, color: i < value ? C.gold : C.grayBorder, transform: [{ scale: scales[i] }] }}>★</Animated.Text>
+          <Animated.Text style={{ ...TEXT_FACE, fontSize: 36, color: i < value ? C.gold : C.grayBorder, transform: [{ scale: scales[i] }] }}>★</Animated.Text>
         </TouchableOpacity>
       ))}
     </View>
@@ -4908,7 +4910,10 @@ function createLangSheetS(c: AppColors) {
 export default function HomeScreen({ visitor = false }: { visitor?: boolean } = {}) {
   const router   = useRouter();
   const navParams = useLocalSearchParams<{ editJobId?: string }>();
-  const { t, lang, setLang, flipSide, isRTL } = useLanguage();
+  const { t, lang, setLang, flipSide, isRTL, textScale } = useLanguage();
+  // Not W: a change of the phone's display size draws the screen again in the
+  // same run, and W was read once.
+  const winW = useWindowDimensions().width;
   const C = useAppColors();
   const s = rtlRows(createS(C), isRTL, ['searchSuggItem']);
   const ds = createDS(C);
@@ -8592,6 +8597,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // The client's header has the cleaner's layout since 21.12.2026: the logo on
   // the button row, no long buttons (the "when" card below took their place).
   const slimHead = myRole === 'cleaner' || myRole === 'client';
+  // The visitor's row has four labels; how large they may be on this screen,
+  // in this language (lib/visitorHeader.ts).
+  const visHdr = visitor ? visitorHeaderText(lang, winW, textScale, activeFilterCount > 0) : null;
+  const visHdrText = visHdr && { alignSelf: 'stretch' as const, fontSize: visHdr.fontSize };
+  const visHdrMax = visHdr ? visHdr.maxFontSizeMultiplier : 1.2;
   const tw = t as any;
   // "הזמן" while a day is chosen: the booking form on that day, hour and length.
   const bookAtChosen = (cl: any) => {
@@ -8677,7 +8687,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   });
   // `rest`: the chip's own colour while not chosen — purple for today and
   // tomorrow (an urgent request), blue for another date (the board).
-  const whenChipText = (on: boolean, off: boolean, rest: string) => ({ fontSize: 16, fontWeight: '800' as const, color: on ? '#fff' : off ? '#64748B' : rest, textAlign: 'center' as const });
+  const whenChipText = (on: boolean, off: boolean, rest: string) => ({ fontSize: 16, fontWeight: '800' as const, color: on ? '#fff' : off ? '#64748B' : rest, textAlign: 'center' as const, alignSelf: 'stretch' as const });
   const whenIsTodayChip = whenOn && whenUrgent && whenPick?.ymd === whenTodayYmd;
   const whenIsTomorrowChip = whenOn && whenUrgent && whenPick?.ymd === whenTomorrowYmd;
   const whenHourValues = whenRange ? Array.from({ length: whenRange.hi - whenRange.lo + 1 }, (_, i) => whenRange.lo + i) : [whenHour];
@@ -8718,15 +8728,20 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       <View style={{ borderRadius: 16, backgroundColor: '#185FA5', shadowColor: '#185FA5', shadowOpacity: 0.38, shadowRadius: 11, shadowOffset: { width: 0, height: 8 }, elevation: 6 }}>
       <LinearGradient colors={['#2E7CC4', '#185FA5']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ borderRadius: 16, paddingVertical: 14, paddingHorizontal: 16, gap: 10 }}>
         <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <View style={{ flexShrink: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 6 }}>
+          {/* The title has the whole row, not a box of exactly its own width:
+              on one Samsung (22.12.2026) the letters came out wider than they
+              were measured, and "ניקיון?" went to a second line nobody saw
+              (lib/PlainText.tsx). */}
+          <View style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 6 }}>
             <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
               <MaterialIcons name="calendar-month" size={21} color="#fff" />
             </View>
-            <T style={{ flexShrink: 1, fontSize: 18, fontWeight: '900', color: '#fff', textAlign: 'right' }}>{tw.whenTitle ?? 'מתי צריך ניקיון?'}</T>
+            <T style={{ flex: 1, fontSize: 18, fontWeight: '900', color: '#fff', textAlign: 'right' }}>{tw.whenTitle ?? 'מתי צריך ניקיון?'}</T>
           </View>
           {whenOn && (
-            <TouchableOpacity accessibilityRole="button" onPress={() => setWhenPick(null)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <T style={{ fontSize: 13, fontWeight: '700', color: '#fff', textAlign: 'center' }}>{tw.whenClear ?? 'ביטול הבחירה'}</T>
+            // An X, not the words (Ofek, 22.12.2026); a screen reader still says them.
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={tw.whenClear ?? 'ביטול הבחירה'} onPress={() => setWhenPick(null)} hitSlop={{ top: 12, bottom: 10, left: 14, right: 14 }}>
+              <MaterialIcons name="close" size={22} color="#fff" />
             </TouchableOpacity>
           )}
         </View>
@@ -8775,7 +8790,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       {urgentWaitShown && (
         <TouchableOpacity activeOpacity={0.85} accessibilityRole="button" onPress={() => setUrgentOpen(true)}
           style={{ borderRadius: 14, borderWidth: 1.5, borderColor: '#7C3AED', backgroundColor: '#F5F3FF', paddingVertical: 10, paddingHorizontal: 12, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <View style={{ flexShrink: 1 }}>
+          <View style={{ flex: 1 }}>
             <T style={{ fontSize: 14, fontWeight: '900', color: '#5B21B6', textAlign: 'right' }}>{urgentWaitTitle}</T>
             <T style={{ fontSize: 12, fontWeight: '600', color: '#6D28D9', textAlign: 'right', marginTop: 1 }}>{tw.whenUrgentWaitSub ?? 'הבקשה ממתינה לאישור נותן שירות'}</T>
           </View>
@@ -8787,7 +8802,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       {waitingJobs.length > 0 && (
         <TouchableOpacity activeOpacity={0.85} accessibilityRole="button" onPress={openNewPostJob}
           style={{ borderRadius: 14, borderWidth: 1.5, borderColor: C.blue, backgroundColor: C.blueLight, paddingVertical: 10, paddingHorizontal: 12, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <T style={{ flexShrink: 1, fontSize: 14, fontWeight: '900', color: C.blueDark, textAlign: 'right' }}>
+          <T style={{ flex: 1, fontSize: 14, fontWeight: '900', color: C.blueDark, textAlign: 'right' }}>
             {waitingJobs.length === 1
               ? (tw.whenJobsWaitOne ?? 'עבודה שפרסמת ממתינה לנותן שירות')
               : String(tw.whenJobsWaitMany ?? '{n} עבודות שפרסמת ממתינות').replace('{n}', String(waitingJobs.length))}
@@ -8869,8 +8884,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             elevation: 2, shadowColor: '#185FA5', shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}
           activeOpacity={0.85}
         >
-          <T style={{ color: C.blue, fontSize: 14, fontWeight: '900', textAlign: 'center' }}>{t.prevBookingsShort}</T>
-          <T style={{ color: C.textSub, fontSize: 11, marginTop: 1, textAlign: 'center' }}>{t.rebookSubtitle}</T>
+          <T style={{ alignSelf: 'stretch', color: C.blue, fontSize: 14, fontWeight: '900', textAlign: 'center' }}>{t.prevBookingsShort}</T>
+          <T style={{ alignSelf: 'stretch', color: C.textSub, fontSize: 11, marginTop: 1, textAlign: 'center' }}>{t.rebookSubtitle}</T>
         </TouchableOpacity>
       ) : null}
 
@@ -8939,7 +8954,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               A cleaner's row (Ofek, 9.12.2026: the logo in the middle) is three
               parts — her buttons, the logo, the menu — and the two sides grow
               alike from nothing, so the logo sits on the screen's centre. */}
-          <View style={[s.headerLogoRow, { gap: slimHead ? 4 : 6, alignItems: 'stretch' }, flipSide && { flexDirection: 'row-reverse' }]}>
+          <View style={[s.headerLogoRow, { gap: slimHead ? 4 : visHdr?.gap ?? 6, alignItems: 'stretch' }, flipSide && { flexDirection: 'row-reverse' }]}>
             {/* כפתורי אמצע (הנגישות עברה לתפריט הצד).
                 פעם זו הייתה גלילה אופקית, כדי שהכפתורים לא ידחפו את ההמבורגר
                 מהמסך. באייפון השורה הייתה רחבה מהמסך, ו"ניקיון בזמן שלך" נחתך
@@ -8951,7 +8966,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 מוגבל ל-1.2 כדי שגם הן ייכנסו. */}
             <View
               style={[!slimHead
-                ? { flexGrow: 4, flexShrink: 1, flexDirection: 'row', gap: 6, alignItems: 'stretch', paddingVertical: 2 }
+                ? { flexGrow: 4, flexShrink: 1, flexDirection: 'row', gap: visHdr?.gap ?? 6, alignItems: 'stretch', paddingVertical: 2 }
                 : { flexGrow: 1, flexShrink: 1, flexBasis: 0, flexDirection: 'row', gap: 4, alignItems: 'stretch', paddingVertical: 2 },
                 // The visitor's whole row mirrors with the menu's side.
                 visitor && flipSide && { flexDirection: 'row-reverse' }]}
@@ -9006,35 +9021,39 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               {(myRole === 'client' || visitor) && (
                 <TouchableOpacity
                   onPress={() => setFilterVisible(true)}
-                  style={[s.hdrBtn, activeFilterCount > 0 ? { backgroundColor: C.blue } : s.hdrBtnLight, visitor ? { flexGrow: 1, flexBasis: 0, flexShrink: 1 } : slimHead ? { flexShrink: 1, minWidth: 44, paddingHorizontal: 10 } : { flexGrow: 1, flexShrink: 0 }]}
+                  style={[s.hdrBtn, activeFilterCount > 0 ? { backgroundColor: C.blue } : s.hdrBtnLight, visitor ? { flexGrow: 1, flexShrink: activeFilterCount > 0 ? 2 : 0, paddingHorizontal: 4 } : slimHead ? { flexShrink: 1, minWidth: 44, paddingHorizontal: 10 } : { flexGrow: 1, flexShrink: 0 }]}
                   accessibilityRole="button"
                   accessibilityLabel={activeFilterCount > 0 ? trNow('a11yFiltersActive', { label: t.filterBtn, n: activeFilterCount }) : t.filterBtn}
                 >
-                  <T style={[s.hdrBtnText, { color: activeFilterCount > 0 ? '#fff' : C.blueDark }]} numberOfLines={2} maxFontSizeMultiplier={1.2}>
+                  <T style={[s.hdrBtnText, visHdrText, { color: activeFilterCount > 0 ? '#fff' : C.blueDark }]} numberOfLines={2} maxFontSizeMultiplier={visHdrMax}>
                     {stripEmoji(t.filterBtn)}{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
                   </T>
                 </TouchableOpacity>
               )}
 
               {/* The visitor's two, as on the website: "נותן שירות?" (a sample of
-                  the providers' screen, app/providers) and "כניסה או הרשמה". The
-                  three share the row alike, and a long label takes two lines. */}
+                  the providers' screen, app/providers) and "הרשמה", which opens the
+                  sign-up form (Ofek, 22.12.2026: this screen is a first visit;
+                  signing in is a link on that form, and in the menu). Each is as
+                  wide as its label and shares what is left, so "נותן שירות?"
+                  stays on one line; only it gives way, to two lines, in a
+                  language too long for the row. */}
               {visitor && (
                 <TouchableOpacity
                   onPress={() => router.push('/providers' as any)}
-                  style={[s.hdrBtn, { backgroundColor: '#EAF3FC', borderWidth: 1.5, borderColor: '#B5D4F4', flexGrow: 1, flexBasis: 0, flexShrink: 1, paddingHorizontal: 6 }]}
+                  style={[s.hdrBtn, { backgroundColor: '#EAF3FC', borderWidth: 1.5, borderColor: '#B5D4F4', flexGrow: 1, flexShrink: 1, paddingHorizontal: 4 }]}
                   accessibilityRole="button"
                 >
-                  <T style={[s.hdrBtnText, { color: '#185FA5', textAlign: 'center' }]} numberOfLines={2} maxFontSizeMultiplier={1.2}>{(t as any).guestProviderBtn ?? 'נותן שירות?'}</T>
+                  <T style={[s.hdrBtnText, visHdrText, { color: '#185FA5', textAlign: 'center' }]} numberOfLines={2} maxFontSizeMultiplier={visHdrMax}>{(t as any).guestProviderBtn ?? 'נותן שירות?'}</T>
                 </TouchableOpacity>
               )}
               {visitor && (
                 <TouchableOpacity
-                  onPress={() => router.push('/login' as any)}
-                  style={[s.hdrBtn, { backgroundColor: '#185FA5', flexGrow: 1, flexBasis: 0, flexShrink: 1, paddingHorizontal: 6 }]}
+                  onPress={() => router.push('/register')}
+                  style={[s.hdrBtn, { backgroundColor: '#185FA5', flexGrow: 1, flexShrink: 0, paddingHorizontal: 4 }]}
                   accessibilityRole="button"
                 >
-                  <T style={[s.hdrBtnText, { color: '#fff', textAlign: 'center' }]} numberOfLines={2} maxFontSizeMultiplier={1.2}>{(t as any).guestLoginBtn ?? 'כניסה או הרשמה'}</T>
+                  <T style={[s.hdrBtnText, visHdrText, { color: '#fff', textAlign: 'center' }]} numberOfLines={1} maxFontSizeMultiplier={visHdrMax}>{(t as any).guestSignUpBtn ?? 'הרשמה'}</T>
                 </TouchableOpacity>
               )}
             </View>
@@ -9065,7 +9084,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                   accessibilityLabel={trNow('a11yOpenMenu')}
                   accessibilityHint={trNow('a11yNavMenu')}
                 >
-                  <T style={[s.hdrBtnText, { color: C.blueDark }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{trNow('wordMenu')}</T>
+                  <T style={[s.hdrBtnText, visHdrText, { color: C.blueDark }]} numberOfLines={1} maxFontSizeMultiplier={visHdrMax}>{trNow('wordMenu')}</T>
                 </TouchableOpacity>
               );
               return slimHead
@@ -10706,9 +10725,11 @@ function createS(c: AppColors) {
   payChip:      { backgroundColor: c.grayBg, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, borderWidth: 1, borderColor: c.grayBorder },
   payChipText:  { fontSize: 10, fontWeight: '600', color: c.textDark },
   actionBtn:         { ...BTN_SM, flex: 1, backgroundColor: c.blueLight, paddingHorizontal: 4, borderWidth: 1, borderColor: c.blueBorder },
-  actionBtnText:     { fontSize: 13, fontWeight: '800', color: c.blue, textAlign: 'center' },
+  // As wide as the button, not as the word: in a box of the word's own width
+  // "הזמן" was shrunk on one Samsung (lib/PlainText.tsx).
+  actionBtnText:     { alignSelf: 'stretch', fontSize: 13, fontWeight: '800', color: c.blue, textAlign: 'center' },
   actionBtnPrimary:  { ...BTN_SM, flex: 1, backgroundColor: c.green, paddingHorizontal: 4 },
-  actionBtnPrimaryText: { fontSize: 13, fontWeight: '800', color: c.white, textAlign: 'center' },
+  actionBtnPrimaryText: { alignSelf: 'stretch', fontSize: 13, fontWeight: '800', color: c.white, textAlign: 'center' },
   // Every header button: one size and shape (Ofek, 30.11.2026). minHeight, not
   // height: a label that needs two lines (a narrow screen, Russian) grows its
   // button, and the row stretches the others to match.

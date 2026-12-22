@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { langOfLocale, guessLang, langAfterSignIn, GUESS_FROM } from '../.tsbuild/deviceLang.mjs';
 
 // A first launch opens in the phone's language when it is one of the seven
@@ -61,4 +62,36 @@ test('a brand-new account keeps the guess, and one still being made is waited fo
   assert.equal(langAfterSignIn({ createdAt: { seconds: (GUESS_FROM + 1000) / 1000 } }), null);
   assert.equal(langAfterSignIn(null), null);
   assert.equal(langAfterSignIn(undefined), null);
+});
+
+// Android draws the app anew inside the same run when the phone's text size
+// changes, and the provider starts from startPrefs again. With the launch's
+// values, the screen went back to the previous language (seen 22.12.2026).
+test('what was changed since launch is what the app starts from when it is drawn anew', () => {
+  const src = readFileSync(new URL('../lib/LanguageContext.tsx', import.meta.url), 'utf8');
+  const setter = (name) => src.slice(src.indexOf(`const ${name} = (`)).split('\n  };')[0];
+  assert.match(setter('setLang'), /keepPrefs\(\{ lang: l, guessed: false \}\);/);
+  assert.match(setter('setFlipSide'), /keepPrefs\(\{ flip: v \}\);/);
+  assert.match(setter('setTextScale'), /keepPrefs\(\{ scale: v \}\);/);
+  assert.match(setter('setHighContrast'), /keepPrefs\(\{ contrast: v \}\);/);
+  assert.match(src, /if \(startPrefs\) startPrefs = \{ \.\.\.startPrefs, \.\.\.p \};/);
+  assert.match(src, /\.\.\.changedPrefs,\n\s*\};\n\s*setTrLang\(startPrefs\.lang\);/, 'and a pick made before storage answered');
+});
+
+test('every label names its typeface on Android, so what is drawn is what was measured', () => {
+  const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
+  assert.match(read('../lib/PlainText.tsx'), /Platform\.OS === 'android' \? \{ fontFamily: 'am-default' \} : null/);
+  // The name exists only because the native side registers it.
+  assert.match(read('../plugins/withSystemTypeface.js'), /const NAME = 'am-default'/);
+  assert.ok(JSON.parse(read('../app.json')).expo.plugins.includes('./plugins/withSystemTypeface'));
+  const lc = read('../lib/LanguageContext.tsx');
+  const t = lc.slice(lc.indexOf('export function T('));
+  assert.match(t, /'NotoSansDevanagari_400Regular' \} : nested \? null : TEXT_FACE/);
+  assert.match(t, /style=\{\[hiFont, style, rtlAlign\]\}/);
+  // The screens take no bare Text from React Native, where a label would lose its end again.
+  for (const f of ['../app/home.tsx', '../app/register.tsx', '../lib/ErrorBoundary.tsx']) {
+    const src = read(f);
+    for (const m of src.matchAll(/import \{([^}]*)\} from 'react-native';/g)) assert.doesNotMatch(m[1], /(^|[\s,])Text\s*(,|$)/, f);
+    for (const m of src.matchAll(/<Animated\.Text style=\{\{ (\S+)/g)) assert.equal(m[1], '...TEXT_FACE,', f);
+  }
 });

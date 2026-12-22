@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { setTrLang } from './trNow';
+import { TEXT_FACE } from './PlainText';
 import { useLangSync } from './langSync';
 import { Text as RNText, TextProps, StyleSheet as RNStyleSheet, Platform, Settings, I18nManager } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
@@ -84,6 +85,18 @@ async function usedHereBefore(): Promise<boolean> {
 type StartPrefs = { lang: Lang; guessed: boolean; flip: boolean; scale: TextScale | null; contrast: boolean };
 let startPrefs: StartPrefs | null = null;
 let startLoad: Promise<void> | null = null;
+let changedPrefs: Partial<StartPrefs> = {};
+
+/**
+ * What was changed since the app opened. Android draws the app anew inside the
+ * same run when the phone's text size changes: the provider then starts from
+ * startPrefs again, and with the launch's values the screen went back to the
+ * previous language while trNow stayed in the picked one (22.12.2026).
+ */
+function keepPrefs(p: Partial<StartPrefs>): void {
+  changedPrefs = { ...changedPrefs, ...p };
+  if (startPrefs) startPrefs = { ...startPrefs, ...p };
+}
 
 /**
  * What the app opens with — the language, and whether it is only the phone's
@@ -110,8 +123,9 @@ function loadStartPrefs(): Promise<void> {
       flip: savedFlip === 'true',
       scale: savedScale ? parseFloat(savedScale) as TextScale : null,
       contrast: savedContrast === 'true',
+      ...changedPrefs,
     };
-    setTrLang(lang);
+    setTrLang(startPrefs.lang);
   })().catch(() => {});
   return startLoad;
 }
@@ -185,6 +199,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     setGuessed(false);
     setLangState(l);
     setTrLang(l);
+    keepPrefs({ lang: l, guessed: false });
     // The guess is settled once the language is saved, not before (GUESS_KEY).
     SecureStore.setItemAsync(STORAGE_KEY, l).then(() => SecureStore.deleteItemAsync(GUESS_KEY)).catch(() => {});
   };
@@ -214,16 +229,19 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
 
   const setFlipSide = (v: boolean) => {
     setFlipSideState(v);
+    keepPrefs({ flip: v });
     SecureStore.setItemAsync(FLIP_KEY, v ? 'true' : 'false').catch(() => {});
   };
 
   const setTextScale = (v: TextScale) => {
     setTextScaleState(v);
+    keepPrefs({ scale: v });
     SecureStore.setItemAsync(SCALE_KEY, String(v)).catch(() => {});
   };
 
   const setHighContrast = (v: boolean) => {
     setHighContrastState(v);
+    keepPrefs({ contrast: v });
     SecureStore.setItemAsync(CONTRAST_KEY, v ? 'true' : 'false').catch(() => {});
   };
 
@@ -269,7 +287,9 @@ export function T({ style, children, ...props }: TextProps) {
   const needsDevanagari = lang === 'hi' &&
     typeof children === 'string' &&
     /[ऀ-ॿ]/.test(children);
-  const hiFont = needsDevanagari ? { fontFamily: 'NotoSansDevanagari_400Regular' } : {};
+  // On Android every label names its typeface (lib/PlainText.tsx says why). A
+  // piece inside another keeps the one around it.
+  const hiFont = needsDevanagari ? { fontFamily: 'NotoSansDevanagari_400Regular' } : nested ? null : TEXT_FACE;
   const flat: any = style ? RNStyleSheet.flatten(style) ?? {} : {};
   // Every language. In the five left-to-right ones the root is mirrored
   // (LayoutDirection in app/_layout.tsx) and Android swaps a Text's left and

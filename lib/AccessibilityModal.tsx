@@ -85,7 +85,8 @@ export default function AccessibilityModal({ visible, onClose }: Props) {
 
           {/* גודל טקסט */}
           <View style={[ms.row, ms.scaleRow, { flexDirection: 'row-reverse', backgroundColor: bgRow, borderColor: border, borderWidth: highContrast ? 2 : 1 }]}>
-            <T style={[ms.rowIcon, { fontSize: fs(22) }]}>Aa</T>
+            {/* A picture of letters, always one size: grown, it broke in two. */}
+            <T style={[ms.rowIcon, { fontSize: 22 / textScale }]} numberOfLines={1} maxFontSizeMultiplier={1}>Aa</T>
             <View style={{ flex: 1 }}>
               <T style={[ms.rowLabel, { color: txt, fontSize: fs(15) }]}>{t.textSizeLabel || 'גודל טקסט'}</T>
             </View>
@@ -106,9 +107,10 @@ export default function AccessibilityModal({ visible, onClose }: Props) {
                     ms.scaleBtnText,
                     {
                       color: textScale === sc.v ? '#FFF' : txt,
-                      fontSize: (11 + SCALES.indexOf(sc) * 3) * textScale,
+                      // T multiplies by textScale itself; twice, "A++" broke in two.
+                      fontSize: 11 + SCALES.indexOf(sc) * 3,
                     },
-                  ]}>
+                  ]} numberOfLines={1} maxFontSizeMultiplier={1}>
                     {sc.label}
                   </T>
                 </TouchableOpacity>

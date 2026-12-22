@@ -1,6 +1,7 @@
 import { trNow } from './trNow';
 import React, { Component, type ErrorInfo, type ReactNode } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
+import { View, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
+import { PlainText as Text } from './PlainText';
 import { logError } from './logError';
 import { router } from 'expo-router';
 import { BTN } from './buttonStyles';

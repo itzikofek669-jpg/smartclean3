@@ -52,6 +52,7 @@
     "lib/guestIntent.ts",
     "lib/publicData.ts",
     "lib/authRoute.ts",
+    "lib/visitorHeader.ts",
     "lib/jobUtils.ts"
   ]
 }
