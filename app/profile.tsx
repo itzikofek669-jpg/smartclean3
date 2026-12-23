@@ -74,7 +74,7 @@ import { endJob } from '../lib/endJob';
 import { bookingAmount, countsAsDoneWork, windowWithAskedHours } from '../lib/bookingAmount';
 import { ExtensionStrip } from '../lib/JobExtensionUI';
 import { useNow } from '../lib/useNow';
-import { urgentWaitOf, urgentWaitTitle } from '../lib/urgentWait';
+import { urgentWaitOf, urgentWaitTitle, askUrgentWait } from '../lib/urgentWait';
 import { withBookingDetails, migrateOpenJobDetails, healJobTown, fetchBookingDetails, backfillClientPhone, needsPhoneBackfill, urgentDetailsRef } from '../lib/bookingDetails';
 import { batchProfile, fetchOwnProfile, idPhotoRef, ownPhone } from '../lib/privateProfile';
 import { firstError, validateName, validatePhone, validatePrice, validateAge, validateDistance, normalizePhone } from '../lib/validate';
@@ -2938,6 +2938,35 @@ export default function ProfileScreen() {
     </TouchableOpacity>
   );
 
+  // "עריכה או ביטול" on the waiting urgent request's row (23.12.2026). The
+  // request, with ✏️ and cancel, lives in the urgent window of the home screen,
+  // so the row goes BACK to the home screen that is already there:
+  // router.dismissTo closes every screen above it — this one, and the diary,
+  // the support chat or another copy of this screen it was opened over —
+  // wherever the bookings were opened from (the header, the menu, a
+  // notification). With no home screen underneath, this screen is replaced by
+  // one, as before.
+  //
+  // Never a second home screen over the first. Until the review of 23.12.2026
+  // this was router.replace('/home' + a parameter): the home screen underneath
+  // stayed mounted with what it knew of the request and all its listeners (on
+  // iOS a swipe from the edge went back to it, with no waiting line after an
+  // edit), and every press left one more.
+  //
+  // The ask is left for the home screen, with its time, and not sent as a
+  // route parameter (lib/urgentWait askUrgentWait): it takes it when it comes
+  // to the front, reads the request again, and opens the window in its turn
+  // among its own windows (home.tsx, urgentAsk). Once: this screen is on its
+  // way out, and a second press while it slides away would leave an ask that
+  // the home screen has already come to the front without.
+  const urgentWaitAsked = useRef(false);
+  const openUrgentWait = () => {
+    if (urgentWaitAsked.current) return;
+    urgentWaitAsked.current = true;
+    askUrgentWait(Date.now());
+    router.dismissTo('/home');
+  };
+
   // compact: the client's history — the website's card, without the cleaning's details.
   const renderBookingCard = (b: any, forCleaner = false, compact = false, extra?: React.ReactNode) => {
     const alreadyRated = forCleaner ? !!b.clientRating : !!b.cleanerRating;
@@ -4040,7 +4069,7 @@ export default function ProfileScreen() {
                     booking she made is then a row of its own below. There is no
                     provider yet, so no name, price or chat on it. Its button leads
                     to what the line opens: the request, with ✏️ and cancel, which
-                    lives on the home screen (home.tsx, urgentWait). */}
+                    lives on the home screen (openUrgentWait above). */}
                 {waitRow && urgentWait && (
                   <View style={[s.bookingCard, { borderEndWidth: 4, borderEndColor: '#7C3AED', borderRadius: 16, padding: 14, gap: 10, backgroundColor: '#F5F3FF', borderColor: '#DDD6FE' }]}>
                     <View>
@@ -4050,7 +4079,7 @@ export default function ProfileScreen() {
                     <View style={[cardActions, { justifyContent: 'flex-end' }]}>
                       {cardBtn(
                         (t as any).whenUrgentWaitBtn ?? 'עריכה או ביטול',
-                        () => router.replace({ pathname: '/home', params: { urgentWait: '1' } }),
+                        openUrgentWait,
                         { backgroundColor: '#7C3AED' }, { color: '#fff' },
                       )}
                     </View>

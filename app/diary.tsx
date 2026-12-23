@@ -42,6 +42,7 @@ import {
 } from '../lib/workDiary';
 import { levelProgress, levelName as levelNameIn, levelNeedsText, levelExplain } from '../lib/retention';
 import { activeFreeSlots } from '../lib/freeSlots';
+import { shapeOwnProfile } from '../lib/docShape';
 import { roomsOf, roomsWords } from '../lib/rooms';
 import { FREE_TEAL, FREE_TEAL_BG, FREE_TEAL_TEXT } from '../lib/FreeSlotSheet';
 import { BTN } from '../lib/buttonStyles';
@@ -145,7 +146,15 @@ export default function DiaryScreen() {
       onSnapshot(query(collection(db, 'bookings'), where('cleanerId', '==', uid)),
         snap => { setAppJobs(snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))); setJobsIn(true); },
         err => { logError('diary:bookings', err); setJobsIn(true); }),
-      onSnapshot(doc(db, 'users', uid), snap => { setMe(snap.data() || null); setMeIn(true); }, err => { logError('diary:me', err); setMeIn(true); }),
+      // Her own document, as the home screen reads it (lib/docShape
+      // shapeOwnProfile, 23.12.2026): the public half, as any other profile.
+      // Its owner writes it, and this was the last listener on it that read
+      // the stored document as it was — a word where the busy hours' list
+      // belongs, a map for the level. Nothing here needs the private half.
+      onSnapshot(doc(db, 'users', uid), snap => {
+        setMe(snap.exists() ? shapeOwnProfile(snap.data(), {}) as Record<string, any> : null);
+        setMeIn(true);
+      }, err => { logError('diary:me', err); setMeIn(true); }),
     ];
     return () => unsubs.forEach(u => u());
   }, [uid]);

@@ -8,8 +8,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import url from 'node:url';
+import ts from 'typescript';
 import {
   urgentWaitOf, urgentWaitTitle, urgentDayPhrase, urgentWaitAskStands, URGENT_WAIT_ASK_MS,
+  askUrgentWait, takeUrgentWaitAsk,
 } from '../.tsbuild/urgentWait.mjs';
 import { isUrgentRequestLive } from '../.tsbuild/urgentRequest.mjs';
 import translations from '../.tsbuild/translations.mjs';
@@ -136,6 +138,39 @@ test('the ask for the urgent window stands for a short while, and never by itsel
   assert.ok(URGENT_WAIT_ASK_MS >= 10_000 && URGENT_WAIT_ASK_MS <= 60_000, 'long enough for a slow line, short enough to be the same visit');
 });
 
+// The row goes back to the home screen that is already there (review
+// 23.12.2026). The ask does not travel as a route parameter any more: it is
+// left in lib/urgentWait, with its time, for the home screen in front to take.
+test('the ask is handed over once: whoever takes it leaves none behind', () => {
+  const T0 = 1_766_480_000_000;
+  assert.equal(takeUrgentWaitAsk(T0), 0, 'nothing was asked');
+  askUrgentWait(T0);
+  assert.equal(takeUrgentWaitAsk(T0 + 40), T0, 'the home screen that comes to the front takes it, with its time');
+  // Taken: a second home screen, or the same one focused again, finds nothing.
+  assert.equal(takeUrgentWaitAsk(T0 + 41), 0);
+  assert.equal(takeUrgentWaitAsk(T0 + 5000), 0);
+  // One that nobody came for in time is not acted on — and is gone all the
+  // same, so it cannot open the window on some later return to the home screen.
+  askUrgentWait(T0);
+  assert.equal(takeUrgentWaitAsk(T0 + URGENT_WAIT_ASK_MS), 0, 'too old');
+  assert.equal(takeUrgentWaitAsk(T0 + 1), 0, 'and not kept for a clock that reads earlier');
+  // A clock moved back in between: not acted on, and gone.
+  askUrgentWait(T0);
+  assert.equal(takeUrgentWaitAsk(T0 - 1), 0);
+  assert.equal(takeUrgentWaitAsk(T0), 0);
+  // Two presses before anybody took it are one ask: the later one.
+  askUrgentWait(T0);
+  askUrgentWait(T0 + 300);
+  assert.equal(takeUrgentWaitAsk(T0 + 400), T0 + 300);
+  assert.equal(takeUrgentWaitAsk(T0 + 401), 0);
+  // What is handed over is what the limit is counted from: it still stands
+  // just under the limit from the press, and not at it.
+  askUrgentWait(T0);
+  const at = takeUrgentWaitAsk(T0 + 10);
+  assert.equal(urgentWaitAskStands(at, T0 + URGENT_WAIT_ASK_MS - 1), true);
+  assert.equal(urgentWaitAskStands(at, T0 + URGENT_WAIT_ASK_MS), false);
+});
+
 // ── The two screens read through it ─────────────────────────────────────────
 
 test('the client\'s bookings: the waiting request is the first row of "פעילות", and counted', () => {
@@ -170,36 +205,635 @@ test('the client\'s bookings: the waiting request is the first row of "פעיל�
   assert.ok(from < profile.indexOf('showing.map(b => ('), 'the row is drawn before the bookings');
   // With it on the list, "no active cleanings" is not said.
   assert.match(profile, /bookingsTab === 'active' \? \(\s*\/\/ With the waiting request on the list it is not empty\.\s*waitRow \? null : \(\s*<View style=\{s\.emptyBox\}>\s*<T style=\{s\.emptyText\}>\{t\.noActiveCleanings\}<\/T>/);
-  // Its button leads to the home screen, which opens the request there.
-  assert.match(row, /\(\) => router\.replace\(\{ pathname: '\/home', params: \{ urgentWait: '1' \} \}\),/);
+  // Its button leads back to the home screen, which opens the request there.
+  assert.match(row, /\{cardBtn\(\s*\(t as any\)\.whenUrgentWaitBtn \?\? 'עריכה או ביטול',\s*openUrgentWait,\s*\{ backgroundColor: '#7C3AED' \}/);
+  assert.doesNotMatch(row, /router\./, 'the row navigates only through openUrgentWait');
+});
+
+// Review 23.12.2026: the button used router.replace, which put a SECOND home
+// screen over the one already mounted — that one kept what it knew of the
+// request and all its listeners, and on iOS a swipe back returned to it.
+test('the row\'s button goes back to the home screen that is there, and never opens another', () => {
+  const profile = read('app/profile.tsx');
+  const from = profile.indexOf('const openUrgentWait = () => {');
+  assert.ok(from > 0, 'the button\'s action');
+  const fn = profile.slice(from, profile.indexOf('\n  };', from));
+  // Back to the home screen underneath, wherever the bookings were opened
+  // from; with none underneath, the installed router puts one in this
+  // screen's place (expo-router dismissTo → the stack's POP_TO).
+  assert.match(fn, /router\.dismissTo\('\/home'\);/);
+  assert.equal((fn.match(/router\./g) ?? []).length, 1, 'one navigation call');
+  assert.doesNotMatch(fn, /router\.(replace|push|navigate)\b/, 'nothing that mounts a home screen over the one that is there');
+  // The ask is left before the screen goes, for the home screen to take.
+  assert.ok(fn.indexOf('askUrgentWait(Date.now());') > 0);
+  assert.ok(fn.indexOf('askUrgentWait(Date.now());') < fn.indexOf("router.dismissTo('/home');"), 'asked first, then back');
+  // One press: a second one while the screen slides away would leave an ask
+  // behind that nobody is coming to take.
+  assert.match(fn, /if \(urgentWaitAsked\.current\) return;\s*urgentWaitAsked\.current = true;\s*askUrgentWait\(Date\.now\(\)\);/);
+  assert.match(profile, /const urgentWaitAsked = useRef\(false\);/);
+  // Nowhere in the screen does the urgent window travel as a route parameter
+  // any more, and nothing else leaves an ask.
+  assert.doesNotMatch(profile, /urgentWait: '1'/);
+  assert.doesNotMatch(profile, /pathname: '\/home', params: \{ urgentWait/);
+  assert.equal(profile.split('askUrgentWait(').length - 1, 1);
+  assert.equal(profile.split('openUrgentWait').length - 1, 3, 'declared, named in the row\'s comment, and pressed by the row alone');
+  // What the stack does with it, in the router this build ships: the nearest
+  // 'home' under the screen in front is returned to; only when there is none
+  // is a new one made, in place of the screen in front.
+  const stack = fs.readFileSync(path.join(APP, 'node_modules/expo-router/build/react-navigation/routers/StackRouter.js'), 'utf8');
+  const popTo = stack.slice(stack.indexOf("case 'POP_TO': {"), stack.indexOf("case 'GO_BACK':"));
+  assert.match(popTo, /for \(let i = currentIndex; i >= 0; i--\) \{\s*if \(state\.routes\[i\]\.name === action\.payload\.name\) \{\s*index = i;\s*break;/);
+  assert.match(popTo, /if \(index === -1\) \{[\s\S]*?const routes = state\.routes\.slice\(0, currentIndex\)\.concat\(route\);/);
+  assert.match(popTo, /routes: \[\s*\.\.\.state\.routes\.slice\(0, index\),/);
+  const router = fs.readFileSync(path.join(APP, 'node_modules/expo-router/build/global-state/router.js'), 'utf8');
+  assert.match(router, /function dismissTo\(href, options\) \{\s*return linkTo\(\(0, href_1\.resolveHref\)\(href\), \{ \.\.\.options, event: 'POP_TO' \}\);/);
 });
 
 test('the home screen: the same request, the same words, and the row\'s button opens it', () => {
   const home = read('app/home.tsx');
-  // The request that comes back to the screen is picked by the same function.
-  assert.match(home, /getDocs\(query\(collection\(db, 'urgentRequests'\), where\('clientUid', '==', uid\), where\('status', '==', 'open'\)\)\)/);
-  assert.match(home, /const live = urgentWaitOf\(snap\.docs\.map\(d => \(\{ id: d\.id, \.\.\.\(d\.data\(\) as any\) \}\)\), new Date\(\)\);/);
+  // The request that is out is read in one place — when the screen mounts, and
+  // again when the row asks — and picked by the same function as the row's.
+  assert.match(home, /const readUrgentWait = \(uid: string\) =>\s*getDocs\(query\(collection\(db, 'urgentRequests'\), where\('clientUid', '==', uid\), where\('status', '==', 'open'\)\)\)\s*\.then\(snap => urgentWaitOf\(snap\.docs\.map\(d => \(\{ id: d\.id, \.\.\.\(d\.data\(\) as any\) \}\)\), new Date\(\)\)\);/);
+  assert.equal(home.split("collection(db, 'urgentRequests'), where('clientUid', '==', uid), where('status', '==', 'open')").length - 1, 1, 'one query for it');
+  assert.equal(home.split('readUrgentWait(uid)').length - 1, 2, 'on mount, and when the row asks');
   // The waiting line shows while it is out, under the same title as the row.
   assert.match(home, /const urgentWaitShown = urgentWaiting && !!urgentRequestId;/);
   assert.match(home, /const urgentWaitName = urgentWaitTitle\(urgentWaitShown && urgentWaitSlot\?\.id === urgentRequestId \? urgentWaitSlot : null, whenNow, tw\);/);
   assert.match(home, /\{urgentWaitShown && \(\s*<TouchableOpacity activeOpacity=\{0\.85\} accessibilityRole="button" onPress=\{\(\) => setUrgentOpen\(true\)\}/);
   assert.match(home, /color: '#5B21B6', textAlign: 'right' \}\}>\{urgentWaitName\}<\/T>/);
-  // The row's button arrives as a parameter, is taken off the address, and
-  // opens the urgent window once the request is back — what the line opens.
-  assert.match(home, /useLocalSearchParams<\{ editJobId\?: string; urgentWait\?: string \}>\(\)/);
-  const from = home.indexOf('if (navParams?.urgentWait) {');
-  assert.ok(from > 0);
-  const end = home.indexOf('}, [navParams?.urgentWait, visitor, urgentWaiting, urgentRequestId, router]);', from);
-  assert.ok(end > from, 'it runs again when the request comes back');
-  const ask = home.slice(from, end);
-  assert.match(ask, /router\.setParams\(\{ urgentWait: undefined \}\);/);
-  assert.match(ask, /if \(!visitor\) urgentWaitAskedAt\.current = Date\.now\(\);/);
-  assert.match(ask, /if \(!urgentWaitAskedAt\.current \|\| !\(urgentWaiting && urgentRequestId\)\) return;/);
-  assert.match(ask, /const stands = urgentWaitAskStands\(urgentWaitAskedAt\.current, Date\.now\(\)\);\s*urgentWaitAskedAt\.current = 0;/);
-  assert.match(ask, /if \(stands\) void Promise\.resolve\(\)\.then\(\(\) => setUrgentOpen\(true\)\);/);
-  // Nothing out any more, or the read failed: the ask is dropped.
-  assert.match(home, /if \(!live\) \{ urgentWaitAskedAt\.current = 0; return; \}/);
-  assert.match(home, /\.catch\(err => \{ urgentWaitAskedAt\.current = 0; logError\('home:urgentRestore', err\); \}\);/);
+
+  // ── The row's button (review 23.12.2026) ──
+  // Nothing of it arrives as a route parameter any more, and no ref keeps it.
+  assert.match(home, /const navParams = useLocalSearchParams<\{ editJobId\?: string \}>\(\);/);
+  assert.doesNotMatch(home, /navParams\?\.urgentWait|urgentWait\?: string|setParams\(\{ urgentWait|urgentWaitAskedAt/);
+  // The ask is taken when this screen comes to the front — in one place, once
+  // (lib/urgentWait), and a visitor's home takes it and opens nothing. It is
+  // state, so that the window queue sees it.
+  assert.match(home, /import \{[^}]*\burgentWaitAskStands, takeUrgentWaitAsk, URGENT_WAIT_ASK_MS\b[^}]*\} from '\.\.\/lib\/urgentWait';/);
+  assert.match(home, /const \[urgentAsk, setUrgentAsk\] = useState<\{ at: number; read: boolean \} \| null>\(null\);\s*useFocusEffect\(useCallback\(\(\) => \{\s*const at = takeUrgentWaitAsk\(Date\.now\(\)\);\s*(?:\/\/[^\n]*\n\s*)*if \(at && !visitor\) setUrgentAsk\(\{ at, read: false \}\);\s*\}, \[visitor\]\)\);/);
+  assert.equal(home.split('takeUrgentWaitAsk(').length - 1, 1, 'taken in one place');
+  assert.doesNotMatch(home, /askUrgentWait\(/, 'the home screen takes the ask; only the row leaves one');
+  // Not for ever: whatever it waits for, it is let go at the limit, counted
+  // from the press.
+  assert.match(home, /useEffect\(\(\) => \{\s*if \(!urgentAsk\) return;\s*const tm = setTimeout\(\(\) => setUrgentAsk\(null\), Math\.max\(0, urgentAsk\.at \+ URGENT_WAIT_ASK_MS - Date\.now\(\)\)\);\s*return \(\) => clearTimeout\(tm\);\s*\}, \[urgentAsk\]\);/);
+
+  // The request is read again before anything opens: this screen has been
+  // mounted a while, and what it knows of the request may be old.
+  const readFrom = home.indexOf("if (!urgentAsk || urgentAsk.read || myRole !== 'client') return;");
+  const readEnd = home.indexOf('}, [urgentAsk, myRole]);', readFrom);
+  assert.ok(readFrom > 0 && readEnd > readFrom, 'the read runs for each ask, once the role is known');
+  const again = home.slice(readFrom, readEnd);
+  // …for this ask alone: an answer that comes back for an older one changes nothing.
+  assert.match(again, /const at = urgentAsk\.at;\s*let alive = true;/);
+  assert.match(again, /const settle = \(stands: boolean\) => setUrgentAsk\(a => \(a\?\.at !== at \? a : stands \? \{ at, read: true \} : null\)\);/);
+  // One is out: shown and listened to anew. None is, or the screen is ahead of
+  // the read (sending, ✏️, the window already open): the ask is let go.
+  assert.match(again, /readUrgentWait\(uid\)\s*\.then\(live => \{\s*if \(!alive\) return;\s*if \(urgentSendingNow\.current \|\| urgentEditBusy\.current \|\| urgentSheetOpen\.current \|\| !live\) \{ settle\(false\); return; \}\s*setUrgentRequestId\(live\.id\);\s*setUrgentWaiting\(true\);\s*watchUrgentRequest\(live\.id\);\s*settle\(true\);\s*\}\)/);
+  // The read failed: the ask stands on what the screen already knows.
+  assert.match(again, /\.catch\(err => \{ logError\('home:urgentRestore', err\); if \(alive\) settle\(true\); \}\);\s*return \(\) => \{ alive = false; \};/);
+  assert.doesNotMatch(again, /setUrgentOpen/, 'the read opens nothing itself');
+
+  // The window opens through the window queue, never beside it. The ask is a
+  // window of the queue from the moment it is taken — the first in line, so
+  // the review, "book again" and the help wait behind it…
+  const queue = home.indexOf('const { shown: shownWindow, busy: windowsBusy, onShow: windowShown } = useWindowQueue([');
+  assert.ok(queue > 0);
+  assert.match(home.slice(queue, queue + 1200), /useWindowQueue\(\[\s*(?:\/\/[^\n]*\n\s*)*\['urgentWait', !!urgentAsk\],\s*\['urgent', !!urgentPopupReq && !screenCovered\],/);
+  assert.equal(home.split("['urgentWait',").length - 1, 1);
+  // …with no Modal of its own: its turn is what opens the urgent window.
+  assert.doesNotMatch(home, /visible=\{shownWindow === 'urgentWait'\}/);
+  const turnFrom = home.indexOf("if (shownWindow !== 'urgentWait' || !urgentAsk) return;");
+  const turnEnd = home.indexOf('}, [shownWindow, urgentAsk, urgentWaiting, urgentRequestId, otherSheetUp, homeFocused, screenCovered, windowShown]);', turnFrom);
+  assert.ok(turnFrom > queue && turnEnd > turnFrom, 'below the queue, which it reads');
+  const turn = home.slice(turnFrom, turnEnd);
+  // It reports its turn (a window that does not is hidden and asked for
+  // again), and keeps it while the request is still being read.
+  assert.match(turn, /^if \(shownWindow !== 'urgentWait' \|\| !urgentAsk\) return;\s*(?:\/\/[^\n]*\n\s*)*windowShown\('urgentWait'\);\s*if \(!urgentAsk\.read\) return;/);
+  // Only on a request that is out, with no other sheet of home up, home in
+  // front and no gate over it.
+  assert.match(turn, /const opens = urgentWaiting && !!urgentRequestId && !otherSheetUp && homeFocused && !screenCovered;/);
+  // Used up once, whether it opens or not — and it opens only while it still
+  // stands, once the screen it came from has slid away.
+  assert.match(turn, /const at = urgentAsk\.at;\s*const tm = setTimeout\(\(\) => \{\s*setUrgentAsk\(null\);\s*if \(opens && urgentWaitAskStands\(at, Date\.now\(\)\)\) setUrgentOpen\(true\);\s*\}, opens \? Math\.max\(0, at \+ SHEET_EXIT_MS - Date\.now\(\)\) : 0\);\s*return \(\) => clearTimeout\(tm\);/);
+  assert.equal((turn.match(/setUrgentOpen\(/g) ?? []).length, 1);
+  // The only places that open the window: this turn; two presses on home (the
+  // waiting line, and the "when" card's urgent button); and the press a
+  // visitor made before signing in, carried out once he is in (actOnIntent).
+  assert.equal(home.split('setUrgentOpen(true)').length - 1, 4);
+  assert.doesNotMatch(home, /Promise\.resolve\(\)\.then\(\(\) => setUrgentOpen\(true\)\)/);
+  // Nothing is read before it is declared (the screen's hooks run in order):
+  // the ask, the read and the other sheets come before the queue, the turn after.
+  const declared = home.indexOf('const [urgentAsk, setUrgentAsk] = useState');
+  assert.ok(declared > 0 && declared < readFrom && readEnd < queue);
+  assert.ok(home.indexOf('const readUrgentWait = (uid: string) =>') < readFrom);
+  assert.ok(home.indexOf('const urgentSheetOpen = useRef(false);') > 0);
+  const sheets = home.indexOf('const otherSheetUp = ');
+  assert.ok(sheets > 0 && sheets < queue);
+  assert.match(home.slice(sheets, sheets + 300), /\|\| freeSheetOpen \|\| quickRebookOpen \|\| urgentOpen \|\| reportOpen/, 'the urgent window, open, holds the queue\'s other windows');
+});
+
+// ── The mechanism, run ──────────────────────────────────────────────────────
+// Reading the lines above says what is written; whether the window then opens
+// in its turn is a matter of the order things happen in. So the home screen's
+// own lines — its window queue (useWindowQueue), the ask, the read and the
+// ask's turn — are cut out of app/home.tsx and run as they are, on a clock of
+// the test's own, with the rest of the screen stood in for: a few hooks, the
+// read of the request, and iOS's rule for windows (a Modal presented while
+// another is up, or still sliding away, or while a screen is still sliding
+// away, is refused for good — review 23.12.2026, and the queue's own comment).
+
+const T0 = 1_766_480_000_000;
+const MODAL_EXIT_MS = 400;   // a Modal going away still counts as up to iOS
+const SCREEN_EXIT_MS = 400;  // …and so does a screen sliding away
+
+function cut(src, from, to, what) {
+  const a = src.indexOf(from);
+  assert.ok(a > 0, `${what}: where it starts`);
+  const b = src.indexOf(to, a);
+  assert.ok(b > a, `${what}: where it ends`);
+  return src.slice(a, b + to.length);
+}
+
+/** useState, useRef, useCallback and useEffect, as much of them as these lines use. */
+function miniReact() {
+  const slots = [];
+  let at = 0;
+  let dirty = false;
+  const differ = (a, b) => !a || !b || a.length !== b.length || a.some((x, i) => !Object.is(x, b[i]));
+  const next = (make) => { const k = at++; if (!slots[k]) slots[k] = make(); return slots[k]; };
+  const hooks = {
+    useState(init) {
+      const s = next(() => {
+        const st = { v: typeof init === 'function' ? init() : init };
+        st.set = (x) => { const n = typeof x === 'function' ? x(st.v) : x; if (!Object.is(n, st.v)) { st.v = n; dirty = true; } };
+        return st;
+      });
+      return [s.v, s.set];
+    },
+    useRef: (init) => next(() => ({ current: init })),
+    useCallback(fn, deps) { const s = next(() => ({})); if (differ(s.deps, deps)) { s.deps = deps; s.fn = fn; } return s.fn; },
+    useEffect(fn, deps) { const s = next(() => ({ effect: true })); if (differ(s.deps, deps)) { s.deps = deps; s.run = fn; } },
+  };
+  // Render, then the effects whose inputs changed (their clean-ups first), and
+  // again for as long as one of them set something: every change made in one
+  // go is drawn together, as React draws it.
+  const flush = (component) => {
+    for (let n = 0; ; n++) {
+      assert.ok(n < 200, 'the renders settle');
+      dirty = false;
+      at = 0;
+      const out = component();
+      const due = slots.filter((s) => s.effect && s.run);
+      for (const s of due) { s.cleanup?.(); s.cleanup = undefined; }
+      for (const s of due) { const fn = s.run; s.run = null; const c = fn(); s.cleanup = typeof c === 'function' ? c : undefined; }
+      if (!dirty) return out;
+    }
+  };
+  return { hooks, flush };
+}
+
+/**
+ * A home screen, as far as the row's button goes. `knows`: the request this
+ * screen already shows as waiting (null: none). Mounted in front unless
+ * `mount: false` (then `mount()`), as a client whose role is known.
+ */
+function homeRig({ role = 'client', visitor = false, knows = null, mount = true } = {}) {
+  const home = read('app/home.tsx');
+  const P = { role, visitor, knows, focused: true, covered: false, review: false, drawer: false, watched: [], reads: [] };
+  const clock = { now: T0, seq: 0, timers: [] };
+  const setTimeout_ = (fn, ms = 0) => { const id = ++clock.seq; clock.timers.push({ id, at: clock.now + Math.max(0, Number(ms) || 0), fn }); return id; };
+  const clearTimeout_ = (id) => { clock.timers = clock.timers.filter((t) => t.id !== id); };
+  // The read of the request, answered when the test says so.
+  P.read = () => {
+    const r = { done: false };
+    P.reads.push(r);
+    return { then(ok) { r.ok = ok; return { catch(bad) { r.bad = bad; } }; } };
+  };
+  const R = miniReact();
+  const useFocusEffect = (cb) => R.hooks.useEffect(() => (P.focused ? cb() : undefined), [cb, P.focused]);
+  const src = `
+    ${cut(home, 'const WINDOW_RETRY_MS = 1500;', '\n  return { shown, busy: active !== null || first !== null || !settled || !quiet, onShow };\n}', 'the window queue')}
+    function Home() {
+      const visitor = P.visitor, myRole = P.role, screenCovered = P.covered;
+      ${cut(home, 'const [homeFocused, setHomeFocused] = useState(true);', '}, []));', 'home in front')}
+      const [urgentOpen, setUrgentOpen] = useState(false);
+      const [urgentWaiting, setUrgentWaiting] = useState(!!P.knows);
+      const [urgentRequestId, setUrgentRequestId] = useState(P.knows);
+      const urgentSendingNow = useRef(false), urgentEditBusy = useRef(false), urgentSheetOpen = useRef(false);
+      useEffect(() => { urgentSheetOpen.current = urgentOpen; }, [urgentOpen]);
+      const watchUrgentRequest = (id) => { P.watched.push(id); };
+      const readUrgentWait = (uid) => P.read(uid);
+      ${cut(home, 'const [urgentAsk, setUrgentAsk] = useState<{ at: number; read: boolean } | null>(null);', '}, [urgentAsk]);', 'the ask')}
+      ${cut(home, "useEffect(() => {\n    if (!urgentAsk || urgentAsk.read || myRole !== 'client') return;", '}, [urgentAsk, myRole]);', 'the read')}
+      const urgentPopupReq = null, newBookingModal = null, confirmedPopup = null, cancelledPopup = null, rebookOffer = null, boardHelpOpen = false;
+      const booking = null, profile = null, chatWith = null, a11yOpen = false, filterVisible = false, freeSheetOpen = false,
+        quickRebookOpen = false, reportOpen = false, postJobOpen = false, extensionSheetUp = false;
+      const showMandatoryReview = P.review, drawer = P.drawer;
+      ${cut(home, 'const otherSheetUp = ', ';', 'home\'s other sheets')}
+      ${cut(home, 'const { shown: shownWindow, busy: windowsBusy, onShow: windowShown } = useWindowQueue([', '}, [shownWindow, urgentAsk, urgentWaiting, urgentRequestId, otherSheetUp, homeFocused, screenCovered, windowShown]);', 'the queue and the ask\'s turn')}
+      return { shownWindow, windowsBusy, windowShown, urgentAsk, urgentOpen, setUrgentOpen, urgentWaiting, setUrgentWaiting, urgentRequestId, urgentSendingNow, urgentEditBusy };
+    }
+    return Home;`;
+  const js = ts.transpileModule(src, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+  const env = {
+    P, ...R.hooks, useFocusEffect, setTimeout: setTimeout_, clearTimeout: clearTimeout_, Date: { now: () => clock.now },
+    auth: { currentUser: { uid: 'client-1' } }, logError: () => {}, wasAnnounced: () => false,
+    takeUrgentWaitAsk, urgentWaitAskStands, URGENT_WAIT_ASK_MS,
+    SHEET_EXIT_MS: Number(home.match(/\nconst SHEET_EXIT_MS = (\d+);\n/)?.[1]),
+  };
+  assert.ok(env.SHEET_EXIT_MS >= SCREEN_EXIT_MS, 'a sheet\'s exit is waited out in full');
+  const Home = new Function(...Object.keys(env), js)(...Object.values(env));
+
+  // What is on screen, by iOS's rule. `events`: [ms since T0, what, which].
+  const up = new Set();
+  const refused = new Set();
+  const events = [];
+  let lastGone = -Infinity;
+  let lastSlide = -Infinity;
+  const present = (out) => {
+    const want = new Set();
+    if (out.shownWindow && out.shownWindow !== 'urgentWait') want.add(out.shownWindow);
+    if (out.urgentOpen) want.add('urgent window');
+    for (const n of [...up]) if (!want.has(n)) { up.delete(n); lastGone = clock.now; events.push([clock.now - T0, 'gone', n]); }
+    for (const n of [...refused]) if (!want.has(n)) refused.delete(n);
+    let reported = false;
+    for (const n of want) {
+      if (up.has(n) || refused.has(n)) continue;
+      if (up.size > 0 || clock.now - lastGone < MODAL_EXIT_MS || clock.now - lastSlide < SCREEN_EXIT_MS) {
+        refused.add(n);
+        events.push([clock.now - T0, 'refused', n]);
+        continue;
+      }
+      up.add(n);
+      events.push([clock.now - T0, 'up', n]);
+      // The queue's windows report when they are on screen (their Modal's onShow).
+      if (n !== 'urgent window') { out.windowShown(n); reported = true; }
+    }
+    return reported;
+  };
+  let out = null;
+  const settle = () => {
+    for (let n = 0; ; n++) {
+      assert.ok(n < 50, 'the screen settles');
+      out = R.flush(Home);
+      if (!present(out)) return;
+    }
+  };
+  const rig = {
+    get out() { return out; },
+    events,
+    reads: P.reads,
+    watched: P.watched,
+    get now() { return clock.now; },
+    get onScreen() { return [...up]; },
+    get refusals() { return events.filter((e) => e[1] === 'refused'); },
+    mount() { lastSlide = clock.now; settle(); },
+    /** Time passes: each timer in its turn, the screen drawn after each. */
+    wait(ms) {
+      const end = clock.now + ms;
+      for (let n = 0; ; n++) {
+        assert.ok(n < 5000, 'the timers settle');
+        const due = clock.timers.filter((t) => t.at <= end).sort((a, b) => a.at - b.at || a.id - b.id)[0];
+        if (!due) break;
+        clock.now = Math.max(clock.now, due.at);
+        clearTimeout_(due.id);
+        due.fn();
+        settle();
+      }
+      clock.now = end;
+    },
+    set(props) { Object.assign(P, props); settle(); },
+    act(fn) { fn(out); settle(); },
+    /** Another screen is pushed over home (the profile). */
+    leave() { P.focused = false; lastSlide = clock.now; settle(); },
+    /** "עריכה או ביטול" on the row: the ask is left, as app/profile.tsx leaves it. */
+    press() { askUrgentWait(clock.now); },
+    /** …and home is the screen in front again, while the other slides away. */
+    comeBack() { P.focused = true; lastSlide = clock.now; settle(); },
+    /** The read of the request answers: the one that is out, or null. */
+    answer(live, i = P.reads.length - 1) { const r = P.reads[i]; assert.ok(r && !r.done, 'a read is under way'); r.done = true; r.ok(live); settle(); },
+    fail(i = P.reads.length - 1) { const r = P.reads[i]; assert.ok(r && !r.done, 'a read is under way'); r.done = true; r.bad(new Error('offline')); settle(); },
+  };
+  // No ask left by another test.
+  takeUrgentWaitAsk(T0);
+  if (mount) rig.mount();
+  return rig;
+}
+const upAt = (rig, name) => rig.events.find((e) => e[1] === 'up' && e[2] === name)?.[0];
+
+test('run: back on the home screen that is there, the request is read again and the window opens in its turn — once', () => {
+  const rig = homeRig({ knows: 'r1' });
+  rig.wait(60_000);
+  rig.leave();                       // the profile, opened from the header
+  rig.wait(45_000);
+  const pressed = rig.now - T0;
+  rig.press();
+  rig.comeBack();
+  // Taken at once, by this screen — and nothing is left for another.
+  assert.deepEqual(rig.out.urgentAsk, { at: T0 + pressed, read: false });
+  assert.equal(takeUrgentWaitAsk(rig.now), 0);
+  assert.equal(rig.reads.length, 1, 'the request is read again');
+  assert.equal(rig.out.urgentOpen, false, 'nothing opens before the read and the turn');
+  rig.wait(120);
+  rig.answer({ id: 'r1' });
+  assert.equal(rig.out.urgentOpen, false, 'the profile is still sliding away');
+  rig.wait(2000);
+  assert.equal(rig.out.urgentOpen, true);
+  assert.deepEqual(rig.onScreen, ['urgent window']);
+  assert.deepEqual(rig.refusals, []);
+  assert.ok(upAt(rig, 'urgent window') - pressed >= SCREEN_EXIT_MS, 'not while the profile slides away');
+  assert.ok(upAt(rig, 'urgent window') - pressed <= 1000, 'and not long after');
+  assert.deepEqual(rig.watched, ['r1'], 'listened to anew');
+  assert.equal(rig.out.urgentAsk, null, 'used up');
+  // Closed: it never opens again by itself — not at the limit, not later, and
+  // not when the screen comes to the front again.
+  rig.act((o) => o.setUrgentOpen(false));
+  rig.wait(URGENT_WAIT_ASK_MS * 3);
+  rig.leave();
+  rig.wait(5000);
+  rig.comeBack();
+  rig.wait(URGENT_WAIT_ASK_MS * 3);
+  assert.equal(rig.out.urgentOpen, false);
+  assert.equal(rig.reads.length, 1);
+  assert.equal(rig.events.filter((e) => e[1] === 'up').length, 1);
+});
+
+test('run: a request this screen never heard of is the one that opens; one that has gone opens nothing', () => {
+  // Sent from the website since this screen mounted: the row shows it (a
+  // listener of its own), and this screen learns of it from the read.
+  const unheard = homeRig();
+  unheard.leave();
+  unheard.wait(3000);
+  unheard.press();
+  unheard.comeBack();
+  // On a slow line: the ask keeps its turn for as long as the read takes (it
+  // reports its turn — a window that does not is hidden and asked for again),
+  // and the window opens the moment the request is back.
+  unheard.wait(2100);
+  assert.equal(unheard.out.shownWindow, 'urgentWait');
+  assert.equal(unheard.out.urgentOpen, false);
+  unheard.answer({ id: 'r9' });
+  unheard.wait(1);
+  assert.equal(unheard.out.urgentOpen, true);
+  unheard.wait(2000);
+  assert.equal(unheard.out.urgentRequestId, 'r9');
+  assert.equal(unheard.out.urgentWaiting, true);
+  assert.deepEqual(unheard.watched, ['r9']);
+  assert.deepEqual(unheard.refusals, []);
+
+  // Taken or cancelled between the press and the arrival: nothing opens, and
+  // nothing is left set — the queue's own windows go on as before.
+  const gone = homeRig({ knows: 'r1' });
+  gone.leave();
+  gone.wait(3000);
+  gone.press();
+  gone.comeBack();
+  gone.wait(300);
+  gone.answer(null);
+  assert.equal(gone.out.urgentAsk, null, 'let go at once');
+  gone.wait(URGENT_WAIT_ASK_MS * 2);
+  assert.equal(gone.out.urgentOpen, false);
+  assert.deepEqual(gone.onScreen, []);
+  assert.equal(gone.out.windowsBusy, false, 'no window is waited for');
+  gone.set({ review: true });
+  gone.wait(2000);
+  assert.deepEqual(gone.onScreen, ['review'], 'the review shows as it always did');
+  assert.deepEqual(gone.refusals, []);
+});
+
+test('run: a window that opens by itself never meets the urgent window (review 23.12.2026)', () => {
+  // The fault as it was found: with no home screen underneath, the row's
+  // button mounts one — and the review of a finished job opens by itself on
+  // a home screen that mounts, a moment before the request is back.
+  const fresh = homeRig({ role: null, mount: false });
+  fresh.press();
+  fresh.mount();
+  fresh.wait(150);
+  fresh.set({ review: true });       // the bookings answered first
+  fresh.wait(400);
+  assert.deepEqual(fresh.onScreen, [], 'the review waits behind the ask');
+  fresh.set({ role: 'client' });     // the role is known: the request is read
+  assert.equal(fresh.reads.length, 1);
+  fresh.wait(250);
+  fresh.answer({ id: 'r1' });
+  fresh.wait(3000);
+  assert.deepEqual(fresh.onScreen, ['urgent window']);
+  assert.ok(upAt(fresh, 'urgent window') >= SCREEN_EXIT_MS);
+  // The review is still due, and waits for as long as the request is being looked at.
+  fresh.wait(10_000);
+  assert.deepEqual(fresh.onScreen, ['urgent window']);
+  assert.deepEqual(fresh.refusals, []);
+  fresh.act((o) => o.setUrgentOpen(false));
+  fresh.wait(3000);
+  assert.deepEqual(fresh.onScreen, ['review'], 'and shows once it is closed');
+  assert.deepEqual(fresh.refusals, []);
+  assert.deepEqual(fresh.events.map((e) => `${e[1]} ${e[2]}`), ['up urgent window', 'gone urgent window', 'up review']);
+
+  // The same arrival with everything back at once (the role and the request
+  // from the phone's own store): still not before the screen it took the
+  // place of has slid away.
+  const quick = homeRig({ mount: false });
+  quick.press();
+  quick.mount();
+  quick.wait(60);
+  quick.answer({ id: 'r1' });
+  assert.equal(quick.out.urgentOpen, false);
+  quick.wait(3000);
+  assert.deepEqual(quick.onScreen, ['urgent window']);
+  assert.ok(upAt(quick, 'urgent window') >= SCREEN_EXIT_MS);
+  assert.deepEqual(quick.refusals, []);
+
+  // A window of the queue already on screen when the ask arrives: the urgent
+  // window waits for it to go, and for the beat after it.
+  const busy = homeRig({ knows: 'r1' });
+  busy.wait(5000);
+  busy.set({ review: true });
+  busy.wait(2000);
+  assert.deepEqual(busy.onScreen, ['review']);
+  busy.leave();                      // a notification opened the bookings over it
+  busy.wait(1000);
+  busy.press();
+  busy.comeBack();
+  busy.answer({ id: 'r1' });
+  busy.wait(6000);
+  assert.deepEqual(busy.onScreen, ['review'], 'not over the review');
+  assert.equal(busy.out.urgentOpen, false, 'and no state is set that nothing shows');
+  busy.set({ review: false });       // "later"
+  const closed = busy.now - T0;
+  busy.wait(3000);
+  assert.deepEqual(busy.onScreen, ['urgent window']);
+  assert.ok(upAt(busy, 'urgent window') - closed >= MODAL_EXIT_MS);
+  assert.deepEqual(busy.refusals, []);
+
+  // …and when it stays up past the limit, the ask is gone: closing it then
+  // opens nothing.
+  const late = homeRig({ knows: 'r1' });
+  late.wait(5000);
+  late.set({ review: true });
+  late.wait(2000);
+  late.leave();
+  late.wait(1000);
+  late.press();
+  late.comeBack();
+  late.answer({ id: 'r1' });
+  late.wait(URGENT_WAIT_ASK_MS);
+  assert.equal(late.out.urgentAsk, null);
+  late.set({ review: false });
+  late.wait(60_000);
+  assert.equal(late.out.urgentOpen, false);
+  assert.deepEqual(late.onScreen, []);
+  assert.equal(late.out.windowsBusy, false);
+});
+
+test('run: the ask never outlives its limit, and never holds the screen\'s other windows for good', () => {
+  // The read never answers.
+  const slow = homeRig({ knows: 'r1' });
+  slow.leave();
+  slow.wait(2000);
+  slow.press();
+  slow.comeBack();
+  slow.set({ review: true });
+  slow.wait(URGENT_WAIT_ASK_MS - 1);
+  assert.ok(slow.out.urgentAsk, 'still asked, a moment before the limit');
+  assert.deepEqual(slow.onScreen, [], 'and the review waits behind it');
+  slow.wait(1);
+  assert.equal(slow.out.urgentAsk, null, 'let go at the limit, counted from the press');
+  slow.answer({ id: 'r1' });          // an answer that comes too late
+  slow.wait(60_000);
+  assert.equal(slow.out.urgentOpen, false);
+  assert.deepEqual(slow.onScreen, ['review'], 'the review got its turn');
+  assert.deepEqual(slow.refusals, []);
+
+  // The role never arrives (no line): the same.
+  const noRole = homeRig({ role: null, mount: false });
+  noRole.press();
+  noRole.mount();
+  noRole.wait(URGENT_WAIT_ASK_MS);
+  assert.equal(noRole.out.urgentAsk, null);
+  assert.equal(noRole.reads.length, 0);
+  noRole.wait(1000);
+  assert.equal(noRole.out.windowsBusy, false);
+
+  // A gate over home (lib/screenCover) for the whole time: nothing opens
+  // under it, and nothing after it has gone.
+  const gated = homeRig({ knows: 'r1' });
+  gated.leave();
+  gated.press();
+  gated.set({ covered: true });
+  gated.comeBack();
+  gated.answer({ id: 'r1' });
+  gated.wait(URGENT_WAIT_ASK_MS);
+  gated.set({ covered: false });
+  gated.wait(60_000);
+  assert.equal(gated.out.urgentOpen, false);
+
+  // Pressed, and nobody came to the home screen in time: the next arrival
+  // finds no ask (lib/urgentWait), reads nothing and opens nothing.
+  const away = homeRig({ knows: 'r1' });
+  away.leave();
+  away.press();
+  away.wait(URGENT_WAIT_ASK_MS);
+  away.comeBack();
+  away.wait(60_000);
+  assert.equal(away.out.urgentAsk, null);
+  assert.equal(away.reads.length, 0);
+  assert.equal(away.out.urgentOpen, false);
+  assert.equal(takeUrgentWaitAsk(away.now), 0, 'and none is left standing');
+});
+
+test('run: the screen is ahead of the ask, the read fails, or it is not a client\'s home', () => {
+  // He pressed the waiting line on home before the read answered: the window
+  // is open already, and the ask adds nothing — one window, opened once.
+  const ahead = homeRig({ knows: 'r1' });
+  ahead.leave();
+  ahead.press();
+  ahead.comeBack();
+  ahead.wait(1200);
+  ahead.act((o) => o.setUrgentOpen(true));
+  ahead.answer({ id: 'r1' });
+  assert.equal(ahead.out.urgentAsk, null);
+  ahead.wait(60_000);
+  assert.deepEqual(ahead.onScreen, ['urgent window']);
+  assert.deepEqual(ahead.watched, [], 'the listener he has is left alone');
+  assert.equal(ahead.events.filter((e) => e[1] === 'up').length, 1);
+  assert.deepEqual(ahead.refusals, []);
+
+  // Another sheet of home was opened meanwhile (the menu): not over it, and
+  // not later by itself once it has closed.
+  const menu = homeRig({ knows: 'r1' });
+  menu.leave();
+  menu.press();
+  menu.comeBack();
+  menu.wait(1200);
+  menu.set({ drawer: true });
+  menu.answer({ id: 'r1' });
+  menu.wait(3000);
+  assert.equal(menu.out.urgentOpen, false);
+  menu.set({ drawer: false });
+  menu.wait(60_000);
+  assert.equal(menu.out.urgentOpen, false);
+  assert.equal(menu.out.urgentAsk, null);
+
+  // A request being sent, or ✏️ under way, when the read answers: let go.
+  for (const flag of ['urgentSendingNow', 'urgentEditBusy']) {
+    const mid = homeRig({ knows: 'r1' });
+    mid.leave();
+    mid.press();
+    mid.comeBack();
+    mid.act((o) => { o[flag].current = true; });
+    mid.answer({ id: 'r1' });
+    mid.wait(60_000);
+    assert.equal(mid.out.urgentOpen, false, flag);
+    assert.deepEqual(mid.watched, [], flag);
+  }
+
+  // The read failed: the ask stands on what this screen already knows, as a
+  // press on its own waiting line would — and opens nothing when it knows of none.
+  const offline = homeRig({ knows: 'r1' });
+  offline.leave();
+  offline.press();
+  offline.comeBack();
+  offline.fail();
+  offline.wait(3000);
+  assert.deepEqual(offline.onScreen, ['urgent window']);
+  const blind = homeRig();
+  blind.leave();
+  blind.press();
+  blind.comeBack();
+  blind.fail();
+  blind.wait(60_000);
+  assert.equal(blind.out.urgentOpen, false);
+  assert.equal(blind.out.urgentAsk, null);
+
+  // A visitor's home ('/') takes the ask off and does nothing with it.
+  const visitor = homeRig({ role: null, visitor: true, mount: false });
+  visitor.press();
+  visitor.mount();
+  assert.equal(visitor.out.urgentAsk, null);
+  assert.equal(takeUrgentWaitAsk(visitor.now), 0);
+  visitor.wait(60_000);
+  assert.equal(visitor.reads.length, 0);
+  assert.equal(visitor.out.urgentOpen, false);
+
+  // Two presses, two visits to the bookings: each ask is its own, and an
+  // answer to the first read says nothing about the second.
+  const twice = homeRig({ knows: 'r1' });
+  twice.leave();
+  twice.press();
+  twice.comeBack();
+  twice.wait(100);
+  twice.leave();
+  twice.wait(100);
+  twice.press();
+  twice.comeBack();
+  assert.equal(twice.reads.length, 2);
+  twice.answer(null, 0);              // the first read, late: for an ask that is gone
+  assert.ok(twice.out.urgentAsk && !twice.out.urgentAsk.read, 'the second ask still waits for its own read');
+  twice.answer({ id: 'r1' }, 1);
+  twice.wait(3000);
+  assert.deepEqual(twice.onScreen, ['urgent window']);
+  assert.equal(twice.events.filter((e) => e[1] === 'up').length, 1);
+  assert.deepEqual(twice.refusals, []);
 });
 
 test('the website picks and names the request the same way', crossRepo, () => {

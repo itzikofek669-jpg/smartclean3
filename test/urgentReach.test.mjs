@@ -345,7 +345,19 @@ test('her own window has no place to measure from when hers is a guess', () => {
 
 test('the app asks her for her address under the alerts banner, and opens her profile', () => {
   const src = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
-  assert.match(src, /\{myRole === 'cleaner' && myPlaceUnknown && \(\s+<TouchableOpacity\s+style=\{\{ backgroundColor: '#B45309', [^}]*\}\}\s+onPress=\{\(\) => router\.push\('\/profile'\)\}\s+activeOpacity=\{0\.88\}\s+>\s+<View style=\{\{ flex: 1 \}\}>\s+<T style=\{\{ color: '#fff', [^}]*\}\}>\{\(t as any\)\.placeNeededTitle \?\? 'חסרה כתובת בפרופיל'\}<\/T>\s+<T style=\{\{ color: '#fff', [^}]*\}\}>\{\(t as any\)\.placeNeededSub \?\? '[^']+'\}<\/T>\s+<\/View>\s+<\/TouchableOpacity>\s+\)\}/);
+  // Its colours (Ofek, 23.12.2026): the light amber note, the orange of the
+  // map's "my location" button around it, and both lines in the dark-blue text
+  // colour — in place of a brown block with white text. The radius, the
+  // padding, the margin, the words and what a press does are as they were.
+  assert.match(src, /\{myRole === 'cleaner' && myPlaceUnknown && \(\s+<TouchableOpacity\s+style=\{\{ backgroundColor: '#FEF3C7', borderWidth: 1\.5, borderColor: '#F59E0B', borderRadius: 14, padding: 14, marginBottom: 8, flexDirection: 'row-reverse', alignItems: 'center', gap: 10 \}\}\s+onPress=\{\(\) => router\.push\('\/profile'\)\}\s+activeOpacity=\{0\.88\}\s+>\s+<View style=\{\{ flex: 1 \}\}>\s+<T style=\{\{ color: '#042C53', fontSize: 15, fontWeight: '900' \}\}>\{\(t as any\)\.placeNeededTitle \?\? 'חסרה כתובת בפרופיל'\}<\/T>\s+<T style=\{\{ color: '#042C53', fontSize: 12 \}\}>\{\(t as any\)\.placeNeededSub \?\? '[^']+'\}<\/T>\s+<\/View>\s+<\/TouchableOpacity>\s+\)\}/);
+  // Nothing of the old look is left in it, and nothing in it has a colour of
+  // its own besides these three: no white text, no brown, no icon in another.
+  const from = src.indexOf("{myRole === 'cleaner' && myPlaceUnknown && (");
+  const banner = src.slice(from, src.indexOf('</TouchableOpacity>', from));
+  assert.ok(from > 0 && banner.length > 300 && banner.length < 1500);
+  assert.deepEqual(banner.match(/#[0-9A-Fa-f]{3,8}\b/g), ['#FEF3C7', '#F59E0B', '#042C53', '#042C53']);
+  assert.doesNotMatch(banner, /#fff|white|#B45309|#9A4607|rgba?\(|\bC\.[a-zA-Z]+/, 'fixed colours, and only the three');
+  assert.equal((banner.match(/<T /g) ?? []).length, 2, 'two lines of text, and no icon or arrow beside them');
   // Directly under the red "alerts are off" banner, above the pending-bookings one.
   const red = src.indexOf('(t as any).pushOffBannerTitle ??');
   const amber = src.indexOf("{myRole === 'cleaner' && myPlaceUnknown && (");

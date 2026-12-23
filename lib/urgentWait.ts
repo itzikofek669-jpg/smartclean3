@@ -78,14 +78,47 @@ export function urgentWaitTitle(
  * How long the bookings' row may wait for the home screen to open the urgent
  * window it asked for.
  *
- * "עריכה או ביטול" on the row leads to the home screen, where the urgent window
- * lives. That screen is new then and learns of the request a moment later, so
- * the ask is kept until it does. Not for ever: left standing, it would open the
- * window by itself on the next request sent from that screen, minutes later.
+ * "עריכה או ביטול" on the row leads back to the home screen, where the urgent
+ * window lives. That screen reads the request again and waits its turn among
+ * its own windows before it opens, so the ask is kept until then. Not for
+ * ever: left standing, it would open the window by itself on the next request
+ * sent from that screen, minutes later.
  */
 export const URGENT_WAIT_ASK_MS = 20_000;
 
 /** Is an ask made at `askedAt` (0: none) still to be acted on at `nowMs`? */
 export function urgentWaitAskStands(askedAt: number, nowMs: number): boolean {
   return askedAt > 0 && nowMs >= askedAt && nowMs - askedAt < URGENT_WAIT_ASK_MS;
+}
+
+/**
+ * The ask itself, from the bookings' row to the home screen (23.12.2026).
+ *
+ * It used to travel as a route parameter on a home screen opened anew
+ * (router.replace), which left the home screen already there mounted
+ * underneath with what it knew of the request, and all its listeners (review
+ * 23.12.2026). The row now goes BACK to the home screen that is there, and
+ * the ask waits here for the home screen that comes to the front to take.
+ * Not a route parameter any more: one stays on the home screen's route until
+ * somebody takes it off again, and says nothing of when it was pressed. Here
+ * it is kept with its time, which the limit above is counted from.
+ *
+ * One at a time and taken once: whoever takes it leaves nothing behind, so a
+ * second home screen, or the same one focused again, finds no ask.
+ */
+let askedAt = 0;
+
+/** The bookings' row asks for the urgent window, at `nowMs`. */
+export function askUrgentWait(nowMs: number): void {
+  askedAt = nowMs;
+}
+
+/**
+ * The ask, handed over once: when it was made, or 0 when there is none or it
+ * no longer stands (urgentWaitAskStands). Either way none is left.
+ */
+export function takeUrgentWaitAsk(nowMs: number): number {
+  const at = askedAt;
+  askedAt = 0;
+  return urgentWaitAskStands(at, nowMs) ? at : 0;
 }

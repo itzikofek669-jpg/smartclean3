@@ -12,6 +12,8 @@ import {
 } from '../.tsbuild/docShape.mjs';
 import { resolveRole } from '../.tsbuild/resolveRole.mjs';
 import { getCoordsForCleaner, hasKnownPlace } from '../.tsbuild/jobUtils.mjs';
+import { activeFreeSlots } from '../.tsbuild/freeSlots.mjs';
+import { levelProgress } from '../.tsbuild/retention.mjs';
 
 const MAP = { x: { y: 1 } };
 
@@ -428,4 +430,86 @@ test('a well-formed own profile reads on the home screen exactly as before', () 
   assert.equal(resolveRole({ exists: true, data: shapeOwnProfile(client, {}) }), 'client');
   // A document that is there but empty is still an answer, and still a client.
   assert.equal(resolveRole({ exists: true, data: shapeOwnProfile({}, {}) }), 'client');
+});
+
+// The work diary listens to her own document too (app/diary.tsx), and was the
+// last listener on it that kept the stored document as it was (23.12.2026).
+// It reads it through the same shape as the home screen now.
+test('the work diary reads her own profile through the shape, as the home screen does', () => {
+  const diary = read('app/diary.tsx');
+  assert.match(diary, /import \{ shapeOwnProfile \} from '\.\.\/lib\/docShape';/);
+  const from = diary.indexOf("onSnapshot(doc(db, 'users', uid), snap => {");
+  assert.ok(from > 0);
+  const end = diary.indexOf("}, err => { logError('diary:me', err); setMeIn(true); }),", from);
+  assert.ok(end > from);
+  const listener = diary.slice(from, end);
+  // The public half, as any other profile; nothing of the private half is needed here.
+  assert.match(listener, /^onSnapshot\(doc\(db, 'users', uid\), snap => \{\s*setMe\(snap\.exists\(\) \? shapeOwnProfile\(snap\.data\(\), \{\}\) as Record<string, any> : null\);\s*setMeIn\(true\);\s*$/);
+  // The stored document is named once, inside the shape, and kept nowhere as it was.
+  assert.equal((listener.match(/snap\.data\(\)/g) ?? []).length, 1);
+  assert.equal(diary.split("doc(db, 'users', uid)").length - 1, 1, 'one listener on her document');
+  assert.equal(diary.split('setMe(').length - 1, 1, 'and one place that keeps it');
+  assert.doesNotMatch(diary, /setMe\(snap\.data\(\)/);
+  // What the screen reads off it: her free windows against her held hours, and her level.
+  assert.match(diary, /activeFreeSlots\(me\?\.freeSlots, me\?\.busySlots, me\?\.pendingSlots, new Date\(nowMs\)\)/);
+  assert.match(diary, /const progress = levelProgress\(me\);/);
+  const fields = [...diary.matchAll(/\bme\?\.(\w+)/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(fields)].sort(), ['busySlots', 'freeSlots', 'pendingSlots'], 'no other field is read off it directly');
+  assert.doesNotMatch(diary, /\bme\.\w/);
+});
+
+test('what the diary keeps of a poisoned own profile is of the type its readers expect', () => {
+  const now = new Date(2026, 11, 23, 9, 0);
+  // A word where a list belongs, a map for the level and the counts.
+  const raw = {
+    role: 'cleaner', freeSlots: 'free', busySlots: 'busy', pendingSlots: MAP,
+    level: MAP, rating: MAP, reviewCount: 'x'.repeat(50), reviewsCount: MAP, reviews: MAP,
+  };
+  const data = shapeOwnProfile(raw, {});
+  for (const k of ['freeSlots', 'busySlots', 'pendingSlots', 'level', 'rating', 'reviewCount', 'reviewsCount', 'reviews']) assert.equal(data[k], undefined, k);
+  // As app/diary.tsx reads it.
+  assert.deepEqual(activeFreeSlots(data.freeSlots, data.busySlots, data.pendingSlots, now), []);
+  const progress = levelProgress(data);
+  assert.equal(progress.level, null);
+  assert.equal(progress.counted, false);
+  assert.deepEqual(progress.stats, { reviews: 0, rating: 0, reviews90: 0, rating90: null, jobs: 0, cancels: 0, months: null });
+  // Lists with entries that are not hours: only the readable ones are kept.
+  const held = { date: '2026-12-24', s: 600, e: 720, from: '2026-12-24T08:00:00.000Z', until: '2026-12-24T10:00:00.000Z' };
+  const mixed = shapeOwnProfile({ busySlots: [null, 'x', 7, MAP, { from: MAP }, held], pendingSlots: [MAP, { ...held, until: 5 }], freeSlots: [MAP, 'x'] }, {});
+  assert.deepEqual(mixed.busySlots, [held]);
+  assert.deepEqual(mixed.pendingSlots, []);
+  assert.deepEqual(activeFreeSlots(mixed.freeSlots, mixed.busySlots, mixed.pendingSlots, now), []);
+  // No document at all (deleted while the screen is open) is still "nothing", not an empty profile.
+  assert.equal(levelProgress(null).level, null);
+  // The stored document is not edited.
+  assert.equal(raw.busySlots, 'busy');
+  assert.deepEqual(raw.level, MAP);
+});
+
+test('a well-formed own profile reads in the diary exactly as before', () => {
+  const now = new Date(2026, 11, 23, 9, 0);
+  // Her hours as the app publishes them (home.tsx PubSlot): a booking, a
+  // private visit from her diary (p: 1), and a booking still waiting for her.
+  const slot = (date, s, e, more = {}) => ({ date, s, e, from: `${date}T00:00:00.000Z`, until: `${date}T01:00:00.000Z`, ...more });
+  const raw = {
+    role: 'cleaner', name: 'קרן', level: 'silver', rating: 4.8, reviewCount: 31,
+    levelStats: { reviews: 31, rating: 4.8, reviews90: 9, rating90: 4.9, jobs: 40, cancels: 1, months: 5 },
+    busySlots: [slot('2026-12-24', 600, 720), slot('2026-12-25', 480, 600, { p: 1 })],
+    pendingSlots: [slot('2026-12-26', 900, 1020)],
+    freeSlots: [
+      { id: 'a', date: '2026-12-24', s: 780, e: 900 },   // on offer
+      { id: 'b', date: '2026-12-24', s: 660, e: 780 },   // into a booking
+      { id: 'c', date: '2026-12-25', s: 540, e: 660 },   // into a private visit
+      { id: 'd', date: '2026-12-26', s: 840, e: 960 },   // into a booking that waits for her
+      { id: 'e', date: '2026-12-22', s: 600, e: 720 },   // over
+    ],
+  };
+  const data = shapeOwnProfile(raw, {});
+  assert.deepEqual(data, raw);
+  const free = activeFreeSlots(data.freeSlots, data.busySlots, data.pendingSlots, now);
+  assert.deepEqual(free, activeFreeSlots(raw.freeSlots, raw.busySlots, raw.pendingSlots, now));
+  assert.deepEqual(free.map((f) => f.id), ['a']);
+  assert.deepEqual(levelProgress(data), levelProgress(raw));
+  assert.equal(levelProgress(data).level, 'silver');
+  assert.equal(levelProgress(data).counted, true);
 });
