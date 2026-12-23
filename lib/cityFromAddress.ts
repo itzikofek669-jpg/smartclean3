@@ -39,17 +39,22 @@ const NOT_A_PLACE = /^(קומה|קומת|דירה|כניסה|בית פרטי|פ�
 const BUILDING = /^בית(\s+\S'?)?$/;
 // What a zip code leaves behind ("מיקוד", "ת.ד.") and the floor and flat in
 // English — none of them a town (review 12.12.2026).
-const NOT_A_PLACE_EN = /^(מיקוד|ת\.?ד\.?|ת"ד|zip|postal|p\.?o\.?\s*box|floor|fl\.?|apt\.?|apartment|entrance|flat)(\s|$)/i;
+// And in the other languages (23.12.2026): with the Arabic comma read, "الطابق
+// الثاني" (second floor) came after the town and stood for it.
+const NOT_A_PLACE_EN = /^(מיקוד|ת\.?ד\.?|ת"ד|zip|postal|p\.?o\.?\s*box|floor|fl\.?|apt\.?|apartment|entrance|flat|étage|appartement|этаж|квартира|кв\.?|подъезд|поверх|під'їзд|الطابق|طابق|شقة|مدخل|بناية|मंज़िल|फ़्लैट)(\s|$)/i;
 const notPlace = (s: string) => NOT_A_PLACE.test(s) || BUILDING.test(s) || NOT_A_PLACE_EN.test(s);
 // The country is not the town ("הרצל 5, ישראל"): read as one, it passed for a
 // town nobody listed.
-const COUNTRY = /^(ישראל|israel)$/i;
+const COUNTRY = /^(ישראל|israel|israël|израиль|ізраїль|إسرائيل|اسرائيل|इज़राइल)$/i;
 
 function norm(s: string): string {
   return s
     .replace(/[״”“]/g, '"')
     .replace(/[׳’‘]/g, "'")
     .replace(/[-־–]/g, ' ')
+    // The comma of an Arabic keyboard, as in the form's own Arabic example: the
+    // town came out as "، حيفا", comma and all (23.12.2026).
+    .replace(/،/g, ',')
     .replace(/קריית/g, 'קרית')
     .replace(/\s+/g, ' ')
     .trim();

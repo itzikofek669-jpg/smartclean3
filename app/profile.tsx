@@ -85,6 +85,7 @@ import { claimPhone, releasePhone } from '../lib/accountChecks';
 import { isUrgentRequestLive, isUrgentRequestExpired, releasedByMe, urgentBookingId } from '../lib/urgentRequest';
 import { rejectionUpdate, occupiesCleanerTime, awaitsMyApproval, rejectionReleasesToBoard, busyFieldsOf } from '../lib/bookingActions';
 import { cityFromAddress } from '../lib/cityFromAddress';
+import { homeAddress, homeTown } from '../lib/homeTown';
 import { bookingOrigin, replacedByEdit } from '../lib/bookingOrigin';
 import { bookingBusyWindow, windowsOverlap, CITY_COORDS } from '../lib/jobUtils';
 import { lookUpAddress, inIsrael } from '../lib/townLookup';
@@ -1031,6 +1032,10 @@ export default function ProfileScreen() {
   const [editCleanerAddress, setEditCleanerAddress] = useState('');
   const [editServicePricing,setEditServicePricing]= useState<Record<string,string>>({});
   const loadedPricingRef = useRef<Record<string, string>>({});
+  const loadedAddressRef = useRef('');
+  // The town's own field, as in the sign-up form (lib/homeTown).
+  const [askTown, setAskTown] = useState(false);
+  const [homeTownField, setHomeTownField] = useState('');
   const [editSaving,       setEditSaving]       = useState(false);
   // Payment details (cleaner)
   const [editBitPhone,        setEditBitPhone]        = useState('');
@@ -1178,6 +1183,8 @@ export default function ProfileScreen() {
         setEditBringSupplies(d.bringSupplies !== false);
         setEditIsMobile(d.isMobile !== false);
         setEditCleanerAddress(d.cleanerAddress || '');
+        loadedAddressRef.current = String(d.cleanerAddress || '').trim();
+        setAskTown(false); setHomeTownField('');
         setEditAge(d.age ? String(d.age) : '');
         setEditCitizenship(d.citizenship || '');
         setEditExperience(d.experience != null ? String(d.experience) : '');
@@ -1232,6 +1239,16 @@ export default function ProfileScreen() {
       isCleaner ? validateDistance(editMaxDistance) : null,
     );
     if (err) return Alert.alert(t.error, err);
+    // Nor is the address she signed up with emptied from here (23.12.2026), or
+    // changed to one that names no town: the town's own field opens, as in the
+    // sign-up form. Only when it was changed: an older profile that never had
+    // one can still save a phone or a price.
+    const moved = isCleaner && editCleanerAddress.trim() !== loadedAddressRef.current;
+    const home = homeAddress(editCleanerAddress, homeTownField, CITY_COORDS);
+    if (moved && home.gap === 'address') return Alert.alert(t.error, t.regErrAddress);
+    if (moved && home.gap) { setAskTown(true); return Alert.alert(t.error, (t as any).homeTownAsk); }
+    const newAddress = moved ? home.address : editCleanerAddress.trim();
+    const townRead = moved ? home.town : homeTown(editCleanerAddress, CITY_COORDS) || cityFromAddress(editCleanerAddress.trim(), CITY_COORDS);
 
     setEditSaving(true);
     try {
@@ -1258,7 +1275,7 @@ export default function ProfileScreen() {
       if (isCleaner && editCleanerAddress.trim()) {
         // The city, read the way every job is — the last comma part was often the
         // flat number or the street, and discovery places a cleaner by this field.
-        const cityGuess = cityFromAddress(editCleanerAddress.trim(), CITY_COORDS);
+        const cityGuess = townRead;
         if (cityGuess) geoExtra.city = cityGuess;
         // Her position: the lookup the website's form makes (lib/townLookup) —
         // her street when it can be found, else her town — over HTTP, so it
@@ -1268,11 +1285,11 @@ export default function ProfileScreen() {
         // stayed up with her urgent pushes off (review 23.12.2026). It is the
         // fallback now, and only for an answer inside Israel.
         const listed = cityGuess && Object.prototype.hasOwnProperty.call(CITY_COORDS, cityGuess) ? CITY_COORDS[cityGuess] : null;
-        let at = cityGuess ? await lookUpAddress(editCleanerAddress.trim(), cityGuess, listed, { 'User-Agent': 'A&M CleanApp/1.0' }) : null;
+        let at = cityGuess ? await lookUpAddress(newAddress, cityGuess, listed, { 'User-Agent': 'A&M CleanApp/1.0' }) : null;
         if (!at) {
           try {
             const Location = await import('expo-location');
-            const res = await Location.geocodeAsync(editCleanerAddress.trim());
+            const res = await Location.geocodeAsync(newAddress);
             const hit = res && res[0] ? { lat: res[0].latitude, lng: res[0].longitude } : null;
             if (inIsrael(hit)) at = hit;
           } catch (_) {}
@@ -1322,7 +1339,7 @@ export default function ProfileScreen() {
         // Canonical order on the way out, so two cleaners who ticked the same
         // boxes in a different sequence store the identical array.
         languages:     normalizeLanguages(editLanguages),
-        cleanerAddress:   editCleanerAddress.trim(),
+        cleanerAddress:   newAddress,
         servicePricing:   spNum,
         availability,
         bitPhone:         editBitPhone.trim(),
@@ -5090,6 +5107,12 @@ export default function ProfileScreen() {
                 <T style={ep.label}>{t.cleanerAddressLabel}</T>
                 <TextInput style={ep.input} value={editCleanerAddress} onChangeText={setEditCleanerAddress} placeholder={t.cleanerAddressPlaceholder} placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} />
               </View>
+              {askTown && (
+                <View>
+                  <T style={ep.label}>{(t as any).homeTownLabel} *</T>
+                  <TextInput style={ep.input} value={homeTownField} onChangeText={setHomeTownField} placeholder={(t as any).homeTownLabel} placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} />
+                </View>
+              )}
 
               {/* גיל + אזרחות — כמו בהרשמה */}
               <View style={{ flexDirection: 'row-reverse', gap: 10 }}>

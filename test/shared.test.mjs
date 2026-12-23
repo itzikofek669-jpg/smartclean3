@@ -76,6 +76,7 @@ const SHARED_PAIRS = [
   ['lib/verifyRule.ts',    'src/lib/verifyRule.ts'],
   ['lib/displayOrder.ts',  'src/lib/displayOrder.ts'],
   ['lib/cityFromAddress.ts', 'src/lib/cityFromAddress.ts'],
+  ['lib/homeTown.ts', 'src/lib/homeTown.ts'],
   ['lib/urgentRequest.ts', 'src/lib/urgentRequest.ts'],
   ['lib/urgentReach.ts', 'src/lib/urgentReach.ts'],
   ['lib/townLookup.ts', 'src/lib/townLookup.ts'],

@@ -2173,7 +2173,7 @@ test('an address with no town is turned back, and her card has no blank line', (
   assert.doesNotMatch(profile, /\{cityOf\(t, [\w.]+addrCity\)\}\{'\\n'\}/, 'no town, no empty line above the note');
   const tr = readFileSync(new URL('../lib/translations.ts', import.meta.url), 'utf8');
   const block = tr.slice(tr.indexOf('const ADDRESS_CITY_EXTRA'), tr.indexOf('for (const L of Object.keys(ADDRESS_CITY_EXTRA))'));
-  for (const L of ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk']) assert.match(block, new RegExp(`\\n  ${L}: \\{ addressNeedsCity: '[^']+' \\},`), L);
+  for (const L of ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk']) assert.match(block, new RegExp(`\\n  ${L}: \\{ addressNeedsCity: '[^']+', homeTownLabel: '[^']+', homeTownAsk: '[^']+' \\},`), L);
 });
 
 // 20:00 is the latest start in both products (Ofek, 2.12.2026), whatever her

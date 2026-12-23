@@ -1,5 +1,5 @@
 import { trNow } from './trNow';
-import { doc, getDoc, setDoc, deleteDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, deleteDoc, type WriteBatch } from 'firebase/firestore';
 import * as FileSystem from 'expo-file-system/legacy';
 import { db } from './firebase';
 import { avatarUri } from './docShape';
@@ -72,6 +72,16 @@ export async function saveAvatar(uid: string, image: string): Promise<void> {
     updatedAt: new Date().toISOString(),
   });
   cache.set(uid, Promise.resolve(dataUrl));
+}
+
+/**
+ * The avatar as part of a larger write. At sign-up the photo goes in the same
+ * batch as the profile, so a provider is never left registered without one: it
+ * was a write of its own, and when that failed the sign-up went on
+ * (23.12.2026). Same document and fields as saveAvatar.
+ */
+export function batchAvatar(batch: WriteBatch, uid: string, dataUrl: string): void {
+  batch.set(doc(db, PHOTOS, uid), { dataUrl, updatedAt: new Date().toISOString() });
 }
 
 /** Remove a user's avatar. Best-effort: a missing document is not an error. */

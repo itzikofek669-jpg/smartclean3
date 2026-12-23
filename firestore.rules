@@ -317,6 +317,24 @@ service cloud.firestore {
           || request.resource.data.get('emailVerified', null) == false;
       }
 
+      // A provider signs up with a town and a photo, or not at all (Ofek,
+      // 23.12.2026). Both sign-up forms ask for them; this is for a form that
+      // does not, or a photo that failed to save and was passed over. The photo
+      // is in the same batch as the profile; builds before that wrote it first,
+      // which existsAfter sees as well.
+      //
+      // From 10.1.2027. These rules go up with the release, before every phone
+      // has the new build, and a build that does not ask for the address would
+      // be refused here with a message that says nothing about it (review,
+      // 23.12.2026). By then the minimum build is raised.
+      function newCleanerComplete() {
+        let d = request.resource.data;
+        return request.time < timestamp.date(2027, 1, 10)
+          || d.get('role', 'client') != 'cleaner'
+          || (d.get('city', '') is string && d.get('city', '').trim().size() > 0
+              && existsAfter(/databases/$(database)/documents/userPhotos/$(userId)));
+      }
+
       allow create: if signedIn() && uid() == userId
         // A banned account does not get to start over with a clean profile.
         && !exists(/databases/$(database)/documents/bans/$(userId))
@@ -331,6 +349,7 @@ service cloud.firestore {
         ])
         && emailVerifiedIsHonest()
         && newCleanerMarkedUnverified()
+        && newCleanerComplete()
         && nameSane()
         && bioSane()
         && (!request.resource.data.keys().hasAny(['freeSlots']) || freeSlotsSane())

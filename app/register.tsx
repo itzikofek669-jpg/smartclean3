@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   View,  TouchableOpacity, StyleSheet,
   StatusBar, KeyboardAvoidingView, Platform, Dimensions,
@@ -19,7 +19,7 @@ import { writeBatch } from 'firebase/firestore';
 import { batchProfile } from '../lib/privateProfile';
 import { auth, db } from '../lib/firebase';
 import { upsertStructuredAddress } from '../lib/savedAddresses';
-import { saveAvatar } from '../lib/photos';
+import { batchAvatar } from '../lib/photos';
 import {
   firstError, validateName, validateEmail, validatePassword,
   validatePhone, validateAge, validateDistance, validatePrice, normalizePhone,
@@ -34,7 +34,7 @@ import { logError } from '../lib/logError';
 import { devicePosition } from '../lib/devicePosition';
 import { claimPhone } from '../lib/accountChecks';
 import { sendVerificationEmail } from '../lib/emailVerification';
-import { cityFromAddress } from '../lib/cityFromAddress';
+import { homeAddress } from '../lib/homeTown';
 import { CITY_COORDS } from '../lib/jobUtils';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
 
@@ -217,12 +217,17 @@ function SectionTitle({ children, error }: { children: string; error?: boolean }
   return <T style={[s.sectionTitle, error && s.sectionTitleError]}>{error ? `${children}` : children}</T>;
 }
 
+// Android measures these bold words a hair narrower than it draws them, and the
+// flag's button then dropped the word to a second line, cut in half ("हिन्दी",
+// 23.12.2026). Spaces at the end are measured and never wrap: they are the room.
+const PILL_ROOM = Platform.OS === 'android' ? '  ' : '';
+
 function TogglePill({ label, active, onPress, devanagari }: { label: string; active: boolean; onPress: () => void; devanagari?: boolean }) {
   const C = useAppColors();
   const s = createS(C);
   return (
     <TouchableOpacity style={[s.pill, active && s.pillActive]} onPress={onPress}>
-      <T style={[s.pillText, active && s.pillTextActive, devanagari && { fontFamily: 'NotoSansDevanagari_400Regular', fontWeight: '400' }]}>{label}</T>
+      <T style={[s.pillText, active && s.pillTextActive, devanagari && { fontFamily: 'NotoSansDevanagari_400Regular', fontWeight: '400' }]}>{label}{PILL_ROOM}</T>
     </TouchableOpacity>
   );
 }
@@ -369,6 +374,9 @@ export default function RegisterScreen() {
   const [isMobile,       setIsMobile]       = useState(true);
   const [cleanerAge,     setCleanerAge]     = useState('');
   const [cleanerAddress, setCleanerAddress] = useState('');
+  // Opened when no town can be read in the address for certain (lib/homeTown).
+  const [askTown,        setAskTown]        = useState(false);
+  const [homeTownField,  setHomeTownField]  = useState('');
   // מנקה: כתובת = עיר + רחוב בלבד (ללא קומה/מספר דירה)
   const [maxDistance,    setMaxDistance]    = useState<number>(10);
   const [bringSupplies,  setBringSupplies]  = useState(true);
@@ -463,7 +471,11 @@ export default function RegisterScreen() {
 
   // work-areas picker was removed — don't gate registration on it any more,
   // otherwise the button stays disabled forever with no reason shown.
-  const canRegister = termsOk && ageOk && privacyOk && (role === 'client' || (types.length > 0 && payment.length > 0 && !!photoB64));
+  // A provider signs up with an address that names a town and with a photo, or
+  // not at all (Ofek, 23.12.2026). The database holds the same (users create).
+  const home = useMemo(() => homeAddress(cleanerAddress, homeTownField, CITY_COORDS), [cleanerAddress, homeTownField]);
+  const addrGap = role === 'cleaner' ? home.gap : '';
+  const canRegister = termsOk && ageOk && privacyOk && (role === 'client' || (types.length > 0 && payment.length > 0 && !!photoB64 && !addrGap));
 
   // ── סימון אדום לשדות חסרים אחרי ניסיון הרשמה ──
   const fphone    = phone.replace(/[-\s]/g, '');
@@ -475,11 +487,13 @@ export default function RegisterScreen() {
   const missAge   = submitAttempted && !ageOk;
   const missPriv  = submitAttempted && !privacyOk;
   const missPhoto = submitAttempted && role === 'cleaner' && !photoB64;
+  const missAddr  = submitAttempted && (addrGap === 'address' || (addrGap === 'town' && !askTown));
   const missTypes = submitAttempted && role === 'cleaner' && types.length === 0;
   const missPay   = submitAttempted && role === 'cleaner' && payment.length === 0;
 
   const handleRegister = async () => {
     setSubmitAttempted(true);
+    if (addrGap === 'town') setAskTown(true);
     if (!name.trim() || !email.trim() || password.length < 8)
       return Alert.alert(t.error, t.regErrFillFields);
     if (validatePhone(phone))
@@ -503,6 +517,7 @@ export default function RegisterScreen() {
     }
     if (role === 'cleaner') {
       if (!photoB64)         return Alert.alert(t.error, t.photoRequiredMsg);
+      if (addrGap)           return Alert.alert(t.error, addrGap === 'address' ? t.regErrAddress : (t as any).homeTownAsk);
       if (!types.length)     return Alert.alert(t.error, t.regErrTypes);
       if (!payment.length)   return Alert.alert(t.error, t.regErrPayment);
     }
@@ -567,7 +582,7 @@ export default function RegisterScreen() {
       // No fix indoors or with a weak signal: the address just typed, placed
       // on the map. Without it such a person could not register at all.
       if (!coords) {
-        const typed = (role === 'cleaner' ? cleanerAddress : city).trim();
+        const typed = (role === 'cleaner' ? home.address : city).trim();
         const hit = typed ? (await Location.geocodeAsync(typed).catch(() => []))[0] : undefined;
         if (hit) coords = { lat: hit.latitude, lng: hit.longitude };
       }
@@ -603,6 +618,8 @@ export default function RegisterScreen() {
     }
 
     // ── שלב 2: שמירת פרופיל ב-Firestore ────────────────────────────────
+    // True once the new account was taken back: she can simply try again.
+    let rolledBack = false;
     try {
       const data: any = {
         name: name.trim(),
@@ -637,7 +654,9 @@ export default function RegisterScreen() {
         // registered in the app had an empty public town (no place on her card,
         // missed by a search for her town), and a client's street typed there
         // before switching role was published as it stood (audit 22.11.2026).
-        data.city          = cityFromAddress(cleanerAddress.trim(), CITY_COORDS) || '';
+        // From the town's own field when the address does not name one for
+        // certain (lib/homeTown).
+        data.city          = home.town;
         data.phone         = normalizePhone(phone);   // פורמט אחיד לשני התפקידים
         data.price         = Number(servicePricing['ניקיון רגיל']) || Number(price) || 0;
         data.bio           = bio.trim();
@@ -655,7 +674,7 @@ export default function RegisterScreen() {
         data.isMobile       = isMobile;
         data.bringSupplies  = bringSupplies;
         if (cleanerAge)     data.age          = Number(cleanerAge) || 0;
-        if (cleanerAddress) data.cleanerAddress = cleanerAddress.trim();
+        data.cleanerAddress = home.address;
         data.maxDistance = maxDistance;
         // Convert servicePricing string values to numbers
         const spNum: Record<string, number> = {};
@@ -667,18 +686,9 @@ export default function RegisterScreen() {
         if (Object.keys(activeDays).length > 0) { data.availability = activeDays; data.availabilitySet = true; }
       }
 
-      // שמירת התמונה עכשיו, כשיש uid — הכללים מתירים כתיבה רק ל-
-      // `userPhotos/{uid שלי}`. כישלון בשמירה לא מפיל את ההרשמה: החשבון והפרופיל
-      // חשובים יותר מהתמונה, ואפשר להוסיף אותה אחר כך ממסך הפרופיל.
       // `hasPhoto` הוא הסימון שהרשימה קוראת, כדי לדלג על החיפוש למי שאין לו.
-      if (photoB64) {
-        try {
-          await saveAvatar(cred.user.uid, photoB64);
-          data.hasPhoto = true;
-        } catch (_) {
-          // נמשיך בלי תמונה — המשתמש יוכל להעלות ממסך הפרופיל.
-        }
-      }
+      // התמונה עצמה נכתבת למטה, באותה כתיבה עם הפרופיל.
+      if (photoB64) data.hasPhoto = true;
 
       // הרשמה היא שתי כתיבות שחייבות להצליח יחד: חשבון ההזדהות ומסמך הפרופיל.
       // אם כתיבת הפרופיל נכשלת אנחנו מגלגלים את החשבון לאחור — אחרת המשתמש
@@ -690,6 +700,9 @@ export default function RegisterScreen() {
         // write — see lib/privateProfile.
         const profileBatch = writeBatch(db);
         batchProfile(profileBatch, cred.user.uid, data, role, 'set');
+        // התמונה באותה כתיבה: כשנשמרה לבד לפני כן, כישלון שם נבלע והמנקה
+        // נרשמה בלי תמונה (23.12.2026).
+        if (photoB64) batchAvatar(profileBatch, cred.user.uid, photoB64);
         await profileBatch.commit();
         // תופס את המספר באינדקס — best-effort, ולעולם לא חוסם הרשמה.
         //
@@ -702,6 +715,7 @@ export default function RegisterScreen() {
         try {
           const { deleteUser } = await import('firebase/auth');
           await deleteUser(cred.user);
+          rolledBack = true;
         } catch (_) {
           // הגלגול לאחור נכשל — החשבון שרד. אין מה לעשות מהלקוח; השגיאה
           // מוצגת למטה כדי שהמשתמש יפנה לתמיכה ולא ינסה שוב לתוך הודעה מבלבלת.
@@ -775,7 +789,10 @@ export default function RegisterScreen() {
     } catch (e: any) {
       console.error('[REGISTER FIRESTORE ERROR]', e.code, e.message);
       logError('register:afterAuth', e);
-      Alert.alert(t.error, t.regErrProfileSave.replace('{code}', String(e.code || e.message || 'unknown')));
+      // "The account was created, sign in and contact support" is only true when
+      // it could not be taken back (the website says "try again" here too).
+      Alert.alert(t.error, rolledBack ? t.regErrDefault
+        : t.regErrProfileSave.replace('{code}', String(e.code || e.message || 'unknown')));
     } finally {
       setLoading(false);
     }
@@ -986,10 +1003,16 @@ export default function RegisterScreen() {
                 </View>
 
                 <View style={s.field}>
-                  <T style={s.label}>{t.cleanerAddressLabel}</T>
+                  <T style={s.label}>{t.cleanerAddressLabel} *</T>
                   {/* מנקה — רק עיר ורחוב, ללא קומה/מספר דירה */}
-                  <TextInput style={s.input} placeholder={t.cleanerAddressPlaceholder} value={cleanerAddress} onChangeText={setCleanerAddress} placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
+                  <TextInput style={[s.input, missAddr && s.inputError]} placeholder={t.cleanerAddressPlaceholder} value={cleanerAddress} onChangeText={setCleanerAddress} placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
                 </View>
+                {askTown && (addrGap === 'town' || !!homeTownField) && (
+                  <View style={s.field}>
+                    <T style={s.label}>{(t as any).homeTownLabel} *</T>
+                    <TextInput style={[s.input, addrGap === 'town' && s.inputError]} placeholder={(t as any).homeTownLabel} value={homeTownField} onChangeText={setHomeTownField} placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
+                  </View>
+                )}
 
                 {/* מרחק הגעה מקסימלי */}
                 <View style={s.field}>

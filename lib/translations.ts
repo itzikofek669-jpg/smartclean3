@@ -7244,13 +7244,13 @@ for (const L of Object.keys(VOICE_HOLD_EXTRA)) {
 // An address with no town is turned back (12.12.2026): the town is what the
 // provider sees before she approves or takes the job.
 const ADDRESS_CITY_EXTRA: Record<string, Record<string, string>> = {
-  he: { addressNeedsCity: 'יש לכתוב גם עיר או יישוב, למשל: הרצל 5, רמת גן' },
-  en: { addressNeedsCity: 'Please add the city or town too, e.g. Herzl 5, Ramat Gan' },
-  ru: { addressNeedsCity: 'Укажите также город или населённый пункт, например: Герцль 5, Рамат-Ган' },
-  ar: { addressNeedsCity: 'يرجى كتابة المدينة أو البلدة أيضًا، مثلًا: هرتسل 5، رمات غان' },
-  fr: { addressNeedsCity: 'Ajoutez aussi la ville ou la localité, par ex. : Herzl 5, Ramat Gan' },
-  hi: { addressNeedsCity: 'कृपया शहर या कस्बा भी लिखें, जैसे: हर्ज़ल 5, रामत गान' },
-  uk: { addressNeedsCity: 'Вкажіть також місто або населений пункт, наприклад: Герцль 5, Рамат-Ган' },
+  he: { addressNeedsCity: 'יש לכתוב גם עיר או יישוב, למשל: הרצל 5, רמת גן', homeTownLabel: 'עיר או יישוב', homeTownAsk: 'יש לכתוב את העיר או היישוב בשדה שמתחת לכתובת' },
+  en: { addressNeedsCity: 'Please add the city or town too, e.g. Herzl 5, Ramat Gan', homeTownLabel: 'City or town', homeTownAsk: 'Please write your city or town in the field under the address' },
+  ru: { addressNeedsCity: 'Укажите также город или населённый пункт, например: Герцль 5, Рамат-Ган', homeTownLabel: 'Город или населённый пункт', homeTownAsk: 'Укажите город или населённый пункт в поле под адресом' },
+  ar: { addressNeedsCity: 'يرجى كتابة المدينة أو البلدة أيضًا، مثلًا: هرتسل 5، رمات غان', homeTownLabel: 'المدينة أو البلدة', homeTownAsk: 'يرجى كتابة المدينة أو البلدة في الحقل أسفل العنوان' },
+  fr: { addressNeedsCity: 'Ajoutez aussi la ville ou la localité, par ex. : Herzl 5, Ramat Gan', homeTownLabel: 'Ville ou localité', homeTownAsk: 'Indiquez votre ville ou localité dans le champ sous l’adresse' },
+  hi: { addressNeedsCity: 'कृपया शहर या कस्बा भी लिखें, जैसे: हर्ज़ल 5, रामत गान', homeTownLabel: 'शहर या कस्बा', homeTownAsk: 'कृपया पते के नीचे वाले खाने में अपना शहर या कस्बा लिखें' },
+  uk: { addressNeedsCity: 'Вкажіть також місто або населений пункт, наприклад: Герцль 5, Рамат-Ган', homeTownLabel: 'Місто або населений пункт', homeTownAsk: 'Вкажіть місто або населений пункт у полі під адресою' },
 };
 for (const L of Object.keys(ADDRESS_CITY_EXTRA)) {
   Object.assign((translations as any)[L], ADDRESS_CITY_EXTRA[L]);

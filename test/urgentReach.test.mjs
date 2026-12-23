@@ -419,7 +419,7 @@ test('an address: a listed town asks only for the street; an unlisted one is fou
 
 test('the app\'s profile form stores a position with the address: the shared lookup first, the phone\'s own only after it', () => {
   const src = readFileSync(new URL('../app/profile.tsx', import.meta.url), 'utf8');
-  assert.match(src, /let at = cityGuess \? await lookUpAddress\(editCleanerAddress\.trim\(\), cityGuess, listed, \{ 'User-Agent': '[^']+' \}\) : null;\s+if \(!at\) \{\s+try \{\s+const Location = await import\('expo-location'\);/);
+  assert.match(src, /let at = cityGuess \? await lookUpAddress\(newAddress, cityGuess, listed, \{ 'User-Agent': '[^']+' \}\) : null;\s+if \(!at\) \{\s+try \{\s+const Location = await import\('expo-location'\);/);
   assert.match(src, /if \(inIsrael\(hit\)\) at = hit;/);
   assert.match(src, /if \(at\) \{ geoExtra\.lat = at\.lat; geoExtra\.lng = at\.lng; \}/);
 });
