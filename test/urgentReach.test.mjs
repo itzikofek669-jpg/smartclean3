@@ -343,15 +343,26 @@ test('her own window has no place to measure from when hers is a guess', () => {
   assert.equal(src.match(/myUrgentProfileRef\.current = \{/g).length, 1, 'written in one place');
 });
 
-test('the app asks her for her address under the alerts banner, and opens her profile', () => {
+test('the app asks her for her address under the search, as the website does, and opens her profile', () => {
   const src = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
-  assert.match(src, /\{myRole === 'cleaner' && myPlaceUnknown && \(\s+<TouchableOpacity\s+style=\{\{ backgroundColor: '#B45309', [^}]*\}\}\s+onPress=\{\(\) => router\.push\('\/profile'\)\}\s+activeOpacity=\{0\.88\}\s+>\s+<View style=\{\{ flex: 1 \}\}>\s+<T style=\{\{ color: '#fff', [^}]*\}\}>\{\(t as any\)\.placeNeededTitle \?\? 'חסרה כתובת בפרופיל'\}<\/T>\s+<T style=\{\{ color: '#fff', [^}]*\}\}>\{\(t as any\)\.placeNeededSub \?\? '[^']+'\}<\/T>\s+<\/View>\s+<\/TouchableOpacity>\s+\)\}/);
-  // Directly under the red "alerts are off" banner, above the pending-bookings one.
-  const red = src.indexOf('(t as any).pushOffBannerTitle ??');
-  const amber = src.indexOf("{myRole === 'cleaner' && myPlaceUnknown && (");
-  const next = src.indexOf("{myRole === 'cleaner' && cleanerPendingCount > 0 && hasUnseenPending && (");
-  assert.ok(red > 0 && red < amber && amber < next);
-  assert.equal(src.slice(red, amber).match(/<TouchableOpacity/g), null, 'no other banner between them');
+  // Its colours (Ofek, 23.12.2026): the light amber note, the orange of the
+  // map's "my location" button around it, and both lines in the dark-blue text
+  // colour — in place of a brown block with white text. Its place and measures
+  // are the website's; the words and what a press does are as they were.
+  assert.match(src, /\{myRole === 'cleaner' && myPlaceUnknown && \(\s+<TouchableOpacity\s+style=\{\{ backgroundColor: '#FEF3C7', borderWidth: 1\.5, borderColor: '#F59E0B', borderRadius: 16, paddingVertical: 10, paddingHorizontal: 14, marginHorizontal: 10, marginVertical: 8, flexDirection: 'row-reverse', alignItems: 'center' \}\}\s+onPress=\{\(\) => router\.push\('\/profile'\)\}\s+activeOpacity=\{0\.88\}\s+>\s+<View style=\{\{ flex: 1, gap: 2 \}\}>\s+<T style=\{\{ color: '#042C53', fontSize: 15, fontWeight: '900' \}\}>\{\(t as any\)\.placeNeededTitle \?\? 'חסרה כתובת בפרופיל'\}<\/T>\s+<T style=\{\{ color: '#042C53', fontSize: 13, fontWeight: '600' \}\}>\{\(t as any\)\.placeNeededSub \?\? '[^']+'\}<\/T>\s+<\/View>\s+<\/TouchableOpacity>\s+\)\}/);
+  // Nothing of the old look is left in it, and nothing in it has a colour of
+  // its own besides these three: no white text, no brown, no icon in another.
+  const from = src.indexOf("{myRole === 'cleaner' && myPlaceUnknown && (");
+  const banner = src.slice(from, src.indexOf('</TouchableOpacity>', from));
+  assert.ok(from > 0 && banner.length > 300 && banner.length < 1500);
+  assert.deepEqual(banner.match(/#[0-9A-Fa-f]{3,8}\b/g), ['#FEF3C7', '#F59E0B', '#042C53', '#042C53']);
+  assert.doesNotMatch(banner, /#fff|white|#B45309|#9A4607|rgba?\(|\bC\.[a-zA-Z]+/, 'fixed colours, and only the three');
+  assert.equal((banner.match(/<T /g) ?? []).length, 2, 'two lines of text, and no icon or arrow beside them');
+  // Under the search and above the map, where the website has it.
+  const search = src.indexOf('placeholder={t.searchPlaceholder}');
+  const map = src.indexOf('<View style={s.mapWrap}>');
+  assert.ok(search > 0 && search < from && from < map);
+  assert.equal(src.slice(from + banner.length, map).replace(/\s+/g, ''), '</TouchableOpacity>)}', 'nothing between it and the map');
   // The fallback in the code is the Hebrew text itself.
   assert.ok(src.includes(`(t as any).placeNeededSub ?? '${translations.he.placeNeededSub}'`));
 });

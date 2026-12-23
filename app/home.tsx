@@ -25,7 +25,7 @@ import { markHasBooked } from '../lib/firstBooking';
 import { takeTurn, whenCrossed } from '../lib/crossing';
 import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../lib/rebookList';
 import { datePickStart } from '../lib/whenDatePick';
-import { urgentWaitOf, urgentWaitTitle, urgentWaitAskStands } from '../lib/urgentWait';
+import { urgentWaitOf, urgentWaitTitle, urgentWaitAskStands, takeUrgentWaitAsk, URGENT_WAIT_ASK_MS } from '../lib/urgentWait';
 import { visitorHeaderText } from '../lib/visitorHeader';
 import { toFront } from '../lib/authRoute';
 import { usePublicProviders, usePublicFree } from '../lib/publicProviders';
@@ -4936,7 +4936,7 @@ function createLangSheetS(c: AppColors) {
 
 export default function HomeScreen({ visitor = false }: { visitor?: boolean } = {}) {
   const router   = useRouter();
-  const navParams = useLocalSearchParams<{ editJobId?: string; urgentWait?: string }>();
+  const navParams = useLocalSearchParams<{ editJobId?: string }>();
   const { t, lang, setLang, flipSide, isRTL, textScale } = useLanguage();
   // Not W: a change of the phone's display size draws the screen again in the
   // same run, and W was read once.
@@ -5686,8 +5686,35 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // here, ahead of the listener that reads them.)
   const urgentEditBusy = useRef(false);
   const urgentEditedId = useRef<string | null>(null);
-  // When the bookings' waiting row asked for the urgent window (0: it did not).
-  const urgentWaitAskedAt = useRef(0);
+  // "עריכה או ביטול" on the waiting request's row in the client's bookings
+  // (app/profile.tsx) asked for the urgent window: when, and whether the
+  // request has been read again since. Null: nothing is asked.
+  //
+  // Until 23.12.2026 the row opened a NEW home screen with a route parameter,
+  // and that screen opened the window by itself. The review of that day found
+  // two faults: the home screen already there stayed mounted underneath with
+  // what it knew of the request and all its listeners (on iOS a swipe back
+  // returned to it), and the window opened outside the window queue, so on iOS
+  // it met the review that opens by itself when home mounts — the request
+  // never showed, and its state stayed set. The row now comes BACK to the home
+  // screen that is there, which takes the ask when it comes to the front
+  // (lib/urgentWait takeUrgentWaitAsk — once), reads the request again, and
+  // opens the window on its turn in the queue (useWindowQueue, 'urgentWait').
+  // State, not a ref: the queue has to see it.
+  const [urgentAsk, setUrgentAsk] = useState<{ at: number; read: boolean } | null>(null);
+  useFocusEffect(useCallback(() => {
+    const at = takeUrgentWaitAsk(Date.now());
+    // A visitor ('/') has no request out.
+    if (at && !visitor) setUrgentAsk({ at, read: false });
+  }, [visitor]));
+  // Not for ever (URGENT_WAIT_ASK_MS): whatever it is waiting for — the read,
+  // a window of the queue still up, a gate — the ask is let go, so the window
+  // never opens by itself long after the button was pressed.
+  useEffect(() => {
+    if (!urgentAsk) return;
+    const tm = setTimeout(() => setUrgentAsk(null), Math.max(0, urgentAsk.at + URGENT_WAIT_ASK_MS - Date.now()));
+    return () => clearTimeout(tm);
+  }, [urgentAsk]);
   // מה קרה עם ההתראה של הבקשה שבחוץ: לכמה ביקשנו לצלצל, ולכמה השרת צלצל.
   // מוצג בכרטיס ההמתנה — קודם המסך אמר "נשלחה" ולא אמר דבר על ההתראה, וכשאף
   // טלפון לא צלצל (כי אף אחד לא עובד בשעה הזאת, למשל) זה נראה כמו תקלה.
@@ -5837,6 +5864,13 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     urgentUnsubRef.current = unsub;
   };
 
+  // The client's request that is out, read from the server: of his own still
+  // `open`, the one its row in his bookings picks too (lib/urgentWait,
+  // 23.12.2026) — live, and the newest of several. Null when none is. Read
+  // when this screen mounts, and again when that row asks for the window.
+  const readUrgentWait = (uid: string) =>
+    getDocs(query(collection(db, 'urgentRequests'), where('clientUid', '==', uid), where('status', '==', 'open')))
+      .then(snap => urgentWaitOf(snap.docs.map(d => ({ ...shapeJob(d.data() as any), id: d.id })), new Date()));
   // בקשה שנשלחה לפני שהאפליקציה נסגרה עדיין פתוחה — והמסך שכח אותה: בלי כרטיס
   // המתנה, בלי ✏️ ובלי ביטול, בזמן שהיא ממשיכה לחכות לנותן שירות וחוסמת את
   // השעות שלה לכל בקשה אחרת. כאן היא חוזרת למסך.
@@ -5845,42 +5879,49 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     const uid = auth.currentUser?.uid;
     if (!uid) return;
     let alive = true;
-    getDocs(query(collection(db, 'urgentRequests'), where('clientUid', '==', uid), where('status', '==', 'open')))
-      .then(snap => {
+    readUrgentWait(uid)
+      .then(live => {
         if (!alive || urgentUnsubRef.current || urgentSendingNow.current) return;   // one being sent, or sent meanwhile
-        // The one that is out, as its row in the client's bookings picks it
-        // too (lib/urgentWait, 23.12.2026): live, and the newest of several.
-        const live = urgentWaitOf(snap.docs.map(d => ({ id: d.id, ...(d.data() as any) })), new Date());
-        // Nothing is out any more (taken or lapsed on the way here): the ask
-        // from the bookings' row, below, has nothing to open.
-        if (!live) { urgentWaitAskedAt.current = 0; return; }
+        if (!live) return;
         setUrgentRequestId(live.id);
         setUrgentWaiting(true);
         watchUrgentRequest(live.id);
       })
-      .catch(err => { urgentWaitAskedAt.current = 0; logError('home:urgentRestore', err); });
+      .catch(err => logError('home:urgentRestore', err));
     return () => { alive = false; };
   }, [myRole]);
 
-  // Arriving from the client's bookings: "עריכה או ביטול" on the waiting
-  // request's row under "פעילות" (app/profile.tsx, 23.12.2026). It opens what
-  // the waiting line on this screen opens — the urgent window on the request
-  // that is out, with ✏️ and cancel. This screen is new then, and the request
-  // comes back a moment later (the effect above), so the ask waits for it: for
-  // a short while only, so a request sent much later does not open the window
-  // by itself, and not at all once the effect above found nothing out.
+  // The bookings' row asked for the urgent window (urgentAsk above): the same
+  // read again first, so that what opens is the request as it is now. This
+  // screen has been mounted a while, and the read above ran once: a request
+  // sent since from the website, or from another phone, is one it has never
+  // heard of — while the row that was pressed (a listener of its own) shows it.
+  //  - one is out: this screen shows it and listens to it, anew;
+  //  - none is (taken or lapsed on the way here): the ask has nothing to open;
+  //  - the read failed: the ask stands on what this screen already knows, as a
+  //    press on its own waiting line would.
+  // Not while one is being sent or ✏️ is under way, nor with the window open:
+  // the screen is ahead of the read then, and the ask has nothing to add.
   useEffect(() => {
-    if (navParams?.urgentWait) {
-      router.setParams({ urgentWait: undefined });
-      // A visitor ('/') has no request out.
-      if (!visitor) urgentWaitAskedAt.current = Date.now();
-    }
-    if (!urgentWaitAskedAt.current || !(urgentWaiting && urgentRequestId)) return;
-    const stands = urgentWaitAskStands(urgentWaitAskedAt.current, Date.now());
-    urgentWaitAskedAt.current = 0;
-    // Everything it sets comes after its reads; nothing changes during the effect itself.
-    if (stands) void Promise.resolve().then(() => setUrgentOpen(true));
-  }, [navParams?.urgentWait, visitor, urgentWaiting, urgentRequestId, router]);
+    if (!urgentAsk || urgentAsk.read || myRole !== 'client') return;
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    const at = urgentAsk.at;
+    let alive = true;
+    // Only the ask this read was made for: `read`, or let go.
+    const settle = (stands: boolean) => setUrgentAsk(a => (a?.at !== at ? a : stands ? { at, read: true } : null));
+    readUrgentWait(uid)
+      .then(live => {
+        if (!alive) return;
+        if (urgentSendingNow.current || urgentEditBusy.current || urgentSheetOpen.current || !live) { settle(false); return; }
+        setUrgentRequestId(live.id);
+        setUrgentWaiting(true);
+        watchUrgentRequest(live.id);
+        settle(true);
+      })
+      .catch(err => { logError('home:urgentRestore', err); if (alive) settle(true); });
+    return () => { alive = false; };
+  }, [urgentAsk, myRole]);
 
   // Every way the sheet closes except sending. ✏️ withdraws the request before
   // anything is sent in its place, so closing the form then leaves the client
@@ -7613,7 +7654,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       query(collection(db, 'urgentRequests'), where('status', '==', 'open')),
       snap => {
         setOpenUrgent(
-          snap.docs.map(d => ({ ...(d.data() as any), id: d.id }))
+          snap.docs.map(d => ({ ...shapeJob(d.data() as any), id: d.id }))
             .filter(r => r.clientUid !== uid && !releasedByMe(r, uid))
             .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
         );
@@ -8005,6 +8046,14 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     return () => clearTimeout(tm);
   }, [confirmedPopup]);
   const { shown: shownWindow, busy: windowsBusy, onShow: windowShown } = useWindowQueue([
+    // The bookings' row asked for the urgent window (urgentAsk, 23.12.2026).
+    // First: the client pressed a button for it, and whatever opens by itself
+    // — the review, "book again", the help — waits behind it. It wants from
+    // the moment it is asked, not from when the request has been read: its
+    // turn is held while the read is on its way, so none of those gets in
+    // between. It has no Modal of its own — its turn is what opens the urgent
+    // window (the effect below).
+    ['urgentWait', !!urgentAsk],
     ['urgent', !!urgentPopupReq && !screenCovered],
     ['newBooking', !!newBookingModal],
     ['confirmed', !!confirmedPopup && !wasAnnounced(confirmedPopup.id)],
@@ -8013,6 +8062,35 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     ['review', showMandatoryReview && !confirmedPopup && !cancelledPopup],
     ['rebook', !!rebookOffer && !booking],
   ], { hard: !homeFocused || screenCovered, soft: otherSheetUp });
+  // The ask's turn in the queue: no window of the queue is up or sliding away,
+  // home is the screen in front with no gate over it, and no other sheet of
+  // home was up when the turn began. Only now may the urgent window open —
+  // iOS refuses a Modal presented while another is up, and the state left set
+  // is what kept the request off the screen (review 23.12.2026). Below the
+  // queue, which it reads.
+  //  - Still being read again: the turn is kept, and this runs again.
+  //  - Read, and a request is out: the window opens on it, once the profile
+  //    has slid away (SHEET_EXIT_MS from the press, when home was mounted new
+  //    and the queue had no hold to wait out).
+  //  - Nothing out, another sheet opened meanwhile (the window itself, by a
+  //    press on the waiting line, included), home no longer in front, or the
+  //    ask too old: it is let go and nothing opens.
+  // Either way the ask is used up here, once, and its turn ends with it; the
+  // window, open, holds the queue's others as any sheet of home does.
+  useEffect(() => {
+    if (shownWindow !== 'urgentWait' || !urgentAsk) return;
+    // Nothing of its own to come on screen: the turn is what it waited for
+    // (a window that does not report is hidden and asked for again).
+    windowShown('urgentWait');
+    if (!urgentAsk.read) return;
+    const opens = urgentWaiting && !!urgentRequestId && !otherSheetUp && homeFocused && !screenCovered;
+    const at = urgentAsk.at;
+    const tm = setTimeout(() => {
+      setUrgentAsk(null);
+      if (opens && urgentWaitAskStands(at, Date.now())) setUrgentOpen(true);
+    }, opens ? Math.max(0, at + SHEET_EXIT_MS - Date.now()) : 0);
+    return () => clearTimeout(tm);
+  }, [shownWindow, urgentAsk, urgentWaiting, urgentRequestId, otherSheetUp, homeFocused, screenCovered, windowShown]);
   // The calendar offer, once the help has been seen or closed and nothing else
   // is on screen — no review, popup, new booking, urgent request or block.
   // First sign-in stacked four windows (see helpChecked above).
@@ -9153,23 +9231,6 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             </TouchableOpacity>
           )}
 
-          {/* A provider nothing places — no saved position, no town the table
-              lists — is not rung for an urgent cleaning (Ofek, 22.12.2026). She
-              is told so here, and the banner opens her profile, where the
-              address is saved. The website's strip above her board is the same. */}
-          {myRole === 'cleaner' && myPlaceUnknown && (
-            <TouchableOpacity
-              style={{ backgroundColor: '#B45309', borderRadius: 14, padding: 14, marginBottom: 8, flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}
-              onPress={() => router.push('/profile')}
-              activeOpacity={0.88}
-            >
-              <View style={{ flex: 1 }}>
-                <T style={{ color: '#fff', fontSize: 15, fontWeight: '900' }}>{(t as any).placeNeededTitle ?? 'חסרה כתובת בפרופיל'}</T>
-                <T style={{ color: '#fff', fontSize: 12 }}>{(t as any).placeNeededSub ?? 'בלי כתובת לא יגיעו אליך התראות על ניקיון דחוף באזור שלך. הקש/י כדי לעדכן.'}</T>
-              </View>
-            </TouchableOpacity>
-          )}
-
           {/* באנר הזמנות ממתינות למנקה */}
           {myRole === 'cleaner' && cleanerPendingCount > 0 && hasUnseenPending && (
             // Blue, not orange (Ofek, 29.11.2026: the provider's orange cards blue;
@@ -9241,6 +9302,28 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       </View>
 
       <View style={[s.body, { paddingBottom: insets.bottom }]}>
+        {/* A provider nothing places — no saved position, no town the table
+            lists — is not rung for an urgent cleaning (Ofek, 22.12.2026). She
+            is told so here, and the banner opens her profile, where the
+            address is saved. The website's strip above her board is the same.
+            Its colours are Ofek's choice of 23.12.2026, from three shown to
+            him, in place of a brown block with white text: the light amber
+            of the product's notes, a border in the orange of the map's "my
+            location" button, and both lines in the dark-blue text colour.
+            The same three on the website's strip, and its place and measures
+            too: under the search, above the map. */}
+        {myRole === 'cleaner' && myPlaceUnknown && (
+          <TouchableOpacity
+            style={{ backgroundColor: '#FEF3C7', borderWidth: 1.5, borderColor: '#F59E0B', borderRadius: 16, paddingVertical: 10, paddingHorizontal: 14, marginHorizontal: 10, marginVertical: 8, flexDirection: 'row-reverse', alignItems: 'center' }}
+            onPress={() => router.push('/profile')}
+            activeOpacity={0.88}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <T style={{ color: '#042C53', fontSize: 15, fontWeight: '900' }}>{(t as any).placeNeededTitle ?? 'חסרה כתובת בפרופיל'}</T>
+              <T style={{ color: '#042C53', fontSize: 13, fontWeight: '600' }}>{(t as any).placeNeededSub ?? 'בלי כתובת לא יגיעו אליך התראות על ניקיון דחוף באזור שלך. הקש/י כדי לעדכן.'}</T>
+            </View>
+          </TouchableOpacity>
+        )}
         <View style={s.mapWrap}>
           <MapView ref={mapRef} style={s.map}
             provider={(Platform.OS === 'ios' && Constants.appOwnership === 'expo') ? undefined : PROVIDER_GOOGLE}

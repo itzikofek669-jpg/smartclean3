@@ -118,5 +118,5 @@ test('the website sends the same event, and its server answers it for admins onl
   assert.ok(handler.includes(adminCheck));
   const broadcast = worker.slice(worker.indexOf('async admin_broadcast(env, caller, p) {'));
   assert.ok(broadcast.slice(0, 600).includes(adminCheck), 'the same line as admin_broadcast');
-  assert.match(handler, /await dropFromPublic\(env, p\.uid\)/);
+  assert.match(handler, /await dropFromPublic\(env, p\.uid, true\)/);
 });

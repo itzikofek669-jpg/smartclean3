@@ -35,15 +35,6 @@ const ALLOWED = [
     file: 'src/lib/urgentActions.ts',
     call: '{ id: ref.id, ...(await notifyCleaners(ref.id, p, at, dateStr, edit)) }',
   },
-  {
-    // App. The client's own open requests, read by that client: nobody else can
-    // put a field in one (firestore.rules, urgentRequests: a provider's claim
-    // and release may change the claim's own fields only). Left on 23.12.2026
-    // because the line was being moved by other work that day; the id belongs
-    // last here too, and this entry goes with it.
-    file: 'app/home.tsx',
-    call: 'urgentWaitOf(snap.docs.map(d => ({ id: d.id, ...(d.data() as any) })), new Date())',
-  },
 ];
 
 const isId = (name) => name === 'id' || name === 'uid';
