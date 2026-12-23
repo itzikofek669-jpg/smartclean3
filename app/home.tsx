@@ -25,6 +25,7 @@ import { markHasBooked } from '../lib/firstBooking';
 import { takeTurn, whenCrossed } from '../lib/crossing';
 import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../lib/rebookList';
 import { datePickStart } from '../lib/whenDatePick';
+import { urgentWaitOf, urgentWaitTitle, urgentWaitAskStands } from '../lib/urgentWait';
 import { visitorHeaderText } from '../lib/visitorHeader';
 import { toFront } from '../lib/authRoute';
 import { usePublicProviders, usePublicFree } from '../lib/publicProviders';
@@ -165,10 +166,10 @@ import { voiceNoteSource } from '../lib/voiceNotes';
 import { useHoldToRecord } from '../lib/useHoldToRecord';
 import { voiceFileName } from '../lib/voiceFile';
 import { logError } from '../lib/logError';
-import { pendingExtension, bookingAmount, termsBeforeExtension } from '../lib/bookingAmount';
+import { pendingExtension, bookingAmount, termsBeforeExtension, windowWithAskedHours } from '../lib/bookingAmount';
 import { ExtensionAskSheet } from '../lib/JobExtensionUI';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
-import { shapeCleaner, shapeJob, shapeChat, shapeReview, shapeDetails } from '../lib/docShape';
+import { shapeCleaner, shapeJob, shapeChat, shapeReview, shapeDetails, shapeOwnProfile } from '../lib/docShape';
 import { IncomingText } from '../lib/IncomingText';
 import { TRANSLATE_LAST } from '../lib/chatTranslate';
 import { useStickToEnd } from '../lib/useStickToEnd';
@@ -749,7 +750,9 @@ async function holdsThatHour(uid: string, job: any): Promise<boolean> {
     const other: any = { id: d.id, ...d.data() };
     if (other.id === job.id || !occupiesCleanerTime(other)) return false;
     const otherWin = bookingBusyWindow(other);
-    return !!otherWin && windowsOverlap(win, otherWin);
+    // With the hours she has asked that job's client to add (23.12.2026): they
+    // are held until the client answers, or she could take work inside them.
+    return !!otherWin && windowsOverlap(win, windowWithAskedHours(otherWin, other));
   });
 }
 
@@ -4911,7 +4914,7 @@ function createLangSheetS(c: AppColors) {
 
 export default function HomeScreen({ visitor = false }: { visitor?: boolean } = {}) {
   const router   = useRouter();
-  const navParams = useLocalSearchParams<{ editJobId?: string }>();
+  const navParams = useLocalSearchParams<{ editJobId?: string; urgentWait?: string }>();
   const { t, lang, setLang, flipSide, isRTL, textScale } = useLanguage();
   // Not W: a change of the phone's display size draws the screen again in the
   // same run, and W was read once.
@@ -5658,6 +5661,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // here, ahead of the listener that reads them.)
   const urgentEditBusy = useRef(false);
   const urgentEditedId = useRef<string | null>(null);
+  // When the bookings' waiting row asked for the urgent window (0: it did not).
+  const urgentWaitAskedAt = useRef(0);
   // מה קרה עם ההתראה של הבקשה שבחוץ: לכמה ביקשנו לצלצל, ולכמה השרת צלצל.
   // מוצג בכרטיס ההמתנה — קודם המסך אמר "נשלחה" ולא אמר דבר על ההתראה, וכשאף
   // טלפון לא צלצל (כי אף אחד לא עובד בשעה הזאת, למשל) זה נראה כמו תקלה.
@@ -5818,19 +5823,39 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     getDocs(query(collection(db, 'urgentRequests'), where('clientUid', '==', uid), where('status', '==', 'open')))
       .then(snap => {
         if (!alive || urgentUnsubRef.current || urgentSendingNow.current) return;   // one being sent, or sent meanwhile
-        const now = new Date();
-        const live = snap.docs
-          .map(d => ({ id: d.id, ...(d.data() as any) }))
-          .filter(r => isUrgentRequestLive(r, now))
-          .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
-        if (!live) return;
+        // The one that is out, as its row in the client's bookings picks it
+        // too (lib/urgentWait, 23.12.2026): live, and the newest of several.
+        const live = urgentWaitOf(snap.docs.map(d => ({ id: d.id, ...(d.data() as any) })), new Date());
+        // Nothing is out any more (taken or lapsed on the way here): the ask
+        // from the bookings' row, below, has nothing to open.
+        if (!live) { urgentWaitAskedAt.current = 0; return; }
         setUrgentRequestId(live.id);
         setUrgentWaiting(true);
         watchUrgentRequest(live.id);
       })
-      .catch(err => logError('home:urgentRestore', err));
+      .catch(err => { urgentWaitAskedAt.current = 0; logError('home:urgentRestore', err); });
     return () => { alive = false; };
   }, [myRole]);
+
+  // Arriving from the client's bookings: "עריכה או ביטול" on the waiting
+  // request's row under "פעילות" (app/profile.tsx, 23.12.2026). It opens what
+  // the waiting line on this screen opens — the urgent window on the request
+  // that is out, with ✏️ and cancel. This screen is new then, and the request
+  // comes back a moment later (the effect above), so the ask waits for it: for
+  // a short while only, so a request sent much later does not open the window
+  // by itself, and not at all once the effect above found nothing out.
+  useEffect(() => {
+    if (navParams?.urgentWait) {
+      router.setParams({ urgentWait: undefined });
+      // A visitor ('/') has no request out.
+      if (!visitor) urgentWaitAskedAt.current = Date.now();
+    }
+    if (!urgentWaitAskedAt.current || !(urgentWaiting && urgentRequestId)) return;
+    const stands = urgentWaitAskStands(urgentWaitAskedAt.current, Date.now());
+    urgentWaitAskedAt.current = 0;
+    // Everything it sets comes after its reads; nothing changes during the effect itself.
+    if (stands) void Promise.resolve().then(() => setUrgentOpen(true));
+  }, [navParams?.urgentWait, visitor, urgentWaiting, urgentRequestId, router]);
 
   // Every way the sheet closes except sending. ✏️ withdraws the request before
   // anything is sent in its place, so closing the form then leaves the client
@@ -7168,11 +7193,17 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // והתפקיד נקבע כשהוא באמת נכתב.
     const unsubUserDoc = onSnapshot(doc(db, 'users', uid), snap => {
       if (snap.exists()) {
-        const data = snap.data();
+        const raw = snap.data();
         // Email, phone, addresses and bank details still on the readable-by-all
         // document move to the private half. Once per session; see
-        // lib/privateProfile.
-        void migrateProfile(uid, data);
+        // lib/privateProfile. As stored: what moves is what is there.
+        void migrateProfile(uid, raw);
+        // Everything this screen reads of it, as your own profile is read
+        // everywhere else (lib/docShape shapeOwnProfile, 23.12.2026): the
+        // public half, as any other profile. Its owner writes it, and a map for
+        // the name or a word where the busy hours' list belongs was read here
+        // as stored, on the one screen every session opens.
+        const data = shapeOwnProfile(raw, {}) as Record<string, any>;
         // קישור האימות נפתח בתוכנת דואר, שבה שום קוד שלנו לא רץ — הפרופיל לומד
         // שהכתובת תקינה רק כשהאפליקציה נפתחת שוב.
         //
@@ -8650,9 +8681,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const whenQuiet = whenUrgent && urgentPushQuiet(israelNow(new Date(nowMs)));
   // The request that is out, as its waiting line names it (its own day and hour).
   const urgentWaitShown = urgentWaiting && !!urgentRequestId;
-  const urgentWaitTitle = urgentWaitShown && urgentWaitSlot?.id === urgentRequestId && urgentWaitSlot.dateStr && urgentWaitSlot.startTime
-    ? String(tw.whenUrgentWait ?? 'ניקיון דחוף, {day} ב-{at}').replace('{day}', whenDayPhrase(urgentWaitSlot.dateStr)).replace('{at}', urgentWaitSlot.startTime)
-    : (tw.helpUrgentTitle ?? 'ניקיון דחוף');
+  // The same words as its row in the client's bookings (lib/urgentWait, 23.12.2026).
+  const urgentWaitName = urgentWaitTitle(urgentWaitShown && urgentWaitSlot?.id === urgentRequestId ? urgentWaitSlot : null, whenNow, tw);
   // Why the client's list is empty, from his own search and filters: under the
   // empty list, and under the "when" card's "nobody free", where a filter's
   // doing read as nobody free near him (review 21.12.2026). With a day chosen
@@ -8747,7 +8777,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         <TouchableOpacity activeOpacity={0.85} accessibilityRole="button" onPress={() => setUrgentOpen(true)}
           style={{ borderRadius: 14, borderWidth: 1.5, borderColor: '#7C3AED', backgroundColor: '#F5F3FF', paddingVertical: 10, paddingHorizontal: 12, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <View style={{ flex: 1 }}>
-            <T style={{ fontSize: 14, fontWeight: '900', color: '#5B21B6', textAlign: 'right' }}>{urgentWaitTitle}</T>
+            <T style={{ fontSize: 14, fontWeight: '900', color: '#5B21B6', textAlign: 'right' }}>{urgentWaitName}</T>
             <T style={{ fontSize: 12, fontWeight: '600', color: '#6D28D9', textAlign: 'right', marginTop: 1 }}>{tw.whenUrgentWaitSub ?? 'הבקשה ממתינה לאישור נותן שירות'}</T>
           </View>
           <View style={{ ...BTN_SM, backgroundColor: '#7C3AED', paddingHorizontal: 12 }}>

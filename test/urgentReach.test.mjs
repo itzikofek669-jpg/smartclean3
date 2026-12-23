@@ -330,8 +330,13 @@ test('a provider with no saved position and no town the table lists is placed by
 
 test('her own window has no place to measure from when hers is a guess', () => {
   const src = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
-  // Read off the public document, as whoever sends a request reads her.
-  assert.match(src, /const unsubUserDoc = onSnapshot\(doc\(db, 'users', uid\), snap => \{\s+if \(snap\.exists\(\)\) \{\s+const data = snap\.data\(\);/);
+  // Read off the public document, as whoever sends a request reads her — and
+  // through the shape every other reader of her profile uses (lib/docShape,
+  // 23.12.2026), with nothing of her private half folded in: a town named only
+  // in her private address places her for nobody.
+  assert.match(src, /const unsubUserDoc = onSnapshot\(doc\(db, 'users', uid\), snap => \{\s+if \(snap\.exists\(\)\) \{\s+const raw = snap\.data\(\);/);
+  assert.match(src, /\n\s+const data = shapeOwnProfile\(raw, \{\}\) as Record<string, any>;\n/);
+  assert.equal(src.match(/const data = shapeOwnProfile\(/g).length, 1);
   assert.match(src, /try \{ coords = getCoordsForCleaner\(data\); setMyCleanerCoords\(coords\); \} catch \(_\) \{\}\s+(?:\/\/[^\n]*\n\s*)*const placed = !!coords && hasKnownPlace\(data\);\s+setMyPlaceUnknown\(!placed\);\s+myUrgentProfileRef\.current = \{/);
   const mine = src.slice(src.indexOf('myUrgentProfileRef.current = {'), src.indexOf('myUrgentProfileRef.current = {') + 500);
   assert.match(mine, /\n\s+coords: placed \? coords : null,\n/);

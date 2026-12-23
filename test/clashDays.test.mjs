@@ -15,6 +15,7 @@ import url from 'node:url';
 import { daysAround, addDays } from '../.tsbuild/workDiary.mjs';
 import { bookingBusyWindow, windowsOverlap } from '../.tsbuild/jobUtils.mjs';
 import { occupiesCleanerTime } from '../.tsbuild/bookingActions.mjs';
+import { windowWithAskedHours, EXTENSION_MAX_HOURS } from '../.tsbuild/bookingAmount.mjs';
 
 const APP = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
 const SITE = process.env.SITE_REPO ?? path.resolve(APP, '..', 'A-M-Clean');
@@ -50,6 +51,17 @@ const UID = 'cl1';
 const sameDay = (store, date) => store.filter((b) => b.cleanerId === UID && b.bookingDate === date);
 const around = (store, date) => daysAround(date).flatMap((d) => sameDay(store, d));
 const holds = (docs, job) => {
+  const win = bookingBusyWindow(job);
+  if (!win || !job.bookingDate) return false;
+  return docs.some((x) => {
+    if (x.id === job.id || !occupiesCleanerTime(x)) return false;
+    const w = bookingBusyWindow(x);
+    // With the hours she has asked that job's client to add (23.12.2026).
+    return !!w && windowsOverlap(win, windowWithAskedHours(w, x));
+  });
+};
+/** The same check as it read before 23.12.2026: the other job at its agreed length. */
+const heldAtAgreedLength = (docs, job) => {
   const win = bookingBusyWindow(job);
   if (!win || !job.bookingDate) return false;
   return docs.some((x) => {
@@ -127,6 +139,71 @@ test('the same day reads exactly as before', () => {
   assert.equal(check([claimed], job('m', '2026-12-22', '07:00', 2)).now, true);
 });
 
+// ── The hours she has asked a client to add (23.12.2026) ────────────────────
+// A job under way whose provider asked its client for more time holds those
+// hours until the client answers (lib/bookingAmount windowWithAskedHours). The
+// check read the other job at its agreed length, so she could take or approve
+// work inside the very hours she had asked for; the client then approved them,
+// and she was due in two homes at once.
+
+/** A job she has started, with a request for `hours` more waiting on its client. */
+const asking = (id, bookingDate, startTime, hours, more, over = {}) =>
+  ({ ...job(id, bookingDate, startTime, hours, 'active'), total: hours * 100, extRequest: { hours: more, total: (hours + more) * 100, at: '2026-12-23T10:30:00.000Z' }, ...over });
+
+test('a job holds the hours she asked its client to add: a take or an approval inside them is refused', () => {
+  // 10:00–13:00, and she has asked for an hour and a half more: held till 14:30.
+  const store = [asking('now', '2026-12-23', '10:00', 3, 1.5)];
+  const want = job('next', '2026-12-23', '13:30', 2, 'pending');
+  assert.equal(heldAtAgreedLength(around(store, want.bookingDate), want), false, 'what the check answered before');
+  assert.equal(check(store, want).now, true);
+  // A board job, an urgent request (taken as a booking at its day and hour) and
+  // a request from the chat are all the same question.
+  assert.equal(check(store, { ...job('board', '2026-12-23', '14:00', 3, 'pending'), origin: 'open', open: true, cleanerId: '' }).now, true);
+  assert.equal(check(store, { bookingDate: '2026-12-23', startTime: '14:00', hours: 2 }).now, true);
+  // From where the asked hours end she is free.
+  assert.equal(check(store, job('next', '2026-12-23', '14:30', 2, 'pending')).now, false);
+  // Before the job, as ever.
+  assert.equal(check(store, job('early', '2026-12-23', '08:00', 2, 'pending')).now, false);
+  // An undone "start" keeps the request, and so the hold.
+  for (const status of ['onway', 'confirmed']) {
+    assert.equal(check([asking('now', '2026-12-23', '10:00', 3, 1.5, { status })], want).now, true, status);
+  }
+});
+
+test('nothing more is held once the client answered, she withdrew it, or the job is over', () => {
+  const want = job('next', '2026-12-23', '13:30', 2, 'pending');
+  const base = asking('now', '2026-12-23', '10:00', 3, 1.5);
+  // Withdrawn: the field is gone.
+  const { extRequest: _gone, ...withdrawn } = base;
+  assert.equal(check([withdrawn], want).now, false);
+  // Declined: the job stays at what was agreed.
+  assert.equal(check([{ ...withdrawn, extResult: { status: 'declined', hours: 1.5, total: 450, at: 'b' } }], want).now, false);
+  // Approved: the hours are the job's own by then (hours 4.5), counted once — till 14:30, not 16:00.
+  const approved = { ...withdrawn, hours: 4.5, origHours: 3, extResult: { status: 'approved', hours: 1.5, total: 450, at: 'b' } };
+  assert.equal(check([approved], want).now, true);
+  assert.equal(check([approved], job('next', '2026-12-23', '14:30', 2, 'pending')).now, false);
+  // Finished or cancelled with the request still on it: it holds nothing.
+  for (const status of ['done', 'cancelled']) {
+    assert.equal(check([{ ...base, status }], want).now, false, status);
+  }
+  // A request that cannot be read is no request.
+  for (const junk of [null, 'x', 5, [], {}, { hours: '1', total: 400, at: 'a' }, { hours: 0, total: 400, at: 'a' }]) {
+    assert.equal(check([{ ...base, extRequest: junk }], want).now, false, JSON.stringify(junk));
+  }
+});
+
+test('the asked hours run past midnight with the job, and never further than a job may grow', () => {
+  // 21:00–23:00 tonight and two more hours asked: till 01:00 tomorrow.
+  const late = [asking('late', '2026-12-23', '21:00', 2, 2)];
+  assert.equal(heldAtAgreedLength(around(late, '2026-12-24'), job('m', '2026-12-24', '00:00', 1, 'pending')), false);
+  assert.equal(check(late, job('m', '2026-12-24', '00:00', 1, 'pending')).now, true);
+  assert.equal(check(late, job('m', '2026-12-24', '01:00', 1, 'pending')).now, false);
+  // A number no form sends holds four hours, not forty.
+  const huge = [asking('now', '2026-12-23', '10:00', 3, 40)];
+  assert.equal(check(huge, job('x', '2026-12-23', `${13 + EXTENSION_MAX_HOURS - 1}:30`, 1, 'pending')).now, true);
+  assert.equal(check(huge, job('x', '2026-12-23', `${13 + EXTENSION_MAX_HOURS}:00`, 1, 'pending')).now, false);
+});
+
 // ── The call sites read through it ──────────────────────────────────────────
 
 /** A query of her bookings on one date — the read this replaced. */
@@ -161,6 +238,32 @@ test("every check of her own hours in the app reads the day either side", () => 
   const ext = read(path.join(APP, 'lib/jobExtension.ts'));
   assert.match(ext, /myBookingsAround\(uid, b\.bookingDate\)/);
   assert.match(ext, /return extensionRunsInto\(job, extra, others\)\?\.at \?\? null;/);
+});
+
+test('every take and every approval in the app counts the hours she asked for (23.12.2026)', () => {
+  // The board ("קח עבודה"), the approval screen — which an urgent request is
+  // taken through as well — and the approval from the chat.
+  const home = read(path.join(APP, 'app/home.tsx'));
+  const holdsFn = home.slice(home.indexOf('async function holdsThatHour('), home.indexOf('async function holdsThatHour(') + 900);
+  assert.match(holdsFn, /return !!otherWin && windowsOverlap\(win, windowWithAskedHours\(otherWin, other\)\);/);
+  assert.match(home, /\|\| await holdsThatHour\(uid, job\)\)/);
+  assert.match(read(path.join(APP, 'app/profile.tsx')), /return !!xw && windowsOverlap\(win, windowWithAskedHours\(xw, x\)\);/);
+  assert.match(read(path.join(APP, 'app/messages.tsx')), /return !!xw && windowsOverlap\(win, windowWithAskedHours\(xw, x\)\);/);
+  // None of the three compares against the other job's bare window any more.
+  for (const rel of ['app/home.tsx', 'app/profile.tsx', 'app/messages.tsx']) {
+    const src = read(path.join(APP, rel));
+    assert.doesNotMatch(src, /windowsOverlap\(win, (otherWin|xw)\)/, rel);
+    assert.match(src, /import \{[^}]*\bwindowWithAskedHours\b[^}]*\} from '\.\.\/lib\/bookingAmount';/, rel);
+  }
+});
+
+test('the website counts them in the same check, from the same file', crossRepo, () => {
+  assert.equal(read(path.join(SITE, 'src/lib/bookingAmount.ts')), read(path.join(APP, 'lib/bookingAmount.ts')),
+    'lib/bookingAmount.ts differs between the app and the website');
+  const site = read(path.join(SITE, 'src/lib/cleanerActions.ts'));
+  assert.match(site, /return !!otherWin && windowsOverlap\(win, windowWithAskedHours\(otherWin, other\)\);/);
+  // Its three takers all ask it: an approval, an urgent request, a board job.
+  assert.equal((site.match(/await holdsThatHour\(/g) ?? []).length, 3);
 });
 
 test('the website reads the day either side too, through the same file', crossRepo, () => {

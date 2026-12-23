@@ -55,6 +55,7 @@
     "lib/publicData.ts",
     "lib/authRoute.ts",
     "lib/visitorHeader.ts",
-    "lib/jobUtils.ts"
+    "lib/jobUtils.ts",
+    "lib/urgentWait.ts"
   ]
 }

@@ -10,7 +10,8 @@ import assert from 'node:assert/strict';
 import {
   agreedTotal, bookingAmount, pendingExtension, lastExtensionAnswer, sameExtension,
   extensionRoom, extensionOptions, canAskForExtension, extensionTotal, extensionRequestOf,
-  extensionApproval, extensionDecline, termsBeforeExtension, EXTENSION_MAX_HOURS, countsAsDoneWork } from '../.tsbuild/bookingAmount.mjs';
+  extensionApproval, extensionDecline, termsBeforeExtension, EXTENSION_MAX_HOURS, countsAsDoneWork,
+  windowWithAskedHours } from '../.tsbuild/bookingAmount.mjs';
 
 // ── The amount: "earned ₪1, 0 hours" ────────────────────────────────────────
 
@@ -104,6 +105,54 @@ test('a request is pending only on a job still under way', () => {
   assert.equal(pendingExtension(active({ status: 'done', extRequest: req })), null);
   assert.equal(pendingExtension(active({ status: 'cancelled', extRequest: req })), null);
   assert.equal(pendingExtension(active({ extRequest: { hours: '1', total: 400, at: 'a' } })), null);
+});
+
+// 23.12.2026: "does another job of hers hold that hour" (holdsThatHour, in both
+// products) read the other job at its agreed length, so she could take or
+// approve work inside the hours she had asked that job's client to add.
+test('a job holds the hours she has asked its client to add, until the answer', () => {
+  // 10:00–13:00, as the products' bookingBusyWindow gives it.
+  const win = { date: '2026-12-23', s: 600, e: 780 };
+  const asked = active({ extRequest: { hours: 1.5, total: 450, at: 'a' } });
+  assert.deepEqual(windowWithAskedHours(win, asked), { date: '2026-12-23', s: 600, e: 870 }, 'till 14:30');
+  assert.deepEqual(win, { date: '2026-12-23', s: 600, e: 780 }, 'the window given is not changed');
+  // The same day, as the products' windowsOverlap reads two windows.
+  const clash = (a, b) => a.s < b.e && a.e > b.s;
+  const at1330 = { date: '2026-12-23', s: 810, e: 930 };
+  assert.equal(clash(at1330, win), false, 'free at its agreed length: this is what was read before');
+  assert.equal(clash(at1330, windowWithAskedHours(win, asked)), true, 'held once she has asked');
+  assert.equal(clash({ date: '2026-12-23', s: 870, e: 990 }, windowWithAskedHours(win, asked)), false, 'from where the asked hours end');
+  // An undone "start" keeps the request, and so the hold.
+  assert.equal(windowWithAskedHours(win, { ...asked, status: 'onway' }).e, 870);
+  assert.equal(windowWithAskedHours(win, { ...asked, status: 'confirmed' }).e, 870);
+});
+
+test('nothing more is held with no request waiting: answered, withdrawn, over or unreadable', () => {
+  const win = { date: '2026-12-23', s: 600, e: 780 };
+  const req = { hours: 1, total: 400, at: 'a' };
+  assert.equal(windowWithAskedHours(win, active()), win, 'no request: the window itself');
+  // Approved: the hours are in the job's own length by then, and counted once.
+  assert.equal(windowWithAskedHours(win, active({ hours: 4, total: 400, extResult: { status: 'approved', hours: 1, total: 400, at: 'b' } })), win);
+  assert.equal(windowWithAskedHours(win, active({ extResult: { status: 'declined', hours: 1, total: 300, at: 'b' } })), win);
+  assert.equal(windowWithAskedHours(win, active({ status: 'done', extRequest: req })), win);
+  assert.equal(windowWithAskedHours(win, active({ status: 'cancelled', extRequest: req })), win);
+  assert.equal(windowWithAskedHours(win, active({ status: 'pending', extRequest: req })), win);
+  for (const junk of [null, 'x', 5, [], {}, { hours: '1', total: 400, at: 'a' }, { hours: 0, total: 400, at: 'a' }, { hours: -1, total: 400, at: 'a' }, { hours: NaN, total: 400, at: 'a' }]) {
+    assert.equal(windowWithAskedHours(win, active({ extRequest: junk })), win, JSON.stringify(junk));
+  }
+  assert.equal(windowWithAskedHours(win, null), win);
+  assert.equal(windowWithAskedHours(win, undefined), win);
+});
+
+test('the hold is never longer than a job may grow, and runs past midnight as the job does', () => {
+  const win = { date: '2026-12-23', s: 600, e: 780 };
+  // No form asks for more than four hours and the rules refuse it; a number that got through holds four.
+  assert.equal(windowWithAskedHours(win, active({ extRequest: { hours: 40, total: 4000, at: 'a' } })).e, 780 + EXTENSION_MAX_HOURS * 60);
+  assert.equal(windowWithAskedHours(win, active({ extRequest: { hours: Infinity, total: 4000, at: 'a' } })).e, 780 + EXTENSION_MAX_HOURS * 60);
+  // 21:00–23:00 and two more hours: till 01:00, its end past 1440 on the day it starts.
+  assert.equal(windowWithAskedHours({ date: '2026-12-23', s: 1260, e: 1380 }, active({ extRequest: { hours: 2, total: 500, at: 'a' } })).e, 1500);
+  // Whatever else the window carries stays on it.
+  assert.deepEqual(windowWithAskedHours({ date: 'd', s: 0, e: 60, at: '00:00' }, active({ extRequest: { hours: 0.5, total: 350, at: 'a' } })), { date: 'd', s: 0, e: 90, at: '00:00' });
 });
 
 test('approving moves hours and total to what was asked and keeps the first agreed figures', () => {

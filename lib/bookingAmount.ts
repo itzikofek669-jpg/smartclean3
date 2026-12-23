@@ -154,6 +154,24 @@ export function pendingExtension(b: ExtensionFields | null | undefined): Extensi
   return asRequest(b.extRequest);
 }
 
+/**
+ * A job's hours on her day with the request still waiting counted in
+ * (23.12.2026). `w` is the job's window as the products read it
+ * (bookingBusyWindow: minutes from its day's midnight); its end moves on by the
+ * hours she has asked the client to add — never by more than a job may grow
+ * (EXTENSION_MAX_HOURS). No request waiting: `w` itself.
+ *
+ * She asked for those hours, so until the client answers they are not hers to
+ * give to another job. The check "does another job of hers hold that hour"
+ * (holdsThatHour, in both products) read the other job at its agreed length:
+ * she could take or approve work inside the very hours she had asked for, the
+ * client then approved them, and she was due in two homes at once.
+ */
+export function windowWithAskedHours<W extends { e: number }>(w: W, b: ExtensionFields | null | undefined): W {
+  const ask = pendingExtension(b);
+  return ask ? { ...w, e: w.e + Math.min(ask.hours, EXTENSION_MAX_HOURS) * 60 } : w;
+}
+
 /** The client's last answer, for the provider's card. None while a new request waits. */
 export function lastExtensionAnswer(b: ExtensionFields | null | undefined): ExtensionResult | null {
   if (!b || pendingExtension(b)) return null;

@@ -33,6 +33,9 @@ export type NotifyEvent =
   // A review was written: the server counts her 1–2 star reviews and tells the admins at 3 and 5.
   | { event: 'review_posted'; cleanerId: string; bookingId: string }
   | { event: 'admin_broadcast'; title: string; body: string; recipients: string[] }
+  // An admin blocked a provider (23.12.2026): the server takes her off the
+  // visitors' list now, not at its next build. Admins only; rings nobody.
+  | { event: 'admin_block'; uid: string }
   // Visits of a regular cleaning called off, some or all (lib/recurringSeries):
   // the server cancels them, frees her hours unless she keeps them, and rings
   // the other side once. `key` makes a retry the same request.

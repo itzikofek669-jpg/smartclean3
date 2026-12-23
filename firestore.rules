@@ -1874,8 +1874,18 @@ service cloud.firestore {
       // somebody else's name — a way to make a user look like they were
       // harassing another. The collection is invisible to non-admins either
       // way, so this costs nothing and closes the frame-up.
+      //
+      // Text where the admin screens print text (23.12.2026). size() counts a
+      // map's or a list's entries as well, so either passed for the
+      // description and the target, and nothing typed the kind or the time: a
+      // map printed as text throws, and one report took the admin console down
+      // for every admin, in both products. A field left out is still allowed.
       allow create: if signedIn()
         && request.resource.data.get('reportedBy', '') == uid()
+        && request.resource.data.get('type', '') is string
+        && request.resource.data.get('target', '') is string
+        && request.resource.data.get('description', '') is string
+        && request.resource.data.get('createdAt', '') is string
         && request.resource.data.get('description', '').size() <= 4000
         && request.resource.data.get('target', '').size() <= 200;
       allow update, delete: if isAdmin();
@@ -1891,8 +1901,18 @@ service cloud.firestore {
     match /insuranceRequests/{reqId} {
       allow read: if isAdmin()
         || (signedIn() && resource.data.get('clientUid', '') == uid());
+      // Text where the admin screens print text (23.12.2026), as a report
+      // above. The phone may be a number too: an older profile holds it as
+      // one, the app copies it here as it is, and a number prints.
       allow create: if signedIn()
-        && request.resource.data.get('clientUid', '') == uid();
+        && request.resource.data.get('clientUid', '') == uid()
+        && request.resource.data.get('clientName', '') is string
+        && (request.resource.data.get('clientPhone', '') is string
+            || request.resource.data.get('clientPhone', '') is number)
+        && request.resource.data.get('message', '') is string
+        && request.resource.data.get('cleanerName', '') is string
+        && request.resource.data.get('bookingDate', '') is string
+        && request.resource.data.get('createdAt', '') is string;
       allow update, delete: if isAdmin();
     }
 

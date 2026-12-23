@@ -22,13 +22,14 @@ import { demoModeStored, setDemoMode } from '../lib/demoMode';
 import { releaseUrgentRequest } from '../lib/urgentRelease';
 import { fetchPrivateProfile } from '../lib/privateProfile';
 import { broadcast, notify } from '../lib/notify';
+import { setUserBlocked } from '../lib/adminActions';
 import AppVersionAdmin from '../lib/AppVersionAdmin';
 import { replacedByEdit } from '../lib/bookingOrigin';
 import { bookingAmount, countsAsDoneWork } from '../lib/bookingAmount';
 import { pairRetention, repeatRate, GONE_AFTER_DAYS } from '../lib/retention';
 import { logError } from '../lib/logError';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
-import { shapeCleaner, shapeJob, shapePrivateProfile } from '../lib/docShape';
+import { shapeCleaner, shapeJob, shapePrivateProfile, shapeReport } from '../lib/docShape';
 import { toFront } from '../lib/authRoute';
 
 // ─── Palette ──────────────────────────────────────────────────────────────────
@@ -167,7 +168,12 @@ export default function AdminScreen() {
     });
     const unsubReports = onSnapshot(
       query(collection(db, 'reports'), orderBy('createdAt', 'desc')),
-      snap => setReports(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+      // Any account files a report, and this screen prints it: every printed
+      // field as text (lib/docShape shapeReport, 23.12.2026) — a map for the
+      // description threw the whole screen. The document's own id last: a
+      // stored `id` field stood in for it, and "סמן כטופל" and "מחק" then acted
+      // on a report that is not there, leaving this one on the list for good.
+      snap => setReports(snap.docs.map(d => ({ ...shapeReport(d.data()), id: d.id })))
     );
     return () => { unsubUsers(); unsubBookings(); unsubPromo(); unsubReports(); };
   }, []);
@@ -236,7 +242,9 @@ export default function AdminScreen() {
       { text: 'ביטול', style: 'cancel' },
       { text: action, style: 'destructive', onPress: async () => {
         // A refused or offline write said nothing, and the admin took it as done (audit 22.11.2026).
-        try { await updateDoc(doc(db, 'users', uid), { blocked: !currentlyBlocked }); }
+        // A block that was written is reported to the server too, which takes
+        // her off the visitors' list at once (lib/adminActions, 23.12.2026).
+        try { await setUserBlocked(uid, !currentlyBlocked); }
         catch (e) { logError('admin:block', e); Alert.alert('שגיאה', 'הפעולה נכשלה — בדוק את החיבור ונסה שוב'); }
       }},
     ]);
@@ -365,11 +373,15 @@ export default function AdminScreen() {
     ]);
   };
 
-  const REPORT_TYPE_LABEL: Record<string, string> = {
+  // With no prototype: the type is whatever the account that filed the report
+  // wrote, and on a plain object the type "__proto__" looked up Object.prototype
+  // — an object where a label is printed, which threw the whole screen
+  // (23.12.2026). A type this list does not know is printed as it is.
+  const REPORT_TYPE_LABEL: Record<string, string> = Object.assign(Object.create(null), {
     bug: 'באג',
     cleaner: 'דיווח על נותן שירות',
     client: 'דיווח על לקוח',
-  };
+  });
 
   const handleLogout = () => {
     Alert.alert('התנתקות', 'להתנתק מחשבון המנהל?', [
@@ -724,7 +736,7 @@ export default function AdminScreen() {
                   <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                     <View style={{ backgroundColor: r.type === 'bug' ? C_DEFAULT.orangeBg : C_DEFAULT.redBg, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 }}>
                       <T style={{ fontSize: 12, fontWeight: '800', color: r.type === 'bug' ? C_DEFAULT.orange : C_DEFAULT.red }}>
-                        {REPORT_TYPE_LABEL[r.type] || r.type}
+                        {REPORT_TYPE_LABEL[r.type || ''] || r.type || 'דיווח'}
                       </T>
                     </View>
                     <T style={{ fontSize: 11, color: C_DEFAULT.sub }}>

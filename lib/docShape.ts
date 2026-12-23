@@ -26,6 +26,9 @@
  * one review broke a provider's profile for every client, one client's notes
  * her whole bookings screen, and one account's phone the admin's user list.
  * Stored data is not cleaned by a rule written later, so the readers must cope.
+ *
+ * And the two documents any account writes for the admin alone (23.12.2026): a
+ * report and an insurance claim, which the admin screens printed as stored.
  */
 
 type Doc = Record<string, unknown>;
@@ -350,6 +353,58 @@ export function shapeOwnProfile(pub: unknown, priv: unknown): Doc {
     }
   }
   return { ...shapeCleaner(isPlain(pub) ? pub : {}), ...rest, ...shapePrivateProfile(priv) };
+}
+
+/** The named fields as text (asText): a field that is neither text nor a number is dropped. */
+function textFields(d: Doc, keys: readonly string[]): void {
+  for (const k of keys) {
+    if (d[k] == null) continue;
+    const v = asText(d[k]);
+    if (v === undefined) delete d[k]; else d[k] = v;
+  }
+}
+
+/** What the admin screens print of a report (collection `reports`), all of it text. */
+const REPORT_TEXT = ['type', 'target', 'description', 'reportedBy', 'createdAt'] as const;
+
+/**
+ * A report, as the account that filed it wrote it, for the admin screens.
+ *
+ * Any signed-in account may file one, and only an admin reads it: the one
+ * document a stranger can put on the admin's screen. Its rule measured the
+ * description and the target by size() alone, which a map or a list passes
+ * too, and nothing typed the rest. Printed, a map throws ("Objects are not
+ * valid as a React child") and takes the admin console down for every admin,
+ * and the console's inbox cuts the description with slice(), which a number
+ * does not have (review 23.12.2026). Every field the screens print comes back
+ * as text or not at all; `resolved` only as a yes/no, so a map there cannot
+ * pass a new report off as one already handled. Fields not named are left
+ * alone, as in a booking.
+ */
+export function shapeReport<T extends object>(raw: T): T {
+  const d: Doc = isPlain(raw) ? { ...raw } : {};
+  textFields(d, REPORT_TEXT);
+  if (d.resolved != null && typeof d.resolved !== 'boolean') delete d.resolved;
+  return d as T;
+}
+
+/** What the admin screens print of an insurance claim (collection `insuranceRequests`), all of it text. */
+const CLAIM_TEXT = [
+  'clientUid', 'clientName', 'clientPhone', 'message', 'bookingId', 'bookingDate', 'cleanerName',
+  'status', 'createdAt', 'handledAt',
+] as const;
+
+/**
+ * An insurance claim, as the client who filed it wrote it, for the admin
+ * screens: the same danger as a report (shapeReport). The phone as text even
+ * where an older profile held it as a number — the admin calls it back, and
+ * dials it from a `tel:` link. `status` as text too: it is compared with
+ * 'handled', and anything else reads as a claim still waiting.
+ */
+export function shapeClaim<T extends object>(raw: T): T {
+  const d: Doc = isPlain(raw) ? { ...raw } : {};
+  textFields(d, CLAIM_TEXT);
+  return d as T;
 }
 
 /**

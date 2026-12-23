@@ -22,6 +22,7 @@ import { awaitsMyApproval, rejectionUpdate, rejectionReleasesToBoard, occupiesCl
 import { workingHoursVerdict } from '../lib/cleanerTraits';
 import { releaseUrgentRequest } from '../lib/urgentRelease';
 import { bookingBusyWindow, windowsOverlap } from '../lib/jobUtils';
+import { windowWithAskedHours } from '../lib/bookingAmount';
 import { addBookingToCalendar, removeBookingFromCalendar } from '../lib/calendarSync';
 import { logError } from '../lib/logError';
 import { BitCard } from '../lib/BitCard';
@@ -199,7 +200,9 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
           const x: any = { id: d.id, ...d.data() };
           if (x.id === b.id || !occupiesCleanerTime(x)) return false;
           const xw = bookingBusyWindow(x);
-          return !!xw && windowsOverlap(win, xw);
+          // With the hours she has asked that job's client to add (23.12.2026):
+          // held until the client answers, as on the approval screen and the website.
+          return !!xw && windowsOverlap(win, windowWithAskedHours(xw, x));
         });
         if (clash) {
           Alert.alert(t.error, (t as any).overlapConfirmMsg ?? 'כבר יש לך הזמנה מאושרת בשעה זו — לא ניתן לאשר שתי הזמנות חופפות.');

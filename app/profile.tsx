@@ -71,9 +71,10 @@ import { SeriesApproveBox, SeriesStrip, collapseSeries, useOwnBusyWindows } from
 import { BlockedHoursLine } from '../lib/BlockedHoursLine';
 import { isRecurring } from '../lib/recurringSeries';
 import { endJob } from '../lib/endJob';
-import { bookingAmount, countsAsDoneWork } from '../lib/bookingAmount';
+import { bookingAmount, countsAsDoneWork, windowWithAskedHours } from '../lib/bookingAmount';
 import { ExtensionStrip } from '../lib/JobExtensionUI';
 import { useNow } from '../lib/useNow';
+import { urgentWaitOf, urgentWaitTitle } from '../lib/urgentWait';
 import { withBookingDetails, migrateOpenJobDetails, healJobTown, fetchBookingDetails, backfillClientPhone, needsPhoneBackfill, urgentDetailsRef } from '../lib/bookingDetails';
 import { batchProfile, fetchOwnProfile, idPhotoRef, ownPhone } from '../lib/privateProfile';
 import { firstError, validateName, validatePhone, validatePrice, validateAge, validateDistance, normalizePhone } from '../lib/validate';
@@ -1119,14 +1120,18 @@ export default function ProfileScreen() {
     setInsuranceSending(true);
     try {
       const lastBooking = bookings[0];
+      // As text (23.12.2026): the rules take a claim only with text where the
+      // admin screen prints text (firestore.rules, insuranceRequests). A phone
+      // an older profile holds as a number, or a provider's name written as
+      // one on the booking, would have had the whole claim refused.
       await addDoc(collection(db, 'insuranceRequests'), {
         clientUid: uid,
-        clientName: userName,
-        clientPhone: userPhone,
+        clientName: String(userName ?? ''),
+        clientPhone: String(userPhone ?? ''),
         message: insuranceMsg.trim(),
         bookingId: lastBooking?.id || '',
-        bookingDate: lastBooking?.bookingDate || '',
-        cleanerName: lastBooking?.cleanerName || '',
+        bookingDate: String(lastBooking?.bookingDate || ''),
+        cleanerName: String(lastBooking?.cleanerName || ''),
         createdAt: new Date().toISOString(),
         status: 'pending',
       });
@@ -2341,6 +2346,13 @@ export default function ProfileScreen() {
   // מה שנגבה בפועל כשהשעות השתנו, כמו באתר ובסיכום העסקי.
   const totalEarned = incomingBks.filter(isWork).reduce((sum, b) => sum + bookingAmount(b), 0);
   const isCleaner   = userRole === 'cleaner';
+  // The client's urgent request that is still waiting for a provider (Ofek,
+  // 23.12.2026): the first row of "פעילות" below, and counted in its tab. The
+  // same request, by the same condition and on the same minute clock, as the
+  // home screen's waiting line (lib/urgentWait). For a client `urgentRequests`
+  // is his own requests that are open (the listener above); nothing is read
+  // for anybody else, nor before the role is known to be a client's.
+  const urgentWait = userRole === 'client' ? urgentWaitOf(urgentRequests, new Date(nowMs)) : null;
   const DAYS_LABELS = [t.availSun, t.availMon, t.availTue, t.availWed, t.availThu, t.availFri, t.availSat];
 
   // Business dashboard stats
@@ -2441,7 +2453,9 @@ export default function ProfileScreen() {
             const x: any = { id: d.id, ...d.data() };
             if (x.id === b.id || !occupiesCleanerTime(x)) return false;
             const xw = bookingBusyWindow(x);
-            return !!xw && windowsOverlap(win, xw);
+            // With the hours she has asked that job's client to add (23.12.2026):
+            // held until the client answers, as holdsThatHour on the board and the website.
+            return !!xw && windowsOverlap(win, windowWithAskedHours(xw, x));
           });
           const blocked = win && ((own?.data()?.busySlots ?? []) as any[]).some((x) => x?.p && typeof x.date === 'string'
             && windowsOverlap(win, { date: x.date, s: Number(x.s), e: Number(x.e) }));
@@ -3987,8 +4001,11 @@ export default function ProfileScreen() {
             const grouped = collapseSeries(active as any[]);
             const showing = bookingsTab === 'active' ? grouped.shown : history;
             const stripOf = (b: any) => (b?.seriesId ? grouped.strips.get(String(b.id)) : undefined);
+            // The waiting urgent request is one of what is going on: first in
+            // the list, and counted (23.12.2026).
+            const waitRow = bookingsTab === 'active' && !!urgentWait;
             const tabs = [
-              { key: 'active' as const,  label: (t as any).activeTabLabel,  count: grouped.shown.length },
+              { key: 'active' as const,  label: (t as any).activeTabLabel,  count: grouped.shown.length + (urgentWait ? 1 : 0) },
               { key: 'history' as const, label: (t as any).historyTabLabel, count: history.length },
             ];
             return (
@@ -4012,6 +4029,33 @@ export default function ProfileScreen() {
                   })}
                 </View>
                 {isCleaner && bookingsTab === 'active' && <BlockedHoursLine uid={uid} />}
+                {/* The client's urgent request still waiting for a provider, as the
+                    first row (Ofek, 23.12.2026) — until then it showed only as the
+                    waiting line on the home screen, and a client who looked for it
+                    among his bookings found nothing. A booking card in the line's
+                    purple, with the line's own three texts; fixed colours, as the
+                    line's (the high-contrast palette would blacken them on the
+                    lilac). Above the bookings and not waiting for them: it has a
+                    listener of its own. Gone the moment a provider takes it — the
+                    booking she made is then a row of its own below. There is no
+                    provider yet, so no name, price or chat on it. Its button leads
+                    to what the line opens: the request, with ✏️ and cancel, which
+                    lives on the home screen (home.tsx, urgentWait). */}
+                {waitRow && urgentWait && (
+                  <View style={[s.bookingCard, { borderEndWidth: 4, borderEndColor: '#7C3AED', borderRadius: 16, padding: 14, gap: 10, backgroundColor: '#F5F3FF', borderColor: '#DDD6FE' }]}>
+                    <View>
+                      <T style={{ fontSize: 15, fontWeight: '900', color: '#5B21B6', textAlign: 'right' }}>{urgentWaitTitle(urgentWait, new Date(nowMs), t as any)}</T>
+                      <T style={{ fontSize: 12, fontWeight: '600', color: '#6D28D9', textAlign: 'right', marginTop: 1 }}>{(t as any).whenUrgentWaitSub ?? 'הבקשה ממתינה לאישור נותן שירות'}</T>
+                    </View>
+                    <View style={[cardActions, { justifyContent: 'flex-end' }]}>
+                      {cardBtn(
+                        (t as any).whenUrgentWaitBtn ?? 'עריכה או ביטול',
+                        () => router.replace({ pathname: '/home', params: { urgentWait: '1' } }),
+                        { backgroundColor: '#7C3AED' }, { color: '#fff' },
+                      )}
+                    </View>
+                  </View>
+                )}
                 {state === 'loading' ? (
                   <ActivityIndicator size="large" color={C.blue} style={{ marginVertical: 24 }} />
                 ) : state === 'failed' && showing.length === 0 ? (
@@ -4020,10 +4064,13 @@ export default function ProfileScreen() {
                   </View>
                 ) : showing.length === 0 ? (
                   bookingsTab === 'active' ? (
+                    // With the waiting request on the list it is not empty.
+                    waitRow ? null : (
                     <View style={s.emptyBox}>
                       <T style={s.emptyText}>{t.noActiveCleanings}</T>
                       <T style={s.emptySubText}>{t.newBookingsWillAppear}</T>
                     </View>
+                    )
                   ) : (
                     <View style={s.emptyBox}>
                       <T style={s.emptyText}>{t.noBookingsText}</T>

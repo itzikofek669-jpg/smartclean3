@@ -7,8 +7,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
-  shapeCleaner, shapeJob, shapeChat, shapeReview, shapeDetails, shapePrivateProfile, avatarUri,
+  shapeCleaner, shapeJob, shapeChat, shapeReview, shapeDetails, shapePrivateProfile, shapeOwnProfile,
+  shapeReport, shapeClaim, avatarUri,
 } from '../.tsbuild/docShape.mjs';
+import { resolveRole } from '../.tsbuild/resolveRole.mjs';
+import { getCoordsForCleaner, hasKnownPlace } from '../.tsbuild/jobUtils.mjs';
 
 const MAP = { x: { y: 1 } };
 
@@ -195,4 +198,234 @@ test('the readers go through the shapes, in both products where this repo can se
   for (const f of ['app/messages.tsx', 'app/home.tsx', 'app/_layout.tsx']) {
     assert.doesNotMatch(read(f), /\(x\.unreadBy \|\| \[\]\)\.includes|d\.data\(\)\?\.deletedFor/, f);
   }
+});
+
+// Reports and insurance claims (23.12.2026): any account writes them, and only
+// the admin screens print them. The same cases as the website's
+// test/docShape.test.mjs, over the same shared file.
+const BAD = [MAP, ['x'], true, () => 1];
+
+test('a report prints as text: every printed field is text or gone', () => {
+  for (const bad of BAD) {
+    const r = shapeReport({ type: bad, target: bad, description: bad, reportedBy: bad, createdAt: bad, resolved: bad === true ? MAP : bad });
+    for (const k of ['type', 'target', 'description', 'reportedBy', 'createdAt']) assert.equal(r[k], undefined, `${k} <- ${String(bad)}`);
+    // A map for `resolved` does not pass a new report off as handled.
+    assert.equal(r.resolved, undefined);
+  }
+  // A number is text once it is its text.
+  const n = shapeReport({ description: 12345, target: 7, createdAt: 1766500000000 });
+  assert.deepEqual([n.description, n.target, n.createdAt], ['12345', '7', '1766500000000']);
+  assert.equal(shapeReport({ description: NaN }).description, undefined);
+});
+
+test('a well-formed report comes back as it is, and nothing is changed in place', () => {
+  // As the app's two forms (app/profile.tsx, app/home.tsx) and the website's ReportModal write it.
+  const good = { type: 'cleaner', target: 'דנה כהן', description: 'לא הגיעה', reportedBy: 'uid1', createdAt: '2026-12-23T09:00:00.000Z', resolved: false };
+  assert.deepEqual(shapeReport(good), good);
+  assert.deepEqual(shapeReport({ type: 'bug', target: '', description: 'x', reportedBy: '', createdAt: 'x' }),
+    { type: 'bug', target: '', description: 'x', reportedBy: '', createdAt: 'x' });
+  const poisoned = { description: MAP, somethingElse: MAP, target: null };
+  const out = shapeReport(poisoned);
+  assert.deepEqual(poisoned.description, MAP, 'the stored object is not edited');
+  assert.deepEqual(out, { somethingElse: MAP, target: null }, 'a field this file does not know is left alone');
+  for (const junk of [null, undefined, 'text', 5, ['x']]) assert.deepEqual(shapeReport(junk), {});
+});
+
+test('an insurance claim prints as text, the phone a number included', () => {
+  for (const bad of BAD) {
+    const c = shapeClaim({
+      clientUid: bad, clientName: bad, clientPhone: bad, message: bad, bookingId: bad, bookingDate: bad,
+      cleanerName: bad, status: bad, createdAt: bad, handledAt: bad,
+    });
+    assert.deepEqual(c, {}, String(bad));
+  }
+  // As the app's profile screen writes it.
+  const good = {
+    clientUid: 'uid1', clientName: 'דנה', clientPhone: '0501234567', message: 'נשבר אגרטל', bookingId: 'b1',
+    bookingDate: '2026-12-20', cleanerName: 'קרן', createdAt: '2026-12-23T09:00:00.000Z', status: 'pending',
+  };
+  assert.deepEqual(shapeClaim(good), good);
+  // An older profile's phone, a number: the admin dials it from a `tel:` link.
+  assert.equal(shapeClaim({ ...good, clientPhone: 501234567 }).clientPhone, '501234567');
+  // A status that is not text reads as still waiting, never as handled.
+  assert.notEqual(shapeClaim({ ...good, status: { handled: true } }).status, 'handled');
+  for (const junk of [null, undefined, 'text', 5, ['x']]) assert.deepEqual(shapeClaim(junk), {});
+});
+
+test('the admin screen\'s own code runs over a poisoned report, wherever it sorts', () => {
+  const report = { type: 'bug', description: 'המסך נתקע', reportedBy: 'u', createdAt: '2026-12-23T09:00:00.000Z' };
+  const bombs = [{ description: MAP }, { description: 12345 }, { target: MAP }, { type: MAP }, { type: '__proto__' }, { createdAt: MAP }, { reportedBy: ['x'] }, { resolved: MAP }, { id: 'someone-else' }, { id: MAP }];
+  // What a React Native text node takes: text, a number, or nothing.
+  const printable = (v) => v == null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
+  // The screen's own list of kinds, as app/admin.tsx builds it.
+  const decl = read('app/admin.tsx').match(/const REPORT_TYPE_LABEL: Record<string, string> = (Object\.assign\(Object\.create\(null\), \{[^}]*\}\));/);
+  assert.ok(decl, 'REPORT_TYPE_LABEL is built on Object.create(null)');
+  const LABEL = new Function(`return ${decl[1]};`)();
+  for (const order of [[report, ...bombs.map((b) => ({ ...report, ...b }))], [...bombs.map((b) => ({ ...report, ...b })), report]]) {
+    // As app/admin.tsx reads them.
+    const rows = order.map((d, i) => ({ ...shapeReport(d), id: `r${i}` }));
+    assert.deepEqual(rows.map((r) => r.id), order.map((_, i) => `r${i}`), 'the document\'s own id, never a stored one');
+    assert.equal(rows.filter((r) => !r.resolved).length, rows.length, 'none of them reads as handled');
+    for (const r of rows) {
+      // The card, line by line (app/admin.tsx, the "דיווחים" tab).
+      assert.equal(typeof (LABEL[r.type || ''] || r.type || 'דיווח'), 'string');
+      assert.equal(typeof (r.createdAt ? new Date(r.createdAt).toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''), 'string');
+      assert.ok(printable(r.target) && printable(r.description) && printable(r.reportedBy));
+    }
+  }
+});
+
+test('a report\'s kind is looked up in a list with no prototype', () => {
+  // The kind is whatever the reporter wrote. On a plain object "__proto__"
+  // finds Object.prototype: an object where a label is printed, which throws.
+  const src = read('app/admin.tsx');
+  const decl = src.match(/const REPORT_TYPE_LABEL: Record<string, string> = (Object\.assign\(Object\.create\(null\), \{[^}]*\}\));/);
+  assert.ok(decl, 'REPORT_TYPE_LABEL is built on Object.create(null)');
+  const labels = new Function(`return ${decl[1]};`)();
+  assert.equal(labels.bug, 'באג');
+  assert.equal(labels.cleaner, 'דיווח על נותן שירות');
+  assert.equal(labels.client, 'דיווח על לקוח');
+  for (const kind of ['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'valueOf']) {
+    assert.equal(labels[kind], undefined, kind);
+    // As the card prints it: the label, else the kind itself — text either way.
+    assert.equal(typeof (labels[kind] || kind || 'דיווח'), 'string');
+  }
+  // On a plain object the same lookup hands back an object: what the screen printed.
+  assert.equal(typeof ({ bug: 'באג' })['__proto__'], 'object');
+  assert.match(src, /\{REPORT_TYPE_LABEL\[r\.type \|\| ''\] \|\| r\.type \|\| 'דיווח'\}/);
+});
+
+test('the admin screen reads reports through the shape, and the app writes a claim as text', () => {
+  const adm = read('app/admin.tsx');
+  // Shaped, and under the document's own id.
+  assert.match(adm, /snap => setReports\(snap\.docs\.map\(d => \(\{ \.\.\.shapeReport\(d\.data\(\)\), id: d\.id \}\)\)\)/);
+  assert.doesNotMatch(adm, /setReports\(snap\.docs\.map\(d => \(\{ id: d\.id, \.\.\.d\.data\(\) \}\)\)\)/);
+  // The app has no screen that reads insurance claims (the website's admin
+  // does, through shapeClaim); it only writes them — every printed field as
+  // text, which the rules now require (firestore.rules, insuranceRequests).
+  for (const f of ['app/admin.tsx', 'app/home.tsx', 'app/profile.tsx', 'app/messages.tsx']) {
+    assert.doesNotMatch(read(f), /(onSnapshot|getDocs)\([^;]*'insuranceRequests'/, f);
+  }
+  const profile = read('app/profile.tsx');
+  const from = profile.indexOf("await addDoc(collection(db, 'insuranceRequests'), {");
+  assert.ok(from > 0);
+  const claim = profile.slice(from, profile.indexOf('});', from));
+  assert.match(claim, /clientName: String\(userName \?\? ''\),/);
+  assert.match(claim, /clientPhone: String\(userPhone \?\? ''\),/);
+  assert.match(claim, /message: insuranceMsg\.trim\(\),/);
+  assert.match(claim, /bookingDate: String\(lastBooking\?\.bookingDate \|\| ''\),/);
+  assert.match(claim, /cleanerName: String\(lastBooking\?\.cleanerName \|\| ''\),/);
+  assert.match(claim, /createdAt: new Date\(\)\.toISOString\(\),/);
+  // …and both report forms: text the user typed, and an ISO time.
+  for (const f of ['app/profile.tsx', 'app/home.tsx']) {
+    const src = read(f);
+    const at = src.indexOf("await addDoc(collection(db, 'reports'), {");
+    assert.ok(at > 0, f);
+    const report = src.slice(at, src.indexOf('});', at));
+    assert.match(report, /type: reportType,\s*target: reportTarget\.trim\(\),\s*description: reportDesc\.trim\(\),/, f);
+    assert.match(report, /createdAt: new Date\(\)\.toISOString\(\),/, f);
+  }
+});
+
+test('the rules take a report or a claim only with text where the admin screens print text', () => {
+  const rules = read('firestore.rules');
+  const block = (name) => {
+    const from = rules.indexOf(`match /${name}/{`);
+    assert.ok(from > 0, name);
+    return rules.slice(from, rules.indexOf('allow update, delete: if isAdmin();', from));
+  };
+  const reports = block('reports');
+  for (const k of ['type', 'target', 'description', 'createdAt']) {
+    assert.ok(reports.includes(`request.resource.data.get('${k}', '') is string`), `reports.${k}`);
+  }
+  // What was there before stays: the reporter is the caller, and the two lengths.
+  assert.ok(reports.includes("request.resource.data.get('reportedBy', '') == uid()"));
+  assert.ok(reports.includes("request.resource.data.get('description', '').size() <= 4000"));
+  assert.ok(reports.includes("request.resource.data.get('target', '').size() <= 200"));
+  const claims = block('insuranceRequests');
+  for (const k of ['clientName', 'message', 'cleanerName', 'bookingDate', 'createdAt']) {
+    assert.ok(claims.includes(`request.resource.data.get('${k}', '') is string`), `insuranceRequests.${k}`);
+  }
+  assert.ok(claims.includes("request.resource.data.get('clientUid', '') == uid()"));
+  // The phone as text or as a number: builds already on phones copy an older
+  // profile's number as it is.
+  assert.match(claims, /\(request\.resource\.data\.get\('clientPhone', ''\) is string\s*\|\| request\.resource\.data\.get\('clientPhone', ''\) is number\)/);
+});
+
+// The home screen's listener on your own profile (23.12.2026): it read the
+// stored document as it was — the one place left that did. Everything it keeps
+// goes through shapeOwnProfile now, as your own profile is read everywhere else.
+test('the home screen reads your own profile through the shape; only the move to the private half sees it raw', () => {
+  const home = read('app/home.tsx');
+  const from = home.indexOf("const unsubUserDoc = onSnapshot(doc(db, 'users', uid), snap => {");
+  assert.ok(from > 0);
+  const listener = home.slice(from, home.indexOf("}, err => logError('home:userDoc', err));", from));
+  assert.match(listener, /const raw = snap\.data\(\);/);
+  assert.match(listener, /void migrateProfile\(uid, raw\);/);
+  assert.match(listener, /const data = shapeOwnProfile\(raw, \{\}\) as Record<string, any>;/);
+  // The stored document is named three times in all — read, handed to the
+  // move, shaped — up to where the role's own listeners are set up (which
+  // read other documents).
+  const reads = listener.slice(0, listener.indexOf('if (roleSetupRef.current === role) return;'));
+  assert.ok(reads.length > 1000 && reads.length < listener.length);
+  assert.equal((reads.match(/\braw\b/g) ?? []).length, 3, 'raw: declared, moved, shaped — and read nowhere else');
+  assert.equal((reads.match(/snap\.data\(\)/g) ?? []).length, 1);
+  // Everything the screen keeps is read off the shaped copy.
+  for (const k of ['name', 'maxDistance', 'availability', 'availabilitySet', 'busySlots', 'pendingSlots', 'freeSlots', 'price', 'blocked', 'pushOptOut', 'hasBooked']) {
+    assert.match(reads, new RegExp(`\\bdata\\.${k}\\b`), k);
+  }
+  // The shape comes before anything is read off it.
+  assert.ok(listener.indexOf('const data = shapeOwnProfile(raw, {})') < listener.indexOf('data?.emailVerified'));
+  assert.ok(listener.indexOf('const data = shapeOwnProfile(raw, {})') < listener.indexOf('resolveRole({ exists: snap.exists(), data })'));
+});
+
+test('what the home screen keeps of a poisoned own profile is of the type its readers expect', () => {
+  // Her own document, with a map or a word wherever the listener reads.
+  const raw = {
+    role: 'cleaner', name: MAP, maxDistance: MAP, price: MAP, city: MAP, cleanerAddress: ['x'], region: MAP, workAreas: MAP,
+    lat: MAP, lng: 'x'.repeat(50), busySlots: 'busy', pendingSlots: MAP, freeSlots: MAP,
+    availability: 'sunday', availabilitySet: 'yes', emailVerified: 'no', blocked: 'yes',
+    hasBooked: true, pushOptOut: true, pushOffHours: true, pushToken: 'ExponentPushToken[x]', blockedUntilReview: true,
+  };
+  const data = shapeOwnProfile(raw, {});
+  // As app/home.tsx reads it, line by line.
+  assert.equal(resolveRole({ exists: true, data }), 'cleaner');
+  assert.notEqual(data.emailVerified, false, 'a word is not "unverified": no reload and no write is started for it');
+  assert.equal(data.name || '', '', 'her name, as written on the jobs she takes: text or nothing');
+  assert.equal(Number(data.maxDistance) > 0 ? Number(data.maxDistance) : 30, 30);
+  assert.equal(Number(data.price || 0), 0);
+  for (const k of ['busySlots', 'pendingSlots', 'freeSlots', 'availability', 'availabilitySet']) assert.equal(data[k], undefined, k);
+  assert.equal(data.blocked === true, false);
+  // Placed by nothing: the middle of the country, which counts as no place.
+  assert.doesNotThrow(() => getCoordsForCleaner(data));
+  assert.equal(hasKnownPlace(data), false);
+  // What the shape does not know is the owner's own switch, read only as a yes/no.
+  assert.equal(data.hasBooked === true, true);
+  assert.equal(data.pushOptOut === true, true);
+  assert.equal(data.pushOffHours === true, true);
+  assert.equal(!!data.pushToken, true);
+  assert.equal(!!data.blockedUntilReview, true);
+  // The stored document is not edited: the move to the private half sees it as it is.
+  assert.deepEqual(raw.name, MAP);
+  assert.equal(raw.busySlots, 'busy');
+});
+
+test('a well-formed own profile reads on the home screen exactly as before', () => {
+  const slot = { date: '2026-12-23', s: 600, e: 780, from: '2026-12-23T08:00:00.000Z', until: '2026-12-23T11:00:00.000Z' };
+  const raw = {
+    role: 'cleaner', name: 'קרן', city: 'חריש', region: 'north', workAreas: ['חריש', 'חדרה'], maxDistance: 25, price: 80,
+    lat: 32.46, lng: 35.04, busySlots: [slot, { ...slot, p: 1 }], pendingSlots: [slot], freeSlots: [{ date: '2026-12-24', s: 600, e: 720 }],
+    availability: { sun: { active: true, start: 8, end: 16 } }, availabilitySet: true, emailVerified: true, blocked: false,
+    hasBooked: false, pushOptOut: false, pushOffHours: true, identityVerified: true, rating: 4.8, reviewCount: 12,
+  };
+  const data = shapeOwnProfile(raw, {});
+  assert.deepEqual(data, raw);
+  assert.deepEqual(getCoordsForCleaner(data), { lat: 32.46, lng: 35.04 });
+  assert.equal(hasKnownPlace(data), true);
+  // A client's, with the older fields still on the public half: read as they are.
+  const client = { role: 'client', name: 'דנה', phone: 501234567, hasBooked: true, emailVerified: false };
+  assert.deepEqual(shapeOwnProfile(client, {}), client);
+  assert.equal(resolveRole({ exists: true, data: shapeOwnProfile(client, {}) }), 'client');
+  // A document that is there but empty is still an answer, and still a client.
+  assert.equal(resolveRole({ exists: true, data: shapeOwnProfile({}, {}) }), 'client');
 });
