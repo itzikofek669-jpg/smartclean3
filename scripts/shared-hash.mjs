@@ -91,6 +91,8 @@ export const SHARED = [
   // …and for a one-off booking (23.12.2026): which one may be asked about, the
   // same for the button on both and for the server that moves it.
   { name: 'rescheduleOneOff', app: 'lib/rescheduleOneOff.ts', web: 'src/lib/rescheduleOneOff.ts' },
+  // How long a start waits for the sign-in server (23.12.2026).
+  { name: 'authWait', app: 'lib/authWait.ts', web: 'src/lib/authWait.ts' },
   // Two approvals, or two ratings, in the same moment (20.12.2026).
   { name: 'crossing',       app: 'lib/crossing.ts',       web: 'src/lib/crossing.ts' },
   // What a screen reads of a document someone else wrote (20.12.2026): one

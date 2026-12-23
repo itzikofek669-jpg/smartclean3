@@ -27,6 +27,7 @@
     "lib/recurringSeries.ts",
     "lib/reschedulePick.ts",
     "lib/rescheduleOneOff.ts",
+    "lib/authWait.ts",
     "lib/crossing.ts",
     "lib/supportBotI18n.ts",
     "lib/docShape.ts",

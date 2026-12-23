@@ -2,6 +2,7 @@ import { initializeApp, getApps } from 'firebase/app';
 import { initializeAuth, getAuth, connectAuthEmulator } from 'firebase/auth';
 import * as firebaseAuth from 'firebase/auth';
 import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
+import { limitAuthWait } from './authWait';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { FIREBASE_CONFIG } from './firebaseConfig';
 
@@ -14,6 +15,10 @@ const getReactNativePersistence = (firebaseAuth as any).getReactNativePersistenc
 ) => import('firebase/auth').Persistence;
 
 const app = getApps().length ? getApps()[0] : initializeApp(FIREBASE_CONFIG);
+
+// Before sign-in starts: a server that never answers holds it up for 10 seconds,
+// not 60 (lib/authWait).
+limitAuthWait();
 
 export const auth = getApps().length > 1
   ? getAuth(app)
