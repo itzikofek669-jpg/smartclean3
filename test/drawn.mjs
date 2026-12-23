@@ -1,0 +1,77 @@
+// The app's own windows (lib/*.tsx), run as they are on the stand-in hooks of
+// miniReact: drawn to a tree of plain objects, read by their words and pressed by
+// the test. What they import is real where the tests compile it, a stand-in where not.
+import fs from 'node:fs';
+import path from 'node:path';
+import url from 'node:url';
+import assert from 'node:assert/strict';
+import ts from 'typescript';
+import { miniReact } from './miniReact.mjs';
+
+const APP = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
+
+/** What JSX becomes here. */
+export const h = (type, props, ...kids) => ({ type, props: { ...props, children: kids.length > 1 ? kids : kids[0] }, key: props?.key ?? null });
+h.Fragment = 'Fragment';
+const JSX = { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, jsxFactory: 'h', jsxFragmentFactory: 'h.Fragment', esModuleInterop: true };
+export const compileTsx = (src, module) => ts.transpileModule(src, { fileName: 'x.tsx', compilerOptions: { ...JSX, module } }).outputText;
+
+/** A module of native parts: each component is its own name, each function of `fns` the test's. */
+export const parts = (fns = {}) => new Proxy({ __esModule: true, ...fns }, { get: (o, k) => (k in o ? o[k] : String(k)), has: () => true });
+
+/** lib/<file>, with `has` for what it imports. A name that is not there fails the test. */
+export function loadLib(file, has) {
+  const mod = { exports: {} };
+  new Function('require', 'module', 'exports', 'h', compileTsx(fs.readFileSync(path.join(APP, file), 'utf8'), ts.ModuleKind.CommonJS))(
+    (m) => { assert.ok(m in has, `${file} imports ${m}`); return has[m]; }, mod, mod.exports, h,
+  );
+  return mod.exports;
+}
+
+/** Every element under `node`, parents first; a component of the file itself is drawn in place. */
+export function* elements(node) {
+  if (Array.isArray(node)) { for (const x of node) yield* elements(x); return; }
+  if (!node || typeof node !== 'object') return;
+  if (typeof node.type === 'function') { yield node; yield* elements(node.type(node.props)); return; }
+  yield node;
+  yield* elements(node.props.children);
+}
+const wordsOf = (node) => {
+  if (Array.isArray(node)) return node.map(wordsOf).join('');
+  if (node === null || node === undefined || typeof node === 'boolean') return '';
+  return typeof node === 'object' ? wordsOf(node.props.children) : String(node);
+};
+
+/**
+ * One window on screen. `make(hooks)`: its component, loaded on these hooks.
+ * `rig.set(props)` draws it again with new props; `rig.gone` once `leave`d.
+ */
+export function mount(make, props) {
+  const R = miniReact();
+  const Component = make(R.hooks);
+  let tree;
+  let now = props;
+  const rig = {
+    get props() { return now; },
+    draw() { tree = R.flush(() => Component(now)); return rig; },
+    set(more) { now = { ...now, ...more }; return rig.draw(); },
+    get dirty() { return R.dirty; },
+    leave: R.leave,
+    all: () => [...elements(tree)],
+    /** Every text on it, as it reads. */
+    texts: () => rig.all().filter((e) => typeof e.type === 'string' && /^(T|Text|Animated\.Text)$/.test(e.type)).map((e) => wordsOf(e)),
+    says: (words) => rig.texts().includes(words),
+    /** What can be pressed and says `words`, by its text or its spoken name. */
+    button: (words) => rig.all().find((e) => e.props.onPress && (wordsOf(e.props.children) === words || e.props.accessibilityLabel === words)),
+    press(words) {
+      const b = rig.button(words);
+      assert.ok(b, `a button "${words}" among: ${rig.texts().join(' | ')}`);
+      assert.ok(!b.props.disabled, `"${words}" can be pressed`);
+      b.props.onPress();
+      return rig.draw();
+    },
+    /** The answers that were on their way have come. */
+    async answered() { for (let n = 0; n < 12; n++) await null; return rig.draw(); },
+  };
+  return rig.draw();
+}

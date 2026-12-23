@@ -39,6 +39,42 @@ export function roomsField(rooms: Rooms | null, serviceTypes: readonly string[] 
   return rooms && roomsApply(serviceTypes) ? { rooms } : {};
 }
 
+// ── What the client pressed last (23.12.2026) ─────────────────────────────────
+// Ofek: "the first press on the number of rooms is kept as the default, unless
+// the client presses something else". Kept on the account, in the private half
+// of the profile (`homeRooms`), so both products and every device have it.
+
+/** A request form's length while nothing says otherwise. */
+export const FORM_HOURS = 2;
+
+/** The remembered answer, from the client's private profile. */
+export function homeRoomsOf(privateProfile: { homeRooms?: unknown } | null | undefined): Rooms | null {
+  return roomsOf(privateProfile?.homeRooms);
+}
+
+/**
+ * The button lit in a form. `picked`: what was said in this form — undefined
+ * nothing yet (the remembered answer stands), null a job being edited that was
+ * sent without one (nothing is lit).
+ */
+export function formRooms(picked: Rooms | null | undefined, remembered: Rooms | null): Rooms | null {
+  return picked === undefined ? remembered : picked;
+}
+
+/**
+ * The form's hours: what was picked in it, else what the remembered rooms fill
+ * in while the question applies, else FORM_HOURS. A service without the question
+ * (sofas) never opens on the hours of a home nobody sees chosen.
+ */
+export function formHours(
+  picked: number | null | undefined,
+  remembered: Rooms | null,
+  serviceTypes: readonly string[] | null | undefined,
+): number {
+  if (typeof picked === 'number' && picked > 0) return picked;
+  return remembered && roomsApply(serviceTypes) ? ROOM_HOURS[remembered] : FORM_HOURS;
+}
+
 type Words = {
   /** The question above the four buttons. */
   question: string;

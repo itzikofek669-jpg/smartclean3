@@ -1,0 +1,448 @@
+/**
+ * The words of the client's banner, the payment sheet, the rating window and the
+ * provider's payment details, in all seven languages (23.12.2026).
+ *
+ * SHARED: byte-identical in the app (lib/settleWords.ts) and on the website
+ * (src/lib/settleWords.ts), as lib/rooms.ts keeps its own: the two products'
+ * translations.ts name the same things differently, and these must not.
+ *
+ * Names, numbers and amounts go in isolates, so a Hebrew name in a French line,
+ * or a phone number in a Hebrew one, stays whole.
+ */
+import type { PayWay } from './payWays';
+
+/** A person's name inside a sentence: its own direction, whatever the line's. */
+const nm = (name: string) => `\u2068${name}\u2069`;
+/** A number or an amount: always left to right. */
+const ltr = (x: string | number) => `\u2066${x}\u2069`;
+const sh = (amount: number) => ltr(`₪${Math.round((Number(amount) || 0) * 100) / 100}`);
+
+export interface SettleWords {
+  // ── the banner
+  title: string;
+  booked: string; onway: string; active: string; over: string; finished: string;
+  today: string; tomorrow: string; yesterday: string;
+  hours: (n: number) => string;
+  leftBoth: string; leftPay: string; leftRate: string;
+  pay: (amount: number) => string;
+  payRest: (amount: number) => string;
+  paid: string;
+  rate: string;
+  rated: (stars: number) => string;
+  payLater: string;
+  rateLater: string;
+  more: (n: number) => string;
+  less: string;
+  noShow: string; noShowAsk: string; noShowYes: string; back: string;
+  // ── the payment sheet
+  payTo: (name: string) => string;
+  way: (w: PayWay) => string;
+  copy: string; copied: string;
+  copyAmount: string;
+  openApp: (w: PayWay) => string;
+  /** Said before the steps, and only while it is what the clipboard holds. */
+  amountCopied: string; phoneCopied: string;
+  /** What to do in the app, from the press on. Her own link opened: only the amount is typed. */
+  stepsLink: (w: PayWay, name: string, amount: number) => string;
+  /** …and the app opened by itself: her number too. */
+  stepsPhone: (w: PayWay, amount: number) => string;
+  checkName: (name: string) => string;
+  profilePhone: (w: PayWay) => string;
+  noDetails: (w: PayWay) => string;
+  loading: string; loadFailed: string; retry: string;
+  /** One way is open on the sheet: back to the list of all of them. */
+  otherWays: string;
+  /** The browser refused the copy: the amount or the number is to be typed. */
+  copyFailed: string;
+  /** The phone would not open Bit or PayBox. */
+  openFailed: string;
+  onPhoneOnly: (w: PayWay) => string;
+  scan: string;
+  iPaid: string; iPaidCash: string;
+  askPaid: (w: PayWay, amount: number) => string;
+  yesPaid: string; notYet: string;
+  marked: string; markFailed: string;
+  bankHolder: string; bankNum: string; bankBranch: string; bankAccount: string;
+  // ── the two cards in "bookings"
+  youPaid: (w: PayWay) => string;
+  clientPaid: (w: PayWay) => string;
+  /** The client marked an amount, and approved more time after it: what was marked, and what is left. */
+  clientPaidPart: (w: PayWay, paid: number, left: number) => string;
+  gotPaybox: string; gotBank: string;
+  // ── the rating window
+  rateTitle: string; rateSend: string;
+  rateAlready: string; rateSent: string; rateFailed: string; later: string; rateText: string;
+  // ── the provider's payment details
+  formTitle: string; formNote: string;
+  bitLink: string; bitLinkHelp: string; bitLinkBad: string;
+  payPhone: string; payPhoneHint: string;
+  payboxLink: string; payboxLinkHelp: string; payboxLinkBad: string; payboxLinkOld: string;
+  addDetails: (w: PayWay) => string; addDetailsBtn: string;
+}
+
+const APP: Partial<Record<PayWay, string>> = { bit: 'Bit', paybox: 'PayBox' };
+/** Two lines of Bit's own menu, in Hebrew as they stand there: whole, inside a line of any language. */
+const MENU_MORE = nm('עוד');
+const MENU_QR = nm('קוד ה-QR הקבוע שלי לקבלת כסף');
+const names = (cash: string, bank: string) => (w: PayWay) => APP[w] ?? (w === 'bank' ? bank : cash);
+const half = (n: number) => !Number.isInteger(n);
+const slavic = (n: number, one: string, few: string, many: string) =>
+  half(n) ? few : n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many;
+
+const he: SettleWords = {
+  title: 'הניקיון שהזמנת',
+  booked: 'מאושר', onway: 'בדרך אליך', active: 'בתהליך', over: 'השעות הסתיימו', finished: 'הסתיים',
+  today: 'היום', tomorrow: 'מחר', yesterday: 'אתמול',
+  hours: (n) => (n === 1 ? 'שעה' : n === 2 ? 'שעתיים' : `${n} שעות`),
+  leftBoth: 'נשאר לשלם ולדרג', leftPay: 'נשאר לשלם', leftRate: 'נשאר לדרג',
+  pay: (a) => (a > 0 ? `תשלום ${sh(a)}` : 'תשלום'),
+  payRest: (a) => `השלמת תשלום ${sh(a)}`,
+  paid: 'שולם',
+  rate: 'דירוג',
+  rated: (s) => `דירגת ${s} מתוך 5`,
+  payLater: 'התשלום ייפתח כשהניקיון יתחיל.',
+  rateLater: 'הדירוג ייפתח כשהניקיון יסתיים.',
+  more: (n) => (n === 1 ? 'ועוד ניקיון אחד' : `ועוד ${n} ניקיונות`),
+  less: 'להציג פחות',
+  noShow: 'הניקיון לא התקיים?', noShowAsk: 'להסיר את הניקיון מהמסך? לא נבקש עליו תשלום או דירוג.', noShowYes: 'כן, לא התקיים', back: 'חזרה',
+  payTo: (n) => `תשלום אל ${nm(n)}`,
+  way: names('מזומן', 'העברה בנקאית'),
+  copy: 'העתק', copied: 'הועתק',
+  copyAmount: 'העתקת הסכום',
+  openApp: (w) => `לפתוח את ${APP[w] ?? ''}`,
+  amountCopied: 'הסכום הועתק.', phoneCopied: 'המספר הועתק.',
+  stepsLink: (w, n, a) => `ב-${APP[w]} נפתח התשלום אל ${nm(n)}: להזין ${sh(a)} ולאשר.`,
+  stepsPhone: (w, a) => `ב-${APP[w]}: העברה לפי מספר נייד, להדביק את המספר ולהזין ${sh(a)}.`,
+  checkName: (n) => `לפני האישור לוודא שהשם שמופיע הוא ${nm(n)}.`,
+  profilePhone: (w) => `זה הטלפון מהפרופיל. כדאי לוודא שזה גם המספר ב-${APP[w]}.`,
+  noDetails: (w) => (w === 'bank' ? 'עוד לא הוזנו פרטי חשבון בנק. אפשר לבקש אותם בצ׳אט.' : `עוד לא הוזנו פרטים ל-${APP[w]}. אפשר לבקש אותם בצ׳אט.`),
+  loading: 'טוען את פרטי התשלום…', loadFailed: 'פרטי התשלום לא נטענו.', retry: 'לנסות שוב',
+  otherWays: 'דרכי תשלום נוספות', copyFailed: 'ההעתקה לא הצליחה. אפשר להקליד לבד.',
+  openFailed: 'האפליקציה לא נפתחה. אפשר לפתוח אותה לבד.',
+  onPhoneOnly: (w) => `${APP[w]} נפתח רק בטלפון.`,
+  scan: 'לסרוק את הקוד עם מצלמת הטלפון.',
+  iPaid: 'שילמתי', iPaidCash: 'שילמתי במזומן',
+  askPaid: (w, a) => `לסמן ששילמת${a > 0 ? ` ${sh(a)}` : ''} ${w === 'cash' ? 'במזומן' : w === 'bank' ? 'בהעברה בנקאית' : `ב-${APP[w]}`}?`,
+  yesPaid: 'כן, שילמתי', notYet: 'עוד לא',
+  marked: 'סימנו ששילמת. תודה!', markFailed: 'הסימון לא נשמר. נסו שוב.',
+  bankHolder: 'שם בעל החשבון', bankNum: 'מספר בנק', bankBranch: 'מספר סניף', bankAccount: 'מספר חשבון',
+  youPaid: (w) => `סימנת ששילמת ${w === 'cash' ? 'במזומן' : w === 'bank' ? 'בהעברה בנקאית' : `ב-${APP[w]}`}`,
+  clientPaid: (w) => `הלקוח סימן ששילם ${w === 'cash' ? 'במזומן' : w === 'bank' ? 'בהעברה בנקאית' : `ב-${APP[w]}`}`,
+  clientPaidPart: (w, p, l) => `הלקוח סימן ששילם ${sh(p)} ${w === 'cash' ? 'במזומן' : w === 'bank' ? 'בהעברה בנקאית' : `ב-${APP[w]}`}. נשאר ${sh(l)}.`,
+  gotPaybox: 'קיבלתי ב-PayBox', gotBank: 'קיבלתי העברה',
+  rateTitle: 'איך היה הניקיון?', rateSend: 'שליחת הדירוג',
+  rateAlready: 'כבר דירגת את הניקיון הזה. תודה!', rateSent: 'הדירוג נשלח. תודה!', rateFailed: 'הדירוג לא נשלח. נסו שוב.', later: 'אחר כך', rateText: 'איך היה? (לא חובה)',
+  formTitle: 'פרטי תשלום', formNote: 'הלקוח רואה אותם רק בהזמנה שאישרת, מרגע שהניקיון מתחיל.',
+  bitLink: 'הקישור האישי שלך ב-Bit', bitLinkHelp: 'ב-Bit: "עוד", ואז "קוד ה-QR הקבוע שלי לקבלת כסף". לחיצה על הקוד מעתיקה את הקישור, ולהדביק כאן.', bitLinkBad: 'זה לא קישור אישי של Bit. הוא מתחיל ב-bitpay.co.il/app/me',
+  payPhone: 'מספר הטלפון שלך ב-Bit וב-PayBox', payPhoneHint: 'אם נשאר ריק, נציג את הטלפון שבפרופיל.',
+  payboxLink: 'הקישור שלך ב-PayBox', payboxLinkHelp: 'קישור אישי (לעוסקים) או קישור לקבוצה שפתחת לקבלת תשלומים.', payboxLinkBad: 'זה לא קישור של PayBox. הוא מתחיל ב-links.payboxapp.com', payboxLinkOld: 'הקישור הזה מהסוג הישן ויפסיק לעבוד ב-11.1.2027. צריך ליצור קישור חדש ב-PayBox.',
+  addDetails: (w) => (w === 'bank' ? 'הלקוח ישלם בהעברה בנקאית. כדאי להוסיף את פרטי החשבון.' : `הלקוח ישלם ב-${APP[w]}. עם הקישור שלך התשלום ייפתח ישר אליך.`), addDetailsBtn: 'להוסיף פרטים',
+};
+
+const en: SettleWords = {
+  title: 'Your cleaning',
+  booked: 'Confirmed', onway: 'On the way', active: 'In progress', over: 'Time is up', finished: 'Finished',
+  today: 'Today', tomorrow: 'Tomorrow', yesterday: 'Yesterday',
+  hours: (n) => (n === 1 ? '1 hour' : `${n} hours`),
+  leftBoth: 'Left to do: pay and rate', leftPay: 'Left to do: pay', leftRate: 'Left to do: rate',
+  pay: (a) => (a > 0 ? `Pay ${sh(a)}` : 'Pay'),
+  payRest: (a) => `Pay the remaining ${sh(a)}`,
+  paid: 'Paid',
+  rate: 'Rate',
+  rated: (s) => `You rated ${s} out of 5`,
+  payLater: 'Payment opens when the cleaning starts.',
+  rateLater: 'Rating opens when the cleaning ends.',
+  more: (n) => (n === 1 ? 'and 1 more cleaning' : `and ${n} more cleanings`),
+  less: 'Show less',
+  noShow: 'Did it not take place?', noShowAsk: 'Remove this cleaning from the screen? We will not ask you to pay or rate it.', noShowYes: 'Yes, it did not take place', back: 'Back',
+  payTo: (n) => `Pay ${nm(n)}`,
+  way: names('Cash', 'Bank transfer'),
+  copy: 'Copy', copied: 'Copied',
+  copyAmount: 'Copy the amount',
+  openApp: (w) => `Open ${APP[w] ?? ''}`,
+  amountCopied: 'The amount is copied.', phoneCopied: 'The number is copied.',
+  stepsLink: (w, n, a) => `${APP[w]} opens a payment to ${nm(n)}: enter ${sh(a)} and approve.`,
+  stepsPhone: (w, a) => `In ${APP[w]}: transfer by mobile number, paste the number and enter ${sh(a)}.`,
+  checkName: (n) => `Before you approve, check that the name shown is ${nm(n)}.`,
+  profilePhone: (w) => `This is the phone from the profile. Check that it is also the ${APP[w]} number.`,
+  noDetails: (w) => (w === 'bank' ? 'No bank account details yet. You can ask for them in the chat.' : `No ${APP[w]} details yet. You can ask for them in the chat.`),
+  loading: 'Loading the payment details…', loadFailed: 'The payment details did not load.', retry: 'Try again',
+  otherWays: 'Other ways to pay', copyFailed: 'It was not copied. You can type it in.',
+  openFailed: 'The app did not open. You can open it yourself.',
+  onPhoneOnly: (w) => `${APP[w]} opens on a phone only.`,
+  scan: 'Scan the code with your phone camera.',
+  iPaid: 'I paid', iPaidCash: 'I paid in cash',
+  askPaid: (w, a) => `Mark ${a > 0 ? sh(a) : 'this cleaning'} as paid ${w === 'cash' ? 'in cash' : w === 'bank' ? 'by bank transfer' : `with ${APP[w]}`}?`,
+  yesPaid: 'Yes, I paid', notYet: 'Not yet',
+  marked: 'Marked as paid. Thank you!', markFailed: 'The mark was not saved. Please try again.',
+  bankHolder: 'Account holder', bankNum: 'Bank number', bankBranch: 'Branch number', bankAccount: 'Account number',
+  youPaid: (w) => `You marked it as paid ${w === 'cash' ? 'in cash' : w === 'bank' ? 'by bank transfer' : `with ${APP[w]}`}`,
+  clientPaid: (w) => `The client marked it as paid ${w === 'cash' ? 'in cash' : w === 'bank' ? 'by bank transfer' : `with ${APP[w]}`}`,
+  clientPaidPart: (w, p, l) => `The client marked ${sh(p)} as paid ${w === 'cash' ? 'in cash' : w === 'bank' ? 'by bank transfer' : `with ${APP[w]}`}. ${sh(l)} is left.`,
+  gotPaybox: 'I received it in PayBox', gotBank: 'I received the transfer',
+  rateTitle: 'How was the cleaning?', rateSend: 'Send the rating',
+  rateAlready: "You've already rated this cleaning. Thank you!", rateSent: 'Your rating was sent. Thank you!', rateFailed: 'The rating was not sent. Please try again.', later: 'Later', rateText: 'How was it? (optional)',
+  formTitle: 'Payment details', formNote: 'A client sees them only on a booking you approved, from the moment the cleaning starts.',
+  bitLink: 'Your personal Bit link', bitLinkHelp: `In Bit: "${MENU_MORE}" (More), then "${MENU_QR}" (my permanent QR code). Tapping the code copies the link. Paste it here.`, bitLinkBad: 'This is not a personal Bit link. It starts with bitpay.co.il/app/me',
+  payPhone: 'Your phone number in Bit and PayBox', payPhoneHint: 'If left empty, we show the phone from your profile.',
+  payboxLink: 'Your PayBox link', payboxLinkHelp: 'A personal link (for registered businesses) or a link to a group you opened to receive payments.', payboxLinkBad: 'This is not a PayBox link. It starts with links.payboxapp.com', payboxLinkOld: 'This is an old link that stops working on 11 January 2027. Please create a new one in PayBox.',
+  addDetails: (w) => (w === 'bank' ? 'The client will pay by bank transfer. Add your account details.' : `The client will pay with ${APP[w]}. With your link, the payment opens straight to you.`), addDetailsBtn: 'Add details',
+};
+
+const ru: SettleWords = {
+  title: 'Ваша уборка',
+  booked: 'Подтверждена', onway: 'В пути к вам', active: 'Идёт уборка', over: 'Время вышло', finished: 'Завершена',
+  today: 'Сегодня', tomorrow: 'Завтра', yesterday: 'Вчера',
+  hours: (n) => `${n} ${slavic(n, 'час', 'часа', 'часов')}`,
+  leftBoth: 'Осталось оплатить и оценить', leftPay: 'Осталось оплатить', leftRate: 'Осталось оценить',
+  pay: (a) => (a > 0 ? `Оплатить ${sh(a)}` : 'Оплатить'),
+  payRest: (a) => `Доплатить ${sh(a)}`,
+  paid: 'Оплачено',
+  rate: 'Оценить',
+  rated: (s) => `Ваша оценка: ${s} из 5`,
+  payLater: 'Оплата откроется, когда начнётся уборка.',
+  rateLater: 'Оценка откроется, когда уборка закончится.',
+  more: (n) => `и ещё ${n} ${slavic(n, 'уборка', 'уборки', 'уборок')}`,
+  less: 'Свернуть',
+  noShow: 'Уборка не состоялась?', noShowAsk: 'Убрать эту уборку с экрана? Мы не будем просить оплату и оценку.', noShowYes: 'Да, не состоялась', back: 'Назад',
+  payTo: (n) => `Оплата: ${nm(n)}`,
+  way: names('Наличные', 'Банковский перевод'),
+  copy: 'Копировать', copied: 'Скопировано',
+  copyAmount: 'Скопировать сумму',
+  openApp: (w) => `Открыть ${APP[w] ?? ''}`,
+  amountCopied: 'Сумма скопирована.', phoneCopied: 'Номер скопирован.',
+  stepsLink: (w, n, a) => `В ${APP[w]} откроется оплата для ${nm(n)}: введите ${sh(a)} и подтвердите.`,
+  stepsPhone: (w, a) => `В ${APP[w]}: перевод по номеру телефона, вставьте номер и введите ${sh(a)}.`,
+  checkName: (n) => `Перед подтверждением проверьте, что показано имя ${nm(n)}.`,
+  profilePhone: (w) => `Это телефон из профиля. Проверьте, что он привязан и к ${APP[w]}.`,
+  noDetails: (w) => (w === 'bank' ? 'Банковские реквизиты ещё не указаны. Можно попросить их в чате.' : `Данные для ${APP[w]} ещё не указаны. Можно попросить их в чате.`),
+  loading: 'Загружаем данные для оплаты…', loadFailed: 'Данные для оплаты не загрузились.', retry: 'Повторить',
+  otherWays: 'Другие способы оплаты', copyFailed: 'Скопировать не удалось. Можно ввести вручную.',
+  openFailed: 'Приложение не открылось. Можно открыть его вручную.',
+  onPhoneOnly: (w) => `${APP[w]} открывается только на телефоне.`,
+  scan: 'Отсканируйте код камерой телефона.',
+  iPaid: 'Я оплатил(а)', iPaidCash: 'Я оплатил(а) наличными',
+  askPaid: (w, a) => `Отметить оплату${a > 0 ? ` ${sh(a)}` : ''} ${w === 'cash' ? 'наличными' : w === 'bank' ? 'банковским переводом' : `через ${APP[w]}`}?`,
+  yesPaid: 'Да, оплачено', notYet: 'Ещё нет',
+  marked: 'Отмечено как оплаченное. Спасибо!', markFailed: 'Отметка не сохранилась. Попробуйте снова.',
+  bankHolder: 'Владелец счёта', bankNum: 'Номер банка', bankBranch: 'Номер отделения', bankAccount: 'Номер счёта',
+  youPaid: (w) => `Вы отметили оплату ${w === 'cash' ? 'наличными' : w === 'bank' ? 'переводом' : `через ${APP[w]}`}`,
+  clientPaid: (w) => `Клиент отметил оплату ${w === 'cash' ? 'наличными' : w === 'bank' ? 'переводом' : `через ${APP[w]}`}`,
+  clientPaidPart: (w, p, l) => `Клиент отметил оплату ${sh(p)} ${w === 'cash' ? 'наличными' : w === 'bank' ? 'переводом' : `через ${APP[w]}`}. Осталось ${sh(l)}.`,
+  gotPaybox: 'Деньги в PayBox получены', gotBank: 'Перевод получен',
+  rateTitle: 'Как прошла уборка?', rateSend: 'Отправить оценку',
+  rateAlready: 'Вы уже оценили эту уборку. Спасибо!', rateSent: 'Оценка отправлена. Спасибо!', rateFailed: 'Оценка не отправлена. Попробуйте снова.', later: 'Позже', rateText: 'Как всё прошло? (необязательно)',
+  formTitle: 'Данные для оплаты', formNote: 'Клиент видит их только в подтверждённом вами заказе, с начала уборки.',
+  bitLink: 'Ваша личная ссылка Bit', bitLinkHelp: `В Bit: «${MENU_MORE}» (Ещё), затем «${MENU_QR}» (мой постоянный QR-код). Нажатие на код копирует ссылку. Вставьте её сюда.`, bitLinkBad: 'Это не личная ссылка Bit. Она начинается с bitpay.co.il/app/me',
+  payPhone: 'Ваш номер телефона в Bit и PayBox', payPhoneHint: 'Если оставить пустым, покажем телефон из профиля.',
+  payboxLink: 'Ваша ссылка PayBox', payboxLinkHelp: 'Личная ссылка (для бизнеса) или ссылка на группу, которую вы открыли для оплаты.', payboxLinkBad: 'Это не ссылка PayBox. Она начинается с links.payboxapp.com', payboxLinkOld: 'Это старая ссылка, она перестанет работать 11.1.2027. Создайте новую в PayBox.',
+  addDetails: (w) => (w === 'bank' ? 'Клиент заплатит банковским переводом. Добавьте реквизиты счёта.' : `Клиент заплатит через ${APP[w]}. С вашей ссылкой оплата откроется сразу на вас.`), addDetailsBtn: 'Добавить данные',
+};
+
+const uk: SettleWords = {
+  title: 'Ваше прибирання',
+  booked: 'Підтверджено', onway: 'У дорозі до вас', active: 'Триває прибирання', over: 'Час вийшов', finished: 'Завершено',
+  today: 'Сьогодні', tomorrow: 'Завтра', yesterday: 'Вчора',
+  hours: (n) => `${n} ${slavic(n, 'година', 'години', 'годин')}`,
+  leftBoth: 'Залишилося оплатити й оцінити', leftPay: 'Залишилося оплатити', leftRate: 'Залишилося оцінити',
+  pay: (a) => (a > 0 ? `Оплатити ${sh(a)}` : 'Оплатити'),
+  payRest: (a) => `Доплатити ${sh(a)}`,
+  paid: 'Оплачено',
+  rate: 'Оцінити',
+  rated: (s) => `Ваша оцінка: ${s} з 5`,
+  payLater: 'Оплата відкриється, коли почнеться прибирання.',
+  rateLater: 'Оцінка відкриється, коли прибирання закінчиться.',
+  more: (n) => `і ще ${n} ${slavic(n, 'прибирання', 'прибирання', 'прибирань')}`,
+  less: 'Згорнути',
+  noShow: 'Прибирання не відбулося?', noShowAsk: 'Прибрати його з екрана? Ми не проситимемо оплати й оцінки.', noShowYes: 'Так, не відбулося', back: 'Назад',
+  payTo: (n) => `Оплата: ${nm(n)}`,
+  way: names('Готівка', 'Банківський переказ'),
+  copy: 'Копіювати', copied: 'Скопійовано',
+  copyAmount: 'Скопіювати суму',
+  openApp: (w) => `Відкрити ${APP[w] ?? ''}`,
+  amountCopied: 'Суму скопійовано.', phoneCopied: 'Номер скопійовано.',
+  stepsLink: (w, n, a) => `У ${APP[w]} відкриється оплата для ${nm(n)}: введіть ${sh(a)} і підтвердьте.`,
+  stepsPhone: (w, a) => `У ${APP[w]}: переказ за номером телефону, вставте номер і введіть ${sh(a)}.`,
+  checkName: (n) => `Перед підтвердженням перевірте, що показано ім’я ${nm(n)}.`,
+  profilePhone: (w) => `Це телефон із профілю. Перевірте, чи він прив’язаний і до ${APP[w]}.`,
+  noDetails: (w) => (w === 'bank' ? 'Банківських реквізитів ще немає. Можна попросити їх у чаті.' : `Даних для ${APP[w]} ще немає. Можна попросити їх у чаті.`),
+  loading: 'Завантажуємо дані для оплати…', loadFailed: 'Дані для оплати не завантажилися.', retry: 'Спробувати ще раз',
+  otherWays: 'Інші способи оплати', copyFailed: 'Скопіювати не вдалося. Можна ввести вручну.',
+  openFailed: 'Застосунок не відкрився. Можна відкрити його вручну.',
+  onPhoneOnly: (w) => `${APP[w]} відкривається лише на телефоні.`,
+  scan: 'Скануйте код камерою телефона.',
+  iPaid: 'Я оплатив(ла)', iPaidCash: 'Я оплатив(ла) готівкою',
+  askPaid: (w, a) => `Позначити оплату${a > 0 ? ` ${sh(a)}` : ''} ${w === 'cash' ? 'готівкою' : w === 'bank' ? 'банківським переказом' : `через ${APP[w]}`}?`,
+  yesPaid: 'Так, оплачено', notYet: 'Ще ні',
+  marked: 'Позначено як оплачене. Дякуємо!', markFailed: 'Позначку не збережено. Спробуйте ще раз.',
+  bankHolder: 'Власник рахунку', bankNum: 'Номер банку', bankBranch: 'Номер відділення', bankAccount: 'Номер рахунку',
+  youPaid: (w) => `Ви позначили оплату ${w === 'cash' ? 'готівкою' : w === 'bank' ? 'переказом' : `через ${APP[w]}`}`,
+  clientPaid: (w) => `Клієнт позначив оплату ${w === 'cash' ? 'готівкою' : w === 'bank' ? 'переказом' : `через ${APP[w]}`}`,
+  clientPaidPart: (w, p, l) => `Клієнт позначив оплату ${sh(p)} ${w === 'cash' ? 'готівкою' : w === 'bank' ? 'переказом' : `через ${APP[w]}`}. Залишилося ${sh(l)}.`,
+  gotPaybox: 'Гроші в PayBox отримано', gotBank: 'Переказ отримано',
+  rateTitle: 'Як пройшло прибирання?', rateSend: 'Надіслати оцінку',
+  rateAlready: 'Ви вже оцінили це прибирання. Дякуємо!', rateSent: 'Оцінку надіслано. Дякуємо!', rateFailed: 'Оцінку не надіслано. Спробуйте ще раз.', later: 'Пізніше', rateText: 'Як усе пройшло? (необов’язково)',
+  formTitle: 'Дані для оплати', formNote: 'Клієнт бачить їх лише в підтвердженому вами замовленні, від початку прибирання.',
+  bitLink: 'Ваше особисте посилання Bit', bitLinkHelp: `У Bit: «${MENU_MORE}» (Ще), потім «${MENU_QR}» (мій постійний QR-код). Натискання на код копіює посилання. Вставте його сюди.`, bitLinkBad: 'Це не особисте посилання Bit. Воно починається з bitpay.co.il/app/me',
+  payPhone: 'Ваш номер телефону в Bit і PayBox', payPhoneHint: 'Якщо залишити порожнім, покажемо телефон із профілю.',
+  payboxLink: 'Ваше посилання PayBox', payboxLinkHelp: 'Особисте посилання (для бізнесу) або посилання на групу, яку ви відкрили для оплат.', payboxLinkBad: 'Це не посилання PayBox. Воно починається з links.payboxapp.com', payboxLinkOld: 'Це старе посилання, воно перестане працювати 11.1.2027. Створіть нове в PayBox.',
+  addDetails: (w) => (w === 'bank' ? 'Клієнт заплатить банківським переказом. Додайте реквізити рахунку.' : `Клієнт заплатить через ${APP[w]}. З вашим посиланням оплата відкриється одразу на вас.`), addDetailsBtn: 'Додати дані',
+};
+
+const ar: SettleWords = {
+  title: 'التنظيف الذي حجزته',
+  booked: 'مؤكد', onway: 'في الطريق إليك', active: 'قيد التنفيذ', over: 'انتهى الوقت', finished: 'انتهى',
+  today: 'اليوم', tomorrow: 'غدًا', yesterday: 'أمس',
+  hours: (n) => (n === 1 ? 'ساعة' : n === 2 ? 'ساعتان' : n > 10 && !half(n) ? `${n} ساعة` : `${n} ساعات`),
+  leftBoth: 'بقي الدفع والتقييم', leftPay: 'بقي الدفع', leftRate: 'بقي التقييم',
+  pay: (a) => (a > 0 ? `الدفع ${sh(a)}` : 'الدفع'),
+  payRest: (a) => `دفع المتبقي ${sh(a)}`,
+  paid: 'تم الدفع',
+  rate: 'التقييم',
+  rated: (s) => `تقييمك ${s} من 5`,
+  payLater: 'يُفتح الدفع عندما يبدأ التنظيف.',
+  rateLater: 'يُفتح التقييم عندما ينتهي التنظيف.',
+  more: (n) => (n === 1 ? 'وتنظيف آخر' : n === 2 ? 'وتنظيفان آخران' : `وعمليات تنظيف أخرى: ${n}`),
+  less: 'عرض أقل',
+  noShow: 'لم يتم التنظيف؟', noShowAsk: 'هل نزيل هذا التنظيف من الشاشة؟ لن نطلب دفعًا أو تقييمًا عنه.', noShowYes: 'نعم، لم يتم', back: 'رجوع',
+  payTo: (n) => `الدفع إلى ${nm(n)}`,
+  way: names('نقدًا', 'تحويل بنكي'),
+  copy: 'نسخ', copied: 'تم النسخ',
+  copyAmount: 'نسخ المبلغ',
+  openApp: (w) => `فتح ${APP[w] ?? ''}`,
+  amountCopied: 'تم نسخ المبلغ.', phoneCopied: 'تم نسخ الرقم.',
+  stepsLink: (w, n, a) => `يُفتح في ${APP[w]} الدفع إلى ${nm(n)}: أدخل ${sh(a)} ثم أكّد.`,
+  stepsPhone: (w, a) => `في ${APP[w]}: تحويل حسب رقم الهاتف، الصق الرقم وأدخل ${sh(a)}.`,
+  checkName: (n) => `قبل التأكيد تحقق من أن الاسم الظاهر هو ${nm(n)}.`,
+  profilePhone: (w) => `هذا هاتف الملف الشخصي. تحقق من أنه الرقم في ${APP[w]} أيضًا.`,
+  noDetails: (w) => (w === 'bank' ? 'لم تُضف تفاصيل الحساب البنكي بعد. يمكن طلبها في المحادثة.' : `لم تُضف تفاصيل ${APP[w]} بعد. يمكن طلبها في المحادثة.`),
+  loading: 'جارٍ تحميل تفاصيل الدفع…', loadFailed: 'لم يتم تحميل تفاصيل الدفع.', retry: 'حاول مرة أخرى',
+  otherWays: 'طرق دفع أخرى', copyFailed: 'لم يتم النسخ. يمكن كتابته يدويًا.',
+  openFailed: 'لم يُفتح التطبيق. يمكنك فتحه بنفسك.',
+  onPhoneOnly: (w) => `يُفتح ${APP[w]} على الهاتف فقط.`,
+  scan: 'امسح الرمز بكاميرا الهاتف.',
+  iPaid: 'دفعت', iPaidCash: 'دفعت نقدًا',
+  askPaid: (w, a) => `هل نسجّل أنك دفعت${a > 0 ? ` ${sh(a)}` : ''} ${w === 'cash' ? 'نقدًا' : w === 'bank' ? 'بتحويل بنكي' : `عبر ${APP[w]}`}؟`,
+  yesPaid: 'نعم، دفعت', notYet: 'ليس بعد',
+  marked: 'سجّلنا أنك دفعت. شكرًا!', markFailed: 'لم يُحفظ التسجيل. حاول مرة أخرى.',
+  bankHolder: 'اسم صاحب الحساب', bankNum: 'رقم البنك', bankBranch: 'رقم الفرع', bankAccount: 'رقم الحساب',
+  youPaid: (w) => `سجّلت أنك دفعت ${w === 'cash' ? 'نقدًا' : w === 'bank' ? 'بتحويل بنكي' : `عبر ${APP[w]}`}`,
+  clientPaid: (w) => `سجّل العميل أنه دفع ${w === 'cash' ? 'نقدًا' : w === 'bank' ? 'بتحويل بنكي' : `عبر ${APP[w]}`}`,
+  clientPaidPart: (w, p, l) => `سجّل العميل أنه دفع ${sh(p)} ${w === 'cash' ? 'نقدًا' : w === 'bank' ? 'بتحويل بنكي' : `عبر ${APP[w]}`}. بقي ${sh(l)}.`,
+  gotPaybox: 'استلمت في PayBox', gotBank: 'استلمت التحويل',
+  rateTitle: 'كيف كان التنظيف؟', rateSend: 'إرسال التقييم',
+  rateAlready: 'لقد قيّمت هذا التنظيف بالفعل. شكرًا!', rateSent: 'تم إرسال التقييم. شكرًا!', rateFailed: 'لم يتم إرسال التقييم. حاول مرة أخرى.', later: 'لاحقًا', rateText: 'كيف كان؟ (اختياري)',
+  formTitle: 'تفاصيل الدفع', formNote: 'يراها العميل فقط في حجز وافقت عليه، منذ بدء التنظيف.',
+  bitLink: 'رابطك الشخصي في Bit', bitLinkHelp: `في Bit: «${MENU_MORE}» (المزيد)، ثم «${MENU_QR}» (رمز QR الدائم). الضغط على الرمز ينسخ الرابط. الصقه هنا.`, bitLinkBad: 'هذا ليس رابط Bit شخصيًا. يبدأ الرابط بـ bitpay.co.il/app/me',
+  payPhone: 'رقم هاتفك في Bit وPayBox', payPhoneHint: 'إذا بقي فارغًا نعرض هاتف الملف الشخصي.',
+  payboxLink: 'رابطك في PayBox', payboxLinkHelp: 'رابط شخصي (للأعمال) أو رابط مجموعة فتحتها لاستلام الدفعات.', payboxLinkBad: 'هذا ليس رابط PayBox. يبدأ الرابط بـ links.payboxapp.com', payboxLinkOld: 'هذا رابط قديم سيتوقف عن العمل في 11.1.2027. أنشئ رابطًا جديدًا في PayBox.',
+  addDetails: (w) => (w === 'bank' ? 'سيدفع العميل بتحويل بنكي. أضف تفاصيل الحساب.' : `سيدفع العميل عبر ${APP[w]}. مع رابطك يُفتح الدفع إليك مباشرة.`), addDetailsBtn: 'إضافة تفاصيل',
+};
+
+const fr: SettleWords = {
+  title: 'Votre ménage',
+  booked: 'Confirmé', onway: 'En route vers vous', active: 'En cours', over: 'Le temps est écoulé', finished: 'Terminé',
+  today: 'Aujourd’hui', tomorrow: 'Demain', yesterday: 'Hier',
+  hours: (n) => (n < 2 ? `${n} heure` : `${n} heures`),
+  leftBoth: 'Il reste à payer et à noter', leftPay: 'Il reste à payer', leftRate: 'Il reste à noter',
+  pay: (a) => (a > 0 ? `Payer ${sh(a)}` : 'Payer'),
+  payRest: (a) => `Payer le reste ${sh(a)}`,
+  paid: 'Payé',
+  rate: 'Noter',
+  rated: (s) => `Votre note : ${s} sur 5`,
+  payLater: 'Le paiement s’ouvre quand le ménage commence.',
+  rateLater: 'La note s’ouvre quand le ménage est terminé.',
+  more: (n) => (n === 1 ? 'et 1 autre ménage' : `et ${n} autres ménages`),
+  less: 'Afficher moins',
+  noShow: 'Le ménage n’a pas eu lieu ?', noShowAsk: 'Retirer ce ménage de l’écran ? Nous ne demanderons ni paiement ni note.', noShowYes: 'Oui, il n’a pas eu lieu', back: 'Retour',
+  payTo: (n) => `Payer ${nm(n)}`,
+  way: names('Espèces', 'Virement bancaire'),
+  copy: 'Copier', copied: 'Copié',
+  copyAmount: 'Copier le montant',
+  openApp: (w) => `Ouvrir ${APP[w] ?? ''}`,
+  amountCopied: 'Le montant est copié.', phoneCopied: 'Le numéro est copié.',
+  stepsLink: (w, n, a) => `${APP[w]} ouvre le paiement à ${nm(n)} : saisissez ${sh(a)} et validez.`,
+  stepsPhone: (w, a) => `Dans ${APP[w]} : virement par numéro de mobile, collez le numéro et saisissez ${sh(a)}.`,
+  checkName: (n) => `Avant de valider, vérifiez que le nom affiché est ${nm(n)}.`,
+  profilePhone: (w) => `C’est le téléphone du profil. Vérifiez que c’est aussi le numéro ${APP[w]}.`,
+  noDetails: (w) => (w === 'bank' ? 'Pas encore de coordonnées bancaires. Vous pouvez les demander dans le chat.' : `Pas encore de coordonnées ${APP[w]}. Vous pouvez les demander dans le chat.`),
+  loading: 'Chargement des informations de paiement…', loadFailed: 'Les informations de paiement ne se sont pas chargées.', retry: 'Réessayer',
+  otherWays: 'Autres moyens de paiement', copyFailed: 'La copie n’a pas fonctionné. Vous pouvez le saisir à la main.',
+  openFailed: 'L’application ne s’est pas ouverte. Vous pouvez l’ouvrir vous-même.',
+  onPhoneOnly: (w) => `${APP[w]} s’ouvre uniquement sur un téléphone.`,
+  scan: 'Scannez le code avec l’appareil photo du téléphone.',
+  iPaid: 'J’ai payé', iPaidCash: 'J’ai payé en espèces',
+  askPaid: (w, a) => `Marquer ${a > 0 ? sh(a) : 'ce ménage'} comme payé ${w === 'cash' ? 'en espèces' : w === 'bank' ? 'par virement' : `avec ${APP[w]}`} ?`,
+  yesPaid: 'Oui, j’ai payé', notYet: 'Pas encore',
+  marked: 'Marqué comme payé. Merci !', markFailed: 'Le marquage n’a pas été enregistré. Réessayez.',
+  bankHolder: 'Titulaire du compte', bankNum: 'Numéro de banque', bankBranch: 'Numéro d’agence', bankAccount: 'Numéro de compte',
+  youPaid: (w) => `Vous avez marqué le paiement ${w === 'cash' ? 'en espèces' : w === 'bank' ? 'par virement' : `avec ${APP[w]}`}`,
+  clientPaid: (w) => `Le client a marqué le paiement ${w === 'cash' ? 'en espèces' : w === 'bank' ? 'par virement' : `avec ${APP[w]}`}`,
+  clientPaidPart: (w, p, l) => `Le client a marqué le paiement de ${sh(p)} ${w === 'cash' ? 'en espèces' : w === 'bank' ? 'par virement' : `avec ${APP[w]}`}. Il reste ${sh(l)}.`,
+  gotPaybox: 'Reçu sur PayBox', gotBank: 'Virement reçu',
+  rateTitle: 'Comment s’est passé le ménage ?', rateSend: 'Envoyer la note',
+  rateAlready: 'Vous avez déjà noté ce ménage. Merci !', rateSent: 'Votre note a été envoyée. Merci !', rateFailed: 'La note n’a pas été envoyée. Réessayez.', later: 'Plus tard', rateText: 'Comment ça s’est passé ? (facultatif)',
+  formTitle: 'Informations de paiement', formNote: 'Le client les voit uniquement sur une réservation que vous avez acceptée, dès le début du ménage.',
+  bitLink: 'Votre lien Bit personnel', bitLinkHelp: `Dans Bit : « ${MENU_MORE} » (Plus), puis « ${MENU_QR} » (mon code QR permanent). Un appui sur le code copie le lien. Collez-le ici.`, bitLinkBad: 'Ce n’est pas un lien Bit personnel. Il commence par bitpay.co.il/app/me',
+  payPhone: 'Votre numéro de téléphone dans Bit et PayBox', payPhoneHint: 'Si vous le laissez vide, nous affichons le téléphone du profil.',
+  payboxLink: 'Votre lien PayBox', payboxLinkHelp: 'Un lien personnel (pour les entreprises) ou le lien d’un groupe ouvert pour recevoir des paiements.', payboxLinkBad: 'Ce n’est pas un lien PayBox. Il commence par links.payboxapp.com', payboxLinkOld: 'C’est un ancien lien, il cessera de fonctionner le 11/01/2027. Créez-en un nouveau dans PayBox.',
+  addDetails: (w) => (w === 'bank' ? 'Le client paiera par virement. Ajoutez les coordonnées de votre compte.' : `Le client paiera avec ${APP[w]}. Avec votre lien, le paiement s’ouvre directement vers vous.`), addDetailsBtn: 'Ajouter',
+};
+
+const hi: SettleWords = {
+  title: 'आपकी सफ़ाई',
+  booked: 'पुष्ट', onway: 'आपकी ओर रास्ते में', active: 'जारी है', over: 'समय पूरा हुआ', finished: 'पूरी हुई',
+  today: 'आज', tomorrow: 'कल (आने वाला)', yesterday: 'कल (बीता)',
+  hours: (n) => (n === 1 ? '1 घंटा' : `${n} घंटे`),
+  leftBoth: 'भुगतान और रेटिंग बाकी है', leftPay: 'भुगतान बाकी है', leftRate: 'रेटिंग बाकी है',
+  pay: (a) => (a > 0 ? `भुगतान ${sh(a)}` : 'भुगतान'),
+  payRest: (a) => `बाकी भुगतान ${sh(a)}`,
+  paid: 'भुगतान हुआ',
+  rate: 'रेटिंग',
+  rated: (s) => `आपकी रेटिंग: 5 में से ${s}`,
+  payLater: 'सफ़ाई शुरू होने पर भुगतान खुलेगा।',
+  rateLater: 'सफ़ाई पूरी होने पर रेटिंग खुलेगी।',
+  more: (n) => `और ${n} सफ़ाई`,
+  less: 'कम दिखाएँ',
+  noShow: 'सफ़ाई नहीं हुई?', noShowAsk: 'क्या इसे स्क्रीन से हटा दें? हम इसके लिए भुगतान या रेटिंग नहीं माँगेंगे।', noShowYes: 'हाँ, नहीं हुई', back: 'वापस',
+  payTo: (n) => `${nm(n)} को भुगतान`,
+  way: names('नकद', 'बैंक ट्रांसफ़र'),
+  copy: 'कॉपी करें', copied: 'कॉपी हो गया',
+  copyAmount: 'राशि कॉपी करें',
+  openApp: (w) => `${APP[w] ?? ''} खोलें`,
+  amountCopied: 'राशि कॉपी हो गई।', phoneCopied: 'नंबर कॉपी हो गया।',
+  stepsLink: (w, n, a) => `${APP[w]} में ${nm(n)} को भुगतान खुलेगा: ${sh(a)} भरें और पुष्टि करें।`,
+  stepsPhone: (w, a) => `${APP[w]} में: मोबाइल नंबर से ट्रांसफ़र, नंबर पेस्ट करें और ${sh(a)} भरें।`,
+  checkName: (n) => `पुष्टि से पहले देख लें कि दिखने वाला नाम ${nm(n)} है।`,
+  profilePhone: (w) => `यह प्रोफ़ाइल का फ़ोन है। देख लें कि ${APP[w]} में भी यही नंबर है।`,
+  noDetails: (w) => (w === 'bank' ? 'बैंक खाते का विवरण अभी नहीं है। चैट में माँग सकते हैं।' : `${APP[w]} का विवरण अभी नहीं है। चैट में माँग सकते हैं।`),
+  loading: 'भुगतान का विवरण लोड हो रहा है…', loadFailed: 'भुगतान का विवरण लोड नहीं हुआ।', retry: 'फिर कोशिश करें',
+  otherWays: 'भुगतान के अन्य तरीके', copyFailed: 'कॉपी नहीं हुआ। आप इसे खुद लिख सकते हैं।',
+  openFailed: 'ऐप नहीं खुला। आप उसे खुद खोल सकते हैं।',
+  onPhoneOnly: (w) => `${APP[w]} केवल फ़ोन पर खुलता है।`,
+  scan: 'फ़ोन के कैमरे से कोड स्कैन करें।',
+  iPaid: 'मैंने भुगतान किया', iPaidCash: 'मैंने नकद भुगतान किया',
+  askPaid: (w, a) => `${w === 'cash' ? 'नकद' : w === 'bank' ? 'बैंक ट्रांसफ़र से' : `${APP[w]} से`}${a > 0 ? ` ${sh(a)}` : ''} का भुगतान दर्ज करें?`,
+  yesPaid: 'हाँ, भुगतान किया', notYet: 'अभी नहीं',
+  marked: 'भुगतान दर्ज हो गया। धन्यवाद!', markFailed: 'दर्ज नहीं हो सका। फिर कोशिश करें।',
+  bankHolder: 'खाताधारक का नाम', bankNum: 'बैंक नंबर', bankBranch: 'शाखा नंबर', bankAccount: 'खाता नंबर',
+  youPaid: (w) => `आपने ${w === 'cash' ? 'नकद' : w === 'bank' ? 'बैंक ट्रांसफ़र से' : `${APP[w]} से`} भुगतान दर्ज किया`,
+  clientPaid: (w) => `ग्राहक ने ${w === 'cash' ? 'नकद' : w === 'bank' ? 'बैंक ट्रांसफ़र से' : `${APP[w]} से`} भुगतान दर्ज किया`,
+  clientPaidPart: (w, p, l) => `ग्राहक ने ${w === 'cash' ? 'नकद' : w === 'bank' ? 'बैंक ट्रांसफ़र से' : `${APP[w]} से`} ${sh(p)} का भुगतान दर्ज किया। ${sh(l)} बाकी है।`,
+  gotPaybox: 'PayBox में मिल गया', gotBank: 'ट्रांसफ़र मिल गया',
+  rateTitle: 'सफ़ाई कैसी रही?', rateSend: 'रेटिंग भेजें',
+  rateAlready: 'आप इस सफ़ाई को पहले ही रेटिंग दे चुके हैं। धन्यवाद!', rateSent: 'रेटिंग भेज दी गई। धन्यवाद!', rateFailed: 'रेटिंग नहीं भेजी जा सकी। फिर कोशिश करें।', later: 'बाद में', rateText: 'कैसी रही? (वैकल्पिक)',
+  formTitle: 'भुगतान का विवरण', formNote: 'ग्राहक इन्हें केवल आपकी स्वीकृत बुकिंग में, सफ़ाई शुरू होने के बाद देखता है।',
+  bitLink: 'आपका निजी Bit लिंक', bitLinkHelp: `Bit में: "${MENU_MORE}" (और), फिर "${MENU_QR}" (मेरा स्थायी QR कोड)। कोड दबाने से लिंक कॉपी होता है। यहाँ पेस्ट करें।`, bitLinkBad: 'यह निजी Bit लिंक नहीं है। वह bitpay.co.il/app/me से शुरू होता है',
+  payPhone: 'Bit और PayBox में आपका फ़ोन नंबर', payPhoneHint: 'खाली छोड़ने पर प्रोफ़ाइल का फ़ोन दिखेगा।',
+  payboxLink: 'आपका PayBox लिंक', payboxLinkHelp: 'निजी लिंक (व्यवसायों के लिए) या भुगतान लेने के लिए बनाए गए समूह का लिंक।', payboxLinkBad: 'यह PayBox लिंक नहीं है। वह links.payboxapp.com से शुरू होता है', payboxLinkOld: 'यह पुराना लिंक है, 11.1.2027 से काम नहीं करेगा। PayBox में नया लिंक बनाएँ।',
+  addDetails: (w) => (w === 'bank' ? 'ग्राहक बैंक ट्रांसफ़र से भुगतान करेगा। खाते का विवरण जोड़ें।' : `ग्राहक ${APP[w]} से भुगतान करेगा। आपके लिंक से भुगतान सीधे आपके पास खुलेगा।`), addDetailsBtn: 'विवरण जोड़ें',
+};
+
+const ALL: Record<string, SettleWords> = { he, en, ar, ru, uk, fr, hi };
+
+/** The words in a language, Hebrew for any other. */
+export function settleWords(lang: string | null | undefined): SettleWords {
+  return ALL[lang ?? 'he'] ?? he;
+}
+export const SETTLE_LANGS = Object.keys(ALL);

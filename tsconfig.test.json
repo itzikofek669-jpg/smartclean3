@@ -59,6 +59,13 @@
     "lib/authRoute.ts",
     "lib/visitorHeader.ts",
     "lib/jobUtils.ts",
-    "lib/urgentWait.ts"
+    "lib/urgentWait.ts",
+    "lib/rooms.ts",
+    "lib/payWays.ts",
+    "lib/jobBanner.ts",
+    "lib/rateAsk.ts",
+    "lib/settleWords.ts",
+    "lib/payForm.ts",
+    "lib/liveJob.ts"
   ]
 }

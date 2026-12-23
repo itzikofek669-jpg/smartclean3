@@ -40,13 +40,50 @@ test('a calendar day opens on 10:00 for two hours, moved into the day', () => {
   }
 });
 
+test('a length of the client\'s own (the rooms pressed last) starts at the same hour and still ends by midnight', () => {
+  assert.deepEqual(datePickStart({ lo: 7, hi: 20 }, 5), { h: 10, n: 5 });
+  assert.deepEqual(datePickStart({ lo: 20, hi: 20 }, 5), { h: 20, n: 4 });
+  assert.deepEqual(datePickStart({ lo: 14, hi: 20 }, 4), { h: 14, n: 4 });
+  // Half hours are not cut in the middle, and never less than one.
+  assert.equal(datePickStart({ lo: 22, hi: 22 }, 5).n, 2);
+  assert.ok(datePickStart({ lo: 23, hi: 23 }, 5).n >= 1);
+});
+
+test('the rooms and the hours: a form keeps what was pressed in it, and every reset goes back to "nothing pressed"', () => {
+  // `undefined` is "nothing said yet": the rooms pressed last are lit, with their
+  // hours. A reset to `null` or to 2 would say "none" or "two hours" instead.
+  const said = {
+    setPickedRooms: ['undefined', 'r', 'roomsOf(prebookData.rooms) ?? undefined'],
+    setPickedHours: null, setUrgentRooms: ['undefined', 'r', 'roomsOf(sent?.rooms)'], setUrgentHours: null,
+  };
+  for (const [set, allowed] of Object.entries(said)) {
+    const calls = [...home.matchAll(new RegExp(`\\b${set}\\(((?:[^()]|\\([^()]*\\))*)\\)`, 'g'))].map((m) => m[1].trim());
+    assert.ok(calls.filter((c) => c === 'undefined').length >= 1, `${set}: reset to nothing pressed`);
+    for (const c of calls) {
+      assert.ok(!['null', '2', '0', 'FORM_HOURS', ''].includes(c), `${set}(${c})`);
+      if (allowed) assert.ok(allowed.includes(c), `${set}(${c})`);
+    }
+  }
+  // After the send, the close, the cancel of a waiting request and "found".
+  assert.equal(home.split('setPickedHours(undefined); setPickedRooms(undefined); setRoomsFrom(null);').length - 1, 2);
+  assert.match(home, /const resetUrgentChoices = \(\) => \{ setUrgentServiceTypes\(\[\]\); setUrgentMaxPrice\(80\); setUrgentRooms\(undefined\); \};/);
+  assert.match(home, /setUrgentHours\(undefined\); setUrgentRooms\(undefined\);/);
+  // The "when" card as well, once what was chosen on it has gone out.
+  assert.match(home, /setWhenPick\(null\); setWhenLen\(null\);\n/);
+  assert.match(home, /onPosted=\{edited => \{ if \(!edited\) \{ setWhenPick\(null\); setWhenLen\(null\); \}/);
+  // …and every press is kept, in the three forms.
+  assert.equal([...home.matchAll(/<RoomsRow [^\n]*rememberRooms\(r\);/g)].length, 3);
+  assert.equal(home.split('<RoomsRow ').length - 1, 3);
+});
+
 test('"תאריך אחר" opens the post form on its day and leaves the card at rest', () => {
   const cal = between('<CalendarPicker\n        key={whenCalOpen', 'onClose={() => setWhenCalOpen(false)}');
   assert.ok(!cal.includes('setWhenPick({ urgent: false'), 'the card is not turned on for a calendar day');
   assert.ok(!home.includes('setWhenPick({ urgent: false'), 'nowhere');
   assert.match(cal, /const range = whenRangeOf\(\{ urgent: false, ymd \}\);/, 'the day\'s own board range');
   assert.match(cal, /setWhenPick\(null\);/, 'a today or tomorrow chosen before is let go');
-  assert.match(cal, /openPostJobAt\(\{ ymd, \.\.\.datePickStart\(range\), seq: Date\.now\(\) \}\)/);
+  // The hour only: the length is the form's own — the rooms pressed last, or two hours (23.12.2026).
+  assert.match(cal, /openPostJobAt\(\{ ymd, h: datePickStart\(range\)\.h, seq: Date\.now\(\) \}\)/);
   assert.match(cal, /else openNewPostJob\(\);/, 'a day no longer open: the form without a preset');
   assert.match(cal, /\}, SHEET_EXIT_MS\);/, 'once the calendar has faded (iOS drops a sheet presented over a leaving modal)');
   // No blue row and no chosen date chip any more: the send row is the urgent one.

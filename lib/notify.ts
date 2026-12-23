@@ -11,11 +11,15 @@ import { logError } from './logError';
  * from the document, writes the words and rings the phone — and holds a chat
  * push back when the recipient already has that conversation open.
  */
-// A local copy of the server can stand in, for checks against the Firebase
-// emulator only — a store build never sets EXPO_PUBLIC_USE_EMULATOR.
+// A build for the Firebase emulator (a store build never sets
+// EXPO_PUBLIC_USE_EMULATOR) talks to a local copy of the server only. With no
+// address given it used to fall back to the real one, with test accounts; now
+// it finds nobody at the local copy's usual port, as with no connection.
+const LOCAL_NOTIFY_URL = process.env.EXPO_PUBLIC_NOTIFY_URL;
 export const NOTIFY_URL =
-  (process.env.EXPO_PUBLIC_USE_EMULATOR === '1' && process.env.EXPO_PUBLIC_NOTIFY_URL) ||
-  'https://am-clean-notify.amclean.workers.dev';
+  process.env.EXPO_PUBLIC_USE_EMULATOR === '1'
+    ? (/^http:\/\/(127\.0\.0\.1|localhost|10\.0\.2\.2)(:\d+)?$/.test(LOCAL_NOTIFY_URL ?? '') ? String(LOCAL_NOTIFY_URL) : 'http://127.0.0.1:8790')
+    : 'https://am-clean-notify.amclean.workers.dev';
 
 export type NotifyEvent =
   | {

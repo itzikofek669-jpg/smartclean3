@@ -120,15 +120,24 @@ service cloud.firestore {
     // to 0 stars or 5 while leaving the displayed count untouched. It is the
     // same attack the comments below say was closed, surviving under a
     // different field name.
-    // The booking a rating write cites: it must exist, be finished, and be the
-    // job these two people actually did together.
+    // The booking a rating write cites: it must exist, be an agreed job, and be
+    // the one these two people actually did together. Whether it is OVER is asked
+    // where its own score is written (bookings, ratingIsDue): that score is unset
+    // before this write and set by the same commit (isValidRatingUpdate), so the
+    // average cannot move without it. Not `done` alone (23.12.2026): a provider
+    // who forgets "end" left her client with no way to rate her.
     function requestNamesAFinishedJob(cleanerUid) {
       return request.resource.data.get('ratedBooking', '') is string
         && request.resource.data.get('ratedBooking', '') != ''
         && exists(/databases/$(database)/documents/bookings/$(request.resource.data.ratedBooking))
-        && get(/databases/$(database)/documents/bookings/$(request.resource.data.ratedBooking)).data.get('status', '') == 'done'
+        && get(/databases/$(database)/documents/bookings/$(request.resource.data.ratedBooking)).data.get('status', '') in ['done', 'confirmed', 'onway', 'active']
         && get(/databases/$(database)/documents/bookings/$(request.resource.data.ratedBooking)).data.get('clientUid', '') == uid()
         && get(/databases/$(database)/documents/bookings/$(request.resource.data.ratedBooking)).data.get('cleanerId', '') == cleanerUid;
+    }
+
+    // The stars this very commit leaves on the job it cites.
+    function starsGivenNow() {
+      return getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.ratedBooking)).data.get('cleanerRating', null);
     }
 
     function priorReviewCount() {
@@ -156,7 +165,7 @@ service cloud.firestore {
         // job's own score is the marker — unset before this write, set by the
         // same batch — and the booking rules refuse to clear it once it is set.
         && get(/databases/$(database)/documents/bookings/$(request.resource.data.ratedBooking)).data.get('cleanerRating', null) == null
-        && getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.ratedBooking)).data.get('cleanerRating', null) is number
+        && starsGivenNow() is number
         && request.resource.data.rating is number
         && request.resource.data.rating >= 0
         && request.resource.data.rating <= 5
@@ -173,21 +182,28 @@ service cloud.firestore {
         // Fixing the counter alone left the exploit working with one digit
         // changed: {rating: 0, reviewCount: existing + 1} passed every clause
         // and erased a reputation in a single request. With n existing reviews
-        // and a new score in 0..5, the new average must satisfy
-        //     old*n <= new*(n+1) <= old*n + 5
-        // which is the whole of what a single honest review can do. Written as
-        // multiplication rather than division to keep it exact, with a small
-        // tolerance for the float rounding a client's own arithmetic produces.
+        // and the stars this commit puts on the job, the new average must satisfy
+        //     new*(n+1) == old*n + stars
+        // Written as multiplication rather than division to keep it exact, with
+        // a small tolerance for the float rounding a client's own arithmetic
+        // produces. Any score in 0..5 passed here until 23.12.2026, whatever the
+        // job said: five stars on the job, and her average moved as by none.
         // Both products store the average rounded to one decimal, which moves
         // new*(n+1) by up to 0.05*(n+1). A tolerance of 0.01 refused honest
         // reviews: 4.5 over two reviews plus a 5 stores 4.7, and 4.7*3 = 14.1
         // is past a ceiling of 14.01. Most five-star reviews that rounded up
         // were denied, and the review document was already written by then.
+        // That tolerance is half a tenth of the average, and at fifty reviews
+        // half a tenth is worth two and a half stars. So the average is one
+        // decimal and nothing finer, as both products write it: within the
+        // tolerance that leaves the honest one alone.
+        && math.abs(request.resource.data.rating * 10.0
+                    - math.round(request.resource.data.rating * 10.0)) < 0.0001
         && request.resource.data.rating * (priorReviewCount() + 1)
-             >= resource.data.get('rating', 0) * priorReviewCount()
+             >= resource.data.get('rating', 0) * priorReviewCount() + starsGivenNow()
                 - 0.05 * (priorReviewCount() + 1) - 0.01
         && request.resource.data.rating * (priorReviewCount() + 1)
-             <= resource.data.get('rating', 0) * priorReviewCount() + 5
+             <= resource.data.get('rating', 0) * priorReviewCount() + starsGivenNow()
                 + 0.05 * (priorReviewCount() + 1) + 0.01
         // The other two spellings are written alongside and were allowed by the
         // hasOnly list with no validation at all, so a stranger could park an
@@ -378,7 +394,7 @@ service cloud.firestore {
             && (!changed().hasAny(['name']) || nameSane())
             && (!changed().hasAny(['freeSlots']) || freeSlotsSane())
             && legacyPhotosSane(changed()))
-        || (signedIn() && uid() != userId && isValidRatingUpdate(userId));
+        || (signedIn() && uid() != userId && callerNotBlocked() && isValidRatingUpdate(userId));
 
       allow delete: if isAdmin();
 
@@ -403,7 +419,11 @@ service cloud.firestore {
           // "Verified client". The document id is the booking id and reviews
           // cannot be updated, so a second review of the same job is refused.
           && exists(/databases/$(database)/documents/bookings/$(reviewId))
-          && get(/databases/$(database)/documents/bookings/$(reviewId)).data.get('status', '') == 'done'
+          // The job carries this very score, set by this commit or just before it
+          // (every writer in both products): the booking's own rule lets a score
+          // in only once the job is over (ratingIsDue), so a review cannot come
+          // before the end either, nor say other stars than the job does.
+          && getAfter(/databases/$(database)/documents/bookings/$(reviewId)).data.get('cleanerRating', null) == request.resource.data.stars
           && get(/databases/$(database)/documents/bookings/$(reviewId)).data.get('clientUid', '') == uid()
           && get(/databases/$(database)/documents/bookings/$(reviewId)).data.get('cleanerId', '') == userId
           && request.resource.data.get('text', '').size() <= 2000
@@ -472,6 +492,15 @@ service cloud.firestore {
             && (!keys.hasAny(['email']) || (d.get('email', '') is string && d.get('email', '').size() <= 200))
             && (!keys.hasAny(['bitPhone']) || (d.get('bitPhone', '') is string && d.get('bitPhone', '').size() <= 40))
             && (!keys.hasAny(['payboxLink']) || (d.get('payboxLink', '') is string && d.get('payboxLink', '').size() <= 300))
+            && (!keys.hasAny(['bitLink']) || (d.get('bitLink', '') is string && d.get('bitLink', '').size() <= 300))
+            // A client of hers is shown these (worker /pay-details), so text and short.
+            && (!keys.hasAny(['bankName', 'bankNum', 'bankBranch', 'bankAccount'])
+                || (d.get('bankName', '') is string && d.get('bankName', '').size() <= 80
+                    && d.get('bankNum', '') is string && d.get('bankNum', '').size() <= 80
+                    && d.get('bankBranch', '') is string && d.get('bankBranch', '').size() <= 80
+                    && d.get('bankAccount', '') is string && d.get('bankAccount', '').size() <= 80))
+            // The rooms a client pressed last (lib/rooms homeRoomsOf).
+            && (!keys.hasAny(['homeRooms']) || d.get('homeRooms', '') in ['', '1-2', '3', '4', '5+'])
             && (!keys.hasAny(['cleanerAddress']) || (d.get('cleanerAddress', '') is string && d.get('cleanerAddress', '').size() <= 300))
             && (!keys.hasAny(['address']) || (d.get('address', '') is string && d.get('address', '').size() <= 300))
             && (!keys.hasAny(['phone']) || (d.get('phone', '') is string && d.get('phone', '').size() <= 30));
@@ -740,7 +769,8 @@ service cloud.firestore {
         // client could simply create the booking with one already on it.
         && !request.resource.data.keys().hasAny([
           'actualTotal', 'actualHours', 'paidAt', 'finishedAt', 'cleanerRating',
-          'onwayAt', 'startedAt',
+          'clientPaidAt', 'clientPaidWith', 'clientPaidAmount', 'clientNoShowAt',
+          'cleanerReviewText', 'reviewedAt', 'onwayAt', 'startedAt',
           // Nor an extension: only an existing live booking gets one, through
           // extensionWriteIsAllowed(). Born with a forged origTotal or a
           // pending request, a booking skipped every limit (review 13.11).
@@ -806,6 +836,10 @@ service cloud.firestore {
               || request.resource.data.get('total', 0) >= 0)
           && !request.resource.data.keys().hasAny([
             'actualTotal', 'actualHours', 'paidAt', 'finishedAt', 'cleanerRating',
+            'clientPaidAt', 'clientPaidWith', 'clientPaidAmount', 'clientNoShowAt',
+            // A text too long to pass ratingIsDue(), planted here, refused the
+            // client's rating for good (23.12.2026).
+            'cleanerReviewText', 'reviewedAt',
             'extRequest', 'extResult', 'origHours', 'origTotal',
             'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne'
           ])
@@ -837,6 +871,14 @@ service cloud.firestore {
           && (get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.get('total', null) == null
               || request.resource.data.get('total', null)
                  == get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.get('total', null))
+          // On the day and at the hour the client asked for: both products copy
+          // them as they stand. Claimed for 2099, or for an hour nobody can
+          // read, a job she then finished was never over, and its client could
+          // not rate it (23.12.2026). A request without them keeps the leniency.
+          && get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.get('dateStr', '')
+             in ['', null, request.resource.data.get('bookingDate', '')]
+          && get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.get('startTime', '')
+             in ['', null, request.resource.data.get('startTime', '')]
           // And for the hours the client asked for, as both products write
           // them (Number(req.hours) || 2). Left free, the claimer chose the rate
           // every "more time" is priced at — total over hours: half an hour on
@@ -864,6 +906,10 @@ service cloud.firestore {
               || request.resource.data.get('total', 0) >= 0)
           && !request.resource.data.keys().hasAny([
             'actualTotal', 'actualHours', 'paidAt', 'finishedAt', 'cleanerRating',
+            'clientPaidAt', 'clientPaidWith', 'clientPaidAmount', 'clientNoShowAt',
+            // A text too long to pass ratingIsDue(), planted here, refused the
+            // client's rating for good (23.12.2026).
+            'cleanerReviewText', 'reviewedAt',
             'extRequest', 'extResult', 'origHours', 'origTotal',
             'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne'
           ])
@@ -1055,7 +1101,10 @@ service cloud.firestore {
           && request.resource.data.get('bookingDate', '') is string
           && request.resource.data.get('bookingDate', '').matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
           && request.resource.data.get('startTime', '') is string
-          && request.resource.data.get('startTime', '').matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+          && request.resource.data.get('startTime', '').matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+          // A day there is, within a year: approved for 2099, or for 31 February,
+          // a job she did could never be rated (jobIsOver never came).
+          && timestamp.value(dayMs(request.resource.data.bookingDate)) <= request.time + duration.value(366, 'd');
       }
       // One list rather than one comparison per field: twenty-odd pairs of
       // get()s spent most of the rules' per-request expression budget, and the
@@ -1092,18 +1141,109 @@ service cloud.firestore {
             'cleanerRating'
           ])
           // The review prompt is the client's. A cleaner turned reviewRequired
-          // off on her own job and the prompt never appeared.
-          && request.resource.data.get('reviewRequired', true) == resource.data.get('reviewRequired', true);
+          // off on her own job and the prompt never appeared. Turning it on is
+          // hers, as on a finished job (afterJobFieldsByTheRightParty): her "end"
+          // does, and a client who had written false first had it refused every
+          // time (23.12.2026).
+          && (request.resource.data.get('reviewRequired', true) == resource.data.get('reviewRequired', true)
+              || request.resource.data.get('reviewRequired', false) == true);
       }
 
-      // A score on the booking itself, written by the client at review time.
-      // Unbounded, a probe wrote 999 — it feeds nothing today, but it is the
-      // number a future payout or ranking would read.
-      function bookingRatingInRange() {
-        return !changed().hasAny(['cleanerRating'])
-          || (request.resource.data.cleanerRating is number
+      // ── What the client settles: the rating, "I paid", "it did not happen" ──
+      // (Ofek, 23.12.2026: no rating before the job is over.) The score on the
+      // booking is the one gate: the average moves only in a commit that sets it
+      // (isValidRatingUpdate) and a review must carry the same one. So the hour
+      // is asked here alone, and only of a write that touches these fields —
+      // every other write pays for one hasAny, as it did for the range check
+      // this replaced (see BUDGET below).
+      //
+      // The hours of a booking are Israel's wall clock and request.time is UTC:
+      // two hours in November to February, three otherwise. In March and at the
+      // end of October that opens up to an hour early, never late. `early` comes
+      // on top of it: how many milliseconds before the end the caller allows.
+      // The screens (lib/bookingSlot jobOver) are exact; a test holds them
+      // inside this.
+      //
+      // The length as the screens read it (bookingHours): a number, a number
+      // written as text, and two hours for anything else — and for less than
+      // half an hour, which no form books. Counted as nothing, a job of '3', 0
+      // or null hours was over at its start, and the client who wrote it so
+      // rated her before she began (23.12.2026). Text with a digit in it that
+      // is not a plain number (' 8', '1e1') shows as a length there and cannot
+      // be read here: a whole day, or her own "end" before it.
+      function dayMs(s) {
+        return timestamp.date(int(s[0:4]), int(s[5:7]), int(s[8:10])).toMillis();
+      }
+      function slotReads(b) {
+        return b.get('bookingDate', '') is string
+          && b.get('bookingDate', '').matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+          && b.get('startTime', '') is string
+          && b.get('startTime', '').matches('^([01]?[0-9]|2[0-3]):[0-5][0-9]$');
+      }
+      function minutesOf(h) {
+        return h >= 0.5 ? int(h * 60) : 120;
+      }
+      function bookedMinutes(b) {
+        let h = b.get('hours', 2);
+        return h is number ? minutesOf(h)
+          : !(h is string) || h.matches('^[^0-9]*$') ? 120
+          : h.matches('^[0-9]{1,6}([.][0-9]{1,12})?$') ? minutesOf(float(h))
+          : 1440;
+      }
+      function pastBookedEnd(b, early) {
+        let t = b.startTime.split(':');
+        let zone = b.bookingDate[5:7] in ['11', '12', '01', '02'] ? 120 : 180;
+        return request.time.toMillis() + early
+          >= dayMs(b.bookingDate) + (int(t[0]) * 60 + int(t[1]) + bookedMinutes(b) - zone) * 60000;
+      }
+      // Its booked end has come, whatever the status says (ten minutes before it,
+      // for a phone whose clock runs fast: 600000); or the provider closed
+      // it (finishedAt is hers alone to write, bookingSettlementByCleaner), not
+      // days ahead of it; or it is an old finished record with no date to read.
+      function jobIsOver() {
+        let d = resource.data;
+        let s = d.get('status', '');
+        return (s in ['done', 'confirmed', 'onway', 'active'] && slotReads(d) && pastBookedEnd(d, 600000))
+          || (s == 'done'
+              && (!slotReads(d)
+                  || (d.get('finishedAt', null) is string
+                      && dayMs(d.finishedAt) + 86400000 >= dayMs(d.bookingDate))));
+      }
+      function ratingIsDue() {
+        return !changed().hasAny(['cleanerRating', 'cleanerReviewText', 'reviewedAt'])
+          || (jobIsOver()
+              // Once. A score given could be changed afterwards on the booking,
+              // while the average and the review kept the first one.
+              && resource.data.get('cleanerRating', null) == null
+              && request.resource.data.get('cleanerRating', null) is number
               && request.resource.data.cleanerRating >= 1
-              && request.resource.data.cleanerRating <= 5);
+              && request.resource.data.cleanerRating <= 5
+              && request.resource.data.get('cleanerReviewText', '') is string
+              && request.resource.data.get('cleanerReviewText', '').size() <= 2000
+              // A time, as text. It had no type and no size: 900 KB in it came
+              // down with the client's bookings every time.
+              && request.resource.data.get('reviewedAt', '') is string
+              && request.resource.data.get('reviewedAt', '').size() <= 40
+              // Nor of herself. A provider claimed urgent requests of her own,
+              // closed them and gave each five stars; her level counts the scores
+              // found on her jobs (worker/notify.js countBookings, 23.12.2026).
+              && resource.data.get('cleanerId', '') != uid());
+      }
+      // The client's word, not the money: `paymentStatus` stays the provider's.
+      function clientMarkIsSane() {
+        let d = request.resource.data;
+        return !changed().hasAny(['clientPaidAt', 'clientPaidWith', 'clientPaidAmount', 'clientNoShowAt'])
+          || (resource.data.get('status', '') in ['confirmed', 'onway', 'active', 'done']
+              && d.get('clientPaidAt', '') is string && d.get('clientPaidAt', '').size() <= 40
+              && d.get('clientPaidWith', 'cash') in ['cash', 'bit', 'paybox', 'bank']
+              && d.get('clientPaidAmount', 0) is number
+              && d.get('clientPaidAmount', 0) >= 0 && d.get('clientPaidAmount', 0) <= 1000000
+              && d.get('clientNoShowAt', '') is string && d.get('clientNoShowAt', '').size() <= 40);
+      }
+      function clientSettlesHonestly() {
+        return !changed().hasAny(['cleanerRating', 'cleanerReviewText', 'reviewedAt',
+                                  'clientPaidAt', 'clientPaidWith', 'clientPaidAmount', 'clientNoShowAt'])
+          || (isTheClient() && ratingIsDue() && clientMarkIsSane());
       }
       function isTheClient() {
         return signedIn() && resource.data.get('clientUid', '') == uid();
@@ -1146,7 +1286,10 @@ service cloud.firestore {
           // Before/after photos are taken of a finished job, and "remove from
           // quick rebook" is only offered on one. Both were refused, so the photo
           // buttons failed on every job and a removed card came back on reload.
-          'beforePhotos', 'afterPhotos', 'hiddenFromRebook'
+          'beforePhotos', 'afterPhotos', 'hiddenFromRebook',
+          // The client's banner after the job: "I paid", or it never happened
+          // (clientSettlesHonestly: the client's alone).
+          'clientPaidAt', 'clientPaidWith', 'clientPaidAmount', 'clientNoShowAt'
         ]);
       }
       // ...each by the party it belongs to.
@@ -1166,10 +1309,6 @@ service cloud.firestore {
               || resource.data.get('clientUid', '') == uid()
               || request.resource.data.get('reviewRequired', false) == true);
       }
-      function reviewTextIsBounded() {
-        return !changed().hasAny(['cleanerReviewText'])
-          || request.resource.data.cleanerReviewText.size() <= 2000;
-      }
 
       // What a client may do to the status of their own live booking: cancel
       // it, or close one a cleaner has actually taken on. Nothing else.
@@ -1182,11 +1321,24 @@ service cloud.firestore {
       // A cleaner closes a job she said yes to — not a request still waiting for
       // her answer: a pending booking went straight to done, billed at up to
       // twice its price (security review, 7.11.2026).
+      // And a job she said yes to moves along its own steps or is cancelled,
+      // nothing else. Turned into 'expired', 'pending' or any other word once it
+      // was over, it could be neither rated nor marked paid, and counted against
+      // her as nothing, where a cancellation counts (23.12.2026). Once its booked
+      // end has come the cancellation must also say whose it is and what it was,
+      // as both products write it (bookingActions rejectionUpdate): without that
+      // the nightly count did not see it. Not before the end, for app builds
+      // older than 7.10.2026, which write no cancelledFrom.
       function cleanerStatusChangeIsAllowed() {
         return isTheClient()
           || !changed().hasAny(['status'])
-          || request.resource.data.get('status', '') != 'done'
-          || resource.data.get('status', '') in ['confirmed', 'active', 'onway'];
+          || (resource.data.get('status', '') in ['confirmed', 'active', 'onway']
+              ? (request.resource.data.get('status', '') in ['confirmed', 'onway', 'active', 'done']
+                  || (request.resource.data.get('status', '') == 'cancelled'
+                      && ((request.resource.data.get('cancelledBy', '') == 'cleaner'
+                            && request.resource.data.get('cancelledFrom', '') in ['confirmed', 'onway', 'active'])
+                          || (slotReads(resource.data) && !pastBookedEnd(resource.data, 600000)))))
+              : request.resource.data.get('status', '') != 'done');
       }
 
       // Once a provider has agreed to the job, its hours are no longer the
@@ -1209,9 +1361,23 @@ service cloud.firestore {
       function clientStatusChangeIsAllowed() {
         return !isTheClient()
           || !changed().hasAny(['status'])
-          || request.resource.data.get('status', '') == 'cancelled'
+          // Not one he has rated, nor one he rates in this same write: the stars
+          // stayed on her average, and the job they were for became a cancelled
+          // one she could no longer close.
+          || (request.resource.data.get('status', '') == 'cancelled'
+              && request.resource.data.get('cleanerRating', null) == null)
+          // …and only once its booked end has come: from days ahead it opened the
+          // rating of a job nobody had done yet (23.12.2026). Both products close
+          // one by themselves only after that — by the phone's own clock, in the
+          // app builds before that day. In Dubai or India that is hours before
+          // the end here, and refused, those builds wrote it again at once and
+          // without end (2,200 times in ten seconds). Hence sixteen hours
+          // (57600000; the farthest clock is twelve ahead of here), for this
+          // write alone: a job closed so waits for its real end to be rated
+          // (jobIsOver).
           || (request.resource.data.get('status', '') == 'done'
-              && resource.data.get('status', '') in ['confirmed', 'active', 'onway']);
+              && resource.data.get('status', '') in ['confirmed', 'active', 'onway']
+              && slotReads(resource.data) && pastBookedEnd(resource.data, 57600000));
       }
 
       // ── More time, with the client's approval (12.11.2026) ─────────────────
@@ -1347,6 +1513,9 @@ service cloud.firestore {
       // simple clauses fit on the live branch before a client approving an
       // extension is refused. Adding to it: re-run test/rules.test.mjs, whose
       // client and cleaner sign in with verified addresses as real accounts do.
+      // Counted 24.12.2026: that approval leaves about 170 of the 1,000 on a job
+      // off the board, and a rating of a job still open about 200. The website's
+      // test/load/repro-expression-limit.mjs prints what every write leaves.
       allow update: if isAdmin()
         // Either party progressing a live job.
         || (isParty() && !bookingIsSettled()
@@ -1377,7 +1546,7 @@ service cloud.firestore {
             // figure sent after the job was already done is refused.
             && billingIsPlausible()
             && finishedAtIsHonest()
-            && bookingRatingInRange()
+            && clientSettlesHonestly()
             && clientStatusChangeIsAllowed()
             && cleanerStatusChangeIsAllowed()
             && cleanerIsNotDestroyingABoardJob()
@@ -1387,7 +1556,7 @@ service cloud.firestore {
         || (isParty() && bookingIsSettled() && onlyAfterTheJobFields()
             && bookingSettlementByCleaner() && billingIsPlausible()
             && finishedAtIsHonest()
-            && bookingRatingInRange() && reviewTextIsBounded()
+            && clientSettlesHonestly()
             && afterJobFieldsByTheRightParty())
         // A cleaner claiming an unheld job off the board. The destination is
         // pinned: a probe claimed one straight to `done`, and another claimed a

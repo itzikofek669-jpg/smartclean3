@@ -14,6 +14,7 @@ import {
   askUrgentWait, takeUrgentWaitAsk,
 } from '../.tsbuild/urgentWait.mjs';
 import { isUrgentRequestLive } from '../.tsbuild/urgentRequest.mjs';
+import { cut, miniReact } from './miniReact.mjs';
 import translations from '../.tsbuild/translations.mjs';
 
 const APP = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
@@ -295,10 +296,11 @@ test('the home screen: the same request, the same words, and the row\'s button o
 
   // The window opens through the window queue, never beside it. The ask is a
   // window of the queue from the moment it is taken — the first in line, so
-  // the review, "book again" and the help wait behind it…
+  // the review, "book again" and the help wait behind it. Behind it alone: the
+  // two others a client presses for, rating and paying (23.12.2026)…
   const queue = home.indexOf('const { shown: shownWindow, busy: windowsBusy, onShow: windowShown } = useWindowQueue([');
   assert.ok(queue > 0);
-  assert.match(home.slice(queue, queue + 1200), /useWindowQueue\(\[\s*(?:\/\/[^\n]*\n\s*)*\['urgentWait', !!urgentAsk\],\s*\['urgent', !!urgentPopupReq && !screenCovered\],/);
+  assert.match(home.slice(queue, queue + 1200), /useWindowQueue\(\[\s*(?:\/\/[^\n]*\n\s*)*\['urgentWait', !!urgentAsk\],\s*(?:\/\/[^\n]*\n\s*)*\['review', !!rateAsked && !!pendingReviewBooking\],\s*\['pay', !!payFor\],\s*\['urgent', !!urgentPopupReq && !screenCovered\],/);
   assert.equal(home.split("['urgentWait',").length - 1, 1);
   // …with no Modal of its own: its turn is what opens the urgent window.
   assert.doesNotMatch(home, /visible=\{shownWindow === 'urgentWait'\}/);
@@ -346,52 +348,6 @@ const T0 = 1_766_480_000_000;
 const MODAL_EXIT_MS = 400;   // a Modal going away still counts as up to iOS
 const SCREEN_EXIT_MS = 400;  // …and so does a screen sliding away
 
-function cut(src, from, to, what) {
-  const a = src.indexOf(from);
-  assert.ok(a > 0, `${what}: where it starts`);
-  const b = src.indexOf(to, a);
-  assert.ok(b > a, `${what}: where it ends`);
-  return src.slice(a, b + to.length);
-}
-
-/** useState, useRef, useCallback and useEffect, as much of them as these lines use. */
-function miniReact() {
-  const slots = [];
-  let at = 0;
-  let dirty = false;
-  const differ = (a, b) => !a || !b || a.length !== b.length || a.some((x, i) => !Object.is(x, b[i]));
-  const next = (make) => { const k = at++; if (!slots[k]) slots[k] = make(); return slots[k]; };
-  const hooks = {
-    useState(init) {
-      const s = next(() => {
-        const st = { v: typeof init === 'function' ? init() : init };
-        st.set = (x) => { const n = typeof x === 'function' ? x(st.v) : x; if (!Object.is(n, st.v)) { st.v = n; dirty = true; } };
-        return st;
-      });
-      return [s.v, s.set];
-    },
-    useRef: (init) => next(() => ({ current: init })),
-    useCallback(fn, deps) { const s = next(() => ({})); if (differ(s.deps, deps)) { s.deps = deps; s.fn = fn; } return s.fn; },
-    useEffect(fn, deps) { const s = next(() => ({ effect: true })); if (differ(s.deps, deps)) { s.deps = deps; s.run = fn; } },
-  };
-  // Render, then the effects whose inputs changed (their clean-ups first), and
-  // again for as long as one of them set something: every change made in one
-  // go is drawn together, as React draws it.
-  const flush = (component) => {
-    for (let n = 0; ; n++) {
-      assert.ok(n < 200, 'the renders settle');
-      dirty = false;
-      at = 0;
-      const out = component();
-      const due = slots.filter((s) => s.effect && s.run);
-      for (const s of due) { s.cleanup?.(); s.cleanup = undefined; }
-      for (const s of due) { const fn = s.run; s.run = null; const c = fn(); s.cleanup = typeof c === 'function' ? c : undefined; }
-      if (!dirty) return out;
-    }
-  };
-  return { hooks, flush };
-}
-
 /**
  * A home screen, as far as the row's button goes. `knows`: the request this
  * screen already shows as waiting (null: none). Mounted in front unless
@@ -429,6 +385,7 @@ function homeRig({ role = 'client', visitor = false, knows = null, mount = true 
       const booking = null, profile = null, chatWith = null, a11yOpen = false, filterVisible = false, freeSheetOpen = false,
         quickRebookOpen = false, reportOpen = false, postJobOpen = false, extensionSheetUp = false;
       const showMandatoryReview = P.review, drawer = P.drawer;
+      const rateAsked = false, pendingReviewBooking = null, payFor = null;
       ${cut(home, 'const otherSheetUp = ', ';', 'home\'s other sheets')}
       ${cut(home, 'const { shown: shownWindow, busy: windowsBusy, onShow: windowShown } = useWindowQueue([', '}, [shownWindow, urgentAsk, urgentWaiting, urgentRequestId, otherSheetUp, homeFocused, screenCovered, windowShown]);', 'the queue and the ask\'s turn')}
       return { shownWindow, windowsBusy, windowShown, urgentAsk, urgentOpen, setUrgentOpen, urgentWaiting, setUrgentWaiting, urgentRequestId, urgentSendingNow, urgentEditBusy };

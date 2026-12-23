@@ -1,0 +1,311 @@
+// The client's payment sheet and rating window (lib/PaySheet, lib/RateWindow),
+// run as they are and pressed (test/drawn.mjs): what closes them by itself, what
+// "I paid" writes, what is said, and what a screen reader is given. Faults found
+// by the review of 24.12.2026. When they open is test/clientBanner.test.mjs.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { SETTLE_FROM } from '../.tsbuild/jobBanner.mjs';
+import * as jobBanner from '../.tsbuild/jobBanner.mjs';
+import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
+import * as payWays from '../.tsbuild/payWays.mjs';
+import * as docShape from '../.tsbuild/docShape.mjs';
+import { settleWords } from '../.tsbuild/settleWords.mjs';
+import { liveJob } from '../.tsbuild/liveJob.mjs';
+import { loadLib, mount, parts } from './drawn.mjs';
+
+const he = settleWords('he');
+const job = (over = {}) => ({
+  id: 'b1', clientUid: 'c1', cleanerId: 'p1', cleanerName: 'דנה', status: 'done', bookingDate: SETTLE_FROM,
+  startTime: '10:00', hours: 3, total: 240, payment: 'bit', ...over,
+});
+const colors = new Proxy({}, { get: (_o, k) => String(k) });
+const t = { cleanerLabel: 'נותן השירות', chatBtn: 'צ׳אט', closeBtn: 'סגור', phoneLabel: 'טלפון', starsOutOfAria: '{n} מתוך 5', errBoundaryTitle: 'משהו השתבש' };
+const language = { __esModule: true, T: 'T', useAppColors: () => colors, useLanguage: () => ({ t, lang: 'he', highContrast: false }) };
+const buttons = { BTN: {}, BTN_SM: {} };
+
+// ── Paying ──────────────────────────────────────────────────────────────────
+
+const HER = { ways: ['bit', 'paybox', 'bank', 'cash'], bitLink: 'https://www.bitpay.co.il/app/me/ABC-123', payboxLink: '', phone: '0501234567', phoneFromProfile: false, bankName: 'דנה כהן', bankNum: '12', bankBranch: '600', bankAccount: '123456' };
+
+/**
+ * The sheet, opened on `b`. `doc`: the booking as the server has it. `hold`:
+ * no answer comes until `rig.go()`.
+ */
+async function pay(b, { details = HER, doc = b, hold = false, open = async () => {}, ...props } = {}) {
+  const log = { writes: [], copied: [], opened: [], marked: [], closed: 0, errors: [], chat: [] };
+  const server = { doc };
+  let go;
+  const held = new Promise((yes) => { go = yes; });
+  const rig = mount((hooks) => {
+    const react = { __esModule: true, default: {}, ...hooks };
+    return loadLib('lib/PaySheet.tsx', {
+      react, 'react-native': parts({ Clipboard: { setString: (x) => log.copied.push(x) }, Linking: { openURL: (x) => { log.opened.push(x); return open(); } } }),
+      'firebase/firestore': {
+        doc: (_db, ...p) => p.join('/'),
+        runTransaction: async (_db, fn) => {
+          if (hold) await held;
+          const writes = [];
+          await fn({ get: async (ref) => ({ ref, exists: () => !!server.doc, data: () => server.doc }), update: (ref, d) => writes.push([ref, d]) });
+          for (const [ref, d] of writes) { log.writes.push([ref, d]); server.doc = { ...server.doc, ...d }; }
+        },
+      },
+      './SettleSheet': { SettleSheet: 'SettleSheet' }, './buttonStyles': buttons, './firebase': { db: {} }, './LanguageContext': language,
+      './logError': { logError: (where, err) => log.errors.push([where, String(err?.message)]) },
+      './payDetails': { loadPayDetails: async () => { if (!details) throw new Error('offline'); return details; } },
+      './payWays': payWays, './settleWords': { settleWords }, './bookingSlot': bookingSlot, './docShape': docShape,
+    }).PaySheet;
+  }, { b, onClose: () => { log.closed++; }, onMarked: (m) => log.marked.push(m), onChat: (x) => log.chat.push(x.id), ...props });
+  await rig.answered();
+  return Object.assign(rig, { log, server, go });
+}
+
+test('settled elsewhere while it is open: she has the money, or he marked it on another phone', async () => {
+  for (const now of [{ paymentStatus: 'paid' }, { clientPaidAt: 'x', clientPaidWith: 'bit', clientPaidAmount: 240 }]) {
+    const rig = await pay(job());
+    rig.press(he.way('bit')).press(he.iPaid);
+    rig.set({ b: job(now) });
+    assert.deepEqual([rig.log.marked, rig.log.closed], [[he.paid], 0], 'it goes, and says why');
+    // Behind another window of the home screen: nobody was looking at it.
+    const behind = await pay(job(), { visible: false });
+    behind.set({ b: job(now) });
+    assert.deepEqual([behind.log.marked, behind.log.closed], [[], 1]);
+  }
+});
+
+test('called off, said never to have taken place, back on the board, or gone: the sheet goes', async () => {
+  for (const b of [job({ status: 'cancelled' }), job({ clientNoShowAt: 'x' }), job({ status: 'pending', cleanerId: '' }), liveJob(job(), [])]) {
+    const rig = await pay(job());
+    assert.equal(rig.log.closed, 0);
+    rig.set({ b });
+    assert.deepEqual([rig.log.marked, rig.log.closed], [[], 1]);
+  }
+});
+
+test('its own save: the mark comes back with the booking before the answer, and the sheet waits for the answer', async () => {
+  const rig = await pay(job(), { hold: true });
+  rig.press(he.iPaid).press(he.yesPaid);
+  rig.set({ b: job({ clientPaidAt: 'x', clientPaidWith: 'bit', clientPaidAmount: 240 }) });
+  assert.deepEqual([rig.log.marked, rig.log.closed], [[], 0]);
+  assert.ok(rig.says('\u2066₪240\u2069'), 'the amount stands meanwhile');
+  rig.go();
+  await rig.answered();
+  assert.equal(rig.log.marked[0], he.marked);
+  assert.equal(rig.log.closed, 0);
+});
+
+test('the question names the way pressed last, and that is what is saved', async () => {
+  const rig = await pay(job());
+  rig.press(he.iPaid);
+  assert.ok(rig.says(he.askPaid('bit', 240)));
+  rig.press(he.way('bank'));
+  assert.ok(!rig.says(he.askPaid('bit', 240)), 'the question went with the way it asked about');
+  rig.press(he.iPaid).press(he.yesPaid);
+  await rig.answered();
+  const [ref, wrote] = rig.log.writes[0];
+  assert.equal(ref, 'bookings/b1');
+  assert.deepEqual([wrote.clientPaidWith, wrote.clientPaidAmount], ['bank', 240]);
+  assert.deepEqual(rig.log.marked, [he.marked]);
+});
+
+test('more time approved while it is open: from the start, on the new amount', async () => {
+  const rig = await pay(job());
+  rig.press(he.way('bit')).press(he.iPaid);
+  assert.deepEqual(rig.log.copied, ['240']);
+  rig.set({ b: job({ total: 320, hours: 4 }) });
+  assert.ok(rig.says('\u2066₪320\u2069'));
+  assert.ok(!rig.texts().some((x) => x.includes(he.amountCopied)), 'nothing says that 320 was copied');
+  assert.ok(!rig.says(he.askPaid('bit', 320)), 'and nothing asks whether 320 was paid');
+  assert.ok(rig.button(he.way('paybox')), 'her ways, again');
+});
+
+test('a mark from another phone is never taken back down, nor written twice', async () => {
+  // The other phone: one more hour approved, and all of ₪320 marked. This one still holds ₪240.
+  const rig = await pay(job(), { doc: job({ total: 320, clientPaidAt: 'x', clientPaidWith: 'bit', clientPaidAmount: 320 }) });
+  rig.press(he.iPaid).press(he.yesPaid);
+  await rig.answered();
+  assert.deepEqual([rig.log.writes, rig.log.marked], [[], [he.marked]]);
+  // One more hour that this sheet has not heard of: what it asked about is marked, and ₪80 stays due.
+  const late = await pay(job(), { doc: job({ total: 320 }) });
+  late.press(he.iPaid).press(he.yesPaid);
+  await late.answered();
+  assert.equal(late.log.writes[0][1].clientPaidAmount, 240);
+  assert.equal(payWays.amountDue(late.server.doc), 80);
+});
+
+test('no answer in time: said, and the sheet can be closed again', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const rig = await pay(job(), { hold: true });
+  rig.press(he.iPaid).press(he.yesPaid);
+  const shut = () => rig.all().find((e) => e.type === 'SettleSheet').props.onBack();
+  shut();
+  ctx.mock.timers.tick(11_999); await rig.answered();
+  assert.deepEqual([rig.says(he.markFailed), rig.log.closed], [false, 0]);
+  ctx.mock.timers.tick(1); await rig.answered();
+  assert.equal(rig.says(he.markFailed), true);
+  shut();
+  assert.equal(rig.log.closed, 1);
+});
+
+test('refused: said, the sheet stays, and "yes" can be pressed again', async () => {
+  const rig = await pay(job(), { doc: null });
+  rig.press(he.iPaid).press(he.yesPaid);
+  await rig.answered();
+  assert.ok(rig.says(he.markFailed));
+  assert.deepEqual([rig.log.marked, rig.log.closed], [[], 0]);
+  assert.deepEqual(rig.log.errors, [['paySheet:mark', 'paySheet: no such booking']]);
+  rig.server.doc = job();
+  rig.press(he.yesPaid);
+  await rig.answered();
+  assert.deepEqual(rig.log.marked, [he.marked]);
+});
+
+test('what to do in Bit stays when something else is copied; "copied" only while it is', async () => {
+  const rig = await pay(job(), { details: { ...HER, bitLink: '' } });
+  rig.press(he.way('bit'));
+  assert.deepEqual(rig.log.copied, ['0501234567']);
+  assert.ok(rig.says(`${he.phoneCopied} ${he.stepsPhone('bit', 240)}`));
+  rig.press(he.copyAmount);
+  assert.ok(rig.says(he.stepsPhone('bit', 240)));
+  assert.ok(!rig.texts().some((x) => x.includes(he.phoneCopied)));
+  // With her own link: the amount, by the press on Bit.
+  const link = await pay(job());
+  link.press(he.way('bit'));
+  assert.ok(link.says(`${he.amountCopied} ${he.stepsLink('bit', 'דנה', 240)}`));
+});
+
+test('Bit did not open: said in those words, and logged without her link', async () => {
+  const rig = await pay(job(), { open: async () => { throw new Error('No app for https://www.bitpay.co.il/app/me/ABC-123'); } });
+  rig.press(he.way('bit'));
+  await rig.answered();
+  assert.ok(rig.says(he.openFailed));
+  assert.ok(!rig.says(t.errBoundaryTitle));
+  assert.ok(!JSON.stringify(rig.log.errors).includes('ABC-123'));
+});
+
+test('each "copy" says what it copies, her phone too', async () => {
+  const phone = await pay(job(), { details: { ...HER, bitLink: '' } });
+  phone.press(he.way('bit'));
+  assert.ok(phone.button(`${he.copied} ${t.phoneLabel}`));
+  const bank = await pay(job({ payment: 'bank' }));
+  bank.press(he.way('bank'));
+  for (const field of [he.bankHolder, he.bankNum, he.bankBranch, he.bankAccount]) assert.ok(bank.button(`${he.copy} ${field}`), field);
+});
+
+// ── Rating ──────────────────────────────────────────────────────────────────
+
+class AlreadyRatedError extends Error {}
+function rate(b, props = {}) {
+  const log = { sent: [], done: [], already: 0, closed: 0, later: 0, errors: [] };
+  let yes, no;
+  const rig = mount((hooks) => loadLib('lib/RateWindow.tsx', {
+    react: { __esModule: true, default: {}, ...hooks },
+    'react-native': parts({ Animated: { Text: 'Animated.Text', sequence: () => ({ start() {} }), timing: () => 0, spring: () => 0 } }),
+    './DirTextInput': { __esModule: true, default: 'TextInput' }, './SettleSheet': { SettleSheet: 'SettleSheet' }, './buttonStyles': buttons,
+    './jobBanner': jobBanner, './ClientJobBanner': { shortDay: (d) => String(d) }, './LanguageContext': language, './bookingSlot': bookingSlot,
+    './logError': { logError: (where) => log.errors.push(where) }, './PlainText': { TEXT_FACE: {} }, './settleWords': { settleWords },
+    './useAnimatedValue': { useAnimatedValues: (n) => Array(n).fill(0) },
+    './reviews': { AlreadyRatedError, submitReview: (x) => { log.sent.push(x); return new Promise((a, c) => { yes = a; no = c; }); } },
+  }).RateWindow, { b, onClose: () => { log.closed++; }, onLater: () => { log.later++; }, onDone: (n) => log.done.push(n), onAlready: () => { log.already++; }, ...props });
+  return Object.assign(rig, { log, yes: async () => { yes(); return rig.answered(); }, no: async (e) => { no(e); return rig.answered(); } });
+}
+
+test('rated elsewhere while it is open: it goes, and says so; behind another window, without a word', () => {
+  const rig = rate(job());
+  rig.press('4 מתוך 5');
+  rig.set({ b: job({ cleanerRating: 5 }) });
+  assert.deepEqual([rig.log.already, rig.log.closed], [1, 0]);
+  const behind = rate(job(), { visible: false });
+  behind.set({ b: job({ cleanerRating: 5 }) });
+  assert.deepEqual([behind.log.already, behind.log.closed], [0, 1]);
+  for (const b of [job({ status: 'cancelled' }), job({ clientNoShowAt: 'x' }), liveJob(job(), [])]) {
+    const gone = rate(job());
+    gone.set({ b });
+    assert.deepEqual([gone.log.already, gone.log.closed], [0, 1]);
+  }
+});
+
+test('its own score, back with the booking before the answer, does not close it', async () => {
+  const rig = rate(job());
+  rig.press('5 מתוך 5').press(he.rateSend);
+  assert.deepEqual(rig.log.sent, [{ cleanerId: 'p1', bookingId: 'b1', rating: 5, text: '' }]);
+  rig.set({ b: job({ cleanerRating: 5 }) });
+  assert.deepEqual([rig.log.already, rig.log.closed, rig.log.done], [0, 0, []]);
+  await rig.yes();
+  assert.deepEqual(rig.log.done, [5]);
+});
+
+test('the send found a score there already: said in the window, which stays until it is closed', async () => {
+  const rig = rate(job());
+  rig.press('5 מתוך 5').press(he.rateSend);
+  await rig.no(new AlreadyRatedError());
+  rig.set({ b: job({ cleanerRating: 2 }) });
+  assert.ok(rig.says(he.rateAlready));
+  assert.deepEqual([rig.log.already, rig.log.closed], [0, 0]);
+  rig.press(t.closeBtn);
+  assert.equal(rig.log.closed, 1);
+});
+
+test('the stars: a rating of one to five to a screen reader, and all five on the phone with the largest text', () => {
+  const rig = rate(job());
+  const group = rig.all().find((e) => e.props.accessibilityRole === 'radiogroup');
+  assert.equal(group.props.accessibilityLabel, he.rateTitle);
+  rig.press('3 מתוך 5');
+  const stars = rig.all().filter((e) => e.props.accessibilityRole === 'radio');
+  assert.deepEqual(stars.map((e) => e.props.accessibilityLabel), [1, 2, 3, 4, 5].map((n) => `${n} מתוך 5`));
+  assert.deepEqual(stars.map((e) => e.props.accessibilityState.checked), [false, false, true, false, false]);
+  const drawn = rig.all().filter((e) => e.type === 'Animated.Text');
+  assert.equal(drawn.length, 5);
+  // The star is about 1.02 of its size wide; four gaps of 6; a phone of 320 less the sheet's 20 a side.
+  for (const e of drawn) assert.ok(5 * 1.02 * e.props.style.fontSize * e.props.maxFontSizeMultiplier + 4 * 6 <= 320 - 40);
+});
+
+test('a star says its number in every language of the app', () => {
+  const src = fs.readFileSync(new URL('../lib/translations.ts', import.meta.url), 'utf8');
+  const at = src.indexOf('const STAR_TEXT');
+  assert.ok(at > 0);
+  for (const l of ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk']) assert.match(src.slice(at), new RegExp(`\\b${l}: '[^']*\\{n\\}[^']*'`), l);
+});
+
+// ── Their frame ─────────────────────────────────────────────────────────────
+
+test('the frame: a screen reader has a way out, by the escape gesture and by a named button', () => {
+  const log = [];
+  const sheet = (props) => mount((hooks) => loadLib('lib/SettleSheet.tsx', {
+    react: { __esModule: true, default: {}, ...hooks }, 'react-native': parts({ useWindowDimensions: () => ({ height: 800 }), StyleSheet: { absoluteFill: {} } }),
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) }, './LanguageContext': language,
+  }).SettleSheet, { children: null, onBack: () => log.push('back'), ...props });
+  const rig = sheet({ onBackdrop: () => log.push('beside') });
+  rig.all().find((e) => e.props.accessibilityViewIsModal).props.onAccessibilityEscape();
+  const out = rig.button(t.closeBtn);
+  assert.equal(out.props.accessible, true);
+  out.props.onPress();
+  assert.deepEqual(log, ['back', 'beside']);
+  // A line is typed: beside it nothing closes, and neither does the handle.
+  assert.equal(sheet({}).all().find((e) => e.props.accessibilityLabel === t.closeBtn).props.accessible, false);
+});
+
+// ── The Bit card in the chat ────────────────────────────────────────────────
+
+test('the Bit card: the sheet has the live booking, "marked" is the chat\'s own line, and the card looks as on the website', () => {
+  const notes = [];
+  let news;
+  const rig = mount((hooks) => loadLib('lib/BitCard.tsx', {
+    react: { __esModule: true, default: {}, ...hooks }, 'react-native': parts({ StyleSheet: { create: (x) => x } }),
+    'firebase/firestore': { doc: (_db, ...p) => p.join('/'), onSnapshot: (_ref, ok) => { news = (b) => ok({ exists: () => !!b, data: () => b, id: 'b1' }); return () => {}; } },
+    './LanguageContext': language, './PaySheet': { PaySheet: 'PaySheet' }, './buttonStyles': buttons, './docShape': docShape,
+    './firebase': { auth: { currentUser: { uid: 'c1' } }, db: {} }, './jobBanner': jobBanner, './logError': { logError: assert.fail },
+    './payWays': payWays, './settleWords': { settleWords }, './trNow': { trLang: () => 'he', trNow: (k) => k }, './useNow': { useNow: () => Date.parse(`${SETTLE_FROM}T18:00:00Z`) },
+  }).BitCard, { m: { amount: 240, bookingId: 'b1' }, mine: true, onNote: (x) => notes.push(x) });
+  const sheet = () => rig.all().find((e) => e.type === 'PaySheet');
+  news(job()); rig.draw();
+  assert.ok(rig.says('payBit'));
+  assert.equal(rig.button(he.pay(240)).props.style.backgroundColor, '#185FA5');
+  rig.press(he.pay(240));
+  assert.equal(sheet().props.b.total, 240);
+  news(job({ total: 300 })); rig.draw();
+  assert.equal(sheet().props.b.total, 300);
+  sheet().props.onMarked(he.marked); rig.draw();
+  assert.deepEqual([notes, sheet()], [[he.marked], undefined]);
+  assert.ok(!rig.says(he.marked));
+});

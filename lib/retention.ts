@@ -17,6 +17,9 @@
 /** Under way right now. */
 const UNDER_WAY = ['onway', 'active'];
 
+/** A good review: 4 or 5 stars. 1–2 is a low one (worker/notify.js LOW_REVIEW_MAX_STARS), 3 is neither. */
+export const GOOD_STARS = 4;
+
 /** One cleaning, then nothing booked between them for this long: they stopped. */
 export const GONE_AFTER_DAYS = 30;
 
@@ -72,7 +75,7 @@ export function shouldOfferRebook(
   now: Date = new Date(),
 ): boolean {
   if (!done || done.status !== 'done') return false;
-  if (!(Number(stars) >= 4)) return false;
+  if (!(Number(stars) >= GOOD_STARS)) return false;
   const cleaner = cleanerOf(done);
   if (!cleaner) return false;
   return !mine.some((b) => !!b && b.id !== done.id && cleanerOf(b) === cleaner && bookedAhead(b, now));
@@ -142,7 +145,7 @@ export function pairRetention(
     const at = whenOf(pair.done[0]);
     if (Number.isNaN(at) || at > cutoff) { out.tooEarly += 1; continue; }
     out.gone += 1;
-    if (Number(pair.done[0].cleanerRating) >= 4) out.goneHappy += 1;
+    if (Number(pair.done[0].cleanerRating) >= GOOD_STARS) out.goneHappy += 1;
   }
   return out;
 }
@@ -162,13 +165,15 @@ export function repeatRate(r: PairRetention): number | null {
 // of equally rated cleaners (lib/displayOrder compareCleaners).
 //
 // Four levels, harder to reach (Ofek, 28.11.2026: "15 דירוגים למנקה זהב זה
-// כלום, אני רוצה תכנית יותר מאתגרת עם פרסים בהמשך"). Besides rated jobs and
-// their average, a level asks for few cancellations on her side and time on
-// the app, and it is kept only while the average of the last 90 days still
-// meets its bar. Those need her bookings and the dates of her reviews, which a
-// screen cannot read for every card it draws — so the notify server works the
-// level out (worker/notify.js, daily and after every review) and writes `level`
-// and `levelStats` on her profile, and the rules keep both out of her hands.
+// כלום, אני רוצה תכנית יותר מאתגרת עם פרסים בהמשך"), and harder again
+// (Ofek, 23.12.2026): only cleanings with a good review count — bronze from 30,
+// silver over 70, gold over 150. Besides those and the average of all her
+// ratings, a level asks for few cancellations on her side and time on the app,
+// and it is kept only while the average of the last 90 days still meets its
+// bar. Those need her bookings and the dates of her reviews, which a screen
+// cannot read for every card it draws — so the notify server works the level
+// out (worker/notify.js, daily and after every review) and writes `level` and
+// `levelStats` on her profile, and the rules keep both out of her hands.
 // A screen only reads them: cleanerLevel never computes a level of its own.
 
 export type Level = 'bronze' | 'silver' | 'gold' | 'platinum';
@@ -176,16 +181,20 @@ export type CleanerLevel = Level | null;
 export const LEVEL_ORDER: readonly Level[] = ['bronze', 'silver', 'gold', 'platinum'];
 
 /**
- * What each level asks: rated jobs through the app, their average, at most this
- * share of her confirmed jobs cancelled by her, and whole months since she
- * joined. worker/notify.js keeps the same table (LEVELS there).
+ * What each level asks: cleanings through the app with a good review
+ * (GOOD_STARS), the average of all her ratings, at most this share of her
+ * confirmed jobs cancelled by her, and whole months since she joined. Silver is
+ * "over 70" and gold "over 150", so 71 and 151 (LEVEL_OVER, for the words).
+ * worker/notify.js keeps the same table (LEVELS there).
  */
-export const LEVELS: Record<Level, { reviews: number; rating: number; cancelPct: number; months: number }> = {
-  bronze: { reviews: 10, rating: 4.5, cancelPct: 5, months: 0 },
-  silver: { reviews: 40, rating: 4.7, cancelPct: 4, months: 3 },
-  gold: { reviews: 100, rating: 4.8, cancelPct: 3, months: 6 },
-  platinum: { reviews: 250, rating: 4.9, cancelPct: 2, months: 12 },
+export const LEVELS: Record<Level, { good: number; rating: number; cancelPct: number; months: number }> = {
+  bronze: { good: 30, rating: 4.5, cancelPct: 5, months: 0 },
+  silver: { good: 71, rating: 4.7, cancelPct: 4, months: 3 },
+  gold: { good: 151, rating: 4.8, cancelPct: 3, months: 6 },
+  platinum: { good: 250, rating: 4.9, cancelPct: 2, months: 12 },
 };
+/** Asked for as "over N": the table holds N + 1, the text says N. */
+const LEVEL_OVER: readonly Level[] = ['silver', 'gold'];
 
 /** The window whose average must still meet the level's bar. */
 export const LEVEL_WINDOW_DAYS = 90;
@@ -194,6 +203,7 @@ export const LEVEL_MIN_RECENT = 5;
 
 /** What the server counted for her (levelStats on her profile). */
 export interface LevelStats {
+  good: number;             // of the rated jobs, those with a good review (GOOD_STARS)
   reviews: number;          // rated jobs through the app, all time
   rating: number;           // their average
   reviews90: number;        // rated in the last 90 days
@@ -245,7 +255,7 @@ const cancelsWithin = (s: Pick<LevelStats, 'jobs' | 'cancels'>, pct: number): bo
 
 function meets(s: LevelStats, l: Level): boolean {
   const need = LEVELS[l];
-  return s.reviews >= need.reviews
+  return s.good >= need.good
     && s.rating >= need.rating
     && cancelsWithin(s, need.cancelPct)
     && (s.months ?? 0) >= need.months
@@ -268,8 +278,12 @@ export function statsOf(c: LevelInput | null | undefined): LevelStats | null {
   const o = v as Record<string, unknown>;
   const months = o.months == null ? null : Math.max(0, Math.floor(num(o.months)));
   const rating90 = o.rating90 == null ? null : num(o.rating90);
+  const reviews = Math.max(0, Math.floor(num(o.reviews)));
   return {
-    reviews: Math.max(0, Math.floor(num(o.reviews))),
+    // Counts written before the server kept `good` (23.12.2026): every rating
+    // stands in for it, until the next daily run.
+    good: o.good == null ? reviews : Math.max(0, Math.floor(num(o.good))),
+    reviews,
     rating: num(o.rating),
     reviews90: Math.max(0, Math.floor(num(o.reviews90))),
     rating90,
@@ -296,7 +310,7 @@ export function levelRank(level: CleanerLevel): number {
 
 /** What the next level still needs; a field is absent when it is already met. */
 export interface LevelMissing {
-  reviews?: number;     // more rated jobs
+  good?: number;        // more cleanings with a good review
   rating?: number;      // the average it asks for
   cancelPct?: number;   // the most cancellations it allows
   months?: number;      // more months on the app
@@ -317,13 +331,13 @@ export function levelProgress(c: LevelInput | null | undefined): {
   const level = cleanerLevel(c);
   const counted = statsOf(c);
   const stats: LevelStats = counted ?? {
-    reviews: countOf(c), rating: num(c?.rating), reviews90: 0, rating90: null, jobs: 0, cancels: 0, months: null,
+    good: countOf(c), reviews: countOf(c), rating: num(c?.rating), reviews90: 0, rating90: null, jobs: 0, cancels: 0, months: null,
   };
   const next = level === 'platinum' ? null : LEVEL_ORDER[levelRank(level)];
   const missing: LevelMissing = {};
   if (next) {
     const need = LEVELS[next];
-    if (stats.reviews < need.reviews) missing.reviews = need.reviews - stats.reviews;
+    if (stats.good < need.good) missing.good = need.good - stats.good;
     const avg = stats.reviews90 >= LEVEL_MIN_RECENT && stats.rating90 !== null ? Math.min(stats.rating, stats.rating90) : stats.rating;
     if (avg < need.rating) missing.rating = need.rating;
     if (counted && !cancelsWithin(stats, need.cancelPct)) missing.cancelPct = need.cancelPct;
@@ -339,10 +353,12 @@ export function levelProgress(c: LevelInput | null | undefined): {
 type LevelLang = 'he' | 'en' | 'ru' | 'ar' | 'fr' | 'hi' | 'uk';
 const LEVEL_TEXT: Record<LevelLang, {
   names: Record<Level, string>;
-  explain: (name: string, n: number, r: number, c: number, m: number) => string;
+  /** "at least 30 cleanings", or "over 70 cleanings". */
+  count: (n: number, over: boolean) => string;
+  explain: (name: string, count: string, r: number, c: number, m: number) => string;
   keep: string;
   forNext: (name: string) => string;
-  reviews: (k: number) => string;
+  good: (k: number) => string;
   rating: (r: number) => string;
   cancels: (c: number, now: number) => string;
   months: (k: number) => string;
@@ -351,34 +367,37 @@ const LEVEL_TEXT: Record<LevelLang, {
 }> = {
   he: {
     names: { bronze: 'ברונזה', silver: 'כסף', gold: 'זהב', platinum: 'פלטינה' },
-    explain: (name, n, r, c, m) => `דרגת ${name}: לפחות ${n} עבודות שדורגו דרך האפליקציה, ממוצע ${r} ומעלה, עד ${c}% ביטולים${m ? `, ${m} חודשים באפליקציה` : ''}`,
+    count: (n, over) => `${over ? 'מעל' : 'לפחות'} ${n} ניקיונות`,
+    explain: (name, count, r, c, m) => `דרגת ${name}: ${count} דרך האפליקציה עם ביקורת טובה (4 או 5 כוכבים), ממוצע ${r} ומעלה, עד ${c}% ביטולים${m ? `, ${m} חודשים באפליקציה` : ''}`,
     keep: 'הדרגה נשמרת כל עוד הממוצע של 90 הימים האחרונים עומד ברף שלה.',
     forNext: (name) => `לדרגת ${name} חסר:`,
-    reviews: (k) => `עוד ${k} עבודות מדורגות`,
+    good: (k) => (k === 1 ? 'עוד ניקיון אחד עם ביקורת טובה' : `עוד ${k} ניקיונות עם ביקורת טובה`),
     rating: (r) => `ממוצע ${r} ומעלה`,
     cancels: (c, now) => `עד ${c}% ביטולים (עכשיו ${now}%)`,
-    months: (k) => `עוד ${k} חודשים באפליקציה`,
+    months: (k) => (k === 1 ? 'עוד חודש אחד באפליקציה' : `עוד ${k} חודשים באפליקציה`),
     top: 'הגעת לדרגה הגבוהה ביותר',
     pending: (name) => `נראה שעמדת בכל התנאים לדרגת ${name}. הדרגה מתעדכנת פעם ביום.`,
   },
   en: {
     names: { bronze: 'Bronze', silver: 'Silver', gold: 'Gold', platinum: 'Platinum' },
-    explain: (name, n, r, c, m) => `${name} level: at least ${n} jobs rated through the app, an average of ${r}+, cancellations at ${c}% or less${m ? `, ${m} months on the app` : ''}`,
+    count: (n, over) => `${over ? 'more than' : 'at least'} ${n} cleanings`,
+    explain: (name, count, r, c, m) => `${name} level: ${count} through the app with a good review (4 or 5 stars), an average of ${r}+, cancellations at ${c}% or less${m ? `, ${m} months on the app` : ''}`,
     keep: 'A level is kept while the average of the last 90 days meets its bar.',
     forNext: (name) => `For ${name}:`,
-    reviews: (k) => `${k} more rated jobs`,
+    good: (k) => `${k} more ${k === 1 ? 'cleaning' : 'cleanings'} with a good review`,
     rating: (r) => `an average of ${r}+`,
     cancels: (c, now) => `cancellations at ${c}% or less (now ${now}%)`,
-    months: (k) => `${k} more months on the app`,
+    months: (k) => `${k} more ${k === 1 ? 'month' : 'months'} on the app`,
     top: "You've reached the top level",
     pending: (name) => `You seem to meet every condition for ${name}. Levels are updated once a day.`,
   },
   ru: {
     names: { bronze: 'Бронза', silver: 'Серебро', gold: 'Золото', platinum: 'Платина' },
-    explain: (name, n, r, c, m) => `Уровень «${name}»: не менее ${n} оценённых заказов через приложение, средняя оценка от ${r}, не более ${c}% отмен${m ? `, ${m} мес. в приложении` : ''}`,
+    count: (n, over) => `${over ? 'более' : 'не менее'} ${n} уборок`,
+    explain: (name, count, r, c, m) => `Уровень «${name}»: ${count} через приложение с хорошим отзывом (4 или 5 звёзд), средняя оценка от ${r}, не более ${c}% отмен${m ? `, ${m} мес. в приложении` : ''}`,
     keep: 'Уровень сохраняется, пока средняя оценка за последние 90 дней соответствует его планке.',
     forNext: (name) => `До уровня «${name}»:`,
-    reviews: (k) => `ещё ${k} оценённых заказов`,
+    good: (k) => `ещё уборок с хорошим отзывом: ${k}`,
     rating: (r) => `средняя оценка от ${r}`,
     cancels: (c, now) => `не более ${c}% отмен (сейчас ${now}%)`,
     months: (k) => `ещё ${k} мес. в приложении`,
@@ -387,22 +406,24 @@ const LEVEL_TEXT: Record<LevelLang, {
   },
   ar: {
     names: { bronze: 'برونزي', silver: 'فضي', gold: 'ذهبي', platinum: 'بلاتيني' },
-    explain: (name, n, r, c, m) => `المستوى ${name}: ${n} مهمة مقيّمة على الأقل عبر التطبيق، بمتوسط ${r} فأكثر، وإلغاءات حتى ${c}%${m ? `، و${m} أشهر في التطبيق` : ''}`,
+    count: (n, over) => (over ? `أكثر من ${n} مهمة تنظيف` : `${n} مهمة تنظيف على الأقل`),
+    explain: (name, count, r, c, m) => `المستوى ${name}: ${count} عبر التطبيق بتقييم جيد (4 أو 5 نجوم)، بمتوسط ${r} فأكثر، وإلغاءات حتى ${c}%${m ? `، و${m} أشهر في التطبيق` : ''}`,
     keep: 'يبقى المستوى ما دام متوسط آخر 90 يومًا يبلغ حدّه.',
     forNext: (name) => `للوصول إلى المستوى ${name}:`,
-    reviews: (k) => `${k} مهام مقيّمة أخرى`,
+    good: (k) => `مهام تنظيف أخرى بتقييم جيد: ${k}`,
     rating: (r) => `متوسط ${r} فأكثر`,
     cancels: (c, now) => `إلغاءات حتى ${c}% (الآن ${now}%)`,
-    months: (k) => `${k} أشهر أخرى في التطبيق`,
+    months: (k) => (k === 1 ? 'شهر واحد آخر في التطبيق' : `${k} أشهر أخرى في التطبيق`),
     top: 'وصلت إلى أعلى مستوى',
     pending: (name) => `يبدو أنك استوفيت كل شروط المستوى ${name}. يُحدَّث المستوى مرة واحدة يوميًا.`,
   },
   fr: {
     names: { bronze: 'Bronze', silver: 'Argent', gold: 'Or', platinum: 'Platine' },
-    explain: (name, n, r, c, m) => `Niveau ${name} : au moins ${n} missions notées via l’application, une moyenne de ${r} ou plus, ${c} % d’annulations au maximum${m ? `, ${m} mois sur l’application` : ''}`,
+    count: (n, over) => `${over ? 'plus de' : 'au moins'} ${n} ménages`,
+    explain: (name, count, r, c, m) => `Niveau ${name} : ${count} via l’application avec un bon avis (4 ou 5 étoiles), une moyenne de ${r} ou plus, ${c} % d’annulations au maximum${m ? `, ${m} mois sur l’application` : ''}`,
     keep: 'Un niveau est conservé tant que la moyenne des 90 derniers jours atteint son seuil.',
     forNext: (name) => `Pour le niveau ${name} :`,
-    reviews: (k) => `encore ${k} missions notées`,
+    good: (k) => `encore ${k} ${k === 1 ? 'ménage' : 'ménages'} avec un bon avis`,
     rating: (r) => `une moyenne d’au moins ${r}`,
     cancels: (c, now) => `${c} % d’annulations au maximum (actuellement ${now} %)`,
     months: (k) => `encore ${k} mois sur l’application`,
@@ -411,22 +432,24 @@ const LEVEL_TEXT: Record<LevelLang, {
   },
   hi: {
     names: { bronze: 'कांस्य', silver: 'रजत', gold: 'स्वर्ण', platinum: 'प्लैटिनम' },
-    explain: (name, n, r, c, m) => `${name} स्तर: ऐप से कम से कम ${n} रेटेड काम, औसत ${r} या अधिक, अधिकतम ${c}% रद्दीकरण${m ? `, ऐप पर ${m} महीने` : ''}`,
+    count: (n, over) => (over ? `${n} से ज़्यादा सफ़ाई के काम` : `कम से कम ${n} सफ़ाई के काम`),
+    explain: (name, count, r, c, m) => `${name} स्तर: ऐप से ${count}, अच्छी समीक्षा (4 या 5 स्टार) के साथ, औसत ${r} या अधिक, अधिकतम ${c}% रद्दीकरण${m ? `, ऐप पर ${m} महीने` : ''}`,
     keep: 'स्तर तब तक बना रहता है जब तक पिछले 90 दिनों का औसत उसकी सीमा पर रहता है।',
     forNext: (name) => `${name} के लिए:`,
-    reviews: (k) => `${k} और रेटेड काम`,
+    good: (k) => `अच्छी समीक्षा वाले ${k} और सफ़ाई के काम`,
     rating: (r) => `औसत ${r} या अधिक`,
     cancels: (c, now) => `अधिकतम ${c}% रद्दीकरण (अभी ${now}%)`,
-    months: (k) => `ऐप पर ${k} और महीने`,
+    months: (k) => `ऐप पर ${k} और ${k === 1 ? 'महीना' : 'महीने'}`,
     top: 'आप सबसे ऊँचे स्तर पर हैं',
     pending: (name) => `लगता है आपने ${name} की सभी शर्तें पूरी कर ली हैं। स्तर दिन में एक बार अपडेट होता है।`,
   },
   uk: {
     names: { bronze: 'Бронза', silver: 'Срібло', gold: 'Золото', platinum: 'Платина' },
-    explain: (name, n, r, c, m) => `Рівень «${name}»: щонайменше ${n} оцінених замовлень через застосунок, середня оцінка від ${r}, не більше ${c}% скасувань${m ? `, ${m} міс. у застосунку` : ''}`,
+    count: (n, over) => `${over ? 'понад' : 'щонайменше'} ${n} прибирань`,
+    explain: (name, count, r, c, m) => `Рівень «${name}»: ${count} через застосунок з добрим відгуком (4 або 5 зірок), середня оцінка від ${r}, не більше ${c}% скасувань${m ? `, ${m} міс. у застосунку` : ''}`,
     keep: 'Рівень зберігається, поки середня оцінка за останні 90 днів відповідає його планці.',
     forNext: (name) => `До рівня «${name}»:`,
-    reviews: (k) => `ще ${k} оцінених замовлень`,
+    good: (k) => `ще прибирань з добрим відгуком: ${k}`,
     rating: (r) => `середня оцінка від ${r}`,
     cancels: (c, now) => `не більше ${c}% скасувань (зараз ${now}%)`,
     months: (k) => `ще ${k} міс. у застосунку`,
@@ -454,7 +477,8 @@ export function levelName(level: Level, lang: string): string {
 export function levelExplain(level: Level, lang: string): string {
   const T = textOf(lang);
   const need = LEVELS[level];
-  return `${T.explain(T.names[level], need.reviews, need.rating, need.cancelPct, need.months)}. ${T.keep}`;
+  const over = LEVEL_OVER.includes(level);
+  return `${T.explain(T.names[level], T.count(over ? need.good - 1 : need.good, over), need.rating, need.cancelPct, need.months)}. ${T.keep}`;
 }
 
 /** The diary's lines: the next level's name, then what it still needs (or that it is on its way). Empty at the top. */
@@ -462,7 +486,7 @@ export function levelNeedsText(p: ReturnType<typeof levelProgress>, lang: string
   const T = textOf(lang);
   if (!p.next) return { head: T.top, lines: [] };
   const lines: string[] = [];
-  if (p.missing.reviews) lines.push(T.reviews(p.missing.reviews));
+  if (p.missing.good) lines.push(T.good(p.missing.good));
   if (p.missing.rating) lines.push(T.rating(p.missing.rating));
   if (p.missing.cancelPct !== undefined) lines.push(T.cancels(p.missing.cancelPct, cancelPctOf(p.stats)));
   if (p.missing.months) lines.push(T.months(p.missing.months));

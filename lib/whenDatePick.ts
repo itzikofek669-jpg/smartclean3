@@ -10,7 +10,7 @@
 
 /** The start a picked day opens on, when that day allows it. */
 export const DATE_PICK_HOUR = 10;
-/** And its length. */
+/** And its length, while no number of rooms is remembered (lib/homeRooms). */
 export const DATE_PICK_HOURS = 2;
 
 /**
@@ -22,11 +22,12 @@ export const DATE_PICK_HOURS = 2;
  * on its first open hour only once 10:00 has passed. Until 22.12.2026 today
  * always opened on its first hour: at 07:40 the app said 09:00 and the website
  * (calendarPostStart, the same clamp with no case for today) said 10:00.
- * The length is two hours, and start + length never runs past midnight — with
- * the last start at 20:00 it ends by 22:00 at the latest.
+ * The length is two hours, or what the rooms the client pressed last fill in
+ * (`hours`, 23.12.2026), and start + length never runs past midnight: with the
+ * last start at 20:00 the longest of those, five hours, opens as four.
  */
-export function datePickStart(range: { lo: number; hi: number }): { h: number; n: number } {
+export function datePickStart(range: { lo: number; hi: number }, hours: number = DATE_PICK_HOURS): { h: number; n: number } {
   const h = Math.min(range.hi, Math.max(range.lo, DATE_PICK_HOUR));
-  const n = Math.max(1, Math.min(DATE_PICK_HOURS, 24 - h));
+  const n = Math.max(1, Math.min(hours, Math.floor(24 - h)));
   return { h, n };
 }

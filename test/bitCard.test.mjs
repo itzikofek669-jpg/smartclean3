@@ -1,6 +1,15 @@
+import { Buffer } from 'node:buffer';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import ts from 'typescript';
+import * as payWays from '../.tsbuild/payWays.mjs';
+import { payOffered, SETTLE_FROM } from '../.tsbuild/jobBanner.mjs';
+import { liveJob } from '../.tsbuild/liveJob.mjs';
+import { shouldOfferRebook } from '../.tsbuild/retention.mjs';
+import { settleWords } from '../.tsbuild/settleWords.mjs';
+import { cut } from './miniReact.mjs';
+import { compileTsx, h } from './drawn.mjs';
 const read = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 test('a Bit payment line has no text: every chat that draws m.text draws the card first', () => {
   for (const f of ['app/home.tsx', 'app/profile.tsx', 'app/messages.tsx']) {
@@ -10,9 +19,191 @@ test('a Bit payment line has no text: every chat that draws m.text draws the car
     assert.ok(bubbles > 0, f); assert.ok(cards >= bubbles, `${f}: ${bubbles} text bubbles, ${cards} Bit cards`);
   }
 });
-test('the pay button is the payer\'s, and only for a real Bit link', () => {
+// 23.12.2026: "pay" on the card opened Bit's marketing page. It opens the payment
+// sheet of the card's booking now, as the banner and the booking's own card do.
+test('"pay" on the card: the payer\'s, on a booking that can be paid now, and it opens the payment sheet', () => {
   const src = read('lib/BitCard.tsx');
-  assert.match(src, /const pay = mine && isBitLink\(m\.bitLink\)/);
-  assert.match(src, /Linking\.openURL\(BIT_URL\)/);
-  for (const f of ['app/home.tsx', 'app/profile.tsx', 'app/messages.tsx']) assert.doesNotMatch(read(f), /bitpay\.co\.il\/\?/, f);
+  // The booking is read only for the payer's own card, by an id that is one…
+  assert.match(src, /const jobId = mine && follow \? jobIdOf\(m\.bookingId\) : '';/);
+  assert.match(src, /typeof id === 'string' && \/\^\[\\w-\]\{1,200\}\$\/\.test\(id\) \? id : ''/);
+  assert.match(src, /if \(!jobId\) return;\s*return onSnapshot\(\s*doc\(db, 'bookings', jobId\),/);
+  assert.match(src, /err => \{ logError\('bitCard:booking', err\); setJob\(null\); \}/, 'a failed read is logged, and no button is left from before it');
+  // …and the button waits for it: this client's booking, payable now.
+  assert.match(src, /const pay = !!jobId && !!job && job\.id === jobId && job\.clientUid === auth\.currentUser\?\.uid && payOffered\(job, new Date\(nowMs\)\);/);
+  assert.match(src, /\{pay && \(\s*<TouchableOpacity [^>]*disabled=\{selecting\} onPress=\{\(\) => setPaying\(job\)\}>/);
+  assert.match(src, /\{paying && \(\s*<PaySheet\s*b=\{job\?\.id === paying\.id \? job : paying\}/, 'the live one');
+  // Nothing written on the card is opened: either side can write one, with any link.
+  assert.doesNotMatch(src, /Linking|openURL|m\.bitLink/);
+  for (const f of ['app/home.tsx', 'app/profile.tsx', 'app/messages.tsx', 'lib/BitCard.tsx']) assert.doesNotMatch(read(f), /bitpay\.co\.il\/\?/, f);
+  // In the chat it is a button of its own for a screen reader, and a pick while messages are picked.
+  const chat = read('app/messages.tsx');
+  assert.match(chat, /accessible=\{isMe && m\.type !== 'bit_payment'\}/);
+  assert.match(chat, /<BitCard m=\{m\} mine=\{isMe\} follow=\{followedBits\.has\(m\.id\)\} selecting=\{msgSelecting\} onNote=\{setNote\} \/>/);
+  // "Marked as paid" is the chat's own line, wherever a client's own chat is drawn.
+  for (const f of ['app/home.tsx', 'app/messages.tsx']) assert.match(read(f), /<NoteToast text=\{note\} onGone=\{\(\) => setNote\(''\)\} \/>/, f);
+});
+
+test('no address carries an amount or a phone but the WhatsApp message, and none is logged', () => {
+  const src = read('app/profile.tsx');
+  assert.doesNotMatch(src, /[?&]amount=\$\{/, 'PayBox takes no amount in a link');
+  assert.match(src, /const link = cleanerPayboxLink;/);
+  const open = src.slice(src.indexOf('const openFromPaySheet ='), src.indexOf('const editFromPaySheet ='));
+  // React Native puts the whole address in the error it throws.
+  assert.match(open, /Linking\.openURL\(url\)\.catch\(\(\) => \{\s*logError\('profile:paySheet', 'the link did not open'\);\s*Alert\.alert/);
+  const sheet = src.slice(src.indexOf('{/* ── Payment Sheet Modal ── */}'), src.indexOf('{/* Cleaner Chat Modal */}'));
+  assert.doesNotMatch(sheet, /Linking\.openURL/, 'every link of that sheet goes through it');
+});
+
+const card = () => {
+  const src = read('app/profile.tsx');
+  return src.slice(src.indexOf('const renderBookingCard ='), src.indexOf('<StatusBar barStyle="light-content"'));
+};
+
+test('the client\'s card: pay and rate by the shared rules, and no cancel once its hours are over', () => {
+  const c = card();
+  assert.match(c, /const now = new Date\(nowMs\);/);
+  assert.match(c, /const canPay = !forCleaner && payOffered\(b, now\);/);
+  assert.match(c, /const canRate = !forCleaner && canRateNow\(b, now\);/);
+  assert.match(c, /\{canPay && cardBtn\(b\.clientPaidAt \? w\.payRest\(amountDue\(b\)\) : w\.pay\(amountDue\(b\)\), \(\) => overSheet\(\(\) => setPayTarget\(b\)\)/);
+  assert.match(c, /\{canRate && cardBtn\(`\$\{t\.rateTitle\}`, \(\) => overSheet\(\(\) => setRateTarget\(b\)\)/);
+  assert.match(c, /\{\(forCleaner \|\| \(!pastDay && !overForClient\) \|\| b\.status === 'pending'\) && \(b\.status === 'pending' \|\|/);
+  assert.match(read('app/profile.tsx'), /const canCancel = \['pending','confirmed'\]\.includes\(b\.status\) && !jobOver\(b, new Date\(nowMs\)\);/);
+  // The stars he gave show on any rated job; the "days left to review" countdown is gone.
+  assert.match(c, /\{!forCleaner && Number\(b\.cleanerRating\) > 0 && \(/);
+  assert.doesNotMatch(c, /reviewDeadline|reviewRequired/);
+});
+
+test('one rating window and one save: the bookings screen writes no score by itself', () => {
+  const src = read('app/profile.tsx');
+  assert.match(src, /\{rateTarget && \(\s*<RateWindow\s*b=\{liveJob\(rateTarget, bookings\)\}/);
+  assert.match(src, /\{payTarget && \(\s*<PaySheet\s*b=\{liveJob\(payTarget, bookings\)\}/);
+  // The second try saved the score alone, and the average was lost for good.
+  assert.doesNotMatch(src, /cleanerRating: stars \}\)|'reviews'|ratedBooking|submitRating|clientRating/);
+});
+
+test('her card: who said it was paid, the button in the words of that way, and what is missing', () => {
+  const src = read('app/profile.tsx');
+  const c = card();
+  assert.match(c, /<T style=\{s\.saidPaidText\}>\{saidPaid\}<\/T>/);
+  assert.match(src, /const gotMoneyLabel = \(b: any\): string => \{\s*const way = paidWith\(b\) \?\? b\.payment;\s*if \(way === 'paybox'\) return settleWords\(lang\)\.gotPaybox;\s*if \(way === 'bank'\) return settleWords\(lang\)\.gotBank;/);
+  // Asked for only once her own details were read, both halves of them.
+  assert.match(c, /if \(!forCleaner \|\| !myPay \|\|/);
+  assert.match(src, /const \[myPay, setMyPay\] = useState<PayForm \| null>\(null\);/);
+  assert.match(src, /if \(bothHalves\) setMyPay\(payFormOf\(d\)\);/);
+});
+
+const he = settleWords('he');
+const run = (src, env) => new Function(...Object.keys(env), compileTsx(src, ts.ModuleKind.ESNext))(...Object.values(env));
+const job = (over = {}) => ({
+  id: 'b1', clientUid: 'c1', cleanerId: 'p1', clientName: 'אבי', cleanerName: 'דנה', status: 'active', bookingDate: SETTLE_FROM,
+  startTime: '10:00', hours: 3, total: 240, payment: 'bit', ...over,
+});
+// ₪240 marked, and an hour more approved after it.
+const PART = { clientPaidAt: 'x', clientPaidWith: 'bit', clientPaidAmount: 240, total: 320, hours: 4 };
+
+test('what the card says about paying: both sides, all of it, a part of it, and once she has it', () => {
+  const said = (b, forCleaner, myPay = null) => run(`${cut(read('app/profile.tsx'), "const saidWay = b.paymentStatus !== 'paid'", '\n    })();\n', 'the client\'s word')} return [saidPaid, payGap];`, {
+    b, forCleaner, w: he, ...payWays, payOffered, myPay, myWays: ['bit', 'paybox', 'cash'], compact: false, now: new Date(`${SETTLE_FROM}T18:00:00Z`),
+  });
+  const all = job({ clientPaidAt: 'x', clientPaidWith: 'paybox', clientPaidAmount: 240 });
+  assert.equal(said(all, true)[0], he.clientPaid('paybox'));
+  assert.equal(said(all, false)[0], he.youPaid('paybox'));
+  assert.equal(said(job(PART), true)[0], he.clientPaidPart('bit', 240, 80), 'she hears of the part, and of what is left');
+  assert.equal(said(job(PART), false)[0], '', 'his own button asks for the rest');
+  assert.equal(said({ ...all, paymentStatus: 'paid' }, true)[0], '');
+  assert.equal(said(job(), true)[0], '');
+  // Booked with Bit, for which she left nothing: asked for, unless he pays another way.
+  const none = { bitLink: '', payboxLink: '', bitPhone: '', bankAccount: '' };
+  assert.equal(said(job(), true, none)[1], 'bit');
+  assert.equal(said(job(PART), true, none)[1], 'bit');
+  assert.equal(said(job({ ...PART, clientPaidWith: 'paybox' }), true, none)[1], null);
+});
+
+test('"end" asks the client only for what is still to be paid, and for nothing when it is', async () => {
+  const end = async (b, actualTotal = b.total) => {
+    const log = { sheet: null, asked: [], errors: [] };
+    await run(`${cut(read('app/profile.tsx'), 'const handleEndCleaning = async (b: any) => {', '\n  };\n', '"end"')} return handleEndCleaning;`, {
+      ...payWays, dayNotYet: () => false, tellDayNotYet: assert.fail, t: { cashPaymentTitle: 'cash', updateStatusError: 'failed' }, uid: 'p1', userName: '', availability: {}, availabilitySet: false,
+      endJob: async () => ({ actualHours: b.hours, actualTotal, now: 'now' }), setIncomingBks: () => {}, Alert: { alert: (title, text) => log.asked.push([title, text]) },
+      getDoc: async () => ({ data: () => ({}) }), doc: () => '', db: {}, clientPhoneOf: async () => '', setPaySheetAmount: (n) => { log.sheet = n; }, setPaySheetClientPhone: () => {}, setPaySheetClientName: () => {},
+      setPaySheetTab: () => {}, overSheet: (fn) => fn(), setPaySheetOpen: () => {}, handlePaymentReceived: () => {},
+    })(b);
+    return [log.sheet, log.asked];
+  };
+  assert.deepEqual(await end(job()), [240, []]);
+  assert.deepEqual(await end(job({ clientPaidAt: 'x', clientPaidWith: 'bit', clientPaidAmount: 240 })), [null, []], 'he paid all of it');
+  assert.deepEqual(await end(job(PART)), [80, []], 'what was added since');
+  assert.deepEqual(await end(job({ ...PART, payment: 'cash', clientPaidWith: 'cash' })), [null, [['cash', '₪80 אבי?']]]);
+  assert.deepEqual(await end(job({ payment: 'cash', clientPaidAt: 'x', clientPaidWith: 'cash', clientPaidAmount: 240 })), [null, [['cash', '₪240 אבי?']]], 'did it reach her?');
+  // She pressed "got the money" before "end".
+  assert.deepEqual(await end(job({ paymentStatus: 'paid' })), [null, []]);
+  assert.deepEqual(await end(job({ paymentStatus: 'paid', payment: 'cash' })), [null, []]);
+});
+
+test('four or five stars from the bookings: "book her again?", once the window has gone, and "yes" goes to the form', () => {
+  const src = read('app/profile.tsx');
+  const jsx = cut(src, '{rateTarget && (', "router.dismissTo('/home'), 400);\n          }}\n        />\n      )}", 'rating, and the offer');
+  const rated = job({ status: 'done' });
+  const log = { offer: null, notes: [], went: [], asked: [] };
+  const timers = [];
+  const draw = (rateTarget, rebookOffer, bookings = [rated]) => run(`return [<>${jsx}</>].flatMap((x) => x.props.children).filter(Boolean);`, {
+    h, rateTarget, rebookOffer, bookings, liveJob, shouldOfferRebook, settleWords, lang: 'he', RateWindow: 'RateWindow', RebookOffer: 'RebookOffer',
+    setRateTarget: () => {}, setBookings: () => {}, setNote: (x) => log.notes.push(x), setRebookOffer: (b) => { log.offer = b; },
+    askRebook: (id) => log.asked.push(id), router: { dismissTo: (p) => log.went.push(p) }, setTimeout: (fn, ms) => timers.push([ms, fn]),
+  });
+  const go = () => { for (const [ms, fn] of timers.splice(0)) { assert.ok(ms >= 400, 'iPhone shows one window at a time'); fn(); } };
+  const [win] = draw(rated, null);
+  win.props.onDone(3); go();
+  assert.equal(log.offer, null);
+  win.props.onDone(5);
+  assert.equal(log.offer, null, 'not while the window slides away');
+  go();
+  assert.equal(log.offer, rated);
+  assert.deepEqual(log.notes, [he.rateSent, he.rateSent]);
+  const [offer] = draw(null, rated);
+  offer.props.onYes();
+  assert.deepEqual([log.asked, log.offer], [['b1'], null]);
+  go();
+  assert.deepEqual(log.went, ['/home']);
+  // Booked with her already: not asked.
+  const booked = job({ id: 'b2', status: 'confirmed', bookingDate: '2099-01-01' });
+  draw(rated, null, [rated, booked])[0].props.onDone(5);
+  assert.equal(timers.length, 0);
+});
+
+// lib/payForm, built here from its source with the compiled payWays beside it.
+const js = ts.transpileModule(read('lib/payForm.ts'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText
+  .replace(/from '\.\/payWays'/, `from '${new URL('../.tsbuild/payWays.mjs', import.meta.url).href}'`);
+const form = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+const ME = 'https://www.bitpay.co.il/app/me/ABCD-1234';
+
+test('her payment details: the fields of the ways she ticked, and only the link of what was pasted', () => {
+  assert.deepEqual(form.payFieldsFor(['cash']), []);
+  assert.deepEqual(form.payFieldsFor(['bit']), ['bitLink', 'bitPhone']);
+  assert.deepEqual(form.payFieldsFor(['paybox']), ['bitPhone', 'payboxLink']);
+  assert.deepEqual(form.payFieldsFor(['bank', 'bit', 'paybox', 'cash']), ['bitLink', 'bitPhone', 'payboxLink', 'bankName', 'bankNum', 'bankBranch', 'bankAccount']);
+  assert.equal(form.storedPayField('bitLink', `היי, זה הקישור שלי ${ME} תודה`), ME);
+  assert.equal(form.storedPayField('payboxLink', 'https://links.payboxapp.com/aB3dE9 '), 'https://links.payboxapp.com/aB3dE9');
+  assert.equal(form.storedPayField('bankAccount', ' 123456 '), '123456');
+  assert.equal(form.linkProblem('bitLink', ''), null);
+  assert.equal(form.linkProblem('bitLink', '   '), null, 'empty never blocks');
+  assert.equal(form.linkProblem('bitLink', ME), null);
+  assert.equal(form.linkProblem('bitLink', 'https://evil.example/app/me/ABCD'), 'bitLinkBad');
+  assert.equal(form.linkProblem('payboxLink', 'https://payboxapp.page.link/x1y2'), 'payboxLinkOld');
+  assert.equal(form.linkProblem('payboxLink', 'שלום'), 'payboxLinkBad');
+});
+
+test('her payment details: only what she changed is checked and saved', () => {
+  const opened = form.payFormOf({ payboxLink: 'https://payboxapp.page.link/x1y2', bitPhone: '0501234567', bankAccount: { a: 1 } });
+  assert.equal(opened.bankAccount, '', 'anything but text reads as empty');
+  assert.deepEqual(form.changedPayFields(['bit', 'paybox', 'bank'], opened, opened), [], 'an old link kept there does not stop the save');
+  assert.deepEqual(form.changedPayFields(['bit'], { ...opened, bitLink: ME }, opened), ['bitLink']);
+  assert.deepEqual(form.changedPayFields(['cash'], { ...opened, bitLink: ME }, opened), [], 'a way she took off keeps its details');
+  assert.deepEqual(form.changedPayFields(['bit'], { ...opened, bitPhone: '' }, opened), ['bitPhone'], 'emptied on purpose');
+  const save = read('app/profile.tsx');
+  const fn = save.slice(save.indexOf('const saveEditProfile ='), save.indexOf('const toggleEdit ='));
+  assert.match(fn, /const payChanged = isCleaner \? changedPayFields\(editPayment, payForm, payOpened\) : \[\];/);
+  assert.match(fn, /storedPayField\(k, payForm\[k\]\)/);
+  assert.doesNotMatch(fn, /(bitPhone|bitLink|payboxLink|bankName|bankNum|bankBranch|bankAccount):\s/, 'no field of hers is written beside it');
+  assert.ok(fn.indexOf('return Alert.alert(t.error, bad);') < fn.indexOf('setEditSaving(true);'), 'said before anything is written');
 });

@@ -219,6 +219,97 @@ export function startsLater(b: BookingSlot | null | undefined, now: Date = new D
   return date > il.date || (date === il.date && !!at && Number(at[1]) * 60 + Number(at[2]) > il.min);
 }
 
+/** What a client's own screens read of a booking to settle it: rate it, pay for it (23.12.2026). */
+export interface SettleFields extends UnderWayFields {
+  id?: string;
+  cleanerId?: string | null;
+  cleanerName?: unknown;
+  /** When she pressed "end" (ISO). Only she can write it (firestore.rules). */
+  finishedAt?: string | null;
+  /** The client's stars, 1-5. Set once. */
+  cleanerRating?: unknown;
+  /** The client said it never took place (ISO). */
+  clientNoShowAt?: unknown;
+}
+
+/** What a deleted account leaves in place of its name (worker/notify.js DELETED_NAME). */
+export const GONE_NAME = '—';
+
+/**
+ * Minutes from the booked start until now, on Israel's clock: negative before
+ * it, null when the day or the hour cannot be read.
+ */
+export function minutesPastStart(b: BookingSlot | null | undefined, now: Date = new Date()): number | null {
+  const day = dayNumber(String(b?.bookingDate ?? '').trim());
+  const at = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(b?.startTime ?? '').trim());
+  if (!b || !at || !Number.isFinite(day)) return null;
+  const il = israelWall(now);
+  return (dayNumber(il.date) - day) * 1440 + il.min - (Number(at[1]) * 60 + Number(at[2]));
+}
+
+/** The same from the booked end, an approved extension included (it is part of `hours`). */
+export function minutesPastEnd(b: BookingSlot | null | undefined, now: Date = new Date()): number | null {
+  const past = minutesPastStart(b, now);
+  return past === null || !b ? null : past - Math.round(bookingHours(b) * 60);
+}
+
+/** Days from today, on Israel's calendar: 0 today, 1 tomorrow, -1 yesterday; null when the date cannot be read. */
+export function daysFromToday(b: BookingSlot | null | undefined, now: Date = new Date()): number | null {
+  const day = dayNumber(String(b?.bookingDate ?? '').trim());
+  return Number.isFinite(day) ? day - dayNumber(israelWall(now).date) : null;
+}
+
+/**
+ * Is this job over, for its client?
+ *
+ * Ofek, 23.12.2026: "when the hour is over and/or the provider marks it
+ * finished". So: she closed it herself, on its day; or its booked end has come,
+ * whatever the status says. Not "is it `done`": a provider who forgets "end"
+ * left the client with no way to rate, and a client could write `done` days
+ * ahead (firestore.rules jobIsOver asks the same as this, and never later).
+ *
+ * A job being cleaned past its booked end is not over while she still has the
+ * hours booked (she began late), or a request of hers for more time waits for
+ * the client. Never for more than UNDER_WAY_GRACE_MS past the booked end: a
+ * wrong stamp must not close the door for good.
+ */
+export function jobOver(b: SettleFields | null | undefined, now: Date = new Date()): boolean {
+  if (!b) return false;
+  const past = minutesPastEnd(b, now);
+  if (b.status === 'done') {
+    if (past === null || past >= 0) return true;
+    return typeof b.finishedAt === 'string' && Number.isFinite(Date.parse(b.finishedAt)) && !stampEarly(b, b.finishedAt);
+  }
+  if (b.status !== 'confirmed' && b.status !== 'onway' && b.status !== 'active') return false;
+  if (past === null || past < 0) return false;
+  if (b.status !== 'active' || past * 60000 >= UNDER_WAY_GRACE_MS) return true;
+  if (b.extRequest && typeof b.extRequest === 'object') return false;
+  const started = typeof b.startedAt === 'string' ? Date.parse(b.startedAt) : NaN;
+  const t = now.getTime();
+  return !(Number.isFinite(started) && started <= t && started + bookingHours(b) * 3600000 > t);
+}
+
+/**
+ * May the client rate this job now? The one question every way to a rating asks:
+ * the banner, the history card, the popup and the push. Once per job, never
+ * before it is over, and not about a provider whose account is gone.
+ */
+export function canRateNow(b: SettleFields | null | undefined, now: Date = new Date()): boolean {
+  if (!b || !b.cleanerId || b.clientNoShowAt || b.cleanerName === GONE_NAME) return false;
+  return !(Number(b.cleanerRating) > 0) && jobOver(b, now);
+}
+
+/**
+ * Is there nothing to pay or to rate on this job any more: called off, expired,
+ * back on the board, or said never to have taken place? A payment sheet or a
+ * rating window open on it closes: it went on asking for money for a cancelled
+ * job, and the send was refused with "try again" for good (review 24.12.2026).
+ */
+export function jobGone(b: SettleFields | null | undefined): boolean {
+  return !b || !b.cleanerId || !!b.clientNoShowAt
+    || (b.status !== 'confirmed' && b.status !== 'onway' && b.status !== 'active' && b.status !== 'done');
+}
+
 /**
  * Do two jobs on the same day share any time?
  *
@@ -356,12 +447,25 @@ export function extensionRunsInto<W extends DayWindow>(
   return first;
 }
 
+let lastWall: { t: number; at: Readonly<{ date: string; min: number }> } | null = null;
+
 /**
  * An instant on Israel's wall clock — the clock bookings' dates and hours are
  * kept on: its date and its minutes from that midnight. The device's own clock
  * only where Intl cannot say (as lib/urgentRequest israelNow).
+ *
+ * The last instant's answer is kept: a screen asks about one `now` for every
+ * booking it holds, several times each, and Intl builds a formatter per call —
+ * 1,414 of them for the banner over 300 bookings, every minute (23.12.2026).
  */
-function israelWall(d: Date): { date: string; min: number } {
+export function israelWall(d: Date): Readonly<{ date: string; min: number }> {
+  const t = d.getTime();
+  if (lastWall && lastWall.t === t) return lastWall.at;
+  lastWall = { t, at: readWall(d) };
+  return lastWall.at;
+}
+
+function readWall(d: Date): { date: string; min: number } {
   let v = [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()];
   try {
     const parts = new Intl.DateTimeFormat('en-US', {

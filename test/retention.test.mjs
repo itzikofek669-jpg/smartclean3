@@ -87,33 +87,37 @@ test('the edge of "stopped" is GONE_AFTER_DAYS, and finishedAt wins over the boo
   assert.equal(repeatRate({ pairs: 0, repeat: 0, gone: 0, goneHappy: 0, tooEarly: 0 }), null);
 });
 
-test('the levels (Ofek, 28.11.2026): rated jobs, average, cancellations, months, and the last 90 days', async () => {
-  const { levelFromStats, cleanerLevel, levelProgress, levelRank, cancelPctOf, LEVELS } = await import('../.tsbuild/retention.mjs');
-  const S = (o) => ({ reviews: 0, rating: 0, reviews90: 0, rating90: null, jobs: 0, cancels: 0, months: 0, ...o });
-  assert.deepEqual(LEVELS.bronze, { reviews: 10, rating: 4.5, cancelPct: 5, months: 0 });
-  assert.deepEqual(LEVELS.platinum, { reviews: 250, rating: 4.9, cancelPct: 2, months: 12 });
-  assert.equal(levelFromStats(S({ reviews: 9, rating: 5 })), null);
-  assert.equal(levelFromStats(S({ reviews: 10, rating: 4.5 })), 'bronze');
-  assert.equal(levelFromStats(S({ reviews: 40, rating: 4.7, months: 2 })), 'bronze');      // silver wants 3 months
-  assert.equal(levelFromStats(S({ reviews: 40, rating: 4.7, months: 3 })), 'silver');
-  assert.equal(levelFromStats(S({ reviews: 100, rating: 4.8, months: 6, jobs: 100, cancels: 3 })), 'gold');
-  assert.equal(levelFromStats(S({ reviews: 100, rating: 4.8, months: 6, jobs: 100, cancels: 4 })), 'silver'); // 4% > gold's 3%
-  assert.equal(levelFromStats(S({ reviews: 250, rating: 4.95, months: 12, jobs: 300, cancels: 6 })), 'platinum');
+test('the levels (Ofek, 28.11.2026; harder 23.12.2026): good reviews, average, cancellations, months, and the last 90 days', async () => {
+  const { levelFromStats, cleanerLevel, levelProgress, levelRank, cancelPctOf, statsOf, LEVELS, GOOD_STARS } = await import('../.tsbuild/retention.mjs');
+  const S = (o) => ({ good: 0, reviews: o.good ?? 0, rating: 0, reviews90: 0, rating90: null, jobs: 0, cancels: 0, months: 0, ...o });
+  assert.equal(GOOD_STARS, 4);
+  assert.deepEqual(LEVELS.bronze, { good: 30, rating: 4.5, cancelPct: 5, months: 0 });
+  assert.deepEqual([LEVELS.silver.good, LEVELS.gold.good], [71, 151]);                 // "over 70", "over 150"
+  assert.deepEqual(LEVELS.platinum, { good: 250, rating: 4.9, cancelPct: 2, months: 12 });
+  assert.equal(levelFromStats(S({ good: 29, reviews: 60, rating: 5 })), null);         // rated, but not well enough often enough
+  assert.equal(levelFromStats(S({ good: 30, rating: 4.5 })), 'bronze');
+  assert.equal(levelFromStats(S({ good: 70, rating: 4.9, months: 12 })), 'bronze');
+  assert.equal(levelFromStats(S({ good: 71, rating: 4.7, months: 2 })), 'bronze');      // silver wants 3 months
+  assert.equal(levelFromStats(S({ good: 71, rating: 4.7, months: 3 })), 'silver');
+  assert.equal(levelFromStats(S({ good: 150, rating: 4.9, months: 12 })), 'silver');
+  assert.equal(levelFromStats(S({ good: 151, rating: 4.8, months: 6, jobs: 100, cancels: 3 })), 'gold');
+  assert.equal(levelFromStats(S({ good: 151, rating: 4.8, months: 6, jobs: 100, cancels: 4 })), 'silver'); // 4% > gold's 3%
+  assert.equal(levelFromStats(S({ good: 250, rating: 4.95, months: 12, jobs: 300, cancels: 6 })), 'platinum');
   // Kept only while the last 90 days hold up — once there are 5 reviews in them;
   // fewer, or none, take nothing away.
-  assert.equal(levelFromStats(S({ reviews: 250, rating: 4.95, months: 12, reviews90: 8, rating90: 4.85 })), 'gold');
-  assert.equal(levelFromStats(S({ reviews: 250, rating: 4.95, months: 12, reviews90: 5, rating90: 4.0 })), null);
-  assert.equal(levelFromStats(S({ reviews: 250, rating: 4.95, months: 12, reviews90: 4, rating90: 3.0 })), 'platinum');
-  assert.equal(levelFromStats(S({ reviews: 250, rating: 4.95, months: 12, reviews90: 0, rating90: null })), 'platinum');
+  assert.equal(levelFromStats(S({ good: 250, rating: 4.95, months: 12, reviews90: 8, rating90: 4.85 })), 'gold');
+  assert.equal(levelFromStats(S({ good: 250, rating: 4.95, months: 12, reviews90: 5, rating90: 4.0 })), null);
+  assert.equal(levelFromStats(S({ good: 250, rating: 4.95, months: 12, reviews90: 4, rating90: 3.0 })), 'platinum');
+  assert.equal(levelFromStats(S({ good: 250, rating: 4.95, months: 12, reviews90: 0, rating90: null })), 'platinum');
   assert.equal(cancelPctOf({ jobs: 0, cancels: 0 }), 0);
   assert.equal(cancelPctOf({ jobs: 30, cancels: 1 }), 3.4);    // rounded up for the text: never reads as under a bar it is over
   assert.equal(cancelPctOf({ jobs: 100, cancels: 4 }), 4);
   assert.equal(cancelPctOf({ jobs: 99, cancels: 4 }), 4.1);
   // At the edge the counts decide, not a rounded share: 4 of 100 is silver's 4%, 4 of 99 is over it.
-  assert.equal(levelFromStats(S({ reviews: 40, rating: 4.7, months: 3, jobs: 100, cancels: 4 })), 'silver');
-  assert.equal(levelFromStats(S({ reviews: 40, rating: 4.7, months: 3, jobs: 99, cancels: 4 })), 'bronze');
+  assert.equal(levelFromStats(S({ good: 71, rating: 4.7, months: 3, jobs: 100, cancels: 4 })), 'silver');
+  assert.equal(levelFromStats(S({ good: 71, rating: 4.7, months: 3, jobs: 99, cancels: 4 })), 'bronze');
   // And the average as stored, unrounded: 4.699 is not silver's 4.7.
-  assert.equal(levelFromStats(S({ reviews: 103, rating: 4.699, months: 3 })), 'bronze');
+  assert.equal(levelFromStats(S({ good: 103, rating: 4.699, months: 3 })), 'bronze');
   // A screen shows the level the server wrote — never one it works out, nor an unknown word.
   assert.equal(cleanerLevel({ rating: 5, reviewCount: 500 }), null);
   assert.equal(cleanerLevel({ level: 'gold' }), 'gold');
@@ -124,20 +128,48 @@ test('the levels (Ofek, 28.11.2026): rated jobs, average, cancellations, months,
     && levelRank('silver') > levelRank('bronze') && levelRank('bronze') > levelRank(null));
   // What the next level still needs.
   const p0 = levelProgress({ rating: 4.9, reviewCount: 3 });             // not counted by the server yet
-  assert.deepEqual([p0.level, p0.next, p0.missing, p0.counted], [null, 'bronze', { reviews: 7 }, false]);
-  const p1 = levelProgress({ level: 'silver', levelStats: { reviews: 60, rating: 4.75, reviews90: 5, rating90: 4.9, jobs: 50, cancels: 2, months: 4 } });
-  assert.deepEqual(p1.missing, { reviews: 40, rating: 4.8, cancelPct: 3, months: 2 });
+  assert.deepEqual([p0.level, p0.next, p0.missing, p0.counted], [null, 'bronze', { good: 27 }, false]);
+  const p1 = levelProgress({ level: 'silver', levelStats: { good: 81, reviews: 90, rating: 4.75, reviews90: 5, rating90: 4.9, jobs: 50, cancels: 2, months: 4 } });
+  assert.deepEqual(p1.missing, { good: 70, rating: 4.8, cancelPct: 3, months: 2 });
+  // Counts from before the server kept `good`: her ratings stand in for it.
+  assert.equal(statsOf({ levelStats: { reviews: 45, rating: 4.9 } }).good, 45);
+  assert.equal(statsOf({ levelStats: { good: 0, reviews: 45, rating: 4.9 } }).good, 0);
   // Too few recent reviews: the overall average is the one that counts.
-  const p2 = levelProgress({ level: 'bronze', levelStats: { reviews: 45, rating: 4.9, reviews90: 2, rating90: 3, jobs: 50, cancels: 0, months: 4 } });
+  const p2 = levelProgress({ level: 'bronze', levelStats: { good: 75, reviews: 77, rating: 4.9, reviews90: 2, rating90: 3, jobs: 50, cancels: 0, months: 4 } });
   assert.deepEqual(p2.missing, {});
   assert.equal(levelProgress({ level: 'platinum' }).next, null);
   // Nothing missing yet no level: the diary says it is on its way, never an empty list.
-  const { levelNeedsText } = await import('../.tsbuild/retention.mjs');
+  const { levelNeedsText, levelExplain } = await import('../.tsbuild/retention.mjs');
   const t = levelNeedsText(p2, 'he');
   assert.equal(t.head, 'נראה שעמדת בכל התנאים לדרגת כסף. הדרגה מתעדכנת פעם ביום.');
   assert.deepEqual(t.lines, []);
-  for (const lang of ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk']) assert.ok(levelNeedsText(p2, lang).head.length > 20, lang);
+  const LANGS = ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk'];
+  for (const lang of LANGS) assert.ok(levelNeedsText(p2, lang).head.length > 20, lang);
   assert.deepEqual(levelNeedsText(levelProgress({ level: 'platinum' }), 'en').lines, []);
+  // The owner's numbers, in every language: 30, over 70, over 150 — never 71, 151, nor the old 10/40/100.
+  for (const lang of LANGS) {
+    for (const [level, n] of [['bronze', 30], ['silver', 70], ['gold', 150], ['platinum', 250]]) {
+      const text = levelExplain(level, lang);
+      assert.match(text, new RegExp(`(^|\\D)${n}(\\D|$)`), `${lang} ${level}: ${text}`);
+      assert.doesNotMatch(text, /(^|\D)(10|40|71|100|151)(\D|$)/, `${lang} ${level}: ${text}`);
+    }
+    assert.match(levelNeedsText(p1, lang).lines[0], /70/, lang);
+  }
+  assert.match(levelExplain('bronze', 'he'), /לפחות 30 ניקיונות/);
+  assert.match(levelExplain('silver', 'he'), /מעל 70 ניקיונות/);
+  // One left reads as one.
+  const one = { level: null, levelStats: { good: 29, reviews: 29, rating: 5, reviews90: 0, rating90: null, jobs: 40, cancels: 0, months: 4 } };
+  assert.deepEqual(levelNeedsText(levelProgress(one), 'he').lines, ['עוד ניקיון אחד עם ביקורת טובה']);
+  assert.deepEqual(levelNeedsText(levelProgress(one), 'en').lines, ['1 more cleaning with a good review']);
+  // …and so does one month ("עוד 1 חודשים", "1 more months").
+  const month = (months) => ({ level: 'bronze', levelStats: { good: 71, reviews: 71, rating: 5, reviews90: 0, rating90: null, jobs: 80, cancels: 0, months } });
+  const monthLine = (lang, months) => levelNeedsText(levelProgress(month(months)), lang).lines;
+  for (const [lang, text] of Object.entries({
+    he: 'עוד חודש אחד באפליקציה', en: '1 more month on the app', ar: 'شهر واحد آخر في التطبيق', hi: 'ऐप पर 1 और महीना',
+    ru: 'ещё 1 мес. в приложении', fr: 'encore 1 mois sur l’application', uk: 'ще 1 міс. у застосунку',
+  })) assert.deepEqual(monthLine(lang, 2), [text], lang);
+  assert.deepEqual(monthLine('he', 1), ['עוד 2 חודשים באפליקציה']);
+  assert.deepEqual(monthLine('en', 0), ['3 more months on the app']);
 });
 
 test('among equally near and equally rated cleaners, the level orders them — never above a better rating', async () => {

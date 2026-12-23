@@ -165,7 +165,7 @@ test('shapePrivateProfile: its own keys only, text as text', () => {
   assert.deepEqual(p, { city: 'חריש, הרצל 5', address: 'xxxxxxxxxx', bitPhone: '501234567', floor: '2', lat: 32.1, savedAddresses: [{ label: 'בית' }] });
   assert.equal(shapePrivateProfile({ idPhotoB64: 'data:image/jpeg;base64,AA' }).idPhotoB64, 'data:image/jpeg;base64,AA');
   assert.deepEqual(shapePrivateProfile(undefined), {});
-  const good = { email: 'a@b.co', phone: '0501234567', cleanerAddress: 'הרצל 5', bankName: 'לאומי', bankNum: '10', payboxLink: 'https://payboxapp.page.link/x' };
+  const good = { email: 'a@b.co', phone: '0501234567', cleanerAddress: 'הרצל 5', bankName: 'לאומי', bankNum: '10', payboxLink: 'https://payboxapp.page.link/x', bitLink: 'https://www.bitpay.co.il/app/me/ABCDE' };
   assert.deepEqual(shapePrivateProfile(good), good);
 });
 
@@ -483,7 +483,7 @@ test('what the diary keeps of a poisoned own profile is of the type its readers 
   const progress = levelProgress(data);
   assert.equal(progress.level, null);
   assert.equal(progress.counted, false);
-  assert.deepEqual(progress.stats, { reviews: 0, rating: 0, reviews90: 0, rating90: null, jobs: 0, cancels: 0, months: null });
+  assert.deepEqual(progress.stats, { good: 0, reviews: 0, rating: 0, reviews90: 0, rating90: null, jobs: 0, cancels: 0, months: null });
   // Lists with entries that are not hours: only the readable ones are kept.
   const held = { date: '2026-12-24', s: 600, e: 720, from: '2026-12-24T08:00:00.000Z', until: '2026-12-24T10:00:00.000Z' };
   const mixed = shapeOwnProfile({ busySlots: [null, 'x', 7, MAP, { from: MAP }, held], pendingSlots: [MAP, { ...held, until: 5 }], freeSlots: [MAP, 'x'] }, {});
@@ -503,8 +503,8 @@ test('a well-formed own profile reads in the diary exactly as before', () => {
   // private visit from her diary (p: 1), and a booking still waiting for her.
   const slot = (date, s, e, more = {}) => ({ date, s, e, from: `${date}T00:00:00.000Z`, until: `${date}T01:00:00.000Z`, ...more });
   const raw = {
-    role: 'cleaner', name: 'קרן', level: 'silver', rating: 4.8, reviewCount: 31,
-    levelStats: { reviews: 31, rating: 4.8, reviews90: 9, rating90: 4.9, jobs: 40, cancels: 1, months: 5 },
+    role: 'cleaner', name: 'קרן', level: 'silver', rating: 4.8, reviewCount: 80,
+    levelStats: { good: 74, reviews: 80, rating: 4.8, reviews90: 9, rating90: 4.9, jobs: 90, cancels: 1, months: 5 },
     busySlots: [slot('2026-12-24', 600, 720), slot('2026-12-25', 480, 600, { p: 1 })],
     pendingSlots: [slot('2026-12-26', 900, 1020)],
     freeSlots: [

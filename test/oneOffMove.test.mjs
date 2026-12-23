@@ -701,9 +701,13 @@ test('the bookings’ listener: nothing for an order still waiting, a reminder o
 
 test('a tap on the reminder opens the bookings', () => {
   const went = [];
-  const nav = cut('app/_layout.tsx', 'navForNotification', { router: { push: (to) => went.push(to) }, auth: {} });
+  const asked = [];
+  const nav = cut('app/_layout.tsx', 'navForNotification', {
+    router: { push: (to) => went.push(to), dismissTo: (to) => went.push(['back to', to]) }, auth: { currentUser: { uid: 'c1' } }, askRate: (id) => asked.push(id),
+  });
   nav({ type: 'day_before', bookingId: 'b1' });
   assert.deepEqual(went, [{ pathname: '/profile', params: { section: 'active' } }]);
+  assert.deepEqual(asked, [], 'only the end of a cleaning asks for its rating');
 });
 
 test('one place schedules, and ordering only asks for permission', () => {

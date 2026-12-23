@@ -432,6 +432,15 @@ test('address: a store build asks the live server; an emulator build only a loca
   assert.equal(PROD_NOTIFY_URL, 'https://am-clean-notify.amclean.workers.dev');
   assert.equal(PROD_NOTIFY_URL, read('lib/notify.ts').match(/'(https:\/\/am-clean-notify[^']+)'/)[1], 'the same as lib/notify');
   assert.equal(publicBase({}), PROD_NOTIFY_URL);
+  // …and a build for the emulator never calls it, whatever address it was given (24.12.2026).
+  const src = read('lib/notify.ts'), from = src.indexOf('const LOCAL_NOTIFY_URL'), to = src.indexOf(";\n", src.indexOf('export const NOTIFY_URL')) + 1;
+  const urlOf = (env) => new Function('process', `${src.slice(from, to).replace('export const NOTIFY_URL =', 'const url =')} return url;`)({ env });
+  assert.equal(urlOf({}), PROD_NOTIFY_URL);
+  assert.equal(urlOf({ EXPO_PUBLIC_NOTIFY_URL: 'http://127.0.0.1:8816' }), PROD_NOTIFY_URL, 'a store build ignores a local address');
+  assert.equal(urlOf({ EXPO_PUBLIC_USE_EMULATOR: '1', EXPO_PUBLIC_NOTIFY_URL: 'http://127.0.0.1:8816' }), 'http://127.0.0.1:8816');
+  for (const given of [undefined, '', PROD_NOTIFY_URL, 'https://example.com', 'http://127.0.0.1:8816.evil.com']) {
+    assert.equal(urlOf({ EXPO_PUBLIC_USE_EMULATOR: '1', EXPO_PUBLIC_NOTIFY_URL: given }), 'http://127.0.0.1:8790', String(given));
+  }
   assert.equal(publicBase({ notifyUrl: 'http://127.0.0.1:8790' }), PROD_NOTIFY_URL, 'not in emulator mode: the address is ignored');
   assert.equal(publicBase({ useEmulator: '0', notifyUrl: 'http://127.0.0.1:8790' }), PROD_NOTIFY_URL);
   const refused = (env) => assert.throws(() => publicBase(env), (e) => e instanceof PublicError && e.status === 0 && /^config:/.test(e.message), JSON.stringify(env));

@@ -1,5 +1,5 @@
 import { townInHebrew } from '../lib/cityNames';
-import { takeTurn, whenCrossed } from '../lib/crossing';
+import { takeTurn } from '../lib/crossing';
 import { BitCard } from '../lib/BitCard';
 import { MyReviews } from '../lib/MyReviews';
 import { addressText } from '../lib/addressText';
@@ -56,7 +56,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
 import { bookingTabs, unansweredPast } from '../lib/bookingTabs';
-import { underWayNow, notOverYet, dayNotYet, pressedEarly, stampEarly } from '../lib/bookingSlot';
+import { underWayNow, notOverYet, dayNotYet, pressedEarly, stampEarly, canRateNow, jobOver } from '../lib/bookingSlot';
 import { formatJobDate } from '../lib/jobUtils';
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
@@ -75,6 +75,18 @@ import { endJob } from '../lib/endJob';
 import { bookingAmount, countsAsDoneWork, windowWithAskedHours } from '../lib/bookingAmount';
 import { ExtensionStrip } from '../lib/JobExtensionUI';
 import { useNow } from '../lib/useNow';
+import { RateWindow } from '../lib/RateWindow';
+import { PaySheet } from '../lib/PaySheet';
+import { RebookOffer } from '../lib/RebookOffer';
+import { NoteToast } from '../lib/NoteToast';
+import { askRebook } from '../lib/rebookAsk';
+import { liveJob } from '../lib/liveJob';
+import { shouldOfferRebook } from '../lib/retention';
+import { PayDetailsFields } from '../lib/PayDetailsFields';
+import { changedPayFields, linkProblem, payFormOf, storedPayField, type PayForm } from '../lib/payForm';
+import { payOffered } from '../lib/jobBanner';
+import { amountDue, amountMarked, detailsMissing, paidWith, payDone, payWaysOf, type PayWay } from '../lib/payWays';
+import { settleWords } from '../lib/settleWords';
 import { urgentWaitOf, urgentWaitTitle, askUrgentWait } from '../lib/urgentWait';
 import { withBookingDetails, migrateOpenJobDetails, healJobTown, fetchBookingDetails, backfillClientPhone, needsPhoneBackfill, urgentDetailsRef } from '../lib/bookingDetails';
 import { batchProfile, fetchOwnProfile, idPhotoRef, ownPhone } from '../lib/privateProfile';
@@ -127,20 +139,6 @@ function urgentHoursOf(req: any): number {
 }
 
 
-
-function createRM(c: AppColors) {
-  return StyleSheet.create({
-    backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 24 },
-    card:     { backgroundColor: c.white, borderRadius: 20, padding: 24, width: '100%', alignItems: 'center', gap: 14 },
-    title:    { fontSize: 18, fontWeight: '900', color: c.textDark },
-    sub:      { fontSize: 14, color: c.textSub, marginBottom: 4 },
-    btns:     { flexDirection: 'row', gap: 12, marginTop: 4, width: '100%' },
-    skip:     { flex: 1, padding: 13, borderRadius: 12, borderWidth: 1, borderColor: c.blueBorder, alignItems: 'center' },
-    skipTxt:  { color: c.textSub, fontWeight: '600', textAlign: 'center' },
-    submit:   { flex: 2, padding: 13, borderRadius: 12, backgroundColor: c.blue, alignItems: 'center' },
-    submitTxt:{ color: c.white, fontWeight: '800', textAlign: 'center' },
-  });
-}
 
 function createEP(c: AppColors) {
   return StyleSheet.create({
@@ -274,6 +272,12 @@ function createS(c: AppColors) {
     dayNotYet:          { alignSelf: 'flex-end', maxWidth: '100%', backgroundColor: '#FEF3C7', borderWidth: 1, borderColor: '#F59E0B', borderRadius: 8, paddingVertical: 4, paddingHorizontal: 8, gap: 2 },
     dayNotYetText:      { fontSize: 12, fontWeight: '700', color: '#042C53', textAlign: 'right' },
     dayNotYetUndo:      { fontSize: 11, fontWeight: '500', color: '#042C53', textAlign: 'right' },
+    // "הלקוח סימן ששילם" / "סימנת ששילמת", and the provider's missing details (fixed
+    // colours, as the line above), as the website's cards draw them.
+    saidPaid:           { alignSelf: 'flex-end', maxWidth: '100%', backgroundColor: '#D1FAE5', borderRadius: 14, paddingVertical: 4, paddingHorizontal: 10 },
+    saidPaidText:       { fontSize: 12, fontWeight: '800', color: '#065F46', textAlign: 'right' },
+    payGap:             { flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: '#FFF8E6', borderWidth: 1, borderColor: '#F59E0B', borderRadius: 12, padding: 10 },
+    payGapText:         { flex: 1, fontSize: 13, fontWeight: '700', color: '#042C53', textAlign: 'right', lineHeight: 18 },
     cardBtnCancel:      { borderColor: '#DC2626' },
     cardBtnCancelText:  { color: '#DC2626' },
     // "Add to calendar" — small, as the site's .cal-add-btn. flex-end is the
@@ -371,6 +375,7 @@ const PAY_ICONS: Record<string, string> = { bit: '', cash: '', paybox: '', bank:
 // מעקב הזמנות שכבר הוצגו לאישור — ברמת המודול כדי לשרוד טעינות-מחדש של הפרופיל (ניווט מפוש)
 const NO_MESSAGES: any[] = [];
 const SHOWN_PENDING = new Set<string>();
+const NO_PAY_DETAILS = payFormOf(null);
 // מעקב הזמנות שכבר אושרו — מונע שליחת פוש/הודעת אישור פעמיים
 const CONFIRM_SENT = new Set<string>();
 /**
@@ -491,53 +496,6 @@ function calcDuration(startIso: string, endIso: string): string {
   return trNow('durHourMin', { h, mm: String(m).padStart(2,'0') });
 }
 
-// ─── Star Rating Component ────────────────────────────────────────────────────
-function StarPicker({ value, onChange }: { value: number; onChange: (n: number) => void }) {
-  const C = useAppColors();
-  const { isRTL } = useLanguage();
-  return (
-    <View style={{ flexDirection: 'row-reverse', gap: 6 }}>
-      {[1,2,3,4,5].map(i => (
-        <TouchableOpacity key={i} onPress={() => onChange(i)}>
-          <T style={{ fontSize: 30, color: i <= value ? C.gold : C.blueBorder }}>★</T>
-        </TouchableOpacity>
-      ))}
-    </View>
-  );
-}
-
-// ─── Rate Modal ───────────────────────────────────────────────────────────────
-function RateModal({ booking, visible, isCleaner, onClose, onSubmit }: any) {
-  const { t, isRTL } = useLanguage();
-  const C = useAppColors();
-  const rm = rtlRows(createRM(C), isRTL, ['btns']);
-  const [stars, setStars] = useState(0);
-  return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={rm.backdrop}>
-        <View style={rm.card}>
-          <T style={rm.title}>{isCleaner ? t.rateCleanerLbl : t.rateTitle}</T>
-          <T style={rm.sub}>{isCleaner ? booking?.clientName : booking?.cleanerName}</T>
-          <StarPicker value={stars} onChange={setStars} />
-          <View style={rm.btns}>
-            <TouchableOpacity style={rm.skip} onPress={onClose}>
-              <T style={rm.skipTxt}>{t.rateSkip}</T>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[rm.submit, !stars && { opacity: 0.5 }]}
-              disabled={!stars}
-              onPress={() => { onSubmit(stars); setStars(0); }}
-            >
-              <T style={rm.submitTxt}>{t.rateSubmit}</T>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </View>
-    </Modal>
-  );
-}
-
-
 // ─── Main Screen ──────────────────────────────────────────────────────────────
 /** Has this date and time (local, YYYY-MM-DD and HH:MM) already gone by? */
 function slotIsPast(date: string, time: string): boolean {
@@ -625,8 +583,16 @@ export default function ProfileScreen() {
   const [incomingBks,  setIncomingBks]  = useState<any[]>([]);
   const [loading,      setLoading]      = useState(true);
   const [uploading,    setUploading]    = useState(false);
+  // The rating window and the payment sheet, on one of the client's own bookings
+  // (23.12.2026): lib/RateWindow, lib/PaySheet. The booking as it was when they
+  // opened — it may move to the history under them; they are given it as it is now
+  // (lib/liveJob).
   const [rateTarget,   setRateTarget]   = useState<any>(null);
-  const [rateModal,    setRateModal]    = useState(false);
+  const [payTarget,    setPayTarget]    = useState<any>(null);
+  // "סימנו ששילמת", "הדירוג נשלח": a few seconds, as on the home screen.
+  const [note,         setNote]         = useState('');
+  // "Book her again?" after a good rating (lib/RebookOffer), once that window has gone.
+  const [rebookOffer,  setRebookOffer]  = useState<any>(null);
   const [portfolio,    setPortfolio]    = useState<string[]>([]);
   const [idVerified,   setIdVerified]   = useState(false);
   const [idSubmitted,  setIdSubmitted]  = useState(false);
@@ -1037,21 +1003,25 @@ export default function ProfileScreen() {
   const [askTown, setAskTown] = useState(false);
   const [homeTownField, setHomeTownField] = useState('');
   const [editSaving,       setEditSaving]       = useState(false);
-  // Payment details (cleaner)
-  const [editBitPhone,        setEditBitPhone]        = useState('');
-  const [editPayboxLink,      setEditPayboxLink]      = useState('');
-  const [editBankName,        setEditBankName]        = useState('');
-  const [editBankNum,      setEditBankNum]      = useState('');
-  const [editBankBranch,   setEditBankBranch]   = useState('');
-  const [editBankAccount,  setEditBankAccount]  = useState('');
-  // Cleaner saved payment details
+  // Payment details (cleaner), as the edit form holds them (lib/PayDetailsFields).
+  // Kept with what the form opened with: only what she changed is saved.
+  const [payOpened,        setPayOpened]        = useState<PayForm>(NO_PAY_DETAILS);
+  const [payForm,          setPayForm]          = useState<PayForm>(NO_PAY_DETAILS);
+  const [payChecked,       setPayChecked]       = useState(false);
+  const editScrollRef = useRef<ScrollView>(null);
+  const editPayY = useRef(0);
+  // Opened from "add details": the form stands on the payment buttons.
+  const editToPayRef = useRef(false);
+  const showEditPay = () => editScrollRef.current?.scrollTo({ y: Math.max(0, editPayY.current - 12), animated: false });
   const [referralCode,       setReferralCode]       = useState('');
-  const [cleanerBitPhone,    setCleanerBitPhone]    = useState('');
-  const [cleanerPayboxLink,  setCleanerPayboxLink]  = useState('');
-  const [cleanerBankName,    setCleanerBankName]    = useState('');
-  const [cleanerBankNum,     setCleanerBankNum]     = useState('');
-  const [cleanerBankBranch,  setCleanerBankBranch]  = useState('');
-  const [cleanerBankAccount, setCleanerBankAccount] = useState('');
+  // Her saved payment details; null until her own profile was read — a card must
+  // not ask her for details she has given (nothing is guessed, 23.12.2026).
+  const [myPay, setMyPay] = useState<PayForm | null>(null);
+  const [myWays, setMyWays] = useState<unknown>(null);
+  const {
+    bitPhone: cleanerBitPhone, payboxLink: cleanerPayboxLink, bankName: cleanerBankName,
+    bankNum: cleanerBankNum, bankBranch: cleanerBankBranch, bankAccount: cleanerBankAccount,
+  } = myPay ?? NO_PAY_DETAILS;
   // Payment sheet (after end cleaning)
   const [paySheetOpen,     setPaySheetOpen]     = useState(false);
   const [paySheetAmount,   setPaySheetAmount]   = useState(0);
@@ -1158,7 +1128,8 @@ export default function ProfileScreen() {
     }
   };
 
-  const openEditProfile = async () => {
+  /** `toPay`: from "add details" — the form opens on the payment buttons. */
+  const openEditProfile = async (toPay = false) => {
     try {
       // Both halves: the address, phone and bank fields live in the private one.
       const d = await fetchOwnProfile(uid);
@@ -1200,12 +1171,8 @@ export default function ProfileScreen() {
         if (!spStr['ניקיון רגיל'] && d.price) spStr['ניקיון רגיל'] = String(d.price);
         setEditServicePricing(spStr);
         loadedPricingRef.current = spStr;
-        setEditBitPhone(d.bitPhone || '');
-        setEditPayboxLink(d.payboxLink || '');
-        setEditBankName(d.bankName || '');
-        setEditBankNum(d.bankNum || '');
-        setEditBankBranch(d.bankBranch || '');
-        setEditBankAccount(d.bankAccount || '');
+        const pay = payFormOf(d);
+        setPayOpened(pay); setPayForm(pay); setPayChecked(false);
       }
     } catch (err) {
       // Not opened half-filled: saving a form whose private fields failed to
@@ -1214,6 +1181,7 @@ export default function ProfileScreen() {
       Alert.alert(t.error, (t as any).errNoInternet ?? 'אין חיבור לאינטרנט');
       return;
     }
+    editToPayRef.current = toPay;
     setEditOpen(true);
   };
 
@@ -1239,6 +1207,18 @@ export default function ProfileScreen() {
       isCleaner ? validateDistance(editMaxDistance) : null,
     );
     if (err) return Alert.alert(t.error, err);
+    // A payment link that is none, or a number that is none, is not saved: said
+    // here and beside its field, or she would think a client can pay her with it
+    // (23.12.2026). An empty field never stops the save.
+    const payChanged = isCleaner ? changedPayFields(editPayment, payForm, payOpened) : [];
+    for (const k of payChanged) {
+      const badLink = linkProblem(k, payForm[k]);
+      const bad = badLink ? settleWords(lang)[badLink] : k === 'bitPhone' ? validatePhone(payForm.bitPhone, false) : null;
+      if (!bad) continue;
+      setPayChecked(true);
+      showEditPay();
+      return Alert.alert(t.error, bad);
+    }
     // Nor is the address she signed up with emptied from here (23.12.2026), or
     // changed to one that names no town: the town's own field opens, as in the
     // sign-up form. Only when it was changed: an older profile that never had
@@ -1307,6 +1287,8 @@ export default function ProfileScreen() {
 
       // One batch, two documents: what anyone may read about you, and what only
       // you may. See lib/privateProfile.
+      const payFields: Partial<PayForm> = {};
+      for (const k of payChanged) payFields[k] = k === 'bitPhone' ? normalizePhone(payForm.bitPhone) : storedPayField(k, payForm[k]);
       const profileBatch = writeBatch(db);
       batchProfile(profileBatch, uid, {
         name:          editName.trim(),
@@ -1342,12 +1324,8 @@ export default function ProfileScreen() {
         cleanerAddress:   newAddress,
         servicePricing:   spNum,
         availability,
-        bitPhone:         editBitPhone.trim(),
-        payboxLink:       editPayboxLink.trim(),
-        bankName:         editBankName.trim(),
-        bankNum:          editBankNum.trim(),
-        bankBranch:       editBankBranch.trim(),
-        bankAccount:      editBankAccount.trim(),
+        // Private, all of them (lib/profileFields ALWAYS_PRIVATE).
+        ...payFields,
       }, isCleaner ? 'cleaner' : 'client', 'update');
       await profileBatch.commit();
       // המספר הישן חוזר רק עכשיו, כשהפרופיל באמת נושא את החדש. שחרור לפני
@@ -1360,17 +1338,13 @@ export default function ProfileScreen() {
       }
 
       // update local state
-      setCleanerBitPhone(editBitPhone.trim());
-      setCleanerPayboxLink(editPayboxLink.trim());
-      setCleanerBankName(editBankName.trim());
-      setCleanerBankNum(editBankNum.trim());
-      setCleanerBankBranch(editBankBranch.trim());
-      setCleanerBankAccount(editBankAccount.trim());
+      if (isCleaner) { setMyPay({ ...payOpened, ...payFields }); setMyWays(editPayment); }
       setUserName(editName.trim());
       setUserPhone(editPhone.trim());
       setEditOpen(false);
       Alert.alert('', t.profileUpdateSuccess);
-    } catch (_) {
+    } catch (e) {
+      logError('profile:saveEdit', e);
       Alert.alert(t.error, t.profileSaveError);
     } finally {
       setEditSaving(false);
@@ -1389,7 +1363,9 @@ export default function ProfileScreen() {
         // Falls back to the public half: this screen only displays, and a
         // failed private read (offline, nothing cached yet) used to leave the
         // whole profile blank — no name, no role, no availability.
+        let bothHalves = true;
         const d = await fetchOwnProfile(uid).catch(async err => {
+          bothHalves = false;
           logError('profile:ownProfile', err);
           const snap = await getDoc(doc(db, 'users', uid));
           // Shaped as fetchOwnProfile shapes it (lib/docShape).
@@ -1445,12 +1421,9 @@ export default function ProfileScreen() {
             setDoc(doc(db, 'users', uid), { referralCode: code }, { merge: true }).catch(() => {});
           }
           setReferralCode(code);
-          setCleanerBitPhone(d.bitPhone || '');
-          setCleanerPayboxLink(d.payboxLink || '');
-          setCleanerBankName(d.bankName || '');
-          setCleanerBankNum(d.bankNum || '');
-          setCleanerBankBranch(d.bankBranch || '');
-          setCleanerBankAccount(d.bankAccount || '');
+          // Only from both halves: the public one alone holds none of these.
+          if (bothHalves) setMyPay(payFormOf(d));
+          setMyWays(d.payment);
         }
       } catch (err) { logError('profile:write', err); }
       finally { setLoading(false); }
@@ -2276,8 +2249,17 @@ export default function ProfileScreen() {
       const upd = (prev: any[]) => prev.map(bk => bk.id === b.id ? { ...bk, paymentStatus: 'paid' } : bk);
       setBookings(upd); setIncomingBks(upd);
     } catch (e: any) {
+      logError('profile:paymentReceived', e);
       Alert.alert(t.error, e.message);
     }
+  };
+  // "I got the money", by the way the client says it was paid, else by the one
+  // booked (23.12.2026). PayBox and a transfer said "got it in cash".
+  const gotMoneyLabel = (b: any): string => {
+    const way = paidWith(b) ?? b.payment;
+    if (way === 'paybox') return settleWords(lang).gotPaybox;
+    if (way === 'bank') return settleWords(lang).gotBank;
+    return trNow(way === 'bit' ? 'payConfirmBit' : way === 'card' ? 'payConfirmCard' : 'payConfirmCash');
   };
 
   // ─── Cleaner: end cleaning ────────────────────────────────────────────────────
@@ -2294,16 +2276,25 @@ export default function ProfileScreen() {
         x.id === b.id ? { ...x, status: 'done', finishedAt: now, actualHours, actualTotal } : x
       ));
       // פתח PaymentSheet לגביית תשלום (לא עבור מזומן)
-      if (b.payment === 'cash') {
-        Alert.alert(t.cashPaymentTitle, `₪${actualTotal} ${b.clientName || ''}?`, [
+      // The client may have paid already, from the moment she set out: he is not
+      // asked for it again, and "got it" is on her card (23.12.2026). By the job as
+      // it is once closed, and for what is left of it: with ₪240 marked and an hour
+      // added, she was sent to ask him for the whole ₪320 (review 24.12.2026).
+      const closed = { ...b, status: 'done', actualHours, actualTotal };
+      // "Got the money" was pressed before "end": there is nothing to ask for.
+      if (closed.paymentStatus === 'paid') return;
+      const said = payDone(closed) ? paidWith(closed) : null;
+      const due = said ? actualTotal : amountDue(closed);
+      if ((said ?? b.payment) === 'cash') {
+        Alert.alert(t.cashPaymentTitle, `₪${due} ${b.clientName || ''}?`, [
           { text: t.cancel, style: 'cancel' },
           { text: '' + (t.closeBtn || 'אישור'), onPress: () => handlePaymentReceived(b) },
         ]);
-      } else {
+      } else if (!said) {
         try {
           const clientSnap0 = await getDoc(doc(db, 'users', b.clientUid));
           const rawPhone0 = await clientPhoneOf(b, clientSnap0.data());
-          setPaySheetAmount(actualTotal);
+          setPaySheetAmount(due);
           setPaySheetClientPhone(rawPhone0);
           setPaySheetClientName(b.clientName || '');
           // Set default tab based on booking payment method
@@ -2316,78 +2307,6 @@ export default function ProfileScreen() {
     } catch (_) {
       Alert.alert(t.error, t.updateStatusError);
     }
-  };
-
-  const handleRate = (booking: any) => {
-    setRateTarget(booking);
-    setRateModal(true);
-  };
-
-  const submitRating = async (stars: number) => {
-    if (!rateTarget) return;
-    setRateModal(false);
-    try {
-      const bookingRef = doc(db, 'bookings', rateTarget.id);
-      const cleanerRef = doc(db, 'users', rateTarget.cleanerId);
-      try {
-        // The job's score and the cleaner's average together. The score went
-        // first on its own, and it is what marks a job rated — so a refused
-        // average could never be retried.
-        // Again when another client's rating of her landed in between (lib/crossing).
-        await whenCrossed(() => runTransaction(db, async (tx) => {
-          const snap = await tx.get(cleanerRef);
-          tx.update(bookingRef, { cleanerRating: stars });
-          if (!snap.exists()) return;
-          const d = snap.data();
-          // אותו סדר איותים כמו priorReviewCount בחוקים. סדר אחר, או התעלמות
-          // מ-reviewsCount, נותן מונה אחר מזה שהחוק מחשב — וכל דירוג נדחה.
-          const oldCount = Number(d.reviewCount ?? d.reviewsCount ?? d.reviews ?? 0) || 0;
-          const oldRating = d.rating || 0;
-          const newCount = oldCount + 1;
-          const newRating = Math.round(((oldRating * oldCount) + stars) / newCount * 10) / 10;
-          tx.update(cleanerRef, {
-            // ההזמנה שהדירוג שייך לה. החוקים דורשים אותה בכל עדכון דירוג, והמסך
-            // הזה לא נשלח איתה — הטרנזקציה נדחתה, ה-catch הריק הסתיר את זה,
-            // ו-cleanerRating כבר נכתב להזמנה אז אי אפשר היה לדרג שוב.
-            ratedBooking: rateTarget.id,
-            rating: newRating,
-            reviewCount: newCount,
-            reviews: newCount,
-            reviewsCount: newCount,
-          });
-        }));
-      } catch (err) {
-        logError('profile:submitRating', err);
-        // The score still stands on the job, as it did before this was one write.
-        await updateDoc(bookingRef, { cleanerRating: stars });
-      }
-      // The review itself, as the mandatory review on the home screen writes it:
-      // the server counts her 1–2 star reviews from these documents, and a
-      // rating given here was missing from that count (the admin alert at 3).
-      try {
-        await setDoc(doc(db, 'users', rateTarget.cleanerId, 'reviews', rateTarget.id), {
-          authorId: uid, stars, rating: stars, text: '',
-          authorName: userName, clientName: userName, createdAt: new Date().toISOString(),
-        });
-        void notify({ event: 'review_posted', cleanerId: rateTarget.cleanerId, bookingId: rateTarget.id });
-      } catch (err) { logError('profile:submitRating:review', err); }
-      setBookings(prev => prev.map(b =>
-        b.id === rateTarget.id ? { ...b, cleanerRating: stars } : b
-      ));
-    } catch (_) {}
-    setRateTarget(null);
-  };
-
-  const submitCleanerRating = async (stars: number) => {
-    if (!rateTarget) return;
-    setRateModal(false);
-    try {
-      await updateDoc(doc(db, 'bookings', rateTarget.id), { clientRating: stars });
-      setIncomingBks(prev => prev.map(b =>
-        b.id === rateTarget.id ? { ...b, clientRating: stars } : b
-      ));
-    } catch (err) { logError('profile:write', err); }
-    setRateTarget(null);
   };
 
   // Every amount through lib/bookingAmount: what was recorded, never below what
@@ -2953,6 +2872,20 @@ export default function ProfileScreen() {
     setTimeout(() => { chatOpeningRef.current = false; open(); }, 400);
   };
 
+  // From the provider's payment sheet. What cannot be opened is said and logged
+  // without the address: it carries the client's phone and the message.
+  const openFromPaySheet = (url: string) => {
+    Linking.openURL(url).catch(() => {
+      logError('profile:paySheet', 'the link did not open');
+      Alert.alert('', settleWords(lang).openFailed);
+    });
+  };
+  // "Set up now" there: the sheet closes first, then the form opens on the fields.
+  const editFromPaySheet = () => {
+    setPaySheetOpen(false);
+    setTimeout(() => { void openEditProfile(true); }, 400);
+  };
+
   // מגיעים מהתפריט הצדדי: ישר ללשוניות, לא לראש הפרופיל. פעם אחת, כי מעבר בין
   // לשוניות משנה את הגובה ואסור לו להזיז את המסך.
   const profileScrollRef = useRef<ScrollView>(null);
@@ -3025,7 +2958,6 @@ export default function ProfileScreen() {
 
   // compact: the client's history — the website's card, without the cleaning's details.
   const renderBookingCard = (b: any, forCleaner = false, compact = false, extra?: React.ReactNode) => {
-    const alreadyRated = forCleaner ? !!b.clientRating : !!b.cleanerRating;
     const isDone   = b.status === 'done';
     const isActive = b.status === 'active';
     const hasTimes = b.startedAt || b.finishedAt;
@@ -3053,6 +2985,36 @@ export default function ProfileScreen() {
     // Its day has not come: "on my way", "start", "end" and "got the money" are grey, a line says
     // when they open, and a tap says it again (Ofek, 23.12.2026).
     const notYet = forCleaner && !compact && ['confirmed', 'onway', 'active'].includes(b.status) && dayNotYet(b, new Date(nowMs));
+    // The client's own two steps, by the one clock of the screen (23.12.2026,
+    // as on the website). Rating opens once the job is over, not once it is
+    // `done`: a provider who forgets "end" left the client with no way to rate.
+    const now = new Date(nowMs);
+    const w = settleWords(lang);
+    const canPay = !forCleaner && payOffered(b, now);
+    const canRate = !forCleaner && canRateNow(b, now);
+    // Nor is a job called off once its hours are over: until midnight it could be.
+    const overForClient = !forCleaner && jobOver(b, now);
+    // What the client said, until she says the money is here: then it is as it was.
+    // Hers also when more time was added after it — how much was marked and what is
+    // left; his own button asks him for the rest.
+    const saidWay = b.paymentStatus !== 'paid' ? paidWith(b) : null;
+    const saidPaid = !saidWay ? ''
+      : payDone(b) ? (forCleaner ? w.clientPaid(saidWay) : w.youPaid(saidWay))
+      : forCleaner && amountMarked(b) > 0 ? w.clientPaidPart(saidWay, amountMarked(b), amountDue(b)) : '';
+    // This job is to be paid by Bit, PayBox or a transfer and she has left nothing
+    // to pay it to. By what she gave for payments: the phone on her profile may
+    // not be the one in Bit. Only a way her clients are shown (payWaysOf), only
+    // once her own details were read (myPay) — and from her history, only while
+    // a client is still asked to pay. Not when he paid a part another way than the
+    // booked one: that is how he pays. As the website's CleanerDashboard.
+    const payGap = ((): PayWay | null => {
+      const way = b.payment as PayWay;
+      if (!forCleaner || !myPay || !['confirmed', 'onway', 'active', 'done'].includes(b.status)) return null;
+      if (saidWay && saidWay !== way) return null;
+      if (!payWaysOf(myWays, way).includes(way)) return null;
+      if (!detailsMissing(way, { bitLink: myPay.bitLink, payboxLink: myPay.payboxLink, phone: myPay.bitPhone, bankAccount: myPay.bankAccount })) return null;
+      return !payDone(b) && (!compact || payOffered(b, now)) ? way : null;
+    })();
     // The hours booked — what the price is for. The time actually worked is in the
     // start/end/duration chips below.
     const hours = b.hours;
@@ -3358,19 +3320,24 @@ export default function ProfileScreen() {
             </View>
           )}
 
-          {/* Review deadline countdown */}
-          {isDone && !forCleaner && b.reviewRequired && !b.cleanerRating && b.reviewDeadline && (
-            <T style={{ color: '#EF4444', fontSize: 12, textAlign: 'right' }}>
-              {t.reviewDeadlineDays}: {trNow('daysCount', { n: Math.max(0, Math.ceil((new Date(b.reviewDeadline).getTime() - nowMs) / 86400000)) })}
-            </T>
-          )}
-
-          {isDone && !forCleaner && alreadyRated && (
+          {!forCleaner && Number(b.cleanerRating) > 0 && (
             <View style={s.ratedRow}>
               <T style={s.ratedLabel}>{t.ratedLabel}: </T>
               {[1,2,3,4,5].map(i => (
                 <T key={i} style={{ color: i <= b.cleanerRating ? C.gold : C.blueBorder, fontSize: 14 }}>★</T>
               ))}
+            </View>
+          )}
+          {/* "שילמתי" is the client's own mark; "got the money" stays hers (lib/payWays). */}
+          {!!saidPaid && (
+            <View style={s.saidPaid}>
+              <T style={s.saidPaidText}>{saidPaid}</T>
+            </View>
+          )}
+          {!!payGap && (
+            <View style={s.payGap}>
+              <T style={s.payGapText}>{w.addDetails(payGap)}</T>
+              {cardBtn(w.addDetailsBtn, () => overSheet(() => { void openEditProfile(true); }), { backgroundColor: C.blue, width: 'auto', paddingHorizontal: 14 })}
             </View>
           )}
 
@@ -3412,8 +3379,10 @@ export default function ProfileScreen() {
             {forCleaner && !(compact && b.status === 'cancelled') && cardBtn(compact ? t.chatBtn : (t.chatWithClient || "צ'אט"), () => overSheet(() => openCleanerChat(b)), s.cardBtnOutline, s.cardBtnOutlineText)}
             {!forCleaner && canChatWithCleaner(b) && cardBtn(t.chatBtn, () => openBookingChat(b), s.cardBtnOutline, s.cardBtnOutlineText)}
 
-            {/* Rating — רק הלקוח מדרג את המנקה (אין דירוג לקוח) */}
-            {isDone && !forCleaner && !alreadyRated && cardBtn(`${t.rateTitle}`, () => overSheet(() => handleRate(b)), { backgroundColor: C.blue })}
+            {/* Pay, and rate — the client's. Paying opens lib/PaySheet, rating the one
+                window there is for it (lib/RateWindow); רק הלקוח מדרג את המנקה. */}
+            {canPay && cardBtn(b.clientPaidAt ? w.payRest(amountDue(b)) : w.pay(amountDue(b)), () => overSheet(() => setPayTarget(b)), { backgroundColor: C.blue })}
+            {canRate && cardBtn(`${t.rateTitle}`, () => overSheet(() => setRateTarget(b)), { backgroundColor: C.blue })}
 
             {/* Edit — the client's own job on the board, while nobody has taken it.
                 Opens "ניקיון בזמן שלך" with its details (home.tsx, editJobId). */}
@@ -3462,13 +3431,13 @@ export default function ProfileScreen() {
 
             {/* Payment received button */}
             {forCleaner && b.paymentStatus && b.paymentStatus !== 'paid' && ['confirmed', 'onway', 'active', 'done'].includes(b.status) && cardBtn(
-              `${trNow(b.payment === 'bit' ? 'payConfirmBit' : b.payment === 'card' ? 'payConfirmCard' : 'payConfirmCash')}`,
-              () => (notYet ? tellDayNotYet(b, trNow(b.payment === 'bit' ? 'payConfirmBit' : b.payment === 'card' ? 'payConfirmCard' : 'payConfirmCash')) : handlePaymentReceived(b)),
+              gotMoneyLabel(b),
+              () => (notYet ? tellDayNotYet(b, gotMoneyLabel(b)) : handlePaymentReceived(b)),
               notYet ? s.cardBtnNotYet : s.cardBtnOutline, notYet ? s.cardBtnNotYetText : s.cardBtnOutlineText, notYet,
             )}
 
             {/* Cancel button — pending/confirmed/onway, both client and cleaner (כולל דחוף) */}
-            {(forCleaner || !pastDay || b.status === 'pending') && (b.status === 'pending' || b.status === 'confirmed' || b.status === 'onway') && cardBtn(t.cancelBookingBtn, () => handleCancelBooking(b), s.cardBtnCancel, s.cardBtnCancelText)}
+            {(forCleaner || (!pastDay && !overForClient) || b.status === 'pending') && (b.status === 'pending' || b.status === 'confirmed' || b.status === 'onway') && cardBtn(t.cancelBookingBtn, () => handleCancelBooking(b), s.cardBtnCancel, s.cardBtnCancelText)}
           </View>
         </View>
       </View>
@@ -3877,7 +3846,7 @@ export default function ProfileScreen() {
                 pending: '#F59E0B', confirmed: '#8B5CF6', onway: '#F97316', active: '#3B82F6',
               };
               const statusColor = statusColors[b.status] || C.blue;
-              const canCancel = ['pending','confirmed'].includes(b.status);
+              const canCancel = ['pending','confirmed'].includes(b.status) && !jobOver(b, new Date(nowMs));
               return (
                 <>
                   {/* כרטיס פרטים */}
@@ -4033,7 +4002,7 @@ export default function ProfileScreen() {
             <View style={s.roleBadge}>
               <T style={s.roleBadgeText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{isCleaner ? t.cleanerRole : t.clientRole}</T>
             </View>
-            <TouchableOpacity style={s.editProfileBtn} onPress={openEditProfile}>
+            <TouchableOpacity style={s.editProfileBtn} onPress={() => openEditProfile()}>
               <T style={s.editProfileBtnText}>{t.editProfileTitle}</T>
             </TouchableOpacity>
           </View>
@@ -4638,7 +4607,7 @@ export default function ProfileScreen() {
                         const msg = encodeURIComponent(
                           trNow('payReqHello', { name: paySheetClientName }) + '\n' + trNow('payReqBit', { amount: paySheetAmount, phone: cleanerBitPhone, me: userName })
                         );
-                        if (paySheetClientPhone) Linking.openURL(`https://wa.me/972${paySheetClientPhone}?text=${msg}`);
+                        if (paySheetClientPhone) openFromPaySheet(`https://wa.me/972${paySheetClientPhone}?text=${msg}`);
                         else Alert.alert('', t.noClientPhone);
                       }}
                     >
@@ -4646,7 +4615,7 @@ export default function ProfileScreen() {
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={{ ...BTN, backgroundColor: C.blueLight, borderWidth: 1, borderColor: C.blueBorder }}
-                      onPress={() => Linking.openURL('https://www.bitpay.co.il')}
+                      onPress={() => openFromPaySheet('https://www.bitpay.co.il')}
                     >
                       <T style={{ color: C.blue, fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{t.paySheetBitOpen}</T>
                     </TouchableOpacity>
@@ -4654,7 +4623,7 @@ export default function ProfileScreen() {
                 ) : (
                   <View style={{ alignItems: 'center', paddingVertical: 20, gap: 8 }}>
                     <T style={{ color: C.textSub, textAlign: 'center' }}>{t.paySheetBitNoPhone}</T>
-                    <TouchableOpacity onPress={() => { setPaySheetOpen(false); openEditProfile(); }}
+                    <TouchableOpacity onPress={editFromPaySheet}
                       style={{ backgroundColor: C.blue, borderRadius: 10, paddingHorizontal: 20, paddingVertical: 10 }}>
                       <T style={{ color: C.white, fontWeight: '700', textAlign: 'center' }}>{t.setupNow}</T>
                     </TouchableOpacity>
@@ -4683,21 +4652,21 @@ export default function ProfileScreen() {
                     <TouchableOpacity
                       style={{ ...BTN, backgroundColor: '#7C3AED' }}
                       onPress={() => {
-                        const link = cleanerPayboxLink.includes('?')
-                          ? `${cleanerPayboxLink}&amount=${paySheetAmount}`
-                          : `${cleanerPayboxLink}?amount=${paySheetAmount}`;
+                        // Her link as it is: PayBox takes no amount in one (lib/payWays), and
+                        // the message says it. `?amount=` was added here until 23.12.2026.
+                        const link = cleanerPayboxLink;
                         const msg = encodeURIComponent(
                           trNow('payReqHello', { name: paySheetClientName }) + '\n' + trNow('payReqPaybox', { amount: paySheetAmount, link })
                         );
-                        if (paySheetClientPhone) Linking.openURL(`https://wa.me/972${paySheetClientPhone}?text=${msg}`);
-                        else Linking.openURL(link);
+                        if (paySheetClientPhone) openFromPaySheet(`https://wa.me/972${paySheetClientPhone}?text=${msg}`);
+                        else openFromPaySheet(link);
                       }}
                     >
                       <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{t.paySheetPayboxSend} </T>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={{ ...BTN, backgroundColor: '#F3E8FF', borderWidth: 1, borderColor: '#C084FC' }}
-                      onPress={() => Linking.openURL(cleanerPayboxLink)}
+                      onPress={() => openFromPaySheet(cleanerPayboxLink)}
                     >
                       <T style={{ color: '#7C3AED', fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{t.openPaybox}</T>
                     </TouchableOpacity>
@@ -4705,7 +4674,7 @@ export default function ProfileScreen() {
                 ) : (
                   <View style={{ alignItems: 'center', paddingVertical: 20, gap: 8 }}>
                     <T style={{ color: C.textSub, textAlign: 'center' }}>{t.paySheetPayboxNoLink}</T>
-                    <TouchableOpacity onPress={() => { setPaySheetOpen(false); openEditProfile(); }}
+                    <TouchableOpacity onPress={editFromPaySheet}
                       style={{ backgroundColor: '#7C3AED', borderRadius: 10, paddingHorizontal: 20, paddingVertical: 10 }}>
                       <T style={{ color: C.white, fontWeight: '700', textAlign: 'center' }}>{t.setupNow}</T>
                     </TouchableOpacity>
@@ -4755,7 +4724,7 @@ export default function ProfileScreen() {
                           (cleanerBankAccount ? trNow('payReqAccount', { v: cleanerBankAccount }) + '\n' : '') +
                           '\n' + trNow('payReqThanks');
                         const msg = encodeURIComponent(details);
-                        if (paySheetClientPhone) Linking.openURL(`https://wa.me/972${paySheetClientPhone}?text=${msg}`);
+                        if (paySheetClientPhone) openFromPaySheet(`https://wa.me/972${paySheetClientPhone}?text=${msg}`);
                         else Alert.alert('', t.noClientPhone);
                       }}
                     >
@@ -4765,7 +4734,7 @@ export default function ProfileScreen() {
                 ) : (
                   <View style={{ alignItems: 'center', paddingVertical: 20, gap: 8 }}>
                     <T style={{ color: C.textSub, textAlign: 'center' }}>{t.paySheetBankNoDetails}</T>
-                    <TouchableOpacity onPress={() => { setPaySheetOpen(false); openEditProfile(); }}
+                    <TouchableOpacity onPress={editFromPaySheet}
                       style={{ backgroundColor: '#1E3A5F', borderRadius: 10, paddingHorizontal: 20, paddingVertical: 10 }}>
                       <T style={{ color: C.white, fontWeight: '700', textAlign: 'center' }}>{t.setupNow}</T>
                     </TouchableOpacity>
@@ -4785,13 +4754,45 @@ export default function ProfileScreen() {
         </View>
       </Modal>
 
-      <RateModal
-        booking={rateTarget}
-        visible={rateModal}
-        isCleaner={isCleaner}
-        onClose={() => { setRateModal(false); setRateTarget(null); }}
-        onSubmit={isCleaner ? submitCleanerRating : submitRating}
-      />
+      {/* The client's payment sheet and rating window, over the bookings (23.12.2026). */}
+      {payTarget && (
+        <PaySheet
+          b={liveJob(payTarget, bookings)}
+          onClose={() => setPayTarget(null)}
+          onMarked={(msg) => { setPayTarget(null); setNote(msg); }}
+          // The sheet is a Modal of its own: closed first, as overSheet does.
+          onChat={(b) => { setPayTarget(null); setTimeout(() => openBookingChat(b), 400); }}
+        />
+      )}
+      {rateTarget && (
+        <RateWindow
+          b={liveJob(rateTarget, bookings)}
+          onClose={() => setRateTarget(null)}
+          onAlready={() => { setRateTarget(null); setNote(settleWords(lang).rateAlready); }}
+          onDone={(stars) => {
+            const rated = rateTarget;
+            setBookings(prev => prev.map(b => (b.id === rated.id ? { ...b, cleanerRating: stars } : b)));
+            setRateTarget(null);
+            setNote(settleWords(lang).rateSent);
+            // `done` for the question alone: he may rate a job she has not closed yet.
+            // Once the window has slid away: an iPhone shows one at a time.
+            if (shouldOfferRebook({ ...rated, status: 'done' }, stars, bookings)) setTimeout(() => setRebookOffer(rated), 400);
+          }}
+        />
+      )}
+      {/* "Yes": the booking form is on the home screen, which takes the ask when it
+          comes to the front (lib/rebookAsk). The website goes to /home?rebook=<id>. */}
+      {rebookOffer && (
+        <RebookOffer
+          b={rebookOffer}
+          onClose={() => setRebookOffer(null)}
+          onYes={() => {
+            askRebook(rebookOffer.id, Date.now());
+            setRebookOffer(null);
+            setTimeout(() => router.dismissTo('/home'), 400);
+          }}
+        />
+      )}
 
       {/* Cleaner Chat Modal */}
       <Modal visible={chatOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => { setChatOpen(false); if (chatUnsubRef.current) chatUnsubRef.current(); }}>
@@ -4984,7 +4985,7 @@ export default function ProfileScreen() {
             <View style={{ width: 72 }} />
           </View>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-            <ScrollView contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: insets.bottom + 16 }}>
+            <ScrollView ref={editScrollRef} contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: insets.bottom + 16 }}>
 
               {/* תמונת פרופיל — ראשונה, כמו באתר */}
               <View style={{ alignItems: 'center', gap: 12 }}>
@@ -5264,7 +5265,12 @@ export default function ProfileScreen() {
               </View>
 
               {/* אמצעי תשלום */}
-              <View>
+              <View onLayout={(e) => {
+                editPayY.current = e.nativeEvent.layout.y;
+                if (!editToPayRef.current) return;
+                editToPayRef.current = false;
+                setTimeout(showEditPay, 60);
+              }}>
                 <T style={ep.label}>{t.editPaymentLabel}</T>
                 {/* ארבעה כפתורים קטנים בשורה אחת */}
                 <View style={{ flexDirection: 'row-reverse', gap: 6, marginTop: 6 }}>
@@ -5274,6 +5280,10 @@ export default function ProfileScreen() {
                     </TouchableOpacity>
                   ))}
                 </View>
+                {/* Where a client's Bit, PayBox or transfer goes. Gone from here on
+                    15.6.2026, back with the client's payment sheet (23.12.2026). */}
+                <PayDetailsFields ways={editPayment} value={payForm} opened={payOpened} checked={payChecked}
+                  onChange={(k, text) => setPayForm(cur => ({ ...cur, [k]: text }))} />
               </View>
 
               {/* תיק עבודות */}
@@ -5468,7 +5478,8 @@ export default function ProfileScreen() {
         </SafeAreaView>
       </Modal>
 
-
+      {/* The home screen's green line (its Toast), for what was saved in the two windows above. */}
+      <NoteToast text={note} onGone={() => setNote('')} />
     </SafeAreaView>
   );
 }

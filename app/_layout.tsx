@@ -31,6 +31,7 @@ import { translateAccount } from '../lib/translateConsent';
 import { setupNotificationChannels, ensureNotificationChannels } from '../lib/notifChannels';
 import { authRedirect } from '../lib/authRoute';
 import { clearIntent } from '../lib/guestIntent';
+import { askRate } from '../lib/rateAsk';
 
 // Hide the Expo Go push-notification warnings (remote push isn't supported in
 // Expo Go since SDK 53; works in a real build). Avoids the red error overlay.
@@ -222,8 +223,23 @@ export default function RootLayout() {
   // ("Attempted to navigate before mounting the Root Layout component").
   const shown = ready && prefsReady && (!!fontsLoaded || !!fontError);
   const readyRef = useRef(false); // ref לגישה בטוחה מתוך callbacks
+  // `shown`, for the listener of a push tap: it is set up once, before the screens are.
+  const shownRef = useRef(false);
   const pendingNavRef  = useRef<any>(null);   // ניווט מפוש שהגיע לפני מוכנות
   const launchHandledRef = useRef(false);     // טופלה ההתראה שהפעילה את האפליקציה
+  // One tap acts once. The tap that opened the app can come twice: to the listener,
+  // and as "the last response" that is asked for once the app is ready — which also
+  // stays there for the next time it is asked. With the time it was delivered: a
+  // reminder of the phone's own comes again under the same identifier.
+  const handledTapRef = useRef('');
+  const isNewTap = (response: any) => {
+    const n = response?.notification;
+    const tap = `${n?.request?.identifier ?? ''}|${n?.date ?? ''}`;
+    if (tap !== '|' && tap === handledTapRef.current) return false;
+    handledTapRef.current = tap;
+    try { Notifications.clearLastNotificationResponse(); } catch (err) { logError('layout:clearTap', err); }
+    return true;
+  };
 
   // ניווט לפי סוג ההתראה
   const navForNotification = (data: any) => {
@@ -241,9 +257,17 @@ export default function RootLayout() {
       // that is a broadcast FROM the admin to everyone, and a client tapping it
       // was sent to /admin and bounced home (review 20.12.2026).
       router.push('/admin');
+    } else if (data.type === 'booking_done' && data.bookingId) {
+      // The cleaning is over: its rating, in the one window there is for it, on the
+      // home screen (Ofek, 23.12.2026). It led to the bookings, on the tab of the
+      // active ones, where a finished job is not even listed. The ask waits for the
+      // home screen to take it (lib/rateAsk) — through the sign-in too, when there
+      // is nobody signed in. Back to the home screen that is there, not a second one.
+      askRate(String(data.bookingId), Date.now());
+      if (auth.currentUser) router.dismissTo('/home');
+      else router.navigate('/login' as any);
     } else if (typeof data.type === 'string' && data.type.startsWith('booking_')) {
-      // Cancelled, on the way, started, done: the bookings, where the card says
-      // so (and asks for the review once done). These had no case, and a tap
+      // Cancelled, on the way, started: the bookings, where the card says so. These had no case, and a tap
       // left the app on whatever screen it last showed (review 20.12.2026).
       // booking_claimed too (a cleaner took the client's posted job): it now
       // shows there as pending.
@@ -671,11 +695,14 @@ export default function RootLayout() {
     // לחיצה על התראה כשהאפליקציה סגורה/ברקע
     const responseSub = Notifications.addNotificationResponseReceivedListener(response => {
       try {
+        if (!isNewTap(response)) return;
         const content = response.notification.request.content;
         // The title rides along: for a chat message it is the sender's name.
         const data = { ...(content.data as any), _title: content.title || '' };
-        // אם האפליקציה עוד לא מוכנה (נפתחה מהלחיצה) — נשמור ונבצע כשתהיה מוכנה
-        if (!readyRef.current) { pendingNavRef.current = data; return; }
+        // אם האפליקציה עוד לא מוכנה (נפתחה מהלחיצה) — נשמור ונבצע כשתהיה מוכנה.
+        // Until the screens are drawn, not until the sign-in is known: in between, the
+        // navigation threw, and the tap — used up by then — was lost (24.12.2026).
+        if (!shownRef.current) { pendingNavRef.current = data; return; }
         navForNotification(data);
       } catch (_) {}
     });
@@ -694,6 +721,7 @@ export default function RootLayout() {
   // כשהאפליקציה מוכנה — בצע את הניווט מהלחיצה על הפוש (גם cold start)
   useEffect(() => {
     if (!shown) return;
+    shownRef.current = true;
     // 1) ניווט שנשמר ממאזין שרץ לפני מוכנות
     if (pendingNavRef.current) {
       const d = pendingNavRef.current; pendingNavRef.current = null;
@@ -705,7 +733,7 @@ export default function RootLayout() {
     if (!launchHandledRef.current) {
       launchHandledRef.current = true;
       Notifications.getLastNotificationResponseAsync().then((resp: any) => {
-        if (!resp) return;
+        if (!resp || !isNewTap(resp)) return;
         const content = resp?.notification?.request?.content;
         const data = content?.data ? { ...content.data, _title: content.title || '' } : null;
         if (data) setTimeout(() => navForNotification(data), 350);

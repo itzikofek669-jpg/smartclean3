@@ -113,6 +113,18 @@ export const SHARED = [
   // The language a first launch opens in, and the account's after sign-in
   // (21.12.2026): the phone's or the browser's, read the same way on both.
   { name: 'deviceLang',     app: 'lib/deviceLang.ts',     web: 'src/lib/deviceLang.ts' },
+  // The client's banner on a booked cleaning (23.12.2026): how to pay and what
+  // "I paid" writes, when pay and rate open and the banner goes, the one way to
+  // the rating window, and all of its words. The server keeps its own copy of
+  // the ways and the links (worker/notify.js payDetails).
+  { name: 'payWays',        app: 'lib/payWays.ts',        web: 'src/lib/payWays.ts' },
+  { name: 'jobBanner',      app: 'lib/jobBanner.ts',      web: 'src/lib/jobBanner.ts' },
+  { name: 'rateAsk',        app: 'lib/rateAsk.ts',        web: 'src/lib/rateAsk.ts' },
+  { name: 'settleWords',    app: 'lib/settleWords.ts',    web: 'src/lib/settleWords.ts' },
+  // Her own payment details as the edit form holds and saves them (24.12.2026): a copy in each product, compared by nothing until now.
+  { name: 'payForm',        app: 'lib/payForm.ts',        web: 'src/lib/payForm.ts' },
+  // The booking a payment or rating window stands on, as it is now (24.12.2026).
+  { name: 'liveJob',        app: 'lib/liveJob.ts',        web: 'src/lib/liveJob.ts' },
   // The guard itself. Two copies of this script that disagree are two
   // different ideas of what "in step" means.
   { name: 'sharedHash',     app: 'scripts/shared-hash.mjs', web: 'scripts/shared-hash.mjs' },

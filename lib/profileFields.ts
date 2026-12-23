@@ -21,7 +21,7 @@ import { cityFromAddress } from './cityFromAddress';
 export const ALWAYS_PRIVATE = [
   'email', 'address', 'street', 'floor', 'apt', 'apartment', 'addresses', 'savedAddresses',
   'cleanerAddress', 'cleanerFloor', 'cleanerApt',
-  'bitPhone', 'payboxLink', 'bankName', 'bankNum', 'bankBranch', 'bankAccount', 'idPhotoB64',
+  'bitPhone', 'bitLink', 'payboxLink', 'bankName', 'bankNum', 'bankBranch', 'bankAccount', 'idPhotoB64',
 ];
 
 /** A cleaner's number is on her card, and clients call it. A client's is not. */

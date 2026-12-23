@@ -114,12 +114,14 @@ const JOB: Shape = {
     'repostedFrom', 'urgentRequestId', 'origin', 'cleanerReviewText',
     // How many rooms (lib/rooms.ts); shown only through roomsOf().
     'rooms',
+    // How the client says they paid (lib/payWays).
+    'clientPaidWith',
     // urgent requests
     'date', 'dateStr', 'takenBy', 'takenByUid',
   ],
   times: [
     'createdAt', 'onwayAt', 'startedAt', 'finishedAt', 'busyFrom', 'busyUntil', 'reviewDeadline',
-    'cancelledAt', 'takenAt', 'expiresAt',
+    'cancelledAt', 'takenAt', 'expiresAt', 'clientPaidAt', 'clientNoShowAt',
   ],
   loose: [
     'cleanerName', 'clientName', 'notes', 'publicNotes', 'payment', 'addrStreet', 'addrFloor',
@@ -127,7 +129,7 @@ const JOB: Shape = {
   ],
   numbers: [
     'hours', 'pricePerHour', 'total', 'seriesIndex', 'actualHours', 'actualTotal', 'origHours',
-    'origTotal', 'cleanerRating', 'clientRating', 'price', 'maxPrice',
+    'origTotal', 'cleanerRating', 'clientRating', 'price', 'maxPrice', 'clientPaidAmount',
   ],
   booleans: [
     'open', 'isPrivateHouse', 'addrPrivate', 'seriesEnded', 'seriesCancelAll', 'rescheduleOne',
@@ -317,7 +319,7 @@ export function shapeDetails(raw: unknown): BookingDetailsText {
 const PRIVATE_TEXT = [
   'email', 'phone', 'city', 'address', 'street', 'floor', 'apt', 'apartment',
   'cleanerAddress', 'cleanerFloor', 'cleanerApt',
-  'bitPhone', 'payboxLink', 'bankName', 'bankNum', 'bankBranch', 'bankAccount',
+  'bitPhone', 'bitLink', 'payboxLink', 'bankName', 'bankNum', 'bankBranch', 'bankAccount',
 ] as const;
 
 /**

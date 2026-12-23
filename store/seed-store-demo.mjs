@@ -129,10 +129,10 @@ await put(`users/${clientUid}`, { role: 'client', name: 'נועה כהן', city:
 const me = await makeUser(DEMO_CLEANER);
 await put(`users/${me}`, {
   role: 'cleaner', name: 'יעל דהן', city: 'רמת השרון', region: 'center', workAreas: ['center'],
-  types: ['ניקיון רגיל', 'חלונות'], price: 75, rating: 4.9, reviewCount: 42,
+  types: ['ניקיון רגיל', 'חלונות'], price: 75, rating: 4.9, reviewCount: 84,
   // A level as the server would have written it, so the diary does not open on "no level yet".
   level: 'silver',
-  levelStats: { reviews: 42, rating: 4.9, reviews90: 12, rating90: 4.9, jobs: 45, cancels: 1, months: 8 },
+  levelStats: { good: 82, reviews: 84, rating: 4.9, reviews90: 12, rating90: 4.9, jobs: 90, cancels: 1, months: 8 },
   available: true, emailVerified: true, availability: WEEK, availabilitySet: true,
   maxDistance: 25, lat: 32.1461, lng: 34.8394, languages: ['he', 'en'], payment: ['cash', 'bit'],
   bio: 'מנקה כבר 8 שנים בתל אביב והסביבה.',

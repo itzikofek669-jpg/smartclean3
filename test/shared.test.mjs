@@ -120,6 +120,13 @@ const SHARED_PAIRS = [
   ['lib/bookingsAround.ts', 'src/lib/bookingsAround.ts'],
   ['lib/repostCopy.ts', 'src/lib/repostCopy.ts'],
   ['lib/deviceLang.ts', 'src/lib/deviceLang.ts'],
+  // The client's banner: pay, rate, and their words (23.12.2026).
+  ['lib/payWays.ts', 'src/lib/payWays.ts'],
+  ['lib/jobBanner.ts', 'src/lib/jobBanner.ts'],
+  ['lib/rateAsk.ts', 'src/lib/rateAsk.ts'],
+  ['lib/settleWords.ts', 'src/lib/settleWords.ts'],
+  ['lib/payForm.ts', 'src/lib/payForm.ts'],
+  ['lib/liveJob.ts', 'src/lib/liveJob.ts'],
   ['lib/navigate.ts',      'src/lib/navigate.ts'],
   ['scripts/shared-hash.mjs', 'scripts/shared-hash.mjs'],
   ['firestore.rules',      'firestore.rules'],
@@ -195,4 +202,8 @@ test('both products hide the same profile fields', crossRepo, () => {
   assert.deepEqual(app, site, 'the two products disagree about which profile fields are private');
   // And the list is not quietly empty.
   assert.ok(app.always.includes('email') && app.client.includes('phone'));
+  // How she is paid: left out of the list, it lands on her public profile.
+  for (const k of ['bitPhone', 'bitLink', 'payboxLink', 'bankName', 'bankNum', 'bankBranch', 'bankAccount']) {
+    assert.ok(app.always.includes(k), `${k} belongs in the private half`);
+  }
 });

@@ -26,6 +26,7 @@ import { windowWithAskedHours } from '../lib/bookingAmount';
 import { addBookingToCalendar, removeBookingFromCalendar } from '../lib/calendarSync';
 import { logError } from '../lib/logError';
 import { BitCard } from '../lib/BitCard';
+import { NoteToast } from '../lib/NoteToast';
 import { notify } from '../lib/notify';
 import { SeriesApproveBox, useOwnBusyWindows } from '../lib/SeriesUI';
 import { isRecurring } from '../lib/recurringSeries';
@@ -110,6 +111,8 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
   const shownId                       = chatId || loaded.chatId;
   const messages                      = loaded.chatId === shownId ? loaded.list : NO_MESSAGES;
   const [text, setText]               = useState('');
+  // "Marked as paid", from the Bit card (lib/NoteToast).
+  const [note, setNote] = useState('');
   const [selectedMsgs, setSelectedMsgs] = useState<Set<string>>(new Set());
   const [msgSelecting, setMsgSelecting] = useState(false);
   const [deleting, setDeleting]       = useState(false);
@@ -545,6 +548,9 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
   // BackHandler: with messages selected it closed the whole chat instead of
   // clearing the selection (review).
   const requestClose = () => { if (msgSelecting) cancelSelection(); else onClose(); };
+  // The Bit cards that follow their booking (lib/BitCard): the last ten, as on
+  // the website. Each is a read; an older booking is paid from "my bookings".
+  const followedBits = new Set(messages.filter((m: any) => m.type === 'bit_payment' && m.fromUid === myUid).slice(-10).map((m: any) => m.id));
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={requestClose}>
@@ -713,7 +719,8 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                   onPress={() => handleTap(m.id)}
                   // Only her own can be picked; as one element, the other side's hid
                   // what is inside them from VoiceOver: the recording, the photo, "show original".
-                  accessible={isMe}
+                  // Nor her own Bit card: "pay" is a button on it (23.12.2026).
+                  accessible={isMe && m.type !== 'bit_payment'}
                   style={{
                     alignItems: isMe ? 'flex-end' : 'flex-start',
                     backgroundColor: isSelected ? 'rgba(239,68,68,0.12)' : 'transparent',
@@ -757,7 +764,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                       </T>
                     </TouchableOpacity>
                   ) : m.type === 'bit_payment' ? (
-                    <BitCard m={m} mine={isMe} />
+                    <BitCard m={m} mine={isMe} follow={followedBits.has(m.id)} selecting={msgSelecting} onNote={setNote} />
                   ) : (
                     <View style={[cs.bubble, isMe ? cs.bubbleMe : cs.bubbleOther]}>
                       {isMe ? (
@@ -820,6 +827,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
             </View>
           )}
         </KeyboardAvoidingView>
+        <NoteToast text={note} onGone={() => setNote('')} />
 
         {/* מציג תמונה במסך מלא */}
         <Modal visible={!!viewerUri} transparent animationType="fade" onRequestClose={() => setViewerUri(null)}>
