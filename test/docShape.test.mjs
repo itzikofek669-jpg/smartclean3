@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   shapeCleaner, shapeJob, shapeChat, shapeReview, shapeDetails, shapePrivateProfile, shapeOwnProfile,
-  shapeReport, shapeClaim, avatarUri,
+  shapeReport, shapeClaim, avatarUri, newestReviews, reviewDate,
 } from '../.tsbuild/docShape.mjs';
 import { resolveRole } from '../.tsbuild/resolveRole.mjs';
 import { getCoordsForCleaner, hasKnownPlace } from '../.tsbuild/jobUtils.mjs';
@@ -428,4 +428,15 @@ test('a well-formed own profile reads on the home screen exactly as before', () 
   assert.equal(resolveRole({ exists: true, data: shapeOwnProfile(client, {}) }), 'client');
   // A document that is there but empty is still an answer, and still a client.
   assert.equal(resolveRole({ exists: true, data: shapeOwnProfile({}, {}) }), 'client');
+});
+
+test('reviews: newest first, and one with no readable date, or a date ahead, goes last', () => {
+  const list = [
+    { id: 'odd', createdAt: 'zzz' }, { id: 'old', createdAt: '2026-01-05T10:00:00.000Z' }, { id: 'ahead', createdAt: '9999-01-01' },
+    { id: 'older-field', date: '2026-03-01T10:00:00.000Z' }, { id: 'new', createdAt: '2026-06-01T10:00:00.000Z' }, { id: 'none' }, { id: 'map', createdAt: { x: 1 } },
+  ];
+  assert.deepEqual(newestReviews(list).map((r) => r.id), ['new', 'older-field', 'old', 'odd', 'ahead', 'none', 'map']);
+  assert.equal(list[0].id, 'odd');   // the list it was given is left as it was
+  for (const r of [{ createdAt: 'zzz' }, { createdAt: '9999-01-01' }, { createdAt: 5 }, {}, null, undefined]) assert.equal(reviewDate(r), null);
+  assert.equal(reviewDate({ createdAt: '2026-06-01T10:00:00.000Z' }).toISOString(), '2026-06-01T10:00:00.000Z');
 });

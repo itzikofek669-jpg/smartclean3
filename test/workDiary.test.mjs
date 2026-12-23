@@ -335,5 +335,5 @@ test('a job past midnight: its bar stops at the grid\'s last hour, and its time 
   const app = readFileSync(new URL('../app/diary.tsx', import.meta.url), 'utf8');
   assert.equal((app.match(/diarySpan\(it, endH \* 60\)/g) || []).length, 2);
   assert.doesNotMatch(app, /top\(s \+ it\.hours \* 60\)/);
-  assert.match(app, /\{it\.startTime\}–\{end\}/);
+  assert.match(app, /\$\{it\.startTime\}–\$\{end\}/);
 });

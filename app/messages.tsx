@@ -142,7 +142,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
       query(collection(db, 'bookings'), where('cleanerId', '==', myUid)),
       snap => {
         const mine = snap.docs
-          .map(d => ({ id: d.id, ...(d.data() as any) }))
+          .map(d => ({ ...(d.data() as any), id: d.id }))
           .filter(b => b.clientUid === otherUid && awaitsMyApproval(b, myUid))
           .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
         const first = mine[0] ?? null;
@@ -197,7 +197,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
         const mine = await myBookingsAround(myUid, b.bookingDate);
         const win = bookingBusyWindow(b);
         const clash = win && mine.some(d => {
-          const x: any = { id: d.id, ...d.data() };
+          const x: any = { ...d.data(), id: d.id };
           if (x.id === b.id || !occupiesCleanerTime(x)) return false;
           const xw = bookingBusyWindow(x);
           // With the hours she has asked that job's client to add (23.12.2026):
@@ -274,7 +274,9 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
     }
     const q = query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc'));
     const unsub = onSnapshot(q, snap => {
-      setLoaded({ chatId, list: snap.docs.map(d => ({ id: d.id, ...d.data() })) });
+      // The document's own id last: the other side writes the message, and two with
+      // one stored `id` broke the keyed list (23.12.2026, test/docIds.test.mjs).
+      setLoaded({ chatId, list: snap.docs.map(d => ({ ...d.data(), id: d.id })) });
       // Read only with the app in front: Android keeps this listener running
       // in the background, and a message that came then lost its unread mark
       // and its badge (audit 22.11.2026).

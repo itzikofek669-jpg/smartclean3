@@ -19,7 +19,7 @@
 // titles the block in her day and week and goes nowhere else — the busy hours
 // clients see carry a date and hours only.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
+import { PixelRatio,
   View, ScrollView, TouchableOpacity, Modal, Alert, Platform, StatusBar, KeyboardAvoidingView, type LayoutChangeEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -107,7 +107,9 @@ function Label({ C, children }: { C: AppColors; children: React.ReactNode }) {
 }
 
 export default function DiaryScreen() {
-  const { t, lang } = useLanguage();
+  const { t, lang, textScale } = useLanguage();
+  // The size the words really have: the app's own text size times the phone's.
+  const k = textScale * PixelRatio.getFontScale();
   const rtl = lang === 'he' || lang === 'ar';
   const tt = t as any;
   const C = useAppColors();
@@ -140,10 +142,10 @@ export default function DiaryScreen() {
     if (!uid) return;
     const unsubs = [
       onSnapshot(collection(db, 'users', uid, 'diary'),
-        snap => { setLoadError(false); setEntries(snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))); setEntriesIn(true); },
+        snap => { setLoadError(false); setEntries(snap.docs.map(d => ({ ...(d.data() as any), id: d.id }))); setEntriesIn(true); },
         err => { logError('diary:entries', err); setLoadError(true); setEntriesIn(true); }),
       onSnapshot(query(collection(db, 'bookings'), where('cleanerId', '==', uid)),
-        snap => { setAppJobs(snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))); setJobsIn(true); },
+        snap => { setAppJobs(snap.docs.map(d => ({ ...(d.data() as any), id: d.id }))); setJobsIn(true); },
         err => { logError('diary:bookings', err); setJobsIn(true); }),
       onSnapshot(doc(db, 'users', uid), snap => { setMe(snap.data() || null); setMeIn(true); }, err => { logError('diary:me', err); setMeIn(true); }),
     ];
@@ -452,10 +454,18 @@ export default function DiaryScreen() {
             const h = Math.max(26, top(shown) - top(s) - 4);
             const { lane, lanes: n } = lanes[i];
             const tall = h >= 60;
+            // Half an hour holds one line, and the hours took it: what she wrote
+            // the block is for was drawn under them, cut off (Ofek, 23.12.2026).
+            // There the two share the line.
+            const short = h < 40;
+            // Beside another one there is no room for both: the hours are on the axis.
+            const noHours = short && n > 1 && it.kind === 'private';
             // A block by its own line, or "name · line" from before 9.12 (lib/workDiary).
             const title = it.kind === 'private' ? (it.title || (tt.diaryPrivateTitle ?? 'עבודה פרטית'))
               : it.kind === 'free' ? (tt.diaryFreeTag ?? 'פנוי · פורסם')
               : `${it.title || '—'}${it.place ? ` · ${cityOf(t, it.place)}` : ''}`;
+            // What a block is for, on as many lines as it has room for, up to three.
+            const titleLines = it.kind === 'private' && tall ? Math.max(1, Math.min(3, Math.floor((h - 12 - 36 * k) / (19 * k)))) : 1;
             const rooms = it.kind === 'app' ? roomsById.get(it.id) : null;
             // A job taken and not yet done says "אושר": it said "דרך האפליקציה",
             // which is no state, and untrue on the website (21.12.2026).
@@ -466,25 +476,27 @@ export default function DiaryScreen() {
               <TouchableOpacity
                 key={it.kind + it.id}
                 accessibilityRole="button"
+                accessibilityLabel={noHours ? `${it.startTime}–${end} ${title}` : undefined}
                 disabled={it.kind === 'free'}
                 onPress={() => pressItem(it)}
                 style={{
                   position: 'absolute', top: top(s) + 2, height: h, right: `${(lane / n) * 100}%` as `${number}%`, width: `${100 / n}%` as `${number}%`, paddingHorizontal: 2,
                 }}
               >
-                <View style={{ flex: 1, borderRadius: 12, ...(cut ? { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 } : null), backgroundColor: look.bg, borderWidth: look.dashed ? 1 : 0, borderStyle: look.dashed ? 'dashed' : 'solid', borderColor: '#A3A19A', paddingHorizontal: 10, paddingVertical: tall ? 7 : 3, gap: 2, overflow: 'hidden' }}>
+                <View style={{ flex: 1, borderRadius: 12, ...(cut ? { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 } : null), backgroundColor: look.bg, borderWidth: look.dashed ? 1 : 0, borderStyle: look.dashed ? 'dashed' : 'solid', borderColor: '#A3A19A', paddingHorizontal: 10, paddingVertical: tall ? 7 : short ? 0 : 3, justifyContent: short ? 'center' : 'flex-start', gap: 2, overflow: 'hidden' }}>
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                     <T style={{ fontSize: 11, color: look.fg, fontWeight: '700' }} numberOfLines={1}>
-                      {it.kind === 'private' ? '🔒 ' : it.series ? '🔁 ' : ''}{'\u202A'}{it.startTime}–{end}{'\u202C'}
+                      {it.kind === 'private' ? '🔒 ' : it.series ? '🔁 ' : ''}{noHours ? '' : `\u202A${it.startTime}–${end}\u202C`}
                     </T>
+                    {short && <T style={{ flex: 1, fontSize: 13, color: look.fg, fontWeight: '900', textAlign: 'right' }} numberOfLines={1}>{title}</T>}
                     {it.kind === 'app' && it.price != null && <T style={{ fontSize: 13, color: look.fg, fontWeight: '900' }}>₪{it.price}</T>}
                   </View>
-                  <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                    <T style={{ flexShrink: 1, fontSize: 14, color: look.fg, fontWeight: '900', textAlign: 'right' }} numberOfLines={1}>{title}</T>
+                  {!short && <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <T style={{ flexShrink: 1, fontSize: 14, color: look.fg, fontWeight: '900', textAlign: 'right' }} numberOfLines={titleLines}>{title}</T>
                     {it.kind === 'app' && it.status === 'pending' && (
                       <T style={{ fontSize: 11, color: '#fff', fontWeight: '800', backgroundColor: C.orange, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 2, overflow: 'hidden' }}>{tt.diaryToApprove ?? 'לאישור'} ›</T>
                     )}
-                  </View>
+                  </View>}
                   {tall && !!sub && <T style={{ fontSize: 11, color: look.fg, opacity: 0.8, textAlign: 'right' }} numberOfLines={1}>{sub}</T>}
                 </View>
               </TouchableOpacity>

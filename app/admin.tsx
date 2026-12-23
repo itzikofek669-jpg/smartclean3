@@ -146,7 +146,10 @@ export default function AdminScreen() {
     // 21.12.2026).
     const showUsers = () => setUsers(latestPub.map(u => ({ ...u, ...shapePrivateProfile(privateByUid.get(u.uid)) })));
     const unsubUsers = onSnapshot(collection(db, 'users'), snap => {
-      latestPub = snap.docs.map(d => ({ uid: d.id, ...shapeCleaner(d.data()) }));
+      // The document's own id last, in every list here: a stored `uid` or `id` field
+      // stood in for it, and the buttons acted on another account, or on nothing
+      // (23.12.2026, test/docIds.test.mjs).
+      latestPub = snap.docs.map(d => ({ ...shapeCleaner(d.data()), uid: d.id }));
       showUsers();
       setLoading(false);
       const missing = latestPub.filter(u => !privateByUid.has(u.uid));
@@ -161,10 +164,10 @@ export default function AdminScreen() {
       query(collection(db, 'bookings'), orderBy('createdAt', 'desc'), limit(300)),
       // Without the old copies of jobs their clients edited: an edit is not a
       // cancellation, and each one counted as a cancelled booking here.
-      snap => setBookings(snap.docs.map(d => ({ id: d.id, ...shapeJob(d.data()) })).filter((b: any) => !replacedByEdit(b)))
+      snap => setBookings(snap.docs.map(d => ({ ...shapeJob(d.data()), id: d.id })).filter((b: any) => !replacedByEdit(b)))
     );
     const unsubPromo = onSnapshot(collection(db, 'promoCodes'), snap => {
-      setPromoCodes(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      setPromoCodes(snap.docs.map(d => ({ ...d.data(), id: d.id })));
     });
     const unsubReports = onSnapshot(
       query(collection(db, 'reports'), orderBy('createdAt', 'desc')),

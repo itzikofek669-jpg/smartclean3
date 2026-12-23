@@ -40,14 +40,16 @@ const hhmm = (h: number) => `${String(Math.floor(h)).padStart(2, '0')}:${h % 1 ?
 
 /**
  * Her stored busy slots with the visits being moved left out: a visit's own
- * hour is not a clash with its new one (10:00 → 11:00 the same day).
+ * hour is not a clash with its new one (10:00 → 11:00 the same day). A private
+ * block of hers (`p`, from her diary) is never the visit's own, whatever minute
+ * it starts at: it stays when the visit goes (23.12.2026).
  */
 export function slotsExcept(slots: unknown, moving: MovingVisit[]): unknown[] {
   if (!Array.isArray(slots)) return [];
   return slots.filter((raw) => {
-    const x = raw as { date?: unknown; s?: unknown; from?: unknown } | null;
+    const x = raw as { date?: unknown; s?: unknown; from?: unknown; p?: unknown } | null;
     if (!x) return false;
-    return !moving.some((v) => (x.date === v.bookingDate && Number(x.s) === minutesOfTime(v.startTime))
+    return !!x.p || !moving.some((v) => (x.date === v.bookingDate && Number(x.s) === minutesOfTime(v.startTime))
       || (!!v.busyFrom && x.from === v.busyFrom));
   });
 }

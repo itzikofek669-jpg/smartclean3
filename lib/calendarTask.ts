@@ -29,7 +29,8 @@
 import * as TaskManager from 'expo-task-manager';
 import * as Notifications from 'expo-notifications';
 import { removeBookingFromCalendar } from './calendarSync';
-import { readCalendarRemovals, extractPushData } from './calendarPush';
+import { readCalendarRemovals, readBookingMoves, extractPushData } from './calendarPush';
+import { dropDayBefore, moveDayBefore } from './dayBeforeReminder';
 import { logError } from './logError';
 
 export const CALENDAR_PUSH_TASK = 'calendar-remove-on-cancel';
@@ -39,8 +40,14 @@ TaskManager.defineTask(CALENDAR_PUSH_TASK, async ({ data, error }) => {
     logError('calendarTask:delivery', error);
     return;
   }
+  const push = extractPushData(data);
   // Several at once for visits of a regular cleaning called off together.
-  const removals = readCalendarRemovals(extractPushData(data));
+  const removals = readCalendarRemovals(push);
+  // The phone's own "cleaning tomorrow" is not left to ring for a day the
+  // cleaning was moved from, or for one that was called off (23.12.2026). First:
+  // the calendar below may take its time, or be refused.
+  for (const move of readBookingMoves(push)) await moveDayBefore(move);
+  for (const removal of removals) await dropDayBefore(removal.bookingId);
   // Not for us — a chat push, a broadcast, anything else. Silence is correct.
   for (const removal of removals) {
     try {

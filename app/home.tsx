@@ -117,6 +117,7 @@ import { lookUpStreet, lookUpTown } from '../lib/townLookup';
 import { filterBoard, nearestCity } from '../lib/jobSearch';
 import { notify } from '../lib/notify';
 import { SeriesPreview, SeriesDateChips, seriesHeadline } from '../lib/SeriesUI';
+import { askToRemind } from '../lib/dayBeforeReminder';
 import { isRecurring } from '../lib/recurringSeries';
 import { devicePosition } from '../lib/devicePosition';
 import { JobPhotosField, jobPhotosOf, pickPhotoUri } from '../lib/JobPhotos';
@@ -130,7 +131,7 @@ import {
 } from '../lib/jobUtils';
 import { busyUntilNow, compareCleaners, compareJobs, isAvailableNow, rotationRank } from '../lib/displayOrder';
 import { isUrgentRequestLive, releasedByMe, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, hourOfTime, urgentEditContext, urgentPushPlan, urgentAlertedAfter, liveUrgentEdit, urgentAlertOutcome, urgentPushQuiet, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, israelNow, urgentExpiresAt, expiryOf, slotOf, urgentBackOut, UrgentEditContext } from '../lib/urgentRequest';
-import { bookingHoldsHours, endDateOf, startDateOf, requestsOverlap, type DatedRequest } from '../lib/bookingSlot';
+import { bookingHoldsHours, startsLater, endDateOf, startDateOf, requestsOverlap, type DatedRequest } from '../lib/bookingSlot';
 import { unansweredPast } from '../lib/bookingTabs';
 import { claimUpdate, occupiesCleanerTime, pendingSlotMissed, pendingSlotExpired, expiryUpdate, rejectionUpdate, isBoardJobOfferable, busySlotOf, declinedByCleaner } from '../lib/bookingActions';
 import { daysAround, diaryBusySlots, todayYmd, type DiaryEntry } from '../lib/workDiary';
@@ -169,7 +170,7 @@ import { logError } from '../lib/logError';
 import { pendingExtension, bookingAmount, termsBeforeExtension, windowWithAskedHours } from '../lib/bookingAmount';
 import { ExtensionAskSheet } from '../lib/JobExtensionUI';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
-import { shapeCleaner, shapeJob, shapeChat, shapeReview, shapeDetails, shapeOwnProfile } from '../lib/docShape';
+import { newestReviews, reviewDate, shapeCleaner, shapeJob, shapeChat, shapeReview, shapeDetails, shapeOwnProfile } from '../lib/docShape';
 import { IncomingText } from '../lib/IncomingText';
 import { TRANSLATE_LAST } from '../lib/chatTranslate';
 import { useStickToEnd } from '../lib/useStickToEnd';
@@ -747,7 +748,7 @@ async function holdsThatHour(uid: string, job: any): Promise<boolean> {
   // The day either side too: a job tonight can run into tomorrow morning.
   const mine = await myBookingsAround(uid, job.bookingDate);
   return mine.some((d) => {
-    const other: any = { id: d.id, ...d.data() };
+    const other: any = { ...d.data(), id: d.id };
     if (other.id === job.id || !occupiesCleanerTime(other)) return false;
     const otherWin = bookingBusyWindow(other);
     // With the hours she has asked that job's client to add (23.12.2026): they
@@ -831,11 +832,12 @@ const JobMapMarker = React.memo(function JobMapMarker({ id, lat, lng, urgent, is
 
 function Stars({ rating, size = 13 }: { rating: number; size?: number }) {
   const C = useAppColors();
-  const { isRTL } = useLanguage();
+  const { highContrast } = useLanguage();
   return (
     <View style={{ flexDirection: 'row-reverse', gap: 1 }}>
+      {/* High contrast: the empty ones are drawn as outlines — black beside dark brown, all five looked full. */}
       {[1,2,3,4,5].map(i => (
-        <T key={i} style={{ color: i <= Math.round(rating) ? C.gold : C.grayBorder, fontSize: size }}>★</T>
+        <T key={i} style={{ color: i <= Math.round(rating) ? C.gold : C.grayBorder, fontSize: size }}>{highContrast && i > Math.round(rating) ? '☆' : '★'}</T>
       ))}
     </View>
   );
@@ -1124,21 +1126,25 @@ function ReviewsModal({ cleaner, visible, onClose }: any) {
   const s = createS(C);
   const insets = useSafeAreaInsets();
   const [loadedReviews, setLoadedReviews] = React.useState<any[]>([]);
+  const [state, setState] = React.useState<'loading' | 'ready' | 'failed'>('loading');
+  const [attempt, setAttempt] = React.useState(0);
   React.useEffect(() => {
     if (!visible || !cleaner?.id) { setLoadedReviews([]); return; }
     let alive = true;
+    setState('loading');
     (async () => {
       try {
         const snap = await getDocs(collection(db, 'users', cleaner.id, 'reviews'));
         // Text as text (lib/docShape): the client who wrote a review can put a
         // map in its text or name, and printing it threw (security review, 21.12.2026).
-        const arr = snap.docs.map(d => shapeReview(d.data()) as any)
-          .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-        if (alive) setLoadedReviews(arr);
-      } catch (_) { if (alive) setLoadedReviews([]); }
+        // With no connection the read does not fail: it answers "none", from the cache.
+        if (snap.empty && snap.metadata.fromCache) throw new Error('reviews: no connection');
+        const arr = newestReviews(snap.docs.map(d => shapeReview(d.data()) as any));
+        if (alive) { setLoadedReviews(arr); setState('ready'); }
+      } catch (_) { if (alive) { setLoadedReviews([]); setState('failed'); } }
     })();
     return () => { alive = false; };
-  }, [visible, cleaner?.id]);
+  }, [visible, cleaner?.id, attempt]);
   if (!cleaner) return null;
   const reviewsToShow = loadedReviews.length > 0 ? loadedReviews : (cleaner.reviewsList || []);
   return (
@@ -1155,14 +1161,24 @@ function ReviewsModal({ cleaner, visible, onClose }: any) {
             <Stars rating={cleaner.rating} size={24} />
             <T style={s.ratingBigCount}>{loadedReviews.length > 0 ? loadedReviews.length : cleaner.reviews} {t.reviewsSuffix}</T>
           </View>
+          {reviewsToShow.length === 0 && (
+            <T style={{ fontSize: 13, color: C.textSub, textAlign: 'center' }}>
+              {state === 'loading' ? (t as any).reviewsLoading : state === 'failed' ? (t as any).reviewsFailed : Number(cleaner.reviews) > 0 ? (t as any).reviewsNoText : (t as any).noReviewsYet}
+            </T>
+          )}
+          {state === 'failed' && (
+            <TouchableOpacity style={s.allReviewsBtn} onPress={() => setAttempt((n) => n + 1)} accessibilityRole="button">
+              <T style={s.allReviewsBtnText}>{(t as any).tryAgainBtn}</T>
+            </TouchableOpacity>
+          )}
           {reviewsToShow.map((r: any, i: number) => {
             const rName = r.name || r.clientName || r.authorName || t.clientWord || 'לקוח';
-            const rDate = r.createdAt || r.date ? new Date(r.createdAt || r.date).toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+            const rDate = reviewDate(r)?.toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }) ?? '';
             return (
             <View key={i} style={s.reviewCard}>
               <View style={s.reviewTop}>
                 <View style={{ flex: 1 }}>
-                  <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <T style={s.reviewName}>{rName}</T>
                     {!!rDate && <T style={{ fontSize: 11, color: C.textSub }}>{rDate}</T>}
                   </View>
@@ -1274,6 +1290,9 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
   const [loadedReviews, setLoadedReviews] = React.useState<any[]>([]);
   const scrollRef = React.useRef<ScrollView>(null);
   const reviewsY = React.useRef(0);
+  const [reviewsState, setReviewsState] = React.useState<'loading' | 'ready' | 'failed'>('loading');
+  const [reviewsTry, setReviewsTry] = React.useState(0);
+  const movedByHand = React.useRef(false);
   // The photo isn't on the cleaner document any more — see lib/useAvatar.
   const avatarUri = useAvatar(cleaner?.uid || cleaner?.id, cleaner);
   // Nor is the gallery: it lives in userPortfolios/{uid} so the cleaner LIST
@@ -1291,28 +1310,33 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
   }, [visible, cleaner?.uid, cleaner?.id, visitor]);
   // כשנפתח מלחיצה על ביקורת בכרטיס — לגלול אל חלק הביקורות
   React.useEffect(() => {
+    // Again once the reviews are in: until then the page may be too short to
+    // reach them. Not after the client has scrolled it.
     if (visible && initialShowReviews) {
       const id = setTimeout(() => {
-        scrollRef.current?.scrollTo({ y: Math.max(0, reviewsY.current - 12), animated: true });
+        if (!movedByHand.current) scrollRef.current?.scrollTo({ y: Math.max(0, reviewsY.current - 12), animated: true });
       }, 450);
       return () => clearTimeout(id);
     }
-  }, [visible, initialShowReviews, cleaner?.id]);
+  }, [visible, initialShowReviews, cleaner?.id, reviewsState]);
+  React.useEffect(() => { movedByHand.current = false; }, [visible, cleaner?.id]);
   React.useEffect(() => {
     if (!visible || !cleaner?.id || visitor) { setLoadedReviews([]); return; }
     let alive = true;
+    setReviewsState('loading');
     (async () => {
       try {
         const snap = await getDocs(collection(db, 'users', cleaner.id, 'reviews'));
         // Text as text (lib/docShape): the client who wrote a review can put a
         // map in its text or name, and printing it threw (security review, 21.12.2026).
-        const arr = snap.docs.map(d => shapeReview(d.data()) as any)
-          .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-        if (alive) setLoadedReviews(arr);
-      } catch (_) { if (alive) setLoadedReviews([]); }
+        // With no connection the read does not fail: it answers "none", from the cache.
+        if (snap.empty && snap.metadata.fromCache) throw new Error('reviews: no connection');
+        const arr = newestReviews(snap.docs.map(d => shapeReview(d.data()) as any));
+        if (alive) { setLoadedReviews(arr); setReviewsState('ready'); }
+      } catch (_) { if (alive) { setLoadedReviews([]); setReviewsState('failed'); } }
     })();
     return () => { alive = false; };
-  }, [visible, cleaner?.id, visitor]);
+  }, [visible, cleaner?.id, visitor, reviewsTry]);
   if (!cleaner) return null;
   const reviewsToShow = loadedReviews.length > 0 ? loadedReviews : (cleaner.reviewsList || []);
   return (
@@ -1323,7 +1347,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
           <T style={s.profileHeaderTitle}>{t.cleanerProfileTitle}</T>
           <View style={{ width: 72 }} />
         </View>
-        <ScrollView ref={scrollRef} contentContainerStyle={{ paddingBottom: insets.bottom + 100 }}>
+        <ScrollView ref={scrollRef} onScrollBeginDrag={() => { movedByHand.current = true; }} contentContainerStyle={{ paddingBottom: insets.bottom + 100 }}>
           <View style={s.profileHero}>
             <View style={s.profileAvatar}>
               {(() => {
@@ -1476,17 +1500,28 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
           <View style={s.profileSection} onLayout={e => { reviewsY.current = e.nativeEvent.layout.y; }}>
             <View style={{ flexDirection: 'row-reverse', justifyContent: 'center', alignItems: 'center', marginBottom: 12, gap: 10 }}>
               <T style={s.profileSectionTitle}>{t.reviewsSuffix} ({loadedReviews.length > 0 ? loadedReviews.length : cleaner.reviews})</T>
-              <TouchableOpacity onPress={() => setShowReviews(true)}><T style={s.seeAllBtn}>{t.seeAllBtn}</T></TouchableOpacity>
+              {/* Only over reviews there are: it opened an empty window. */}
+              {reviewsToShow.length > 0 && <TouchableOpacity onPress={() => setShowReviews(true)}><T style={s.seeAllBtn}>{t.seeAllBtn}</T></TouchableOpacity>}
             </View>
             <Stars rating={cleaner.rating} size={20} />
+            {reviewsToShow.length === 0 && (
+              <T style={{ marginTop: 8, fontSize: 13, color: C.textSub, textAlign: 'center' }}>
+                {reviewsState === 'loading' ? (t as any).reviewsLoading : reviewsState === 'failed' ? (t as any).reviewsFailed : Number(cleaner.reviews) > 0 ? (t as any).reviewsNoText : (t as any).noReviewsYet}
+              </T>
+            )}
+            {reviewsState === 'failed' && (
+              <TouchableOpacity style={s.allReviewsBtn} onPress={() => setReviewsTry((n) => n + 1)} accessibilityRole="button">
+                <T style={s.allReviewsBtnText}>{(t as any).tryAgainBtn}</T>
+              </TouchableOpacity>
+            )}
             {reviewsToShow.slice(0, 3).map((r: any, i: number) => {
               const rName = r.name || r.clientName || r.authorName || t.clientWord || 'לקוח';
-              const rDate = r.createdAt || r.date ? new Date(r.createdAt || r.date).toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+              const rDate = reviewDate(r)?.toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }) ?? '';
               return (
               <View key={i} style={[s.reviewCard, { marginTop: 10 }]}>
                 <View style={s.reviewTop}>
                     <View style={{ flex: 1 }}>
-                    <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                       <T style={s.reviewName}>{rName}</T>
                       {!!rDate && <T style={{ fontSize: 11, color: C.textSub }}>{rDate}</T>}
                     </View>
@@ -3293,34 +3328,10 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
           }, { merge: true });
         } catch (err) { logError('home:write', err); }
       }
-      // ── Schedule day-before local reminder ──────────────────────────────
-      try {
-         
-        const Notifs = require('expo-notifications');
-        // The handler stays the app's own (app/_layout.tsx). One was installed
-        // here on every booking, replacing it for the rest of the session — and
-        // with it the rules about chat messages and the open conversation.
-        // Alerts switched off: no reminder either — the only push that still
-        // comes is a cancelled booking (Ofek, 30.11.2026).
-        const me = await getDoc(doc(db, 'users', auth.currentUser?.uid || '_')).catch(() => null);
-        const optedOut = me?.data()?.pushOptOut === true;
-        const { status } = optedOut ? { status: 'off' } : await Notifs.requestPermissionsAsync();
-        if (status === 'granted') {
-          const reminderDate = new Date(bookingDate);
-          reminderDate.setDate(reminderDate.getDate() - 1);
-          reminderDate.setHours(10, 0, 0, 0);
-          if (reminderDate > new Date()) {
-            await Notifs.scheduleNotificationAsync({
-              content: {
-                title: trNow('reminderTomorrowTitle', { name: cleaner.name }),
-                body:  trNow('reminderTomorrowBody', { time: startTimeStr, address: addressText(address, trLang()) }),
-                sound: true,
-              },
-              trigger: { date: reminderDate } as any,
-            });
-          }
-        }
-      } catch (_) {}
+      // ── The day-before local reminder ───────────────────────────────────
+      // Only the permission here: it is set once the provider approves, and
+      // follows the booking from then on (lib/dayBeforeReminder, app/_layout.tsx sync).
+      await askToRemind();
       onBookingCreated?.(cleaner.id);
     } catch (err: any) {
       setSaving(false);
@@ -3346,7 +3357,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     // (lib/chatPresence) — as in every other chat.
     setActiveChat(chatId);
     inlineChatUnsubRef.current = onSnapshot(q, snap => {
-      const msgs = snap.docs.map(d => ({ id: d.id, ...d.data() })) as any[];
+      const msgs = snap.docs.map(d => ({ ...d.data(), id: d.id })) as any[];
       setInlineChat({ chatId, list: msgs });
       // פתח ורענן תמיד כשמגיעה הודעה חדשה (מכל צד)
       if (msgs.length > prevInlineMsgCount.current) {
@@ -4046,7 +4057,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
     const q = query(msgsCol, orderBy('createdAt', 'asc'));
     const unsub = onSnapshot(q,
       snap => {
-        const newMsgs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        const newMsgs = snap.docs.map(d => ({ ...d.data(), id: d.id }));
         prevMsgCount.current = newMsgs.length;
         setLoaded({ chatId, list: newMsgs });
         setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
@@ -4353,6 +4364,10 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
       accessibilityRole="button"
       accessibilityLabel={`${cleaner.name}${cleaner.rating ? trNow('a11yRatingPart', { r: cleaner.rating.toFixed(1) }) : ''}${trNow(onShift ? 'a11yAvailable' : 'a11yUnavailable')}`}
       accessibilityHint={trNow('a11yCleanerHint')}
+      // The card is one element to VoiceOver, which never reaches the star inside it.
+      accessibilityActions={onReviews && Number(cleaner.rating) > 0 && Number(cleaner.reviews) > 0
+        ? [{ name: 'reviews', label: String((t as any).a11yOpenReviews).replace('{rating}', Number(cleaner.rating).toFixed(1)).replace('{n}', String(cleaner.reviews)) }] : undefined}
+      onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'reviews') onReviews?.(cleaner); }}
     >
       <View style={{ gap: 8 }}>
         {/* top row: price pill (left) · identity (right) · gradient avatar (far right) */}
@@ -4398,9 +4413,16 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
                   the profile. Only once she has one: a bare "(0)" on a new
                   cleaner was the reason the old count came off this card. */}
               {Number(cleaner.rating) > 0 && Number(cleaner.reviews) > 0 && (
-                <T style={{ fontSize: fs(12), fontWeight: '800', color: highContrast ? HC.text : C.textDark }}>
-                  {'\u200E'}★ {Number(cleaner.rating).toFixed(1)} <T style={{ fontWeight: '600', color: highContrast ? HC.sub : C.textSub }}>({cleaner.reviews})</T>
-                </T>
+                // A tap opens the profile on the reviews (Ofek, 23.12.2026).
+                <TouchableOpacity
+                  onPress={() => onReviews?.(cleaner)} disabled={!onReviews} activeOpacity={0.6}
+                  // Down and to its free side: the name above and the tag beside it are not the star's.
+                  hitSlop={{ top: 2, bottom: 12, left: 4, right: 12 }} accessibilityRole="button"
+                  accessibilityLabel={String((t as any).a11yOpenReviews).replace('{rating}', Number(cleaner.rating).toFixed(1)).replace('{n}', String(cleaner.reviews))}>
+                  <T style={{ fontSize: fs(12), fontWeight: '800', color: highContrast ? HC.text : C.textDark }}>
+                    {'\u200E'}★ {Number(cleaner.rating).toFixed(1)} <T style={{ fontWeight: '600', color: highContrast ? HC.sub : C.textSub, textDecorationLine: 'underline' }}>({cleaner.reviews})</T>
+                  </T>
+                </TouchableOpacity>
               )}
             </View>
           </View>
@@ -5188,7 +5210,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // right after "התחל" on the profile (opened from a notification, no screen
   // under it), and that first list would otherwise read as an entry.
   const askable = (rows: any[], skipId?: string) => rows.filter(x =>
-    x.id !== skipId && !(x.startedAt && Date.now() - new Date(x.startedAt).getTime() < 15 * 60000));
+    x.id !== skipId && !(x.startedAt && Date.now() - new Date(x.startedAt).getTime() < 15 * 60000)
+    // Its start is still ahead — marked started days before, by an older build:
+    // "did you finish?" is not the question (23.12.2026).
+    && !startsLater(x));
   const promptEndJob = (skipId?: string) => {
     const b = askable(activeJobsRef.current, skipId)[0];
     const uid = auth.currentUser?.uid;
@@ -5498,7 +5523,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       if (fromForm) closePostJob();
       const wait = postJobClosedAt.current + 450 - Date.now();
       if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
-      setEditJob({ id: snap.id, ...d, address: det.address || d.address || '', notes: det.notes ?? d.notes ?? d.publicNotes ?? '' });
+      setEditJob({ ...d, id: snap.id, address: det.address || d.address || '', notes: det.notes ?? d.notes ?? d.publicNotes ?? '' });
       // A key of its own each time, so reopening the same job starts from the
       // job again and not from changes that were abandoned.
       setPostJobKey(`edit:${snap.id}:${Date.now()}`);
@@ -7285,7 +7310,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           // as an empty diary, so her bookings still publish as before.
           if (diaryUnsubRef.current) diaryUnsubRef.current();
           diaryUnsubRef.current = onSnapshot(collection(db, 'users', uid, 'diary'), dsnap => {
-            const entries = dsnap.docs.map(d => ({ id: d.id, ...(d.data() as any) })) as DiaryEntry[];
+            const entries = dsnap.docs.map(d => ({ ...(d.data() as any), id: d.id })) as DiaryEntry[];
             diarySlotsRef.current = { uid, slots: diaryBusySlots(entries, todayYmd()) };
             syncBusySlots();
           }, err => {
@@ -7295,7 +7320,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           });
           const pendingQ = query(collection(db, 'bookings'), where('cleanerId', '==', uid));
           cleanerPendingUnsubRef.current = onSnapshot(pendingQ, snap => {
-            const all = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+            const all = snap.docs.map(d => ({ ...(d.data() as any), id: d.id }));
             // ── עבודות שנתפסו ולא אושרו וזמנן עבר ─────────────────────────
             // אף סוויפ קיים לא נוגע בהן: כולם מסננים ['confirmed','active','onway'].
             // עד עכשיו זה לא היה חסר, כי תפיסה מהלוח קפצה ישר ל-confirmed. מרגע
@@ -7334,7 +7359,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             // בלי זה הלוח המשיך להציע לה עבודות חופפות. ראה lib/bookingActions.
             const live = all.filter(b => occupiesCleanerTime(b));
             const busy = live
-              .map(b => bookingBusyWindow(b))
+              // With the hours she has asked that job's client to add (23.12.2026):
+              // taking a job inside them is refused (holdsThatHour), so the board
+              // does not offer her one. As the website's board. On this screen
+              // only — what is published (toSlots below) is the agreed hours.
+              .map(b => { const w = bookingBusyWindow(b); return w && windowWithAskedHours(w, b); })
               .filter((w): w is { date: string; s: number; e: number } => !!w);
 
             // ── שחרור/תפיסה של זמינות המנקה ────────────────────────────────
@@ -7405,7 +7434,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // ללא orderBy כדי להימנע מ-composite index — המיון נעשה ב-JS
     getDocs(query(collection(db, 'bookings'), where('clientUid', '==', uid)))
       .then(async snap => {
-        const bks = snap.docs.map(d => ({ id: d.id, ...shapeJob(d.data()) }));
+        const bks = snap.docs.map(d => ({ ...shapeJob(d.data()), id: d.id }));
         bks.sort((a: any, b: any) => (b.createdAt || '').localeCompare(a.createdAt || ''));
         setMyBookings(bks);
         // A waiting job with no town — on the board or with a provider — gets
@@ -7511,7 +7540,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       return end.getTime() + grace < now.getTime() && end > new Date(now.getTime() - 3 * 86400000);
     };
     const unsub = onSnapshot(qDone, async snap => {
-      const all = snap.docs.map(d => ({ id: d.id, ...shapeJob(d.data()) } as any));
+      const all = snap.docs.map(d => ({ ...shapeJob(d.data()), id: d.id } as any));
       // הערה: פופ-אפ אישור ההזמנה ללקוח מטופל אך ורק במאזין הייעודי (setConfirmedPopup)
       // כדי למנוע הקפצה כפולה. כאן מטפלים רק בדירוג חובה.
       const pend = all.filter((b: any) => {
@@ -7569,7 +7598,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     const unsubB = onSnapshot(
       query(collection(db, 'bookings'), where('open', '==', true), where('status', '==', 'pending')),
       snap => setOpenBookings(
-        snap.docs.map(d => ({ id: d.id, ...shapeJob(d.data() as any) }))
+        // The document's own id last, here and below: its client writes it, and a
+        // stored `id` stood in for it — she took another job, or none (23.12.2026,
+        // test/docIds.test.mjs).
+        snap.docs.map(d => ({ ...shapeJob(d.data() as any), id: d.id }))
           // A job whose hour has passed is dropped in the board below, against
           // the clock — not here, where it was judged once per snapshot.
           .filter(b => !b.cleanerId && b.clientUid !== uid)
@@ -7581,7 +7613,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       query(collection(db, 'urgentRequests'), where('status', '==', 'open')),
       snap => {
         setOpenUrgent(
-          snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))
+          snap.docs.map(d => ({ ...(d.data() as any), id: d.id }))
             .filter(r => r.clientUid !== uid && !releasedByMe(r, uid))
             .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
         );
@@ -8004,7 +8036,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     const q = query(collection(db, 'urgentRequests'), where('status', '==', 'open'));
     const unsub = onSnapshot(q, async snap => {
       const now = new Date();
-      const reqs = snap.docs.map(d => ({ id: d.id, ...shapeJob(d.data()) } as any)).filter((r: any) => isUrgentRequestLive(r, now) && !releasedByMe(r, auth.currentUser?.uid));
+      const reqs = snap.docs.map(d => ({ ...shapeJob(d.data()), id: d.id } as any)).filter((r: any) => isUrgentRequestLive(r, now) && !releasedByMe(r, auth.currentUser?.uid));
       // A request someone took, or the client withdrew, leaves this set: a popup
       // still waiting for it (e.g. behind a gate) goes with it.
       liveUrgentIdsRef.current = new Set(reqs.map((r: any) => r.id));
@@ -8069,7 +8101,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               bs.setFullYear(by, bmo - 1, bd);
             }
             bs.setHours(bh || 0, bm || 0, 0, 0);
-            const be = new Date(bs.getTime() + (Number(b.hours) || 1) * 3600000);
+            // With the hours she has asked to add to it, as on the board (23.12.2026).
+            const be = new Date(bs.getTime() + windowWithAskedHours({ e: (Number(b.hours) || 1) * 60 }, b).e * 60000);
             if (us < be && ue > bs) skip = true; // תפוס בשעה חופפת
           });
         } catch (_) { skip = false; }
@@ -8122,7 +8155,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     let initialLoad = true;
     // Which bookings a cleaner was holding, so a hand-back can be told apart.
     const unsub = onSnapshot(q, snap => {
-      clientDocsRef.current = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+      // The document's own id last, here and below: a stored `id` must not stand in
+      // for it (23.12.2026, test/docIds.test.mjs).
+      clientDocsRef.current = snap.docs.map(d => ({ ...(d.data() as any), id: d.id }));
       setCancelledWins(cancelledOnClient(clientDocsRef.current));
       const missed: any[] = [];
       // Left unannounced because the slot was booked again: seen, for good — or
@@ -8131,14 +8166,14 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // The client's jobs still waiting on the board, soonest first — the list
       // "ניקיון בזמן שלך" shows with an ✏️ beside each.
       setMyOpenJobs(snap.docs
-        .map(d => ({ id: d.id, ...(d.data() as any) }))
+        .map(d => ({ ...(d.data() as any), id: d.id }))
         .filter((b: any) => b.open === true && !b.cleanerId && b.status === 'pending'
           && new Date(`${b.bookingDate || ''}T${b.startTime || '23:59'}`).getTime() > Date.now())
         .sort((a: any, b: any) => `${a.bookingDate} ${a.startTime}`.localeCompare(`${b.bookingDate} ${b.startTime}`)));
       // A provider asking for more time — answered from the sheet below, on
       // whatever snapshot it arrives, the first one included.
       setExtensionAsks(snap.docs
-        .map(d => ({ id: d.id, ...(d.data() as any) }))
+        .map(d => ({ ...(d.data() as any), id: d.id }))
         .filter((b: any) => !!pendingExtension(b)));
       // And keep the client's own list current. It is read once at sign-in, so
       // a change made since — more time approved (4 h, ₪360), a status moved by
@@ -8154,7 +8189,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           changed = true;
           // The document as it is now — a field the server removed (a request
           // answered, a start undone) goes — plus the private details held.
-          return { ...detailsOf(b), id: b.id, ...f };
+          return { ...detailsOf(b), ...f, id: b.id };
         });
         return changed ? next : prev;
       });
@@ -8182,7 +8217,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // Not the job the server put back for that same booking (autoReposted):
       // it sits at the same hour, and read as "booked again" it silenced the
       // very notice that tells the client so (16.12.2026).
-      const liveDocs = snap.docs.map(x => ({ id: x.id, ...(x.data() as any) }))
+      const liveDocs = snap.docs.map(x => ({ ...(x.data() as any), id: x.id }))
         .filter(x => LIVE.includes(String(x?.status)) && x?.bookingDate);
       const slotRebooked = (x: any, id: string) => liveDocs.some(y => y.id !== id
         && y.bookingDate === (x?.bookingDate || '') && (y.startTime || '') === (x?.startTime || '')
@@ -8210,7 +8245,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           if (data.status === 'cancelled') {
             seenCancelledRef.current.add(d.id);
             if (data.cancelledBy === 'cleaner' && !reposted.has(d.id)) {
-              if (slotRebooked(data, d.id)) quietlySeen.push(d.id); else missed.push({ id: d.id, ...data });
+              if (slotRebooked(data, d.id)) quietlySeen.push(d.id); else missed.push({ ...data, id: d.id });
             }
           }
           return;
@@ -8227,7 +8262,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           // client heard once, when the series was approved — not again each
           // time a visit is added at its end.
           if (!data.seriesIndex && !wasAnnounced(d.id)) {
-            const item = { id: d.id, ...data };
+            const item = { ...data, id: d.id };
             setConfirmedPopup((cur: any) => {
               if (!cur || cur.id === item.id) return cur ?? item;
               if (!confirmedQueueRef.current.some(x => x.id === item.id)) confirmedQueueRef.current.push(item);
@@ -8247,7 +8282,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             && !seenCancelledRef.current.has(d.id) && !reposted.has(d.id)) {
           seenCancelledRef.current.add(d.id);
           if (slotRebooked(data, d.id)) quietlySeen.push(d.id);
-          else raiseCancelled({ id: d.id, ...data });
+          else raiseCancelled({ ...data, id: d.id });
         }
       });
       if (quietlySeen.length) markCancelledSeen(quietlySeen);
@@ -10811,7 +10846,7 @@ function createS(c: AppColors) {
   reviewTop:    { flexDirection: 'row-reverse', gap: 10, alignItems: 'center', marginBottom: 8 },
   reviewAvatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: c.blue, alignItems: 'center', justifyContent: 'center' },
   reviewAvatarText: { color: c.white, fontWeight: '700', fontSize: 14 },
-  reviewName:   { fontSize: 13, fontWeight: '700', color: c.textDark, marginBottom: 3, textAlign: 'right' },
+  reviewName:   { flexShrink: 1, fontSize: 13, fontWeight: '700', color: c.textDark, marginBottom: 3, textAlign: 'right' },
   reviewText:   { fontSize: 13, color: c.textMid, lineHeight: 20, textAlign: 'right' },
   bookingCard:  { backgroundColor: c.white, borderRadius: 14, padding: 14, flexDirection: 'row', gap: 12, borderWidth: 1, borderColor: c.blueBorder },
   bookingAvatar:{ width: 48, height: 48, borderRadius: 24, backgroundColor: c.blue, alignItems: 'center', justifyContent: 'center' },

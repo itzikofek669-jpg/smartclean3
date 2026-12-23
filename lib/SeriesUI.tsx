@@ -15,6 +15,8 @@ import {
 } from './recurringSeries';
 import { busyWindowsOn } from './cleanerTraits';
 import { rescheduleDays, withinWorkingHours, slotsExcept, type DayChoice } from './reschedulePick';
+import { canAskOneOffMove, oneOffOpenRequest } from './rescheduleOneOff';
+import { useNow } from './useNow';
 import { termsBeforeExtension } from './bookingAmount';
 
 /**
@@ -30,6 +32,8 @@ import { termsBeforeExtension } from './bookingAmount';
  *     their hours stay blocked.
  *   • RescheduleSheet / RescheduleRequest — a new time for a visit, asked by
  *     either side and approved by the other (17.12.2026).
+ *   • OneOffMove — the same two on a booking that is no visit of a series
+ *     (23.12.2026).
  *
  * The visits themselves are booked, called off and moved by the notify server
  * (worker/notify.js ensureSeries / series_cancel / reschedule_*). The website
@@ -283,6 +287,49 @@ export function SeriesStrip({ first, rest, all: every, forCleaner, uid, inCard =
         uid={uid}
         onClose={() => setSheet(false)}
       />
+    </View>
+  );
+}
+
+/**
+ * "שינוי מועד" on a booking that is no visit of a series (Ofek, 23.12.2026):
+ * the button, or in its place the request that waits on the booking — the
+ * series' own sheet and box. On both sides' cards under "פעילות", where a
+ * series has its box.
+ *
+ * Which booking, and until when, is the shared rule the server asks too
+ * (lib/rescheduleOneOff), on the minute clock: the button and the box go by
+ * themselves once the booking's hour has come. Null for a visit of a series.
+ */
+export function OneOffMove({ b, forCleaner }: { b: any; forCleaner: boolean }) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
+  const C = useAppColors();
+  const now = useNow();
+  const [sheet, setSheet] = useState(false);
+  const open = oneOffOpenRequest(b, now);
+  const can = canAskOneOffMove(b, now);
+  // The booking changed under an open sheet (the other side asked first, she is
+  // on her way): the sheet goes, and is shut for good. Left "open", it came up
+  // by itself the moment that request was declined.
+  if (sheet && !can) setSheet(false);
+  if (!open && !can) return null;
+  const name = forCleaner ? (b.clientName || trNow('clientWord')) : (b.cleanerName || trNow('providerWord'));
+  return (
+    // The client's card opens the booking when tapped: this row takes its own
+    // touches, as the series' box does there.
+    <View onStartShouldSetResponder={() => true} style={{ gap: 8 }}>
+      {open ? <RescheduleRequest visit={b} visits={[b]} forCleaner={forCleaner} name={name} single /> : (
+        <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 }}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            onPress={() => setSheet(true)}
+            style={{ ...BTN_SM, backgroundColor: C.blue }}
+          >
+            <T style={{ ...BTN_SM_TEXT, color: '#fff', textAlign: 'center' }}>{trNow('rsBtn')}</T>
+          </TouchableOpacity>
+        </View>
+      )}
+      {sheet && can && <RescheduleSheet visits={[b]} forCleaner={forCleaner} name={name} single onClose={() => setSheet(false)} />}
     </View>
   );
 }
@@ -550,9 +597,13 @@ const rsKey = () => `r${Date.now().toString(36)}${Math.random().toString(36).sli
  * `counter` (20.12.2026): the other side's open request, answered with another
  * time instead of a yes or a no. The visit and the scope are the request's, so
  * only the day and the hour are chosen.
+ *
+ * `single` (23.12.2026): a booking that is no visit of a series (OneOffMove).
+ * There is nothing after it, so it is not asked whether they move too, and the
+ * texts say "booking" where a series says "visit".
  */
-export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, counterId }: {
-  visits: any[]; forCleaner: boolean; name: string; onClose: () => void; counter?: any; counterId?: string;
+export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, counterId, single }: {
+  visits: any[]; forCleaner: boolean; name: string; onClose: () => void; counter?: any; counterId?: string; single?: boolean;
 }) {
   const C = useAppColors();
   const align = { textAlign: 'right' } as const;
@@ -638,12 +689,20 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, co
   // send must never ask for a day nobody chose — else the first free day. An
   // offer opens on the day that was asked for.
   useEffect(() => {
-    if (!days.length || (date && days.some(d => d.date === date))) return;
+    if (!days.length) return;
+    const on = days.find(d => d.date === date);
+    if (on) {
+      // Today's hours begin an hour from now, so the hour chosen can go off the
+      // list while the sheet is open: the field then showed one hour and send
+      // asked for another (23.12.2026).
+      if (time && !on.hours.some(h => h.time === time)) setTime(freeHour(on));
+      return;
+    }
     const open = days.filter(x => x.works && freeHour(x));
     const d = open.find(x => x.date === askedDate) ?? open.find(x => x.date === ownDate) ?? open[0];
     setDate(d?.date ?? '');
     setTime(d ? freeHour(d) : '');
-  }, [days, date, freeHour, ownDate, askedDate]);
+  }, [days, date, time, freeHour, ownDate, askedDate]);
 
   // "From now on": the visits ahead that stay where they are — her new date
   // taken, or a day she does not work. Each keeps its old hour, which the
@@ -678,14 +737,16 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, co
     try {
       const r = await notify({ event: 'reschedule_ask', bookingId: visit.id, scope, date, time, key: rsKey(), ...(counter ? { counter: String(counter.key || '') } : {}) });
       if (r.ok) { onClose(); return; }
-      if (r.status === 409 && r.why && r.why !== 'busy') {
+      if (r.status === 409 && r.why && r.why !== 'busy' && r.why !== 'client busy') {
         // The visit or the request changed meanwhile: the card shows what is true now.
-        Alert.alert('', trNow('rsChanged'));
+        Alert.alert('', trNow(single ? 'rsChangedOne' : 'rsChanged'));
         onClose();
         return;
       }
       if (r.status === 409) {
-        Alert.alert('', trNow('rsTaken'));
+        // 'client busy' (23.12.2026): the client's own other cleaning at that
+        // hour, said to the client alone.
+        Alert.alert('', trNow(r.why === 'client busy' ? 'jobDupMsg' : 'rsTaken'));
         setTime(''); setReload(n => n + 1);
         return;
       }
@@ -724,7 +785,7 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, co
         <View style={{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, padding: 22, paddingBottom: 36, gap: 12, maxHeight: '90%' }}>
           {!visit ? (
             <>
-              <T style={{ fontSize: 15, color: C.textSub, textAlign: 'center' }}>{trNow('rsNoneAhead')}</T>
+              <T style={{ fontSize: 15, color: C.textSub, textAlign: 'center' }}>{trNow(single ? 'rsChangedOne' : 'rsNoneAhead')}</T>
               {quiet(trNow('closeBtn'), onClose)}
             </>
           ) : (
@@ -744,7 +805,7 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, co
                   <PickList chosen={visit.id} onPick={(id: string) => { setVisitId(id); setOpenList(null); setDate(''); setTime(''); }}
                     rows={ahead.map(v => ({ key: v.id, value: v.id, label: visitLabel(String(v.bookingDate), String(v.startTime || '').trim()) }))} />
                 )}
-                {!counter && <View accessibilityRole="radiogroup"
+                {!counter && !single && <View accessibilityRole="radiogroup"
                   style={{ flexDirection: 'row-reverse', borderRadius: 14, borderWidth: 1.5, borderColor: C.blueBorder, overflow: 'hidden' }}>
                   {segment(scope === 'one', trNow('rsThisVisit'), trNow('rsOnlyThisSub'), () => setScope('one'))}
                   {segment(scope === 'forward', trNow(recurring === 'monthly' ? 'rsFwdMonthly' : 'rsFwdWeekly'), trNow('rsFwdSub'), () => setScope('forward'))}
@@ -795,9 +856,9 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, co
 
 /**
  * A request waiting on a visit: the asker can take it back; the other side
- * approves, offers another time (20.12.2026) or declines.
+ * approves, offers another time (20.12.2026) or declines. `single`: as in the sheet.
  */
-export function RescheduleRequest({ visit, visits, forCleaner, name }: { visit: any; visits: any[]; forCleaner: boolean; name: string }) {
+export function RescheduleRequest({ visit, visits, forCleaner, name, single }: { visit: any; visits: any[]; forCleaner: boolean; name: string; single?: boolean }) {
   const C = useAppColors();
   const [busy, setBusy] = useState(false);
   // The request the offer sheet was opened for: another one never finds it open.
@@ -809,8 +870,8 @@ export function RescheduleRequest({ visit, visits, forCleaner, name }: { visit: 
     setBusy(true);
     try {
       const res = await notify({ event: 'reschedule_answer', bookingId: visit.id, ok, key: String(r.key || '') });
-      if (!res.ok) Alert.alert('', trNow(res.status === 409 ? 'rsChanged' : 'rsFailed'));
-      else if (res.note === 'busy') Alert.alert('', trNow('rsGone'));
+      if (!res.ok) Alert.alert('', trNow(res.status === 409 ? (single ? 'rsChangedOne' : 'rsChanged') : 'rsFailed'));
+      else if (res.note === 'busy') Alert.alert('', trNow(single ? 'rsGoneOne' : 'rsGone'));
     } finally {
       setBusy(false);
     }
@@ -855,7 +916,7 @@ export function RescheduleRequest({ visit, visits, forCleaner, name }: { visit: 
         </View>
       )}
       {!!offer && offer === r.key && !mine && (
-        <RescheduleSheet visits={visits} forCleaner={forCleaner} name={name} counter={r} counterId={String(visit.id)} onClose={() => setOffer('')} />
+        <RescheduleSheet visits={visits} forCleaner={forCleaner} name={name} counter={r} counterId={String(visit.id)} single={single} onClose={() => setOffer('')} />
       )}
     </View>
   );

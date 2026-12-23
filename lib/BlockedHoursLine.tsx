@@ -35,7 +35,7 @@ export function BlockedHoursLine({ uid }: { uid: string }) {
   useEffect(() => {
     if (!uid) return;
     return onSnapshot(collection(db, 'users', uid, 'diary'),
-      snap => setEntries(snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))),
+      snap => setEntries(snap.docs.map(d => ({ ...(d.data() as any), id: d.id }))),
       err => logError('blockedLine:diary', err));
   }, [uid]);
   const ahead = blocksAhead(entries, now);

@@ -308,10 +308,10 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
   }
 
   // ── שינוי תאריך ───────────────────────────────────────────────────────────
-  if (matchAny(msg, ['לשנות תאריך', 'שינוי תאריך', 'שינוי שעה', 'שינוי', 'לדחות', 'לשנות שעה', 'לשנות הזמנה', 'לעדכן הזמנה'])) {
+  if (matchAny(msg, ['שינוי מועד', 'לשנות מועד', 'לשנות תאריך', 'שינוי תאריך', 'שינוי שעה', 'שינוי', 'לדחות', 'לשנות שעה', 'לשנות הזמנה', 'לעדכן הזמנה'])) {
     return {
-      text: 'שינוי תאריך:\n\nניקיון קבוע — כנס לפרופיל ולחץ "שינוי מועד" בהזמנה.\nמודעה בלוח — כנס לפרופיל ולחץ "עריכת המודעה".\nהזמנה חד-פעמית — בטל אותה והזמן מחדש בתאריך המועדף, או סכם עם נותן השירות בצ׳אט.\n\nהביטול חינמי עד 24 שעות לפני!',
-      quickReplies: ['רוצה לבטל', 'חזור לתפריט'],
+      text: 'שינוי תאריך:\n\nהזמנה שאושרה (גם ניקיון קבוע) — כנס לפרופיל ולחץ "שינוי מועד" בהזמנה. הצד השני מאשר, ועד אז המועד לא משתנה.\nמודעה בלוח — כנס לפרופיל ולחץ "עריכת המודעה".\nהזמנה שעוד לא אושרה — בטל אותה והזמן מחדש בתאריך המועדף.\n\nהביטול חינמי עד 24 שעות לפני!',
+      quickReplies: ['הזמנות שלי', 'רוצה לבטל', 'חזור לתפריט'],
     };
   }
 
@@ -1093,7 +1093,7 @@ export default function SupportScreen() {
         // 22.11.2026). The website's bot reads every booking too.
         const q = query(collection(db, 'bookings'), where(bookingField, '==', uid));
         const snap = await getDocs(q);
-        const every = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+        const every = snap.docs.map(d => ({ ...(d.data() as any), id: d.id }));
         allBookings = [...every]
           .sort((a: any, b: any) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
         if (role === 'client') {

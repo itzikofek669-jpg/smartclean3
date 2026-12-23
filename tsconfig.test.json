@@ -26,6 +26,7 @@
     "lib/cleanerTraits.ts",
     "lib/recurringSeries.ts",
     "lib/reschedulePick.ts",
+    "lib/rescheduleOneOff.ts",
     "lib/crossing.ts",
     "lib/supportBotI18n.ts",
     "lib/docShape.ts",

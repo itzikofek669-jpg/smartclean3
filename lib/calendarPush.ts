@@ -73,6 +73,25 @@ export function readCalendarRemovals(data: PushPayload): CalendarRemoval[] {
   return out;
 }
 
+/** A booking given another time, both sides agreed: `bookingDate` and `startTime` are the new ones. */
+export interface BookingMove { bookingId: string; bookingDate: string; startTime: string }
+
+/**
+ * The bookings an approved move's push says were moved (reschedule_answer,
+ * 23.12.2026): `moved` is "<id> <YYYY-MM-DD>", comma-separated, at most 30 — a
+ * regular cleaning moved "from now on" moves several — and `startTime` the hour
+ * of all of them. Each is checked by itself, and anything else is dropped. It
+ * can only move a reminder this phone already has (lib/dayBeforeReminder).
+ */
+export function readBookingMoves(data: PushPayload): BookingMove[] {
+  if (!data || typeof data !== 'object' || data.type !== 'booking_confirmed' || typeof data.moved !== 'string') return [];
+  const startTime = typeof data.startTime === 'string' ? data.startTime.trim() : '';
+  if (!/^\d{1,2}:\d{2}$/.test(startTime)) return [];
+  return data.moved.split(',').slice(0, 30)
+    .map(raw => /^([A-Za-z0-9_-]{1,120}) (\d{4}-\d{2}-\d{2})$/.exec(raw.trim()))
+    .flatMap(m => (m ? [{ bookingId: m[1], bookingDate: m[2], startTime }] : []));
+}
+
 /**
  * Dig the notification's own `data` block out of what a background task is
  * handed.

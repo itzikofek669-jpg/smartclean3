@@ -5,6 +5,7 @@ import { doc, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from './firebase';
 import { pushTokenRef, pushTokenDoc } from './pushTokenStore';
 import { logError } from './logError';
+import { restoreDayBefore } from './dayBeforeReminder';
 
 /**
  * What became of switching this phone's alerts on.
@@ -77,6 +78,8 @@ export async function turnPushOn(uid: string): Promise<PushOnResult> {
   // never be refreshed, and the server would go on skipping the account.
   // Phase D: the token only in the private copy; the public field is cleared.
   await updateDoc(doc(db, 'users', uid), { pushToken: '', pushOptOut: false });
+  // The day-before reminders were taken off with the alerts (app/profile.tsx switchPushOff).
+  void restoreDayBefore();
   // The private copy is the one the notification server reads: if it was not
   // written, the phone cannot be reached, and the switch must not say "on".
   try {

@@ -262,6 +262,24 @@ export function shapeReview<T extends object>(raw: T): T {
   return d as T;
 }
 
+/**
+ * When a review was written, or null. The rules take any text of up to 40
+ * characters as its date: one that cannot be read, or that lies ahead, is no
+ * date. It is not shown, and its review goes last — sorted as text it stood
+ * first for good, whatever was written after it (review 23.12.2026).
+ */
+export function reviewDate(r: { createdAt?: unknown; date?: unknown } | null | undefined, now: number = Date.now()): Date | null {
+  const v = r?.createdAt || r?.date;
+  const at = typeof v === 'string' ? Date.parse(v) : NaN;
+  return Number.isFinite(at) && at > 0 && at <= now + 86400000 ? new Date(at) : null;
+}
+
+/** Reviews, newest first — the same order on every screen of both products. */
+export function newestReviews<T extends object>(list: T[]): T[] {
+  const now = Date.now();
+  return list.map((r) => ({ r, at: reviewDate(r, now)?.getTime() ?? 0 })).sort((a, b) => b.at - a.at).map((x) => x.r);
+}
+
 /** The private half of a booking or an urgent request (lib/bookingDetails). */
 export interface BookingDetailsText {
   address?: string;

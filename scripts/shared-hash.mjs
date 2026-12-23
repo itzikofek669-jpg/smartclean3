@@ -88,6 +88,9 @@ export const SHARED = [
   // A new time for a visit of one (17.12.2026): the days and hours on offer,
   // a busy hour never among them, the same on both.
   { name: 'reschedulePick', app: 'lib/reschedulePick.ts', web: 'src/lib/reschedulePick.ts' },
+  // …and for a one-off booking (23.12.2026): which one may be asked about, the
+  // same for the button on both and for the server that moves it.
+  { name: 'rescheduleOneOff', app: 'lib/rescheduleOneOff.ts', web: 'src/lib/rescheduleOneOff.ts' },
   // Two approvals, or two ratings, in the same moment (20.12.2026).
   { name: 'crossing',       app: 'lib/crossing.ts',       web: 'src/lib/crossing.ts' },
   // What a screen reads of a document someone else wrote (20.12.2026): one

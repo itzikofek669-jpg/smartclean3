@@ -17,6 +17,7 @@ import { addBookingToCalendar, removeBookingFromCalendar, calendarSyncMessage, h
 // defined at module scope there, and a cold start triggered by a push must find
 // it already defined. See lib/calendarTask.ts.
 import { registerCalendarPushTask } from '../lib/calendarTask';
+import { followDayBefore, dropDayBefore } from '../lib/dayBeforeReminder';
 import { LanguageProvider, useLanguage, useStartPrefsReady } from '../lib/LanguageContext';
 import { ThemeProvider } from '../lib/ThemeContext';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -247,9 +248,11 @@ export default function RootLayout() {
       // booking_claimed too (a cleaner took the client's posted job): it now
       // shows there as pending.
       router.push('/profile');
-    } else if (data.type === 'extension_requested' || data.type === 'extension_answered') {
+    } else if (data.type === 'extension_requested' || data.type === 'extension_answered' || data.type === 'day_before') {
       // More time: asked (the client) or answered (the provider). The job's
-      // card carries the question and the answer (lib/JobExtensionUI).
+      // card carries the question and the answer (lib/JobExtensionUI). And the
+      // phone's own "cleaning tomorrow" (lib/dayBeforeReminder, 23.12.2026):
+      // that cleaning's card, with its hour, the chat and "another time".
       router.push({ pathname: '/profile', params: { section: 'active' } });
     } else if (data.type === 'urgent' || data.urgent === true) {
       // הקשה על פוש דחוף = "אני לוקח/ת" → לפרופיל → קבלה אוטומטית + מסך אישור/צ'אט (overlay מכסה את ההבזק)
@@ -404,7 +407,11 @@ export default function RootLayout() {
         // the address split carry no street; and addBookingToCalendar dedupes
         // per booking, so an event created without a location is the one that
         // stays — on both the client's and the cleaner's device.
-        (b.address ? Promise.resolve(b) : fetchDetailsWhenReadable(b).then(d => ({ ...b, ...d })))
+        const whole: Promise<any> = b.address ? Promise.resolve(b) : fetchDetailsWhenReadable(b).then(d => ({ ...b, ...d }));
+        // The client's day-before reminder: set now that it is agreed, and it
+        // moves with the booking (lib/dayBeforeReminder, 23.12.2026).
+        if (role === 'client') void followDayBefore(b, whole);
+        whole
           .then(full => addBookingToCalendar(full, { role }))
           .then(async res => {
             if (res === 'bad-slot' || res === 'no-id') {
@@ -452,6 +459,7 @@ export default function RootLayout() {
         // this particular booking cancelled.
         if (!removedCancelled.has(b.id)) {
           removedCancelled.add(b.id);
+          if (role === 'client') void dropDayBefore(b.id);
           // The sweep only for a cancellation seen happening. This set lives in
           // memory, so on every launch the whole history of cancelled bookings
           // arrived as new and each re-swept its old slot — deleting the event of
@@ -537,7 +545,9 @@ export default function RootLayout() {
         snap => {
           lastDocs[role] = [];
           snap.docs.forEach(d => {
-            const b = { id: d.id, ...(d.data() as any) };
+            // The document's own id last: a stored `id` must not stand in for it (23.12.2026,
+            // test/docIds.test.mjs).
+            const b = { ...(d.data() as any), id: d.id };
             lastDocs[role].push(b);
             sync(b, role, initial);
             // Only on the cleaner's own listener — on the client's, they are

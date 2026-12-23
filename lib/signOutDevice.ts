@@ -6,6 +6,7 @@ import { auth, db } from './firebase';
 import { clearPhoneToken } from './pushTokenStore';
 import { logError } from './logError';
 import { translator } from './translateMessage';
+import { forgetDayBefore } from './dayBeforeReminder';
 import { Platform } from 'react-native';
 
 const within = <T,>(p: Promise<T>, ms: number): Promise<T> =>
@@ -57,5 +58,8 @@ export async function signOutOfDevice(): Promise<void> {
   }
   // Translations of this account's chats, kept on the phone (lib/chatTranslate).
   await translator.forget().catch(() => {});
+  // Its reminders too: "cleaning tomorrow", with this person's home address,
+  // would ring for whoever signs in next (23.12.2026). Signing in sets them again.
+  await within(forgetDayBefore(), 4000).catch(err => logError('signOutOfDevice:reminders', err));
   await signOut(auth);
 }

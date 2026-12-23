@@ -5,6 +5,7 @@ import { fetchBookingDetails } from './bookingDetails';
 import { workingHoursVerdict } from './cleanerTraits';
 import { termsBeforeExtension } from './bookingAmount';
 import { roomsField, roomsOf } from './rooms';
+import { dayNotYet, stampEarly } from './bookingSlot';
 
 /** The cleaner ending the job: who she is and the hours she works. */
 export type EndJobCleaner = { uid: string; name: string; availability: unknown; availabilitySet: boolean };
@@ -32,6 +33,8 @@ export async function endJob(b: any, me: EndJobCleaner): Promise<{ actualHours: 
   const closed = await runTransaction(db, async (tx) => {
     const cur = (await tx.get(ref)).data();
     if (!cur || !['active', 'confirmed', 'onway'].includes(String(cur.status))) return null;
+    // Not before its day, whatever the screen that asked still showed (23.12.2026).
+    if (dayNotYet(cur)) throw new Error('day_not_yet');
 
     // השעות — הזמן שעבר בפועל, לידיעה בלבד (הכרטיס מראה התחלה/סיום/משך).
     // הסכום — מה שסוכם, גם כשהעבודה הסתיימה מוקדם (אופק, 7.11.2026): חיוב לפי
@@ -40,7 +43,8 @@ export async function endJob(b: any, me: EndJobCleaner): Promise<{ actualHours: 
     // אותו כלל באתר (lib/cleanerActions endJob).
     let actualHours = Number(cur.hours) || 0;
     const startedAt = cur.startedAt || b.startedAt;
-    if (startedAt) {
+    // לא מלחיצת "התחל" שנעשתה לפני יום העבודה (גרסה ישנה): אז נרשמות השעות שהוזמנו.
+    if (startedAt && !stampEarly(cur, startedAt)) {
       const diffHours = (new Date(now).getTime() - new Date(startedAt).getTime()) / 3600000;
       actualHours = Math.max(0, Math.round(diffHours * 10) / 10); // עיגול לעשירית
     }

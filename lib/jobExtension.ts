@@ -56,7 +56,7 @@ async function nextJobInTheWay(bookingId: string, extra: number): Promise<string
   const mine = await myBookingsAround(uid, b.bookingDate);
   const others: (DayWindow & { at: string })[] = [];
   for (const d of mine) {
-    const x: any = { id: d.id, ...d.data() };
+    const x: any = { ...d.data(), id: d.id };
     if (d.id === bookingId || x.status === 'done' || !occupiesCleanerTime(x)) continue;
     const w = bookingBusyWindow(x);
     if (w) others.push({ ...w, at: String(x.startTime) });

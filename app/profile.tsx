@@ -1,6 +1,7 @@
 import { townInHebrew } from '../lib/cityNames';
 import { takeTurn, whenCrossed } from '../lib/crossing';
 import { BitCard } from '../lib/BitCard';
+import { MyReviews } from '../lib/MyReviews';
 import { addressText } from '../lib/addressText';
 import { navigationQuery, wazeUrl, googleMapsUrl } from '../lib/navigate';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -55,7 +56,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
 import { bookingTabs, unansweredPast } from '../lib/bookingTabs';
-import { underWayNow, notOverYet } from '../lib/bookingSlot';
+import { underWayNow, notOverYet, dayNotYet, pressedEarly, stampEarly } from '../lib/bookingSlot';
 import { formatJobDate } from '../lib/jobUtils';
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
@@ -67,7 +68,7 @@ import { TAB_BAR_CONTENT_HEIGHT } from '../lib/BottomTabBar';
 import { addBookingToCalendar, removeBookingFromCalendar, calendarSyncMessage, useCalendarAccess, enableCalendarSync } from '../lib/calendarSync';
 import { logError } from '../lib/logError';
 import { notify } from '../lib/notify';
-import { SeriesApproveBox, SeriesStrip, collapseSeries, useOwnBusyWindows } from '../lib/SeriesUI';
+import { OneOffMove, SeriesApproveBox, SeriesStrip, collapseSeries, useOwnBusyWindows } from '../lib/SeriesUI';
 import { BlockedHoursLine } from '../lib/BlockedHoursLine';
 import { isRecurring } from '../lib/recurringSeries';
 import { endJob } from '../lib/endJob';
@@ -265,6 +266,13 @@ function createS(c: AppColors) {
     // Undo a mistaken "on my way" / "started": quiet, so it is not pressed by accident.
     cardBtnQuiet:       { borderColor: c.blueBorder },
     cardBtnQuietText:   { color: c.textSub },
+    // Before the day of the job (lib/bookingSlot dayNotYet), as on the website (.btn-notyet).
+    cardBtnNotYet:      { backgroundColor: '#E6EBF1', borderColor: '#D3DBE4' },
+    cardBtnNotYetText:  { color: '#4B5B6C' },
+    // A small frame, as wide as its words (Ofek, 23.12.2026).
+    dayNotYet:          { alignSelf: 'flex-end', maxWidth: '100%', backgroundColor: '#FEF3C7', borderWidth: 1, borderColor: '#F59E0B', borderRadius: 8, paddingVertical: 4, paddingHorizontal: 8, gap: 2 },
+    dayNotYetText:      { fontSize: 12, fontWeight: '700', color: '#042C53', textAlign: 'right' },
+    dayNotYetUndo:      { fontSize: 11, fontWeight: '500', color: '#042C53', textAlign: 'right' },
     cardBtnCancel:      { borderColor: '#DC2626' },
     cardBtnCancelText:  { color: '#DC2626' },
     // "Add to calendar" — small, as the site's .cal-add-btn. flex-end is the
@@ -607,6 +615,8 @@ export default function ProfileScreen() {
   const [showPhone,    setShowPhone]    = useState(true);
   // null until the profile document has answered: see the status card.
   const [isAvailable,  setIsAvailable]  = useState<boolean | null>(null);
+  // The provider's own rating, as clients see it; null until the profile answered.
+  const [myRating,     setMyRating]     = useState<{ rating: number; count: number } | null>(null);
   // What the history window can say: its list is empty until the first snapshot.
   const [clientBksState,  setClientBksState]  = useState<'loading' | 'ready' | 'failed'>('loading');
   const [cleanerBksState, setCleanerBksState] = useState<'loading' | 'ready' | 'failed'>('loading');
@@ -793,7 +803,7 @@ export default function ProfileScreen() {
         // הבקשה עדיין פתוחה — פותחים את פרטי ההזמנה (אישור/דחייה)
         if (snap.exists() && st === 'open') {
           setActiveTab('urgent');
-          handleAcceptUrgent({ id: snap.id, ...data });
+          handleAcceptUrgent({ ...data, id: snap.id });
           return;
         }
         // אני זה שכבר תפס/תי — פשוט לפרופיל, בלי הודעת "נלקחה"
@@ -866,7 +876,7 @@ export default function ProfileScreen() {
     const chatId = [myUid, clientUid].sort().join('_');
     const q = query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc'));
     confirmChatUnsubRef.current = onSnapshot(q, snap => {
-      const msgs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      const msgs = snap.docs.map(d => ({ ...d.data(), id: d.id }));
       setConfirmChatMsgs(msgs);
       setTimeout(() => confirmChatScrollRef.current?.scrollToEnd({ animated: true }), 80);
     }, () => {});
@@ -945,7 +955,7 @@ export default function ProfileScreen() {
     setChatClientName(pendingConfirmBooking.clientName || t.clientWord);
     const q = query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc'));
     pendingChatUnsubRef.current = onSnapshot(q, snap => {
-      const msgs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      const msgs = snap.docs.map(d => ({ ...d.data(), id: d.id }));
       setPendingChat({ clientUid, list: msgs });
       setTimeout(() => toEnd(pendingChatScrollRef.current), 80);
     }, () => {});
@@ -1405,6 +1415,7 @@ export default function ProfileScreen() {
           setAvailabilitySet(d.availabilitySet === true);
           setShowPhone(d.showPhone !== false);
           setIsAvailable(d.available !== false);
+          setMyRating({ rating: Number(d.rating) || 0, count: Number(d.reviewCount ?? d.reviewsCount ?? d.reviews ?? 0) || 0 });
           // Live gallery, falling back to whatever the user document still
           // carries inline until this cleaner next saves. See lib/portfolio.
           fetchPortfolio(uid, d.portfolio).then(setPortfolio).catch(() => {});
@@ -1438,7 +1449,10 @@ export default function ProfileScreen() {
       snap => {
         // A job the client edited was replaced by a new one (home.tsx PostJobModal);
         // listing the old one as "cancelled" would say they cancelled it.
-        const docs = snap.docs.map(d => ({ id: d.id, ...shapeJob(d.data()) })).filter((b: any) => !replacedByEdit(b));
+        // The document's own id last, in every list here: the other side writes it too,
+        // and a stored `id` stood in for it — an answer went to another booking, or to
+        // none (23.12.2026, test/docIds.test.mjs).
+        const docs = snap.docs.map(d => ({ ...shapeJob(d.data()), id: d.id })).filter((b: any) => !replacedByEdit(b));
         docs.sort((a: any, b: any) => (b.createdAt || '').localeCompare(a.createdAt || ''));
         setBookings(docs);
         setClientBksState('ready');
@@ -1466,7 +1480,7 @@ export default function ProfileScreen() {
     const unsubCleaner = onSnapshot(
       query(collection(db, 'bookings'), where('cleanerId', '==', uid)),
       snap => {
-        const docs = snap.docs.map(d => ({ id: d.id, ...shapeJob(d.data()) }));
+        const docs = snap.docs.map(d => ({ ...shapeJob(d.data()), id: d.id }));
         docs.sort((a: any, b: any) => (b.createdAt || '').localeCompare(a.createdAt || ''));
         setIncomingBks(docs);
         setCleanerBksState('ready');
@@ -1497,7 +1511,7 @@ export default function ProfileScreen() {
         const now = new Date();
         const expired: any[] = [];
         const reqs = snap.docs
-          .map(d => ({ id: d.id, ...shapeJob(d.data()) }))
+          .map(d => ({ ...shapeJob(d.data()), id: d.id }))
           .filter((r: any) => {
             // הסתרה ומחיקה הן שתי שאלות. בקשה שאי אפשר לתארך לא מוצגת לאיש,
             // ואת שלך אפשר גם לפנות — כי אחרת היא נשארת פתוחה, בלתי נראית,
@@ -1914,12 +1928,27 @@ export default function ProfileScreen() {
     return String(raw).replace(/\D/g, '').replace(/^0/, '');
   };
 
+  // The day of a job as its card writes it: "יום א׳, 27.12.26"; short: "27.12.26".
+  const jobDayText = (b: any, short = false): string => (b.bookingDate
+    ? dateOnly(b.bookingDate).toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { ...(short ? {} : { weekday: 'short' as const }), day: '2-digit', month: '2-digit', year: '2-digit' }).replace(/\u200F/g, '')
+    : '');
+  // "On my way", "start", "end" and "got the money" wait for the day of the cleaning
+  // (Ofek, 23.12.2026): until then a tap says so and does nothing else. The step by
+  // its name, without a leading emoji. The website: components/DayNotYetPrompt.
+  const tellDayNotYet = (b: any, step: string) => {
+    Alert.alert(trNow('dnyTitle'), trNow('dnyMsg', {
+      when: `${jobDayText(b)}${b.startTime ? ` · ${b.startTime}` : ''}`,
+      step: String(step || '').replace(/^[^A-Za-z0-9\u00C0-\u024F\u0400-\u04FF\u0590-\u05FF\u0600-\u06FF\u0900-\u097F]+/, ''),
+    }), [{ text: t.closeBtn || trNow('closeBtn') }]);
+  };
+
   // ─── Cleaner: "on my way" ─────────────────────────────────────────────────────
   // First the question, and only "כן, אני בדרך" moves the job and tells the
   // client (Ofek, 12.12.2026). The status used to change and the push go out
   // on the tap itself, so "לא עכשיו" in the dialog after it took nothing back —
   // a tap by mistake told the client she was on her way.
   const handleOnWay = (b: any) => {
+    if (dayNotYet(b)) return tellDayNotYet(b, t.onWayBtn);
     Alert.alert(t.onWayBtn, t.onWayConfirmMsg, [
       { text: trNow('notNowBtn'), style: 'cancel' },
       { text: trNow('yesOnMyWayBtn'), onPress: () => { void confirmOnWay(b); } },
@@ -1935,6 +1964,9 @@ export default function ProfileScreen() {
       // the client was pushed again.
       const live = await getDoc(doc(db, 'bookings', b.id));
       if (String(live.data()?.status || '') !== 'confirmed') return;
+      // Moved to a later day while the question was open ("שינוי מועד").
+      const cur = { ...b, ...live.data(), id: b.id };
+      if (dayNotYet(cur)) return tellDayNotYet(cur, t.onWayBtn);
       const now = new Date().toISOString();
       await updateDoc(doc(db, 'bookings', b.id), { status: 'onway', onwayAt: now });
       setIncomingBks(prev => prev.map(x => x.id === b.id ? { ...x, status: 'onway', onwayAt: now } : x));
@@ -1987,7 +2019,7 @@ export default function ProfileScreen() {
     updateDoc(doc(db, 'chats', chatId), { unreadBy: arrayRemove(uid) }).catch(() => {});
     const q = query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc'));
     chatUnsubRef.current = onSnapshot(q, snap => {
-      const msgs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      const msgs = snap.docs.map(d => ({ ...d.data(), id: d.id }));
       setChatMessages(msgs);
       setTimeout(() => chatScrollRef.current?.scrollToEnd({ animated: true }), 100);
     }, () => {});
@@ -2161,6 +2193,7 @@ export default function ProfileScreen() {
 
   // ─── Cleaner: start cleaning ─────────────────────────────────────────────────
   const handleStartCleaning = async (b: any) => {
+    if (dayNotYet(b)) return tellDayNotYet(b, t.startCleaningBtn);
     try {
       const now = new Date().toISOString();
       await updateDoc(doc(db, 'bookings', b.id), { status: 'active', startedAt: now });
@@ -2178,7 +2211,10 @@ export default function ProfileScreen() {
   // it, so a later "started" measures the job from the real start. The client
   // sees the status change on their screen; no push is sent for the undo.
   const handleUndoProgress = (b: any) => {
-    const back: 'onway' | 'confirmed' = b.status === 'active' && b.onwayAt ? 'onway' : 'confirmed';
+    // Pressed days before the cleaning: "on the way" is as wrong as "started",
+    // so both go at once (23.12.2026).
+    const early = pressedEarly(b);
+    const back: 'onway' | 'confirmed' = b.status === 'active' && b.onwayAt && !early ? 'onway' : 'confirmed';
     const label = b.status === 'active' ? t.startCleaningBtn : t.onWayBtn;
     Alert.alert(
       (t as any).undoProgressTitle ?? 'ביטול הלחיצה',
@@ -2193,14 +2229,14 @@ export default function ProfileScreen() {
           onPress: async () => {
             try {
               const upd: any = b.status === 'active'
-                ? { status: back, startedAt: deleteField() }
+                ? { status: back, startedAt: deleteField(), ...(early && b.onwayAt ? { onwayAt: deleteField() } : {}) }
                 : { status: 'confirmed', onwayAt: deleteField() };
               await updateDoc(doc(db, 'bookings', b.id), upd);
               setIncomingBks(prev => prev.map(x => {
                 if (x.id !== b.id) return x;
                 const { startedAt: _s, onwayAt: _o, ...rest } = x;
                 return b.status === 'active'
-                  ? { ...rest, ...(x.onwayAt ? { onwayAt: x.onwayAt } : {}), status: back }
+                  ? { ...rest, ...(x.onwayAt && !early ? { onwayAt: x.onwayAt } : {}), status: back }
                   : { ...rest, status: 'confirmed' };
               }));
             } catch (err) {
@@ -2229,6 +2265,7 @@ export default function ProfileScreen() {
 
   // ─── Cleaner: end cleaning ────────────────────────────────────────────────────
   const handleEndCleaning = async (b: any) => {
+    if (dayNotYet(b)) return tellDayNotYet(b, t.endCleaningBtn);
     try {
       // The job itself — done at the agreed amount, the next visit, the slot,
       // the push to the client — is lib/endJob, shared with the home screen's
@@ -2450,7 +2487,7 @@ export default function ProfileScreen() {
           ]);
           const win = bookingBusyWindow({ bookingDate: tDate, startTime: tTime, hours: b.hours });
           const clash = win && mine.some((d) => {
-            const x: any = { id: d.id, ...d.data() };
+            const x: any = { ...d.data(), id: d.id };
             if (x.id === b.id || !occupiesCleanerTime(x)) return false;
             const xw = bookingBusyWindow(x);
             // With the hours she has asked that job's client to add (23.12.2026):
@@ -2932,8 +2969,10 @@ export default function ProfileScreen() {
   // would put the first button on the physical left.
   const cardActions = [s.cardActions, { flexDirection: 'row-reverse' } as const];
   // hitSlop keeps the tap area near finger size now that the button itself is small.
-  const cardBtn = (label: string, onPress: () => void, box?: object, text?: object) => (
-    <TouchableOpacity style={[s.cardBtn, box]} hitSlop={{ top: 4, bottom: 4 }} onPress={onPress}>
+  // off: grey — the tap still answers, with the reason (accessibilityState.disabled
+  // would swallow it), and a screen reader hears the reason with the name.
+  const cardBtn = (label: string, onPress: () => void, box?: object, text?: object, off = false) => (
+    <TouchableOpacity style={[s.cardBtn, box]} hitSlop={{ top: 4, bottom: 4 }} onPress={onPress} {...(off ? { accessibilityRole: 'button' as const, accessibilityHint: trNow('dnyTitle') } : null)}>
       <T style={[s.cardBtnText, text]}>{label}</T>
     </TouchableOpacity>
   );
@@ -2965,6 +3004,9 @@ export default function ProfileScreen() {
     // "ממתין" בזמן שהלקוח רואה "פג תוקף".
     const overdue = unansweredPast(b);
     const unclosedPastJob = pastDay && (b.status === 'confirmed' || b.status === 'onway');
+    // Its day has not come: "on my way", "start", "end" and "got the money" are grey, a line says
+    // when they open, and a tap says it again (Ofek, 23.12.2026).
+    const notYet = forCleaner && !compact && ['confirmed', 'onway', 'active'].includes(b.status) && dayNotYet(b, new Date(nowMs));
     // The hours booked — what the price is for. The time actually worked is in the
     // start/end/duration chips below.
     const hours = b.hours;
@@ -3218,7 +3260,7 @@ export default function ProfileScreen() {
                   <T style={s.timeChipVal}>{formatTime(b.finishedAt, lang)}</T>
                 </View>
               )}
-              {b.startedAt && b.finishedAt && (
+              {b.startedAt && b.finishedAt && !stampEarly(b, b.startedAt) && (
                 <View style={[s.timeChip, { backgroundColor: C.greenBg }]}>
                   <T style={s.timeChipLabel}>{t.durationLabel}</T>
                   <T style={[s.timeChipVal, { color: C.green }]}>{calcDuration(b.startedAt, b.finishedAt)}</T>
@@ -3289,7 +3331,7 @@ export default function ProfileScreen() {
           {/* More time, with the client's approval: her request and its answer,
               the client's approve / decline, what an extended job was first
               agreed at (lib/JobExtensionUI — the website draws the same). */}
-          {!compact && <ExtensionStrip b={b} forCleaner={forCleaner} allowAsk={!pastDay} />}
+          {!compact && <ExtensionStrip b={b} forCleaner={forCleaner} allowAsk={!pastDay && !notYet} />}
 
           {/* Into the phone's calendar: by itself when the app has access
               (app/_layout), so the button is here only when it has none — one
@@ -3308,6 +3350,15 @@ export default function ProfileScreen() {
           {/* A regular cleaning: its box inside the card, above the buttons, like
               everything else on it (Ofek 18.12.2026). */}
           {extra}
+          {/* A booking that is no visit of a series: "שינוי מועד", or the request waiting on it (23.12.2026). */}
+          {!compact && <OneOffMove b={b} forCleaner={forCleaner} />}
+
+          {notYet && (
+            <View style={s.dayNotYet}>
+              <T style={s.dayNotYetText}>{`🔒 ${trNow('dnyLine', { date: jobDayText(b, true) })}`}</T>
+              {b.status !== 'confirmed' && <T style={s.dayNotYetUndo}>{trNow('dnyUndo', { undo: String((b.status === 'onway' ? (t as any).undoOnWayBtn : (t as any).undoShortBtn) || '') })}</T>}
+            </View>
+          )}
 
           {/* כל הפעולות של הכרטיס בשורה אחת, בסדר של האתר: צ'אט ראשון, ביטול אחרון */}
           <View style={cardActions}>
@@ -3335,12 +3386,13 @@ export default function ProfileScreen() {
                 וההודעה ללקוח תלויים שניהם ב-confirmed. קודם זה לא קרה כי תפיסה
                 מהלוח קפצה ישר ל-confirmed; מרגע שהיא נשארת ממתינה, זה הפך למסלול
                 אמיתי שמסתיים בלי יומן ובלי שהלקוח ידע שאושר. */}
-            {forCleaner && !pastDay && b.status === 'confirmed' && cardBtn(t.onWayBtn, () => handleOnWay(b), { backgroundColor: '#EA580C' })}
-            {forCleaner && !pastDay && (b.status === 'confirmed' || b.status === 'onway') && cardBtn(`${t.startCleaningBtn}`, () => handleStartCleaning(b), { backgroundColor: C.blue })}
+            {forCleaner && !pastDay && b.status === 'confirmed' && cardBtn(t.onWayBtn, () => handleOnWay(b), notYet ? s.cardBtnNotYet : { backgroundColor: '#EA580C' }, notYet ? s.cardBtnNotYetText : undefined, notYet)}
+            {forCleaner && !pastDay && (b.status === 'confirmed' || b.status === 'onway') && cardBtn(`${t.startCleaningBtn}`, () => handleStartCleaning(b), notYet ? s.cardBtnNotYet : { backgroundColor: C.blue }, notYet ? s.cardBtnNotYetText : undefined, notYet)}
             {forCleaner && b.status === 'onway' && cardBtn(`${(t as any).undoOnWayBtn ?? 'ביטול "אני בדרך"'}`, () => handleUndoProgress(b), s.cardBtnQuiet, s.cardBtnQuietText)}
             {forCleaner && (isActive || unclosedPastJob) && cardBtn(
               `${t.endCleaningBtn}`,
               () => {
+                if (notYet) return tellDayNotYet(b, t.endCleaningBtn);
                 // Under 15 minutes since "start": asked whether it is really over.
                 // Either way the amount shown is the agreed one (handleEndCleaning).
                 const tt = t as any;
@@ -3356,7 +3408,7 @@ export default function ProfileScreen() {
                   ],
                 );
               },
-              { backgroundColor: C.green },
+              notYet ? s.cardBtnNotYet : { backgroundColor: C.green }, notYet ? s.cardBtnNotYetText : undefined, notYet,
             )}
             {/* The short label, as on the site: the long one takes two lines at this
                 size, and there is no cancel beside it here to confuse it with. */}
@@ -3365,8 +3417,8 @@ export default function ProfileScreen() {
             {/* Payment received button */}
             {forCleaner && b.paymentStatus && b.paymentStatus !== 'paid' && ['confirmed', 'onway', 'active', 'done'].includes(b.status) && cardBtn(
               `${trNow(b.payment === 'bit' ? 'payConfirmBit' : b.payment === 'card' ? 'payConfirmCard' : 'payConfirmCash')}`,
-              () => handlePaymentReceived(b),
-              s.cardBtnOutline, s.cardBtnOutlineText,
+              () => (notYet ? tellDayNotYet(b, trNow(b.payment === 'bit' ? 'payConfirmBit' : b.payment === 'card' ? 'payConfirmCard' : 'payConfirmCash')) : handlePaymentReceived(b)),
+              notYet ? s.cardBtnNotYet : s.cardBtnOutline, notYet ? s.cardBtnNotYetText : s.cardBtnOutlineText, notYet,
             )}
 
             {/* Cancel button — pending/confirmed/onway, both client and cleaner (כולל דחוף) */}
@@ -3962,6 +4014,11 @@ export default function ProfileScreen() {
               <T style={s.statLabel}>{isCleaner ? ((t as any).statActive ?? 'פעיל') : t.pendingLabel}</T>
             </View>
           </View>
+
+          {/* הדירוג והביקורות של נותן השירות עצמו (23.12.2026), כמו באתר. */}
+          {isCleaner && myRating !== null && !!auth.currentUser?.uid && (
+            <MyReviews uid={auth.currentUser.uid} rating={myRating.rating} count={myRating.count} />
+          )}
 
           {/* סטטוס זמינות — כמו בראש לוח המנקה באתר. לא מוצג עד שהפרופיל ענה:
               בלי זה מתג יכול להיראות דלוק אצל מי שכיבה אותו. */}

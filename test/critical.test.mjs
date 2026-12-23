@@ -1770,14 +1770,14 @@ test('the client is told a cancelled booking was posted again only when it was',
   // Two cancelled together: each gets its window in turn, none dropped till the
   // next launch; and an "approved" overtaken by a cancellation is not shown.
   assert.ok(home.includes('const cancelledQueueRef = useRef<any[]>([]);'));
-  assert.ok(home.includes('else raiseCancelled({ id: d.id, ...data });') && home.includes('next.forEach(raiseCancelled);'));
-  assert.ok(!home.includes('setCancelledPopup((cur: any) => cur ?? { id: d.id'));
+  assert.ok(home.includes('else raiseCancelled({ ...data, id: d.id });') && home.includes('next.forEach(raiseCancelled);'));
+  assert.ok(!/setCancelledPopup\(\(cur: any\) => cur \?\? \{/.test(home));
   assert.ok(home.includes("confirmedQueueRef.current = confirmedQueueRef.current.filter(x => x.id !== d.id);")
     && home.includes("setConfirmedPopup((cur: any) => (cur && cur.id === d.id ? null : cur));"));
   // Two approved together: the second waits its turn instead of being dropped;
   // and a visit the server adds to a regular cleaning raises no "approved".
   assert.ok(home.includes('const confirmedQueueRef = useRef<any[]>([]);'));
-  assert.ok(!home.includes('setConfirmedPopup((cur: any) => cur ?? { id: d.id'));
+  assert.ok(!/setConfirmedPopup\(\(cur: any\) => cur \?\? \{/.test(home));
   assert.ok(home.includes('if (!data.seriesIndex && !wasAnnounced(d.id)) {'));
   assert.ok(home.includes('{cancelledSub}'));
   assert.match(home, /if \(notice === 'repost'\) return tt\.bookingCancelledPopupSub \?\?/);
@@ -2418,6 +2418,12 @@ test('reschedule: only her working days, only hours that fit her day, the busy o
   // Today: from an hour after now on (09:00 → 10:00).
   assert.equal(days[0].hours[0].time, '10:00');
   assert.deepEqual(firstFree(days), { date: '2026-12-29', time: '10:00' });
+  // A private block of hers from the visit's own minute stays when the visit
+  // goes: its other hours read as free, and a cleaning landed inside it (23.12.2026).
+  const block = { date: '2026-12-30', s: 600, e: 960, p: 1 };
+  assert.deepEqual(slotsExcept([...slots, block], [visit]), [slots[1], block]);
+  const held = rescheduleDays({ availability, availabilitySet: true, hours: 3, slots: slotsExcept([...slots, block], [visit]), today: '2026-12-29', nowMinutes: 9 * 60, days: 5 })[1];
+  assert.ok(held.hours.every((h) => h.busy), JSON.stringify(held.hours));
   assert.equal(addDays('2026-12-31', 1), '2027-01-01');
 });
 

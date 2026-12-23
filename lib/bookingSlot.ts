@@ -157,6 +157,69 @@ export function notOverYet(b: UnderWayFields | null | undefined, now: Date = new
 }
 
 /**
+ * A job that begins soon after midnight is set out for on the evening before:
+ * "on my way" at 23:00 for a cleaning at 00:30 is not a day early.
+ */
+export const EARLY_START_MS = 3 * 3600000;
+
+/**
+ * Has the day of this job not come yet?
+ *
+ * Nothing asked: a provider could press "on my way", "start cleaning" and "end
+ * cleaning" on the 23rd for a cleaning booked for the 27th (Ofek, 23.12.2026),
+ * and the client was told that she was coming, or that it was done. The three
+ * stay closed until the day itself, by the date, as `pastDay` is — or until
+ * three hours before the start, for one just after midnight. A booking with no
+ * readable date is not held back.
+ *
+ * On Israel's clock, as the server reads it (worker/notify.js dayNotYet): on a
+ * phone set to another zone the job stayed shut at its own hour, or opened the
+ * evening before and the client was not told (review 23.12.2026).
+ */
+export function dayNotYet(b: BookingSlot | null | undefined, now: Date = new Date()): boolean {
+  const date = String(b?.bookingDate || '').trim();
+  if (!b || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const il = israelWall(now);
+  if (date <= il.date) return false;
+  // Only a job of tomorrow can be within three hours.
+  const [y, m, d] = il.date.split('-').map(Number);
+  const tomorrow = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+  const at = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(b.startTime ?? '').trim());
+  if (date !== tomorrow || !at) return true;
+  return 1440 - il.min + Number(at[1]) * 60 + Number(at[2]) > EARLY_START_MS / 60000;
+}
+
+/**
+ * Was this job marked "on the way" or "started" before its day had come? A
+ * build from before the lock could, and one nobody took back is still marked on
+ * the day itself: taking it back then goes to "confirmed" at once as well.
+ */
+export function pressedEarly(b: (BookingSlot & { onwayAt?: unknown; startedAt?: unknown }) | null | undefined, now: Date = new Date()): boolean {
+  if (!b) return false;
+  return dayNotYet(b, now) || stampEarly(b, b.onwayAt) || stampEarly(b, b.startedAt);
+}
+
+/**
+ * Was this one press before the job's day? A "start" from days before says
+ * nothing about how long the cleaning took: four days showed as 100 hours.
+ */
+export function stampEarly(b: BookingSlot | null | undefined, at: unknown): boolean {
+  const t = typeof at === 'string' ? Date.parse(at) : NaN;
+  return !!b && Number.isFinite(t) && dayNotYet(b, new Date(t));
+}
+
+/** Is its booked start still ahead? "Did you finish?" is not asked before it. */
+export function startsLater(b: BookingSlot | null | undefined, now: Date = new Date()): boolean {
+  if (!b) return false;
+  const date = String(b.bookingDate || '').trim();
+  const at = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(b.startTime ?? '').trim());
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  // On Israel's clock too, as dayNotYet.
+  const il = israelWall(now);
+  return date > il.date || (date === il.date && !!at && Number(at[1]) * 60 + Number(at[2]) > il.min);
+}
+
+/**
  * Do two jobs on the same day share any time?
  *
  * A client could not ask for two cleanings that START at the same minute, and
