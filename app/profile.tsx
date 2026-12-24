@@ -4365,7 +4365,8 @@ export default function ProfileScreen() {
                       {cardBtn(
                         (t as any).whenUrgentWaitBtn ?? 'עריכה או ביטול',
                         openUrgentWait,
-                        { backgroundColor: '#7C3AED' }, { color: '#fff' },
+                        // As wide as its words, as on the website: "Изменить или отменить" does not fit half a row.
+                        { backgroundColor: '#7C3AED', width: 'auto', minWidth: '48.5%', paddingHorizontal: 14 }, { color: '#fff' },
                       )}
                     </View>
                   </View>

@@ -198,7 +198,7 @@ test('the client\'s bookings: the waiting request is the first row of "פעיל�
   assert.match(row, /style=\{\[s\.bookingCard, \{ borderEndWidth: 4, borderEndColor: '#7C3AED', borderRadius: 16, padding: 14, gap: 10, backgroundColor: '#F5F3FF', borderColor: '#DDD6FE' \}\]\}/);
   assert.match(row, /fontSize: 15, fontWeight: '900', color: '#5B21B6'/);
   assert.match(row, /fontSize: 12, fontWeight: '600', color: '#6D28D9'/);
-  assert.match(row, /\{cardBtn\(\s*\(t as any\)\.whenUrgentWaitBtn[\s\S]{0,200}\{ backgroundColor: '#7C3AED' \}, \{ color: '#fff' \},\s*\)\}/);
+  assert.match(row, /\{cardBtn\(\s*\(t as any\)\.whenUrgentWaitBtn[\s\S]{0,320}\{ backgroundColor: '#7C3AED', width: 'auto', minWidth: '48\.5%', paddingHorizontal: 14 \}, \{ color: '#fff' \},\s*\)\}/);
   // …at the end of the buttons' row, where the home screen's line has its button.
   assert.match(row, /<View style=\{\[cardActions, \{ justifyContent: 'flex-end' \}\]\}>/);
   // Only the button is pressed, not the card; no name, price, status or chat on it.
@@ -208,7 +208,7 @@ test('the client\'s bookings: the waiting request is the first row of "פעיל�
   // With it on the list, "no active cleanings" is not said.
   assert.match(profile, /bookingsTab === 'active' \? \(\s*\/\/ With the waiting request on the list it is not empty\.\s*waitRow \? null : \(\s*<View style=\{s\.emptyBox\}>\s*<T style=\{s\.emptyText\}>\{t\.noActiveCleanings\}<\/T>/);
   // Its button leads back to the home screen, which opens the request there.
-  assert.match(row, /\{cardBtn\(\s*\(t as any\)\.whenUrgentWaitBtn \?\? 'עריכה או ביטול',\s*openUrgentWait,\s*\{ backgroundColor: '#7C3AED' \}/);
+  assert.match(row, /\{cardBtn\(\s*\(t as any\)\.whenUrgentWaitBtn \?\? 'עריכה או ביטול',\s*openUrgentWait,\s*(?:\/\/[^\n]*\s*)?\{ backgroundColor: '#7C3AED', width: 'auto'/);
   assert.doesNotMatch(row, /router\./, 'the row navigates only through openUrgentWait');
 });
 
