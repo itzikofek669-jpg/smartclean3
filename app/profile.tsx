@@ -12,7 +12,7 @@ import { changeBooking, toStatus } from '../lib/bookingChange';
 import { BookingMovedError, SAVE_WAIT_MS, notSavedText } from '../lib/statusChange';
 import { within } from '../lib/within';
 import { settingSaver } from '../lib/settingSaver';
-import { editFields, editPatch, emptied, type EditForm } from '../lib/profileEdit';
+import { clientHome, editFields, editPatch, emptied, type EditForm } from '../lib/profileEdit';
 import { openedPrices, priceEdit, pricesToSave, unpricedService } from '../lib/providerPrice';
 import { photoRoom, sidePhotosOf, withPhoto } from '../lib/jobPhotoRoom';
 import { markSent, ownSave } from '../lib/ownSave';
@@ -128,6 +128,7 @@ import { releaseUrgentRequest } from '../lib/urgentRelease';
 import { BTN, BTN_SM, BTN_SM_TEXT } from '../lib/buttonStyles';
 import * as SecureStore from 'expo-secure-store';
 import { deleteMyAccount } from '../lib/deleteAccount';
+import { sendResetMail } from '../lib/resetMail';
 import { signOutOfDevice } from '../lib/signOutDevice';
 import { shapeJob, shapeOwnProfile } from '../lib/docShape';
 import { hoursOver, statusLabel } from '../lib/statusPill';
@@ -539,6 +540,7 @@ export default function ProfileScreen() {
     setDeletingAccount(false);
     const tx = t as any;
     if (r === 'active') return Alert.alert('', tx.deleteAccountActive);
+    if (r === 'offline') return Alert.alert(t.error, trNow('stNoNet'));
     if (r === 'failed') return Alert.alert(t.error, tx.deleteAccountFailed);
     await SecureStore.deleteItemAsync('remember_email').catch(() => {});
     await SecureStore.deleteItemAsync('remember_pass').catch(() => {});
@@ -559,6 +561,26 @@ export default function ProfileScreen() {
           { text: tx.deleteAccountYes, style: 'destructive', onPress: () => { void runDeleteAccount(); } },
         ]);
       } },
+    ]);
+  };
+
+  // A new password, by a mail to the address of the sign-in itself: the profile may
+  // hold an old copy of it (Ofek, 24.12.2026).
+  const [passMail, setPassMail] = useState<'' | 'sending' | 'sent'>('');
+  const sendPassMail = async (email: string) => {
+    setPassMail('sending');
+    const r = await sendResetMail(email, lang);
+    setPassMail(r === 'sent' ? 'sent' : '');
+    // One mail a minute from here.
+    if (r === 'sent') setTimeout(() => setPassMail(''), 60000);
+    Alert.alert(r === 'sent' ? '' : t.error, r === 'sent' ? trNow('changePassSent', { email }) : trNow(r === 'offline' ? 'stNoNet' : r === 'tooMany' ? 'changePassTooMany' : 'changePassFailed'));
+  };
+  const confirmChangePass = () => {
+    const email = auth.currentUser?.email;
+    if (!email) return;
+    Alert.alert(trNow('changePassBtn'), trNow('changePassAsk', { email }), [
+      { text: t.cancel, style: 'cancel' },
+      { text: trNow('changePassSend'), onPress: () => { void sendPassMail(email); } },
     ]);
   };
   const { tab, requestId, section, acceptReqId, confirmBookingId, openBookingId, edit } = useLocalSearchParams<{ tab?: string; requestId?: string; section?: string; acceptReqId?: string; confirmBookingId?: string; openBookingId?: string; edit?: string }>();
@@ -1173,16 +1195,13 @@ export default function ProfileScreen() {
       // Whose form this is, by that same answer and never by a guess.
       const forCleaner = d.role === 'cleaner';
       setUserRole(d.role || '');
-      townRef.current = { stored: d.city || '', shown: townShown(d.city, t.cities as any) };
+      const home = clientHome(d, CITY_COORDS);
+      const town = forCleaner ? d.city || '' : home.city;
+      townRef.current = { stored: town, shown: townShown(town, t.cities as any) };
       const form: EditForm = {
-        name: d.name || '', phone: d.phone || '', city: d.city || '',
-        street: d.street || '', floor: d.floor || '',
-        // Both spellings, as the website reads them: registration (app and site)
-        // writes apartment / isPrivateHouse, this form apt / isPrivate. Reading
-        // only the second opened a registered client's flat number blank, and
-        // saving rebuilt her address without it (audit 22.11.2026).
-        apt: d.apt || d.apartment || '',
-        isPrivate: d.isPrivate ?? d.isPrivateHouse ?? false,
+        name: d.name || '', phone: d.phone || '',
+        // Both spellings, and the address line itself (lib/profileEdit clientHome).
+        ...home, city: town,
         bio: d.bio || '', types: d.types || [], workAreas: d.workAreas || [],
         // Only the ways there are: "card", from an old sign-up, has no button here,
         // and was saved back with every change (24.12.2026).
@@ -4666,6 +4685,16 @@ export default function ProfileScreen() {
                 <T style={{ fontSize: 13, fontWeight: '700', color: C.blue, textAlign: 'center' }}>{(t as any).termsLink ?? 'תנאי שימוש'}</T>
               </TouchableOpacity>
             </View>
+            <TouchableOpacity
+              accessibilityRole="button"
+              disabled={!!passMail}
+              style={{ ...BTN_SM, alignSelf: 'center', backgroundColor: 'transparent', opacity: passMail ? 0.5 : 1 }}
+              onPress={confirmChangePass}
+            >
+              <T style={{ fontSize: 13, fontWeight: '800', color: C.blue, textDecorationLine: 'underline', textAlign: 'center' }}>
+                {passMail === 'sending' ? '…' : (t as any).changePassBtn}
+              </T>
+            </TouchableOpacity>
             {/* Deleting the account (Ofek, 2.12.2026; the App Store requires it):
                 last on the page, quiet, and asked twice. */}
             <TouchableOpacity

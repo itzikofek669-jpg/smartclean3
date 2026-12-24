@@ -12,6 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 
 import * as ImagePicker from 'expo-image-picker';
+import * as SecureStore from 'expo-secure-store';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { useNavigation, useRouter, useLocalSearchParams } from 'expo-router';
 import { usePreventRemove } from 'expo-router/react-navigation';
@@ -795,11 +796,12 @@ export default function RegisterScreen() {
       // נבלעת בשקט — היא אף פעם לא הסיבה שהרשמה נופלת.
       claimPhone(normalizePhone(phone), user.uid).catch(() => {});
       setLang(prefLang as Lang);
+      // Filled in on the sign-in form from now on, as after any sign-in (app/login).
+      SecureStore.setItemAsync('remember_email', email.trim()).catch(() => {});
 
       // שמור כתובת לקוח בכתובות שמורות
       if (role === 'client' && city.trim().length >= 5) {
         try {
-          const { setItemAsync } = await import('expo-secure-store');
           // Street and town from the address as typed ("רחוב 3, עיר"), and the
           // floor and flat from their own fields. Split from the full address
           // ("…, קומה 7, דירה 26") the town came out as "דירה 26", and every
@@ -961,8 +963,8 @@ export default function RegisterScreen() {
               <View style={s.field}>
                 <T style={s.label}>{t.clientAddressLabel}</T>
                 <TextInput
-                  style={s.input} placeholder={t.addressPlaceholder} accessibilityLabel={t.clientAddressLabel}
-                  value={city} onChangeText={handleCityChange}
+                  style={[s.input, (submitAttempted && city.trim().length < 5) && s.inputError]} placeholder={t.addressPlaceholder} accessibilityLabel={t.clientAddressLabel}
+                  value={city} onChangeText={handleCityChange} maxLength={200}
                   placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'}
                 />
                 {addrSuggestions.length > 0 && (
@@ -981,7 +983,7 @@ export default function RegisterScreen() {
                 {/* הערת פרטיות — הכתובת נשמרת מוסתרת עד הזמנת מנקה ספציפי */}
                 <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6, marginTop: 6, backgroundColor: '#EFF6FF', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, borderWidth: 1, borderColor: '#BFDBFE' }}>
                   <Text style={{ flex: 1, fontSize: 11.5, color: '#1E40AF', textAlign: 'right', lineHeight: 16 }}>
-                    {(t as any).addressPrivateNote ?? 'הפרטיות שלך חשובה לנו: הכתובת המדויקת שלך נשמרת מוסתרת ולא מוצגת לאף נותן שירות. היא נחשפת רק לנותן השירות שתבחר/י להזמין — ורק לצורך אותו ניקיון.'}
+                    {(t as any).addressPrivateNote}
                   </Text>
                 </View>
               </View>
@@ -999,7 +1001,7 @@ export default function RegisterScreen() {
                     <T style={s.label}>{t.floorLabel ?? 'קומה'}</T>
                     <TextInput
                       style={[s.input, (submitAttempted && !clientFloor.trim()) && s.inputError]}
-                      accessibilityLabel={t.floorLabel ?? 'קומה'} placeholder={t.floorLabel ?? 'קומה'} value={clientFloor} onChangeText={setClientFloor}
+                      accessibilityLabel={t.floorLabel ?? 'קומה'} placeholder={t.floorLabel ?? 'קומה'} value={clientFloor} onChangeText={setClientFloor} maxLength={10}
                       keyboardType="number-pad" placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'}
                     />
                   </View>
@@ -1007,7 +1009,7 @@ export default function RegisterScreen() {
                     <T style={s.label}>{t.aptLabel ?? 'מספר דירה'}</T>
                     <TextInput
                       style={[s.input, (submitAttempted && !clientApt.trim()) && s.inputError]}
-                      accessibilityLabel={t.aptLabel ?? 'מספר דירה'} placeholder={t.aptLabel ?? 'מספר דירה'} value={clientApt} onChangeText={setClientApt}
+                      accessibilityLabel={t.aptLabel ?? 'מספר דירה'} placeholder={t.aptLabel ?? 'מספר דירה'} value={clientApt} onChangeText={setClientApt} maxLength={10}
                       keyboardType="number-pad" placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'}
                     />
                   </View>

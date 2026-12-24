@@ -373,6 +373,7 @@ test('every text these ask for is there, in all seven languages, with nothing le
     ...Object.values(ADDRESS_GAP_TEXT).filter((k) => k.startsWith('fill')), 'addrFillRest', 'boardTownOnly', 'placeOnlyTown', 'placeNotFound',
     'noPriceYet', 'noPriceCantBook', 'priceNeedOne', 'priceMissingFor', 'priceNeededTitle', 'priceNeededSub',
     'stNoNet', 'stMovedCancelled', 'stMovedApproved', 'stMovedOther', 'chatWaiting', 'cancelledByMgmt', 'cancelledMoreToo', 'onlyMgmtSees', 'repReporter', 'repGone',
+    'changePassBtn', 'changePassAsk', 'changePassSend', 'changePassSent', 'changePassTooMany', 'changePassFailed', 'fixEmailLink', 'fixEmailLabel', 'fixEmailPassLabel', 'fixEmailBtn', 'fixEmailDone', 'fixEmailNotSent', 'fixEmailTaken', 'fixEmailTooMany', 'fixEmailFailed', 'fixEmailSignIn',
   ].sort();
   const braces = (t) => (t.match(/\{\w+\}/g) ?? []).join();
   assert.deepEqual(Object.keys(table).sort(), ['ar', 'en', 'fr', 'he', 'hi', 'ru', 'uk']);

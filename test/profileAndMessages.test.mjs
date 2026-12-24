@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import ts from 'typescript';
 import { settingSaver } from '../.tsbuild/settingSaver.mjs';
-import { clientAddressLine, editFields, editPatch, emptied } from '../.tsbuild/profileEdit.mjs';
+import { clientAddressLine, clientHome, editFields, editPatch, emptied } from '../.tsbuild/profileEdit.mjs';
 import { photoRoom, withPhoto, SIDE_PHOTOS_MAX, SIDE_PHOTO_CHARS, BOOKING_PHOTOS_CHARS } from '../.tsbuild/jobPhotoRoom.mjs';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
 import * as heldReleased from '../.tsbuild/heldReleased.mjs';
@@ -136,6 +136,30 @@ test('the form saves only what was changed in it, and nothing when nothing was l
   for (const role of [true, false]) for (const k of ['availability', 'availabilitySet', 'lat', 'lng', 'price', 'servicePricing', 'role']) assert.ok(!(k in editFields(FORM, role)), k);
   const client = editPatch(editFields(FORM, false), editFields({ ...FORM, floor: '7' }, false));
   assert.deepEqual(client, { floor: '7', address: clientAddressLine({ ...FORM, floor: '7' }) });
+});
+
+test('the form opens on the whole home of an old profile, and a new street keeps its floor and flat', () => {
+  const F = (street, city, floor, apt, isPrivate) => ({ street, city, floor, apt, isPrivate });
+  const open = (p) => clientHome(p, jobUtils.CITY_COORDS);
+  // Old profiles: the floor and the flat are in the address line alone, with no mark of the house.
+  assert.deepEqual(open({ city: 'חיפה', street: 'הרצל 5', address: 'הרצל 5, חיפה, קומה 2, דירה 5' }), F('הרצל 5', 'חיפה', '2', '5', false));
+  assert.deepEqual(open({ city: 'חיפה', street: 'הרצל 5', address: 'הרצל 5, חיפה, קומה 2, דירה 5', isPrivateHouse: true }), F('הרצל 5', 'חיפה', '2', '5', false), 'marked by the form that opened on "private house"');
+  assert.deepEqual(open({ city: 'חיפה', street: 'הרצל 5', address: 'הרצל 5, חיפה, בית פרטי' }), F('הרצל 5', 'חיפה', '', '', true));
+  // The whole line kept as the town, as both sign-ups do.
+  assert.deepEqual(open({ city: 'שדרות ירושלים 5, ירושלים', address: 'שדרות ירושלים 5, ירושלים, קומה 2, דירה 3', floor: '2', apartment: '3', isPrivateHouse: false }), F('שדרות ירושלים 5', 'ירושלים', '2', '3', false));
+  assert.deepEqual(open({ city: 'רקפת 27 חריש', isPrivateHouse: true }), F('רקפת 27', 'חריש', '', '', true));
+  assert.deepEqual(open({ city: 'הרצל 5, חיפה', street: 'ביאליק 3', address: 'ביאליק 3, חיפה, בית פרטי', isPrivateHouse: true }), F('ביאליק 3', 'חיפה', '', '', true), 'the street changed since');
+  // Their own fields first, and a profile that says nothing is not called a house.
+  assert.deepEqual(open({ city: 'חיפה', street: 'הרצל 5', address: 'הרצל 5, חיפה', floor: '4', apt: '9', isPrivate: false }), F('הרצל 5', 'חיפה', '4', '9', false));
+  assert.deepEqual(open({ city: 'חיפה' }), F('', 'חיפה', '', '', false));
+  assert.deepEqual(open({}), F('', '', '', '', false));
+  // Opened as it is there is nothing to save; with another street, that and the whole line.
+  const home = open({ city: 'חיפה', street: 'הרצל 5', address: 'הרצל 5, חיפה, קומה 2, דירה 5' });
+  const opened = editFields({ ...FORM, ...home }, false);
+  assert.deepEqual(editPatch(opened, editFields({ ...FORM, ...home }, false)), {});
+  assert.deepEqual(editPatch(opened, editFields({ ...FORM, ...home, street: 'ביאליק 3' }, false)), { street: 'ביאליק 3', address: 'ביאליק 3, חיפה, קומה 2, דירה 5' });
+  // The screen opens on it.
+  assert.match(read('app/profile.tsx'), /const home = clientHome\(d, CITY_COORDS\);[\s\S]{0,900}\.\.\.home, city: town,/);
 });
 
 test('a list emptied in the form is told apart from one that opened empty', () => {

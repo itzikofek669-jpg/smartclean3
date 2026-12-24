@@ -1,3 +1,5 @@
+import { addressParts } from './addressLine';
+import { cityFromAddress } from './cityFromAddress';
 import { normalizePhone } from './validate';
 
 /**
@@ -22,6 +24,32 @@ export interface EditForm {
   bringSupplies: boolean; isMobile: boolean;
   age: string; citizenship: string; experience: string; maxDistance: string;
   cleanerAddress: string;
+}
+
+/**
+ * A client's home as the form opens on it. Sign-up keeps the whole line as the
+ * town, and an old profile has the floor and the flat in the address line alone:
+ * read from their own fields only, the first change of the street dropped them,
+ * and on the website made a flat a private house (24.12.2026).
+ */
+export function clientHome(p: Record<string, any>, known: Record<string, unknown>): Pick<EditForm, 'street' | 'city' | 'floor' | 'apt' | 'isPrivate'> {
+  const saved = String(p.city ?? '').trim();
+  const line = String(p.address ?? '').trim() || saved;
+  const was = addressParts(line, known);
+  // A number in the town: the street is there with it.
+  const whole = /\d/.test(saved);
+  const from = whole ? addressParts(saved, known) : was;
+  const city = whole ? cityFromAddress(saved, known) || from.city : saved;
+  // "רקפת 27 חריש", with no comma: the town is at the end of the street still.
+  const inLine = !from.city && !!city && from.street.endsWith(city);
+  return {
+    street: String(p.street || '') || (inLine ? from.street.slice(0, -city.length).trim() : from.street),
+    city,
+    floor: String(p.floor || was.floor),
+    apt: String(p.apt || p.apartment || was.apt),
+    // A line that says which flat is not a private house's, whatever an old form marked.
+    isPrivate: (p.isPrivate ?? p.isPrivateHouse ?? was.isPrivate) === true && !was.floor && !was.apt,
+  };
 }
 
 /** A client's address on one line, as every screen prints it. */

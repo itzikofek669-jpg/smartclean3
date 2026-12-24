@@ -10,7 +10,8 @@
  */
 import { spawnSync } from 'node:child_process';
 
-const { GITHUB_SHA: sha = '', GITHUB_REPOSITORY: repo = '' } = process.env;
+const sha = process.env.GITHUB_SHA ?? '';
+const repo = process.env.GITHUB_REPOSITORY ?? '';
 /** test.yml may take 15 minutes, and waits for a machine first. */
 const WAIT_MS = 20 * 60_000;
 const EVERY_MS = Number(process.env.TESTS_PASSED_EVERY_MS) || 20_000;

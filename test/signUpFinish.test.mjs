@@ -268,6 +268,7 @@ function form(server, over = {}) {
   const auth = { currentUser: null };
   const steps = [];
   const held = [];
+  const kept = {};
   const env = {
     Alert, auth, db: {}, t: words, trNow: (k) => k, lang: 'he', role: 'client', name: 'דנה', email: 'D@x.co', password: '12345678', phone: '0501234567', termsOk: true, ageOk: true, privacyOk: true,
     city: 'הרצל 5, חיפה', isPrivateHouse: true, clientFloor: '', clientApt: '', prefLang: 'he', addrGap: '', photoB64: '', types: [], servicePricing: {}, home: { address: '', town: '', gap: '' },
@@ -293,10 +294,11 @@ function form(server, over = {}) {
     doc: (_db, _c, id) => id, getDocFromServer: async (id) => { if (server.silent) return NEVER; return { exists: () => id in server.profiles }; },
     writeBatch: () => { const w = {}; return { w, commit: () => server.commit(w) }; },
     batchProfile: (b, id, data) => { b.w.id = id; b.w.data = data; }, batchAvatar: () => {}, claimPhone: async () => true,
-    imported: async (m) => (m === 'firebase/auth' ? { deleteUser: async (u) => { steps.push('delete'); delete server.accounts[u.email]; auth.currentUser = null; } } : m === 'expo-secure-store' ? { setItemAsync: async () => {} } : {}),
+    imported: async (m) => (m === 'firebase/auth' ? { deleteUser: async (u) => { steps.push('delete'); delete server.accounts[u.email]; auth.currentUser = null; } } : {}),
+    SecureStore: { setItemAsync: async (k, v) => { kept[k] = v; } },
     upsertStructuredAddress: async () => {}, mustVerifyEmail: () => true, sendVerificationEmail: async () => { steps.push('mail'); }, router: { replace: assert.fail }, ...over,
   };
-  return { press: screenFn(SIGN_UP, 'handleRegister', env), alerts, steps, held, auth, env };
+  return { press: screenFn(SIGN_UP, 'handleRegister', env), alerts, steps, held, auth, env, kept };
 }
 const newServer = () => {
   const s = { accounts: {}, profiles: {} };
@@ -312,11 +314,13 @@ test('a sign-up whose profile got no answer says so, keeps the form, and the nex
   assert.deepEqual(f.alerts, [['t.error', 'stNoNet']]);
   assert.deepEqual(f.steps, ['create'], 'nothing is taken back: it may still get there');
   assert.deepEqual(f.held, [true], 'and the form stays');
+  assert.deepEqual(f.kept, {}, 'not signed up yet');
   s.commit = save;
   await f.press();
   assert.deepEqual(f.steps, ['create', 'mail']);
   assert.equal(s.profiles['d@x.co'].name, 'דנה');
   assert.equal(f.held.at(-1), false, 'the layout goes home from here');
+  assert.deepEqual(f.kept, { remember_email: 'D@x.co' }, 'the address is filled in on the sign-in form from now on');
   assert.equal(f.alerts.length, 1);
 });
 
@@ -422,18 +426,4 @@ test('while a sign-up is on its way the layout, the pushes and the email window 
   assert.match(read('app/home.tsx'), /why === 'noProfile' \? `\\n\\n\$\{trNow\('noProfileFinish'\)\}` : ''/);
   // The verified flag alone never makes a profile.
   assert.doesNotMatch(read('lib/EmailVerifyGate.tsx') + read('app/home.tsx'), /setDoc\(doc\(db, 'users', [a-z.]+\), \{ emailVerified: true \}/);
-});
-
-// ── A password mail that did not go out ─────────────────────────────────────
-test('a password mail that was refused says why, and "not found" only for an address that is not there', async () => {
-  const src = read('app/login.tsx');
-  const press = cut(src, 'onPress={async () => {\n            if (!email.trim())', '\n          }}', 'the reset').replace('onPress={', 'const reset = ').replace(/\}$/, ';');
-  for (const [code, says] of [['auth/too-many-requests', 't.loginErrTooMany'], ['auth/network-request-failed', 't.loginErrNetwork'], ['auth/user-not-found', 't.emailNotFound'], ['auth/invalid-email', 't.loginErrInvalidEmail'], ['auth/internal-error', 't.resetNotSent'], [undefined, 't.resetNotSent']]) {
-    const { alerts, Alert } = said();
-    await screenFn(press, 'reset', { Alert, t: words, email: 'a@b.co', lang: 'he', auth: {}, sendPasswordResetEmail: async () => { throw Object.assign(new Error('no'), { code }); } })();
-    assert.deepEqual(alerts, [['t.error', says]], code);
-  }
-  const { alerts, Alert } = said();
-  await screenFn(press, 'reset', { Alert, t: words, email: ' a@b.co ', lang: 'he', auth: {}, sendPasswordResetEmail: async (_a, to) => { assert.equal(to, 'a@b.co'); } })();
-  assert.deepEqual(alerts, [['t.resetSentTitle', 't.resetSentMsg']]);
 });

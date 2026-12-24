@@ -12,6 +12,7 @@
 //  5. Your own profile, both halves, as text where text is shown
 //     (lib/docShape shapeOwnProfile).
 //  6. The addresses offered while one is typed (lib/addressSuggest, 24.12.2026).
+//  7. Addresses an old build kept on the phone (lib/savedAddresses).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -22,6 +23,8 @@ import {
 import { bookingBusyWindow, windowsOverlap } from '../.tsbuild/jobUtils.mjs';
 import { shapeOwnProfile } from '../.tsbuild/docShape.mjs';
 import { NOMINATIM_REST_MS, SUGGEST_LIMIT_MS, offerText, suggestAddresses } from '../.tsbuild/addressSuggest.mjs';
+import { reconcile } from '../.tsbuild/profileFields.mjs';
+import { loadLib } from './drawn.mjs';
 
 // ── 1. post again ────────────────────────────────────────────────────────────
 
@@ -334,4 +337,38 @@ test('both address boxes of the app ask through it, and let go of an answer nobo
     assert.match(src, new RegExp(`Ref\\.current\\?\\.abort\\(\\);|addrAsk\\.current\\?\\.abort\\(\\);`));
     assert.match(src, new RegExp(`await suggestAddresses\\(text, ask\\.signal\\);[\\s\\S]{0,260}\\}, ${wait}\\);`));
   }
+});
+
+// ── 7. addresses an old build kept on the phone (24.12.2026) ─────────────────
+const savedOn = (phone, docs = {}) => {
+  const log = { gone: [], sent: [] };
+  const lib = loadLib('lib/savedAddresses.ts', {
+    'firebase/firestore': {
+      doc: (_db, ...p) => p.join('/'), deleteField: () => 'gone',
+      getDoc: async (p) => { if (docs === 'offline') throw new Error('unavailable'); return { exists: () => p in docs, data: () => docs[p], metadata: { fromCache: false } }; },
+      writeBatch: () => ({ set: (p, d) => log.sent.push([p, d]), update: (p, d) => log.sent.push([p, d]), commit: async () => {} }),
+    },
+    'expo-secure-store': { getItemAsync: async (k) => phone[k] ?? null, deleteItemAsync: async (k) => { log.gone.push(k); delete phone[k]; } },
+    './firebase': { auth: { currentUser: { uid: 'new1' } }, db: {} }, './logError': { logError() {} },
+    './privateProfile': { privateProfileRef: (uid) => `users/${uid}/private/profile` },
+    './profileFields': { reconcile }, './within': { within: (_ms, p) => p }, './statusChange': { SAVE_WAIT_MS: 1 },
+  });
+  return { ...lib, log, phone };
+};
+const lines = (list) => list.map((a) => a.address);
+
+test('addresses kept on a phone with no name of whose they are pass to nobody', async () => {
+  const theirs = JSON.stringify([{ address: 'הרצל 5, חיפה, קומה 2, דירה 3' }]);
+  const it = savedOn({ saved_addresses: theirs }, { 'users/new1': { role: 'client' } });
+  assert.deepEqual(lines(await it.getSavedAddresses()), []);
+  assert.deepEqual(it.log.sent, [], 'nothing is written onto the account');
+  assert.deepEqual(it.log.gone, ['saved_addresses'], 'and they are taken off the phone');
+  // With no connection the phone is all there is: not theirs either.
+  assert.deepEqual(lines(await savedOn({ saved_addresses: theirs }, 'offline').getSavedAddresses()), []);
+  // His own, under his own name, still move to the account and still show with no connection.
+  const his = { saved_addresses_new1: JSON.stringify([{ address: 'ביאליק 1, חולון' }]), saved_addresses_other: theirs };
+  const mine = savedOn({ ...his }, { 'users/new1': { role: 'client' } });
+  assert.deepEqual(lines(await mine.getSavedAddresses()), ['ביאליק 1, חולון']);
+  assert.deepEqual([mine.log.sent[0][0], mine.log.sent[0][1].addresses], ['users/new1/private/profile', ['ביאליק 1, חולון']]);
+  assert.deepEqual(lines(await savedOn({ ...his }, 'offline').getSavedAddresses()), ['ביאליק 1, חולון']);
 });
