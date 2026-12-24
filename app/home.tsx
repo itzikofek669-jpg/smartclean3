@@ -117,7 +117,8 @@ import {
 } from '../lib/cleanerTraits';
 import { urgentReach, type ReachProfile } from '../lib/urgentReach';
 import { lookUpStreet, lookUpTown, ownPlace } from '../lib/townLookup';
-import { filterBoard, nearestCity } from '../lib/jobSearch';
+import { emptyBoardReason, filterBoard, nearestCity } from '../lib/jobSearch';
+import { EmptyBoard } from '../lib/EmptyBoard';
 import { notify } from '../lib/notify';
 import { SeriesPreview, SeriesDateChips, seriesHeadline } from '../lib/SeriesUI';
 import { askToRemind } from '../lib/dayBeforeReminder';
@@ -125,7 +126,8 @@ import { isRecurring } from '../lib/recurringSeries';
 import { devicePosition } from '../lib/devicePosition';
 import { JobPhotosField, jobPhotosOf, pickPhotoUri } from '../lib/JobPhotos';
 import { listFrom, normText, resolvePlace, searchCleaners, servicesAsked, suggestTowns } from '../lib/search';
-import { findTownPoint, jobPoint, townPoint, townsToFind } from '../lib/townPoints';
+import { findTownPoint, jobPoint, townPoint } from '../lib/townPoints';
+import { MAP_HEADERS, useTownsFound } from '../lib/useTownsFound';
 import {
   CITY_COORDS, regionFromLat,
   cityNameOf, getCoordsForCleaner, getJobCoords, hasKnownPlace, isRegionGuess, spreadStacked,
@@ -5135,9 +5137,6 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
   );
 }
 
-/** The app names itself to the map services: both refuse the name Android's client gives (lib/townLookup). */
-const MAP_HEADERS = { 'User-Agent': 'A&M CleanApp/1.0' };
-
 // The town a search names. Working it out normalises every name of every town
 // (about 1,650 strings), and the screen asked on each render while a search was
 // active — every snapshot, every keystroke elsewhere. The last answer is kept
@@ -8315,20 +8314,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // The day, off the minute clock: "today" on the board moves at midnight
   // without waiting for something else on the board to change.
   const boardDay = todayYmd(new Date(nowMs));
-  // A job in a town the table does not list had no distance, and was on everybody's
-  // board (24.12.2026): its town is asked for once (lib/townPoints). Until it is
-  // found, or when it is not, the job is shown as before.
-  const unlistedTowns = React.useMemo(() => townsToFind([...openUrgent, ...openBookings], getJobCoords), [openUrgent, openBookings]);
-  useEffect(() => {
-    let on = true;
-    for (const town of unlistedTowns ? unlistedTowns.split('\n') : []) {
-      void findTownPoint(town, MAP_HEADERS).then(at => { if (at && on) setTownsIn(n => n + 1); });
-    }
-    return () => { on = false; };
-  }, [unlistedTowns]);
-  // Anew whenever a town was found, so that the list and the pins are too.
-  const placeOf = React.useMemo(() => { void townsIn; return (j: any) => jobPoint(j, getJobCoords); }, [townsIn]);
-  const jobBoard = React.useMemo(() => {
+  // A town the table does not list is asked for, once (lib/useTownsFound); anew
+  // whenever one was found, so that the list and the pins are too.
+  const boardJobs = React.useMemo(() => [...openUrgent, ...openBookings], [openUrgent, openBookings]);
+  const townsFound = useTownsFound(boardJobs);
+  const placeOf = React.useMemo(() => { void townsIn; void townsFound; return (j: any) => jobPoint(j, getJobCoords); }, [townsIn, townsFound]);
+  const { jobBoard, emptyBoard } = React.useMemo(() => {
     const withDist = (j: any) => {
       // עבודה מלפני addrCity לא מציינת שום מקום במסמך הציבורי — רק קואורדינטות.
       // העיר הקרובה משמשת במקומה, כדי שאפשר יהיה לחפש אותה ושהכרטיס יגיד איפה
@@ -8382,10 +8373,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       id: String(j._id), distKm: j._distKm, demo: !!j._bot,
       urgent: j._kind === 'urgent', today: (j.bookingDate || j.dateStr) === boardDay,
     });
-    return searched.sort((a, b) => compareJobs(
+    searched.sort((a, b) => compareJobs(
       order(a),
       order(b),
     ));
+    return { jobBoard: searched, emptyBoard: emptyBoardReason(jobs, search) };
   }, [openUrgent, openBookings, botJobs, hiddenJobIds, myCleanerCoords, myMaxKm, cleanerBusy, search, t, boardDay, nowMs, placeOf]);
 
   // Her next job, on the minute clock: one that ends drops off by itself.
@@ -8489,7 +8481,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           // וגם: שהעבודה עוד לפנינו. הלוח מסנן עבודות שזמנן עבר, אבל זה תצלום
           // רגעי — כרטיס שנפתח ב-08:55 עדיין ניתן ללחיצה ב-09:01, והתפיסה
           // הצליחה. אותו נימוק בדיוק שכתוב מעל בדיקת החפיפה, שלא הוחל על הזמן.
-          if (!isBoardJobOfferable(d)) return false;
+          // ונאמר כמו שהוא, ולא "נתפסה על ידי אחר" (24.12.2026).
+          if (!isBoardJobOfferable(d)) throw new Error('JOB_PAST');
           // נשאר pending: התפיסה מורידה מהלוח, האישור הוא צעד נפרד.
           // קודם זה קפץ ישר ל-confirmed, ולכן מסך האישור — עם הכתובת, הצ'אט
           // ושני הכפתורים — לא נפתח אף פעם למסלול הזה. ראה lib/bookingActions.
@@ -8520,7 +8513,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // שירות יכולים לקחת ולהחזיר, והלקוח קיבל פוש על כל אחד. הוא שומע כשמאשרים.
       Alert.alert('', (t as any).jobClaimedOk ?? 'תפסת את העבודה! נפתח צ\'אט עם הלקוח');
       openClientChat(job.clientUid, job.clientName);
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.message === 'JOB_PAST') { Alert.alert('', (t as any).urgentPastMsg); return; }
       logError('home:claimJob', err);
       const why = notSavedText(err);
       Alert.alert(why ? '' : t.error, why ? trNow(why) : (t as any).jobClaimError ?? 'שגיאה בתפיסת העבודה — נסה שוב');
@@ -10195,10 +10189,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             : visitor && pub.loading && pub.cleaners.length === 0
               ? <ActivityIndicator style={{ marginTop: 40 }} size="large" color={C.blue} />
               : whenOn ? null : myRole === 'cleaner' ? (
-            <View style={{ alignItems: 'center', marginTop: 50, paddingHorizontal: 24 }}>
-              <T style={[s.empty, { marginBottom: 6 }]}>{(t as any).noJobsTitle ?? 'אין עבודות זמינות כרגע'}</T>
-              <T style={{ fontSize: 13, color: C.textSub, textAlign: 'center' }}>{(t as any).noJobsSub ?? 'ברגע שלקוח יפרסם ניקיון — הוא יופיע כאן'}</T>
-            </View>
+            <EmptyBoard
+              {...emptyBoard}
+              km={myMaxKm}
+              onClear={() => { setSearch(''); setSearchSugg([]); setShowSearchSugg(false); }}
+              onRange={() => router.push({ pathname: '/profile', params: { edit: 'range' } })}
+            />
           ) : (
             <View style={{ alignItems: 'center', marginTop: 40, paddingHorizontal: 16 }}>
               <T style={[s.empty, { marginBottom: 12 }]}>{t.noCleaners}</T>
@@ -10211,7 +10207,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           )}
           renderItem={myRole === 'cleaner'
             ? ({ item: j }: any) => {
-                const svcKeys: string[] = j.serviceTypes || (j.serviceType ? [j.serviceType] : []);
+                // An urgent request of two services carries them joined: one by one, or they showed in Hebrew (24.12.2026).
+                const svcKeys: string[] = j.serviceTypes?.length ? j.serviceTypes : String(j.serviceType || '').split(' + ').filter(Boolean);
                 const svc = svcKeys.map(k => String(t.types[k] || k).replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu, '').trim()).filter(Boolean).join(' + ');
                 const dateStr = j.bookingDate || j.dateStr || '';
                 const timeStr = j.startTime || '';

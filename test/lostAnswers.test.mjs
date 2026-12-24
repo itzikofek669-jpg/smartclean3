@@ -17,10 +17,12 @@ import * as rooms from '../.tsbuild/rooms.mjs';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
 import { within } from '../.tsbuild/within.mjs';
 import { busyFieldsOf, claimUpdate, isBoardJobOfferable } from '../.tsbuild/bookingActions.mjs';
+import { isUrgentRequestLive } from '../.tsbuild/urgentRequest.mjs';
 import { cut } from './miniReact.mjs';
-import { compileTsx, loadLib } from './drawn.mjs';
+import { compileTsx, loadLib, parts } from './drawn.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const { jobPhotosOf } = loadLib('lib/JobPhotos.tsx', { react: {}, 'react-native': parts(), 'react-native-safe-area-context': {}, 'expo-image': {}, './trNow': {}, 'expo-image-picker': {}, 'expo-image-manipulator': {}, './jobPhotoRoom': {}, './LanguageContext': {} });
 const run = (src, env) => new Function(...Object.keys(env), ts.transpileModule(src, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText)(...Object.values(env));
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -284,7 +286,7 @@ test('a job taken off the board is his, also when the answer never came, and not
       // His app publishes the hours of what he holds within a second.
       isCleanerBusy: async () => d.docs['bookings/b'].cleanerId === uid, holdsThatHour: async () => false,
       claimUpdate, isBoardJobOfferable, claimedByMeRef: { current: new Set() }, notSavedText: statusChange.notSavedText, logError: () => {}, trNow: (k) => k,
-      Alert: sayTo(log), t: { error: 'error', alreadyBookedThenMsg: 'busy', jobTakenMsg: 'taken', jobClaimedOk: 'his', jobClaimError: 'failed' }, openClientChat: () => log.push('chat'),
+      Alert: sayTo(log), t: { error: 'error', alreadyBookedThenMsg: 'busy', jobTakenMsg: 'taken', urgentPastMsg: 'past', jobClaimedOk: 'his', jobClaimError: 'failed' }, openClientChat: () => log.push('chat'),
     });
     return { d, line, log, press: () => press(job) };
   };
@@ -316,6 +318,10 @@ test('a job taken off the board is his, also when the answer never came, and not
   let x = taking({ ...job, open: false, cleanerId: 'q' }, 'ok');
   await x.press();
   assert.deepEqual([x.log, x.d.wrote], [['taken'], []]);
+  // Its hour passed while the card was on the screen: that, and not "somebody else took it".
+  x = taking({ ...job, bookingDate: ymd(new Date(Date.now() - 86400000)) }, 'ok');
+  await x.press();
+  assert.deepEqual([x.log, x.d.wrote], [['past'], []]);
   // Refused with the job still free: not "taken", and not the line either.
   x = taking({ ...job }, 'refused');
   await x.press();
@@ -324,7 +330,7 @@ test('a job taken off the board is his, also when the answer never came, and not
 
 test('an urgent request he took is his and the client hears of it once, also when the answer never came', async () => {
   const src = handler('app/profile.tsx', 'claimAndConfirmUrgent');
-  const req = { id: 'r', status: 'open', clientUid: 'c', clientName: 'אבי', total: 200, hours: 2, dateStr: ymd(new Date(Date.now() + 86400000)), startTime: '10:00', paymentMethod: 'cash' };
+  const req = { id: 'r', status: 'open', clientUid: 'c', clientName: 'אבי', total: 200, hours: 2, dateStr: ymd(new Date(Date.now() + 86400000)), startTime: '10:00', paymentMethod: 'cash', expiresAt: new Date(Date.now() + 3600000).toISOString() };
   const claiming = (live, is, looks) => {
     const line = { is }, d = db_({ 'urgentRequests/r': live, 'users/p': { name: 'דנה' } }, line), told = [], log = [], nothing = () => {};
     // A request another provider holds is not hers to read.
@@ -334,13 +340,19 @@ test('an urgent request he took is his and the client hears of it once, also whe
       getDocFromServer: async (r) => mine(r, await d.getDocFromServer(r)), runTransaction: (db, fn) => d.runTransaction(db, (tx) => fn({ ...tx, get: async (r) => mine(r, await tx.get(r)) })),
       urgentBookingId: (r, u) => `${r}_${u}`, urgentHoursOf: () => 2, cityFromAddress: () => '', CITY_COORDS: {}, ...ownSave(looks), logError: nothing,
       sayNotSaved: (e, other) => log.push(statusChange.notSavedText(e) || other),
-      roomsField: rooms.roomsField, roomsOf: rooms.roomsOf, serviceListOf: () => [], busyFieldsOf, notify: async (e) => { told.push(e.event); },
-      Alert: sayTo(log), t: { urgentAlreadyTaken: 'taken', acceptRequestError: 'error' }, incomingBks: [], setActiveTab: nothing,
+      roomsField: rooms.roomsField, roomsOf: rooms.roomsOf, serviceListOf: () => [], busyFieldsOf, jobPhotosOf, notify: async (e) => { told.push(e.event); },
+      Alert: sayTo(log), isUrgentRequestLive, t: { urgentAlreadyTaken: 'taken', urgentPastMsg: 'past', acceptRequestError: 'error' }, incomingBks: [], setActiveTab: nothing,
     });
     return { d, line, log, told, press: () => press(req) };
   };
   const hers = (x) => [x.told, x.d.docs['bookings/r_p']?.status, x.d.wrote.length];
   const once = [['urgent_claimed'], 'confirmed', 2];
+  // The photos stay on the request, up to 1.2 MB of them: her booking says how many (lib/BookingPhotos).
+  for (const [photos, n] of [[['data:image/jpeg;base64,AA', 'data:image/jpeg;base64,BB'], 2], [undefined, 0]]) {
+    const x = claiming({ ...req, photos }, 'ok');
+    await x.press();
+    assert.deepEqual([x.d.docs['bookings/r_p'].photoCount, x.d.docs['bookings/r_p'].photos], [n, undefined]);
+  }
   for (const is of ['ok', 'lost', 'again']) {
     const x = claiming({ ...req }, is);
     await x.press();
@@ -371,6 +383,10 @@ test('an urgent request he took is his and the client hears of it once, also whe
   x.line.is = 'ok'; x.d.docs['urgentRequests/r'] = { ...req, status: 'taken', takenByUid: 'q' };
   await soon(50); await x.press();
   assert.deepEqual([x.log, hers(x)], [['stNoNet', 'taken', 'closed'], [[], undefined, 0]]);
+  // Its hour passed while the window was open: said, the window closes, and a press after it is a press.
+  x = claiming({ ...req, dateStr: ymd(new Date(Date.now() - 86400000)) }, 'ok');
+  await x.press(); await x.press();
+  assert.deepEqual([x.log, hers(x)], [['past', 'closed', 'past', 'closed'], [[], undefined, 0]]);
   // Refused while it is still open: a real refusal, and not "taken".
   x = claiming({ ...req }, 'refused');
   await x.press();
@@ -452,19 +468,19 @@ test('a cancelled cleaning posted again is on the board once, and is said to be,
   assert.deepEqual([x.log, up(x)], [['stNoNet', 'closed', 'posted'], ['bookings/b-r', 'bookings/b2-r']]);
 });
 
-test('an approval the server did not hear of is kept on the phone and sent again, and dropped on any answer', async () => {
+test('what the server did not hear of is kept on the phone and sent again, and dropped on any answer', async () => {
   const kept = {};
   const store = { getItem: async (k) => kept[k] ?? null, setItem: async (k, v) => { kept[k] = v; }, removeItem: async (k) => { delete kept[k]; } };
-  const waits = [], sent = [];
+  const waits = [], sent = [], limits = [];
   let answer = () => { throw new TypeError('Network request failed'); };
   const auth = { currentUser: { uid: 'p', getIdToken: async () => 'token' } };
   const real = [globalThis.fetch, globalThis.setTimeout];
   // The app is closed and opened again: the same phone, the lines loaded afresh.
-  const open = () => loadLib('lib/notify.ts', { '@react-native-async-storage/async-storage': store, './firebase': { auth }, './logError': { logError: () => {} } });
+  const open = () => loadLib('lib/notify.ts', { '@react-native-async-storage/async-storage': store, './firebase': { auth }, './logError': { logError: () => {} }, './within': { within } });
   const list = () => JSON.parse(kept.untold_approvals ?? '[]').map((x) => [x.uid, x.id]);
   const later = async () => { for (let i = 0; i < 60; i++) await null; };
-  globalThis.fetch = async (_u, o) => { sent.push(JSON.parse(o.body).bookingId); return answer(); };
-  globalThis.setTimeout = (fn, ms) => { if (ms === 2500) fn(); else waits.push([ms, fn]); return 1; };
+  globalThis.fetch = async (_u, o) => { const e = JSON.parse(o.body); sent.push(e.bookingId ?? e.requestId); return answer(); };
+  globalThis.setTimeout = (fn, ms) => { if (ms === 2500) fn(); else if (ms === 25000) limits.push(fn); else waits.push([ms, fn]); return 1; };
   const ok = (status) => () => ({ ok: status < 400, status, json: async () => ({ sent: 1 }) });
   try {
     let n = open();
@@ -497,6 +513,27 @@ test('an approval the server did not hear of is kept on the phone and sent again
     answer = () => { throw new TypeError('Network request failed'); };
     await n.notify({ event: 'onway', bookingId: 'b3' }); await later();
     assert.deepEqual(list(), []);
+    // A cleaning called off, an urgent request taken and a new booking are (24.12.2026),
+    // each by itself, and each goes again as what it was.
+    const reports = [{ event: 'new_booking', bookingId: 'b4' }, { event: 'booking_cancelled', bookingId: 'b4' }, { event: 'urgent_claimed', requestId: 'r4' }];
+    for (const e of [...reports, reports[1]]) await n.notify(e);
+    await later();
+    const both = () => JSON.parse(kept.untold_approvals ?? '[]').map((x) => [x.event, x.id]);
+    assert.deepEqual(both(), [['new_booking', 'b4'], ['booking_cancelled', 'b4'], ['urgent_claimed', 'r4']]);
+    // One kept by an older build is an approval.
+    kept.untold_approvals = JSON.stringify([{ uid: 'p', id: 'old', at: Date.now() }, ...JSON.parse(kept.untold_approvals)]);
+    const bodies = [];
+    globalThis.fetch = async (_u, o) => { bodies.push(JSON.parse(o.body)); return ok(200)(); };
+    n = open(); await n.tellUntold(true); await later();
+    assert.deepEqual([bodies, both()], [[{ event: 'booking_confirmed', bookingId: 'old' }, ...reports], []]);
+    // A connection that hangs: given up after 25 seconds, not sent a second time, and kept.
+    bodies.length = 0; limits.length = 0;
+    globalThis.fetch = (_u, o) => { bodies.push(JSON.parse(o.body)); return new Promise(() => {}); };
+    const hung = n.notify(reports[1]); await later();
+    limits.at(-1)();
+    assert.deepEqual([(await hung).ok, bodies.length], [false, 1]);
+    await later();
+    assert.deepEqual(both(), [['booking_cancelled', 'b4']]);
   } finally { [globalThis.fetch, globalThis.setTimeout] = real; }
   const layout = read('app/_layout.tsx');
   assert.equal(layout.match(/void tellUntold\(true\)/g).length, 2, 'on coming back to the app, and on sign-in or start');

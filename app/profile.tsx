@@ -10,7 +10,8 @@ import { photoRoom, sidePhotosOf, withPhoto } from '../lib/jobPhotoRoom';
 import { markSent, ownSave } from '../lib/ownSave';
 import { canReplace, replaceRequest } from '../lib/replaceRequest';
 import { heldGone, heldJobs, isBackOnBoard, type HeldJob } from '../lib/heldReleased';
-import { SIDE_FIT, pickJobPhoto } from '../lib/JobPhotos';
+import { SIDE_FIT, jobPhotosOf, pickJobPhoto } from '../lib/JobPhotos';
+import { BookingPhotos } from '../lib/BookingPhotos';
 import { townShown } from '../lib/townName';
 import { takeTurn } from '../lib/crossing';
 import { BitCard, useBitCards } from '../lib/BitCard';
@@ -69,6 +70,8 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
 import { bookingTabs, unansweredPast } from '../lib/bookingTabs';
+import { urgentForHer, type HerPlaces } from '../lib/urgentForHer';
+import { useTownsFound } from '../lib/useTownsFound';
 import { underWayNow, notOverYet, dayNotYet, pressedEarly, stampEarly, canRateNow, jobOver } from '../lib/bookingSlot';
 import { formatJobDate } from '../lib/jobUtils';
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
@@ -509,7 +512,9 @@ function formatTime(iso: string, lang = 'he') {
 
 function calcDuration(startIso: string, endIso: string): string {
   const diffMs = new Date(endIso).getTime() - new Date(startIso).getTime();
-  const totalMins = Math.round(diffMs / 60000);
+  return durationText(Math.round(diffMs / 60000));
+}
+function durationText(totalMins: number): string {
   const h = Math.floor(totalMins / 60);
   const m = totalMins % 60;
   if (h === 0) return trNow('durMin', { m });
@@ -556,7 +561,7 @@ export default function ProfileScreen() {
       } },
     ]);
   };
-  const { tab, requestId, section, acceptReqId, confirmBookingId, openBookingId } = useLocalSearchParams<{ tab?: string; requestId?: string; section?: string; acceptReqId?: string; confirmBookingId?: string; openBookingId?: string }>();
+  const { tab, requestId, section, acceptReqId, confirmBookingId, openBookingId, edit } = useLocalSearchParams<{ tab?: string; requestId?: string; section?: string; acceptReqId?: string; confirmBookingId?: string; openBookingId?: string; edit?: string }>();
   const { t, lang, setLang, flipSide, isRTL } = useLanguage();
   const C = useAppColors();
   // How many rooms the home has, beside the hours wherever a job's facts are
@@ -800,6 +805,21 @@ export default function ProfileScreen() {
 
   // Urgent requests
   const [urgentRequests, setUrgentRequests] = useState<any[]>([]);
+  // נותנת שירות: מה שהלוח מציע לה, ולא יותר (24.12.2026) — בטווח שלה ולא בשעה
+  // תפוסה. המסמך שלה חי: מרחק או כתובת שנערכו כאן חלים מיד. עד שהגיע — כלום.
+  const [myPlaces, setMyPlaces] = useState<HerPlaces | null | undefined>(undefined);
+  useEffect(() => {
+    setMyPlaces(undefined);
+    if (!uid || userRole !== 'cleaner') return;
+    return onSnapshot(doc(db, 'users', uid),
+      snap => { if (snap.exists()) setMyPlaces(snap.data()); },
+      err => { logError('profile:myPlaces', err); setMyPlaces(null); });
+  }, [uid, userRole]);
+  const townsFound = useTownsFound(urgentRequests);
+  const urgentForMe = React.useMemo(
+    () => { void townsFound; return urgentForHer(urgentRequests, myPlaces, cleanerBksState === 'loading' ? undefined : incomingBks); },
+    [urgentRequests, myPlaces, cleanerBksState, incomingBks, townsFound],
+  );
 
   // פתיחת פרטי בקשה דחופה כשמגיעים מפוש — בדיקה ישירה של סטטוס הבקשה
   useEffect(() => {
@@ -1105,6 +1125,17 @@ export default function ProfileScreen() {
   // Opened from "add details": the form stands on the payment buttons.
   const editToPayRef = useRef(false);
   const showEditPay = () => editScrollRef.current?.scrollTo({ y: Math.max(0, editPayY.current - 12), animated: false });
+  // Opened from an empty board (`edit: 'range'`, 24.12.2026): the form stands on
+  // how far they travel. Once, and not over another window.
+  const editToRangeRef = useRef(false);
+  const editAsked = useRef(false);
+  useEffect(() => {
+    if (edit !== 'range' || !askGone || editAsked.current) return;
+    editAsked.current = true;
+    editToRangeRef.current = true;
+    void openEditProfile();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [edit, askGone]);
   const [referralCode,       setReferralCode]       = useState('');
   // Her saved payment details; null until her own profile was read — a card must
   // not ask her for details she has given (nothing is guessed, 23.12.2026).
@@ -2815,6 +2846,8 @@ export default function ProfileScreen() {
         pricePerHour: Math.round(Number(req.total) / hours) || 0,
         source: 'urgent', urgentRequestId: req.id,
         publicNotes: req.publicNotes || '',
+        // In hand here; once she takes it they stay on the request (lib/BookingPhotos).
+        photos: jobPhotosOf(req.photos), photoCount: jobPhotosOf(req.photos).length,
         // For the details line of the approval sheet (21.12.2026).
         ...roomsField(roomsOf(req.rooms), serviceListOf(req)),
       };
@@ -2851,6 +2884,8 @@ export default function ProfileScreen() {
           // From an earlier run of the app too: he is told again, and the server drops a second word.
           if (isHers(fresh.data())) { markSent(mark); return { mark }; }
           if (!fresh.exists() || fresh.data()?.status !== 'open') throw new Error('TAKEN');
+          // Its hour passed while the window was open: not hers to take, as on the website (24.12.2026).
+          if (!isUrgentRequestLive(fresh.data() as any)) throw new Error('JOB_PAST');
           // takenBy וגם takenByUid. החוק דורש את שניהם מאז 704cb3f, והאפליקציה
           // כתבה רק את השני — כל קבלה של בקשה דחופה נדחתה והטרנזקציה כולה
           // בוטלה. האתר כותב את שניהם, ולכן שם זה עבד.
@@ -2869,6 +2904,9 @@ export default function ProfileScreen() {
             source: 'urgent', urgentRequestId: req.id,
             // ההערות של הלקוח מהבקשה כפי שנקראה בטרנזקציה — לכרטיס ההזמנה של נותן השירות.
             ...(fresh.data()?.publicNotes ? { publicNotes: fresh.data()?.publicNotes } : {}),
+            // The photos stay on the request (up to 1.2 MB): how many, so that her card
+            // offers to show them only when there are any (lib/BookingPhotos).
+            photoCount: jobPhotosOf(fresh.data()?.photos).length,
             // How many rooms, as the request now says: the client may have
             // changed it after the list was read (21.12.2026). The create rule
             // for a claim is a blacklist, so the field passes.
@@ -2902,9 +2940,9 @@ export default function ProfileScreen() {
         await ownSave(mark, work, () => { void notify({ event: 'urgent_claimed', requestId: req.id }); },
           async () => isHers((await getDocFromServer(reqRef)).data()));
       } catch (txErr: any) {
-        if (txErr?.message === 'TAKEN') {
+        if (txErr?.message === 'TAKEN' || txErr?.message === 'JOB_PAST') {
           CONFIRM_SENT.delete(req.id);
-          Alert.alert('', t.urgentAlreadyTaken);
+          Alert.alert('', txErr.message === 'TAKEN' ? t.urgentAlreadyTaken : (t as any).urgentPastMsg);
           setPendingConfirmBooking(null);
           return;
         }
@@ -2952,6 +2990,9 @@ export default function ProfileScreen() {
             const released = (write as any).open === true;
             const step = toStatus(b, write);
             const r = await changeBooking(b.id, (live) => {
+              // His card said nobody had taken it, and a provider has: it is not called
+              // off behind their back, as on the home screen (removeOwnOpenJob, 24.12.2026).
+              if (userRole === 'client' && b.open === true && !b.cleanerId && live?.cleanerId && live.status !== 'cancelled') throw new Error('JOB_TAKEN');
               // The client's own booking, approved while the question was open: still theirs to call off.
               if (userRole === 'client' && b.status === 'pending' && live?.status === 'confirmed') return write;
               return step(live);
@@ -2984,7 +3025,8 @@ export default function ProfileScreen() {
             // ({date, s, e, from, until}). השעה משתחררת אצל המנקה כשהרשימה שלה
             // מתעדכנת, ובביטול של לקוח גם השרת משחרר אותה מיד (booking_cancelled).
             // נמצא בבדיקת העומס, 14.11.2026.
-          } catch (err) {
+          } catch (err: any) {
+            if (err?.message === 'JOB_TAKEN') { Alert.alert('', (t as any).jobEditTakenMsg); return; }
             logError('profile:cancel', err);
             sayNotSaved(err);
           }
@@ -3441,6 +3483,8 @@ export default function ProfileScreen() {
           {/* What the client wrote about the job — from the private half once she holds it,
               or the public copy an urgent request or a board job carries. */}
           {(b.notes || b.publicNotes) ? <T style={{ fontSize: 13, color: C.textDark, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>{b.notes || b.publicNotes}</T> : null}
+          {/* …and the photos he attached (24.12.2026): they were on the board alone. */}
+          <BookingPhotos b={b} onOpen={(uris, at) => overSheet(() => { setPhotoViewerUris(uris); setPhotoViewerIdx(at); setPhotoViewerOpen(true); })} />
         </View>
         </>)}
 
@@ -3730,6 +3774,7 @@ export default function ProfileScreen() {
                     ? <T style={{ fontSize: 13, color: C.textDark }}>{addressText(pendingConfirmBooking.address, trLang())}</T>
                     : <T style={{ fontSize: 13, color: C.textDark }}>{pendingConfirmBooking.addrCity ? `${cityOf(t, pendingConfirmBooking.addrCity)}\n` : ''}<T style={{ fontSize: 12, color: C.textMid }}>{t.addressAfterApproval}</T></T>}
                   {(pendingConfirmBooking.notes || pendingConfirmBooking.publicNotes) ? <T style={{ fontSize: 13, color: C.textDark, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>{pendingConfirmBooking.notes || pendingConfirmBooking.publicNotes}</T> : null}
+                  <BookingPhotos key={pendingConfirmBooking.id} b={pendingConfirmBooking} />
                   {/* Outside the days or hours she set — a booking from a build older
                       than that check, or her hours changed since. */}
                   {(() => {
@@ -4483,10 +4528,10 @@ export default function ProfileScreen() {
 
               {/* 1. בקשות דחופות — רק אם יש. Only under "פעילות": under
                   "היסטוריה" they read as part of the past (21.12.2026). The board keeps them. */}
-              {bookingsTab === 'active' && urgentRequests.length > 0 && (
+              {bookingsTab === 'active' && urgentForMe.length > 0 && (
                 <>
-                  <T style={[s.sectionTitle, { color: '#4C1D95', textAlign: 'center' }]}>{t.urgentTabLabel} ({urgentRequests.length})</T>
-                  {urgentRequests.map((req: any) => {
+                  <T style={[s.sectionTitle, { color: '#4C1D95', textAlign: 'center' }]}>{t.urgentTabLabel} ({urgentForMe.length})</T>
+                  {urgentForMe.map((req: any) => {
                     // The day, worked out from the request's date. It printed the
                     // word stored when the request was sent, so one sent at 23:30
                     // for "tomorrow" still read "tomorrow" after midnight.
@@ -4509,12 +4554,13 @@ export default function ProfileScreen() {
                         <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
                           <T style={{ fontSize: 16, fontWeight: '900', color: '#4C1D95' }}>{t.urgentCardTitle}</T>
                           <View style={{ alignItems: 'flex-end', gap: 2 }}>
-                            <T style={{ fontSize: 11, color: '#6D28D9', fontWeight: '700' }}>{trNow('durMin', { m: expiresIn })}</T>
+                            <T style={{ fontSize: 11, color: '#6D28D9', fontWeight: '700' }}>{durationText(expiresIn)}</T>
                             {receivedAt ? <T style={{ fontSize: 10, color: '#9CA3AF' }}>{t.receivedAtLabel}{receivedAt}</T> : null}
                           </View>
                         </View>
                         <T style={{ fontSize: 14, color: C.textDark, fontWeight: '700' }}>{req.clientName || t.clientWord}</T>
-                        <T style={{ fontSize: 13, color: C.textDark }}>{(req.address ? addressText(req.address, trLang()) : '') || cityOf(t, req.addrCity)}</T>
+                        {/* …and how far, as on the board's card. */}
+                        <T style={{ fontSize: 13, color: C.textDark }}>{[(req.address ? addressText(req.address, trLang()) : '') || cityOf(t, req.addrCity), typeof req._distKm === 'number' ? `${req._distKm < 1 ? '\u2066<1\u2069' : Math.round(req._distKm)}\u00a0${trNow('kmUnit')}` : ''].filter(Boolean).join(isRtlNow() ? ' · ' : '\u200e · ')}</T>
                         {req.publicNotes ? <T style={{ fontSize: 13, color: C.textDark, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>{req.publicNotes}</T> : null}
                         {/* Wraps: a fourth fact (the rooms) no longer fits one line in every language. */}
                         <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 12 }}>
@@ -5182,7 +5228,15 @@ export default function ProfileScreen() {
               </View>
 
               {/* ניסיון + מרחק הגעה מקסימלי — כמו בהרשמה */}
-              <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
+              <View
+                style={{ flexDirection: 'row-reverse', gap: 10 }}
+                onLayout={(e) => {
+                  if (!editToRangeRef.current) return;
+                  editToRangeRef.current = false;
+                  const y = Math.max(0, e.nativeEvent.layout.y - 12);
+                  setTimeout(() => editScrollRef.current?.scrollTo({ y, animated: false }), 60);
+                }}
+              >
                 <View style={{ flex: 1 }}>
                   <T style={ep.label}>{t.experienceLabel}</T>
                   <TextInput style={ep.input} value={editExperience} onChangeText={setEditExperience} placeholder={t.experiencePlaceholder} keyboardType="number-pad" placeholderTextColor={C.textSub} textAlign="center" />

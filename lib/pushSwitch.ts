@@ -4,6 +4,7 @@ import Constants from 'expo-constants';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from './firebase';
 import { keepPhoneToken } from './pushTokenStore';
+import { phoneIsMine } from './phoneUnlink';
 import { logError } from './logError';
 import { restoreDayBefore } from './dayBeforeReminder';
 
@@ -84,6 +85,7 @@ export async function turnPushOn(uid: string): Promise<PushOnResult> {
   // written, the phone cannot be reached, and the switch must not say "on".
   try {
     await keepPhoneToken(uid, token);
+    void phoneIsMine(uid);
   } catch (err) {
     logError('pushSwitch:private', err);
     return 'no-token';

@@ -27,8 +27,8 @@ import * as profileFields from '../.tsbuild/profileFields.mjs';
 import * as within from '../.tsbuild/within.mjs';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
 import translations from '../.tsbuild/translations.mjs';
-import { cut } from './miniReact.mjs';
-import { elements, loadLib, screenPart, wordsOf } from './drawn.mjs';
+import { cut, miniReact } from './miniReact.mjs';
+import { elements, loadLib, mount, parts, screenPart, wordsOf } from './drawn.mjs';
 
 const APP = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(APP, p), 'utf8');
@@ -619,4 +619,77 @@ test('her average and the number of her reviews, as the website shows them', () 
   // The count is the profile's own: those loaded are the last ones only, and those with no words are not among them.
   assert.equal(home.split('{cleaner.reviews || loadedReviews.length}').length, 3);
   assert.doesNotMatch(home, /loadedReviews\.length > 0 \? loadedReviews\.length : cleaner\.reviews/);
+});
+
+// ── The provider's board with nothing on it ─────────────────────────────────
+test('an empty board says why, and its button does something about it', () => {
+  const buttons = loadLib('lib/buttonStyles.ts', {});
+  const board = (props, lang = 'he') => {
+    const { EmptyBoard } = loadLib('lib/EmptyBoard.tsx', { react: {}, 'react-native': parts(), './buttonStyles': buttons, './jobSearch': {}, './LanguageContext': { T: 'T', useAppColors: () => ({}), useLanguage: () => ({ t: translations[lang] }) } });
+    const did = [];
+    const it = mount(() => EmptyBoard, { far: 0, km: 10, onClear: () => did.push('clear'), onRange: () => did.push('range'), ...props });
+    return { it, did };
+  };
+  const none = board({ why: 'none' });
+  assert.deepEqual(none.it.texts(), [he.noJobsTitle, he.noJobsSub]);
+  const lost = board({ why: 'search', far: 4 });
+  assert.deepEqual(lost.it.texts(), ['אין עבודות שמתאימות לחיפוש', 'ניקוי החיפוש']);
+  lost.it.press('ניקוי החיפוש');
+  assert.deepEqual(lost.did, ['clear']);
+  const far = board({ why: 'far', far: 2 });
+  assert.deepEqual(far.it.texts(), ['עבודות מעבר לטווח ההגעה שלך (10\u00a0ק"מ): 2', 'שינוי טווח ההגעה']);
+  far.it.press('שינוי טווח ההגעה');
+  assert.deepEqual(far.did, ['range']);
+  for (const lang of Object.keys(translations)) {
+    const line = board({ why: 'far', far: 7, km: 25 }, lang).it.texts()[0];
+    assert.ok(line.includes('25') && line.endsWith('7'), `${lang}: ${line}`);
+  }
+  assert.match(home, /onRange=\{\(\) => router\.push\(\{ pathname: '\/profile', params: \{ edit: 'range' \} \}\)\}/);
+});
+
+test('…and the edit form opens on the range once, after the window that is on the screen', () => {
+  const effect = cut(read('app/profile.tsx'), '  const editToRangeRef = useRef(false);', '}, [edit, askGone]);', 'the opening from the board');
+  const R = miniReact();
+  const opened = [];
+  const draw = (edit, askGone) => R.flush(() => run(`${effect}\nreturn editToRangeRef.current;`, { ...R.hooks, edit, askGone, openEditProfile: async (...a) => { opened.push(a); } }));
+  draw(undefined, true);
+  draw('range', false);
+  assert.deepEqual(opened, []);
+  draw('range', true);
+  draw('range', false);
+  draw('range', true);
+  assert.deepEqual(opened, [[]], 'once, and not on the payment buttons');
+});
+
+test('her bookings page: the urgent requests by her own document as it is now, and a length in hours', () => {
+  const src = read('app/profile.tsx');
+  const block = cut(src, '  const [myPlaces, setMyPlaces] = useState', '\n  );\n', 'the urgent requests that suit her');
+  const R = miniReact();
+  const seen = { heard: null, off: 0, asked: [] };
+  const draw = (o = {}) => R.flush(() => run(`${block}\nreturn urgentForMe;`, {
+    ...R.hooks, React: { useMemo: (f) => f() }, db: {}, doc: (_db, ...p) => p.join('/'), logError() {}, uid: 'u1', userRole: 'cleaner', urgentRequests: ['r'], cleanerBksState: 'ready', incomingBks: ['b'],
+    onSnapshot: (at, ok, no) => { seen.heard = { at, ok, no }; return () => { seen.off += 1; }; },
+    useTownsFound: () => 0, urgentForHer: (...a) => { seen.asked.push(a); return a; }, ...o,
+  }));
+  const last = () => seen.asked.at(-1);
+  draw();
+  assert.equal(seen.heard.at, 'users/u1');
+  assert.deepEqual(last(), [['r'], undefined, ['b']], 'not arrived');
+  seen.heard.ok({ exists: () => true, data: () => ({ maxDistance: 5 }) }); draw();
+  assert.deepEqual(last()[1], { maxDistance: 5 });
+  seen.heard.ok({ exists: () => true, data: () => ({ maxDistance: 50 }) }); draw();
+  assert.deepEqual(last()[1], { maxDistance: 50 }, 'as edited here just now');
+  draw({ cleanerBksState: 'loading' });
+  assert.equal(last()[2], undefined, 'her hours are not known');
+  seen.heard.no(new Error('denied')); draw();
+  assert.equal(last()[1], null);
+  // A client's list is his own, and nobody asks for his document.
+  seen.heard = null;
+  draw({ userRole: 'client' });
+  assert.deepEqual([seen.heard, seen.off], [null, 1]);
+  assert.match(src, /bookingsTab === 'active' && urgentForMe\.length > 0 &&/);
+  assert.match(src, /urgentTabLabel\} \(\{urgentForMe\.length\}\)<\/T>\s*\{urgentForMe\.map\(/);
+  assert.match(src, /\{durationText\(expiresIn\)\}/);
+  const say = run(`${cut(src, 'function durationText(', '\n}\n', 'the length')}\nreturn durationText;`.replace(/: (number|string)/g, ''), { trNow: (k, v) => JSON.stringify([k, v]) });
+  assert.deepEqual([45, 60, 203].map(say).map((x) => JSON.parse(x)), [['durMin', { m: 45 }], ['durHour', { h: 1 }], ['durHourMin', { h: 3, mm: '23' }]]);
 });

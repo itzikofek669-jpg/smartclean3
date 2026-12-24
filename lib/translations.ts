@@ -5905,6 +5905,15 @@ const ADDED: Record<string, Record<string, string>> = {
     hi: 'एक सेवा प्रदाता यह काम पहले ही ले चुका है, इसलिए इसे संपादित नहीं किया जा सकता। आप उससे चैट कर सकते हैं या बुकिंग रद्द कर सकते हैं।',
     uk: 'Виконавець уже взяв цю роботу, тому її не можна змінити. Ви можете написати йому в чат або скасувати замовлення.',
   },
+  urgentPastMsg: {
+    he: 'השעה של הבקשה הזו כבר עברה — אי אפשר לקחת אותה',
+    en: 'The time of this request has already passed — it can no longer be taken',
+    ru: 'Время этого запроса уже прошло — взять его нельзя',
+    ar: 'لقد مضى موعد هذا الطلب — لم يعد بالإمكان أخذه',
+    fr: "L'heure de cette demande est déjà passée — elle ne peut plus être prise",
+    hi: 'इस अनुरोध का समय निकल चुका है — इसे अब नहीं लिया जा सकता',
+    uk: 'Час цього запиту вже минув — його не можна взяти',
+  },
   jobEditLoadError: {
     he: 'לא הצלחנו לטעון את פרטי המודעה — בדוק/י את החיבור ונסה/י שוב.',
     en: "We couldn't load the listing's details — check your connection and try again.",
@@ -5987,6 +5996,11 @@ const ADDED: Record<string, Record<string, string>> = {
     hi: 'जब तक किसी सेवा प्रदाता ने विज्ञापन नहीं लिया है, उसे संपादित किया जा सकता है।',
     uk: 'Оголошення можна змінити, доки його не взяв жоден виконавець.',
   },
+  // An empty board says why (lib/jobSearch emptyBoardReason, 24.12.2026).
+  boardNoMatch: { he: 'אין עבודות שמתאימות לחיפוש', en: 'No jobs match your search', ru: 'По вашему поиску заказов нет', ar: 'لا توجد مهام تطابق بحثك', fr: 'Aucune mission ne correspond à votre recherche', hi: 'आपकी खोज से मेल खाता कोई काम नहीं है', uk: 'За вашим пошуком замовлень немає' },
+  boardClearSearch: { he: 'ניקוי החיפוש', en: 'Clear search', ru: 'Очистить поиск', ar: 'مسح البحث', fr: 'Effacer la recherche', hi: 'खोज साफ़ करें', uk: 'Очистити пошук' },
+  boardFar: { he: 'עבודות מעבר לטווח ההגעה שלך ({km}\u00a0ק"מ): {n}', en: 'Jobs beyond your travel distance ({km}\u00a0km): {n}', ru: 'Заказы дальше вашего расстояния ({km}\u00a0км): {n}', ar: 'مهام خارج مسافة تنقلك ({km}\u00a0كم): {n}', fr: 'Missions au-delà de votre distance ({km}\u00a0km) : {n}', hi: 'आपकी यात्रा दूरी ({km}\u00a0किमी) से बाहर के काम: {n}', uk: 'Замовлення далі за вашу відстань ({km}\u00a0км): {n}' },
+  boardFarBtn: { he: 'שינוי טווח ההגעה', en: 'Change travel distance', ru: 'Изменить расстояние', ar: 'تغيير مسافة التنقل', fr: 'Modifier la distance', hi: 'यात्रा दूरी बदलें', uk: 'Змінити відстань' },
   urgentAlertSent: { he: 'התראה נשלחה לנותני שירות: {n}', en: 'Alert sent to service providers: {n}', ru: 'Уведомление отправлено исполнителям: {n}', ar: 'تم إرسال تنبيه إلى مقدمي الخدمة: {n}', fr: 'Alerte envoyée aux prestataires : {n}', hi: 'सेवा प्रदाताओं को अलर्ट भेजा गया: {n}', uk: 'Сповіщення надіслано виконавцям: {n}' },
   urgentAlertEdited: {
     he: 'הבקשה עודכנה. מי שכבר קיבל התראה רואה את השינוי, בלי התראה נוספת.',

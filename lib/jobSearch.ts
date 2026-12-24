@@ -103,7 +103,8 @@ export function matchJob(job: SearchableJob, query: string, lookups: JobSearchLo
 
   const services = Array.isArray(job.serviceTypes) && job.serviceTypes.length
     ? job.serviceTypes
-    : (job.serviceType ? [job.serviceType] : []);
+    // An urgent request carries its services joined, "A + B" — no service's name (24.12.2026).
+    : String(job.serviceType || '').split(' + ').map((s) => s.trim()).filter(Boolean);
   const text = [client, cityHe, cityTr,
     ...services.map((s) => normText(s)),
     ...services.map((s) => normText(lookups.serviceName?.(s))),
@@ -185,4 +186,25 @@ export function filterBoard<T extends BoardJob>(
     const match = matchJob(j, query, { ...lookups, fallbackCity: j._city });
     return jobOnBoard(match, j._distKm ?? null, maxKm);
   });
+}
+
+/**
+ * What a board offers her before she searches: not further than she goes, and not
+ * at an hour she has work (`clashes`). Her bookings page lists the urgent requests
+ * by it too (24.12.2026): they stood there from the whole country, and pressing
+ * one at an hour she had taken was refused.
+ */
+export function boardForHer<T extends BoardJob>(jobs: T[], maxKm: number, clashes: (job: T) => boolean): T[] {
+  return filterBoard(jobs, '', maxKm).filter((j) => !clashes(j));
+}
+
+/**
+ * Why a board shows nothing (24.12.2026). "No jobs right now" stood there also
+ * when only the search matched none, and when every job was further than she
+ * goes. `jobs`: the board before the search and the radius; `far`: how many
+ * real ones there are, all of them out of range when nothing is searched for.
+ */
+export function emptyBoardReason(jobs: BoardJob[], query: string): { why: 'search' | 'far' | 'none'; far: number } {
+  const far = jobs.filter((j) => !j._bot).length;
+  return { why: normText(query) ? 'search' : far ? 'far' : 'none', far };
 }

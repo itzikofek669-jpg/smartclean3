@@ -5,6 +5,7 @@ import { busyAt, urgentReach } from '../.tsbuild/urgentReach.mjs';
 import { lookUpTown, lookUpStreet, lookUpAddress, inIsrael, STREET_MAX_KM } from '../.tsbuild/townLookup.mjs';
 import { getCoordsForCleaner, getDistanceKm, getJobCoords, hasKnownPlace, isRegionGuess, CITY_COORDS } from '../.tsbuild/jobUtils.mjs';
 import { findTownPoint, jobPoint, sameName, townPoint, townsToFind } from '../.tsbuild/townPoints.mjs';
+import { urgentForHer } from '../.tsbuild/urgentForHer.mjs';
 import { filterBoard } from '../.tsbuild/jobSearch.mjs';
 import translations from '../.tsbuild/translations.mjs';
 
@@ -471,11 +472,15 @@ test('a job in a town the table does not list: measured once the town is found, 
   }), typed, 30).map((j) => j.addrCity);
   assert.equal(townsToFind(jobs, getJobCoords), 'בית הלל הקטנה\nמושב כרמיה', 'only those the table has no point for');
   assert.equal(board().length, 3, 'until there is an answer all are shown, as before');
+  // The urgent requests on her bookings page are those of the board, by the same places.
+  const page = () => urgentForHer(jobs, { ...ASHKELON, maxDistance: 30 }, []).map((j) => j.addrCity);
+  assert.deepEqual(page(), board());
   const [, asked] = await withFetch({ photon: { features: [settlement('בית הלל הקטנה', 35.0, 32.45), settlement('כרמיה', 34.54, 31.6)] } },
     () => Promise.all(townsToFind(jobs, getJobCoords).split('\n').map((x) => findTownPoint(x))));
   assert.equal(asked.length, 2, 'one request a town');
   assert.ok(asked[1].includes(encodeURIComponent('כרמיה')) && !asked[1].includes(encodeURIComponent('מושב')), 'by its name alone');
   assert.deepEqual(board(), ['מושב כרמיה', 'אשקלון']);
+  assert.deepEqual(page(), board(), 'and there too once it was found');
   assert.deepEqual(board('בית הלל'), ['בית הלל הקטנה'], 'typed by name, it is found however far');
   // Known by now, with "מושב" and without it: nothing goes out again.
   const [again, none] = await withFetch({}, () => findTownPoint('כרמיה'));

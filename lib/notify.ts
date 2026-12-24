@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { auth } from './firebase';
 import { logError } from './logError';
+import { within } from './within';
 
 /**
  * The notification server — the website's worker/notify.js, on Cloudflare.
@@ -55,7 +56,10 @@ export type NotifyEvent =
   // She sent a payment request from her Bit or PayBox, or a reminder of a transfer,
   // and told the client (24.12.2026): the server notes it on the booking
   // (lib/payWays askedNow) and rings nobody. Safe to repeat.
-  | { event: 'pay_asked'; bookingId: string; way: 'bit' | 'paybox' | 'bank' };
+  | { event: 'pay_asked'; bookingId: string; way: 'bit' | 'paybox' | 'bank' }
+  // This phone rings for whoever is signed in, no longer for these, who signed out
+  // of it with no connection (lib/phoneUnlink). Rings nobody.
+  | { event: 'phone_moved'; from: string[] };
 
 /**
  * Report an event. Resolves to how many phones rang and how many recipients
@@ -71,16 +75,18 @@ export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: n
     if (!idToken) return none;
     // Kept before it is sent, not when it failed: the app is often closed the
     // moment the approval is seen.
-    if (e.event === 'booking_confirmed') untoldIs(e.bookingId, true);
+    untoldIs(e, true);
     // Once more on a server error or a dropped connection: the server gives
     // its once-only marker back when nothing went out (worker/notify.js), and
     // a confirmation or cancellation push was otherwise lost for good (audit
     // 22.11.2026). A 4xx is an answer, not a failure, and is not repeated.
-    const send = () => fetch(`${NOTIFY_URL}/notify`, {
+    // At most 25 seconds a try, as on the website: with no limit, a connection
+    // that hung kept whoever waits for the answer waiting for minutes.
+    const send = () => within(25_000, fetch(`${NOTIFY_URL}/notify`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
       body: JSON.stringify(e),
-    });
+    }));
     let res: Response;
     try {
       res = await send();
@@ -88,10 +94,13 @@ export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: n
     } catch (err) {
       // A broadcast has no once-only key: sent again, it rings everyone twice.
       if (e.event === 'admin_broadcast') throw err;
+      // Timed out: the server may still be at it, and a second try is only refused
+      // as a duplicate, losing who the first one rang (`reached`).
+      if ((err as Error | null)?.message === 'no answer') throw err;
       await new Promise((r) => setTimeout(r, 2500));
       res = await send();
     }
-    if (e.event === 'booking_confirmed') { if (res.status < 500) untoldIs(e.bookingId, false); else againLater(); }
+    if (res.status < 500) untoldIs(e, false); else if (keeps(e)) againLater();
     if (!res.ok) {
       logError('notify', new Error(`${e.event}: ${res.status}`));
       // `why`: the server's own word for a refusal — "busy" or something changed.
@@ -117,22 +126,29 @@ export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: n
     };
   } catch (err) {
     logError('notify', err);
-    if (e.event === 'booking_confirmed') { untoldIs(e.bookingId, true); againLater(); }
+    if (keeps(e)) { untoldIs(e, true); againLater(); }
     return none;
   }
 }
 
-// ── An approval the server did not hear of (24.12.2026) ─────────────────────
+// ── What the server did not hear of (24.12.2026) ────────────────────────────
 // As on the website (src/lib/notify.ts). The approval itself is in the database.
 // The rest of a regular cleaning, and the client's message, are made by the server
 // on this report: a connection that fell at that second left the first visit
-// alone, and the client told nothing. So it is kept on the phone and sent again —
-// after a while, when the app is back in front, and at the next start
-// (app/_layout). Safe to repeat: the server rings nobody twice.
+// alone, and the client told nothing. The same with a cleaning called off, an
+// urgent request taken and a new booking: the other side's phone never rang. So
+// these are kept on the phone and sent again — after a while, when the app is back
+// in front, and at the next start (app/_layout). Safe to repeat: the server rings
+// nobody twice, nor about a job whose hour is long gone (worker/notify.js lateNews).
+const KEEP = ['booking_confirmed', 'booking_cancelled', 'urgent_claimed', 'new_booking'] as const;
+type Kept = (typeof KEEP)[number];
+const keeps = (e: NotifyEvent): boolean => (KEEP as readonly string[]).includes(e.event);
 const UNTOLD_KEY = 'untold_approvals';
 const UNTOLD_KEEP_MS = 3 * 86_400_000;
 const AGAIN_MS = [15_000, 60_000, 5 * 60_000];
-interface Untold { uid: string; id: string; at: number }
+/** `event`: none on one kept by an older version, when only approvals were. */
+interface Untold { uid: string; id: string; at: number; event?: Kept }
+const keptAs = (x: { event?: string; id: string }) => `${x.event ?? 'booking_confirmed'}:${x.id}`;
 let turn = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let telling = false;
@@ -147,14 +163,15 @@ async function untold(): Promise<Untold[]> {
 }
 
 /** It got there (or was answered), or not yet. */
-function untoldIs(id: string, missed: boolean): void {
+function untoldIs(e: NotifyEvent, missed: boolean): void {
   const uid = auth.currentUser?.uid;
-  if (!uid) return;
+  if (!uid || !keeps(e)) return;
+  const it = { event: e.event as Kept, id: 'requestId' in e ? e.requestId : 'bookingId' in e ? e.bookingId : '' };
   listWork = listWork.then(async () => {
     const all = await untold();
-    const before = all.find((x) => x.id === id);
+    const before = all.find((x) => keptAs(x) === keptAs(it));
     if (missed ? before : !before) return;
-    const list = missed ? [...all, { uid, id, at: Date.now() }] : all.filter((x) => x.id !== id);
+    const list = missed ? [...all, { ...it, uid, at: Date.now() }] : all.filter((x) => x !== before);
     if (list.length) await AsyncStorage.setItem(UNTOLD_KEY, JSON.stringify(list));
     else await AsyncStorage.removeItem(UNTOLD_KEY);
   }).catch((err) => logError('notify:untold', err));
@@ -177,7 +194,9 @@ export async function tellUntold(fresh: boolean = false): Promise<void> {
   telling = true;
   try {
     await listWork;
-    for (const x of await untold()) if (x.uid === uid) await notify({ event: 'booking_confirmed', bookingId: x.id });
+    for (const { event = 'booking_confirmed', ...x } of await untold()) {
+      if (x.uid === uid) await notify(event === 'urgent_claimed' ? { event, requestId: x.id } : { event, bookingId: x.id });
+    }
   } finally {
     telling = false;
   }

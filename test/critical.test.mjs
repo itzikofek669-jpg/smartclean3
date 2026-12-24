@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import ts from 'typescript';
 import { cut, miniReact } from './miniReact.mjs';
+import { loadLib } from './drawn.mjs';
 const bookingActionsUrl = new URL('../.tsbuild/bookingActions.mjs', import.meta.url).href;
 const bookingSlotUrl = new URL('../.tsbuild/bookingSlot.mjs', import.meta.url).href;
 import { resolveRole } from '../.tsbuild/resolveRole.mjs';
@@ -23,7 +24,8 @@ import { splitFields, reconcile, pendingMove, publicCoord, privateKeysFor } from
 import { getDistanceKm, spreadStacked } from '../.tsbuild/jobUtils.mjs';
 import { pushSilence } from '../.tsbuild/pushState.mjs';
 import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../.tsbuild/rebookList.mjs';
-import { matchJob, jobOnBoard, jobCityOf, nearestCity, filterBoard } from '../.tsbuild/jobSearch.mjs';
+import { matchJob, jobOnBoard, jobCityOf, nearestCity, filterBoard, emptyBoardReason, boardForHer } from '../.tsbuild/jobSearch.mjs';
+import { urgentForHer } from '../.tsbuild/urgentForHer.mjs';
 import { listFrom, normText, resolvePlace, textMatches, servesPlace, searchCleaners, servicesAsked } from '../.tsbuild/search.mjs';
 import { CITY_NAMES, cityNamesFor } from '../.tsbuild/cityNames.mjs';
 import { workingHoursVerdict, workDaysFromAvailability, normalizeAvailability, worksAt, bookableStarts, freeStretches, busyWindowsOn, isOnShiftNow, ringsNow } from '../.tsbuild/cleanerTraits.mjs';
@@ -1201,6 +1203,13 @@ test('town and service match in the viewer\'s language as well as Hebrew', () =>
   };
   assert.equal(matchJob(job, 'haifa', lookups), 'place');
   assert.equal(matchJob(job, 'office', lookups), 'service');
+  // An urgent request of two services carries them as one line.
+  const two = { addrCity: 'חיפה', serviceType: 'ניקיון רגיל + ניקיון משרדים' };
+  assert.equal(matchJob(two, 'office', lookups), 'service');
+  assert.equal(matchJob(two, 'משרדים'), 'service');
+  // And its card on the board names them one by one, each in the screen's language.
+  const keys = new Function('j', `return ${/const svcKeys: string\[\] = (j\.serviceTypes[^;]+);/.exec(readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8'))[1]}`);
+  assert.deepEqual([keys(two), keys(job), keys({ ...two, serviceTypes: [] }), keys({})], [['ניקיון רגיל', 'ניקיון משרדים'], ['ניקיון משרדים'], ['ניקיון רגיל', 'ניקיון משרדים'], []]);
   assert.equal(matchJob(job, 'משרדים', lookups), 'service');
   assert.equal(matchJob(job, 'ירושלים', lookups), 'none');
 });
@@ -1314,6 +1323,39 @@ test('filterBoard searches first and applies the radius after', () => {
   assert.deepEqual(ids('שגיא'), ['far']);                      // so does a client
   assert.deepEqual(ids('תל אביב'), ['legacy']);                // found by its derived town
   assert.deepEqual(ids('זזזז'), []);
+  // Why there is nothing on it, from the same list; a demo card is not work.
+  assert.deepEqual(emptyBoardReason(jobs, ' זזזז '), { why: 'search', far: 3 });
+  assert.deepEqual(emptyBoardReason([jobs[1], jobs[3]], ' '), { why: 'far', far: 1 });
+  assert.deepEqual(emptyBoardReason([jobs[3]], ''), { why: 'none', far: 0 });
+  assert.deepEqual(boardForHer(jobs, 30, (j) => j._id === 'legacy').map((j) => j._id), ['near', 'bot']);
+});
+
+// Her bookings page listed every open urgent request in the country (24.12.2026).
+test('the urgent requests on her bookings page: those the board would offer her', () => {
+  const at = { dateStr: '2026-12-30', startTime: '10:00', hours: 3 };
+  const reqs = [
+    { id: 'near', ...at, startTime: '16:00', lat: 32.08, lng: 34.8 },
+    { id: 'far', ...at, startTime: '16:00', lat: 32.79, lng: 34.99 },
+    { id: 'clash', ...at, lat: 32.08, lng: 34.8 },
+    { id: 'diary', ...at, startTime: '20:00', lat: 32.08, lng: 34.8 },
+    { id: 'nowhere', ...at, startTime: '16:00' },
+  ];
+  const her = { lat: 32.08, lng: 34.78, busySlots: [{ p: 1, date: '2026-12-30', s: 1260, e: 1320 }, { date: '2026-12-30', s: 960, e: 1080 }] };
+  const mine = [
+    { id: 'b1', status: 'confirmed', bookingDate: '2026-12-30', startTime: '08:00', hours: 3 },
+    // A request that waits for her answer does not hide work from her.
+    { id: 'b2', status: 'pending', origin: 'direct', bookingDate: '2026-12-30', startTime: '16:00', hours: 3 },
+  ];
+  const shown = (h, m = mine) => urgentForHer(reqs, h, m).map((r) => r.id);
+  assert.deepEqual(shown(her), ['near', 'nowhere']);
+  assert.equal(Math.round(urgentForHer(reqs, her, mine)[0]._distKm), 2);
+  assert.equal(urgentForHer(reqs, her, mine)[1]._distKm, null);
+  assert.deepEqual(shown({ ...her, maxDistance: 120 }), ['near', 'far', 'nowhere']);
+  assert.deepEqual(shown({ ...her, maxDistance: '1' }), ['nowhere']);
+  assert.deepEqual(shown(her, []), ['near', 'clash', 'nowhere']);
+  // Not known yet: nothing, and no range is guessed. Not readable: all, as before.
+  assert.deepEqual([shown(undefined), urgentForHer(reqs, her, undefined)], [[], []]);
+  assert.deepEqual(shown(null), reqs.map((r) => r.id));
 });
 
 // ── The clock in a direct booking ────────────────────────────────────────────
@@ -2603,12 +2645,38 @@ test('a town the table does not list is asked for when the list came out empty, 
 });
 
 test('the job board is measured, and its pins stand, by the town that was found', () => {
-  const board = cut(HOME_SRC, '  const unlistedTowns = ', '  const pickJob = ', 'the board');
-  assert.match(board, /findTownPoint\(town, MAP_HEADERS\)\.then\(at => \{ if \(at && on\) setTownsIn\(n => n \+ 1\); \}\);/);
-  assert.match(board, /const placeOf = React\.useMemo\(\(\) => \{ void townsIn; return \(j: any\) => jobPoint\(j, getJobCoords\); \}, \[townsIn\]\);/);
+  const board = cut(HOME_SRC, '  const boardJobs = ', '  const pickJob = ', 'the board');
+  assert.match(board, /const placeOf = React\.useMemo\(\(\) => \{ void townsIn; void townsFound; return \(j: any\) => jobPoint\(j, getJobCoords\); \}, \[townsIn, townsFound\]\);/);
   assert.match(board, /const c = placeOf\(j\);[^\n]*\n\s+if \(!c\) return \{ \.\.\.j, _distKm: null, _city \};/);
   assert.match(board, /boardDay, nowMs, placeOf\]\);/, 'made anew when a town is found');
   assert.equal(HOME_SRC.match(/spreadStacked\(jobBoard(?:Ref\.current)?, placeOf\)/g)?.length, 2, 'the pins, and the way to one');
+});
+
+test('the towns of the jobs on a board are asked for once, by the app\'s name, and it is made anew as one is found', async () => {
+  const { hooks, flush } = miniReact();
+  const asked = [];
+  let answer = null;
+  const { useTownsFound, MAP_HEADERS } = loadLib('lib/useTownsFound.ts', {
+    react: { ...hooks, useMemo: (f) => f() }, './jobUtils': { getJobCoords: 'listed' },
+    './townPoints': { townsToFind: (jobs, listed) => { assert.equal(listed, 'listed'); return jobs.join('\n'); }, findTownPoint: async (town, headers) => { asked.push([town, headers]); return answer; } },
+  });
+  let jobs = [];
+  const draw = () => flush(() => useTownsFound(jobs));
+  const settle = () => new Promise((r) => setImmediate(r));
+  assert.deepEqual([draw(), asked], [0, []], 'an empty board asks nothing');
+  jobs = ['כרמיה', 'שדה חדש']; draw(); await settle();
+  assert.deepEqual(asked, [['כרמיה', MAP_HEADERS], ['שדה חדש', MAP_HEADERS]]);
+  assert.match(MAP_HEADERS['User-Agent'], /A&M/);
+  assert.equal(draw(), 0, 'not found: as before');
+  assert.equal(asked.length, 2, 'the same towns are not asked for again');
+  answer = { lat: 31.6, lng: 34.54 };
+  jobs = ['כרמיה']; draw(); await settle();
+  assert.equal(draw(), 1);
+  // The board, and the urgent requests of her bookings page, which are the board's.
+  assert.match(HOME_SRC, /const townsFound = useTownsFound\(boardJobs\);/);
+  const page = readFileSync(new URL('../app/profile.tsx', import.meta.url), 'utf8');
+  assert.match(page, /const townsFound = useTownsFound\(urgentRequests\);/);
+  assert.match(page, /\[urgentRequests, myPlaces, cleanerBksState, incomingBks, townsFound\],/);
 });
 
 test('providers of one town get a pin each, for everybody, and the map goes to the pin', () => {

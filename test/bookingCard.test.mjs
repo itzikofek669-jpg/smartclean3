@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as statusPill from '../.tsbuild/statusPill.mjs';
 import { sidePhotosOf } from '../.tsbuild/jobPhotoRoom.mjs';
+import * as statusChange from '../.tsbuild/statusChange.mjs';
 import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
 import * as bookingActions from '../.tsbuild/bookingActions.mjs';
 import * as payWays from '../.tsbuild/payWays.mjs';
@@ -15,7 +16,7 @@ import * as jobBanner from '../.tsbuild/jobBanner.mjs';
 import { settleWords } from '../.tsbuild/settleWords.mjs';
 import translations from '../.tsbuild/translations.mjs';
 import { cut } from './miniReact.mjs';
-import { elements, loadLib, parts, screenPart, wordsOf } from './drawn.mjs';
+import { elements, loadLib, mount, parts, screenPart, wordsOf } from './drawn.mjs';
 
 const { statusColors, statusLabel } = statusPill;
 const buttons = loadLib('lib/buttonStyles.ts', {});
@@ -75,7 +76,7 @@ function card(b, { forCleaner = false, compact = false, lang = 'he' } = {}) {
   const tr = { ...translations.he, ...translations[lang] };
   const nothing = () => {};
   const tree = screenPart(DRAW, 'renderBookingCard', {
-    s: styles, C, t: tr, lang, isRTL: ['he', 'ar'].includes(lang), nowMs: +NOW, uid: 'p1', StatePill, statusLabel, hoursOver: statusPill.hoursOver, sidePhotosOf, T: 'T', ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', Image: 'Image',
+    s: styles, C, t: tr, lang, isRTL: ['he', 'ar'].includes(lang), nowMs: +NOW, uid: 'p1', StatePill, statusLabel, hoursOver: statusPill.hoursOver, sidePhotosOf, T: 'T', BookingPhotos: 'BookingPhotos', ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', Image: 'Image',
     View: 'View', TouchableOpacity: 'TouchableOpacity', ScrollView: 'ScrollView', LOCALE_MAP: { he: 'he-IL', ru: 'ru-RU' }, SERVICE_DETAIL: {}, flashId: '', calAccess: 'off', replacing: '',
     ...bookingSlot, ...payWays, ...jobBanner, ...amounts, unansweredPast: (x) => unansweredPast(x, NOW), settleWords, awaitsMyApproval: (x, me) => bookingActions.awaitsMyApproval(x, me, NOW), canReplace: () => false,
     pastAndOver: () => false, myWays: ['bit'], myPay: null, roomsTagOf: () => '3 חדרים', trLang: () => lang, isRtlNow: () => lang === 'he', addressText: (a) => a, cityOf: (_t, c) => c || '',
@@ -201,6 +202,28 @@ test('who may call a job off: the client until "on my way", the provider up to i
   assert.match(read('app/messages.tsx'), /const ask = declineAsk\(pendingBooking, t\);\s*Alert\.alert\(\s*ask\.title,\s*ask\.text,\s*\[\s*\{ text: ask\.keep, style: 'cancel' \},\s*\{ text: ask\.yes,/);
 });
 
+test("a client's post that a provider has just taken is not called off from the list", async () => {
+  const press = async (b, live) => {
+    const said = [], wrote = [];
+    let go;
+    screenPart(cut(profile, 'const handleCancelBooking = (b: any) => {', '\n  };\n', 'the cancel'), 'handleCancelBooking', {
+      declineAsk: loadLib('lib/declineAsk.ts', { './bookingActions': bookingActions }).declineAsk,
+      Alert: { alert: (title, body, keys) => { if (keys) go = keys[1].onPress; else said.push(body); } }, t: he, userRole: 'client', trNow: (k) => k, logError() {}, sayNotSaved: (e) => said.push(e.name),
+      rejectionReleasesToBoard: () => false, rejectionUpdate: () => assert.fail('hers'), toStatus: (card_, write) => (now) => { if (now.status !== card_.status) throw Object.assign(new Error(), { name: 'BookingMovedError' }); return write; },
+      changeBooking: async (_id, decide) => { const w = decide(live); if (w) wrote.push(w.status); return w ? 'written' : 'already'; },
+      releaseUrgentRequest: async () => {}, notify() {}, setBookings() {}, setIncomingBks() {}, removeBookingFromCalendar: async () => {},
+    })(b);
+    await go();
+    return [said, wrote];
+  };
+  const post = job({ status: 'pending', open: true, cleanerId: '' });
+  for (const status of ['pending', 'confirmed']) assert.deepEqual(await press(post, { ...post, open: false, cleanerId: 'p9', status }), [[he.jobEditTakenMsg], []], status);
+  assert.deepEqual(await press(post, post), [[], ['cancelled']]);
+  // A request to one provider, approved while the question was open: still his to call off.
+  const ask = job({ status: 'pending' });
+  assert.deepEqual(await press(ask, { ...ask, status: 'confirmed' }), [[], ['cancelled']]);
+});
+
 test('a job on the board that nobody took names nobody', () => {
   const open = job({ status: 'pending', open: true, cleanerId: '', cleanerName: '', startTime: '15:00' });
   assert.deepEqual(card(open).says.slice(0, 2), ['?', '—']);
@@ -249,4 +272,55 @@ test('editing the profile asks in the words of signing up, as on the website', (
     for (const L of LANGS) assert.ok(translations[L][key], `${L}.${key}`);
   }
   assert.doesNotMatch(profile, /suppliesYesShort|suppliesNoShort|editBioShortPlaceholder/);
+});
+
+test('the client’s photos stay with whoever took the job: a board job’s at once, an urgent one’s at a press', async () => {
+  const pic = (x) => `data:image/jpeg;base64,${x}`;
+  const lib = { react: {}, 'react-native': parts(), 'react-native-safe-area-context': {}, 'expo-image': {}, './trNow': {}, 'expo-image-picker': {}, 'expo-image-manipulator': {}, './jobPhotoRoom': {}, './LanguageContext': {} };
+  const photos = loadLib('lib/JobPhotos.tsx', lib);
+  const said = [], read_ = [], opened = [];
+  let answer;
+  const draw = (b, props = {}) => mount((hooks) => loadLib('lib/BookingPhotos.tsx', {
+    react: hooks, 'react-native': parts({ Alert: { alert: (_t, m) => said.push(m) } }), 'expo-image': parts(), './firebase': { db: {} }, './JobPhotos': photos, './statusChange': statusChange, './logError': { logError: () => {} },
+    'firebase/firestore': { doc: (_db, ...p) => p.join('/'), getDoc: async (p) => { read_.push(p); return answer(); } },
+    './trNow': { trNow: (k) => he[k] }, './buttonStyles': buttons, './HeaderButton': { __esModule: true, default: 'HeaderButton' }, './LanguageContext': { T: 'T', useAppColors: () => C, useLanguage: () => ({ t: he }) },
+  }).BookingPhotos, { b, ...props });
+  const pics = (x) => x.all().filter((e) => e.type === 'Image').map((e) => e.props.source.uri);
+  const btn = he.viewPhotos;
+  // On the job itself: drawn with the card, and what is not one of our pictures is left out.
+  const board = draw(job({ photos: [pic('A'), 'https://elsewhere.test/x.jpg', pic('B')] }), { onOpen: (...a) => opened.push(a) });
+  assert.deepEqual([pics(board), board.says(btn)], [[pic('A'), pic('B')], false]);
+  board.press(`${btn} 2`);
+  assert.deepEqual(opened, [[[pic('A'), pic('B')], 1]], 'in the screen’s own viewer');
+  // On the urgent request: nothing is read until it is asked for, and then once.
+  answer = () => ({ data: () => ({ photos: [pic('U')] }) });
+  const urgent = draw(job({ urgentRequestId: 'r1', photoCount: 1 }));
+  assert.deepEqual([pics(urgent), read_], [[], []]);
+  urgent.press(btn); await urgent.answered();
+  assert.deepEqual([pics(urgent), read_, urgent.says(btn)], [[pic('U')], ['urgentRequests/r1'], false]);
+  // In a sheet it opens a viewer of its own.
+  urgent.press(`${btn} 1`);
+  assert.deepEqual([urgent.all().find((e) => e.type === 'Modal').props.visible, pics(urgent)], [true, [pic('U'), pic('U')]]);
+  // None on it: no button. An older build did not say: asked, and the button goes when there are none, or it is not hers to read.
+  assert.equal(draw(job({ urgentRequestId: 'r1', photoCount: 0 })).says(btn), false);
+  assert.equal(draw(job()).says(btn), false);
+  for (const none of [() => ({ data: () => undefined }), () => { throw Object.assign(new Error('x'), { code: 'permission-denied' }); }]) {
+    answer = none;
+    const old = draw(job({ urgentRequestId: 'r2' }));
+    old.press(btn); await old.answered();
+    assert.deepEqual([old.says(btn), pics(old), said], [false, [], []]);
+  }
+  // No line: said, and the button stays.
+  answer = () => { throw Object.assign(new Error('x'), { code: 'unavailable' }); };
+  const off = draw(job({ urgentRequestId: 'r3', photoCount: 2 }));
+  off.press(btn); await off.answered();
+  assert.deepEqual([off.says(btn), said], [true, [he.stNoNet]]);
+  // On the card, on both sides, right under the notes; not in the history. And before she approves.
+  for (const forCleaner of [true, false]) {
+    const all = card(job({ notes: 'קומה 3' }), { forCleaner }).all;
+    assert.equal(wordsOf(all[all.findIndex((e) => e.type === 'BookingPhotos') - 1]), 'קומה 3');
+  }
+  assert.equal(card(job(), { compact: true }).all.some((e) => e.type === 'BookingPhotos'), false);
+  assert.match(profile, /<BookingPhotos key=\{pendingConfirmBooking\.id\} b=\{pendingConfirmBooking\} \/>/);
+  assert.match(profile, /photos: jobPhotosOf\(req\.photos\), photoCount: jobPhotosOf\(req\.photos\)\.length,/);
 });
