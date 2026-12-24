@@ -4,6 +4,7 @@ import { useAudioRecorder, setAudioModeAsync, AudioModule } from 'expo-audio';
 import { MAX_VOICE_SECONDS, VOICE_RECORDING, readVoiceNote } from './voiceNotes';
 import { heldLongEnough, secondsHeld, stopFailed, failureCode, voiceClock } from './voiceHold';
 import { trNow } from './trNow';
+import { useScreenReader } from './useScreenReader';
 import { logError } from './logError';
 
 type Phase = 'idle' | 'starting' | 'recording' | 'stopping';
@@ -28,6 +29,9 @@ type Phase = 'idle' | 'starting' | 'recording' | 'stopping';
  * (24.12.2026): a longer note was refused only once the finger was lifted, and
  * everything said was lost. `clock` is how long it has been, for the pill.
  *
+ * With a screen reader on the button is pressed, not held (lib/ChatField): the
+ * first press calls start, the next one stop.
+ *
  * `send` gets the note as a data URI and writes it; it throws when it failed.
  * `where` names the screen in development logs. `chat` names the chat on
  * screen, '' when none: when it closes or turns into another one under a
@@ -36,6 +40,7 @@ type Phase = 'idle' | 'starting' | 'recording' | 'stopping';
  */
 export function useHoldToRecord(send: (audioBase64: string) => Promise<void>, where: string, chat: string) {
   const recorder = useAudioRecorder(VOICE_RECORDING);
+  const reader = useScreenReader();
   const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const timer = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
@@ -81,7 +86,7 @@ export function useHoldToRecord(send: (audioBase64: string) => Promise<void>, wh
     stopping.current = new Promise<void>((resolve) => { freed = resolve; });
     return () => { phase.current = 'idle'; freed(); };
   };
-  const holdHint = () => Alert.alert(trNow('holdToRecord'));
+  const holdHint = () => Alert.alert(trNow(reader ? 'pressToRecord' : 'holdToRecord'));
   const failed = (step: string, err: unknown, key = 'audioSendError') => {
     logError(`${where}:${step}`, err);
     Alert.alert(trNow('error'), trNow(key) + failureCode(err));

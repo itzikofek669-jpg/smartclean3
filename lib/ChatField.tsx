@@ -3,6 +3,7 @@ import { View, TextInput, TouchableOpacity, type TextInputProps, type StyleProp,
 import { ChatIcon } from './ChatIcon';
 import { CHAT_BTN } from './HeaderButton';
 import { trNow } from './trNow';
+import { useScreenReader } from './useScreenReader';
 
 /**
  * A chat's writing line with the photo and record buttons inside it, at the end
@@ -15,7 +16,7 @@ type Props = TextInputProps & {
   fieldStyle: StyleProp<ViewStyle>;
   inputStyle?: StyleProp<TextStyle>;
   onPhoto?: () => void;
-  /** Press and hold to record; let go to send. */
+  /** Press and hold to record; let go to send. With a screen reader on: one press, and another to send. */
   onRecordStart?: () => void;
   onRecordEnd?: () => void;
   recording?: boolean;
@@ -29,6 +30,7 @@ const ICON = 20;
 
 export function ChatField({ fieldStyle, inputStyle, onPhoto, onRecordStart, onRecordEnd, recording, iconsAfter, ...input }: Props) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
+  const reader = useScreenReader();
   const photo = onPhoto ? (
     <TouchableOpacity key="photo" accessibilityRole="button" accessibilityLabel={trNow('a11yAttachPhoto')}
       hitSlop={6}
@@ -39,11 +41,11 @@ export function ChatField({ fieldStyle, inputStyle, onPhoto, onRecordStart, onRe
     </TouchableOpacity>
   ) : null;
   const record = onRecordStart && onRecordEnd ? (
-    <TouchableOpacity key="record" accessibilityRole="button" accessibilityLabel={trNow('a11yRecordVoice')}
+    <TouchableOpacity key="record" accessibilityRole="button" accessibilityLabel={recording ? `${trNow('recordingAudio')} ${trNow('sendBtn')}` : trNow('a11yRecordVoice')}
+      accessibilityHint={reader && !recording ? trNow('pressToRecord') : undefined}
       hitSlop={6}
       style={[BTN, { backgroundColor: recording ? '#EF4444' : '#25D366' }]}
-      onPressIn={onRecordStart}
-      onPressOut={onRecordEnd}
+      {...(reader ? { onPress: recording ? onRecordEnd : onRecordStart } : { onPressIn: onRecordStart, onPressOut: onRecordEnd })}
       activeOpacity={0.8}
     >
       <ChatIcon name="record" color="#fff" size={ICON} />
