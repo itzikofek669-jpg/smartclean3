@@ -501,8 +501,8 @@ test('a cancelled cleaning posted again is on the board once, and is said to be,
       readBookingDetails: details(d).readBookingDetails, serverRepostWait: () => 0, roomsField: rooms.roomsField, roomsOf: rooms.roomsOf, cityFromAddress: () => 'חיפה', CITY_COORDS: {}, awaitingState: () => '',
       termsBeforeExtension: bookingAmount.termsBeforeExtension, jobPhotosOf: () => [], ownPhone: async () => '', logError: () => {}, notSavedText: statusChange.notSavedText, trNow: (k) => k,
       // The check itself is of another test: here, any live job of his but the ones left out.
-      hasClashingRequest: async (_u, date, _s, _h, except = []) => Object.entries(d.docs).some(([p, x]) => /^bookings\/[^/]+$/.test(p) && x.status === 'pending' && x.bookingDate === date && !except.includes(p.slice(9))),
-      markCancelledSeen: () => {}, dropCancelled: () => log.push('closed'), Alert: sayTo(log), t: { error: 'error', jobDupMsg: 'dup', repostErrMsg: 'failed', repostOkMsg: 'posted', replaceOkMsg: 'posted' },
+      clashingRequests: async (_u, date, _s, _h, except = []) => Object.entries(d.docs).filter(([p, x]) => /^bookings\/[^/]+$/.test(p) && x.status === 'pending' && x.bookingDate === date && !except.includes(p.slice(9))), clashText: () => 'dup',
+      markCancelledSeen: () => {}, dropCancelled: () => log.push('closed'), Alert: sayTo(log), t: { error: 'error', repostErrMsg: 'failed', repostOkMsg: 'posted', replaceOkMsg: 'posted' },
     };
     return { d, line, log, ...run(`${src}\n return { repostCancelledBooking, repostSeriesGroup };`, env) };
   };

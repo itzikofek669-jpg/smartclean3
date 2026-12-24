@@ -91,7 +91,7 @@ export function releasedByMe(
  * that made things worse, not safer. Nothing displays such a request — every
  * list filters on isUrgentRequestLive, including its owner's own dashboard —
  * so the "it stays hidden until a person looks at it" escape hatch did not
- * exist. Meanwhile hasClashingRequest treats anything not cancelled, expired or
+ * exist. Meanwhile clientClash treats anything not cancelled, expired or
  * done as a clash — and a legacy document sits at `status: 'open'` — so an
  * invisible, undeletable request permanently blocked its own owner from posting
  * anything at that date and time, with nothing on screen to explain why and no

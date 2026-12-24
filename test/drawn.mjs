@@ -29,6 +29,19 @@ export function loadLib(file, has) {
   return mod.exports;
 }
 
+/** lib/clientClash on a test's database (`api`: collection, query, where with its operator, getDocs), its texts in Hebrew. */
+export async function clashLib(api, logError = (_w, err) => { throw err; }) {
+  const built = (name) => import(`../.tsbuild/${name}.mjs`);
+  const { default: { he } } = await built('translations');
+  return loadLib('lib/clientClash.ts', {
+    'firebase/firestore': api, './firebase': { db: {} }, './logError': { logError }, './bookingSlot': await built('bookingSlot'),
+    './urgentRequest': await built('urgentRequest'), './workDiary': await built('workDiary'),
+    './trNow': { trNow: (k, v) => Object.entries(v ?? {}).reduce((s, [n, x]) => s.split(`{${n}}`).join(x), he[k]) },
+  });
+}
+/** A stored value against one filter, `==` or `in`. */
+export const fits = (x, op, v) => (op === 'in' ? v.includes(x) : x === v);
+
 /** `name` out of a screen's own lines (`src`), on `env`. A name that is not there fails the test. */
 export function screenPart(src, name, env) {
   const names = new Proxy({ h, ...env }, {

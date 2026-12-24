@@ -10,7 +10,7 @@ import path from 'node:path';
 import url from 'node:url';
 import ts from 'typescript';
 import {
-  urgentWaitOf, urgentWaitTitle, urgentDayPhrase, urgentWaitAskStands, URGENT_WAIT_ASK_MS,
+  urgentWaitOf, urgentWaitsOf, urgentWaitTitle, urgentDayPhrase, urgentWaitAskStands, URGENT_WAIT_ASK_MS,
   askUrgentWait, takeUrgentWaitAsk,
 } from '../.tsbuild/urgentWait.mjs';
 import { isUrgentRequestLive } from '../.tsbuild/urgentRequest.mjs';
@@ -66,16 +66,20 @@ test('it is the home screen\'s own condition: whatever is live, and nothing that
   }
 });
 
-test('of several, the newest that is live; the list handed in is not reordered', () => {
-  const older = { ...WAIT, id: 'old', createdAt: iso(at(2026, 12, 21, 7)) };
-  const newest = { ...WAIT, id: 'new', createdAt: iso(at(2026, 12, 21, 8, 30)) };
-  const newestButGone = { ...WAIT, id: 'gone', createdAt: iso(at(2026, 12, 21, 8, 45)), expiresAt: iso(at(2026, 12, 21, 8, 50)) };
-  const list = [older, newestButGone, WAIT, newest];
-  assert.equal(urgentWaitOf(list, MON)?.id, 'new');
-  assert.deepEqual(list.map((r) => r.id), ['old', 'gone', 'w1', 'new']);
-  // One with no time of sending sorts last, and still counts when it is the only one.
-  assert.equal(urgentWaitOf([{ ...WAIT, id: 'undated', createdAt: undefined }, older], MON)?.id, 'old');
-  assert.equal(urgentWaitOf([{ ...WAIT, id: 'undated', createdAt: undefined }], MON)?.id, 'undated');
+test('of several, the nearest hour first, and only those that are live; the list handed in is not reordered', () => {
+  const evening = { ...WAIT, id: 'evening', startTime: '20:00', createdAt: iso(at(2026, 12, 21, 8, 30)), expiresAt: iso(at(2026, 12, 22, 20)) };
+  const today = { ...WAIT, id: 'today', dateStr: TODAY, startTime: '18:00', createdAt: iso(at(2026, 12, 21, 7)), expiresAt: iso(at(2026, 12, 21, 18)) };
+  const gone = { ...WAIT, id: 'gone', dateStr: TODAY, startTime: '10:00', expiresAt: iso(at(2026, 12, 21, 8, 50)) };
+  const noHour = { ...WAIT, id: 'no-hour', dateStr: undefined };
+  const list = [noHour, evening, gone, WAIT, today];
+  assert.deepEqual(urgentWaitsOf(list, MON).map((r) => r.id), ['today', 'w1', 'evening', 'no-hour']);
+  assert.deepEqual(list.map((r) => r.id), ['no-hour', 'evening', 'gone', 'w1', 'today']);
+  // The home screen's line is the nearest; a row's button asks for its own, and finds nothing once it is over.
+  assert.equal(urgentWaitOf(list, MON)?.id, 'today');
+  assert.equal(urgentWaitOf(list, MON, 'evening')?.id, 'evening');
+  assert.equal(urgentWaitOf(list, MON, 'gone'), null);
+  // Its hour has come: the next one.
+  assert.equal(urgentWaitOf(list, at(2026, 12, 21, 18))?.id, 'w1');
   // The request comes back as it was handed in, with whatever else it carries.
   const full = { ...WAIT, total: 240, hours: 3 };
   assert.equal(urgentWaitOf([full], MON), full);
@@ -145,30 +149,30 @@ test('the ask for the urgent window stands for a short while, and never by itsel
 // left in lib/urgentWait, with its time, for the home screen in front to take.
 test('the ask is handed over once: whoever takes it leaves none behind', () => {
   const T0 = 1_766_480_000_000;
-  assert.equal(takeUrgentWaitAsk(T0), 0, 'nothing was asked');
-  askUrgentWait(T0);
-  assert.equal(takeUrgentWaitAsk(T0 + 40), T0, 'the home screen that comes to the front takes it, with its time');
+  assert.equal(takeUrgentWaitAsk(T0), null, 'nothing was asked');
+  askUrgentWait(T0, 'w1');
+  assert.deepEqual(takeUrgentWaitAsk(T0 + 40), { at: T0, id: 'w1' }, 'the home screen that comes to the front takes it, with its time and which request it was');
   // Taken: a second home screen, or the same one focused again, finds nothing.
-  assert.equal(takeUrgentWaitAsk(T0 + 41), 0);
-  assert.equal(takeUrgentWaitAsk(T0 + 5000), 0);
+  assert.equal(takeUrgentWaitAsk(T0 + 41), null);
+  assert.equal(takeUrgentWaitAsk(T0 + 5000), null);
   // One that nobody came for in time is not acted on — and is gone all the
   // same, so it cannot open the window on some later return to the home screen.
-  askUrgentWait(T0);
-  assert.equal(takeUrgentWaitAsk(T0 + URGENT_WAIT_ASK_MS), 0, 'too old');
-  assert.equal(takeUrgentWaitAsk(T0 + 1), 0, 'and not kept for a clock that reads earlier');
+  askUrgentWait(T0, 'w1');
+  assert.equal(takeUrgentWaitAsk(T0 + URGENT_WAIT_ASK_MS), null, 'too old');
+  assert.equal(takeUrgentWaitAsk(T0 + 1), null, 'and not kept for a clock that reads earlier');
   // A clock moved back in between: not acted on, and gone.
-  askUrgentWait(T0);
-  assert.equal(takeUrgentWaitAsk(T0 - 1), 0);
-  assert.equal(takeUrgentWaitAsk(T0), 0);
+  askUrgentWait(T0, 'w1');
+  assert.equal(takeUrgentWaitAsk(T0 - 1), null);
+  assert.equal(takeUrgentWaitAsk(T0), null);
   // Two presses before anybody took it are one ask: the later one.
-  askUrgentWait(T0);
-  askUrgentWait(T0 + 300);
-  assert.equal(takeUrgentWaitAsk(T0 + 400), T0 + 300);
-  assert.equal(takeUrgentWaitAsk(T0 + 401), 0);
+  askUrgentWait(T0, 'w1');
+  askUrgentWait(T0 + 300, 'w2');
+  assert.deepEqual(takeUrgentWaitAsk(T0 + 400), { at: T0 + 300, id: 'w2' });
+  assert.equal(takeUrgentWaitAsk(T0 + 401), null);
   // What is handed over is what the limit is counted from: it still stands
   // just under the limit from the press, and not at it.
-  askUrgentWait(T0);
-  const at = takeUrgentWaitAsk(T0 + 10);
+  askUrgentWait(T0, 'w1');
+  const { at } = takeUrgentWaitAsk(T0 + 10);
   assert.equal(urgentWaitAskStands(at, T0 + URGENT_WAIT_ASK_MS - 1), true);
   assert.equal(urgentWaitAskStands(at, T0 + URGENT_WAIT_ASK_MS), false);
 });
@@ -181,18 +185,18 @@ test('the client\'s bookings: the waiting request is the first row of "פעיל�
   // screen already had), and of them the one that is out — a client's alone.
   assert.match(profile, /if \(!uid \|\| !userRole\) return;/);
   assert.match(profile, /userRole === 'cleaner' \? open : query\(open, where\('clientUid', '==', uid\)\)/);
-  assert.match(profile, /const urgentWait = userRole === 'client' \? urgentWaitOf\(urgentRequests, new Date\(nowMs\)\) : null;/);
+  assert.match(profile, /const urgentWaits = userRole === 'client' \? urgentWaitsOf\(urgentRequests, new Date\(nowMs\)\) : \[\];/);
   // Under "פעילות" only, and counted in its tab whichever tab is showing.
-  assert.match(profile, /const waitRow = bookingsTab === 'active' && !!urgentWait;/);
-  assert.match(profile, /label: \(t as any\)\.activeTabLabel,\s+count: grouped\.shown\.length \+ \(urgentWait \? 1 : 0\) \}/);
+  assert.match(profile, /const waitRows = bookingsTab === 'active' \? urgentWaits : \[\];/);
+  assert.match(profile, /label: \(t as any\)\.activeTabLabel,\s+count: grouped\.shown\.length \+ urgentWaits\.length \}/);
   assert.match(profile, /label: \(t as any\)\.historyTabLabel, count: history\.length \}/);
   // The row: the line's own three texts.
-  const from = profile.indexOf('{waitRow && urgentWait && (');
+  const from = profile.indexOf('{waitRows.map(w => (');
   assert.ok(from > 0, 'the row is drawn');
   const spinner = profile.indexOf("{none && state === 'wait' ? (", from);
   assert.ok(spinner > from, 'the row is drawn before the spinner');
   const row = profile.slice(from, spinner);
-  assert.match(row, /\{urgentWaitTitle\(urgentWait, new Date\(nowMs\), t as any\)\}/);
+  assert.match(row, /\{urgentWaitTitle\(w, new Date\(nowMs\), t as any\)\}/);
   assert.match(row, /\{\(t as any\)\.whenUrgentWaitSub \?\? 'הבקשה ממתינה לאישור נותן שירות'\}/);
   assert.match(row, /\(t as any\)\.whenUrgentWaitBtn \?\? 'עריכה או ביטול',/);
   // A booking card of this list, in the waiting line's purple: the list's own
@@ -208,9 +212,9 @@ test('the client\'s bookings: the waiting request is the first row of "פעיל�
   // First: above the bookings, and above their spinner while they load.
   assert.ok(from < profile.indexOf('showing.map(b => ('), 'the row is drawn before the bookings');
   // With it on the list, "no active cleanings" is not said.
-  assert.match(profile, /bookingsTab === 'active' \? \(\s*\/\/ With the waiting request on the list it is not empty\.\s*waitRow \? null : \(\s*<View style=\{s\.emptyBox\}>\s*<T style=\{s\.emptyText\}>\{t\.noActiveCleanings\}<\/T>/);
+  assert.match(profile, /bookingsTab === 'active' \? \(\s*\/\/ With the waiting request on the list it is not empty\.\s*waitRows\.length \? null : \(\s*<View style=\{s\.emptyBox\}>\s*<T style=\{s\.emptyText\}>\{t\.noActiveCleanings\}<\/T>/);
   // Its button leads back to the home screen, which opens the request there.
-  assert.match(row, /\{cardBtn\(\s*\(t as any\)\.whenUrgentWaitBtn \?\? 'עריכה או ביטול',\s*openUrgentWait,\s*(?:\/\/[^\n]*\s*)?\{ backgroundColor: '#7C3AED', width: 'auto'/);
+  assert.match(row, /\{cardBtn\(\s*\(t as any\)\.whenUrgentWaitBtn \?\? 'עריכה או ביטול',\s*\(\) => openUrgentWait\(w\.id\),\s*(?:\/\/[^\n]*\s*)?\{ backgroundColor: '#7C3AED', width: 'auto'/);
   assert.doesNotMatch(row, /router\./, 'the row navigates only through openUrgentWait');
 });
 
@@ -219,7 +223,7 @@ test('the client\'s bookings: the waiting request is the first row of "פעיל�
 // request and all its listeners, and on iOS a swipe back returned to it.
 test('the row\'s button goes back to the home screen that is there, and never opens another', () => {
   const profile = read('app/profile.tsx');
-  const from = profile.indexOf('const openUrgentWait = () => {');
+  const from = profile.indexOf('const openUrgentWait = (id: string) => {');
   assert.ok(from > 0, 'the button\'s action');
   const fn = profile.slice(from, profile.indexOf('\n  };', from));
   // Back to the home screen underneath, wherever the bookings were opened
@@ -229,11 +233,11 @@ test('the row\'s button goes back to the home screen that is there, and never op
   assert.equal((fn.match(/router\./g) ?? []).length, 1, 'one navigation call');
   assert.doesNotMatch(fn, /router\.(replace|push|navigate)\b/, 'nothing that mounts a home screen over the one that is there');
   // The ask is left before the screen goes, for the home screen to take.
-  assert.ok(fn.indexOf('askUrgentWait(Date.now());') > 0);
-  assert.ok(fn.indexOf('askUrgentWait(Date.now());') < fn.indexOf("router.dismissTo('/home');"), 'asked first, then back');
+  assert.ok(fn.indexOf('askUrgentWait(Date.now(), id);') > 0);
+  assert.ok(fn.indexOf('askUrgentWait(Date.now(), id);') < fn.indexOf("router.dismissTo('/home');"), 'asked first, then back');
   // One press: a second one while the screen slides away would leave an ask
   // behind that nobody is coming to take.
-  assert.match(fn, /if \(urgentWaitAsked\.current\) return;\s*urgentWaitAsked\.current = true;\s*askUrgentWait\(Date\.now\(\)\);/);
+  assert.match(fn, /if \(urgentWaitAsked\.current\) return;\s*urgentWaitAsked\.current = true;\s*askUrgentWait\(Date\.now\(\), id\);/);
   assert.match(profile, /const urgentWaitAsked = useRef\(false\);/);
   // Nowhere in the screen does the urgent window travel as a route parameter
   // any more, and nothing else leaves an ask.
@@ -257,9 +261,9 @@ test('the home screen: the same request, the same words, and the row\'s button o
   const home = read('app/home.tsx');
   // The request that is out is read in one place — when the screen mounts, and
   // again when the row asks — and picked by the same function as the row's.
-  assert.match(home, /const readUrgentWait = \(uid: string\) =>\s*getDocs\(query\(collection\(db, 'urgentRequests'\), where\('clientUid', '==', uid\), where\('status', '==', 'open'\)\)\)\s*\.then\(snap => urgentWaitOf\(snap\.docs\.map\(d => \(\{ \.\.\.shapeJob\(d\.data\(\) as any\), id: d\.id \}\)\), new Date\(\)\)\);/);
+  assert.match(home, /const readUrgentWait = \(uid: string, id = ''\) =>\s*getDocs\(query\(collection\(db, 'urgentRequests'\), where\('clientUid', '==', uid\), where\('status', '==', 'open'\)\)\)\s*\.then\(snap => urgentWaitOf\(snap\.docs\.map\(d => \(\{ \.\.\.shapeJob\(d\.data\(\) as any\), id: d\.id \}\)\), new Date\(\), id\)\);/);
   assert.equal(home.split("collection(db, 'urgentRequests'), where('clientUid', '==', uid), where('status', '==', 'open')").length - 1, 1, 'one query for it');
-  assert.equal(home.split('readUrgentWait(uid)').length - 1, 2, 'on mount, and when the row asks');
+  assert.equal(home.split('readUrgentWait(uid').length - 1, 2, 'on mount and when the window closes, and when the row asks');
   // The waiting line shows while it is out, under the same title as the row.
   assert.match(home, /const urgentWaitShown = urgentWaiting && !!urgentRequestId;/);
   assert.match(home, /const urgentWaitName = urgentWaitTitle\(urgentWaitShown && urgentWaitSlot\?\.id === urgentRequestId \? urgentWaitSlot : null, whenNow, tw\);/);
@@ -274,7 +278,7 @@ test('the home screen: the same request, the same words, and the row\'s button o
   // (lib/urgentWait), and a visitor's home takes it and opens nothing. It is
   // state, so that the window queue sees it.
   assert.match(home, /import \{[^}]*\burgentWaitAskStands, takeUrgentWaitAsk, URGENT_WAIT_ASK_MS\b[^}]*\} from '\.\.\/lib\/urgentWait';/);
-  assert.match(home, /const \[urgentAsk, setUrgentAsk\] = useState<\{ at: number; read: boolean \} \| null>\(null\);\s*useFocusEffect\(useCallback\(\(\) => \{\s*const at = takeUrgentWaitAsk\(Date\.now\(\)\);\s*(?:\/\/[^\n]*\n\s*)*if \(at && !visitor\) setUrgentAsk\(\{ at, read: false \}\);\s*\}, \[visitor\]\)\);/);
+  assert.match(home, /const \[urgentAsk, setUrgentAsk\] = useState<\{ at: number; id: string; read: boolean \} \| null>\(null\);\s*useFocusEffect\(useCallback\(\(\) => \{\s*const ask = takeUrgentWaitAsk\(Date\.now\(\)\);\s*(?:\/\/[^\n]*\n\s*)*if \(ask && !visitor\) setUrgentAsk\(\{ \.\.\.ask, read: false \}\);\s*\}, \[visitor\]\)\);/);
   assert.equal(home.split('takeUrgentWaitAsk(').length - 1, 1, 'taken in one place');
   assert.doesNotMatch(home, /askUrgentWait\(/, 'the home screen takes the ask; only the row leaves one');
   // Not for ever: whatever it waits for, it is let go at the limit, counted
@@ -289,10 +293,10 @@ test('the home screen: the same request, the same words, and the row\'s button o
   const again = home.slice(readFrom, readEnd);
   // …for this ask alone: an answer that comes back for an older one changes nothing.
   assert.match(again, /const at = urgentAsk\.at;\s*let alive = true;/);
-  assert.match(again, /const settle = \(stands: boolean\) => setUrgentAsk\(a => \(a\?\.at !== at \? a : stands \? \{ at, read: true \} : null\)\);/);
+  assert.match(again, /const settle = \(stands: boolean\) => setUrgentAsk\(a => \(a\?\.at !== at \? a : stands \? \{ \.\.\.a, read: true \} : null\)\);/);
   // One is out: shown and listened to anew. None is, or the screen is ahead of
   // the read (sending, the window already open, on ✏️ too): the ask is let go.
-  assert.match(again, /readUrgentWait\(uid\)\s*\.then\(live => \{\s*if \(!alive\) return;\s*if \(urgentSendingNow\.current \|\| urgentSheetOpen\.current \|\| !live\) \{ settle\(false\); return; \}\s*setUrgentRequestId\(live\.id\);\s*setUrgentWaiting\(true\);\s*watchUrgentRequest\(live\.id\);\s*settle\(true\);\s*\}\)/);
+  assert.match(again, /readUrgentWait\(uid, urgentAsk\.id\)\s*\.then\(live => \{\s*if \(!alive\) return;\s*if \(urgentSendingNow\.current \|\| urgentSheetOpen\.current \|\| !live\) \{ settle\(false\); return; \}\s*setUrgentRequestId\(live\.id\);\s*setUrgentWaiting\(true\);\s*watchUrgentRequest\(live\.id\);\s*settle\(true\);\s*\}\)/);
   // The read failed: the ask stands on what the screen already knows.
   assert.match(again, /\.catch\(err => \{ logError\('home:urgentRestore', err\); if \(alive\) settle\(true\); \}\);\s*return \(\) => \{ alive = false; \};/);
   assert.doesNotMatch(again, /setUrgentOpen/, 'the read opens nothing itself');
@@ -330,7 +334,7 @@ test('the home screen: the same request, the same words, and the row\'s button o
   // the ask, the read and the other sheets come before the queue, the turn after.
   const declared = home.indexOf('const [urgentAsk, setUrgentAsk] = useState');
   assert.ok(declared > 0 && declared < readFrom && readEnd < queue);
-  assert.ok(home.indexOf('const readUrgentWait = (uid: string) =>') < readFrom);
+  assert.ok(home.indexOf("const readUrgentWait = (uid: string, id = '') =>") < readFrom);
   assert.ok(home.indexOf('const urgentSheetOpen = useRef(false);') > 0);
   const sheets = home.indexOf('const otherSheetUp = ');
   assert.ok(sheets > 0 && sheets < queue);
@@ -365,8 +369,8 @@ function homeRig({ role = 'client', visitor = false, knows = null, mount = true 
   const setTimeout_ = (fn, ms = 0) => { const id = ++clock.seq; clock.timers.push({ id, at: clock.now + Math.max(0, Number(ms) || 0), fn }); return id; };
   const clearTimeout_ = (id) => { clock.timers = clock.timers.filter((t) => t.id !== id); };
   // The read of the request, answered when the test says so.
-  P.read = () => {
-    const r = { done: false };
+  P.read = (id) => {
+    const r = { done: false, id };
     P.reads.push(r);
     return { then(ok) { r.ok = ok; return { catch(bad) { r.bad = bad; } }; } };
   };
@@ -383,8 +387,8 @@ function homeRig({ role = 'client', visitor = false, knows = null, mount = true 
       const urgentSendingNow = useRef(false), urgentSheetOpen = useRef(false);
       useEffect(() => { urgentSheetOpen.current = urgentOpen; }, [urgentOpen]);
       const watchUrgentRequest = (id) => { P.watched.push(id); };
-      const readUrgentWait = (uid) => P.read(uid);
-      ${cut(home, 'const [urgentAsk, setUrgentAsk] = useState<{ at: number; read: boolean } | null>(null);', '}, [urgentAsk]);', 'the ask')}
+      const readUrgentWait = (uid, id) => P.read(id);
+      ${cut(home, 'const [urgentAsk, setUrgentAsk] = useState<{ at: number; id: string; read: boolean } | null>(null);', '}, [urgentAsk]);', 'the ask')}
       ${cut(home, "useEffect(() => {\n    if (!urgentAsk || urgentAsk.read || myRole !== 'client') return;", '}, [urgentAsk, myRole]);', 'the read')}
       const urgentPopupReq = null, newBookingModal = null, confirmedPopup = null, cancelledPopup = null, rebookOffer = null, boardHelpOpen = false;
       const booking = null, profile = null, chatWith = null, a11yOpen = false, filterVisible = false, freeSheetOpen = false,
@@ -471,7 +475,7 @@ function homeRig({ role = 'client', visitor = false, knows = null, mount = true 
     /** Another screen is pushed over home (the profile). */
     leave() { P.focused = false; lastSlide = clock.now; settle(); },
     /** "עריכה או ביטול" on the row: the ask is left, as app/profile.tsx leaves it. */
-    press() { askUrgentWait(clock.now); },
+    press(id = 'req-1') { askUrgentWait(clock.now, id); },
     /** A push about the request was tapped (app/_layout.tsx). */
     push(kind) { tellUrgentNews(kind, clock.now); settle(); },
     cameForElse: P.cameForElse,
@@ -494,12 +498,13 @@ test('run: back on the home screen that is there, the request is read again and 
   rig.leave();                       // the profile, opened from the header
   rig.wait(45_000);
   const pressed = rig.now - T0;
-  rig.press();
+  rig.press('r1');
   rig.comeBack();
   // Taken at once, by this screen — and nothing is left for another.
-  assert.deepEqual(rig.out.urgentAsk, { at: T0 + pressed, read: false });
-  assert.equal(takeUrgentWaitAsk(rig.now), 0);
+  assert.deepEqual(rig.out.urgentAsk, { at: T0 + pressed, id: 'r1', read: false });
+  assert.equal(takeUrgentWaitAsk(rig.now), null);
   assert.equal(rig.reads.length, 1, 'the request is read again');
+  assert.equal(rig.reads[0].id, 'r1', 'the one whose row it was');
   assert.equal(rig.out.urgentOpen, false, 'nothing opens before the read and the turn');
   rig.wait(120);
   rig.answer({ id: 'r1' });
@@ -705,7 +710,7 @@ test('run: the ask never outlives its limit, and never holds the screen\'s other
   assert.equal(away.out.urgentAsk, null);
   assert.equal(away.reads.length, 0);
   assert.equal(away.out.urgentOpen, false);
-  assert.equal(takeUrgentWaitAsk(away.now), 0, 'and none is left standing');
+  assert.equal(takeUrgentWaitAsk(away.now), null, 'and none is left standing');
 });
 
 test('run: the screen is ahead of the ask, the read fails, or it is not a client\'s home', () => {
@@ -775,7 +780,7 @@ test('run: the screen is ahead of the ask, the read fails, or it is not a client
   visitor.press();
   visitor.mount();
   assert.equal(visitor.out.urgentAsk, null);
-  assert.equal(takeUrgentWaitAsk(visitor.now), 0);
+  assert.equal(takeUrgentWaitAsk(visitor.now), null);
   visitor.wait(60_000);
   assert.equal(visitor.reads.length, 0);
   assert.equal(visitor.out.urgentOpen, false);
@@ -891,10 +896,12 @@ test('the home screen: the words of both, and the end of a request it was watchi
 test('the website picks and names the request the same way', crossRepo, () => {
   const site = fs.readFileSync(path.join(SITE, 'src/lib/whenCard.ts'), 'utf8');
   const app = read('lib/urgentWait.ts');
-  // The pick: live, newest first.
-  const pick = /\.filter\(\(r\) => isUrgentRequestLive\(r, now\)\)\s*\.sort\(\(a, b\) => String\(b\.createdAt \|\| ''\)\.localeCompare\(String\(a\.createdAt \|\| ''\)\)\)\[0\] \?\? null;/;
-  assert.match(site, pick);
-  assert.match(app, pick);
+  // The pick: live, the nearest hour first, or the one asked for.
+  const fn = (src, name) => src.slice(src.indexOf(`export function ${name}<`), src.indexOf('\n}', src.indexOf(`export function ${name}<`))).replace(/<[RT]\b/g, '<X').replace(/\b[RT](?=\)|\[|\s\|)/g, 'X');
+  for (const name of ['urgentWaitsOf', 'urgentWaitOf']) {
+    assert.ok(fn(app, name).length > 100, name);
+    assert.equal(fn(site, name), fn(app, name), name);
+  }
   // The title: the same template, the same fallbacks.
   const title = /String\(t\.whenUrgentWait \?\? 'ניקיון דחוף, \{day\} ב-\{at\}'\)\.replace\('\{day\}', \w+\(wait\.dateStr, now, t\)\)\.replace\('\{at\}', wait\.startTime\)\s*: \(t\.helpUrgentTitle \?\? 'ניקיון דחוף'\);/;
   assert.match(site, title);
@@ -911,6 +918,6 @@ test('the website picks and names the request the same way', crossRepo, () => {
   assert.match(css, /\.bk-urgent-wait \.bk-who small \{ font-size: 12px; font-weight: 600; color: #6D28D9; \}/);
   assert.match(css, /\.btn\.btn-urgent-wait \{ background: #7C3AED; \}/);
   const bookings = fs.readFileSync(path.join(SITE, 'src/components/ClientBookings.tsx'), 'utf8');
-  assert.match(bookings, /const waitRow = tab === 'active' && !!urgentWait;/);
-  assert.match(bookings, /const activeCount = active\.length \+ \(urgentWait \? 1 : 0\);/);
+  assert.match(bookings, /const waitRows = tab === 'active' \? urgentWaits : \[\];/);
+  assert.match(bookings, /const activeCount = active\.length \+ urgentWaits\.length;/);
 });

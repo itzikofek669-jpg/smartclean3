@@ -671,7 +671,7 @@ test('the diary: "no jobs on this day" only when her jobs and her blocks have bo
 });
 
 /** The bookings of the profile screen: their listeners, and the two tabs as they are drawn. */
-function bookingsTabs(isCleaner) {
+function bookingsTabs(isCleaner, urgentWaits = [], opened = []) {
   const profile = read('app/profile.tsx');
   const state = cut(profile, 'const [clientBksState,', 'const [incomingBks,  setIncomingBks]  = useState<any[]>([]);', 'what the lists hold');
   const listen = cut(profile, 'useEffect(() => {\n    if (!uid) return;\n    setClientBksState', '}, [uid, bksTries]);', 'their listeners');
@@ -682,7 +682,7 @@ function bookingsTabs(isCleaner) {
     ...hooks, ...d.firestore, db: {}, uid: 'me', isCleaner, listWatch: listLoad.listWatch, shapeJob: (x) => x, replacedByEdit: () => false, logError() {},
     withBookingDetails: async (x) => { details.push(x.length); return x; }, migrateOpenJobDetails: async () => {}, healJobTown: async () => {}, needsPhoneBackfill: () => false,
     bookingTabs: (all) => ({ active: all.filter((b) => b.status !== 'done'), history: all.filter((b) => b.status === 'done') }), pastAndOver: () => false, unansweredPast: () => false,
-    bookingsTab: 'active', setBookingsTab() {}, collapseSeries: (x) => ({ shown: x, strips: new Map() }), urgentWait: null, jumpToBookings() {}, showWanted() {}, setActiveBookingDetail() {}, renderBookingCard: (b) => ({ type: 'Card', props: { id: b.id } }),
+    bookingsTab: 'active', setBookingsTab() {}, collapseSeries: (x) => ({ shown: x, strips: new Map() }), urgentWaits, urgentWaitTitle: (w) => `דחוף ${w.startTime}`, nowMs: Date.now(), cardActions: {}, cardBtn: (label, onPress) => ({ type: 'CardBtn', props: { label, onPress } }), openUrgentWait: (id) => opened.push(id), jumpToBookings() {}, showWanted() {}, setActiveBookingDetail() {}, renderBookingCard: (b) => ({ type: 'Card', props: { id: b.id } }),
     ...Object.fromEntries(['View', 'T', 'TouchableOpacity', 'ActivityIndicator', 'ListNotLoaded', 'BlockedHoursLine'].map((k) => [k, k])), React: { Fragment: 'Fragment' }, s: styles(), t: he, C: colors, openBookingId: '',
   }), {});
   return Object.assign(rig, lists(d), { d, details });
@@ -719,6 +719,19 @@ test('"my bookings", the client\'s and the provider\'s: "none" and a 0 only on t
     assert.deepEqual([!!lostLine(rig), rig.all().some((e) => e.type === 'Card')], [false, true]);
     rig.leave();
   }
+});
+
+test('several urgent requests wait at once: a row for each, all counted, and each opens its own', async () => {
+  const opened = [];
+  const rig = bookingsTabs(false, [{ id: 'soon', startTime: '12:00' }, { id: 'late', startTime: '18:00' }], opened);
+  rig.say(JOBS, answer([{ id: 'b1', status: 'confirmed' }]));
+  await rig.answered();
+  rig.draw();
+  assert.deepEqual(rig.texts().filter((x) => x.startsWith('דחוף')), ['דחוף 12:00', 'דחוף 18:00']);
+  assert.ok(rig.texts().some((x) => x.includes('(3)')), rig.texts().join(' | '));
+  for (const b of rig.all().filter((e) => e.type === 'CardBtn')) b.props.onPress();
+  assert.deepEqual(opened, ['soon', 'late']);
+  rig.leave();
 });
 
 // ── A save with no connection ───────────────────────────────────────────────

@@ -108,7 +108,7 @@ import { changedPayFields, linkProblem, payFormOf, storedPayField, type PayForm 
 import { askOffered, payOffered } from '../lib/jobBanner';
 import { amountDue, amountMarked, askWaysOf, detailsMissing, gotAmount, gotMark, gotUndone, mayUndoGot, moneyState, paidWith, payDone, payWaysOf, PAY_WAYS, type PayWay } from '../lib/payWays';
 import { settleWords } from '../lib/settleWords';
-import { urgentWaitOf, urgentWaitTitle, askUrgentWait } from '../lib/urgentWait';
+import { urgentWaitsOf, urgentWaitTitle, askUrgentWait } from '../lib/urgentWait';
 import { withBookingDetails, migrateOpenJobDetails, healJobTown, fetchBookingDetails, backfillClientPhone, needsPhoneBackfill, urgentDetailsRef } from '../lib/bookingDetails';
 import { batchProfile, fetchOwnProfile, idPhotoRef, ownPhone, privateProfileRef } from '../lib/privateProfile';
 import { firstError, validateName, validatePhone, validatePrice, validateAge, validateDistance, normalizePhone } from '../lib/validate';
@@ -2500,13 +2500,13 @@ export default function ProfileScreen() {
   // מה שנגבה בפועל כשהשעות השתנו, כמו באתר ובסיכום העסקי.
   const totalEarned = incomingBks.filter(isWork).reduce((sum, b) => sum + bookingAmount(b), 0);
   const isCleaner   = userRole === 'cleaner';
-  // The client's urgent request that is still waiting for a provider (Ofek,
-  // 23.12.2026): the first row of "פעילות" below, and counted in its tab. The
-  // same request, by the same condition and on the same minute clock, as the
-  // home screen's waiting line (lib/urgentWait). For a client `urgentRequests`
+  // The client's urgent requests that are still waiting for a provider (Ofek,
+  // 23.12.2026): the first rows of "פעילות" below, and counted in its tab, the
+  // nearest hour first. By the same condition and on the same minute clock as
+  // the home screen's waiting line (lib/urgentWait). For a client `urgentRequests`
   // is his own requests that are open (the listener above); nothing is read
   // for anybody else, nor before the role is known to be a client's.
-  const urgentWait = userRole === 'client' ? urgentWaitOf(urgentRequests, new Date(nowMs)) : null;
+  const urgentWaits = userRole === 'client' ? urgentWaitsOf(urgentRequests, new Date(nowMs)) : [];
   const DAYS_LABELS = [t.availSun, t.availMon, t.availTue, t.availWed, t.availThu, t.availFri, t.availSat];
 
   // Business dashboard stats
@@ -3168,10 +3168,10 @@ export default function ProfileScreen() {
   // way out, and a second press while it slides away would leave an ask that
   // the home screen has already come to the front without.
   const urgentWaitAsked = useRef(false);
-  const openUrgentWait = () => {
+  const openUrgentWait = (id: string) => {
     if (urgentWaitAsked.current) return;
     urgentWaitAsked.current = true;
-    askUrgentWait(Date.now());
+    askUrgentWait(Date.now(), id);
     router.dismissTo('/home');
   };
 
@@ -4321,11 +4321,11 @@ export default function ProfileScreen() {
             const grouped = collapseSeries(active as any[]);
             const showing = bookingsTab === 'active' ? grouped.shown : history;
             const stripOf = (b: any) => (b?.seriesId ? grouped.strips.get(String(b.id)) : undefined);
-            // The waiting urgent request is one of what is going on: first in
+            // The waiting urgent requests are part of what is going on: first in
             // the list, and counted (23.12.2026).
-            const waitRow = bookingsTab === 'active' && !!urgentWait;
+            const waitRows = bookingsTab === 'active' ? urgentWaits : [];
             const tabs = [
-              { key: 'active' as const,  label: (t as any).activeTabLabel,  count: grouped.shown.length + (urgentWait ? 1 : 0) },
+              { key: 'active' as const,  label: (t as any).activeTabLabel,  count: grouped.shown.length + urgentWaits.length },
               { key: 'history' as const, label: (t as any).historyTabLabel, count: history.length },
             ];
             return (
@@ -4349,8 +4349,8 @@ export default function ProfileScreen() {
                   })}
                 </View>
                 {isCleaner && bookingsTab === 'active' && <BlockedHoursLine uid={uid} />}
-                {/* The client's urgent request still waiting for a provider, as the
-                    first row (Ofek, 23.12.2026) — until then it showed only as the
+                {/* The client's urgent requests still waiting for a provider, as the
+                    first rows (Ofek, 23.12.2026), one for each — until then it showed only as the
                     waiting line on the home screen, and a client who looked for it
                     among his bookings found nothing. A booking card in the line's
                     purple, with the line's own three texts; fixed colours, as the
@@ -4361,22 +4361,22 @@ export default function ProfileScreen() {
                     provider yet, so no name, price or chat on it. Its button leads
                     to what the line opens: the request, with ✏️ and cancel, which
                     lives on the home screen (openUrgentWait above). */}
-                {waitRow && urgentWait && (
-                  <View style={[s.bookingCard, { borderEndWidth: 4, borderEndColor: '#7C3AED', borderRadius: 16, padding: 14, gap: 10, backgroundColor: '#F5F3FF', borderColor: '#DDD6FE' }]}>
+                {waitRows.map(w => (
+                  <View key={w.id} style={[s.bookingCard, { borderEndWidth: 4, borderEndColor: '#7C3AED', borderRadius: 16, padding: 14, gap: 10, backgroundColor: '#F5F3FF', borderColor: '#DDD6FE' }]}>
                     <View>
-                      <T style={{ fontSize: 15, fontWeight: '900', color: '#5B21B6', textAlign: 'right' }}>{urgentWaitTitle(urgentWait, new Date(nowMs), t as any)}</T>
+                      <T style={{ fontSize: 15, fontWeight: '900', color: '#5B21B6', textAlign: 'right' }}>{urgentWaitTitle(w, new Date(nowMs), t as any)}</T>
                       <T style={{ fontSize: 12, fontWeight: '600', color: '#6D28D9', textAlign: 'right', marginTop: 1 }}>{(t as any).whenUrgentWaitSub ?? 'הבקשה ממתינה לאישור נותן שירות'}</T>
                     </View>
                     <View style={[cardActions, { justifyContent: 'flex-end' }]}>
                       {cardBtn(
                         (t as any).whenUrgentWaitBtn ?? 'עריכה או ביטול',
-                        openUrgentWait,
+                        () => openUrgentWait(w.id),
                         // As wide as its words, as on the website: "Изменить или отменить" does not fit half a row.
                         { backgroundColor: '#7C3AED', width: 'auto', minWidth: '48.5%', paddingHorizontal: 14 }, { color: '#fff' },
                       )}
                     </View>
                   </View>
-                )}
+                ))}
                 {/* "None" only on the word of the server (lib/listLoad). */}
                 {none && state === 'wait' ? (
                   <ActivityIndicator size="large" color={C.blue} style={{ marginVertical: 24 }} />
@@ -4385,7 +4385,7 @@ export default function ProfileScreen() {
                 ) : showing.length === 0 ? (
                   bookingsTab === 'active' ? (
                     // With the waiting request on the list it is not empty.
-                    waitRow ? null : (
+                    waitRows.length ? null : (
                     <View style={s.emptyBox}>
                       <T style={s.emptyText}>{t.noActiveCleanings}</T>
                       <T style={s.emptySubText}>{t.newBookingsWillAppear}</T>

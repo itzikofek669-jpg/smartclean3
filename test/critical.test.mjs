@@ -339,7 +339,7 @@ test('a request nobody can date is hidden, and its owner can clear it', () => {
   //
   // But sweepable, which is the correction to the first version of this. Not
   // sweeping it left the request invisible AND undeletable while still open —
-  // and hasClashingRequest, which filters by client and date and not by status,
+  // and lib/clientClash, which filters by client and date and not by status,
   // then blocked its own owner from posting anything at that time, forever,
   // with nothing on screen to explain it. Only the owner ever sweeps, in both
   // products and in the rules, so this clears a person's own broken request.

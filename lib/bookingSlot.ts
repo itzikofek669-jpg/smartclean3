@@ -399,6 +399,45 @@ export function requestsOverlap(a: DatedRequest, b: DatedRequest): boolean {
     && bs < as + bookingHours({ hours: a.hours as number }) * 60;
 }
 
+/** What of a client's own holds hours: a cleaning ordered, a job of theirs waiting on the board, an urgent request nobody has taken. */
+export type HeldKind = 'booking' | 'post' | 'urgent';
+
+/** One of them: which, and its day, start and length. */
+export interface HeldRequest extends DatedRequest { id: string; kind: HeldKind }
+
+/** Which stored ones still hold their hours, by the clock of whoever asks: a phone or a page its own, the server Israel's. */
+export interface HoldsHours { booking: (b: any) => boolean; urgent: (r: any) => boolean }
+
+/**
+ * A client's own bookings and urgent requests that hold hours, for the one
+ * question "has this client another cleaning then?" (Ofek, 24.12.2026: as many
+ * as he wants, never two over the same hours). Asked by both products before
+ * they send (lib/clientClash) and by the server before it books, moves or puts
+ * back (worker/notify.js): one list, where there were three that had drifted.
+ *
+ * `except`: what is being edited or moved, which would clash with itself. With
+ * it go the booking a provider has just made of an urgent request being edited
+ * ("taken" is said of it when it is sent) and the request his other phone has
+ * put in its place (`editChain`).
+ */
+export function heldByClient(
+  bookings: readonly any[], urgents: readonly any[], holds: HoldsHours, except: readonly string[] = [],
+): HeldRequest[] {
+  const out = (x: any) => except.includes(x.id);
+  return [
+    ...bookings.filter((b) => !out(b) && !except.includes(String(b.urgentRequestId ?? '')) && holds.booking(b))
+      .map((b): HeldRequest => ({ id: b.id, kind: b.open === true && !b.cleanerId ? 'post' : 'booking', date: String(b.bookingDate ?? ''), startTime: b.startTime, hours: b.hours })),
+    ...urgents.filter((r) => !out(r) && !(Array.isArray(r.editChain) && r.editChain.some((x: string) => except.includes(x))) && r.status === 'open' && holds.urgent(r))
+      .map((r): HeldRequest => ({ id: r.id, kind: 'urgent', date: String(r.dateStr ?? ''), startTime: r.startTime, hours: r.hours })),
+  ];
+}
+
+/** Those of them that share time with the hours wanted, the earliest first. */
+export function clashesWith(want: DatedRequest, held: readonly HeldRequest[]): HeldRequest[] {
+  const at = (d: HeldRequest) => `${d.date} ${String(d.startTime ?? '').trim().padStart(5, '0')}`;
+  return held.filter((d) => requestsOverlap(want, d)).sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0));
+}
+
 /** Hours on a day: minutes from that day's midnight, the end past 1440 when it runs past midnight. */
 export interface DayWindow {
   date: string;

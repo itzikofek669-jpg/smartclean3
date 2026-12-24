@@ -11,17 +11,17 @@ import fs from 'node:fs';
 import ts from 'typescript';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
 import * as urgentRequest from '../.tsbuild/urgentRequest.mjs';
+import * as urgentWait from '../.tsbuild/urgentWait.mjs';
 import * as rooms from '../.tsbuild/rooms.mjs';
 import { jobTotal } from '../.tsbuild/bookingAmount.mjs';
 import { withSlowNotice } from '../.tsbuild/slowAnswer.mjs';
 import { within } from '../.tsbuild/within.mjs';
 import { cityFromAddress } from '../.tsbuild/cityFromAddress.mjs';
 import { CITY_COORDS, countWords, limitWords, stripEmoji } from '../.tsbuild/jobUtils.mjs';
-import { bookingHoldsHours, requestsOverlap } from '../.tsbuild/bookingSlot.mjs';
 import { daysAround } from '../.tsbuild/workDiary.mjs';
 import translations from '../.tsbuild/translations.mjs';
 import { cut, miniReact } from './miniReact.mjs';
-import { compileTsx, elements, h } from './drawn.mjs';
+import { clashLib, compileTsx, elements, fits, h } from './drawn.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const home = read('app/home.tsx');
@@ -60,9 +60,9 @@ function server(docs) {
   S.hear = () => { S.deaf = false; for (const w of [...watching]) tell(w); };
   let ids = 0;
   const get = async (r) => { await null; if (S.line === 'down') throw noLine(); if (S.line === 'refused') throw denied(); return look(r.path); };
-  const getDocs = async ({ c, w }) => { await null; if (c === 'users') { const go = S.ringing; S.ringing = null; go?.(); for (let n = 0; n < 12; n++) await null; } if (S.line === 'down') throw noLine(); return { docs: Object.keys(docs).filter((p) => p.startsWith(`${c}/`) && p.split('/').length === 2 && w.every(([f, v]) => docs[p][f] === v)).map(snap) }; };
+  const getDocs = async ({ c, w }) => { await null; if (c === 'users') { const go = S.ringing; S.ringing = null; go?.(); for (let n = 0; n < 12; n++) await null; } if (S.line === 'down') throw noLine(); return { docs: Object.keys(docs).filter((p) => p.startsWith(`${c}/`) && p.split('/').length === 2 && w.every(([f, op, v]) => fits(docs[p][f], op, v))).map(snap) }; };
   S.api = {
-    collection: (_d, c) => c, where: (f, _o, v) => [f, v], query: (c, ...w) => ({ c, w }),
+    collection: (_d, c) => c, where: (...w) => w, query: (c, ...w) => ({ c, w }),
     doc: (a, ...p) => (typeof a === 'string' ? { path: `${a}/n${ids += 1}`, id: `n${ids}` } : { path: p.join('/'), id: p.at(-1) }),
     getDoc: get, getDocFromServer: get,
     getDocs, getDocsFromServer: getDocs,
@@ -102,20 +102,21 @@ function ownSaveLib(looks) {
 }
 
 /** The client's home, as far as the urgent request goes, with `docs` on the server; or `on` the server of another phone of his. */
-function screen(docs, { looks = '[]', on } = {}) {
+async function screen(docs, { looks = '[]', on } = {}) {
   const S = on ?? server({ 'users/c': { name: 'אבי' }, 'users/p1': { role: 'cleaner' }, 'users/p2': { role: 'cleaner' }, 'users/p3': { role: 'cleaner' }, ...docs });
   const R = miniReact();
   const log = { said: [], toasts: [], rung: [], errors: [] };
   const back = { current: null };
   const nothing = () => {};
   const src = `
-    ${cut(home, 'async function clientHeldOn(', '\n  return replaceUrgentRequest(edit, form, request, details, onOut);\n}\n', 'the guard and the saves')}
+    ${cut(home, 'async function removeUrgentRequest(', '\n  return replaceUrgentRequest(edit, form, request, details, onOut);\n}\n', 'the guard and the saves')}
     function Home() {
       ${cut(home, 'const urgentUnsubRef = useRef<null | (() => void)>(null);', '\n  }, []);', 'the listener of the request')}
       const [urgentOpen, setUrgentOpen] = useState(false);
       ${cut(home, "const [urgentDate,      setUrgentDate]      = useState<'today'|'tomorrow'>('today');", '\n  const handleCancelUrgent = async () => {', 'the form').replace(/const handleCancelUrgent = async \(\) => \{$/, '')}
       ${cut(home, 'const handleCancelUrgent = async () => {', '\n  };\n', 'the cancel')}
       ${cut(home, 'const urgentWaitShown = ', ';', 'the waiting line')}
+      ${cut(home, 'const urgentWaitName = ', ';', 'its name')}
       return { urgentOpen, setUrgentOpen, urgentWaitShown, urgentWaitSlot, urgentRequestId, urgentEnded, urgentEdit,
         window: urgentOpen ? (${cut(home, '<Modal visible={urgentOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={closeUrgentSheet}>', '\n      </Modal>', 'the window')}) : null };
     }
@@ -123,9 +124,9 @@ function screen(docs, { looks = '[]', on } = {}) {
   const tags = ['Modal', 'SafeAreaView', 'View', 'HeaderButton', 'T', 'KeyboardAvoidingView', 'ScrollView', 'TouchableOpacity', 'RoomsRow', 'TimeWheelPicker', 'HoursWheelPicker', 'AddressAutocomplete', 'JobPhotosField', 'TextInput', 'ActivityIndicator'];
   const env = {
     h, ...Object.fromEntries(tags.map((x) => [x, x])), ...R.hooks, useFocusEffect: (cb) => R.hooks.useEffect(cb, [cb]), React: { useMemo: (f) => f() },
-    ...S.api, ...urgentRequest, ...rooms, urgentPushQuiet: () => false, ...ownSaveLib(looks), withSlowNotice, within, SAVE_WAIT_MS: WAIT, notSavedText: statusChange.notSavedText,
+    ...S.api, ...await clashLib(S.api, (w) => log.errors.push(w)), ...urgentRequest, ...rooms, urgentPushQuiet: () => false, ...ownSaveLib(looks), withSlowNotice, within, SAVE_WAIT_MS: WAIT, notSavedText: statusChange.notSavedText,
     db: {}, auth: { currentUser: { uid: 'c' } }, urgentDetailsRef: (id) => S.api.doc({}, 'urgentRequests', id, 'private', 'details'),
-    bookingHoldsHours, requestsOverlap, daysAround, jobTotal, ymdOf: ymd, cityFromAddress, CITY_COORDS, countWords, limitWords, stripEmoji,
+    daysAround, jobTotal, ymdOf: ymd, cityFromAddress, CITY_COORDS, countWords, limitWords, stripEmoji,
     logError: (w) => log.errors.push(w), t: { ...he, types: {} }, trNow: (k) => he[k], trLang: () => 'he', Alert: { alert: (_t, m) => log.said.push(m) },
     setTimeout: (fn, ms) => { const id = setTimeout(fn, Math.min(ms, 2 ** 31 - 1)); id.unref?.(); return id; }, clearTimeout,
     visitor: false, myRole: 'client', nowMs: Date.now(), homeRooms: null, coordsAreHome: true, userCoords: null, insets: { top: 0, bottom: 0 }, Platform: { OS: 'android' }, modalTop: () => ({}),
@@ -136,8 +137,7 @@ function screen(docs, { looks = '[]', on } = {}) {
     ...Object.fromEntries(['guestAsk', 'showSearchSugg', 'drawer', 'profile', 'booking', 'chatWith', 'filterVisible', 'photoViewerOpen', 'reportOpen'].map((k) => [k, false])), search: '',
     lookUpTown: async () => null, lookUpStreet: async () => { const go = S.meanwhile; S.meanwhile = null; await go?.(); for (let n = 0; n < 12; n++) await null; return null; }, publicCoord: (x) => x, ownPhone: async () => '050', keepUnsent: async () => {}, dropUnsent: async () => {},
     getCoordsForCleaner: () => ({ lat: 32.8, lng: 35 }), hasKnownPlace: () => true, getDistanceKm: () => 1, urgentReach: () => 'ring', shapeJob: (x) => x,
-    urgentWaitOf: (rows) => rows.filter((r) => urgentRequest.isUrgentRequestLive(r)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null,
-    takeUrgentWaitAsk: () => 0, takeUrgentNews: () => '', onUrgentNews: () => nothing, URGENT_WAIT_ASK_MS: 1000,
+    ...urgentWait, takeUrgentWaitAsk: () => null, whenNow: new Date(), tw: he, takeUrgentNews: () => '', onUrgentNews: () => nothing, URGENT_WAIT_ASK_MS: 1000,
     notify: async (e) => { log.rung.push([e.requestId, ...e.recipients]); return { sent: e.recipients.length, asked: e.recipients.length, skipped: 0, reached: e.recipients }; },
     showToast: (m) => log.toasts.push(m), setWhenPick: nothing, setWhenLen: nothing,
   };
@@ -183,6 +183,8 @@ function screen(docs, { looks = '[]', on } = {}) {
   now = R.flush(Home);
   return rig.settle();
 }
+/** "You already have a cleaning at these hours", tomorrow from `a` to `b`. */
+const booked = (a, b, key = 'clashBooking') => he[key].replace('{when}', `\u2066${Number(TOMORROW.slice(8))}/${Number(TOMORROW.slice(5, 7))}\u2069 \u2066${a}\u2060–\u2060${b}\u2069`);
 const EDIT = he.urgentEditBtn, CLOSE = he.closeBtn, SEND = he.urgentSendBtn, CANCEL = he.urgentCancelBtn;
 const waiting = (more) => ({ 'urgentRequests/r': out(more), 'urgentRequests/r/private/details': { address: ADDRESS, phone: '050' } });
 /** The app opened with a request out, and ✏️ pressed. */
@@ -674,7 +676,7 @@ test('over while the form is up — its hour, or another phone: the form stays, 
     await rig.hour(14);
     rig.S.meanwhile = () => { rig.S.put('urgentRequests/r', { status: 'cancelled' }); rig.S.docs['bookings/b'] = { clientUid: 'c', status: 'confirmed', cleanerId: 'p1', bookingDate: TOMORROW, startTime: '15:00', hours: 2 }; };
     await rig.press(SEND);
-    assert.deepEqual([rig.log.said, rig.shows, rig.form[0], rig.line, rig.edit, rig.boards], [[he.jobDupMsg], 'form', 14, '', null, []]);
+    assert.deepEqual([rig.log.said, rig.shows, rig.form[0], rig.line, rig.edit, rig.boards], [[booked('15:00', '17:00')], 'form', 14, '', null, []]);
     await rig.hour(11); await rig.press(SEND);
     assert.deepEqual([rig.boards.map((x) => x.split(' ')[1]), rig.shows, rig.log.rung.map((x) => x.slice(1))], [['11:00'], 'home', [['p1', 'p2', 'p3']]]);
     rig.leave();
@@ -713,7 +715,7 @@ test('the clash check passes over the request being edited, and nothing else', a
   rig.S.docs['bookings/b'] = { clientUid: 'c', status: 'confirmed', cleanerId: 'p1', bookingDate: TOMORROW, startTime: '15:00', hours: 2 };
   await rig.hour(14);
   await rig.press(SEND);
-  assert.deepEqual([rig.log.said, rig.shows, rig.boards], [[he.jobDupMsg], 'form', ['r 10:00']]);
+  assert.deepEqual([rig.log.said, rig.shows, rig.boards], [[booked('15:00', '17:00')], 'form', ['r 10:00']]);
   // That was no send: put back as it was it is closed, with no connection too.
   rig.S.line = 'down';
   await rig.hour(10); await rig.press(SEND);
@@ -747,4 +749,50 @@ test('nobody is told any more that the request was called off by an edit', () =>
   // Three places of the window go by it: the card, the form and the button under it.
   assert.equal(home.match(/\{urgentWaiting && !urgentEditing && \(/g).length, 1);
   assert.equal(home.match(/\{\(!urgentWaiting \|\| urgentEditing\) && urgentFoundName === '' && \(/g).length, 2);
+});
+
+// ── As many as he wants, for hours that do not clash (Ofek, 24.12.2026) ──────
+
+test('another urgent request goes out while the first waits; the home screen shows the nearest of them', async () => {
+  const ANOTHER = `+ ${he.urgentAnother}`, SERVICE = 'ניקיון רגיל';
+  const rig = await screen(waiting({ startTime: '12:00', expiresAt: new Date(`${TOMORROW}T12:00`).toISOString() }));
+  const another = async (hour) => {
+    await rig.open(); await rig.press(ANOTHER);
+    assert.equal(rig.shows, 'form');
+    // The empty form, on his own address: nothing of the one that waits.
+    assert.deepEqual(rig.form.slice(3), ['אלנבי 3, תל אביב', 0, '']);
+    await rig.press(he.urgentTomorrow); await rig.press(he.selectServiceTypeMulti); await rig.press(SERVICE); await rig.hour(hour);
+  };
+  // Closed without sending: nothing was written, and the first is on its line as it was.
+  await another(16);
+  await rig.press(CLOSE);
+  assert.deepEqual([rig.shows, rig.line, rig.boards, rig.S.wrote], ['home', 'r', ['r 12:00'], []]);
+  // Over the hours of the first: which one, and when, and the form stays.
+  await another(14);
+  await rig.press(SEND);
+  assert.deepEqual([rig.log.said, rig.shows, rig.boards], [[booked('12:00', '15:00', 'clashUrgent')], 'form', ['r 12:00']]);
+  // At other hours it goes out, and the first is not touched.
+  await rig.hour(18); await rig.press(SEND);
+  const late = rig.boards[1].split(' ')[0];
+  assert.deepEqual([rig.boards, rig.shows, rig.line], [['r 12:00', `${late} 18:00`], 'home', 'r'], 'the nearest hour, not the newest');
+  assert.ok(rig.S.wrote.every(([p]) => !p.startsWith('urgentRequests/r')));
+  assert.equal(rig.S.docs[`urgentRequests/${late}`].editOf, undefined);
+  // A third, before both: that one is the nearest.
+  await another(7); await rig.press(SEND);
+  const early = rig.boards[2].split(' ')[0];
+  assert.deepEqual([rig.boards.length, rig.line], [3, early]);
+  // Called off: that one alone, and the next in line takes its place, down to none.
+  await rig.open(); await rig.press(CANCEL);
+  assert.deepEqual([rig.boards, rig.line], [['r 12:00', `${late} 18:00`], 'r']);
+  // Edited: that one alone.
+  await rig.open(); await rig.press(EDIT); await rig.hour(11); await rig.press(SEND);
+  assert.deepEqual([rig.boards.map((x) => x.split(' ')[1]), rig.shows], [['18:00', '11:00'], 'home']);
+  assert.deepEqual(rig.line, rig.boards[1].split(' ')[0]);
+  // A provider takes the one that is shown: the other is on the line, and waits.
+  rig.S.put(`urgentRequests/${rig.line}`, { status: 'taken', takenByUid: 'p1', takenByName: 'דנה' });
+  await rig.settle();
+  assert.deepEqual([rig.line, rig.shows, rig.ended], [late, 'home', false]);
+  await rig.open(); await rig.press(CANCEL);
+  assert.deepEqual([rig.boards, rig.line, rig.log.errors], [[], '', []]);
+  rig.leave();
 });

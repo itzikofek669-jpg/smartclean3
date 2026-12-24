@@ -1,6 +1,6 @@
 /**
- * The client's urgent request that is still waiting for a provider: which one
- * it is, and what it is called.
+ * The client's urgent requests that are still waiting for a provider: which
+ * ones, and what each is called.
  *
  * Until 23.12.2026 it showed only as the waiting line under the home screen's
  * "מתי צריך ניקיון?" card. Ofek, 23.12.2026: it is the first row of "פעילות"
@@ -8,31 +8,38 @@
  * title for the two places, so they never disagree about whether a request is
  * out or what it says.
  *
- * The same as the website's lib/whenCard (urgentWaitOf, urgentWaitTitle,
+ * The same as the website's lib/whenCard (urgentWaitsOf, urgentWaitTitle,
  * dayPhrase), where the home page's line and components/ClientBookings read
  * them — KEEP THE TWO IN STEP.
  *
  * Pure: no Firebase, no React — test/urgentWait.test.mjs runs it in plain node.
  */
-import { isUrgentRequestLive } from './urgentRequest';
+import { isUrgentRequestLive, slotOf } from './urgentRequest';
 
 /** The client's own urgent request that is out, as its waiting line names it. */
 export interface UrgentWait { id: string; dateStr?: string; startTime?: string; createdAt?: string; expiresAt?: string }
 
 /**
- * The urgent request a client has out, waiting for a provider: of his own
- * requests still `open`, the one that is live (lib/urgentRequest
- * isUrgentRequestLive: its expiry and the hour it asks for are both ahead) —
- * the newest when there are several (there should be one at a time). Null when
- * there is none.
+ * The urgent requests a client has out, waiting for a provider: of his own
+ * requests still `open`, those that are live (lib/urgentRequest
+ * isUrgentRequestLive: the expiry and the hour asked for are both ahead), the
+ * nearest hour first. As many as he sent, for hours that do not clash (Ofek,
+ * 24.12.2026; it was one at a time until then): a row for each in his bookings,
+ * and the nearest on the home screen (urgentWaitOf).
  *
- * Taken by a provider, cancelled or lapsed, the request is no longer `open` or
+ * Taken by a provider, cancelled or lapsed, a request is no longer `open` or
  * no longer live, and the line and the row let go of it together.
  */
-export function urgentWaitOf<R extends UrgentWait>(open: readonly R[], now: Date): R | null {
+export function urgentWaitsOf<R extends UrgentWait>(open: readonly R[], now: Date): R[] {
+  const hour = (r: R) => slotOf(r) ?? Infinity;   // one whose hour cannot be read comes last
   return open
     .filter((r) => isUrgentRequestLive(r, now))
-    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0] ?? null;
+    .sort((a, b) => (hour(a) === hour(b) ? String(b.createdAt || '').localeCompare(String(a.createdAt || '')) : hour(a) - hour(b)));
+}
+
+/** The nearest of them, or null: the one the home screen shows. With `id`, that one alone, if it is still out. */
+export function urgentWaitOf<R extends UrgentWait>(open: readonly R[], now: Date, id = ''): R | null {
+  return urgentWaitsOf(open, now).find((r) => !id || r.id === id) ?? null;
 }
 
 /** The texts the title is built from (lib/translations: the "when" card's, and the urgent form's name). */
@@ -106,19 +113,20 @@ export function urgentWaitAskStands(askedAt: number, nowMs: number): boolean {
  * One at a time and taken once: whoever takes it leaves nothing behind, so a
  * second home screen, or the same one focused again, finds no ask.
  */
-let askedAt = 0;
+let asked: { at: number; id: string } | null = null;
 
-/** The bookings' row asks for the urgent window, at `nowMs`. */
-export function askUrgentWait(nowMs: number): void {
-  askedAt = nowMs;
+/** The bookings' row of request `id` asks for the urgent window, at `nowMs`. */
+export function askUrgentWait(nowMs: number, id: string): void {
+  asked = { at: nowMs, id };
 }
 
 /**
- * The ask, handed over once: when it was made, or 0 when there is none or it
- * no longer stands (urgentWaitAskStands). Either way none is left.
+ * The ask, handed over once: when it was made and for which request, or null
+ * when there is none or it no longer stands (urgentWaitAskStands). Either way
+ * none is left.
  */
-export function takeUrgentWaitAsk(nowMs: number): number {
-  const at = askedAt;
-  askedAt = 0;
-  return urgentWaitAskStands(at, nowMs) ? at : 0;
+export function takeUrgentWaitAsk(nowMs: number): { at: number; id: string } | null {
+  const ask = asked;
+  asked = null;
+  return ask && urgentWaitAskStands(ask.at, nowMs) ? ask : null;
 }
