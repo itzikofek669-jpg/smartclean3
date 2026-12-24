@@ -88,6 +88,7 @@ import { BitCard, useBitCards } from '../lib/BitCard';
 import { useAvatar } from '../lib/useAvatar';
 import { fetchPortfolio } from '../lib/portfolio';
 import { demoCleanersEnabled } from '../lib/demoMode';
+import { isDemoId } from '../lib/chatName';
 import { confirmLangChange } from '../lib/confirmLang';
 import { endJob } from '../lib/endJob';
 import { cityNamesFor } from '../lib/cityNames';
@@ -4498,19 +4499,6 @@ function ChatModal({ cleaner, visible, onClose }: any) {
         text: msg, from: 'client', fromUid: clientUid,
         createdAt: new Date().toISOString(),
       });
-      // Auto-reply — only for demo cleaners (numeric id '1'–'90'), real cleaners reply manually
-      const isDemoCleaner = /^\d{1,2}$/.test(String(otherUid));
-      if (isDemoCleaner) {
-        const autoReplyText = 'תודה ששלחת הודעה, אחזור אלייך בהקדם האפשרי';
-        setTimeout(async () => {
-          try {
-            await addDoc(collection(db, 'chats', chatId, 'messages'), {
-              text: autoReplyText, from: 'cleaner', fromUid: otherUid,
-              createdAt: new Date().toISOString(), isAutoReply: true,
-            });
-          } catch (err) { logError('home:write', err); }
-        }, 1500);
-      }
       // כתיבת metadata + unreadBy למנקה
       try {
         await setDoc(doc(db, 'chats', chatId), {
@@ -5399,6 +5387,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // (lib/freeSlots cancelledOnClient) — whoever has room in them comes first.
   const [cancelledWins, setCancelledWins] = useState<CancelledWindow[]>([]);
   const [chatWith,   setChatWith]   = useState<any>(null);
+  // Every way into a chat from here. A sample provider has no account: a message
+  // to one was saved, and nobody was there to read it (24.12.2026).
+  const openChat = (c: any) => {
+    if (isDemoId(c?.uid || c?.id)) { Alert.alert('', (t as any).errBotChat); return; }
+    setChatWith(c);
+  };
   const [drawer,     setDrawer]     = useState(false);
   const [userCoords,    setUserCoords]    = useState<{ lat: number; lng: number } | null>(null);
   // userCoords is the address on the profile, not where the phone is: distances
@@ -9398,7 +9392,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       case 'chat': {
         const c = find(step.cleanerId);
         if (!c) { Alert.alert('', t.cleanerNotFound); return; }
-        if (step.act === 'chat') { setChatWith(c); return; }
+        if (step.act === 'chat') { openChat(c); return; }
         setPrebookData(null); setBookingPreset(null); setBooking(c);
         return;
       }
@@ -10320,7 +10314,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             const card = (
             <CleanerCard
               cleaner={c} isSel={selected === c.id} onSelect={handleSelectCleaner}
-              onProfile={(c: any) => { setProfileReviews(false); setProfile(c); }} onReviews={visitor ? (cl: any) => { setProfileReviews(false); setProfile(cl); } : openProfileReviews} onBook={visitor ? visitorBook : onBookCard} onChat={visitor ? visitorChat : setChatWith}
+              onProfile={(c: any) => { setProfileReviews(false); setProfile(c); }} onReviews={visitor ? (cl: any) => { setProfileReviews(false); setProfile(cl); } : openProfileReviews} onBook={visitor ? visitorBook : onBookCard} onChat={visitor ? visitorChat : openChat}
               atChosenTime={whenOn}
               isPending={pendingCleanerIds.has(c.id)}
               onShowOnMap={handleShowOnMap} onEnlarge={setEnlargedPhoto}
@@ -10362,7 +10356,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         // shows free then, which is where a profile opens from.
         onBook={visitor ? visitorBook : profileAtChosen ? bookAtChosen : setBooking}
         atChosenTime={profileAtChosen}
-        onChat={visitor ? visitorChat : setChatWith}
+        onChat={visitor ? visitorChat : openChat}
         initialShowReviews={profileReviews}
         visitor={visitor}
         // The visitor's ask over the profile, inside its Modal (iOS shows no
