@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  Modal, View, Text, TouchableOpacity,
+  Modal, View, TouchableOpacity,
   StyleSheet, ScrollView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -24,30 +24,24 @@ export default function AccessibilityModal({ visible, onClose }: Props) {
   const blue  = highContrast ? HC.blue    : '#2563EB';
   const border= highContrast ? HC.border  : '#E2EAF3';
 
-  // גודל גופן דינמי
-  const fs = (base: number) => Math.round(base * textScale);
-
-  const Row = ({ icon, label, sublabel, right }: {
-    icon: string; label: string; sublabel?: string; right: React.ReactNode
-  }) => (
+  // Lines, not components: a component made anew with every drawing took a screen
+  // reader off the switch it had just pressed (24.12.2026).
+  const row = (label: string, sublabel: string, value: boolean, onToggle: () => void) => (
     <View style={[ms.row, { flexDirection: 'row-reverse', backgroundColor: bgRow, borderColor: border, borderWidth: highContrast ? 2 : 1 }]}>
       <View style={{ flex: 1 }}>
-        <T style={[ms.rowLabel, { color: txt, fontSize: fs(15) }]}>{label}</T>
-        {sublabel ? <T style={[ms.rowSub, { color: sub, fontSize: fs(12) }]}>{sublabel}</T> : null}
+        <T style={[ms.rowLabel, { color: txt, fontSize: 15 }]}>{label}</T>
+        <T style={[ms.rowSub, { color: sub, fontSize: 12 }]}>{sublabel}</T>
       </View>
-      {right}
+      <TouchableOpacity
+        onPress={onToggle}
+        accessibilityRole="switch"
+        accessibilityLabel={label}
+        accessibilityState={{ checked: value }}
+        style={[ms.toggle, { backgroundColor: value ? blue : (highContrast ? '#444' : '#CBD5E1') }]}
+      >
+        <View style={[ms.thumb, value && ms.thumbOn]} />
+      </TouchableOpacity>
     </View>
-  );
-
-  const Toggle = ({ value, onToggle }: { value: boolean; onToggle: () => void }) => (
-    <TouchableOpacity
-      onPress={onToggle}
-      accessibilityRole="switch"
-      accessibilityState={{ checked: value }}
-      style={[ms.toggle, { backgroundColor: value ? blue : (highContrast ? '#444' : '#CBD5E1') }]}
-    >
-      <View style={[ms.thumb, value && ms.thumbOn]} />
-    </TouchableOpacity>
   );
 
   const SCALES: { v: TextScale; label: string }[] = [
@@ -58,37 +52,27 @@ export default function AccessibilityModal({ visible, onClose }: Props) {
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <TouchableOpacity style={ms.backdrop} activeOpacity={1} onPress={onClose} />
-      <View style={[ms.sheet, { backgroundColor: bg, borderColor: border, borderTopWidth: highContrast ? 2 : 0, paddingBottom: insets.bottom + 16 }]}>
+      <TouchableOpacity style={ms.backdrop} activeOpacity={1} onPress={onClose} accessible={false} />
+      <View accessibilityViewIsModal onAccessibilityEscape={onClose} style={[ms.sheet, { backgroundColor: bg, borderColor: border, borderTopWidth: highContrast ? 2 : 0, paddingBottom: insets.bottom + 16 }]}>
         {/* handle */}
         <View style={[ms.handle, { backgroundColor: border }]} />
 
-        <T style={[ms.title, { color: txt, fontSize: fs(18) }]}>{t.accessibilityTitle || 'נגישות'}</T>
+        <T style={[ms.title, { color: txt, fontSize: 18 }]}>{t.accessibilityTitle || 'נגישות'}</T>
 
         <ScrollView showsVerticalScrollIndicator={false}>
 
           {/* מצב שמאלי */}
-          <Row
-            icon=""
-            label={String(t.leftHandedMode || 'מצב שמאלי').replace(/^[^\p{L}]+/u, '')}
-            sublabel={t.leftHandedSub || 'מזיז כפתורים לצד שמאל'}
-            right={<Toggle value={flipSide} onToggle={() => setFlipSide(!flipSide)} />}
-          />
+          {row(String(t.leftHandedMode || 'מצב שמאלי').replace(/^[^\p{L}]+/u, ''), t.leftHandedSub || 'מזיז כפתורים לצד שמאל', flipSide, () => setFlipSide(!flipSide))}
 
           {/* ניגודיות גבוהה */}
-          <Row
-            icon=""
-            label={t.highContrastLabel || 'ניגודיות גבוהה'}
-            sublabel={t.highContrastSub || 'מגביר ניגוד צבעים לקריאה טובה יותר'}
-            right={<Toggle value={highContrast} onToggle={() => setHighContrast(!highContrast)} />}
-          />
+          {row(t.highContrastLabel || 'ניגודיות גבוהה', t.highContrastSub || 'מגביר ניגוד צבעים לקריאה טובה יותר', highContrast, () => setHighContrast(!highContrast))}
 
           {/* גודל טקסט */}
           <View style={[ms.row, ms.scaleRow, { flexDirection: 'row-reverse', backgroundColor: bgRow, borderColor: border, borderWidth: highContrast ? 2 : 1 }]}>
             {/* A picture of letters, always one size: grown, it broke in two. */}
             <T style={[ms.rowIcon, { fontSize: 22 / textScale }]} numberOfLines={1} maxFontSizeMultiplier={1}>Aa</T>
             <View style={{ flex: 1 }}>
-              <T style={[ms.rowLabel, { color: txt, fontSize: fs(15) }]}>{t.textSizeLabel || 'גודל טקסט'}</T>
+              <T style={[ms.rowLabel, { color: txt, fontSize: 15 }]}>{t.textSizeLabel || 'גודל טקסט'}</T>
             </View>
             <View style={[ms.scaleBtns, { flexDirection: 'row-reverse' }]}>
               {SCALES.map(sc => (
@@ -96,6 +80,7 @@ export default function AccessibilityModal({ visible, onClose }: Props) {
                   key={sc.v}
                   onPress={() => setTextScale(sc.v)}
                   accessibilityRole="radio"
+                  accessibilityLabel={`${t.textSizeLabel || 'גודל טקסט'} ${Math.round(sc.v * 100)}%`}
                   accessibilityState={{ checked: textScale === sc.v }}
                   style={[
                     ms.scaleBtn,
@@ -123,8 +108,9 @@ export default function AccessibilityModal({ visible, onClose }: Props) {
         <TouchableOpacity
           style={[ms.closeBtn, { borderColor: blue, backgroundColor: highContrast ? blue : 'transparent' }]}
           onPress={onClose}
+          accessibilityRole="button"
         >
-          <T style={[ms.closeBtnText, { color: highContrast ? '#FFF' : blue, fontSize: fs(15) }]}>
+          <T style={[ms.closeBtnText, { color: highContrast ? '#FFF' : blue, fontSize: 15 }]}>
             {t.closeBtn || 'סגור'}
           </T>
         </TouchableOpacity>

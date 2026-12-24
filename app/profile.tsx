@@ -566,7 +566,7 @@ export default function ProfileScreen() {
     ]);
   };
   const { tab, requestId, section, acceptReqId, confirmBookingId, openBookingId, edit } = useLocalSearchParams<{ tab?: string; requestId?: string; section?: string; acceptReqId?: string; confirmBookingId?: string; openBookingId?: string; edit?: string }>();
-  const { t, lang, setLang, flipSide, isRTL } = useLanguage();
+  const { t, lang, setLang, flipSide, isRTL, highContrast } = useLanguage();
   const C = useAppColors();
   // How many rooms the home has, beside the hours wherever a job's facts are
   // shown (lib/rooms, 21.12.2026). Empty for a job without it.
@@ -3497,10 +3497,11 @@ export default function ProfileScreen() {
           )}
           {/* The stars the client gave, after what was said of the money, as on the website. */}
           {!forCleaner && Number(b.cleanerRating) > 0 && (
-            <View style={s.ratedRow}>
+            <View style={s.ratedRow} accessible accessibilityLabel={`${t.ratedLabel}: ★ ${Number(b.cleanerRating)}`}>
               <T style={s.ratedLabel}>{t.ratedLabel}: </T>
+              {/* High contrast: the empty ones as outlines, as on the home screen — by colour alone all five looked full. */}
               {[1,2,3,4,5].map(i => (
-                <T key={i} style={{ color: i <= b.cleanerRating ? C.gold : C.blueBorder, fontSize: 14 }}>★</T>
+                <T key={i} style={{ color: i <= b.cleanerRating ? C.gold : C.blueBorder, fontSize: 14 }}>{highContrast && i > Number(b.cleanerRating) ? '☆' : '★'}</T>
               ))}
             </View>
           )}

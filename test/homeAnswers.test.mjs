@@ -322,7 +322,7 @@ test('the window of a cancellation: whose it was, and what can still be done', (
   assert.deepEqual([hers.admin, hers.sub, hers.bookOther], [false, he.bookingCancelledPopupReplace, false]);
   // An urgent request out again: said as that, and its waiting card is a press away.
   assert.match(home, /\{cancelledUrgentOut \? trNow\('urgentBackOut'\) : /);
-  assert.match(home, /onPress=\{\(\) => \{ closeCancelledPopup\(\); setUrgentAsk\(\{ at: Date\.now\(\), read: false \}\); \}\}>\s*<Text [^\n]*\{trNow\('urgentMyRequest'\)\}/);
+  assert.match(home, /onPress=\{\(\) => \{ closeCancelledPopup\(\); setUrgentAsk\(\{ at: Date\.now\(\), read: false \}\); \}\}>\s*<T [^\n]*\{trNow\('urgentMyRequest'\)\}/);
 });
 
 // ── The phone's calendar ────────────────────────────────────────────────────
