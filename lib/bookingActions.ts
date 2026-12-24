@@ -387,6 +387,42 @@ export function busySlotOf(b: ClaimableBooking | null | undefined):
   return { ...wall, from: win.from, until: win.until };
 }
 
+/** How many unanswered requests of one client hold hours in a provider's calendar at a time. */
+export const HELD_PER_CLIENT = 3;
+
+/**
+ * The requests waiting for a provider whose hours are published as taken
+ * (`pendingSlots`), in the order given.
+ *
+ * All of them were, and one client could send dozens, each on another day: the
+ * provider read as busy for weeks to everybody else (24.12.2026). Now the first
+ * HELD_PER_CLIENT of each client hold their hours, by when they were sent; the
+ * rest are in her list as before, and her answer to one lets the next one in.
+ * The visits of one regular cleaning count as one. What is not the client's
+ * asking is not counted: a job she took herself, the next visit her own
+ * finished job opened (`-next`), and an hour that has gone by.
+ *
+ * Only for what is published — never for the list she sees. The notification
+ * server counts the same way when a request arrives (worker/notify.js
+ * requestHolds), with the same number.
+ */
+export function heldRequests<T extends ClaimableBooking & { createdAt?: unknown; seriesId?: unknown }>(
+  pending: T[],
+  now: Date = new Date(),
+): T[] {
+  const asked = new Map<string, Set<unknown>>();
+  const held = new Set<T>();
+  for (const b of [...pending].sort((x, y) => String(x.createdAt ?? '').localeCompare(String(y.createdAt ?? '')))) {
+    if (b.clientUid && !occupiesCleanerTime(b) && !String(b.id ?? '').endsWith('-next') && !slotHasPassed(b, now)) {
+      const his = asked.get(b.clientUid) ?? new Set();
+      asked.set(b.clientUid, his.add(b.seriesId || b));
+      if (his.size > HELD_PER_CLIENT) { his.delete(b.seriesId || b); continue; }
+    }
+    held.add(b);
+  }
+  return pending.filter((b) => held.has(b));
+}
+
 /**
  * The window a booking occupies as wall-clock minutes, with no timezone in it.
  *

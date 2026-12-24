@@ -136,7 +136,7 @@ import { busyUntilNow, compareCleaners, compareJobs, isAvailableNow, rotationRan
 import { isUrgentRequestLive, releasedByMe, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, hourOfTime, urgentEditContext, urgentPushPlan, urgentAlertedAfter, urgentAlertOutcome, urgentPushQuiet, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, israelNow, urgentExpiresAt, expiryOf, slotOf, urgentBackOut } from '../lib/urgentRequest';
 import { bookingHoldsHours, canRateNow, startsLater, startDateOf, requestsOverlap, type DatedRequest } from '../lib/bookingSlot';
 import { unansweredPast } from '../lib/bookingTabs';
-import { claimUpdate, occupiesCleanerTime, pendingSlotMissed, pendingSlotExpired, expiryUpdate, rejectionUpdate, isBoardJobOfferable, busySlotOf, declinedByCleaner } from '../lib/bookingActions';
+import { claimUpdate, occupiesCleanerTime, pendingSlotMissed, pendingSlotExpired, expiryUpdate, rejectionUpdate, isBoardJobOfferable, busySlotOf, heldRequests, declinedByCleaner } from '../lib/bookingActions';
 import { daysAround, diaryBusySlots, todayYmd, type DiaryEntry } from '../lib/workDiary';
 import { myBookingsAround } from '../lib/bookingsAround';
 import { nextJob, dayWord } from '../lib/nextJob';
@@ -8029,7 +8029,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 .localeCompare(b.date + String(b.s).padStart(4, '0')));
             // With her private diary visits, published together — syncBusySlots.
             if (fromServer) {
-              bookingSlotsRef.current = { uid, busy: toSlots(live), pending: toSlots(pendingDocs), windows: busy };
+              // The first few requests of each client (heldRequests): dozens of one
+              // account closed her calendar to everyone else.
+              bookingSlotsRef.current = { uid, busy: toSlots(live), pending: toSlots(heldRequests(pendingDocs)), windows: busy };
               syncBusySlots();
             }
             // The popup goes once its booking is no longer waiting. Home stays

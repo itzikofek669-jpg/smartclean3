@@ -143,7 +143,7 @@ test('the full-screen urgent window stays shut for a request inside them', () =>
 });
 
 test('the board reads those hours, and what she publishes to clients is still the agreed ones', () => {
-  assert.match(home, /bookingSlotsRef\.current = \{ uid, busy: toSlots\(live\), pending: toSlots\(pendingDocs\), windows: busy \};/);
+  assert.match(home, /bookingSlotsRef\.current = \{ uid, busy: toSlots\(live\), pending: toSlots\(heldRequests\(pendingDocs\)\), windows: busy \};/);
   assert.match(home, /setCleanerBusy\(\[\.\.\.own\.windows, /);
   // A request is not an agreement: a client booking her reads busySlots.
   assert.equal(busySlotOf(mine({ extRequest: ask(1.5) })).e, 780);
