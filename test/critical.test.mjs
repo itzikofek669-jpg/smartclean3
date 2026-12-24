@@ -2259,6 +2259,35 @@ test('git takes in no key and no settings file with one, wherever it is put', ()
   assert.equal(git('ls-files', '-ci', '--exclude-standard').stdout, '');
 });
 
+test('a pattern of files with braces: each library has the version it asks for', async (t) => {
+  // One version was forced on all of them, for a fault since repaired: "a.{ts,tsx}" threw (24.12.2026).
+  assert.equal(JSON.parse(appFile('package.json')).overrides, undefined);
+  const { packages } = JSON.parse(appFile('package-lock.json'));
+  // As node looks for it: in its own folder first, and then in each one above.
+  const found = (from, name) => {
+    for (let at = from; ; at = at.slice(0, Math.max(0, at.lastIndexOf('node_modules/') - 1))) {
+      const p = packages[`${at ? `${at}/` : ''}node_modules/${name}`];
+      if (p || !at) return p;
+    }
+  };
+  const asks = Object.entries(packages).filter(([, p]) => p.dependencies?.['brace-expansion']);
+  assert.ok(asks.length >= 2, `${asks.length} of them`);
+  for (const [name, p] of asks) {
+    const asked = /^\^(\d+)\.(\d+)\.(\d+)$/.exec(p.dependencies['brace-expansion']);
+    const got = found(name, 'brace-expansion').version.split('.').map(Number);
+    assert.ok(asked && got[0] === +asked[1] && (got[1] > +asked[2] || (got[1] === +asked[2] && got[2] >= +asked[3])), `${name} asks for ${p.dependencies['brace-expansion']} and gets ${got.join('.')}`);
+  }
+  // And as installed: only when it was, since the lock file changed.
+  const here = new URL('../node_modules/glob/', import.meta.url);
+  const { createRequire } = await import('node:module');
+  const its = createRequire(new URL('package.json', here));
+  const minimatch = its('minimatch');
+  const at = its.resolve('minimatch');
+  const installed = JSON.parse(readFileSync(createRequire(at).resolve('brace-expansion').replace(/(node_modules\/brace-expansion\/).*$/, '$1package.json'), 'utf8')).version;
+  if (installed !== found('node_modules/glob/node_modules/minimatch', 'brace-expansion').version) return t.skip(`brace-expansion ${installed} is still installed: npm ci`);
+  assert.equal(minimatch.minimatch('a.ts', 'a.{ts,tsx}'), true);
+});
+
 test('an iPhone build carries its own number, and nothing of the developer tool', (t) => {
   const ios = appFile('.github/workflows/build-ios.yml');
   const mac = appFile('scripts/ios-device-build.sh');
