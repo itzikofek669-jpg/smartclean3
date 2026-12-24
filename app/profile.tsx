@@ -3475,7 +3475,7 @@ export default function ProfileScreen() {
               {before.length > 0 && (
                 <ScrollView horizontal style={{ marginTop: 8 }} showsHorizontalScrollIndicator={false}>
                   {before.map((uri: string, i: number) => (
-                    <TouchableOpacity key={i} onPress={() => overSheet(() => { setPhotoViewerUris(before); setPhotoViewerIdx(i); setPhotoViewerOpen(true); })}>
+                    <TouchableOpacity key={i} accessibilityRole="imagebutton" accessibilityLabel={`${t.beforePhotosLabel} ${i + 1}`} onPress={() => overSheet(() => { setPhotoViewerUris(before); setPhotoViewerIdx(i); setPhotoViewerOpen(true); })}>
                       <Image source={{ uri }} style={{ width: 56, height: 56, borderRadius: 8, marginEnd: 6 }} contentFit="cover" />
                     </TouchableOpacity>
                   ))}
@@ -3484,7 +3484,7 @@ export default function ProfileScreen() {
               {after.length > 0 && (
                 <ScrollView horizontal style={{ marginTop: 6 }} showsHorizontalScrollIndicator={false}>
                   {after.map((uri: string, i: number) => (
-                    <TouchableOpacity key={i} onPress={() => overSheet(() => { setPhotoViewerUris(after); setPhotoViewerIdx(i); setPhotoViewerOpen(true); })}>
+                    <TouchableOpacity key={i} accessibilityRole="imagebutton" accessibilityLabel={`${t.afterPhotosLabel} ${i + 1}`} onPress={() => overSheet(() => { setPhotoViewerUris(after); setPhotoViewerIdx(i); setPhotoViewerOpen(true); })}>
                       <Image source={{ uri }} style={{ width: 56, height: 56, borderRadius: 8, marginEnd: 6, borderWidth: 2, borderColor: '#7C3AED' }} contentFit="cover" />
                     </TouchableOpacity>
                   ))}

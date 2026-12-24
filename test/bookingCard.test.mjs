@@ -268,6 +268,14 @@ test('a screen reader opens the details from the card\'s first line, and reaches
   const hers = card(b, { forCleaner: true }).all.find((e) => e.type === 'Pressable').props;
   assert.deepEqual([hers.disabled, hers.accessible, hers.accessibilityRole], [true, false, undefined]);
   assert.match(profile, /<TouchableOpacity accessible=\{false\} onPress=\{\(\) => setActiveBookingDetail\(b\)\}/, 'its wrapper');
+  // Reached one by one, a small photo has to say what it is too.
+  const pic = 'data:image/jpeg;base64,AA';
+  for (const compact of [false, true]) for (const forCleaner of [false, true]) {
+    const drawn = card(job({ status: 'done', beforePhotos: [pic, pic], afterPhotos: [pic] }), { compact, forCleaner });
+    const says = drawn.all.filter((e) => e.type === 'TouchableOpacity').map((e) => e.props.accessibilityLabel || wordsOf(e.props.children));
+    assert.ok(says.every(Boolean), says.join(' | '));
+    for (const name of [`${he.beforePhotosLabel} 2`, `${he.afterPhotosLabel} 1`]) assert.ok(says.includes(name), name);
+  }
 });
 
 test('the lines of the card: from the reading start, and in the website\'s order and sizes', () => {
