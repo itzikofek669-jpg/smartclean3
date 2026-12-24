@@ -1012,14 +1012,16 @@ service cloud.firestore {
           // alone (lib/recurringSeries). A booking born with them was taken
           // for an approved series, and confirmed visits were booked for any
           // cleaner it named (review 17.12.2026).
-          'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne', 'movedFromDate', 'movedFromTime',
+          'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'seriesCancelAll', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne', 'movedFromDate', 'movedFromTime',
           // Nor whose cancellation it was, before there is one: planted here,
           // a refusal of hers that did not write them again counted as a job
           // she had approved and cancelled (24.12.2026).
           'cancelledBy', 'cancelledFrom',
           // Nor what no new booking has ever carried, and nothing bounds.
           'cancelledAt', 'reviewDeadline', 'replacedBy', 'region', 'price', 'clientRating',
-          'confirmedAt', 'beforePhotos', 'afterPhotos'
+          'confirmedAt', 'beforePhotos', 'afterPhotos',
+          // Nor the server's word that a payment was asked for.
+          'payAskedBy', 'payAskedWith', 'payAskedAt', 'payAskedAmount'
         ])
         // Not born paid: the cleaner's "mark paid" button disappears on a paid
         // booking (security review, 7.11.2026).
@@ -1086,8 +1088,11 @@ service cloud.firestore {
             // client's rating for good (23.12.2026).
             'cleanerReviewText', 'reviewedAt',
             'extRequest', 'extResult', 'origHours', 'origTotal',
-            'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne', 'movedFromDate', 'movedFromTime',
+            'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'seriesCancelAll', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne', 'movedFromDate', 'movedFromTime',
             'cancelledBy', 'cancelledFrom', 'cancelledAt', 'reviewDeadline', 'replacedBy', 'region', 'price', 'clientRating',
+            // Nor under way already, nor with a payment asked for: the first two
+            // are her presses on a booking that stands, the rest the server's.
+            'onwayAt', 'startedAt', 'payAskedBy', 'payAskedWith', 'payAskedAt', 'payAskedAmount',
             'confirmedAt', 'beforePhotos', 'afterPhotos'
           ])
           && request.resource.data.keys().hasAll(['urgentRequestId'])
@@ -1158,8 +1163,11 @@ service cloud.firestore {
             // client's rating for good (23.12.2026).
             'cleanerReviewText', 'reviewedAt',
             'extRequest', 'extResult', 'origHours', 'origTotal',
-            'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne', 'movedFromDate', 'movedFromTime',
+            'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'seriesCancelAll', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne', 'movedFromDate', 'movedFromTime',
             'cancelledBy', 'cancelledFrom', 'cancelledAt', 'reviewDeadline', 'replacedBy', 'region', 'price', 'clientRating',
+            // Nor under way already, nor with a payment asked for: the first two
+            // are her presses on a booking that stands, the rest the server's.
+            'onwayAt', 'startedAt', 'payAskedBy', 'payAskedWith', 'payAskedAt', 'payAskedAmount',
             'confirmedAt', 'beforePhotos', 'afterPhotos',
             // Nor an urgent request: the next visit of a regular cleaning came
             // from none. Pointed at a stranger's, by one person holding both the
@@ -1222,14 +1230,11 @@ service cloud.firestore {
           && request.resource.data.get('price', 0) == resource.data.get('price', 0)
           && request.resource.data.get('pricePerHour', 0) == resource.data.get('pricePerHour', 0);
       }
-      // The client never changes. The cleaner is set once, by the claim below.
+      // The client never changes. The cleaner is set once, by the claim below
+      // (on a job under way: livePartyWrite).
       function bookingClientUnchanged() {
         return request.resource.data.get('clientUid', '')
             == resource.data.get('clientUid', '');
-      }
-      function bookingCleanerUnchanged() {
-        return request.resource.data.get('cleanerId', '')
-            == resource.data.get('cleanerId', '');
       }
 
       // What is actually billed and what is marked paid.
@@ -1241,10 +1246,10 @@ service cloud.firestore {
       // job and take a free cleaning, with the cleaner's earnings dropping to
       // match. Both are the cleaner's to record — endJob and "payment received"
       // are cleaner actions in both products — so only the cleaner may.
-      function bookingSettlementByCleaner() {
+      function bookingSettlementByCleaner(keys) {
         // `onwayAt` and `startedAt` with them: the bill is worked out from when
         // the job started, and a client could move that moment later.
-        return !changed().hasAny(['actualTotal', 'actualHours', 'paymentStatus', 'paidAt', 'finishedAt', 'onwayAt', 'startedAt'])
+        return !keys.hasAny(['actualTotal', 'actualHours', 'paymentStatus', 'paidAt', 'finishedAt', 'onwayAt', 'startedAt'])
           || resource.data.get('cleanerId', '') == uid();
       }
       // What may be billed. The cleaner could write any figure at any time on a
@@ -1260,17 +1265,17 @@ service cloud.firestore {
       // And what the closing write recorded stays: raising actualTotal on a
       // job closed before that date still counted (review 14.11.2026). Only
       // the closing write sets it, in every build; "paid" writes neither.
-      function finishedAtIsHonest() {
-        return (!changed().hasAny(['finishedAt'])
+      function finishedAtIsHonest(keys) {
+        return (!keys.hasAny(['finishedAt'])
             || (request.resource.data.get('finishedAt', null) is string
                 && request.resource.data.get('finishedAt', '').matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,3})?Z$')
                 && request.resource.data.get('finishedAt', '') >= '2026-11-08T00:00:00.000Z'
                 && resource.data.get('finishedAt', null) == null))
           && (resource.data.get('finishedAt', null) == null
-              || !changed().hasAny(['actualTotal', 'actualHours']));
+              || !keys.hasAny(['actualTotal', 'actualHours']));
       }
-      function billingIsPlausible() {
-        return !changed().hasAny(['actualTotal', 'actualHours', 'paymentStatus', 'paidAt'])
+      function billingIsPlausible(keys) {
+        return !keys.hasAny(['actualTotal', 'actualHours', 'paymentStatus', 'paidAt'])
           || (resource.data.get('status', '') != 'cancelled'
               && request.resource.data.get('actualTotal', 0) >= 0
               // A job posted with no budget stores total: null, and null * 2
@@ -1319,8 +1324,8 @@ service cloud.firestore {
       // private booking on the public board, and handed the client's name,
       // street, floor, flat and PHONE to every signed-in account through
       // isOpenJob()'s read grant.
-      function bookingOriginUnchanged() {
-        return request.resource.data.get('origin', '') == resource.data.get('origin', '')
+      function bookingOriginUnchanged(keys) {
+        return !keys.hasAny(['origin',
           // …and the marks of a regular cleaning, which only the server writes
           // (notify Worker, ensureSeries / series_cancel). Here rather than a
           // clause of its own: the live branch is near the expression budget.
@@ -1337,15 +1342,12 @@ service cloud.firestore {
           // product writes one, and an approval carried 300,000 characters in it),
           // and the before and after photos, which belong to a finished job alone
           // (sidePhotosSane, 24.12.2026).
-          && !changed().hasAny(['urgentRequestId', 'urgent', 'repostedFrom', 'source', 'region', 'payment', 'recurring', 'recurringDates', 'price',
-                                'confirmedAt', 'beforePhotos', 'afterPhotos',
-                                'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne', 'movedFromDate', 'movedFromTime']);
-      }
-      // Only the release branch below may put a booking back on the board. The
-      // same probe reopened a finished, PAID job this way — `paymentStatus`,
-      // `actualTotal` and the address all readable by strangers.
-      function bookingBoardStateUnchanged() {
-        return request.resource.data.get('open', false) == resource.data.get('open', false);
+          // …and the server's word that a payment was asked for (askForPayment,
+          // 24.12.2026): it moves the client's banner to a sum and an account.
+          'urgentRequestId', 'urgent', 'repostedFrom', 'source', 'region', 'payment', 'recurring', 'recurringDates', 'price',
+          'confirmedAt', 'beforePhotos', 'afterPhotos',
+          'payAskedBy', 'payAskedWith', 'payAskedAt', 'payAskedAmount',
+          'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'seriesCancelAll', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne', 'movedFromDate', 'movedFromTime']);
       }
       // A finished or cancelled booking is a record, not a live job. Only the
       // review fields may still be written to it — a client was able to rewrite
@@ -1391,8 +1393,8 @@ service cloud.firestore {
       // except for a field ADDED with its old default value — refused now,
       // which no cleaner write does. reviewRequired keeps its comparison: the
       // closing write sets it to true (its default) on jobs that lack it.
-      function bookingClientDataUnchanged() {
-        return !changed().hasAny([
+      function bookingClientDataUnchanged(keys) {
+        return !keys.hasAny([
             'address',
             // The mark of a job its client edited (the old copy names the new
             // one, and both products hide it). Free for a cleaner to write, it
@@ -1403,8 +1405,9 @@ service cloud.firestore {
             // hours to 12, replaced the service, wiped the client's notes,
             // changed the payment method and renamed the cleaner on the record.
             'hours', 'serviceType', 'serviceTypes', 'notes',
-            // The client's words, which every cleaner on the board read.
-            'publicNotes', 'payment', 'isPrivateHouse', 'cleanerName',
+            // The client's words, which every cleaner on the board read, and his
+            // photos of the home (24.12.2026): before and after are fields apart.
+            'publicNotes', 'photos', 'payment', 'isPrivateHouse', 'cleanerName',
             // How many rooms the home has (lib/rooms, 21.12.2026): the client
             // says it, and it set the hours agreed. A provider could rewrite it
             // on a confirmed job; she reads it, she does not answer it.
@@ -1483,8 +1486,8 @@ service cloud.firestore {
                   || (d.get('finishedAt', null) is string
                       && dayMs(d.finishedAt) + 86400000 >= dayMs(d.bookingDate))));
       }
-      function ratingIsDue() {
-        return !changed().hasAny(['cleanerRating', 'cleanerReviewText', 'reviewedAt'])
+      function ratingIsDue(keys) {
+        return !keys.hasAny(['cleanerRating', 'cleanerReviewText', 'reviewedAt'])
           || (jobIsOver()
               // Once. A score given could be changed afterwards on the booking,
               // while the average and the review kept the first one.
@@ -1504,9 +1507,9 @@ service cloud.firestore {
               && resource.data.get('cleanerId', '') != uid());
       }
       // The client's word, not the money: `paymentStatus` stays the provider's.
-      function clientMarkIsSane() {
+      function clientMarkIsSane(keys) {
         let d = request.resource.data;
-        return !changed().hasAny(['clientPaidAt', 'clientPaidWith', 'clientPaidAmount', 'clientNoShowAt'])
+        return !keys.hasAny(['clientPaidAt', 'clientPaidWith', 'clientPaidAmount', 'clientNoShowAt'])
           || (resource.data.get('status', '') in ['confirmed', 'onway', 'active', 'done']
               && d.get('clientPaidAt', '') is string && d.get('clientPaidAt', '').size() <= 40
               && d.get('clientPaidWith', 'cash') in ['cash', 'bit', 'paybox', 'bank']
@@ -1514,10 +1517,10 @@ service cloud.firestore {
               && d.get('clientPaidAmount', 0) >= 0 && d.get('clientPaidAmount', 0) <= 1000000
               && d.get('clientNoShowAt', '') is string && d.get('clientNoShowAt', '').size() <= 40);
       }
-      function clientSettlesHonestly() {
-        return !changed().hasAny(['cleanerRating', 'cleanerReviewText', 'reviewedAt',
+      function clientSettlesHonestly(keys) {
+        return !keys.hasAny(['cleanerRating', 'cleanerReviewText', 'reviewedAt',
                                   'clientPaidAt', 'clientPaidWith', 'clientPaidAmount', 'clientNoShowAt'])
-          || (isTheClient() && ratingIsDue() && clientMarkIsSane());
+          || (isTheClient() && ratingIsDue(keys) && clientMarkIsSane(keys));
       }
       function isTheClient() {
         return signedIn() && resource.data.get('clientUid', '') == uid();
@@ -1547,8 +1550,8 @@ service cloud.firestore {
       // What may still be written once the job is over: the reviews, and the
       // settlement the cleaner records afterwards — markPaid writes
       // `paymentStatus` on a booking that is already `done`.
-      function onlyAfterTheJobFields() {
-        return changed().hasOnly([
+      function onlyAfterTheJobFields(keys) {
+        return keys.hasOnly([
           'cleanerRating', 'clientRating', 'reviewRequired', 'reviewDeadline', 'autoClosed',
           'actualTotal', 'actualHours', 'paymentStatus', 'paidAt', 'finishedAt',
           // The mandatory review writes these onto a job that is already done.
@@ -1579,20 +1582,20 @@ service cloud.firestore {
           || (added.size() == 1 && now is list && isInlinePicture(added[0]));
       }
       // ...each by the party it belongs to.
-      function afterJobFieldsByTheRightParty() {
-        return (!changed().hasAny(['beforePhotos', 'afterPhotos'])
+      function afterJobFieldsByTheRightParty(keys) {
+        return (!keys.hasAny(['beforePhotos', 'afterPhotos'])
                 || (resource.data.get('cleanerId', '') == uid()
                     && sidePhotosSane('beforePhotos') && sidePhotosSane('afterPhotos')))
-          && (!changed().hasAny(['hiddenFromRebook'])
+          && (!keys.hasAny(['hiddenFromRebook'])
               || resource.data.get('clientUid', '') == uid())
           // The client's verdict on the job is the client's to write. Either
           // party could: a cleaner wrote herself five stars and "Amazing!" on a
           // finished job, and the client's own rating was then refused as the
           // job was already rated (security review, 7.11.2026).
-          && (!changed().hasAny(['cleanerRating', 'cleanerReviewText', 'reviewedAt'])
+          && (!keys.hasAny(['cleanerRating', 'cleanerReviewText', 'reviewedAt'])
               || resource.data.get('clientUid', '') == uid())
           // …and she may ask for a review, never wave one off.
-          && (!changed().hasAny(['reviewRequired'])
+          && (!keys.hasAny(['reviewRequired'])
               || resource.data.get('clientUid', '') == uid()
               || request.resource.data.get('reviewRequired', false) == true);
       }
@@ -1633,9 +1636,9 @@ service cloud.firestore {
       // And a provider an admin has blocked takes on nothing new: a request
       // waiting for her answer she may turn down or let lapse, not approve. What
       // she had approved already she still finishes, or cancels (24.12.2026).
-      function cleanerStatusChangeIsAllowed() {
+      function cleanerStatusChangeIsAllowed(keys) {
         return isTheClient()
-          || !changed().hasAny(['status', 'cancelledBy', 'cancelledFrom'])
+          || !keys.hasAny(['status', 'cancelledBy', 'cancelledFrom'])
           || (request.resource.data.get('status', '') == 'cancelled'
               ? (request.resource.data.get('cancelledBy', 'cleaner') == 'cleaner'
                   && (!(resource.data.get('status', '') in ['confirmed', 'active', 'onway'])
@@ -1644,7 +1647,7 @@ service cloud.firestore {
                             && request.resource.data.get('cancelledFrom', '') in ['confirmed', 'onway', 'active'])
                           || (request.resource.data.get('cancelledFrom', 'confirmed') in ['confirmed', 'onway', 'active']
                               && slotReads(resource.data) && !pastBookedEnd(resource.data, 600000)))))
-              : (!changed().hasAny(['cancelledBy', 'cancelledFrom'])
+              : (!keys.hasAny(['cancelledBy', 'cancelledFrom'])
                   && (resource.data.get('status', '') in ['confirmed', 'active', 'onway']
                       ? request.resource.data.get('status', '') in ['confirmed', 'onway', 'active', 'done']
                       : (request.resource.data.get('status', '') in ['expired', 'handled']
@@ -1657,7 +1660,7 @@ service cloud.firestore {
       // of the next recurring visit (review 13.11.2026). An approved extension
       // is the one way they move now. A request still waiting for an answer
       // (pending) stays the client's to edit.
-      function clientHoursLockedOnceAgreed() {
+      function clientHoursLockedOnceAgreed(keys) {
         return !isTheClient()
           || !(resource.data.get('status', '') in ['confirmed', 'onway', 'active'])
           || request.resource.data.get('hours', 0) == resource.data.get('hours', 0)
@@ -1665,7 +1668,7 @@ service cloud.firestore {
           // only as clientAnswersExtension(), whose approval pins the hours to
           // exactly what was asked. Not called again here — a third evaluation
           // of it put the approval over the rules' per-request budget.
-          || changed().hasAny(['extResult']);
+          || keys.hasAny(['extResult']);
       }
 
       // A cancellation of his is his (24.12.2026): written as the provider's, of a
@@ -1673,16 +1676,16 @@ service cloud.firestore {
       // count believes these two marks (worker/notify.js countBookings). Judged as
       // on her side above: the booking as it is left, whenever they were written
       // — at its creation too. Absent is fine: old builds leave them out.
-      function clientStatusChangeIsAllowed() {
+      function clientStatusChangeIsAllowed(keys) {
         return !isTheClient()
-          || !changed().hasAny(['status', 'cancelledBy', 'cancelledFrom'])
+          || !keys.hasAny(['status', 'cancelledBy', 'cancelledFrom'])
           // Not one he has rated, nor one he rates in this same write: the stars
           // stayed on her average, and the job they were for became a cancelled
           // one she could no longer close.
           || (request.resource.data.get('status', '') == 'cancelled'
               && request.resource.data.get('cleanerRating', null) == null
               && request.resource.data.get('cancelledBy', 'client') == 'client'
-              && !changed().hasAny(['cancelledFrom']))
+              && !keys.hasAny(['cancelledFrom']))
           // …and only once its booked end has come: from days ahead it opened the
           // rating of a job nobody had done yet (23.12.2026). Both products close
           // one by themselves only after that — by the phone's own clock, in the
@@ -1693,7 +1696,7 @@ service cloud.firestore {
           // write alone: a job closed so waits for its real end to be rated
           // (jobIsOver).
           || (request.resource.data.get('status', '') == 'done'
-              && !changed().hasAny(['cancelledBy', 'cancelledFrom'])
+              && !keys.hasAny(['cancelledBy', 'cancelledFrom'])
               && resource.data.get('status', '') in ['confirmed', 'active', 'onway']
               && slotReads(resource.data) && pastBookedEnd(resource.data, 57600000));
       }
@@ -1736,30 +1739,30 @@ service cloud.firestore {
           && e.at is string
           && e.at.size() <= 40;
       }
-      function cleanerAsksForExtension() {
+      function cleanerAsksForExtension(keys) {
         let e = request.resource.data.get('extRequest', null);
         return resource.data.get('cleanerId', '') == uid()
           && extensionLive()
           && resource.data.get('extRequest', null) == null
-          && changed().hasOnly(['extRequest', 'extResult'])
+          && keys.hasOnly(['extRequest', 'extResult'])
           // A new request may clear the last answer, never write one.
-          && (!changed().hasAny(['extResult']) || !('extResult' in request.resource.data))
+          && (!keys.hasAny(['extResult']) || !('extResult' in request.resource.data))
           && extensionRequestSane(e);
       }
       // The provider taking her request back — or her closing write clearing
       // one left unanswered (endJob in both products). Nothing else of the
       // extension moves with it.
-      function cleanerWithdrawsExtension() {
+      function cleanerWithdrawsExtension(keys) {
         return resource.data.get('cleanerId', '') == uid()
           && resource.data.get('extRequest', null) != null
           && !('extRequest' in request.resource.data)
-          && !changed().hasAny(['extResult', 'origHours', 'origTotal']);
+          && !keys.hasAny(['extResult', 'origHours', 'origTotal']);
       }
       // The client answering the request that stands: approving exactly what
       // was asked, or declining it. Either way the request goes and the answer
       // stays for the provider. The first agreed figures are kept once and
       // never rewritten, however many extensions follow.
-      function clientAnswersExtension() {
+      function clientAnswersExtension(keys) {
         let e = resource.data.get('extRequest', null);
         let r = request.resource.data.get('extResult', null);
         return isTheClient()
@@ -1773,10 +1776,10 @@ service cloud.firestore {
           && r.at is string
           && r.at.size() <= 40
           && ((r.status == 'declined'
-               && changed().hasOnly(['extRequest', 'extResult'])
+               && keys.hasOnly(['extRequest', 'extResult'])
                && r.total == resource.data.get('total', null))
               || (r.status == 'approved'
-                  && changed().hasOnly(['extRequest', 'extResult', 'hours', 'total', 'origHours', 'origTotal'])
+                  && keys.hasOnly(['extRequest', 'extResult', 'hours', 'total', 'origHours', 'origTotal'])
                   // Within the limits, checked again here: a request can reach a
                   // booking other than through cleanerAsksForExtension (review
                   // 13.11). The three that bound the money; the whole of
@@ -1793,11 +1796,11 @@ service cloud.firestore {
                   && request.resource.data.get('origTotal', null)
                      == resource.data.get('origTotal', resource.data.get('total', null))));
       }
-      function extensionWriteIsAllowed() {
-        return !changed().hasAny(['extRequest', 'extResult', 'origHours', 'origTotal'])
-          || cleanerAsksForExtension()
-          || cleanerWithdrawsExtension()
-          || clientAnswersExtension();
+      function extensionWriteIsAllowed(keys) {
+        return !keys.hasAny(['extRequest', 'extResult', 'origHours', 'origTotal'])
+          || cleanerAsksForExtension(keys)
+          || cleanerWithdrawsExtension(keys)
+          || clientAnswersExtension(keys);
       }
 
       function releasesBoardJob() {
@@ -1825,6 +1828,59 @@ service cloud.firestore {
           && heldTextSane();
       }
 
+      // The two branches of the update rule that the parties of a booking use, each
+      // handed what the write touches: worked out once and passed down, for asking
+      // it anew in every helper cost a seventh of the budget (see BUDGET below).
+      function livePartyWrite(keys) {
+        // Whose it is, who does it, and whether it is on the board: only the
+        // release branch below may put a booking back there. A probe reopened a
+        // finished, PAID job this way — `paymentStatus`, `actualTotal` and the
+        // address all readable by strangers.
+        return !keys.hasAny(['clientUid', 'cleanerId', 'open'])
+          // The money moves on one write only: the client approving the
+          // extension that was asked, to exactly its total.
+          // The approval itself is checked in extensionWriteIsAllowed() below —
+          // the only way a client's write may touch extResult — which pins the
+          // total to what was asked. Checking it here too ran it twice and left
+          // the approval a few expressions short of the rules' per-request
+          // budget (review 14.11.2026).
+          // (`price` is refused to everyone, in bookingOriginUnchanged.)
+          && (!keys.hasAny(['total', 'pricePerHour']) || (isTheClient() && keys.hasAny(['extResult'])))
+          && bookingSettlementByCleaner(keys)
+          && bookingOriginUnchanged(keys)
+          && (isTheClient() || bookingClientDataUnchanged(keys))
+          // The day and the hour, for EITHER party: a client moved a booking
+          // the provider had confirmed without asking her (review 17.12.2026).
+          // A new time is asked and approved through the server
+          // (reschedule_ask / reschedule_answer); the provider's own "approve
+          // at another hour" stays.
+          && (!keys.hasAny(['bookingDate', 'startTime']) || cleanerReschedulesOnApproval())
+          && clientHoursLockedOnceAgreed(keys)
+          && extensionWriteIsAllowed(keys)
+          // The closing write is on THIS branch, not the settled one:
+          // bookingIsSettled() reads the state BEFORE the write, so a cleaner
+          // moving a live job to 'done' was never checked against the cap. A
+          // probe billed 99999 on a 300 job in one write, and the identical
+          // figure sent after the job was already done is refused.
+          && billingIsPlausible(keys)
+          && finishedAtIsHonest(keys)
+          && clientSettlesHonestly(keys)
+          && clientStatusChangeIsAllowed(keys)
+          && cleanerStatusChangeIsAllowed(keys)
+          && cleanerIsNotDestroyingABoardJob()
+          && jobEditSane(request.resource.data, keys);
+      }
+      function settledPartyWrite(keys) {
+        return onlyAfterTheJobFields(keys)
+          && bookingSettlementByCleaner(keys) && billingIsPlausible(keys)
+          && finishedAtIsHonest(keys)
+          && clientSettlesHonestly(keys)
+          && afterJobFieldsByTheRightParty(keys)
+          && (!keys.hasAny(['paymentStatus', 'paidAt', 'reviewDeadline', 'clientRating'])
+              || [request.resource.data.get('paymentStatus', ''), request.resource.data.get('paidAt', ''),
+                  request.resource.data.get('reviewDeadline', ''), request.resource.data.get('clientRating', '')].join('').size() <= 300);
+      }
+
       // Either party may progress the job (accept / cancel / complete), an
       // unassigned open job may be claimed by any cleaner, and whoever claimed
       // one off the board may put it back. Nobody else.
@@ -1841,55 +1897,16 @@ service cloud.firestore {
       // update of a job leaves.
       allow update: if isAdmin()
         // Either party progressing a live job.
-        || (isParty() && !bookingIsSettled()
-            && bookingClientUnchanged() && bookingCleanerUnchanged()
-            // The money moves on one write only: the client approving the
-            // extension that was asked, to exactly its total.
-            // The approval itself is checked in extensionWriteIsAllowed() below —
-            // the only way a client's write may touch extResult — which pins the
-            // total to what was asked. Checking it here too ran it twice and left
-            // the approval a few expressions short of the rules' per-request
-            // budget (review 14.11.2026).
-            && (bookingMoneyUnchanged() || (isTheClient() && changed().hasAny(['extResult'])))
-            && bookingSettlementByCleaner()
-            && bookingOriginUnchanged() && bookingBoardStateUnchanged()
-            && (isTheClient() || bookingClientDataUnchanged())
-            // The day and the hour, for EITHER party: a client moved a booking
-            // the provider had confirmed without asking her (review 17.12.2026).
-            // A new time is asked and approved through the server
-            // (reschedule_ask / reschedule_answer); the provider's own "approve
-            // at another hour" stays.
-            && (!changed().hasAny(['bookingDate', 'startTime']) || cleanerReschedulesOnApproval())
-            && clientHoursLockedOnceAgreed()
-            && extensionWriteIsAllowed()
-            // The closing write is on THIS branch, not the settled one:
-            // bookingIsSettled() reads the state BEFORE the write, so a cleaner
-            // moving a live job to 'done' was never checked against the cap. A
-            // probe billed 99999 on a 300 job in one write, and the identical
-            // figure sent after the job was already done is refused.
-            && billingIsPlausible()
-            && finishedAtIsHonest()
-            && clientSettlesHonestly()
-            && clientStatusChangeIsAllowed()
-            && cleanerStatusChangeIsAllowed()
-            && cleanerIsNotDestroyingABoardJob()
-            && jobEditSane(request.resource.data, changed()))
+        || (isParty() && !bookingIsSettled() && livePartyWrite(changed()))
         // Rating and settling a job that is already over.
-        || (isParty() && bookingIsSettled() && onlyAfterTheJobFields()
-            && bookingSettlementByCleaner() && billingIsPlausible()
-            && finishedAtIsHonest()
-            && clientSettlesHonestly()
-            && afterJobFieldsByTheRightParty()
-            && (!changed().hasAny(['paymentStatus', 'paidAt', 'reviewDeadline', 'clientRating'])
-                || [request.resource.data.get('paymentStatus', ''), request.resource.data.get('paidAt', ''),
-                    request.resource.data.get('reviewDeadline', ''), request.resource.data.get('clientRating', '')].join('').size() <= 300))
+        || (isParty() && bookingIsSettled() && settledPartyWrite(changed()))
         // A cleaner claiming an unheld job off the board. The destination is
         // pinned: a probe claimed one straight to `done`, and another claimed a
         // job somebody else was already holding, because neither the resulting
         // status nor the current cleanerId was checked.
         || (isOpenJob() && callerIsCleaner() && callerEmailConfirmed() && callerNotBlocked()
             && bookingClientUnchanged() && bookingMoneyUnchanged()
-            && bookingOriginUnchanged()
+            && bookingOriginUnchanged(changed())
             && resource.data.get('cleanerId', '') == ''
             && onlyClaimsTheJob()
             && request.resource.data.get('cleanerId', '') == uid()
