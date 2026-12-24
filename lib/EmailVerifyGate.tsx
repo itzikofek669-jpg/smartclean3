@@ -129,15 +129,12 @@ export default function EmailVerifyGate() {
   };
 
   /**
-   * Sign out and clear remember-me, so the next launch does not land here again.
+   * Sign out. The address stays for the sign-in form (app/login, 24.12.2026).
    * To the sign-in form, as the button says and as the website's gate does —
    * not the visitor's home, where '/' leads since 22.12.2026 (lib/authRoute).
    */
   const leave = async () => {
-    try {
-      await SecureStore.deleteItemAsync('remember_email');
-      await SecureStore.deleteItemAsync('remember_pass');
-    } catch (_) {}
+    await SecureStore.deleteItemAsync('remember_pass').catch(() => {});
     setSignedOutTo('/login');
     await signOutOfDevice().catch(() => { setSignedOutTo(null); });
   };

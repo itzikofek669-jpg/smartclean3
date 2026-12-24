@@ -67,7 +67,7 @@ function phoneLocales(): unknown[] {
  * Has anyone used the app on this phone before? The phone's language is a
  * guess for a first launch only: everyone else opens in Hebrew, as always,
  * until they pick another. Besides a saved language (read by the caller): the
- * email kept by "remember me", a session still signed in, and the first-run
+ * email of the last sign-in (it stays after a sign-out), a session still signed in, and the first-run
  * help and the calendar question that everyone reaching the home screen is
  * shown. On an iPhone what SecureStore keeps (the keychain) outlives a
  * reinstall too.

@@ -268,6 +268,7 @@ function form(server, over = {}) {
   const auth = { currentUser: null };
   const steps = [];
   const held = [];
+  const kept = {};
   const env = {
     Alert, auth, db: {}, t: words, trNow: (k) => k, lang: 'he', role: 'client', name: 'דנה', email: 'D@x.co', password: '12345678', phone: '0501234567', termsOk: true, ageOk: true, privacyOk: true,
     city: 'הרצל 5, חיפה', isPrivateHouse: true, clientFloor: '', clientApt: '', prefLang: 'he', addrGap: '', photoB64: '', types: [], servicePricing: {}, home: { address: '', town: '', gap: '' },
@@ -293,10 +294,11 @@ function form(server, over = {}) {
     doc: (_db, _c, id) => id, getDocFromServer: async (id) => { if (server.silent) return NEVER; return { exists: () => id in server.profiles }; },
     writeBatch: () => { const w = {}; return { w, commit: () => server.commit(w) }; },
     batchProfile: (b, id, data) => { b.w.id = id; b.w.data = data; }, batchAvatar: () => {}, claimPhone: async () => true,
-    imported: async (m) => (m === 'firebase/auth' ? { deleteUser: async (u) => { steps.push('delete'); delete server.accounts[u.email]; auth.currentUser = null; } } : m === 'expo-secure-store' ? { setItemAsync: async () => {} } : {}),
+    imported: async (m) => (m === 'firebase/auth' ? { deleteUser: async (u) => { steps.push('delete'); delete server.accounts[u.email]; auth.currentUser = null; } } : {}),
+    SecureStore: { setItemAsync: async (k, v) => { kept[k] = v; } },
     upsertStructuredAddress: async () => {}, mustVerifyEmail: () => true, sendVerificationEmail: async () => { steps.push('mail'); }, router: { replace: assert.fail }, ...over,
   };
-  return { press: screenFn(SIGN_UP, 'handleRegister', env), alerts, steps, held, auth, env };
+  return { press: screenFn(SIGN_UP, 'handleRegister', env), alerts, steps, held, auth, env, kept };
 }
 const newServer = () => {
   const s = { accounts: {}, profiles: {} };
@@ -312,11 +314,13 @@ test('a sign-up whose profile got no answer says so, keeps the form, and the nex
   assert.deepEqual(f.alerts, [['t.error', 'stNoNet']]);
   assert.deepEqual(f.steps, ['create'], 'nothing is taken back: it may still get there');
   assert.deepEqual(f.held, [true], 'and the form stays');
+  assert.deepEqual(f.kept, {}, 'not signed up yet');
   s.commit = save;
   await f.press();
   assert.deepEqual(f.steps, ['create', 'mail']);
   assert.equal(s.profiles['d@x.co'].name, 'דנה');
   assert.equal(f.held.at(-1), false, 'the layout goes home from here');
+  assert.deepEqual(f.kept, { remember_email: 'D@x.co' }, 'the address is filled in on the sign-in form from now on');
   assert.equal(f.alerts.length, 1);
 });
 

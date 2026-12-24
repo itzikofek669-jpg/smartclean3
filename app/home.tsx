@@ -9282,7 +9282,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   };
 
   const leaveAccount = async () => {
-    await SecureStore.deleteItemAsync('remember_email').catch(() => {});
+    // The address stays for the sign-in form (app/login, 24.12.2026).
     await SecureStore.deleteItemAsync('remember_pass').catch(() => {});
     await signOutOfDevice();
     toFront(router);

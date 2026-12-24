@@ -53,11 +53,6 @@ function createS(c: AppColors) {
     divider:      { flexDirection: 'row', alignItems: 'center', marginVertical: 20, gap: 12 },
     dividerLine:  { flex: 1, height: 1, backgroundColor: c.blueBorder },
     dividerText:  { fontSize: 13, color: c.textSub, fontWeight: '600' },
-    rememberRow:      { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 18, paddingHorizontal: 2 },
-    checkbox:         { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: c.blue, backgroundColor: c.white, alignItems: 'center', justifyContent: 'center' },
-    checkboxChecked:  { backgroundColor: c.blue, borderColor: c.blue },
-    checkmark:        { color: c.white, fontSize: 13, fontWeight: '900', lineHeight: 16 },
-    rememberText:     { fontSize: 13, color: c.textDark, fontWeight: '600', flex: 1, textAlign: 'right' },
     registerBtn:  { ...BTN, borderWidth: 1.5, borderColor: c.blue, marginBottom: 12 },
     registerBtnText: { fontSize: 15, fontWeight: '800', color: c.blue, textAlign: 'center' },
 
@@ -88,7 +83,7 @@ export default function LoginScreen() {
   const router = useRouter();
   const { t, lang, setLang, isRTL } = useLanguage();
   const C = useAppColors();
-  const s = rtlRows(createS(C), isRTL, ['langBtn', 'langMenuItem', 'rememberRow', 'socialRow']);
+  const s = rtlRows(createS(C), isRTL, ['langBtn', 'langMenuItem', 'socialRow']);
   // React Native's SafeAreaView pads on iOS only; Android draws edge to edge,
   // so the back button moves below the status bar there itself.
   const insets = useSafeAreaInsets();
@@ -98,12 +93,13 @@ export default function LoginScreen() {
   const [password,      setPassword]      = useState('');
   const [showPass,      setShowPass]      = useState(false);
   const [loading,       setLoading]       = useState(false);
-  const [rememberMe,    setRememberMe]    = useState(false);
   const [showLangMenu,  setShowLangMenu]  = useState(false);
 
   const currentLang = LANGS.find(l => l.code === lang) || LANGS[0];
 
-  // טעינת האימייל השמור (זכור אותי)
+  // The address of the last sign-in, filled in (Ofek, 24.12.2026). "Remember me" is
+  // gone: one stays signed in until signing out, whatever was ticked, and the address
+  // was forgotten at every sign-out even when it was.
   //
   // האימייל בלבד. קודם נשמרה גם הסיסמה כטקסט גלוי ב-SecureStore והוזרקה חזרה
   // לשדה — שיש לידו כפתור עין שמסיר את ההסתרה. מי שהרים טלפון לא נעול קרא
@@ -111,11 +107,9 @@ export default function LoginScreen() {
   // getReactNativePersistence, אז הסשן שורד הפעלה מחדש בלי שום סיסמה שמורה.
   useEffect(() => {
     (async () => {
-      const savedEmail = await SecureStore.getItemAsync('remember_email');
-      if (savedEmail) {
-        setEmail(savedEmail);
-        setRememberMe(true);
-      }
+      const savedEmail = await SecureStore.getItemAsync('remember_email').catch(() => null);
+      // Not over what is being typed already.
+      if (savedEmail) setEmail(typed => typed || savedEmail);
       // ניקוי חד-פעמי של סיסמאות שנשמרו בגרסאות קודמות.
       await SecureStore.deleteItemAsync('remember_pass').catch(() => {});
     })();
@@ -131,11 +125,7 @@ export default function LoginScreen() {
       // חשבון לא מאומת כבר לא נזרק החוצה כאן. הניתוק הוא מה שנעל בחוץ את מי
       // שהמייל לא הגיע אליו, ומה שאילץ להקליד סיסמה מחדש אחרי האימות.
       // EmailVerifyGate חוסם את המסכים מתוך סשן חי שיכול לשלוח את המייל שוב.
-      if (rememberMe) {
-        await SecureStore.setItemAsync('remember_email', email.trim());
-      } else {
-        await SecureStore.deleteItemAsync('remember_email');
-      }
+      await SecureStore.setItemAsync('remember_email', email.trim()).catch(() => {});
       // אף פעם לא הסיסמה. הסשן נשמר ע"י Firebase עצמו.
       await SecureStore.deleteItemAsync('remember_pass').catch(() => {});
     } catch (e: any) {
@@ -225,14 +215,6 @@ export default function LoginScreen() {
               </TouchableOpacity>
             </View>
           </View>
-
-          {/* זכור אותי + שכחתי סיסמה */}
-          <TouchableOpacity style={s.rememberRow} onPress={() => setRememberMe(v => !v)} activeOpacity={0.7}>
-            <View style={[s.checkbox, rememberMe && s.checkboxChecked]}>
-              
-            </View>
-            <T style={s.rememberText}>{t.rememberMeText}</T>
-          </TouchableOpacity>
 
           <TouchableOpacity onPress={async () => {
             if (!email.trim()) return Alert.alert(t.error, t.enterEmailFirst);

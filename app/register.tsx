@@ -12,6 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 
 import * as ImagePicker from 'expo-image-picker';
+import * as SecureStore from 'expo-secure-store';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { useNavigation, useRouter, useLocalSearchParams } from 'expo-router';
 import { usePreventRemove } from 'expo-router/react-navigation';
@@ -809,11 +810,12 @@ export default function RegisterScreen() {
       // נבלעת בשקט — היא אף פעם לא הסיבה שהרשמה נופלת.
       claimPhone(normalizePhone(phone), user.uid).catch(() => {});
       setLang(prefLang as Lang);
+      // Filled in on the sign-in form from now on, as after any sign-in (app/login).
+      SecureStore.setItemAsync('remember_email', email.trim()).catch(() => {});
 
       // שמור כתובת לקוח בכתובות שמורות
       if (role === 'client' && city.trim().length >= 5) {
         try {
-          const { setItemAsync } = await import('expo-secure-store');
           // Street and town from the address as typed ("רחוב 3, עיר"), and the
           // floor and flat from their own fields. Split from the full address
           // ("…, קומה 7, דירה 26") the town came out as "דירה 26", and every

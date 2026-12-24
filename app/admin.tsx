@@ -454,7 +454,7 @@ export default function AdminScreen() {
     Alert.alert('התנתקות', 'להתנתק מחשבון המנהל?', [
       { text: 'ביטול', style: 'cancel' },
       { text: 'יציאה', style: 'destructive', onPress: async () => {
-        await SecureStore.deleteItemAsync('remember_email').catch(() => {});
+        // The address stays for the sign-in form (app/login, 24.12.2026).
         await SecureStore.deleteItemAsync('remember_pass').catch(() => {});
         await signOutOfDevice();
         toFront(router);
