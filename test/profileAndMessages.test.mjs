@@ -600,3 +600,18 @@ test('an address with no house number is not saved from the profile, and a repor
   assert.match(report, /report_filed/);
   assert.doesNotMatch(report, /mailto|openURL/);
 });
+
+test('the steppers of an hour: − and + say what they do, and the new value is said', () => {
+  const seen = (tree) => {
+    const all = [...elements(tree)];
+    return [all.filter((e) => e.props.onPress).map((e) => [e.props.accessibilityRole, e.props.accessibilityLabel]), all.filter((e) => e.props.accessibilityLiveRegion === 'polite').length];
+  };
+  const env = { T: 'T', View: 'View', TouchableOpacity: 'TouchableOpacity', trNow: (k) => k, useAppColors: () => ({}) };
+  const right = [[['button', 'a11yDecrease'], ['button', 'a11yIncrease']], 1];
+  const inDiary = screenPart(cut(read('app/diary.tsx'), 'function Stepper(', '\n}\n', 'the stepper'), 'Stepper', env);
+  assert.deepEqual(seen(inDiary({ C: {}, value: '08:00', onMinus() {}, onPlus() {} })), right);
+  const atHome = screenPart(cut(read('app/home.tsx'), 'function SpinnerPicker(', '\n}\n', 'the picker'), 'SpinnerPicker', env);
+  for (const compact of [true, false]) assert.deepEqual(seen(atHome({ value: 8, onChange() {}, values: [7, 8, 9], compact })), right, String(compact));
+  const profile = read('app/profile.tsx');
+  assert.equal(profile.split('<T accessibilityLiveRegion="polite" style={s.hourVal}>').length, 3, 'the hours of a working day');
+});

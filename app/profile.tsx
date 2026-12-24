@@ -5365,13 +5365,13 @@ export default function ProfileScreen() {
                           <View style={[s.hoursRow, { flexDirection: 'row-reverse' }]}>
                             <View style={s.hourCtrl}>
                               <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${DAYS_LABELS[i]} ${t.availFromShort} -1`} onPress={() => updateDayHours(day, 'start', -1)} style={s.hourArrow}><T style={s.hourArrowText}>−</T></TouchableOpacity>
-                              <T style={s.hourVal}>{String(d.start).padStart(2,'0')}:00</T>
+                              <T accessibilityLiveRegion="polite" style={s.hourVal}>{String(d.start).padStart(2,'0')}:00</T>
                               <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${DAYS_LABELS[i]} ${t.availFromShort} +1`} onPress={() => updateDayHours(day, 'start', 1)} style={s.hourArrow}><T style={s.hourArrowText}>+</T></TouchableOpacity>
                             </View>
                             <T style={s.hourDash}>—</T>
                             <View style={s.hourCtrl}>
                               <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${DAYS_LABELS[i]} ${t.availUntilShort} -1`} onPress={() => updateDayHours(day, 'end', -1)} style={s.hourArrow}><T style={s.hourArrowText}>−</T></TouchableOpacity>
-                              <T style={s.hourVal}>{String(d.end).padStart(2,'0')}:00</T>
+                              <T accessibilityLiveRegion="polite" style={s.hourVal}>{String(d.end).padStart(2,'0')}:00</T>
                               <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${DAYS_LABELS[i]} ${t.availUntilShort} +1`} onPress={() => updateDayHours(day, 'end', 1)} style={s.hourArrow}><T style={s.hourArrowText}>+</T></TouchableOpacity>
                             </View>
                           </View>

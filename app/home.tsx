@@ -2783,7 +2783,7 @@ function SpinnerPicker({ value, onChange, values, display, compact, accent = '#7
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yDecrease')} onPress={dec} disabled={idx === 0} style={{ paddingHorizontal: 8, paddingVertical: 8 }}>
           <T style={{ fontSize: 18, color: idx === 0 ? '#CBD5E1' : accent, textAlign: 'center' }}>−</T>
         </TouchableOpacity>
-        <T numberOfLines={1} maxFontSizeMultiplier={1.2} style={{ fontSize: 14, fontWeight: '800', color: C.textDark }}>{label}</T>
+        <T accessibilityLiveRegion="polite" numberOfLines={1} maxFontSizeMultiplier={1.2} style={{ fontSize: 14, fontWeight: '800', color: C.textDark }}>{label}</T>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yIncrease')} onPress={inc} disabled={idx === values.length - 1} style={{ paddingHorizontal: 8, paddingVertical: 8 }}>
           <T style={{ fontSize: 18, color: idx === values.length - 1 ? '#CBD5E1' : accent, textAlign: 'center' }}>+</T>
         </TouchableOpacity>
@@ -2798,7 +2798,7 @@ function SpinnerPicker({ value, onChange, values, display, compact, accent = '#7
         <T style={{ fontSize: 22, fontWeight: '900', color: idx === 0 ? '#CBD5E1' : '#7C3AED', textAlign: 'center' }}>−</T>
       </TouchableOpacity>
       <View style={{ paddingHorizontal: 28, paddingVertical: 14, backgroundColor: '#fff', minWidth: 90, alignItems: 'center' }}>
-        <T style={{ fontSize: 26, fontWeight: '900', color: '#2563EB' }}>{label}</T>
+        <T accessibilityLiveRegion="polite" style={{ fontSize: 26, fontWeight: '900', color: '#2563EB' }}>{label}</T>
       </View>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yIncrease')} onPress={inc} disabled={idx === values.length - 1}
         style={{ paddingHorizontal: 20, paddingVertical: 14, backgroundColor: idx === values.length - 1 ? '#E2E8F0' : '#EDE9FE' }}>

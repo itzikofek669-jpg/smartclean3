@@ -97,11 +97,11 @@ function Stepper({ C, value, onMinus, onPlus, compact }: { C: AppColors; value: 
   const pad = compact ? 10 : 14;
   return (
     <View style={{ flex: compact ? 1 : undefined, flexDirection: 'row', direction: 'ltr', alignItems: 'center', borderWidth: 1, borderColor: C.blueBorder, borderRadius: 12, overflow: 'hidden', backgroundColor: C.white }}>
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel="−" onPress={onMinus} style={{ paddingHorizontal: pad, paddingVertical: 10, backgroundColor: C.blueLight }}>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yDecrease')} onPress={onMinus} style={{ paddingHorizontal: pad, paddingVertical: 10, backgroundColor: C.blueLight }}>
         <T style={{ fontSize: 18, fontWeight: '900', color: C.blue, textAlign: 'center' }}>−</T>
       </TouchableOpacity>
-      <T style={{ flex: 1, textAlign: 'center', fontSize: 15, fontWeight: '800', color: C.textDark }}>{value}</T>
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel="+" onPress={onPlus} style={{ paddingHorizontal: pad, paddingVertical: 10, backgroundColor: C.blueLight }}>
+      <T accessibilityLiveRegion="polite" style={{ flex: 1, textAlign: 'center', fontSize: 15, fontWeight: '800', color: C.textDark }}>{value}</T>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yIncrease')} onPress={onPlus} style={{ paddingHorizontal: pad, paddingVertical: 10, backgroundColor: C.blueLight }}>
         <T style={{ fontSize: 18, fontWeight: '900', color: C.blue, textAlign: 'center' }}>+</T>
       </TouchableOpacity>
     </View>
