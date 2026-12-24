@@ -77,7 +77,8 @@ export function busyWindowOf(b: ClaimableBooking | null | undefined): { from: st
   if (!b) return null;
   const from = startDateOf(b);
   const until = endDateOf(b);
-  if (!from || !until) return null;
+  // Either one unreadable: toISOString throws on it, and took the whole screen.
+  if (!from || !until || isNaN(from.getTime()) || isNaN(until.getTime())) return null;
   return { from: from.toISOString(), until: until.toISOString() };
 }
 

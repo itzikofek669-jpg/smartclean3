@@ -16,6 +16,8 @@ import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
 import * as jobBanner from '../.tsbuild/jobBanner.mjs';
 import * as payWays from '../.tsbuild/payWays.mjs';
 import * as docShape from '../.tsbuild/docShape.mjs';
+import * as within from '../.tsbuild/within.mjs';
+import { tellUrgentNews, takeUrgentNews } from '../.tsbuild/urgentNews.mjs';
 import { liveJob } from '../.tsbuild/liveJob.mjs';
 import { settleWords } from '../.tsbuild/settleWords.mjs';
 import { cut, miniReact } from './miniReact.mjs';
@@ -48,7 +50,7 @@ function nav({ user = { uid: 'c1' } } = {}) {
   const went = [];
   const to = (how) => (where) => went.push([how, where]);
   const go = run(`${cut(layout, 'const navForNotification = ', '\n  };\n', 'where a push leads')} return navForNotification;`, {
-    router: { push: to('push'), dismissTo: to('dismissTo'), navigate: to('navigate') }, auth: { currentUser: user }, askRate,
+    router: { push: to('push'), dismissTo: to('dismissTo'), navigate: to('navigate') }, auth: { currentUser: user }, askRate, tellUrgentNews,
   });
   return { go, went };
 }
@@ -78,6 +80,28 @@ test('the other booking pushes lead where they led, and ask for nothing', () => 
     assert.deepEqual(went, [['push', '/profile']], data.type);
     assert.equal(takeRateAsk(Date.now()), '', data.type);
   }
+});
+
+test('a request nobody answered leads to that booking, and an urgent one nobody took to the home screen (24.12.2026)', () => {
+  for (const [type, section] of [['booking_no_answer', 'active'], ['booking_expired', 'history']]) {
+    const { go, went } = nav();
+    go({ type, bookingId: 'b7' });
+    assert.deepEqual(went, [['push', { pathname: '/profile', params: { section, openBookingId: 'b7' } }]], type);
+  }
+  for (const [type, kind] of [['urgent_wait', 'wait'], ['urgent_end', 'end']]) {
+    const { go, went } = nav();
+    // `urgent: true` is the provider's push: this one is the client's, whatever else it carries.
+    go({ type, requestId: 'r1', urgent: true });
+    assert.deepEqual(went, [['dismissTo', '/home']], type);
+    assert.equal(takeUrgentNews(Date.now()), kind);
+  }
+  const out = nav({ user: null });
+  out.go({ type: 'urgent_end' });
+  assert.deepEqual(out.went, [['navigate', '/login']]);
+  assert.equal(takeUrgentNews(Date.now()), 'end', 'kept through the sign-in');
+  const admin = nav();
+  admin.go({ type: 'admin_report', reportId: 'x' });
+  assert.deepEqual(admin.went, [['push', '/admin']]);
 });
 
 test('one tap acts once, whether it comes to the listener, as the last response, or both', () => {
@@ -183,7 +207,7 @@ function homeRig({ role = 'client', visitor = false, docs = null, form = false, 
     'firebase/firestore': {}, './firebase': { db: {} }, './buttonStyles': { BTN: {}, BTN_SM: {} }, './SettleSheet': { SettleSheet: 'SettleSheet' }, './PlainText': {},
     './DirTextInput': { __esModule: true, default: 'TextInput' }, './LanguageContext': { __esModule: true, T: 'T', useAppColors: () => colors, useLanguage: () => ({ t, lang: 'he' }) },
     './useAnimatedValue': { useAnimatedValues: () => [] }, './ClientJobBanner': { shortDay: String }, './logError': { logError: (w) => P.errors.push(w) },
-    './payDetails': { loadPayDetails: () => new Promise(() => {}) }, './settleWords': { settleWords }, './bookingSlot': bookingSlot, './jobBanner': jobBanner, './payWays': payWays, './docShape': docShape,
+    './payDetails': { loadPayDetails: () => new Promise(() => {}) }, './settleWords': { settleWords }, './bookingSlot': bookingSlot, './jobBanner': jobBanner, './payWays': payWays, './docShape': docShape, './within': within,
     './reviews': { AlreadyRatedError: class extends Error {}, submitReview: () => new Promise((yes) => P.sends.push(yes)) },
   });
   const env = {

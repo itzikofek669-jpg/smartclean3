@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import { useAudioRecorder, setAudioModeAsync, AudioModule } from 'expo-audio';
-import { VOICE_RECORDING, readVoiceNote } from './voiceNotes';
-import { heldLongEnough, stopFailed, failureCode } from './voiceHold';
+import { MAX_VOICE_SECONDS, VOICE_RECORDING, readVoiceNote } from './voiceNotes';
+import { heldLongEnough, secondsHeld, stopFailed, failureCode, voiceClock } from './voiceHold';
 import { trNow } from './trNow';
 import { logError } from './logError';
 
@@ -24,6 +24,10 @@ type Phase = 'idle' | 'starting' | 'recording' | 'stopping';
  *   not saved.
  * - The alert said only "failed". It now ends with the reason's code.
  *
+ * At MAX_VOICE_SECONDS it stops and is sent by itself, as on the website
+ * (24.12.2026): a longer note was refused only once the finger was lifted, and
+ * everything said was lost. `clock` is how long it has been, for the pill.
+ *
  * `send` gets the note as a data URI and writes it; it throws when it failed.
  * `where` names the screen in development logs. `chat` names the chat on
  * screen, '' when none: when it closes or turns into another one under a
@@ -33,6 +37,8 @@ type Phase = 'idle' | 'starting' | 'recording' | 'stopping';
 export function useHoldToRecord(send: (audioBase64: string) => Promise<void>, where: string, chat: string) {
   const recorder = useAudioRecorder(VOICE_RECORDING);
   const [recording, setRecording] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  const timer = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const phase = useRef<Phase>('idle');
   const held = useRef(false);
   const startedAt = useRef(0);
@@ -69,6 +75,7 @@ export function useHoldToRecord(send: (audioBase64: string) => Promise<void>, wh
   // a hold that began meanwhile go on.
   const beginStopping = () => {
     phase.current = 'stopping';
+    clearInterval(timer.current);
     setRecording(false);
     let freed = () => {};
     stopping.current = new Promise<void>((resolve) => { freed = resolve; });
@@ -103,6 +110,7 @@ export function useHoldToRecord(send: (audioBase64: string) => Promise<void>, wh
     if (phase.current !== 'idle') return;   // still getting the last one ready
     const pressChat = chatRef.current;
     phase.current = 'starting';
+    setSeconds(0);
     setRecording(true);                     // at once, not after the setup awaits
     try {
       if (!micReady.current) {
@@ -131,12 +139,20 @@ export function useHoldToRecord(send: (audioBase64: string) => Promise<void>, wh
       recChat.current = pressChat;
       startedAt.current = Date.now();
       phase.current = 'recording';
+      timer.current = setInterval(() => {
+        const s = secondsHeld(startedAt.current, Date.now(), MAX_VOICE_SECONDS);
+        setSeconds(s);
+        // The same as letting go. The lift that comes later finds nothing recording.
+        if (s >= MAX_VOICE_SECONDS) void stopRef.current();
+      }, 250);
     } catch (err) {
       await release();
       done();
       failed('record', err, 'recordStartError');
     }
   };
+
+  const stopRef = useRef<() => Promise<void>>(async () => {});
 
   // The recording as a data URI, or null when there is nothing to send (and
   // the person has been told why).
@@ -194,6 +210,8 @@ export function useHoldToRecord(send: (audioBase64: string) => Promise<void>, wh
     }
   };
 
+  stopRef.current = stop;
+
   // The chat closed or changed while a finger was still on the mic (Android's
   // back button, a sheet swiped down, a new booking taking the screen): its
   // press-out never comes, so the recorder would keep recording and the next
@@ -204,6 +222,7 @@ export function useHoldToRecord(send: (audioBase64: string) => Promise<void>, wh
     const free = beginStopping();
     void release().finally(free);
   }, [chat]);
+  useEffect(() => () => clearInterval(timer.current), []);
 
-  return { recording, start, stop };
+  return { recording, start, stop, clock: recording ? voiceClock(seconds, MAX_VOICE_SECONDS) : '' };
 }

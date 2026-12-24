@@ -1,0 +1,452 @@
+// The profile, sign-up and messages of the app (24.12.2026): what was not saved
+// never looks saved, and what was not read is never written over.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import ts from 'typescript';
+import { settingSaver } from '../.tsbuild/settingSaver.mjs';
+import { clientAddressLine, editFields, editPatch } from '../.tsbuild/profileEdit.mjs';
+import { photoRoom, withPhoto, SIDE_PHOTOS_MAX, SIDE_PHOTO_CHARS, BOOKING_PHOTOS_CHARS } from '../.tsbuild/jobPhotoRoom.mjs';
+import * as statusChange from '../.tsbuild/statusChange.mjs';
+import * as heldReleased from '../.tsbuild/heldReleased.mjs';
+import * as bookingAmount from '../.tsbuild/bookingAmount.mjs';
+import * as bookingOrigin from '../.tsbuild/bookingOrigin.mjs';
+import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
+import * as cityFromAddress from '../.tsbuild/cityFromAddress.mjs';
+import * as jobUtils from '../.tsbuild/jobUtils.mjs';
+import * as payWays from '../.tsbuild/payWays.mjs';
+import * as rooms from '../.tsbuild/rooms.mjs';
+import { signUpPlace } from '../.tsbuild/townLookup.mjs';
+import { within } from '../.tsbuild/within.mjs';
+import { cut } from './miniReact.mjs';
+
+const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const code = (src) => ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+/** A lib file run as it is, with what it imports stood in for. */
+function load(file, mods) {
+  const out = {};
+  new Function('require', 'exports', code(read(`lib/${file}`)))((n) => { assert.ok(n in mods, `${file} imports ${n}`); return mods[n]; }, out);
+  return out;
+}
+
+/**
+ * A database of one screen: documents by their path, transactions that read before they write.
+ * `lost`: that many commits are saved and their answer never comes, so Firestore runs the
+ * transaction again ('last': it gives up after it). `me`: the provider reading — the rules open
+ * him no cancelled booking and none of another's, though his own list names a cancelled one.
+ */
+function database(docs = {}, { offline = false, lost = 0, me = '' } = {}) {
+  let ids = 0;
+  const log = [];
+  const denied = () => Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
+  const gone = () => Object.assign(new Error('client is offline'), { code: 'unavailable' });
+  const snap = (p) => {
+    const b = docs[p];
+    if (me && /^bookings\/[^/]+$/.test(p) && !(b && ((b.cleanerId === me && b.status !== 'cancelled') || (b.open === true && b.status === 'pending')))) throw denied();
+    return { exists: () => p in docs, data: () => (docs[p] ? { ...docs[p] } : undefined) };
+  };
+  const store = {
+    query: (base, ...w) => [...(Array.isArray(base) ? base : []), ...w], where: (f, op, v) => [f, op, v], documentId: () => '__name__',
+    // As the rules answer a list: with the one id named, a cancelled booking is refused to its provider (24.12.2026).
+    getDocsFromServer: async (w) => {
+      if (offline) throw gone();
+      const mine = w.find(([f]) => f === 'cleanerId')[2];
+      const at = Object.keys(docs).filter((p) => p.startsWith('bookings/') && docs[p].cleanerId === mine
+        && w.every(([f, op, v]) => f !== '__name__' || { '==': p.slice(9) === v, '>=': p.slice(9) >= v, '<=': p.slice(9) <= v }[op]));
+      if (w.some(([f, op]) => f === '__name__' && op === '==') && at.some((p) => docs[p].status === 'cancelled')) throw Object.assign(new Error('refused'), { code: 'permission-denied' });
+      return { docs: at.map((p) => ({ id: p.slice(9), data: () => ({ ...docs[p] }) })) };
+    },
+    collection: (_db, name) => ({ under: name }),
+    doc: (a, ...p) => { const path = a?.under ? `${a.under}/new${ids += 1}` : p.join('/'); return { path, id: path.split('/').pop() }; },
+    runTransaction: async (_db, fn) => {
+      if (offline === 'hangs') await new Promise(() => {});
+      if (offline) throw Object.assign(new Error('client is offline'), { code: 'unavailable' });
+      for (;;) {
+        const writes = [];
+        const r = await fn({ get: async (ref) => snap(ref.path), update: (ref, d) => writes.push(['update', ref.path, d]), set: (ref, d) => writes.push(['set', ref.path, d]) });
+        for (const [how, path, d] of writes) { docs[path] = how === 'set' ? { ...d } : { ...docs[path], ...d }; log.push([how, path]); }
+        if (!lost || !writes.length) return r;
+        if (lost === 'last') { lost = 0; throw gone(); }
+        lost -= 1;
+      }
+    },
+    getDoc: async (ref) => snap(ref.path),
+    getDocFromServer: async (ref) => { if (offline) throw Object.assign(new Error('client is offline'), { code: 'unavailable' }); return snap(ref.path); },
+    setDoc: async (ref, d) => { log.push(['set', ref.path]); docs[ref.path] = d; },
+  };
+  return { store, docs, log };
+}
+
+// ── A setting that saves itself ─────────────────────────────────────────────
+test('a switch that was not saved goes back, and it is said; saved, it stays', async () => {
+  const said = [];
+  const save = settingSaver((e) => said.push(e.message), 20);
+  let shown = true;
+  const show = (v) => { shown = v; };
+  assert.equal(await save({ key: 'showPhone', prev: true, next: false, show, write: async () => {} }), true);
+  assert.deepEqual([shown, said], [false, []]);
+  assert.equal(await save({ key: 'showPhone', prev: false, next: true, show, write: async () => { throw new Error('refused'); } }), false);
+  assert.deepEqual([shown, said], [false, ['refused']]);
+  // No connection: the write never ends. It goes back all the same, and a late landing is shown.
+  let land;
+  assert.equal(await save({ key: 'showPhone', prev: false, next: true, show, write: () => new Promise((ok) => { land = ok; }) }), false);
+  assert.deepEqual([shown, said.length], [false, 2]);
+  land(); await null; await null; await null;
+  assert.equal(shown, true, 'it did reach the server in the end');
+});
+
+test('a second press on the same switch waits its turn; on an hour the last one counts; another field is not touched', async () => {
+  const save = settingSaver(() => {}, 50);
+  const wrote = []; let open;
+  const slow = (v) => { wrote.push(v); return new Promise((ok) => { open = ok; }); };
+  const first = save({ key: 'day:fri', prev: true, next: false, show: () => {}, write: slow });
+  assert.equal(await save({ key: 'day:fri', prev: false, next: true, show: () => {}, write: slow }), false);
+  assert.equal(await save({ key: 'day:sun', prev: false, next: true, show: () => {}, write: async (v) => { wrote.push(v); } }), true);
+  open(); await first;
+  assert.deepEqual(wrote, [false, true]);
+  let hour = 8;
+  const show = (v) => { hour = v; };
+  await Promise.all([
+    save({ key: 'h', prev: 8, next: 9, show, again: true, write: async () => { throw new Error('x'); } }),
+    save({ key: 'h', prev: 9, next: 10, show, again: true, write: async () => {} }),
+  ]);
+  assert.equal(hour, 10, 'the failure of the first does not undo the second');
+});
+
+// ── The edit form ───────────────────────────────────────────────────────────
+const FORM = {
+  name: 'דנה', phone: '050-1234567', city: 'חיפה', street: 'הרצל 5', floor: '2', apt: '3', isPrivate: false,
+  bio: 'שלום', types: ['ניקיון רגיל'], payment: ['bit', 'cash'], workAreas: [], languages: ['he'], bringSupplies: true, isMobile: true,
+  age: '30', citizenship: 'ישראלית', experience: '4', maxDistance: '20', cleanerAddress: 'הרצל 5, חיפה',
+};
+test('the form saves only what was changed in it, and nothing when nothing was loaded', () => {
+  const opened = editFields(FORM, true);
+  assert.deepEqual(editPatch(null, opened), {});
+  assert.deepEqual(editPatch(opened, editFields(FORM, true)), {});
+  assert.deepEqual(editPatch(opened, editFields({ ...FORM, phone: '0509999999' }, true)), { phone: editFields({ ...FORM, phone: '0509999999' }, true).phone });
+  assert.deepEqual(editPatch(opened, editFields({ ...FORM, bio: '' }, true)), { bio: '' }, 'emptied on purpose');
+  assert.deepEqual(editPatch(opened, editFields({ ...FORM, payment: ['cash', 'bit'] }, true)), {}, 'the same ways in another order');
+  assert.deepEqual(editPatch(opened, editFields({ ...FORM, types: ['ניקיון רגיל', 'חלונות'] }, true)), { types: ['ניקיון רגיל', 'חלונות'] });
+  // Never the days or the hours: they save themselves, from their own card.
+  for (const role of [true, false]) for (const k of ['availability', 'availabilitySet', 'lat', 'lng', 'price', 'servicePricing', 'role']) assert.ok(!(k in editFields(FORM, role)), k);
+  const client = editPatch(editFields(FORM, false), editFields({ ...FORM, floor: '7' }, false));
+  assert.deepEqual(client, { floor: '7', address: clientAddressLine({ ...FORM, floor: '7' }) });
+});
+
+test('the profile opens its form from the server, and says so when it cannot', () => {
+  const p = read('app/profile.tsx');
+  const open = cut(p, 'const openEditProfile = async', '\n  };\n', 'the opening');
+  assert.match(open, /const d = await ownProfileFromServer\(uid\);\s*if \(!d\) \{ Alert\.alert\(/);
+  assert.match(open, /catch \(err\) \{[\s\S]*Alert\.alert\(t\.error[\s\S]*return;/);
+  assert.match(p, /const saveEditProfile = async \(\) => \{\s*const opened = editOpenedRef\.current;\s*if \(!opened\) return Alert\.alert/);
+  // The role is not shown before it is known.
+  assert.match(p, /\{!!userRole && \(\s*<View style=\{s\.roleBadge\}>/);
+});
+
+// ── Photos on a booking ─────────────────────────────────────────────────────
+test('before and after photos: three a side, small, and never more than the booking holds', () => {
+  const photo = 'x'.repeat(SIDE_PHOTO_CHARS);
+  assert.equal(photoRoom({}, 'beforePhotos', photo), 'ok');
+  assert.equal(photoRoom({ beforePhotos: [1, 2, 'a', 'b', 'c'] }, 'beforePhotos', photo), 'many');
+  assert.equal(photoRoom({ beforePhotos: ['a', 'b', 'c'] }, 'afterPhotos', photo), 'ok');
+  assert.equal(photoRoom({ photos: ['y'.repeat(BOOKING_PHOTOS_CHARS - 10)] }, 'afterPhotos', photo), 'heavy');
+  assert.ok(SIDE_PHOTO_CHARS * SIDE_PHOTOS_MAX * 2 < BOOKING_PHOTOS_CHARS, 'both sides full still fit, beside the client\'s own');
+  assert.deepEqual(withPhoto({ beforePhotos: 'odd' }, 'beforePhotos', 'n'), ['n']);
+  const up = cut(read('app/profile.tsx'), 'const uploadJobPhoto = (', '\n  };\n', 'the upload');
+  assert.match(up, /pickJobPhoto\(t, source === 'gallery' \? 'library' : 'camera', SIDE_FIT\)/);
+  assert.doesNotMatch(up, /err\??\.message/, 'never the database\'s own words');
+});
+
+test('the gallery of past work is never built on a read that failed', async () => {
+  const mods = (d) => ({ 'firebase/firestore': d.store, './firebase': { db: {} }, './statusChange': { SAVE_WAIT_MS: 30 }, './within': { within } });
+  const img = (n) => `data:image/jpeg;base64,${n}`;
+  const off = load('portfolio.ts', mods(database({ 'userPortfolios/p': { images: [img(1)] } }, { offline: true })));
+  await assert.rejects(() => off.readPortfolioForEdit('p'), /offline/);
+  const on = load('portfolio.ts', mods(database({ 'userPortfolios/p': { images: [img(1), img(2)] } })));
+  assert.deepEqual(await on.readPortfolioForEdit('p'), [img(1), img(2)]);
+  const old = load('portfolio.ts', mods(database({ 'users/p': { portfolio: [img(9)] } })));
+  assert.deepEqual(await old.readPortfolioForEdit('p'), [img(9)], 'an old profile\'s gallery is not lost with the first save');
+});
+
+// ── A press on a booking ────────────────────────────────────────────────────
+const presses = (d, uid = 'p') => load('bookingChange.ts', { 'firebase/firestore': d.store, './firebase': { db: {}, auth: { currentUser: { uid } } }, './heldReleased': heldReleased, './statusChange': { ...statusChange, SAVE_WAIT_MS: 30 }, './within': { within } });
+
+test('a press is written once and told once; with no reception it fails, and nothing is told', async () => {
+  const b = { id: 'b1', status: 'pending', cleanerId: 'p' };
+  const d = database({ 'bookings/b1': { status: 'pending', cleanerId: 'p' } });
+  const { changeBooking, toStatus } = presses(d);
+  let told = 0;
+  const approve = () => changeBooking('b1', toStatus(b, { status: 'confirmed' }), () => { told += 1; });
+  assert.deepEqual(await Promise.all([approve(), approve()]), ['written', 'busy'], 'two quick presses are one');
+  assert.equal(await approve(), 'already', 'it did land the first time: no error, and no second push');
+  assert.deepEqual([told, d.docs['bookings/b1'].status], [1, 'confirmed']);
+  for (const offline of [true, 'hangs']) {
+    const o = presses(database({ 'bookings/b1': { status: 'pending', cleanerId: 'p' } }, { offline }));
+    const err = await o.changeBooking('b1', o.toStatus(b, { status: 'confirmed' }), () => { told += 1; }).then(() => null, (e) => e);
+    assert.equal(statusChange.notSavedText(err), 'stNoNet');
+  }
+  assert.equal(told, 1);
+});
+
+test('a card that is no longer true changes nothing: called off meanwhile, or another\'s by now', async () => {
+  const { changeBooking, toStatus } = presses(database({
+    'bookings/off': { status: 'cancelled', cleanerId: 'p' }, 'bookings/other': { status: 'pending', cleanerId: 'q' }, 'bookings/board': { status: 'pending', cleanerId: 'p', origin: 'open' },
+  }));
+  const b = { status: 'pending', cleanerId: 'p' };
+  for (const id of ['off', 'other', 'gone']) await assert.rejects(() => changeBooking(id, toStatus(b, { status: 'confirmed' })), (e) => e.name === 'BookingMovedError', id);
+  // Given back by her own press: the list must not say the time to approve ran out.
+  const back = { status: 'pending', open: true, cleanerId: '' };
+  assert.equal(await changeBooking('board', toStatus(b, back)), 'written');
+  assert.ok(heldReleased.handedBack.has('board'));
+  assert.equal(await changeBooking('board', toStatus(b, back)), 'already');
+});
+
+test('saved and its answer lost: it is this press\'s own, and what follows it is done', async () => {
+  const at = '2026-12-24T10:00:00.000Z';
+  const board = { status: 'pending', cleanerId: 'p', origin: 'open' };
+  const cases = [
+    ['approved', { status: 'pending', cleanerId: 'p' }, { status: 'confirmed' }, 'p'],
+    ['called off by the provider: the rules do not open it for him any more', { status: 'confirmed', cleanerId: 'p' }, { status: 'cancelled', cancelledBy: 'cleaner', cancelledAt: at }, 'p'],
+    ['given back to the board', board, { status: 'pending', open: true, cleanerId: '', releasedAt: at }, 'p'],
+    ['called off by the client', { status: 'confirmed', cleanerId: 'p', clientUid: 'c' }, { status: 'cancelled', cancelledBy: 'client', cancelledAt: at }, ''],
+    ['a stamp taken back', { status: 'onway', cleanerId: 'p', onwayAt: at }, { status: 'confirmed', onwayAt: { del: true } }, 'p'],
+  ];
+  for (const [what, b, write, me] of cases) {
+    const d = database({ 'bookings/b1': { ...b } }, { lost: 1, me });
+    const { changeBooking, toStatus } = presses(d, me || 'c');
+    let told = 0;
+    assert.equal(await changeBooking('b1', toStatus(b, write), () => { told += 1; }), 'written', what);
+    assert.equal(told, 1, what);
+    assert.equal(d.log.length, 1, `${what}: written once`);
+  }
+  // Given back, and another took it before the second run: still given back by him.
+  const taken = database({ 'bookings/b1': { ...board } }, { lost: 1, me: 'p' });
+  const run = taken.store.runTransaction;
+  taken.store.runTransaction = (db, fn) => run(db, async (tx) => { if (taken.log.length) Object.assign(taken.docs['bookings/b1'], { cleanerId: 'q', open: false }); return fn(tx); });
+  const t = presses(taken);
+  assert.equal(await t.changeBooking('b1', t.toStatus(board, cases[2][2])), 'written');
+});
+
+test('no answer at all: said as no connection, and he is told by the next press or by the look after it', async () => {
+  const b = { status: 'confirmed', cleanerId: 'p' };
+  const write = { status: 'cancelled', cancelledBy: 'cleaner', cancelledAt: '2026-12-24T10:00:00.000Z' };
+  const d = database({ 'bookings/b1': { ...b } }, { lost: 'last', me: 'p' });
+  const { changeBooking, toStatus } = presses(d);
+  let told = 0;
+  const press = (w) => changeBooking('b1', toStatus(b, w), () => { told += 1; });
+  assert.equal(statusChange.notSavedText(await press(write).then(() => null, (e) => e)), 'stNoNet');
+  assert.equal(told, 0);
+  // Pressed again, with the hour of the second press: the booking is off by the first.
+  assert.equal(await press({ ...write, cancelledAt: '2026-12-24T10:01:00.000Z' }), 'written');
+  assert.equal(told, 1);
+  const c = read('lib/bookingChange.ts').replace('[5_000, 30_000, 120_000]', '[5, 5]');
+  const e = database({ 'bookings/b1': { ...b } }, { lost: 'last', me: 'p' });
+  const out = {};
+  new Function('require', 'exports', code(c))((n) => ({ 'firebase/firestore': e.store, './firebase': { db: {}, auth: { currentUser: { uid: 'p' } } }, './heldReleased': heldReleased, './statusChange': statusChange, './within': { within } })[n], out);
+  await out.changeBooking('b1', out.toStatus(b, write), () => { told += 1; }).catch(() => {});
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(told, 2, 'it was there: the client is told, with nothing pressed');
+});
+
+test('the management calls one off on a line that is down: the next press tells both sides and lets the urgent request go', async () => {
+  const d = database({ 'bookings/b1': { status: 'confirmed', cleanerId: 'p', urgentRequestId: 'u1' } }, { lost: 'last' });
+  const done = [], failed = [];
+  const { changeBooking } = presses(d);
+  const src = cut(read('app/admin.tsx'), 'const handleCancelBooking = (bookingId: string) => {', '\n  };\n', 'the cancel');
+  const press = async () => {
+    let yes;
+    new Function('Alert', 'changeBooking', 'BookingMovedError', 'notify', 'releaseUrgentRequest', 'actionFailed', `${code(src)}; handleCancelBooking('b1');`)(
+      { alert: (_t, _m, b) => { yes = b.at(-1).onPress; } }, changeBooking, statusChange.BookingMovedError, async (e) => { done.push(e.event); }, async (r) => { done.push(r.urgentRequestId); }, (e) => failed.push(statusChange.notSavedText(e)));
+    await yes();
+  };
+  await press();
+  assert.deepEqual([done, failed, d.docs['bookings/b1'].status], [[], ['stNoNet'], 'cancelled']);
+  await press();
+  assert.deepEqual([done, failed.length], [['booking_cancelled', 'u1'], 1]);
+});
+
+test('a booking the rules no longer open for him: called off, or not his — not a bare error', async () => {
+  const b = { status: 'pending', cleanerId: 'p' };
+  for (const [live, text] of [[{ status: 'cancelled', cleanerId: 'p', cancelledBy: 'client' }, 'stMovedCancelled'], [{ status: 'pending', cleanerId: 'q' }, 'stMovedOther']]) {
+    const d = presses(database({ 'bookings/b1': live }, { me: 'p' }));
+    for (const w of [{ status: 'confirmed' }, { status: 'onway' }, { status: 'active' }]) {
+      const err = await d.changeBooking('b1', d.toStatus(b, w), () => assert.fail('nothing was written')).then(() => null, (e) => e);
+      assert.equal(statusChange.notSavedText(err), text);
+    }
+  }
+  // A refusal of the write itself, on a booking that stands: the screen's own words.
+  const d = database({ 'bookings/b1': b }, { me: 'p' });
+  d.store.runTransaction = async (_db, fn) => { await fn({ get: async () => ({ exists: () => true, data: () => b }), update: () => {} }); throw Object.assign(new Error('no'), { code: 'permission-denied' }); };
+  const s = presses(d);
+  assert.equal(statusChange.notSavedText(await s.changeBooking('b1', s.toStatus(b, { status: 'confirmed' })).then(() => null, (e) => e)), '');
+});
+
+test('every press in the profile and in the chat goes that way, and its push only after it', () => {
+  const p = read('app/profile.tsx');
+  const m = read('app/messages.tsx');
+  assert.doesNotMatch(p, /updateDoc\(doc\(db, 'bookings', [^)]*\), \{[^}]*status:/);
+  assert.doesNotMatch(m, /updateDoc\(doc\(db, 'bookings'/);
+  const decide = cut(m, 'const decideNow = async', '\n  };\n', 'the decision in the chat');
+  assert.equal(decide.match(/changeBooking\(b\.id, toStatus\(b, /g).length, 2);
+  assert.match(decide, /const why = notSavedText\(err\);/);
+  // "Got the money": a question with two buttons, everywhere.
+  assert.equal(p.match(/handlePaymentReceived\(/g).length, 1, 'pressed only from the question');
+});
+
+// ── A request nobody answered ───────────────────────────────────────────────
+const asked = (o = {}) => ({
+  id: 'ask', status: 'pending', cleanerId: 'p', cleanerName: 'דנה', clientUid: 'c', clientName: 'אבי', origin: 'direct', bookingDate: '2026-12-30', startTime: '10:00',
+  hours: 3, total: 240, pricePerHour: 80, payment: 'paybox', serviceTypes: ['ניקיון רגיל'], addrPrivate: true, rooms: 4, addrCity: 'חיפה', ...o,
+});
+const boardJob = load('boardJob.ts', {
+  './bookingAmount': bookingAmount, './cityFromAddress': cityFromAddress, './JobPhotos': { jobPhotosOf: (x) => (Array.isArray(x) ? x : []) }, './jobUtils': jobUtils, './payWays': payWays, './rooms': rooms,
+});
+const quick = { ...statusChange, SAVE_WAIT_MS: 30 };
+/** One phone: lib/ownSave remembers what was sent from it. `looks`: when it looks again. */
+const replacing = (d, looks = '[]') => {
+  const own = {};
+  new Function('require', 'exports', code(read('lib/ownSave.ts').replace('[5_000, 30_000, 120_000]', looks)))((n) => ({ './statusChange': quick, './within': { within } })[n], own);
+  return load('replaceRequest.ts', {
+    'firebase/firestore': d.store, './firebase': { db: {}, auth: { currentUser: { uid: 'c' } } }, './boardJob': boardJob, './bookingOrigin': bookingOrigin, './bookingSlot': bookingSlot,
+    './ownSave': own, './privateProfile': { ownPhone: async () => '0501234567' }, './statusChange': quick,
+  });
+};
+
+test('somebody else for the same hour: offered only for a request to one provider, unanswered, its hour ahead', () => {
+  const { canReplace } = replacing(database());
+  const now = new Date(2026, 11, 24, 12, 0);
+  assert.equal(canReplace(asked(), now), true);
+  assert.equal(canReplace(asked({ status: 'confirmed' }), now), false);
+  assert.equal(canReplace(asked({ cleanerId: '' }), now), false);
+  assert.equal(canReplace(asked({ origin: 'open' }), now), false, 'a board job goes back by itself');
+  assert.equal(canReplace(asked({ bookingDate: '2026-12-24', startTime: '11:00' }), now), false);
+  assert.equal(canReplace(asked({ bookingDate: '' }), now), false);
+});
+
+test('it is called off and posted together, with the town alone on the board', async () => {
+  const d = database({ 'bookings/ask': asked(), 'bookings/ask/private/details': { address: 'הרצל 5, חיפה, קומה 2', addrStreet: 'הרצל 5', addrFloor: '2', notes: 'קוד 12' } });
+  let told = 0;
+  await replacing(d).replaceRequest(asked(), () => { told += 1; });
+  assert.equal(told, 1);
+  assert.deepEqual([d.docs['bookings/ask'].status, d.docs['bookings/ask'].cancelledBy], ['cancelled', 'client']);
+  const job = d.docs['bookings/ask-r'];
+  assert.deepEqual([job.open, job.cleanerId, job.status, job.addrCity, job.isPrivateHouse, job.total, job.paymentStatus, job.repostedFrom], [true, '', 'pending', 'חיפה', true, 240, payWays.awaitingState('paybox'), 'ask']);
+  assert.ok(!JSON.stringify(job).includes('הרצל') && !JSON.stringify(job).includes('קוד'), 'the street and the notes stay private');
+  assert.equal(job.recurring, 'once');
+  assert.deepEqual(d.docs['bookings/ask-r/private/details'], { address: 'הרצל 5, חיפה, קומה 2', addrStreet: 'הרצל 5', addrFloor: '2', addrApt: '', notes: 'קוד 12', phone: '0501234567' });
+});
+
+test('posted, and the answer lost, or pressed again: it is said to be posted, once on the board, and he is told', async () => {
+  const d = database({ 'bookings/ask': asked({ recurring: 'weekly' }) }, { lost: 1 });
+  let told = 0;
+  const go = () => replacing(d).replaceRequest(asked({ recurring: 'weekly' }), () => { told += 1; });
+  await go();
+  assert.deepEqual([told, d.docs['bookings/ask'].status, Object.keys(d.docs).filter((p) => /^bookings\/[^/]+$/.test(p)).length], [1, 'cancelled', 2]);
+  assert.equal(d.docs['bookings/ask-r'].recurring, 'weekly', 'a regular cleaning stays one');
+  await go();
+  assert.deepEqual([told, d.log.length], [2, 3], 'the second press writes nothing (the server drops a second word to him)');
+  // Called off by the client the plain way, with nothing on the board: that is not it.
+  const off = database({ 'bookings/ask': asked({ status: 'cancelled', cancelledBy: 'client' }) });
+  await assert.rejects(() => replacing(off).replaceRequest(asked(), () => assert.fail('told')), (e) => e.name === 'BookingMovedError');
+  // One visit of a series that goes on.
+  const one = database({ 'bookings/ask': asked({ recurring: 'weekly', seriesId: 's' }) });
+  await replacing(one).replaceRequest(asked(), () => {});
+  assert.equal(one.docs['bookings/ask-r'].recurring, 'once');
+});
+
+test('called off and posted on a line that is down: no answer is said, and he is told all the same, once', async () => {
+  // Nothing pressed after it: looked for, and he is told.
+  const d = database({ 'bookings/ask': asked() }, { lost: 'last' });
+  let told = 0;
+  const go = () => replacing(d, '[5, 5]').replaceRequest(asked(), () => { told += 1; });
+  assert.equal(statusChange.notSavedText(await go().then(() => null, (e) => e)), 'stNoNet');
+  assert.deepEqual([told, d.docs['bookings/ask'].status, d.docs['bookings/ask-r'].open], [0, 'cancelled', true]);
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(told, 1);
+  // Pressed again before that: said as posted, and he is told by it, not twice.
+  const e = database({ 'bookings/ask': asked() }, { lost: 'last' });
+  const phone = replacing(e, '[20]');
+  let heard = 0;
+  const press = () => phone.replaceRequest(asked(), () => { heard += 1; });
+  await assert.rejects(press);
+  await press();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.deepEqual([heard, e.log.length], [1, 3]);
+});
+
+test('he answered a moment before, or there is no reception: neither is done', async () => {
+  for (const [live, offline] of [[{ status: 'confirmed' }, false], [{ status: 'cancelled' }, false], [{}, true], [{}, 'hangs']]) {
+    const d = database({ 'bookings/ask': asked(live) }, { offline });
+    let told = 0;
+    await assert.rejects(() => replacing(d).replaceRequest(asked(), () => { told += 1; }));
+    assert.deepEqual([d.log, told], [[], 0]);
+  }
+});
+
+test('the card: "no answer in time" with "book again" and nothing else, "no answer yet" with a way out', () => {
+  const c = cut(read('app/profile.tsx'), 'const renderBookingCard = ', '\n  };\n', 'the card');
+  assert.match(c, /const unanswered = !!b\.cleanerId && \(b\.status === 'expired' \|\| overdue\);/);
+  assert.equal(c.match(/unanswered \? trNow\('reqExpired'\) :/g).length, 2, 'on both cards');
+  assert.match(c, /\{!forCleaner && unanswered && canChatWithCleaner\(b\) && cardBtn\(trNow\('recurRebookBtn'\), \(\) => rebookFrom\(b\)/);
+  assert.match(c, /\{toReplace && cardBtn\(replacing === b\.id \? '…' : trNow\('replaceBtn'\), \(\) => handleReplace\(b\)/);
+  assert.match(c, /\{!unanswered && \(forCleaner/, 'no "cancel" on a request that is over');
+  // Paid or not, on the finished ones of both sides (lib/payWays moneyState).
+  assert.match(c, /const money = compact \? moneyState\(b\) : null;/);
+  assert.match(c, /const undoGot = forCleaner && mayUndoGot\(b, now\) && \(/);
+});
+
+// ── Messages ────────────────────────────────────────────────────────────────
+test('the chats say what is still waiting, keep a draft to its own person, and are read only when somebody wrote', () => {
+  for (const f of ['app/messages.tsx', 'app/profile.tsx']) {
+    const src = read(f);
+    assert.ok(src.includes('<ChatWaiting pending={'), f);
+    assert.match(src, /onSnapshot\(q, \{ includeMetadataChanges: true \}/, f);
+    assert.match(src, /hasNewFromThem\(snap, (myUid|uid)\) && AppState\.currentState === 'active'/, f);
+  }
+  const m = read('app/messages.tsx');
+  assert.match(m, /const text\s+= draft\.to === shownId \? draft\.text : '';/);
+  assert.match(m, /setDraft\(d => \(d\.to === chatId && d\.text\.trim\(\) \? d : \{ to: chatId, text: msg \}\)\);/, 'a failed one goes back to its own chat, and not over newer words');
+  assert.equal(read('app/profile.tsx').match(/recordingAudio\} \{cleanerVoice\.clock\}/g).length, 2);
+  assert.match(m, /recordingAudio\} \{voice\.clock\}/);
+});
+
+// ── Sign-up ─────────────────────────────────────────────────────────────────
+test('sign-up: the address decides the place, the phone is asked only without it, and a refusal stops nobody', async () => {
+  const reg = read('app/register.tsx');
+  const place = cut(reg, "    let coords: Awaited<ReturnType<typeof signUpPlace>> = null;", '\n    }\n    // No map service answered', 'the place');
+  const asks = place.slice(place.indexOf('device: async () => {'));
+  assert.equal(place.split('requestForegroundPermissionsAsync').length, 2);
+  assert.ok(asks.includes('requestForegroundPermissionsAsync') && asks.includes("return null;"));
+  assert.match(place, /if \(!coords\) \{\s*setLoading\(false\);\s*return Alert\.alert\(t\.error, trNow\('regPlaceMissing'\)\);/);
+  assert.doesNotMatch(reg, /locationRequiredTitle|locationFailedTitle/);
+  // Run as it is: a town in the table needs neither the network nor the phone.
+  const real = globalThis.fetch; let permission = 0;
+  globalThis.fetch = async () => { throw new Error('offline'); };
+  try {
+    const at = await signUpPlace({ address: 'הרצל 5, חיפה', town: 'חיפה', listed: jobUtils.CITY_COORDS['חיפה'], device: async () => { permission += 1; return null; } });
+    assert.deepEqual([at, permission], [{ lat: jobUtils.CITY_COORDS['חיפה'].lat, lng: jobUtils.CITY_COORDS['חיפה'].lng }, 0]);
+    assert.equal(await signUpPlace({ address: 'xx', town: '', device: async () => { permission += 1; return null; } }), null, 'refused, and nothing found: it is said');
+    assert.equal(permission, 1);
+  } finally { globalThis.fetch = real; }
+});
+
+test('sign-up: a price only for what she offers, by name; age and citizenship say who sees them', () => {
+  const reg = read('app/register.tsx');
+  assert.match(reg, /const missing = unpricedService\(types, servicePricing\);\s*if \(missing\) return Alert\.alert\(t\.error, trNow\('priceMissingFor', \{ service: label\(missing\) \}\)\);/);
+  assert.match(reg, /Object\.assign\(data, pricesToSave\(types, servicePricing\)\);/);
+  assert.doesNotMatch(reg, /setPrice\(|Number\(price\)/);
+  assert.equal(reg.match(/trNow\('onlyMgmtSees'\)/g).length, 2);
+  assert.equal(read('app/profile.tsx').match(/trNow\('onlyMgmtSees'\)/g).length, 2);
+});
+
+// ── Labels on Android 15 ────────────────────────────────────────────────────
+test('Android 15 breaks a line by the width React Native measured, in every language', async () => {
+  const require = createRequire(import.meta.url);
+  const plugin = require('../plugins/withSystemTypeface.js');
+  const cfg = plugin({ name: 'x', slug: 'x' });
+  const theme = { $: { name: 'AppTheme', parent: 'Theme.AppCompat.DayNight.NoActionBar' }, item: [{ $: { name: 'colorPrimary' }, _: '#fff' }] };
+  const out = await cfg.mods.android.styles({ ...cfg, modResults: { resources: { style: [theme] } }, modRequest: { nextMod: async (c) => c } });
+  const items = out.modResults.resources.style.find((x) => x.$.name === 'AppTheme').item.map((x) => [x.$.name, x._]);
+  assert.deepEqual(items, [['colorPrimary', '#fff'], ['android:useBoundsForWidth', 'false']]);
+});

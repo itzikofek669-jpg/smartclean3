@@ -167,7 +167,7 @@ export function repostCopyId(origId: string): string {
  *   'server'    — the server's copy of this job, live: it is back on the board
  *                 already, and the client is told so (ServerRepostedError).
  *   'duplicate' — another live copy of theirs (a second device, a second
- *                 press): "you already posted for this hour" (DuplicateJobError).
+ *                 press): it is up, and that is said (24.12.2026).
  *   'elsewhere' — the id is taken by a copy that was cancelled since (put back
  *                 and taken down again), or by a booking that is not theirs:
  *                 written under a new id, as before. The Worker writes nothing

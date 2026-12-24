@@ -119,6 +119,64 @@ export function withinWorkingHours(
   return h >= range.min - 1e-9 && h <= range.max + 1e-9;
 }
 
+/** What is being moved, and what was picked for it so far. */
+export interface MoveFrom {
+  /** The visit's own day and hour, now. */
+  ownDate: string;
+  ownTime: string;
+  /** The day and hour the other side asked for, when this window answers with another. */
+  askedDate?: string;
+  askedTime?: string;
+  /**
+   * The hour the person pressed in the list himself, '' until he has. In a
+   * window that answers with another time: the hour it shows.
+   */
+  chosen?: string;
+}
+
+/** The hours of a day that may be asked for: free, not the visit's own time, not the one just asked for. */
+export function hoursToMoveTo(day: DayChoice, m: MoveFrom): string[] {
+  return day.hours
+    .filter((h) => !h.busy && !(day.date === m.ownDate && h.time === m.ownTime) && !(day.date === m.askedDate && h.time === m.askedTime))
+    .map((h) => h.time);
+}
+
+/**
+ * The hour the window shows for a day (24.12.2026).
+ *
+ * It took the first free hour of the day, so a cleaning at 10:00 moved to
+ * another day was sent as 07:00, an hour nobody chose. On another day: the hour
+ * he picked himself, else the cleaning's own hour, else the free one nearest to
+ * it (the earlier of two). On the cleaning's own day its hour is no change:
+ * empty until he picks one, and "send" waits for it. Never a taken hour.
+ *
+ * An answer with another time keeps its own rule: the hour shown if it is free
+ * that day, else the one nearest to the hour that was asked for.
+ */
+export function movedHour(day: DayChoice, m: MoveFrom): string {
+  const free = hoursToMoveTo(day, m);
+  if (m.chosen && free.includes(m.chosen)) return m.chosen;
+  const nearest = (to: string) => {
+    const at = minutesOfTime(to) ?? 0;
+    const far = (t: string) => Math.abs((minutesOfTime(t) ?? 0) - at);
+    return [...free].sort((a, z) => far(a) - far(z))[0] ?? '';
+  };
+  if (m.askedTime) return nearest(m.askedTime);
+  if (day.date === m.ownDate) return '';
+  return free.includes(m.ownTime) ? m.ownTime : nearest(m.ownTime);
+}
+
+/**
+ * The day and hour the window opens on: the day that was asked for, else the
+ * visit's own day, while they still have an hour to give, else the first day
+ * that has. null when no day has.
+ */
+export function openingMove(days: DayChoice[], m: MoveFrom): { date: string; time: string } | null {
+  const open = days.filter((d) => d.works && hoursToMoveTo(d, m).length > 0);
+  const d = open.find((x) => x.date === m.askedDate) ?? open.find((x) => x.date === m.ownDate) ?? open[0];
+  return d ? { date: d.date, time: movedHour(d, m) } : null;
+}
+
 /** The first day with a free hour, and that hour — where the pickers open. */
 export function firstFree(days: DayChoice[]): { date: string; time: string } | null {
   for (const d of days) {

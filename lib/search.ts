@@ -34,7 +34,8 @@
 // is worse than showing one extra.
 //
 // Kept identical between the two products — shared-files.sha256 covers it.
-import { allCityNames } from './cityNames';
+import { allCityNames, bareText, foldText, otherTownNames, townNamed } from './cityNames';
+import { townOf } from './townName';
 
 /** The fields discovery search reads. Deliberately structural — the Cleaner
  *  type carries thirty more that have nothing to do with searching. */
@@ -58,53 +59,45 @@ export const DEFAULT_TRAVEL_KM = 30;
 
 /**
  * Text compared the way people type it: ״ and ", hyphens and spaces, קרית and
- * קריית, and case. The same folding lib/cityFromAddress applies to addresses —
- * repeated here rather than imported so this file compiles on its own for the
- * tests. Without it "תל-אביב" found nobody listed in "תל אביב".
+ * קריית, תקווה and תקוה, and case. Without it "תל-אביב" found nobody listed in
+ * "תל אביב". The folding itself is lib/cityNames foldText, the one the towns'
+ * names are read by.
  */
 export function normText(s: string | null | undefined): string {
-  return String(s ?? '')
-    // Letters apart from their marks: accents (Pardès, Césarée), Hebrew niqqud
-    // (but not the maqaf, a hyphen), the Devanagari dot, й/ё — each matches
-    // its plain spelling.
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f\u0591-\u05BD\u05BF-\u05C7]/g, '')
-    // The gershayim of a Hebrew abbreviation — the mark before a word's last
-    // letter, in ת"א, ראשל"צ, כ"ס — is kept, as one plain ": typed ״, ” or ",
-    // it is the same abbreviation. Dropping it made ת"א the letters תא, which
-    // also sit inside "קריית אתא" and at the start of "תאיר": the abbreviation
-    // found the wrong town's cleaners, and two letters of a name jumped the
-    // map to Tel Aviv.
-    // (Two apostrophes typed for it count as the same mark.)
-    .replace(/([\u05D0-\u05EA])(?:[״”“"]|''|׳׳)([\u05D0-\u05EA])(?![\u05D0-\u05EA])/g, '$1\uE000$2')
-    // Every other quote mark and apostrophe goes: ג'לג'וליה is גלגוליה, Be'er
-    // is Beer, Кір'ят and Кірʼят are one spelling.
-    .replace(/[״”“"׳’‘ʼ'`´]/g, '')
-    .replace(/\uE000/g, '"')
-    // Arabic: alef with or without hamza, final ya, ta marbuta, and the
-    // vowel marks and stretching that do not change a word.
-    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
-    .replace(/[\u064B-\u065F\u0670ـ]/g, '')
-    // Devanagari nukta (ज़ / ज), Russian ё.
-    .replace(/\u093C/g, '').replace(/ё/g, 'е').replace(/Ё/g, 'Е')
-    .replace(/[-־–]/g, ' ')
-    .replace(/קריית/g, 'קרית')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
+  return foldText(s);
 }
 
-/** Everything about a cleaner that free text is matched against. */
+/**
+ * A short text that matched after the folding: is it there as it was typed too?
+ * Under five letters a doubled yod is another word: a search for a provider
+ * called איילת listed everyone in אילת (review 24.12.2026).
+ */
+export function asTyped(raw: string | null | undefined, query: string): boolean {
+  if (normText(query).length >= 5) return true;
+  const plain = (s: string) => bareText(s).replace(/וו/g, 'ו');
+  const text = String(raw ?? '');
+  return plain(text).includes(plain(query)) || text.includes(query.trim());
+}
+
+/** Everything about a cleaner that free text is matched against, as she wrote it. */
+const ownText = (c: SearchableCleaner): string => [c.name, c.city, ...(c.workAreas ?? []), ...(c.services ?? [])]
+  .filter(Boolean)
+  .join(' ');
+
+/** The same, for comparing. */
 export function haystack(c: SearchableCleaner): string {
-  return normText([c.name, c.city, ...(c.workAreas ?? []), ...(c.services ?? [])]
-    .filter(Boolean)
-    .join(' '));
+  return normText(ownText(c));
 }
 
 /** Does the cleaner's own text answer this query? */
 export function textMatches(c: SearchableCleaner, query: string): boolean {
   const q = normText(query);
-  return !!q && haystack(c).includes(q);
+  if (!q) return false;
+  if (haystack(c).includes(q) && asTyped(ownText(c), query)) return true;
+  // Her town by another of its names: "Haifa" for one listed in חיפה, "תל אביב
+  // יפו" for תל אביב, and one who saved "Хайфа" found by חיפה (24.12.2026).
+  const town = townNamed(query);
+  return !!town && !!c.city && town === townOf(c.city);
 }
 
 /**
@@ -161,23 +154,82 @@ export function resolvePlace(
 ): (Place & { city: string }) | null {
   const q = normText(query);
   if (!q) return null;
+  // The town by any of its accepted names (lib/cityNames): פתח תקווה, תל אביב
+  // יפו, נצרת עלית and Хайфа found nothing, or another town (24.12.2026). When
+  // the text is also a cleaner's name, only as the table or the screen writes it.
+  const town = townNamed(query);
+  if (town && Object.prototype.hasOwnProperty.call(table, town)
+    && (otherLanguages || (normText(town) === q && asTyped(town, query)) || normText(nameOf(town)) === q)) return { city: town, ...table[town] };
   let partial: string | null = null;
   let partialLen = Infinity;
+  let also: string | null = null;
+  let alsoLen = Infinity;
   for (const city of Object.keys(table)) {
     const own = [city, nameOf(city)].map(normText).filter(Boolean);
-    const others = otherLanguages ? allCityNames(city).slice(1).map(normText).filter(Boolean) : [];
-    if (own.includes(q) || others.includes(q)) return { city, ...table[city] };
+    const { others, more } = otherLanguages ? spelled(city) : NO_NAMES;
+    // The table's own name for it, when lib/cityNames has not read it above. Not
+    // רינה for ריינה: that is a woman's name, one letter short of the town.
+    if ((own.includes(q) && (q.length >= 5 || q !== normText(city) || sameLetters(query, city))) || others.includes(q)) return { city, ...table[city] };
     // An abbreviation typed without its mark, when it is long enough to be
     // nothing else: ראשלצ is ראשל"צ. (Two bare letters — תא, כס — are not.)
     if (q.length >= 4 && own.some((n) => n.includes('"') && n.replace('"', '') === q)) return { city, ...table[city] };
     if (allowPartial && q.length >= 2) {
       // The shortest name that starts with the query, in whichever language.
       for (const n of [...own, ...(q.length >= 3 ? others : [])]) {
-        if (n.startsWith(q) && n.length < partialLen) { partial = city; partialLen = n.length; }
+        // Not the name itself: that was asked above, and רינה is not ריינה here either.
+        if (n.startsWith(q) && n !== q && n.length < partialLen && (n !== normText(city) || asTyped(city, query))) { partial = city; partialLen = n.length; }
       }
+      // The start of another spelling ("זיכר", "Petach T") only when no town's
+      // own name starts so: "כר" is כרמיאל, not כרכור.
+      if (q.length >= 3) for (const n of more) if (n.startsWith(q) && n.length < alsoLen) { also = city; alsoLen = n.length; }
     }
   }
-  return partial ? { city: partial, ...table[partial] } : null;
+  const found = partial ?? also;
+  return found ? { city: found, ...table[found] } : null;
+}
+
+/** The names of a town in the other languages, and its other spellings, folded once. */
+const NO_NAMES: { others: string[]; more: string[] } = { others: [], more: [] };
+const foldedNames = new Map<string, { others: string[]; more: string[] }>();
+function spelled(city: string): { others: string[]; more: string[] } {
+  let names = foldedNames.get(city);
+  if (!names) {
+    names = { others: allCityNames(city).slice(1).map(normText).filter(Boolean), more: otherTownNames(city).map(normText).filter(Boolean) };
+    foldedNames.set(city, names);
+  }
+  return names;
+}
+/** Written with the same letters, doubled ones too. */
+const sameLetters = (a: string, b: string): boolean => a.replace(/[^\u05D0-\u05EA]/g, '') === b.replace(/[^\u05D0-\u05EA]/g, '');
+
+/**
+ * The towns to offer under a field while one is typed: Hebrew keys of `known`,
+ * found by any of their names and spellings in any language, each town once.
+ * An exact name first, then those starting with the text (the town's own names
+ * before its other spellings: "קריי" is קריית שמונה before חיפה, for קריית
+ * חיים), then those containing it. The caller shows each in its reader's language, and an
+ * address keeps the Hebrew key (24.12.2026: the address field offered פתח
+ * תקוה to nobody who typed "פתח תקוו", and nothing at all to "Haif").
+ */
+export function suggestTowns(text: string, known: Record<string, unknown>, limit = 6): string[] {
+  const squeeze = (n: string) => n.replace(/[\s"]+/g, '');
+  const q = squeeze(normText(text));
+  if (!q) return [];
+  const named = townNamed(text);
+  const found: { city: string; rank: number }[] = [];
+  for (const city of Object.keys(known)) {
+    // The table's second key for a town leads to the first.
+    const one = townNamed(city);
+    if (one && one !== city && Object.prototype.hasOwnProperty.call(known, one)) continue;
+    const { others, more } = spelled(city);
+    const own = [normText(city), ...others].map(squeeze);
+    const also = more.map(squeeze);
+    const rank = city === named || own.includes(q) || also.includes(q) ? 0
+      : own.some((n) => n.startsWith(q)) ? 1 : also.some((n) => n.startsWith(q)) ? 2
+      : own.some((n) => n.includes(q)) ? 3 : also.some((n) => n.includes(q)) ? 4 : 5;
+    if (rank < 5) found.push({ city, rank });
+  }
+  return found.sort((a, b) => a.rank - b.rank).slice(0, limit).map((x) => x.city);
 }
 
 /**

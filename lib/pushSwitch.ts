@@ -1,9 +1,9 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
-import { doc, setDoc, updateDoc } from 'firebase/firestore';
+import { doc, updateDoc } from 'firebase/firestore';
 import { db } from './firebase';
-import { pushTokenRef, pushTokenDoc } from './pushTokenStore';
+import { keepPhoneToken } from './pushTokenStore';
 import { logError } from './logError';
 import { restoreDayBefore } from './dayBeforeReminder';
 
@@ -83,7 +83,7 @@ export async function turnPushOn(uid: string): Promise<PushOnResult> {
   // The private copy is the one the notification server reads: if it was not
   // written, the phone cannot be reached, and the switch must not say "on".
   try {
-    await setDoc(pushTokenRef(uid), pushTokenDoc(token), { merge: true });
+    await keepPhoneToken(uid, token);
   } catch (err) {
     logError('pushSwitch:private', err);
     return 'no-token';

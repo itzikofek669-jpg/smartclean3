@@ -1,11 +1,13 @@
-import { deleteField, doc, getDoc, runTransaction } from 'firebase/firestore';
+import { deleteField, doc, getDoc, getDocFromServer, runTransaction } from 'firebase/firestore';
 import { myBookingsAround } from './bookingsAround';
 import { whenCrossed } from './crossing';
 import { auth, db } from './firebase';
-import { bookingBusyWindow } from './jobUtils';
 import { occupiesCleanerTime } from './bookingActions';
-import { extensionBlockedAt, extensionRunsInto, type DayWindow } from './bookingSlot';
+import { bookingBusyWindow, extensionBlockedAt, extensionRunsInto, type DayWindow } from './bookingSlot';
 import { notify } from './notify';
+import { isOwnMark, markSent, ownSave } from './ownSave';
+import { SAVE_WAIT_MS } from './statusChange';
+import { within } from './within';
 import {
   extensionApproval, extensionDecline, extensionRequestOf, pendingExtension, sameExtension,
   type ExtensionRequest,
@@ -16,8 +18,12 @@ import {
  * What they contain is the shared lib/bookingAmount, and firestore.rules
  * checks exactly that. Each one reads the booking afresh in a transaction: the
  * card on screen can be a snapshot behind (an extension approved a moment ago
- * changes the hours and the rate the next one is priced at). The website does
- * the same in src/lib/jobExtension.ts.
+ * changes the hours and the rate the next one is priced at). The same file in
+ * both products.
+ *
+ * Each knows its own write by the time on it (lib/ownSave): saved and the answer
+ * lost, "more time" read as failed with the request on the booking, and the
+ * other side was not told (24.12.2026).
  */
 
 /** The request changed or went while the client was looking at it. */
@@ -81,33 +87,52 @@ async function nextJobAtApproval(b: any, extra: number): Promise<string | null> 
   return extensionBlockedAt(job, extra, her?.busySlots);
 }
 
+type Asked = { mark: string; asked: boolean };
+/** Asked for, and no answer came yet: when, for how long, and the client's last answer before it. */
+const unsureAsk = new Map<string, { at: string; hours: number; answered: string }>();
+/** Pressed again within this long, it is the same question. */
+const SAME_ASK_MS = 3 * 60_000;
+
 /** The provider asks for `extra` more hours. Throws ExtensionOverlapError when her next job is in the way. False when it may not be asked (any more). */
 export async function requestExtension(bookingId: string, extra: number): Promise<boolean> {
-  const next = await nextJobInTheWay(bookingId, extra);
+  const next = await within(SAVE_WAIT_MS, nextJobInTheWay(bookingId, extra));
   if (next) throw new ExtensionOverlapError(next);
   const ref = doc(db, 'bookings', bookingId);
-  const asked = await whenCrossed(() => runTransaction(db, async (tx) => {
+  const now = new Date();
+  const mark = (at: unknown) => `more|${bookingId}|${at}`;
+  const work = whenCrossed(() => runTransaction(db, async (tx): Promise<Asked | null> => {
     const cur = (await tx.get(ref)).data();
-    const req = cur ? extensionRequestOf(cur, extra) : null;
-    if (!req) return false;
+    // Asked by this press, or by the one before it that no answer came to. For
+    // other hours than these: that one stands, and these were not asked for.
+    const own = cur?.extRequest && isOwnMark(mark(cur.extRequest.at)) ? cur.extRequest : null;
+    if (own) return { mark: mark(own.at), asked: own.hours === extra };
+    // That one the client has answered already: not asked for a second time.
+    const last = unsureAsk.get(bookingId);
+    if (last && now.getTime() - Date.parse(last.at) < SAME_ASK_MS && !cur?.extRequest && cur?.extResult && cur.extResult.at !== last.answered) return { mark: mark(last.at), asked: last.hours === extra };
+    const req = cur ? extensionRequestOf(cur, extra, now) : null;
+    if (!req) return null;
     // The last answer goes with a new request: a "declined" left under a fresh
     // question would read as the answer to it.
     tx.update(ref, { extRequest: req, ...(cur?.extResult ? { extResult: deleteField() } : {}) });
-    return true;
+    markSent(mark(req.at));
+    unsureAsk.set(bookingId, { at: req.at, hours: extra, answered: String(cur?.extResult?.at ?? '') });
+    return { mark: mark(req.at), asked: true };
   }));
-  if (asked) void notify({ event: 'extension_requested', bookingId });
-  return asked;
+  const r = await ownSave(mark(now.toISOString()), work, () => { void notify({ event: 'extension_requested', bookingId }); },
+    async () => (await getDocFromServer(ref)).data()?.extRequest?.at === now.toISOString());
+  unsureAsk.delete(bookingId);
+  return !!r?.asked;
 }
 
 /** The provider takes her request back. False when there was none left to take. */
 export async function withdrawExtension(bookingId: string): Promise<boolean> {
   const ref = doc(db, 'bookings', bookingId);
-  return whenCrossed(() => runTransaction(db, async (tx) => {
+  return within(SAVE_WAIT_MS, whenCrossed(() => runTransaction(db, async (tx) => {
     const cur = (await tx.get(ref)).data();
     if (!cur?.extRequest) return false;
     tx.update(ref, { extRequest: deleteField() });
     return true;
-  }));
+  })));
 }
 
 /**
@@ -120,18 +145,29 @@ export async function answerExtension(bookingId: string, shown: ExtensionRequest
   const ref = doc(db, 'bookings', bookingId);
   // Her next job may have come in since she asked: then the extra hours are
   // refused here too, as when she asked (ExtensionOverlapError).
+  // Not once it is approved: the hours are on the job by then, and pressed again
+  // it would be asked about them a second time.
   if (approve) {
-    const at = await nextJobAtApproval((await getDoc(ref)).data(), shown.hours);
+    const at = await within(SAVE_WAIT_MS, getDoc(ref).then((x) => (sameExtension(pendingExtension(x.data()), shown) ? nextJobAtApproval(x.data(), shown.hours) : null)));
     if (at) throw new ExtensionOverlapError(at);
   }
+  const now = new Date();
+  const mark = (at: unknown) => `answer|${bookingId}|${at}`;
   // Again when the job changed in between: then it reads that the question is
   // gone and says so, where a refusal read as a fault.
-  await whenCrossed(() => runTransaction(db, async (tx) => {
+  const work = whenCrossed(() => runTransaction(db, async (tx) => {
     const cur = (await tx.get(ref)).data();
+    // Answered by this press, or by the one before it that no answer came to.
+    if (cur?.extResult && isOwnMark(mark(cur.extResult.at))) return { mark: mark(cur.extResult.at), status: cur.extResult.status };
     if (!cur || !sameExtension(pendingExtension(cur), shown)) throw new ExtensionChangedError();
-    const write = approve ? extensionApproval(cur) : extensionDecline(cur);
+    const write = approve ? extensionApproval(cur, now) : extensionDecline(cur, now);
     if (!write) throw new ExtensionChangedError();
     tx.update(ref, { ...write, extRequest: deleteField() });
+    markSent(mark(write.extResult.at));
+    return { mark: mark(write.extResult.at), status: write.extResult.status };
   }));
-  void notify({ event: 'extension_answered', bookingId });
+  const r = await ownSave(mark(now.toISOString()), work, () => { void notify({ event: 'extension_answered', bookingId }); },
+    async () => (await getDocFromServer(ref)).data()?.extResult?.at === now.toISOString());
+  // Approved by the press before, and declined by this one: the approval stands.
+  if (r.status !== (approve ? 'approved' : 'declined')) throw new ExtensionChangedError();
 }

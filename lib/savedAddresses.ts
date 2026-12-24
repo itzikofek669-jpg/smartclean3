@@ -24,6 +24,8 @@ import { auth, db } from './firebase';
 import { logError } from './logError';
 import { privateProfileRef } from './privateProfile';
 import { reconcile } from './profileFields';
+import { within } from './within';
+import { SAVE_WAIT_MS } from './statusChange';
 
 export const MAX_ADDRESSES = 5;
 
@@ -92,63 +94,78 @@ async function readLegacyLocal(): Promise<SavedAddress[]> {
   return [];
 }
 
+/** The saved list could not be read, so nothing may be written over it. */
+export class AddressesUnreadError extends Error {
+  constructor() { super('saved addresses: no answer'); this.name = 'AddressesUnreadError'; }
+}
+
 /**
- * Read the signed-in client's addresses.
+ * The signed-in client's addresses as they are stored, or an error: never an
+ * empty list that is only a failed read. Every change goes through here, since
+ * each one writes the whole list back. Read softly, one address added with no
+ * reception replaced the five that were there, on every device (24.12.2026).
  *
  * Migrates on first read: an account with nothing stored yet adopts whatever
  * the device or the web's flat `addresses` list holds, and writes it back in
  * the new shape.
  */
+async function readStrict(uid: string): Promise<SavedAddress[]> {
+  // The private half first; the public document only for an account whose
+  // addresses have not moved yet.
+  const [privSnap, pubSnap] = await Promise.all([
+    getDoc(privateProfileRef(uid)),
+    getDoc(doc(db, 'users', uid)),
+  ]);
+  // Not there, by the phone's own copy: no answer. By the server's: none saved.
+  if ([privSnap, pubSnap].some((s) => !s.exists() && s.metadata.fromCache)) throw new AddressesUnreadError();
+  const priv = privSnap.data() as any;
+  const pub = pubSnap.data() as any;
+  // Merged, not one or the other: an older build may have saved an address
+  // to the public copy since the move, and persist() below deletes it.
+  const data = {
+    savedAddresses: reconcile(pub?.savedAddresses, priv?.savedAddresses, 'savedAddresses'),
+    addresses: reconcile(pub?.addresses, priv?.addresses, 'addresses'),
+  };
+
+  const structured = data?.savedAddresses;
+  if (Array.isArray(structured) && structured.length) {
+    // Plus what the website booked at since: it writes the flat list only
+    // (src/lib/addresses rememberAddress). Read here as structured alone,
+    // those never showed in the app — and the app's next write rebuilt the
+    // flat list from this one and erased them (audit 22.11.2026). The same
+    // merge the website's loadSavedAddresses does.
+    const list = structured.map(normalise);
+    const flatList: string[] = Array.isArray(data?.addresses) ? data.addresses : [];
+    const extra = flatList.map((a) => String(a || '').trim())
+      .filter((a) => a && !list.some((x: SavedAddress) => x.address === a));
+    // A stable id from the address itself: delete and "set as primary" look
+    // an entry up by id after reading the list again, and an id made new on
+    // every read matched nothing (review 22.11.2026).
+    return withOnePrimary([...list, ...extra.map((a, i) => normalise({ address: a, id: `flat_${a}` }, i))].slice(0, MAX_ADDRESSES));
+  }
+
+  // Nothing structured yet. The web has been writing plain strings to
+  // `addresses` for a while, and the device may still hold a list.
+  const flat: string[] = Array.isArray(data?.addresses) ? data.addresses : [];
+  const merged = [...(await readLegacyLocal()), ...flat.map(normalise)];
+  const deduped = withOnePrimary(
+    merged.filter((a, i, all) => a.address && all.findIndex(b => b.address === a.address) === i)
+          .slice(0, MAX_ADDRESSES),
+  );
+  if (deduped.length) await persist(uid, deduped);
+  return deduped;
+}
+
+/** The list for a screen. */
 export async function getSavedAddresses(): Promise<SavedAddress[]> {
   const uid = auth.currentUser?.uid;
   if (!uid) return [];
   try {
-    // The private half first; the public document only for an account whose
-    // addresses have not moved yet.
-    const [privSnap, pubSnap] = await Promise.all([
-      getDoc(privateProfileRef(uid)),
-      getDoc(doc(db, 'users', uid)),
-    ]);
-    const priv = privSnap.data() as any;
-    const pub = pubSnap.data() as any;
-    // Merged, not one or the other: an older build may have saved an address
-    // to the public copy since the move, and persist() below deletes it.
-    const data = {
-      savedAddresses: reconcile(pub?.savedAddresses, priv?.savedAddresses, 'savedAddresses'),
-      addresses: reconcile(pub?.addresses, priv?.addresses, 'addresses'),
-    };
-
-    const structured = data?.savedAddresses;
-    if (Array.isArray(structured) && structured.length) {
-      // Plus what the website booked at since: it writes the flat list only
-      // (src/lib/addresses rememberAddress). Read here as structured alone,
-      // those never showed in the app — and the app's next write rebuilt the
-      // flat list from this one and erased them (audit 22.11.2026). The same
-      // merge the website's loadSavedAddresses does.
-      const list = structured.map(normalise);
-      const flatList: string[] = Array.isArray(data?.addresses) ? data.addresses : [];
-      const extra = flatList.map((a) => String(a || '').trim())
-        .filter((a) => a && !list.some((x: SavedAddress) => x.address === a));
-      // A stable id from the address itself: delete and "set as primary" look
-      // an entry up by id after reading the list again, and an id made new on
-      // every read matched nothing (review 22.11.2026).
-      return withOnePrimary([...list, ...extra.map((a, i) => normalise({ address: a, id: `flat_${a}` }, i))].slice(0, MAX_ADDRESSES));
-    }
-
-    // Nothing structured yet. The web has been writing plain strings to
-    // `addresses` for a while, and the device may still hold a list.
-    const flat: string[] = Array.isArray(data?.addresses) ? data.addresses : [];
-    const merged = [...(await readLegacyLocal()), ...flat.map(normalise)];
-    const deduped = withOnePrimary(
-      merged.filter((a, i, all) => a.address && all.findIndex(b => b.address === a.address) === i)
-            .slice(0, MAX_ADDRESSES),
-    );
-    if (deduped.length) await persist(uid, deduped);
-    return deduped;
+    return await readStrict(uid);
   } catch (err) {
     logError('savedAddresses:get', err);
     // Falling back to the device beats showing an empty list when the network
-    // is the only thing that failed.
+    // is the only thing that failed. To show only: a change reads again.
     return withOnePrimary(await readLegacyLocal());
   }
 }
@@ -167,17 +184,23 @@ async function persist(uid: string, list: SavedAddress[]): Promise<void> {
     addresses: list.map(a => a.address).filter(Boolean),
   }, { merge: true });
   batch.update(doc(db, 'users', uid), { savedAddresses: deleteField(), addresses: deleteField() });
-  await batch.commit();
+  // With no answer it is not waited for without end. It stays in the queue and
+  // may still land; it is the whole list, so sending it again does no harm.
+  await within(SAVE_WAIT_MS, batch.commit());
 }
 
-/** Add or update an address, most-recently-used first. */
+/**
+ * Add or update an address, most-recently-used first. Like every change below,
+ * says whether it was saved: a screen where it was asked for by hand tells the
+ * client when it was not.
+ */
 export async function upsertStructuredAddress(
   fields: Omit<SavedAddress, 'id' | 'isPrimary' | 'lastUsed'>,
-): Promise<void> {
+): Promise<boolean> {
   const uid = auth.currentUser?.uid;
-  if (!uid || !fields.address.trim()) return;
+  if (!uid || !fields.address.trim()) return false;
   try {
-    const list = await getSavedAddresses();
+    const list = await readStrict(uid);
     const existing = list.find(a => a.address === fields.address);
     let next: SavedAddress[];
     if (existing) {
@@ -191,17 +214,19 @@ export async function upsertStructuredAddress(
       ].slice(0, MAX_ADDRESSES);
     }
     await persist(uid, withOnePrimary(next));
+    return true;
   } catch (err) {
     logError('savedAddresses:upsert', err);
+    return false;
   }
 }
 
 /** Compatibility shim for callers holding only a formatted string. */
-export async function upsertAddress(address: string): Promise<void> {
+export async function upsertAddress(address: string): Promise<boolean> {
   const uid = auth.currentUser?.uid;
-  if (!uid || !address.trim()) return;
+  if (!uid || !address.trim()) return false;
   try {
-    const list = await getSavedAddresses();
+    const list = await readStrict(uid);
     const existing = list.find(a => a.address === address);
     if (existing) {
       // Only the string to go by, for an address already saved with its parts:
@@ -211,52 +236,65 @@ export async function upsertAddress(address: string): Promise<void> {
       await persist(uid, withOnePrimary(list.map(a => (a.id === existing.id
         ? { ...a, lastUsed: new Date().toISOString() }
         : a))));
-      return;
+      return true;
     }
   } catch (err) {
     logError('savedAddresses:upsert', err);
-    return;
+    return false;
   }
-  await upsertStructuredAddress({
+  return upsertStructuredAddress({
     address, city: '', street: address, floor: '', apt: '', isPrivate: false,
   });
 }
 
-export async function setPrimaryAddress(id: string): Promise<void> {
+export async function setPrimaryAddress(id: string): Promise<boolean> {
   const uid = auth.currentUser?.uid;
-  if (!uid) return;
+  if (!uid) return false;
   try {
-    const list = await getSavedAddresses();
+    const list = await readStrict(uid);
     await persist(uid, list.map(a => ({ ...a, isPrimary: a.id === id })));
+    return true;
   } catch (err) {
     logError('savedAddresses:setPrimary', err);
+    return false;
   }
 }
 
-export async function deleteAddressById(id: string): Promise<void> {
+export async function deleteAddressById(id: string): Promise<boolean> {
   const uid = auth.currentUser?.uid;
-  if (!uid) return;
+  if (!uid) return false;
   try {
-    const list = await getSavedAddresses();
+    const list = await readStrict(uid);
     await persist(uid, withOnePrimary(list.filter(a => a.id !== id)));
+    return true;
   } catch (err) {
     logError('savedAddresses:delete', err);
+    return false;
   }
 }
 
 /**
- * Replace the whole list.
+ * Write the places found for saved addresses back onto them, all at once —
+ * going through upsert one at a time would re-read and re-write the document
+ * for every entry.
  *
- * For the caller that geocodes saved addresses and writes lat/lng back onto
- * all of them at once — going through upsert one at a time would re-read and
- * re-write the document for every entry.
+ * Onto the list as it is stored, never in its place: what the caller holds may
+ * be the phone's old copy, read with no reception.
  */
-export async function replaceSavedAddresses(list: SavedAddress[]): Promise<void> {
+export async function placeSavedAddresses(found: readonly SavedAddress[]): Promise<boolean> {
   const uid = auth.currentUser?.uid;
-  if (!uid) return;
+  if (!uid) return false;
   try {
-    await persist(uid, withOnePrimary(list.slice(0, MAX_ADDRESSES)));
+    const list = await readStrict(uid);
+    const next = list.map((a) => {
+      const at = found.find((x) => x.address === a.address && typeof x.lat === 'number' && typeof x.lng === 'number');
+      return at && (a.lat !== at.lat || a.lng !== at.lng) ? { ...a, lat: at.lat, lng: at.lng } : a;
+    });
+    if (next.every((a, i) => a === list[i])) return true;
+    await persist(uid, withOnePrimary(next));
+    return true;
   } catch (err) {
-    logError('savedAddresses:replace', err);
+    logError('savedAddresses:place', err);
+    return false;
   }
 }

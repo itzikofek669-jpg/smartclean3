@@ -59,9 +59,9 @@ export async function isPhoneTaken(phone: string, exceptUid?: string): Promise<b
  * read of anyone else's profile.
  *
  * Returns true when the number is now ours (or already was), false when another
- * account holds it. An unreadable answer returns false: a phone number is only
- * ever changed by a deliberate edit, so asking the person to try again costs
- * one retry, while guessing "free" hands out a number that is taken.
+ * account holds it — the rules do not let its document be read, so that is a
+ * refusal. No answer is neither, and throws: offline, "this number is already
+ * registered, sign in to that account" was said of a free number (24.12.2026).
  *
  * Existing accounts are NOT backfilled — an index entry appears the first time
  * an account registers or edits its number. So this enforces uniqueness from
@@ -87,8 +87,9 @@ export async function claimPhone(phone: string, uid: string): Promise<boolean> {
       tx.set(ref, { uid, claimedAt: new Date().toISOString() });
       return true;
     });
-  } catch {
-    return false;
+  } catch (err) {
+    if ((err as { code?: string })?.code === 'permission-denied') return false;
+    throw err;
   }
 }
 

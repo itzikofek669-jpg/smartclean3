@@ -253,9 +253,11 @@ test('a street: the floor, the flat and the entrance are not sent', async () => 
   // A word that only begins like one is a street.
   assert.equal(await sent('Flatbush 5, רמת גן'), 'Flatbush 5, רמת גן');
   assert.equal(await sent('דירות הגן 5, רמת גן'), 'דירות הגן 5, רמת גן');
-  // The town goes into the query when the address does not name it as the table does.
+  // The town goes into the query once, by the table's name, however the address writes it.
   assert.equal(await sent('הרצל 5'), 'הרצל 5, רמת גן');
-  assert.equal(await sent('הרצל 5, תל-אביב', 'תל אביב'), 'הרצל 5, תל-אביב, תל אביב');
+  assert.equal(await sent('הרצל 5, תל-אביב', 'תל אביב'), 'הרצל 5, תל אביב');
+  assert.equal(await sent('Герцля 5, Рамат-Ган'), 'Герцля 5, רמת גן');
+  assert.equal(await sent('הרצל 5, פתח תקווה', 'פתח תקוה'), 'הרצל 5, פתח תקוה');
   assert.equal(await sent('הרצל 5 רמת גן'), 'הרצל 5 רמת גן');
   // A hundred characters of it, cut between characters, and the town after them.
   assert.equal(await sent(`${'א'.repeat(150)} 5`), `${'א'.repeat(100)}, רמת גן`);
@@ -267,7 +269,7 @@ test('a street: the floor, the flat and the entrance are not sent', async () => 
 // her hours, would pass every test above).
 test('the app sends by the rule, and its full-screen window opens only on "ring"', () => {
   const src = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
-  const send = src.slice(src.indexOf("const slot = { dateStr, startTime: `${hh}:${mm}`, hours: urgentHours, maxPrice: urgentMaxPrice };"));
+  const send = src.slice(src.indexOf("const slot = { dateStr: r.dateStr, startTime: r.startTime, hours: r.hours, maxPrice: r.maxPrice };"));
   assert.match(send.slice(0, 900), /const reach = urgentReach\(cData, km, slot, nowIL\);\s+if \(reach === 'no'\) continue;\s+notified\.push\(cd\.id\);\s+if \(reach === 'ring'\) ring\.push\(cd\.id\);/);
   // A provider whose place is a guess (the middle of her region) has no distance: km is null, and the rule says no.
   assert.match(src, /const at = getCoordsForCleaner\(cData\);\s+(?:\/\/[^\n]*\n\s*)*const km = jobAt && hasKnownPlace\(cData\) \? getDistanceKm\(jobAt\.lat, jobAt\.lng, at\.lat, at\.lng\) : null;\s+const reach = urgentReach\(cData, km, slot, nowIL\);/);
@@ -289,11 +291,11 @@ test('the app measures from the street: after the town, and rounded once', () =>
   // A town the table does not list: by name. Then the street in the town. The
   // app names itself to the services for both, by the one name.
   assert.match(src, /const asApp = \{ 'User-Agent': '[^']+' \};/);
-  assert.match(src, /const jobCity = cityFromAddress\(urgentAddress, CITY_COORDS\);\s+(?:\/\/[^\n]*\n\s*)*const asApp = [^\n]+\n\s+(?:\/\/[^\n]*\n\s*)*const jobTown = !jobCity \? null : CITY_COORDS\[jobCity\] \|\| await lookUpTown\(jobCity, asApp\);\s+(?:\/\/[^\n]*\n\s*)*const jobStreet = jobTown \? await lookUpStreet\(urgentAddress, jobCity, jobTown, asApp\) : null;\s+let jobAt: \{ lat: number; lng: number \} \| null = jobStreet \?\? jobTown \?\? userCoords;\s+(?:\/\/[^\n]*\n\s*)*if \(jobAt\) jobAt = \{ lat: publicCoord\(jobAt\.lat\), lng: publicCoord\(jobAt\.lng\) \};/);
+  assert.match(src, /const jobCity = cityFromAddress\(urgentAddress, CITY_COORDS\);\s+(?:\/\/[^\n]*\n\s*)*const asApp = [^\n]+\n\s+(?:\/\/[^\n]*\n\s*)*const jobTown = !jobCity \? null : CITY_COORDS\[jobCity\] \|\| await lookUpTown\(jobCity, asApp\);\s+(?:\/\/[^\n]*\n\s*)*const jobStreet = jobTown \? await lookUpStreet\(urgentAddress, jobCity, jobTown, asApp\) : null;\s+let jobAt: \{ lat: number; lng: number \} \| null = jobStreet \?\? jobTown \?\? \(coordsAreHome \? null : userCoords\);\s+(?:\/\/[^\n]*\n\s*)*if \(jobAt\) jobAt = \{ lat: publicCoord\(jobAt\.lat\), lng: publicCoord\(jobAt\.lng\) \};/);
   assert.equal(src.match(/lookUpStreet\(/g).length, 1);
   assert.equal(src.match(/lookUpTown\(/g).length, 1);
   // Nothing rounds the town or the street on its own: one rounding, of the one point, before it is stored.
-  const sending = src.slice(src.indexOf('const handleSendUrgent = async () => {'), src.indexOf('await reqBatch.commit();'));
+  const sending = src.slice(src.indexOf('const handleSendUrgent = async () => {'), src.indexOf('reqBatch.commit()'));
   assert.ok(sending.includes('const jobStreet = ') && sending.includes('...(jobAt ? { lat: jobAt.lat, lng: jobAt.lng } : {}),'));
   assert.deepEqual(sending.match(/publicCoord\([^)]*\)/g), ['publicCoord(jobAt.lat)', 'publicCoord(jobAt.lng)']);
 });
@@ -334,10 +336,10 @@ test('her own window has no place to measure from when hers is a guess', () => {
   // through the shape every other reader of her profile uses (lib/docShape,
   // 23.12.2026), with nothing of her private half folded in: a town named only
   // in her private address places her for nobody.
-  assert.match(src, /const unsubUserDoc = onSnapshot\(doc\(db, 'users', uid\), snap => \{\s+if \(snap\.exists\(\)\) \{\s+const raw = snap\.data\(\);/);
+  assert.match(src, /const unsubUserDoc = onSnapshot\(doc\(db, 'users', uid\), snap => \{\s+(?:if \(!roleSetupRef\.current\) [^\n]+\n\s+)?if \(snap\.exists\(\)\) \{\s+const raw = snap\.data\(\);/);
   assert.match(src, /\n\s+const data = shapeOwnProfile\(raw, \{\}\) as Record<string, any>;\n/);
   assert.equal(src.match(/const data = shapeOwnProfile\(/g).length, 1);
-  assert.match(src, /try \{ coords = getCoordsForCleaner\(data\); setMyCleanerCoords\(coords\); \} catch \(_\) \{\}\s+(?:\/\/[^\n]*\n\s*)*const placed = !!coords && hasKnownPlace\(data\);\s+setMyPlaceUnknown\(!placed\);\s+myUrgentProfileRef\.current = \{/);
+  assert.match(src, /try \{ coords = getCoordsForCleaner\(data\); setMyCleanerCoords\(coords\); \} catch \(_\) \{\}\s+(?:\/\/[^\n]*\n\s*)*const placed = !!coords && hasKnownPlace\(data\);\s+setMyPlaceUnknown\(!placed\);\s+const myPrice = shownPrice\(data\);\s+setMyPriceMissing\(myPrice === null\);\s+myUrgentProfileRef\.current = \{/);
   const mine = src.slice(src.indexOf('myUrgentProfileRef.current = {'), src.indexOf('myUrgentProfileRef.current = {') + 500);
   assert.match(mine, /\n\s+coords: placed \? coords : null,\n/);
   assert.equal(src.match(/myUrgentProfileRef\.current = \{/g).length, 1, 'written in one place');
@@ -362,7 +364,13 @@ test('the app asks her for her address under the search, as the website does, an
   const search = src.indexOf('placeholder={t.searchPlaceholder}');
   const map = src.indexOf('<View style={s.mapWrap}>');
   assert.ok(search > 0 && search < from && from < map);
-  assert.equal(src.slice(from + banner.length, map).replace(/\s+/g, ''), '</TouchableOpacity>)}', 'nothing between it and the map');
+  // Between it and the map only the same strip for a price that is missing (24.12.2026).
+  const price = src.indexOf("{myRole === 'cleaner' && myPriceMissing && (");
+  assert.ok(from < price && price < map);
+  assert.equal(src.slice(from + banner.length, price).replace(/\{\/\*[\s\S]*?\*\/\}|\s+/g, ''), '</TouchableOpacity>)}');
+  const second = src.slice(price, src.indexOf('</TouchableOpacity>', price));
+  assert.deepEqual(second.match(/#[0-9A-Fa-f]{3,8}\b/g), ['#FEF3C7', '#F59E0B', '#042C53', '#042C53'], 'the same colours');
+  assert.equal(src.slice(price + second.length, map).replace(/\s+/g, ''), '</TouchableOpacity>)}', 'nothing between it and the map');
   // The fallback in the code is the Hebrew text itself.
   assert.ok(src.includes(`(t as any).placeNeededSub ?? '${translations.he.placeNeededSub}'`));
 });
@@ -396,6 +404,27 @@ test('a street: a neighbouring town\'s street of the same name, inside the bound
   assert.deepEqual((await withFetch({ photon: { features: [at(34.7741, 32.0792, 'תל-אביב יפו')] } }, () => lookUpStreet('דיזנגוף 100, תל אביב', 'תל אביב', telAviv)))[0], { lat: 32.0792, lng: 34.7741 });
 });
 
+// A quarter, or one of two joined towns, is a name of the town now, and was cut
+// out of the question: "הרצל 10, קריית חיים" was asked as "הרצל 10, חיפה", and a
+// street of that name kilometres away was taken (review 24.12.2026).
+test('a street: the quarter it is written in is asked for, with the town after it', async () => {
+  const ask = async (address, town) => { const [, asked] = await withFetch({ photon: { features: [] } }, () => lookUpStreet(address, town, RAMAT_GAN)); return asked.length ? queryOf(asked) : null; };
+  for (const [address, town, q] of [
+    ['הרצל 10, קריית חיים', 'חיפה', 'הרצל 10, קריית חיים, חיפה'],
+    ['הרצל 10, קריית חיים, חיפה', 'חיפה', 'הרצל 10, קריית חיים, חיפה'],
+    ['שדרות ירושלים 60, יפו', 'תל אביב', 'שדרות ירושלים 60, יפו, תל אביב'],
+    ['Yefet 30, Jaffa', 'תל אביב', 'Yefet 30, Jaffa, תל אביב'],
+    ['הזית 3, צורן', 'קדימה-צורן', 'הזית 3, צורן, קדימה-צורן'],
+    ['הזית 3, כרכור, קומת קרקע', 'פרדס חנה-כרכור', 'הזית 3, כרכור, פרדס חנה-כרכור'],
+    // Another spelling of the same town is not a part of it: once, by its own name.
+    ['Герцля 5, Хайфа', 'חיפה', 'Герцля 5, חיפה'],
+    ['הרצל 5, פתח תיקווה', 'פתח תקוה', 'הרצל 5, פתח תקוה'],
+    ['הרצל 5, תל אביב יפו', 'תל אביב', 'הרצל 5, תל אביב'],
+    // The quarter and the town, and no street: nothing to ask.
+    ['קריית חיים, חיפה', 'חיפה', null], ['יפו', 'תל אביב', null], ['כרכור, קומה 2', 'פרדס חנה-כרכור', null],
+  ]) assert.equal(await ask(address, town), q, address);
+});
+
 // ── Where an address is: its street, else its town (lib/townLookup lookUpAddress) ──
 test('an address: a listed town asks only for the street; an unlisted one is found first', async () => {
   const house = { properties: { countrycode: 'IL', osm_key: 'building', osm_value: 'yes', housenumber: '25' }, geometry: { coordinates: [34.857, 32.329] } };
@@ -419,7 +448,9 @@ test('an address: a listed town asks only for the street; an unlisted one is fou
 
 test('the app\'s profile form stores a position with the address: the shared lookup first, the phone\'s own only after it', () => {
   const src = readFileSync(new URL('../app/profile.tsx', import.meta.url), 'utf8');
-  assert.match(src, /let at = cityGuess \? await lookUpAddress\(newAddress, cityGuess, listed, \{ 'User-Agent': '[^']+' \}\) : null;\s+if \(!at\) \{\s+try \{\s+const Location = await import\('expo-location'\);/);
-  assert.match(src, /if \(inIsrael\(hit\)\) at = hit;/);
-  assert.match(src, /if \(at\) \{ geoExtra\.lat = at\.lat; geoExtra\.lng = at\.lng; \}/);
+  // The rule both products share decides (lib/townLookup placeOnSave), and the phone's geocoder is asked only when it finds nothing.
+  assert.match(src, /await providerPlace\(\{\s*moved, address: newAddress, town: placeTown, stored: opened\.at, unsure: opened\.unsure,\s*townBefore: homeTown\(loadedAddressRef\.current, CITY_COORDS\) \|\| opened\.city,/);
+  const rule = readFileSync(new URL('../lib/phonePlace.ts', import.meta.url), 'utf8');
+  assert.match(rule, /await placeOnSave\(\{\s*\.\.\.p, listed: listedAt\(p\.town\),\s*headers: \{ 'User-Agent': '[^']+' \},\s*also: \(\) => phonePlace\(p\.address, p\.town\),/);
+  assert.match(rule, /if \(r\.place === 'clear'\) \{ fields\.lat = deleteField\(\); fields\.lng = deleteField\(\); \}\s+else if \(r\.place !== 'keep'\) \{ fields\.lat = r\.place\.lat; fields\.lng = r\.place\.lng; \}/);
 });

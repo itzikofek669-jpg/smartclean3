@@ -10,6 +10,7 @@ import * as jobBanner from '../.tsbuild/jobBanner.mjs';
 import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
 import * as payWays from '../.tsbuild/payWays.mjs';
 import * as docShape from '../.tsbuild/docShape.mjs';
+import * as within from '../.tsbuild/within.mjs';
 import { settleWords } from '../.tsbuild/settleWords.mjs';
 import { liveJob } from '../.tsbuild/liveJob.mjs';
 import { loadLib, mount, parts } from './drawn.mjs';
@@ -53,7 +54,7 @@ async function pay(b, { details = HER, doc = b, hold = false, open = async () =>
       './SettleSheet': { SettleSheet: 'SettleSheet' }, './buttonStyles': buttons, './firebase': { db: {} }, './LanguageContext': language,
       './logError': { logError: (where, err) => log.errors.push([where, String(err?.message)]) },
       './payDetails': { loadPayDetails: async () => { if (!details) throw new Error('offline'); return details; } },
-      './payWays': payWays, './settleWords': { settleWords }, './bookingSlot': bookingSlot, './docShape': docShape,
+      './payWays': payWays, './settleWords': { settleWords }, './bookingSlot': bookingSlot, './docShape': docShape, './within': within,
     }).PaySheet;
   }, { b, onClose: () => { log.closed++; }, onMarked: (m) => log.marked.push(m), onChat: (x) => log.chat.push(x.id), ...props });
   await rig.answered();

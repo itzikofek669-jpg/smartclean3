@@ -31,11 +31,22 @@
  * report and an insurance claim, which the admin screens printed as stored.
  */
 
+import { townNamed } from './cityNames';
+
 type Doc = Record<string, unknown>;
 
 const isPlain = (v: unknown): v is Doc => !!v && typeof v === 'object' && !Array.isArray(v);
-/** A Firestore Timestamp: some older documents store their times as one. */
-const isTimestamp = (v: unknown): boolean => isPlain(v) && typeof (v as { toDate?: unknown }).toDate === 'function';
+/** A moment stored as a Firestore Timestamp, or as milliseconds since 1970, as ISO text; '' when it is no real one. */
+function isoOf(v: unknown): string {
+  let at = NaN;
+  if (typeof v === 'number') at = v;
+  else if (isPlain(v) && typeof (v as { toDate?: unknown }).toDate === 'function') {
+    try { at = Number((v as { toDate: () => unknown }).toDate()); } catch { /* a map with a field of that name */ }
+  }
+  // From 2015, before anything was stored here (a 5 is no moment), and up to a
+  // year of four digits, as text sorts them.
+  return at >= 1420070400000 && at < 253402300800000 ? new Date(at).toISOString() : '';
+}
 
 interface Shape {
   /**
@@ -43,10 +54,19 @@ interface Shape {
    * map does, and any account can store one where a name belongs.
    */
   strings?: readonly string[];
-  /** Times: text, or a Timestamp, for the older documents that hold times as one. */
+  /**
+   * Times, always as ISO text. Some older documents hold one as a Timestamp or
+   * as milliseconds, and every list sorts them as text: one booking stored so
+   * left the other side's whole list loading for good (24.12.2026). One that
+   * is no real moment is dropped.
+   */
   times?: readonly string[];
+  /** Names and free text, always as text: a number as its text, a yes/no is none. */
+  texts?: readonly string[];
   /** Text where a number or a yes/no is printable as well; older builds wrote some that way. */
   loose?: readonly string[];
+  /** The town, by its one Hebrew name when it is one of ours (lib/cityNames): saved as "Haifa", no dictionary named it. */
+  towns?: readonly string[];
   /** Numbers, or a short numeric string (older builds wrote prices as text). */
   numbers?: readonly string[];
   booleans?: readonly string[];
@@ -65,7 +85,19 @@ function apply(raw: unknown, s: Shape): Doc {
   }
   for (const k of s.times ?? []) {
     const v = d[k];
-    if (v != null && typeof v !== 'string' && !isTimestamp(v)) drop(k);
+    if (v == null || typeof v === 'string') continue;
+    const at = isoOf(v);
+    if (at) d[k] = at; else drop(k);
+  }
+  for (const k of s.texts ?? []) {
+    const v = d[k];
+    if (v == null || typeof v === 'string') continue;
+    const text = asText(v);
+    if (text === undefined) drop(k); else d[k] = text;
+  }
+  for (const k of s.towns ?? []) {
+    const v = d[k];
+    if (typeof v === 'string' && v) d[k] = townNamed(v) || v;
   }
   for (const k of s.loose ?? []) {
     const v = d[k];
@@ -123,10 +155,12 @@ const JOB: Shape = {
     'createdAt', 'onwayAt', 'startedAt', 'finishedAt', 'busyFrom', 'busyUntil', 'reviewDeadline',
     'cancelledAt', 'takenAt', 'expiresAt', 'clientPaidAt', 'clientNoShowAt',
   ],
-  loose: [
+  texts: [
     'cleanerName', 'clientName', 'notes', 'publicNotes', 'payment', 'addrStreet', 'addrFloor',
-    'addrApt', 'phone', 'recurring', 'source', 'region', 'paymentMethod', 'takenByName',
+    'addrApt', 'phone', 'source', 'region', 'paymentMethod', 'takenByName',
   ],
+  loose: ['recurring'],
+  towns: ['addrCity'],
   numbers: [
     'hours', 'pricePerHour', 'total', 'seriesIndex', 'actualHours', 'actualTotal', 'origHours',
     'origTotal', 'cleanerRating', 'clientRating', 'price', 'maxPrice', 'clientPaidAmount',
@@ -147,6 +181,12 @@ export function shapeJob<T extends object>(raw: T): T {
     if (Array.isArray(d.seriesSkip)) d.seriesSkip = d.seriesSkip.filter((x) => typeof x === 'number');
     else delete d.seriesSkip;
   }
+  // A length no day holds: without it the booking runs the default hours
+  // (lib/bookingSlot). 1e308 of them made its end no date at all, and whoever
+  // opened the booking's screen lost it (24.12.2026).
+  for (const k of ['hours', 'actualHours', 'origHours']) {
+    if (d[k] != null && !(Number(d[k]) >= 0 && Number(d[k]) <= 24)) delete d[k];
+  }
   return d as T;
 }
 
@@ -156,7 +196,9 @@ const CLEANER: Shape = {
     // Still on the public half of older profiles; the admin console prints it and searches it.
     'email',
   ],
-  loose: ['phone', 'gender', 'experience'],
+  texts: ['phone', 'gender'],
+  loose: ['experience'],
+  towns: ['city'],
   numbers: ['rating', 'reviewCount', 'reviewsCount', 'price', 'maxDistance', 'lat', 'lng'],
   booleans: [
     'available', 'isMobile', 'hasPhoto', 'bringSupplies', 'showPhone', 'identityVerified',
@@ -198,7 +240,8 @@ export interface ChatThread {
 }
 
 const CHAT: Shape = {
-  strings: ['lastMessage', 'lastMessageAt', 'lastSenderUid'],
+  strings: ['lastMessage', 'lastSenderUid'],
+  times: ['lastMessageAt'],
   stringLists: ['participants', 'unreadBy', 'deletedFor'],
   maps: ['participantNames'],
 };
@@ -232,7 +275,8 @@ export function shapeChat(raw: unknown): Doc & ChatThread {
 const REVIEW: Shape = {
   // `name` and `clientName` are the app's older spellings of `authorName`;
   // `date` is an older `createdAt`.
-  strings: ['authorId', 'authorName', 'name', 'clientName', 'text', 'createdAt', 'date'],
+  strings: ['authorId', 'authorName', 'name', 'clientName', 'text'],
+  times: ['createdAt', 'date'],
 };
 
 /** A score of one to five stars, or undefined. */
@@ -320,6 +364,7 @@ const PRIVATE_TEXT = [
   'email', 'phone', 'city', 'address', 'street', 'floor', 'apt', 'apartment',
   'cleanerAddress', 'cleanerFloor', 'cleanerApt',
   'bitPhone', 'bitLink', 'payboxLink', 'bankName', 'bankNum', 'bankBranch', 'bankAccount',
+  'citizenship',
 ] as const;
 
 /**
@@ -343,6 +388,8 @@ export function shapePrivateProfile(raw: unknown): Doc {
     const v = raw[k];
     if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
   }
+  // Her age, a number as both forms store it (24.12.2026), or its text.
+  if ((typeof raw.age === 'number' && Number.isFinite(raw.age)) || (typeof raw.age === 'string' && raw.age.length <= 20)) out.age = raw.age;
   for (const k of ['addresses', 'savedAddresses']) {
     if (Array.isArray(raw[k])) out[k] = raw[k];
   }
@@ -364,7 +411,7 @@ export function shapePrivateProfile(raw: unknown): Doc {
  * translation switch, say) only as plain text, a number or a yes/no.
  */
 export function shapeOwnProfile(pub: unknown, priv: unknown): Doc {
-  const own: readonly string[] = [...PRIVATE_TEXT, 'lat', 'lng', 'addresses', 'savedAddresses', 'idPhotoB64'];
+  const own: readonly string[] = [...PRIVATE_TEXT, 'lat', 'lng', 'age', 'addresses', 'savedAddresses', 'idPhotoB64'];
   const rest: Doc = {};
   if (isPlain(priv)) {
     for (const [k, v] of Object.entries(priv)) {
@@ -379,7 +426,8 @@ export function shapeOwnProfile(pub: unknown, priv: unknown): Doc {
 function textFields(d: Doc, keys: readonly string[]): void {
   for (const k of keys) {
     if (d[k] == null) continue;
-    const v = asText(d[k]);
+    // A date saved as a Timestamp or as milliseconds is read as the date it is (24.12.2026).
+    const v = (/At$/.test(k) && isoOf(d[k])) || asText(d[k]);
     if (v === undefined) delete d[k]; else d[k] = v;
   }
 }
@@ -406,6 +454,31 @@ export function shapeReport<T extends object>(raw: T): T {
   textFields(d, REPORT_TEXT);
   if (d.resolved != null && typeof d.resolved !== 'boolean') delete d.resolved;
   return d as T;
+}
+
+/** Who filed a report, as the admin answers them. */
+export interface Reporter {
+  name: string;
+  phone: string;
+  email: string;
+  /** The account is not among the users any more. */
+  gone: boolean;
+  /** The account's code, kept small beside the name. */
+  code: string;
+}
+
+/**
+ * The account behind a report's `reportedBy`, looked up in the users the admin
+ * screen has loaded (24.12.2026): it printed the code alone, which the user
+ * search does not take. null while the users are still loading, or when the
+ * report names nobody: "deleted user" is not said on a guess.
+ */
+export function reporterOf(report: { reportedBy?: unknown } | null | undefined, users: readonly object[] | null | undefined): Reporter | null {
+  const code = asText(report?.reportedBy) ?? '';
+  if (!code || !users || users.length === 0) return null;
+  const u = users.find((x) => (x as Doc).uid === code || (x as Doc).id === code) as Doc | undefined;
+  const text = (v: unknown) => (asText(v) ?? '').trim();
+  return { name: text(u?.name), phone: text(u?.phone), email: text(u?.email), gone: !u, code };
 }
 
 /** What the admin screens print of an insurance claim (collection `insuranceRequests`), all of it text. */

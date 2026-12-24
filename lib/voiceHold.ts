@@ -18,6 +18,20 @@ export function heldLongEnough(startedAt: number, now: number): boolean {
   return startedAt > 0 && now - startedAt >= MIN_VOICE_MS;
 }
 
+/** Whole seconds recorded so far, never past the limit. */
+export function secondsHeld(startedAt: number, now: number, max: number): number {
+  return startedAt > 0 ? Math.min(max, Math.max(0, Math.floor((now - startedAt) / 1000))) : 0;
+}
+
+/**
+ * "0:12 / 0:30" in the red pill while recording, as on the website. Marked
+ * left to right: in Hebrew and Arabic the two times changed places.
+ */
+export function voiceClock(seconds: number, max: number): string {
+  const at = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  return `\u2066${at(seconds)} / ${at(max)}\u2069`;
+}
+
 /**
  * Android's stop answers with the recorder's status and leaves the file out
  * when the stop itself failed (expo-audio AudioRecorder.kt stopRecording). The

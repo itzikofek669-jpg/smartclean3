@@ -73,41 +73,65 @@ export function readCalendarRemovals(data: PushPayload): CalendarRemoval[] {
   return out;
 }
 
-/** A booking given another time, both sides agreed: `bookingDate` and `startTime` are the new ones. */
-export interface BookingMove { bookingId: string; bookingDate: string; startTime: string }
+/**
+ * A booking given another time, both sides agreed: `bookingDate` and `startTime`
+ * are the new ones. `uid`: whose phone it is for — the stored event ids are
+ * keyed per user; a push of a server before 24.12.2026 names nobody.
+ */
+export interface BookingMove { bookingId: string; bookingDate: string; startTime: string; uid?: string }
 
 /**
  * The bookings an approved move's push says were moved (reschedule_answer,
  * 23.12.2026): `moved` is "<id> <YYYY-MM-DD>", comma-separated, at most 30 — a
  * regular cleaning moved "from now on" moves several — and `startTime` the hour
  * of all of them. Each is checked by itself, and anything else is dropped. It
- * can only move a reminder this phone already has (lib/dayBeforeReminder).
+ * can only move what this phone already has: a reminder (lib/dayBeforeReminder)
+ * and, for the user it names, an event (lib/calendarSync moveInCalendar).
  */
 export function readBookingMoves(data: PushPayload): BookingMove[] {
   if (!data || typeof data !== 'object' || data.type !== 'booking_confirmed' || typeof data.moved !== 'string') return [];
   const startTime = typeof data.startTime === 'string' ? data.startTime.trim() : '';
   if (!/^\d{1,2}:\d{2}$/.test(startTime)) return [];
+  const uid = typeof data.uid === 'string' ? data.uid.trim() : '';
   return data.moved.split(',').slice(0, 30)
     .map(raw => /^([A-Za-z0-9_-]{1,120}) (\d{4}-\d{2}-\d{2})$/.exec(raw.trim()))
-    .flatMap(m => (m ? [{ bookingId: m[1], bookingDate: m[2], startTime }] : []));
+    .flatMap(m => (m ? [{ bookingId: m[1], bookingDate: m[2], startTime, ...(uid ? { uid } : {}) }] : []));
+}
+
+/** What was sent as JSON text, read; anything else as it is. */
+function opened(x: unknown): any {
+  if (typeof x !== 'string') return x;
+  try { return JSON.parse(x); } catch { return undefined; }
 }
 
 /**
  * Dig the notification's own `data` block out of what a background task is
  * handed.
  *
- * expo-notifications has moved this around between versions and it differs by
- * platform: Android's headless task gets the raw FCM message, iOS gets
- * something shaped like a Notification object, and a foreground listener hands
- * over a third shape again. None of that can be exercised without a device, so
- * every shape that has existed is accepted and the choice is made here, where
- * it can be tested, instead of inside the task where it cannot.
+ * The installed library (expo-notifications 57: RemoteMessageSerializer.java,
+ * BackgroundEventTransformer.swift) hands over the message as it came, and what
+ * our server sent is packed inside its `data`: as JSON text in `dataString`, on
+ * both systems, and in `body`, as text on Android and as an object on an iPhone.
+ * Neither was looked into, so no push ever took an event out or moved one while
+ * the app was closed (24.12.2026). It differs by platform and has moved around
+ * between versions, so the shapes of before are accepted too, and the choice is
+ * made here, where it can be tested, instead of inside the task where it cannot.
+ *
+ * Only what the server packed is opened. The `body` of a notification is the
+ * words on the screen, and a chat message may be written to read like a
+ * cancellation; a block with a type of its own is the whole message, whatever
+ * is in it.
+ *
+ * On Android a tap on a notification comes here as well (`actionIdentifier`), a
+ * day late perhaps, and would put the event back on the hour of then. The app is
+ * opening, and reads the booking itself.
  *
  * Unknown shape means null, and null means do nothing.
  */
 export function extractPushData(taskData: unknown): PushPayload {
   const seen = new Set<unknown>();
   let node: any = taskData;
+  const ours = (x: any) => typeof x?.type === 'string' && typeof x.bookingId === 'string';
 
   // Walk the known nestings, deepest-first, without looping forever on a
   // self-referential object.
@@ -116,16 +140,16 @@ export function extractPushData(taskData: unknown): PushPayload {
     seen.add(node);
 
     // A payload that already carries our marker is the answer.
-    if (typeof node.type === 'string' && typeof node.bookingId === 'string') {
-      return node as Record<string, unknown>;
-    }
+    if (ours(node)) return node as Record<string, unknown>;
+    if (typeof node.type === 'string' || 'actionIdentifier' in node) return null;
 
-    const next =
-      node.request?.content?.data
-      ?? node.notification?.request?.content?.data
-      ?? node.notification?.data
-      ?? node.content?.data
-      ?? node.data;
+    const content = node.request?.content ?? node.notification?.request?.content ?? node.content;
+    const packed = opened(content ? content.dataString
+      : typeof node.data?.type === 'string' ? undefined
+        : node.data?.dataString ?? node.data?.body);
+    if (packed && typeof packed === 'object') return ours(packed) ? packed as Record<string, unknown> : null;
+
+    const next = content?.data ?? node.notification?.data ?? node.data;
 
     if (next === undefined || next === node) return null;
     node = next;

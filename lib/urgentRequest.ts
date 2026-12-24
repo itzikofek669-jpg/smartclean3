@@ -225,25 +225,17 @@ export interface UrgentEditContext {
   alerted: string[];
   /** The ids this request has had, oldest first — the last one is the request being edited. */
   chain: string[];
-  /** Whose request it is, and when ✏️ was pressed (see liveUrgentEdit). */
-  owner: string;
-  at: number;
 }
-
-/**
- * The longest an ✏️ can stay in progress: the life of an urgent request. A
- * backstop only — the forms themselves end the edit when they close.
- */
-export const URGENT_EDIT_WINDOW_MS = 2 * 60 * 60 * 1000;
 
 const stringsOf = (v: unknown): string[] =>
   (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === 'string' && !!x);
 
 /**
- * Editing an urgent request withdraws it and sends a corrected one. To the
+ * An urgent request that is edited stays out until the corrected one is sent,
+ * which takes its place in one write (24.12.2026). To the
  * cleaners it is the same request with different details, not a second call:
  * whoever was alerted the first time is not alerted again — the change simply
- * shows on the request. This reads, from the request being withdrawn, who that
+ * shows on the request. This reads, from the request being replaced, who that
  * was and which request the corrected one continues.
  *
  * `pushedCleaners` is who was actually rung, and `alertedBefore` who had been
@@ -256,35 +248,14 @@ export function urgentEditContext(
   id: string,
   old: {
     pushedCleaners?: unknown; notifiedCleaners?: unknown; alertedBefore?: unknown;
-    editChain?: unknown; clientUid?: unknown;
+    editChain?: unknown;
   } | null | undefined,
-  now: number = Date.now(),
 ): UrgentEditContext {
   const rung = Array.isArray(old?.pushedCleaners) ? stringsOf(old?.pushedCleaners) : stringsOf(old?.notifiedCleaners);
   return {
     alerted: Array.from(new Set([...stringsOf(old?.alertedBefore), ...rung])),
     chain: [...stringsOf(old?.editChain), id].slice(-20),
-    owner: typeof old?.clientUid === 'string' ? old.clientUid : '',
-    at: now,
   };
-}
-
-/**
- * The ✏️ still in progress, if there is one — and it is the ONLY thing that
- * holds a push back. A request is the corrected one when it is sent from the
- * form ✏️ opened, in that sitting: each form drops the context when it closes,
- * so anything sent afterwards is a new request and rings everyone. This adds
- * the two checks a form cannot make for itself: the same account, and not
- * hours later.
- */
-export function liveUrgentEdit(
-  edit: UrgentEditContext | null | undefined,
-  uid: string | null | undefined,
-  now: number = Date.now(),
-): UrgentEditContext | null {
-  if (!edit || !uid || edit.owner !== uid) return null;
-  const age = now - edit.at;
-  return age >= 0 && age <= URGENT_EDIT_WINDOW_MS ? edit : null;
 }
 
 /**

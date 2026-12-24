@@ -3,6 +3,7 @@ import { Alert, Modal, TouchableOpacity, View } from 'react-native';
 import { T, useAppColors, useLanguage } from './LanguageContext';
 import { trNow } from './trNow';
 import { logError } from './logError';
+import { notSavedText } from './statusChange';
 import {
   EXTENSION_LIVE, canAskForExtension, extensionOptions, extensionTotal, lastExtensionAnswer,
   pendingExtension, type ExtensionRequest,
@@ -67,7 +68,7 @@ export function ExtensionAnswerBox({ b, req, onAnswered, onLater }: {
         Alert.alert(trNow('extAskTitle'), trNow('extNextJobClient', { time: err.at }));
       } else {
         logError('extension:answer', err);
-        Alert.alert(trNow('extAskTitle'), trNow('extAnswerFailed'));
+        Alert.alert(trNow('extAskTitle'), trNow(notSavedText(err) || 'extAnswerFailed'));
       }
     } finally {
       setBusy(false);
@@ -119,7 +120,7 @@ function ExtensionPicker({ b, open, onClose }: { b: any; open: boolean; onClose:
     } catch (err) {
       if (err instanceof ExtensionOverlapError) { Alert.alert(trNow('extPickTitle'), trNow('extNextJob', { time: err.at })); return; }
       logError('extension:request', err);
-      Alert.alert(trNow('extPickTitle'), trNow('extFailed'));
+      Alert.alert(trNow('extPickTitle'), trNow(notSavedText(err) || 'extFailed'));
     } finally {
       setBusy(false);
     }
@@ -199,7 +200,7 @@ export function ExtensionStrip({ b, forCleaner, allowAsk = true }: { b: any; for
     setBusy(true);
     try { await withdrawExtension(b.id); } catch (err) {
       logError('extension:withdraw', err);
-      Alert.alert(trNow('extPickTitle'), trNow('extFailed'));
+      Alert.alert(trNow('extPickTitle'), trNow(notSavedText(err) || 'extFailed'));
     } finally { setBusy(false); }
   };
 

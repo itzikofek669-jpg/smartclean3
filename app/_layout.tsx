@@ -3,16 +3,17 @@ import { AppState, Platform, View, StyleSheet, Alert, LogBox } from 'react-nativ
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import * as Notifications from 'expo-notifications';
+import * as SecureStore from 'expo-secure-store';
 import Constants from 'expo-constants';
-import { doc, getDoc, setDoc, updateDoc, collection, query, where, onSnapshot, runTransaction } from 'firebase/firestore';
-import { pushTokenRef, pushTokenDoc } from '../lib/pushTokenStore';
+import { doc, getDoc, collection, query, where, onSnapshot, runTransaction } from 'firebase/firestore';
+import { keepPhoneToken, cannotRing, tellCalendar } from '../lib/pushTokenStore';
 import { auth, db } from '../lib/firebase';
 import { getActiveChat } from '../lib/chatPresence';
 import { logError } from '../lib/logError';
 import { loadDemoMode } from '../lib/demoMode';
 import { fetchDetailsWhenReadable } from '../lib/bookingDetails';
 import { shapeChat } from '../lib/docShape';
-import { addBookingToCalendar, removeBookingFromCalendar, calendarSyncMessage, hasWarnedCalendar, markCalendarWarned, onCalendarGranted } from '../lib/calendarSync';
+import { addBookingToCalendar, removeBookingFromCalendar, calendarSyncMessage, hasWarnedCalendar, markCalendarWarned, onCalendarGranted, onCalendarKept, tidyCalendar } from '../lib/calendarSync';
 // Imported for its side effect as well as the helper: the background task is
 // defined at module scope there, and a cold start triggered by a push must find
 // it already defined. See lib/calendarTask.ts.
@@ -30,8 +31,15 @@ import { trNow } from '../lib/trNow';
 import { translateAccount } from '../lib/translateConsent';
 import { setupNotificationChannels, ensureNotificationChannels } from '../lib/notifChannels';
 import { authRedirect } from '../lib/authRoute';
+import { signUpHeld, useSignUpHeld } from '../lib/signUpHold';
 import { clearIntent } from '../lib/guestIntent';
 import { askRate } from '../lib/rateAsk';
+import { tellUrgentNews } from '../lib/urgentNews';
+import { listAnswer } from '../lib/listAnswer';
+import { tellUntold } from '../lib/notify';
+import { neverSent, dropUnsent } from '../lib/unsentBooking';
+import { addCancelSeen, cancelSeenKey, missedCancels, readCancelSeen } from '../lib/missedCancels';
+import { alertQueue } from '../lib/alertQueue';
 
 // Hide the Expo Go push-notification warnings (remote push isn't supported in
 // Expo Go since SDK 53; works in a real build). Avoids the red error overlay.
@@ -74,6 +82,10 @@ Notifications.setNotificationHandler({
 
 // ── ערוצי ההתראות באנדרואיד — נוצרים מיד אם חסרים, ושמם מתעדכן לשפה שנבחרה (LayoutDirection) ──
 ensureNotificationChannels();
+
+/** Alerts of the app are off in the phone's own settings, all or one kind: the server is told (lib/pushTokenStore, 24.12.2026). */
+const phoneIsSilent = (uid: string) => cannotRing(uid, async () => (await Notifications.getPermissionsAsync()).status === 'denied')
+  .catch(err => logError('layout:pushSilent', err));
 
 // ── רישום push token ושמירה ב-Firestore ──────────────────────────────────────
 async function registerPushToken(uid: string, waitedForProfile = false, quiet = false) {
@@ -120,7 +132,7 @@ async function registerPushToken(uid: string, waitedForProfile = false, quiet = 
       // so the address it goes to is kept current. Never a permission prompt
       // here, and the opt-out itself is left as it is.
       const { status } = await Notifications.getPermissionsAsync();
-      if (status !== 'granted') return;
+      if (status !== 'granted') { await phoneIsSilent(uid); return; }
       const projectId =
         Constants.expoConfig?.extra?.eas?.projectId ??
         (Constants as any).easConfig?.projectId ??
@@ -128,11 +140,7 @@ async function registerPushToken(uid: string, waitedForProfile = false, quiet = 
       if (!projectId) return;
       const offToken = (await Notifications.getExpoPushTokenAsync({ projectId }))?.data;
       if (!offToken) return;
-      const mine = await getDoc(pushTokenRef(uid)).catch(() => null);
-      if (!mine?.exists() || mine.data()?.token !== offToken) {
-        await setDoc(pushTokenRef(uid), pushTokenDoc(offToken), { merge: true })
-          .catch(err => logError('layout:pushTokenOff', err));
-      }
+      await keepPhoneToken(uid, offToken).catch(err => logError('layout:pushTokenOff', err));
       return;
     }
     const { status: existing } = await Notifications.getPermissionsAsync();
@@ -148,6 +156,7 @@ async function registerPushToken(uid: string, waitedForProfile = false, quiet = 
       // task still has work to do. It used to sit behind this return, so
       // anyone who declined the prompt never got background calendar removal.
       await registerCalendarPushTask().catch(() => {});
+      await phoneIsSilent(uid);
       return;
     }
 
@@ -182,15 +191,7 @@ async function registerPushToken(uid: string, waitedForProfile = false, quiet = 
     // above: until the rules that open `pushTokens` are deployed this write is
     // refused, and inside the transaction it took the profile write down with
     // it, so the device stopped registering at all.
-    if (wrote) {
-      // Written only when it is not already this phone's token: this now runs
-      // every time the app comes back to the front.
-      const mine = await getDoc(pushTokenRef(uid)).catch(() => null);
-      if (!mine?.exists() || mine.data()?.token !== token) {
-        await setDoc(pushTokenRef(uid), pushTokenDoc(token), { merge: true })
-          .catch(err => logError('layout:pushTokenPrivate', err));
-      }
-    }
+    if (wrote) await keepPhoneToken(uid, token).catch(err => logError('layout:pushTokenPrivate', err));
 
     // Only once a token exists: the background task has nothing to receive
     // before the server can address this device. Registering it here also means
@@ -252,8 +253,8 @@ export default function RootLayout() {
       // their board job hands it back. It had no case here, so tapping the
       // notification went nowhere at all.
       router.push('/profile');
-    } else if (data.type === 'admin_review_alert') {
-      // The admins' own alert (a low review): the admin screen. Not 'admin' —
+    } else if (data.type === 'admin_review_alert' || data.type === 'admin_report') {
+      // The admins' own alert (a low review, a new report): the admin screen. Not 'admin' —
       // that is a broadcast FROM the admin to everyone, and a client tapping it
       // was sent to /admin and bounced home (review 20.12.2026).
       router.push('/admin');
@@ -264,6 +265,19 @@ export default function RootLayout() {
       // home screen to take it (lib/rateAsk) — through the sign-in too, when there
       // is nobody signed in. Back to the home screen that is there, not a second one.
       askRate(String(data.bookingId), Date.now());
+      if (auth.currentUser) router.dismissTo('/home');
+      else router.navigate('/login' as any);
+    } else if (data.type === 'booking_no_answer' || data.type === 'booking_expired') {
+      // A request to one provider that got no answer (24.12.2026): that booking —
+      // among the active ones while its hour is ahead, in the history once it
+      // came, with the way to book again.
+      router.push({ pathname: '/profile', params: { section: data.type === 'booking_expired' ? 'history' : 'active', openBookingId: String(data.bookingId || '') } });
+    } else if (data.type === 'urgent_wait' || data.type === 'urgent_end') {
+      // The client's own urgent request nobody has taken (24.12.2026): the
+      // waiting card, or the "when" card once its hour came. Asked of the home
+      // screen as the rating above is, and before the 'urgent' case below, which
+      // is the provider's.
+      tellUrgentNews(data.type === 'urgent_wait' ? 'wait' : 'end', Date.now());
       if (auth.currentUser) router.dismissTo('/home');
       else router.navigate('/login' as any);
     } else if (typeof data.type === 'string' && data.type.startsWith('booking_')) {
@@ -322,8 +336,10 @@ export default function RootLayout() {
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
+      void tellUntold(true); // an approval the server did not hear of (lib/notify)
       const uid = auth.currentUser?.uid;
       if (!uid || pushRegisteredFor.current !== uid) return;
+      void phoneIsSilent(uid); // at once: whoever has just switched the alerts off may not come back in ten minutes
       if (Date.now() - pushRefreshedAt.current < 10 * 60 * 1000) return;
       pushRefreshedAt.current = Date.now();
       void registerPushToken(uid, false, true);
@@ -346,8 +362,10 @@ export default function RootLayout() {
       setAuthUser(user);
       translateAccount(user?.uid ?? null);
       if (user) {
+        void tellUntold(true);
         // פעם אחת לכל חשבון, לא בכל הרשמה מחדש של המאזין.
-        if (pushRegisteredFor.current !== user.uid) {
+        // Nor before a sign-up has its profile (the effect below, lib/signUpHold).
+        if (pushRegisteredFor.current !== user.uid && !signUpHeld()) {
           pushRegisteredFor.current = user.uid;
           registerPushToken(user.uid);
           // The calendar offer is made from the home screen, after the first-run
@@ -360,6 +378,21 @@ export default function RootLayout() {
     return unsubAuth;
   }, []);
 
+  const signingUp = useSignUpHeld();
+  useEffect(() => {
+    if (signingUp || !authUser || pushRegisteredFor.current === authUser.uid) return;
+    pushRegisteredFor.current = authUser.uid;
+    registerPushToken(authUser.uid);
+  }, [signingUp, authUser]);
+
+  // The website on this phone offers no calendar of its own while the app keeps
+  // it (lib/pushTokenStore tellCalendar, 24.12.2026).
+  const calendarOf = signingUp ? undefined : authUser?.uid;
+  useEffect(() => {
+    if (!calendarOf) return;
+    return onCalendarKept(kept => { tellCalendar(calendarOf, kept).catch(err => logError('layout:calendarKept', err)); });
+  }, [calendarOf]);
+
   // ── Auth routing ──────────────────────────────────────────────────────────
   // Only the redirect depends on the route, and a redirect is cheap.
   //
@@ -370,7 +403,7 @@ export default function RootLayout() {
   // protected screen was left sitting on it. setReady(true) is the render that
   // has to bring us back here (`shown`, which follows it).
   useEffect(() => {
-    if (!shown) return;
+    if (!shown || signingUp) return;
     // '/' is the visitor's home since 22.12.2026 (the client home, signed out,
     // as on the website), and the sign-in form is '/login' — lib/authRoute.
     // Signed out from a gate's "back to sign-in": '/login' (setSignedOutTo).
@@ -387,7 +420,7 @@ export default function RootLayout() {
     if (router.canDismiss()) router.dismissAll();
     if (to === '/admin') clearIntent(); // an order a visitor started is a client's, never an admin's
     router.replace(to as any); // '/login' is not in the generated route types until they regenerate
-  }, [shown, authUser, segments]);
+  }, [shown, signingUp, authUser, segments]);
 
   // ── סנכרון יומן — גלובלי, בכל מסך ──────────────────────────────────────────
   //
@@ -425,7 +458,28 @@ export default function RootLayout() {
     // Each listener's latest bookings, to write in when calendar access arrives.
     const lastDocs: Record<'client' | 'cleaner', any[]> = { client: [], cleaner: [] };
 
-    const sync = (b: any, role: 'client' | 'cleaner', initial = false) => {
+    // One event for each cleaning (lib/calendarSync tidyCalendar): once both
+    // lists have the server's answer and their events are in, and again when one
+    // was written or given another time.
+    const answered = new Set<'client' | 'cleaner'>();
+    let tidyDue = false;
+    let underway = 0;
+    const tidy = (work: Promise<unknown>[], uid: string, always: boolean) => {
+      if (always) tidyDue = true;
+      underway++;
+      void Promise.all(work).then(done => {
+        underway--;
+        const me = auth.currentUser?.uid;
+        if (me === uid && (done.includes('moved') || done.includes('added'))) tidyDue = true;
+        if (!me || !tidyDue || underway || answered.size < 2) return;
+        tidyDue = false;
+        void tidyCalendar(me, [...lastDocs.client, ...lastDocs.cleaner]);
+      });
+    };
+
+    /** What became of its event, once that is known (`tidy`). */
+    const sync = (b: any, role: 'client' | 'cleaner', initial = false): Promise<unknown> => {
+      let work: Promise<unknown> = Promise.resolve();
       if (b?.status === 'confirmed') {
         // The private half first. This listener reads raw bookings, which since
         // the address split carry no street; and addBookingToCalendar dedupes
@@ -435,9 +489,17 @@ export default function RootLayout() {
         // The client's day-before reminder: set now that it is agreed, and it
         // moves with the booking (lib/dayBeforeReminder, 23.12.2026).
         if (role === 'client') void followDayBefore(b, whole);
-        whole
-          .then(full => addBookingToCalendar(full, { role }))
+        const added = whole.then(full => {
+          // As it is now. Given another time while its address was on the way, the
+          // older answer came last and put the event back on the old hour; called
+          // off, or the account changed, it is not written at all.
+          const now = lastDocs[role].find(x => x.id === b.id);
+          return now?.status === 'confirmed' ? addBookingToCalendar({ ...full, ...now, address: full.address }, { role }) : null;
+        });
+        work = added.catch(() => null);
+        added
           .then(async res => {
+            if (!res) return;
             if (res === 'bad-slot' || res === 'no-id') {
               logError('layout:calendarSlot', { id: b.id, bookingDate: b.bookingDate, startTime: b.startTime, res });
               return;
@@ -494,6 +556,7 @@ export default function RootLayout() {
             .catch(err => logError('layout:calendarRemove', err));
         }
       }
+      return work;
     };
 
     /**
@@ -509,7 +572,11 @@ export default function RootLayout() {
      * they are, and skips their own cancellations — they pressed the button.
      */
     const seenCancelled = new Set<string>();
-    let firstSnapshot = true;
+    // One window after the other (lib/alertQueue): Android shows one at a time, and
+    // of three cleanings called off she read of the last.
+    const notices = alertQueue((n, closed, lost) => Alert.alert(
+      n.title, n.body, [{ text: trNow('gotItBtn'), onPress: closed }], { onDismiss: lost },
+    ));
 
     // Visits of a regular cleaning the client called off together
     // (series_cancel): one notice for all of them, not one per visit.
@@ -519,25 +586,73 @@ export default function RootLayout() {
     let seriesTimer: ReturnType<typeof setTimeout> | undefined;
     const flushSeriesNotices = () => {
       seriesTimer = undefined;
-      for (const visits of seriesBatch.values()) {
-        const sorted = [...visits].sort((a, z) => `${a.bookingDate}T${a.startTime}`.localeCompare(`${z.bookingDate}T${z.startTime}`));
-        const dates = sorted.map(v => `${formatCancelDate(v.bookingDate)}${v.startTime ? ` ${v.startTime}` : ''}`).join('\n');
-        Alert.alert(
-          sorted.length === 1 ? trNow('serOneGone') : trNow('serNGone', { n: sorted.length }),
-          `${trNow('serWhoCancelled', { name: sorted[0].clientName || trNow('clientWord') })}\n${dates}\n\n${trNow(sorted.some(v => v.seriesCancelAll === true) ? 'serEndedFreedSub' : 'serFreedSub')}`,
-          [{ text: trNow('gotItBtn') }],
-        );
-      }
+      const uid = auth.currentUser?.uid ?? '';
+      for (const visits of seriesBatch.values()) tellSeries(visits, uid);
       seriesBatch.clear();
     };
+    const tellSeries = (visits: any[], uid: string) => {
+      const sorted = [...visits].sort((a, z) => `${a.bookingDate}T${a.startTime}`.localeCompare(`${z.bookingDate}T${z.startTime}`));
+      const dates = sorted.map(v => `${formatCancelDate(v.bookingDate)}${v.startTime ? ` ${v.startTime}` : ''}`).join('\n');
+      notices.add({
+        title: sorted.length === 1 ? trNow('serOneGone') : trNow('serNGone', { n: sorted.length }),
+        body: `${sorted[0].cancelledBy === 'admin' ? byAdmin(sorted[0]) : trNow('serWhoCancelled', { name: sorted[0].clientName || trNow('clientWord') })}\n${dates}\n\n${trNow(sorted.some(v => v.seriesCancelAll === true) ? 'serEndedFreedSub' : 'serFreedSub')}`,
+        read: () => told(uid, visits),
+      });
+    };
+    // The management called it off, not the client (24.12.2026).
+    const byAdmin = (b: any) => trNow('cancelledByMgmt', { name: b.clientName ? ` — ${b.clientName}` : '' });
 
-    const noticeForCleaner = (b: any) => {
+    // What was told on this phone, by account (lib/missedCancels): one read or
+    // write of it after another.
+    let toldWork: Promise<void> = Promise.resolve();
+    const withTold = (uid: string, change: (seen: string[] | null) => string[]) => {
+      toldWork = toldWork.then(async () => {
+        const k = cancelSeenKey(uid);
+        const seen = readCancelSeen(await SecureStore.getItemAsync(k));
+        await SecureStore.setItemAsync(k, JSON.stringify(change(seen)));
+      }).catch(err => logError('layout:toldCancelled', err));
+    };
+    // Told once its window was closed, and not before: the app closed under it, it
+    // is said again at the next opening.
+    const told = (uid: string, rows: any[]) => withTold(uid, seen => addCancelSeen(seen, rows.map(b => String(b.id))));
+    // The server's first answer: what was called off while the app was closed,
+    // with its hour still ahead and not yet told here. It was all taken as
+    // known, and she could set out for a job that was off (24.12.2026).
+    const tellMissed = (rows: any[], uid: string) => withTold(uid, seen => {
+      const missed = missedCancels(rows, seen);
+      if (auth.currentUser?.uid !== uid) return seen ?? [];
+      // The soonest cleaning is read first, and how many more there are, last.
+      missed.tell.forEach(g => { if (g[0].seriesCancel) tellSeries(g, uid); else tellOne(g[0], uid); });
+      if (!seen) return missed.seen;
+      const inWindows = new Set(missed.tell.flat().map(b => String(b.id)));
+      const unread = missed.seen.filter(id => !seen.includes(id));
+      const rest = unread.filter(id => !inWindows.has(id));
+      if (missed.more) {
+        notices.add({ title: '', body: trNow('cancelledMoreToo', { n: missed.more }), read: () => told(uid, rest.map(id => ({ id }))) });
+      }
+      return missed.seen.filter(id => !unread.includes(id));
+    });
+
+    // Sent with no reception, and the app was closed before it left the phone
+    // (lib/unsentBooking): the client was waiting for a cleaning nobody had heard of.
+    const tellNeverSent = async (uid: string) => {
+      for (const x of await neverSent(uid)) {
+        if (auth.currentUser?.uid !== uid) return;
+        notices.add({
+          title: '',
+          body: trNow(x.name ? 'bookNeverSent' : 'postNeverSent', { name: x.name, date: formatCancelDate(x.date), time: x.time }),
+          read: () => { void dropUnsent(x.id); },
+        });
+      }
+    };
+
+    const noticeForCleaner = (b: any, first: boolean, uid: string) => {
       if (b?.status !== 'cancelled' || b?.cancelledBy === 'cleaner') return;
       if (seenCancelled.has(b.id)) return;
       seenCancelled.add(b.id);
-      // The first snapshot is history, not news — announcing it would replay
-      // every past cancellation on every launch.
-      if (firstSnapshot) return;
+      // The first answer is history, not news — announcing it all would replay
+      // every past cancellation on every launch (tellMissed says what is not).
+      if (first) return;
       if (b.seriesCancel) {
         const g = seriesBatch.get(b.seriesCancel) ?? [];
         g.push(b);
@@ -546,40 +661,53 @@ export default function RootLayout() {
         seriesTimer = setTimeout(flushSeriesNotices, 1500);
         return;
       }
+      tellOne(b, uid);
+    };
+    const tellOne = (b: any, uid: string) => {
       const when = b.bookingDate
         ? `${formatCancelDate(b.bookingDate)}${b.startTime ? ` ${b.startTime}` : ''}`
         : '';
-      Alert.alert(
-        trNow('clientCancelledTitle'),
-        trNow('clientCancelledBody', { name: b.clientName ? ` — ${b.clientName}` : '' })
+      notices.add({
+        title: trNow('clientCancelledTitle'),
+        body: (b.cancelledBy === 'admin' ? byAdmin(b) : trNow('clientCancelledBody', { name: b.clientName ? ` — ${b.clientName}` : '' }))
         + (when ? `\n${when}` : '')
         + '\n' + trNow('slotFreedInCalendar'),
-        [{ text: trNow('gotItBtn') }],
-      );
+        read: () => told(uid, [b]),
+      });
     };
 
     const watch = (field: 'clientUid' | 'cleanerId', role: 'client' | 'cleaner', uid: string) => {
-      // This listener's own first answer is history, not news.
-      let initial = true;
+      // This listener's own first answer is history, not news — the server's, not
+      // the phone's empty copy (lib/listAnswer): opened with no reception, every
+      // old cancellation opened a window once the connection was back.
+      let heard = false;
       return onSnapshot(
         // No orderBy: pairing a where with an orderBy on another field needs a
         // composite index this project does not have, and the query would fail
         // outright. Order is irrelevant here anyway.
         query(collection(db, 'bookings'), where(field, '==', uid)),
+        { includeMetadataChanges: true },
         snap => {
+          const kind = listAnswer(heard, snap);
+          if (kind === 'same') return;
+          if (kind !== 'cache') heard = true;
+          const first = kind === 'first';
+          const work: Promise<unknown>[] = [];
           lastDocs[role] = [];
           snap.docs.forEach(d => {
             // The document's own id last: a stored `id` must not stand in for it (23.12.2026,
             // test/docIds.test.mjs).
             const b = { ...(d.data() as any), id: d.id };
             lastDocs[role].push(b);
-            sync(b, role, initial);
+            if (kind === 'cache') return;
+            work.push(sync(b, role, first));
             // Only on the cleaner's own listener — on the client's, they are
             // the one who cancelled.
-            if (role === 'cleaner') noticeForCleaner(b);
+            if (role === 'cleaner') noticeForCleaner(b, first, uid);
           });
-          initial = false;
-          if (role === 'cleaner') firstSnapshot = false;
+          if (first) answered.add(role);
+          if (kind !== 'cache') tidy(work, uid, first);
+          if (role === 'cleaner' && first) tellMissed(lastDocs.cleaner, uid);
         },
         err => {
           logError(`layout:${role}Bookings`, err);
@@ -596,10 +724,12 @@ export default function RootLayout() {
       removedCancelled.clear();
       lastDocs.client = [];
       lastDocs.cleaner = [];
+      answered.clear();
+      tidyDue = false;
       if (seriesTimer) clearTimeout(seriesTimer);
       seriesTimer = undefined;
       seriesBatch.clear();
-      firstSnapshot = true;
+      notices.clear();
       // `warned` belongs in that list too, and was missing from it. The stored
       // marks are scoped per uid (see warnKey in lib/calendarSync), but this
       // in-memory flag lives for the whole process — so after A signed out and
@@ -611,6 +741,11 @@ export default function RootLayout() {
       if (!user) return;
       unsubClient = watch('clientUid', 'client', user.uid);
       unsubCleaner = watch('cleanerId', 'cleaner', user.uid);
+      void tellNeverSent(user.uid);
+    });
+    // Opened with no reception, there was nobody to ask: again when the app is back in front.
+    const backInFront = AppState.addEventListener('change', state => {
+      if (state === 'active' && auth.currentUser) void tellNeverSent(auth.currentUser.uid);
     });
 
     // Calendar access given while the app runs (a card's "add to calendar",
@@ -622,17 +757,19 @@ export default function RootLayout() {
       // A cancelled one is removed again directly: its first attempt, made
       // without access, failed — and removedCancelled would skip it for good
       // (review 18.12.2026). Removing an event that is not there does nothing.
+      const work: Promise<unknown>[] = [];
       (['client', 'cleaner'] as const).forEach(role => lastDocs[role].forEach(b => {
         if (b?.status === 'cancelled') {
           removeBookingFromCalendar(b.id, b, { sweep: false })
             .catch(err => logError('layout:calendarRemove', err));
         } else {
-          sync(b, role, true);
+          work.push(sync(b, role, true));
         }
       }));
+      tidy(work, auth.currentUser?.uid ?? '', true);
     });
 
-    return () => { offGranted(); unsubAuth(); unsubClient?.(); unsubCleaner?.(); };
+    return () => { offGranted(); backInFront.remove(); unsubAuth(); unsubClient?.(); unsubCleaner?.(); };
   }, []);
 
   // ── פופ-אפ הודעה חדשה — גלובלי (בכל מסך), ללא תלות בהתראות פוש ──────────────
@@ -647,7 +784,11 @@ export default function RootLayout() {
       if (!user) return;
       const uid = user.uid;
       const qChats = query(collection(db, 'chats'), where('participants', 'array-contains', uid));
-      chatUnsub = onSnapshot(qChats, snap => {
+      chatUnsub = onSnapshot(qChats, { includeMetadataChanges: true }, snap => {
+        // Known is what the server first answered with, not the phone's empty copy
+        // (lib/listAnswer, 24.12.2026): an old message popped up as a new one.
+        const kind = listAnswer(inited, snap);
+        if (kind === 'same' || kind === 'cache') return;
         // Every field at its type (lib/docShape): any account can plant a thread.
         const docs = snap.docs.map(d => ({ ...shapeChat(d.data()), id: d.id }));
         if (!inited) {

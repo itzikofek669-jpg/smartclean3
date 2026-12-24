@@ -1,0 +1,86 @@
+import { normalizePhone } from './validate';
+
+/**
+ * What the profile's edit form saves: only what was changed in it (24.12.2026).
+ *
+ * The form wrote every field on every save, with the days of the week taken
+ * from the screen behind it. Opened with no connection that screen held no days,
+ * and a save of a phone number wrote "works on no day" over seven days of hours.
+ * Now the form is turned into fields twice, as it opened and as it is now, and
+ * the difference is saved. A field emptied on purpose differs, and is saved
+ * empty.
+ *
+ * The position, the prices and the payment details have rules of their own
+ * (lib/townLookup placeOnSave, lib/providerPrice priceEdit, lib/payForm).
+ */
+export interface EditForm {
+  name: string; phone: string;
+  /** The town as it is stored, in Hebrew. A client's; a provider's comes from the address. */
+  city: string;
+  street: string; floor: string; apt: string; isPrivate: boolean;
+  bio: string; types: string[]; payment: string[]; workAreas: string[]; languages: string[];
+  bringSupplies: boolean; isMobile: boolean;
+  age: string; citizenship: string; experience: string; maxDistance: string;
+  cleanerAddress: string;
+}
+
+/** A client's address on one line, as every screen prints it. */
+export function clientAddressLine(f: Pick<EditForm, 'street' | 'city' | 'floor' | 'apt' | 'isPrivate'>): string {
+  return [
+    f.street.trim(),
+    f.city.trim(),
+    f.isPrivate ? 'בית פרטי' : (f.floor.trim() ? `קומה ${f.floor.trim()}` : ''),
+    (!f.isPrivate && f.apt.trim()) ? `דירה ${f.apt.trim()}` : '',
+  ].filter(Boolean).join(', ');
+}
+
+/** The fields of the document this form holds, for that role. */
+export function editFields(f: EditForm, isCleaner: boolean): Record<string, unknown> {
+  const both = {
+    name: f.name.trim(),
+    // Normalised, as sign-up saves it: the raw text stopped matching the
+    // website's check and the admin's search.
+    phone: normalizePhone(f.phone),
+  };
+  if (!isCleaner) {
+    return {
+      ...both,
+      city: f.city.trim(),
+      address: clientAddressLine(f),
+      street: f.street.trim(),
+      floor: f.floor.trim(),
+      apt: f.apt.trim(),
+      // Both spellings: sign-up writes the second pair.
+      apartment: f.isPrivate ? '' : f.apt.trim(),
+      isPrivate: f.isPrivate,
+      isPrivateHouse: f.isPrivate,
+    };
+  }
+  return {
+    ...both,
+    bio: f.bio.trim(),
+    types: f.types,
+    payment: f.payment,
+    workAreas: f.workAreas,
+    languages: f.languages,
+    bringSupplies: f.bringSupplies,
+    isMobile: f.isMobile,
+    age: Number(f.age) || null,
+    citizenship: f.citizenship.trim(),
+    experience: Number(f.experience) || 0,
+    // Unset reads as 30 km everywhere else (the urgent alert, the board).
+    maxDistance: Number(f.maxDistance) > 0 ? Number(f.maxDistance) : 30,
+    cleanerAddress: f.cleanerAddress.trim(),
+  };
+}
+
+const same = (a: unknown, b: unknown): boolean =>
+  (Array.isArray(a) && Array.isArray(b)
+    ? a.length === b.length && a.every((x) => b.includes(x))
+    : a === b);
+
+/** What to save: the fields that differ from the form as it opened. Nothing was loaded: nothing to save. */
+export function editPatch(opened: Record<string, unknown> | null | undefined, now: Record<string, unknown>): Record<string, unknown> {
+  if (!opened) return {};
+  return Object.fromEntries(Object.entries(now).filter(([k, v]) => !same(opened[k], v)));
+}

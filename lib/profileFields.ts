@@ -22,6 +22,10 @@ export const ALWAYS_PRIVATE = [
   'email', 'address', 'street', 'floor', 'apt', 'apartment', 'addresses', 'savedAddresses',
   'cleanerAddress', 'cleanerFloor', 'cleanerApt',
   'bitPhone', 'bitLink', 'payboxLink', 'bankName', 'bankNum', 'bankBranch', 'bankAccount', 'idPhotoB64',
+  // Asked at a provider's sign-up and shown to nobody: hers and the management's (24.12.2026).
+  'age', 'citizenship',
+  // The place saved was never checked against her address (lib/townLookup PlaceUnsure, 24.12.2026).
+  'placeUnsure',
 ];
 
 /** A cleaner's number is on her card, and clients call it. A client's is not. */

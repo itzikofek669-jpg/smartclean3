@@ -16,6 +16,8 @@
  * test/guestHome.test.mjs runs it in node.
  */
 import { getCoordsForCleaner } from './jobUtils';
+import { townNamed } from './cityNames';
+import { shownPrice } from './providerPrice';
 
 /** The live notification server — the same address lib/notify.ts uses. */
 export const PROD_NOTIFY_URL = 'https://am-clean-notify.amclean.workers.dev';
@@ -152,7 +154,8 @@ export function toAppCleaner(raw: unknown): AppCleaner | null {
   const id = typeof p.id === 'string' ? p.id : '';
   const name = str(p.name);
   if (!ID.test(id) || !name) return null;
-  const town = str(p.town);
+  // By its one Hebrew name (24.12.2026): the dictionaries are keyed by it.
+  const town = townNamed(str(p.town)) || str(p.town);
   const areas = strList(p.areas);
   const region = REGIONS.has(str(p.region)) ? str(p.region) : 'center';
   const near = p.near && typeof p.near === 'object' ? p.near as { lat?: unknown; lng?: unknown } : null;
@@ -185,7 +188,8 @@ export function toAppCleaner(raw: unknown): AppCleaner | null {
     region,
     workAreas: areas,
     types: strList(p.services),
-    price: num(p.price),
+    // The general price, else her lowest by service, as every card shows it (24.12.2026).
+    price: shownPrice({ price: num(p.price), servicePricing: prices }) ?? 0,
     servicePricing: prices,
     rating: Math.min(5, Math.max(0, num(p.rating))),
     reviews: Math.max(0, Math.floor(num(p.reviews))),

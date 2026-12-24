@@ -54,6 +54,21 @@ export function setupNotificationChannels(lang: string): void {
 }
 
 /**
+ * Is an alert of the app heard on this phone (24.12.2026)? "Allowed" speaks of the
+ * app as a whole: a long press on an alert turns off, or silences, one channel of
+ * the three, and the permission still says granted. Someone rung twice does just
+ * that. On an iPhone it is the sound, or the alerts, switched off one by one.
+ */
+export async function alertsAreHeard(): Promise<boolean> {
+  const { status, ios } = await Notifications.getPermissionsAsync();
+  if (status !== 'granted') return false;
+  if (Platform.OS !== 'android') return ios?.allowsSound !== false && ios?.allowsAlert !== false;
+  const have = await Promise.all(IDS.map((id) => Notifications.getNotificationChannelAsync(id)));
+  // The app makes all three HIGH or MAX; below DEFAULT nothing sounds.
+  return have.every((c) => !c || c.importance >= Notifications.AndroidImportance.DEFAULT);
+}
+
+/**
  * At start-up, before the saved language has loaded: make any channel that is
  * missing, and leave the others' names alone. Renaming them to Hebrew here put
  * a Russian reader's channels back in Hebrew whenever the app woke in the

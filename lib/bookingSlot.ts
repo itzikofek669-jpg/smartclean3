@@ -62,7 +62,7 @@ export function bookingHours(b: BookingSlot): number {
   return Number.isFinite(n) && n > 0 ? n : DEFAULT_BOOKING_HOURS;
 }
 
-/** The end of the booking, or null when the start could not be read. */
+/** The end of the booking, or null when the start or the length could not be read. */
 export function endDateOf(b: BookingSlot): Date | null {
   const start = startDateOf(b);
   if (!start) return null;
@@ -80,7 +80,8 @@ export function endDateOf(b: BookingSlot): Date | null {
   // and short busy windows. setMinutes resolves the wall clock the same way.
   const end = new Date(start.getTime());
   end.setMinutes(end.getMinutes() + Math.round(bookingHours(b) * 60));
-  return end;
+  // 1e308 hours are a number, and no date (24.12.2026).
+  return isNaN(end.getTime()) ? null : end;
 }
 
 /**
@@ -403,6 +404,24 @@ export interface DayWindow {
   date: string;
   s: number;
   e: number;
+}
+
+/**
+ * A booking or an urgent job as hours on its day, or null when it has no usable
+ * date and time. The one both products ask by, for every "is she free then".
+ *
+ * bookingHours, not a local `|| 1`. The claim path writes the busy window with a
+ * default of two hours, and every overlap check defaulted to one: a booking with
+ * no stated length was written as 10:00–12:00 and read as 10:00–11:00, so a second
+ * booking at 11:00 was approved with no warning and genuinely collided.
+ */
+export function bookingBusyWindow(j: any): DayWindow | null {
+  const date = String(j?.bookingDate || j?.dateStr || '').trim();
+  const time = String(j?.startTime || '').trim();
+  if (!date || !/^\d{1,2}:\d{2}$/.test(time)) return null;
+  const [h, m] = time.split(':').map(Number);
+  const s = h * 60 + m;
+  return { date, s, e: s + bookingHours(j) * 60 };
 }
 
 /**

@@ -206,7 +206,11 @@ export function cancelledOnClient(bookings: unknown, now: Date = new Date()): Ca
   const today = todayYmd(now);
   const out: CancelledWindow[] = [];
   for (const b of list) {
-    const byCleaner = b.status === 'cancelled' && b.cancelledBy === 'cleaner';
+    // Or the management called it off, a provider's block with it (24.12.2026):
+    // he is left without one just the same. A job nobody had taken took nobody
+    // from him.
+    const byCleaner = b.status === 'cancelled'
+      && (b.cancelledBy === 'cleaner' || (b.cancelledBy === 'admin' && !!b.cleanerId));
     // A board job a cleaner took and handed back (lib/bookingActions
     // rejectionUpdate): pending and open again, her name cleared.
     const handedBack = b.status === 'pending' && b.open === true && !b.cleanerId && !!b.releasedAt;

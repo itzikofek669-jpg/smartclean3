@@ -114,9 +114,11 @@ export function ratePopupJob<B extends BannerFields>(bookings: readonly B[] | nu
     if (!b || b.replacedBy || later.has(String(b.id ?? '')) || !canRateNow(b, now) || !inSettleWindow(b, now)) continue;
     const past = minutesPastEnd(b, now) ?? Infinity;
     // Not in the client's face while she may still be there: three hours after
-    // the booked end of a job she set out for and has not closed. The banner
-    // offers the rating from the end itself.
-    if ((b.status === 'onway' || b.status === 'active') && past < 180) continue;
+    // the booked end of a job she has not closed, whatever she pressed. One she
+    // forgot to start is still "confirmed" while she cleans, and its rating
+    // opened in the middle of it (24.12.2026). The banner offers the rating
+    // from the end itself.
+    if (b.status !== 'done' && past < 180) continue;
     if (past < bestPast) { best = b; bestPast = past; }
   }
   return best;
@@ -124,15 +126,19 @@ export function ratePopupJob<B extends BannerFields>(bookings: readonly B[] | nu
 
 /**
  * A job the client's phone closes when the provider forgot to (the app, since
- * November 2026). Moved here so it reads Israel's clock and half hours: its end
- * passed, three hours more once she was on her way, within three days, and never
- * a regular cleaning, whose next visit only her own "end" books.
+ * November 2026). Moved here so it reads Israel's clock and half hours: three
+ * hours after its end, within three days, and never a regular cleaning, whose
+ * next visit only her own "end" books.
+ *
+ * Three hours in every state (24.12.2026). One she had not marked as started
+ * was closed the minute its hour passed, with her still there: she could no
+ * longer finish it herself or ask for more time.
  */
 export function closesByItself(b: BannerFields | null | undefined, now: Date = new Date()): boolean {
   if (!b || !b.cleanerId || b.clientNoShowAt || b.seriesId || (b.recurring && b.recurring !== 'once')) return false;
   const past = minutesPastEnd(b, now);
   if (past === null || past >= 3 * 1440) return false;
-  return b.status === 'confirmed' ? past >= 0 : (b.status === 'onway' || b.status === 'active') && past >= 180;
+  return (b.status === 'confirmed' || b.status === 'onway' || b.status === 'active') && past >= 180;
 }
 
 /** "today" / "tomorrow" / "yesterday" on Israel's calendar, or null: the date itself is written. */

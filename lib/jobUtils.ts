@@ -1,5 +1,5 @@
-import { bookingHours } from './bookingSlot';
-import { cityFromAddress } from './cityFromAddress';
+import { cityFromAddress, readTownsWith } from './cityFromAddress';
+import { townNamed } from './cityNames';
 /**
  * Pure helpers shared by the app's screens — geography, job time windows and
  * small text utilities.
@@ -132,6 +132,14 @@ export const CITY_COORDS: Record<string, { lat: number; lng: number }> = {
   'קלנסוואה':          { lat: 32.286, lng: 34.983 },
 };
 
+// A town by any of its names, in every language, wherever this table is asked (24.12.2026).
+readTownsWith(CITY_COORDS, townNamed);
+
+/** Where a listed town is, by its key; null for any other text ("constructor" included). */
+function pointOf(town: string): { lat: number; lng: number } | null {
+  return Object.prototype.hasOwnProperty.call(CITY_COORDS, town) ? CITY_COORDS[town] : null;
+}
+
 export const REGION_CENTER: Record<string, { lat: number; lng: number }> = {
   north:  { lat: 32.8,  lng: 35.2  },
   center: { lat: 32.0,  lng: 34.85 },
@@ -179,8 +187,11 @@ export // Extract just the city name from a cleaner's city/address (e.g. "רקפ
 function cityNameOf(cleaner: any): string {
   const raw = String(cleaner?.city || cleaner?.cleanerAddress || cleaner?.address || '').trim();
   if (!raw) return '';
-  if (CITY_COORDS[raw]) return raw;
-  for (const key of CITY_KEYS_BY_LEN) { if (raw.includes(key)) return key; }
+  // Read as every other town is, by its one Hebrew name (lib/cityFromAddress,
+  // 24.12.2026): any town's name inside the text did, so "מגדל העמק" typed a
+  // little differently came out as מגדל, and "פתח תקווה" as no town of ours.
+  const town = cityFromAddress(raw, CITY_COORDS);
+  if (town) return town;
   const parts = raw.split(/[,]+/).map(p => p.trim()).filter(Boolean);
   return parts.length ? parts[parts.length - 1] : raw;
 }
@@ -188,14 +199,12 @@ function cityNameOf(cleaner: any): string {
 export function getCoordsForCleaner(d: any): { lat: number; lng: number } {
   // קואורדינטות מדויקות מהכתובת (גיאוקודינג שנשמר) — עדיפות עליונה
   if (typeof d.lat === 'number' && typeof d.lng === 'number' && !isNaN(d.lat) && !isNaN(d.lng)) return { lat: d.lat, lng: d.lng };
-  const cityRaw = String(d.city || '').trim();
-  if (cityRaw && CITY_COORDS[cityRaw]) return CITY_COORDS[cityRaw];
   // נסה למצוא שם עיר ידוע בתוך העיר/הכתובת המלאה (מנקה שומר כתובת ב-cleanerAddress)
   // כמו שהיא נכתבת (lib/cityFromAddress), כמו באתר: "שדרות ירושלים 5, חריש" הוא
   // בחריש. כל שם עיר שהופיע בטקסט הספיק, והטווח נמדד מעיר אחרת (22.12.2026).
   for (const field of [d.city, d.cleanerAddress, d.address]) {
-    const city = cityFromAddress(String(field || ''), CITY_COORDS);
-    if (city && CITY_COORDS[city]) return CITY_COORDS[city];
+    const at = pointOf(cityFromAddress(String(field || ''), CITY_COORDS));
+    if (at) return at;
   }
   // נסה עיר ראשונה בworkAreas
   // A list only: a profile is its owner's to write, and one whose areas were a
@@ -203,7 +212,8 @@ export function getCoordsForCleaner(d: any): { lat: number; lng: number } {
   // nobody was rung at all (23.12.2026).
   const areas = Array.isArray(d.workAreas) ? d.workAreas : [];
   for (const area of areas) {
-    if (typeof area === 'string' && CITY_COORDS[area]) return CITY_COORDS[area];
+    const at = typeof area === 'string' ? pointOf(townNamed(area) || area) : null;
+    if (at) return at;
   }
   const area = (typeof areas[0] === 'string' && areas[0]) || d.region;
   const base = REGION_CENTER[area] || REGION_CENTER.center;
@@ -226,8 +236,8 @@ export function getJobCoords(j: any): { lat: number; lng: number } | null {
   // העיר נקראת כמו שהיא נכתבת — ראה lib/cityFromAddress. כל שם עיר שהופיע
   // בשלושת השדות יחד הספיק, כך שעבודה ברחוב שנקרא על שם עיר אחרת נמדדה משם.
   for (const field of [j?.addrCity, j?.city, j?.address]) {
-    const city = cityFromAddress(String(field || ''), CITY_COORDS);
-    if (city && CITY_COORDS[city]) return CITY_COORDS[city];
+    const at = pointOf(cityFromAddress(String(field || ''), CITY_COORDS));
+    if (at) return at;
   }
   return null;
 }
@@ -303,22 +313,7 @@ export function formatJobDate(iso: string): string {
 /** A busy window: a day plus start/end as minutes from midnight. */
 export interface BusyWindow { date: string; s: number; e: number }
 
-export // Turn a booking/urgent job into a busy time window { date, s, e } in minutes-from-
-// midnight, or null if it has no usable date/time. Used to hide overlapping jobs.
-function bookingBusyWindow(j: any): { date: string; s: number; e: number } | null {
-  const date = String(j?.bookingDate || j?.dateStr || '').trim();
-  const time = String(j?.startTime || '').trim();
-  if (!date || !/^\d{1,2}:\d{2}$/.test(time)) return null;
-  const [h, m] = time.split(':').map(Number);
-  const s = h * 60 + m;
-  // bookingHours, not a local `|| 1`. The claim path writes the busy window
-  // through bookingSlot, whose default is two hours; every overlap check
-  // defaulted to one. A booking with no stated length was written as 10:00–12:00
-  // and read as 10:00–11:00, so a second booking at 11:00 was approved with no
-  // warning and genuinely collided. Same divergence in both products.
-  const hours = bookingHours(j);
-  return { date, s, e: s + hours * 60 };
-}
+export { bookingBusyWindow } from './bookingSlot';
 
 export // Do two busy windows overlap (same day + intersecting minute ranges)?
 function windowsOverlap(a: { date: string; s: number; e: number }, b: { date: string; s: number; e: number }): boolean {

@@ -239,13 +239,280 @@ export function allCityNames(city: string): string[] {
 }
 
 /**
+ * What else a town is written as, in any language, under the ONE Hebrew name it
+ * is stored, compared and shown by (24.12.2026). Where the table lists a town
+ * twice (ת"א and תל אביב, נצרת עילית and נוף הגליל) the second key is here too.
+ *
+ * Only what the folding below cannot tell by itself: תקווה/תקוה, קרית/קריית,
+ * hyphens, quote marks and Qiryat/Kiryat need no line of their own. A name that
+ * is mostly a person's or a street's (ביאליק, מוצקין) is never one.
+ */
+export const TOWN_ALSO: Record<string, string[]> = {
+  'תל אביב': ['ת"א', 'תל אביב יפו', 'ת"א יפו', 'יפו', 'יפו העתיקה', 'נמל יפו', 'Tel Aviv Yafo', 'Tel Aviv Jaffa', 'Yafo', 'Jaffa', 'Тель-Авив-Яффо', 'Тель-Авив-Яффа', 'Яффо', 'Яффа', 'تل أبيب يافا', 'يافا', 'तेल अवीव याफ़ो', 'याफ़ो', 'जाफ़ा'],
+  'חיפה': ['קריית חיים', 'Kiryat Haim', 'Кирьят-Хаим', 'Hefa', 'हैफ़ा', 'Гайфа'],
+  'ירושלים': ['י-ם', 'Yerushalayim', 'أورشليم القدس', 'أورشليم', 'يروشالايم', 'यरूशलेम', 'यरूशलम', 'जेरूसलम', 'यरुशलम'],
+  'באר שבע': ['ב"ש', 'Beersheba', 'Беершеба', 'बीरशेबा', 'बेर शेवा'],
+  'נתניה': ['Natanya', 'Натания', 'نتنيا', 'ناتانيا', 'नेतन्या'],
+  'ראשון לציון': ['ראשל"צ', 'ראשלצ', 'Ришон-ле-Сион', 'Ришон', 'ريشون ليتسيون', 'ראשון', 'Rishon', 'רשל"צ'],
+  'אשדוד': ['اسدود', 'Achdod'],
+  'אשקלון': ['Ascalon', 'Аскалон', 'أشكلون', 'Achkelon'],
+  'פתח תקוה': ['פ"ת', 'بيتح تكفا', 'بيتاح تكفا', 'بيتح تكفاه', 'पेतह तिकवा', 'פתח תיקווה'],
+  'כפר סבא': ['כ"ס', 'Kfar Sava', 'Кфар-Сава', 'كفار سافا', 'कफ़र सबा'],
+  'רעננה': ['रआनाना'],
+  'הרצליה': ['הרצליה פיתוח', 'Hertzelia', 'Герцелия', 'Герцлія Пітуах', 'Herzliya Pituach', 'هرتسيليا', 'هرتزليا'],
+  'נצרת': ['Nazaret', 'Natzrat', 'Нацрат', 'Natzeret', 'Нацерет'],
+  'טבריה': ['Tveria', 'Tiberia', 'Тивериада', 'Тібериада', 'طبرية', 'तबरिया'],
+  'אילת': ['Elat', 'Элат', 'एइलात'],
+  'עכו': ['Akko', 'Acco', 'Akka', 'Saint Jean d\'Acre', 'Акка', 'Акра'],
+  'חריש': ['हरिश'],
+  'רחובות': ['Rehovoth'],
+  'רמת גן': ['ר"ג', 'رامات جان', 'رمات جان', 'رمات جن', 'रामत गान'],
+  'הוד השרון': ['Ход-Ашарон', 'Год-га-Шарон'],
+  'קריית שמונה': ['Kiryat Chmona', 'Kiryat Shemona'],
+  'מודיעין': ['מודיעין מכבים רעות', 'מכבים רעות', 'Modiin Maccabim Reut', 'Модиин-Маккабим-Реут', 'موديعين مكابيم ريعوت', 'موديعين-مكابيم-رعوت', 'मोदिइन-मकाबिम-रेउत'],
+  'מודיעין עילית': ['מודיעין עלית', 'קריית ספר', 'Modiin Elit', 'Modiin Elite', 'Kiryat Sefer', 'Модиин-Элит', 'मोदीइन एलीत', 'Кирьят-Сефер'],
+  'לוד': ['Lydda', 'Лидда'],
+  'רמלה': ['Рамле', 'रामला'],
+  'גבעת שמואל': ['Guivat Shmuel', 'Givat Chmouel'],
+  'בני ברק': ['ב"ב', 'Bene Beraq', 'Bnei Beraq', 'بني باراك', 'بني براق', 'बनेई ब्राक'],
+  'גבעתיים': ['جفعتايم', 'غفعتايم', 'جفعاتايم', 'جبعتايم', 'गिवतायिम'],
+  'אור יהודה': ['Ор-Иегуда', 'Ор-Ехуда'],
+  'יבנה': ['यव्ने'],
+  'קריית גת': ['किर्यात गात'],
+  'קריית מוצקין': ['किर्यात मोत्सकिन'],
+  'נהריה': ['Наария', 'Нахария', 'نهريا'],
+  'ראש העין': ['Рош-Аин', 'راس العين', 'راس هعاين', 'रोश हाऐन'],
+  'גדרה': ['Gadera', 'جدارة', 'جديرا', 'गदेरा'],
+  'נס ציונה': ['नेस त्सियोना'],
+  'טירת כרמל': ['טירת הכרמל', 'Tirat HaCarmel', 'Tirat Hakarmel', 'Тират-а-Кармель', 'Тират-ха-Кармель', 'Тірат-га-Кармель', 'Tirat Karmel'],
+  'בית שמש': ['Beit Chemech', 'بيت شمس'],
+  'מעלה אדומים': ['معاليه أدوميم', 'माअले अदुमीम'],
+  'זכרון יעקב': ['זיכרון יעקב', 'Зихрон-Яков', 'Зихрон', 'زخرون يعقوف', 'זכרון', 'זיכרון', 'Zichron', 'زخرون يعقوب'],
+  'מגדל העמק': ['Migdal Emek', 'Мигдаль-а-Эмек', 'مجدال هعيمق'],
+  'שדרות': ['سيديروت', 'शदेरोत', 'Sderoth', 'स्देरोत', 'Shderot'],
+  'נתיבות': ['Netivoth'],
+  'דימונה': ['डिमोना', 'ديمونة'],
+  'מצפה רמון': ['मित्स्पे रामोन'],
+  'אופקים': ['ओफ़किम'],
+  'נשר': ['نشر'],
+  'נוף הגליל': ['נצרת עילית', 'נצרת עלית', 'נצרת אילית', 'Nazareth Illit', 'Nazareth Elit', 'Natzrat Illit', 'Upper Nazareth', 'Назарет-Иллит', 'Назарет-Элит', 'Нацрат-Иллит', 'Нацерет-Иллит', 'Верхний Назарет', 'Ноф-Агалиль', 'نتسيرت عيليت', 'الناصرة العليا', 'نوف هجليل', 'नोफ़ हगलील', 'Nazaret Illit', 'Natzeret Illit'],
+  'שפרעם': ['שפר עם', 'שפא עמר', 'Shefa Amr', 'Shefar Am', 'Шефа-Амр', 'शफ़राम', 'שפאעמר'],
+  'צפת': ['Safad', 'Tzfat', 'Zefat', 'Сафед', 'त्सफ़ात', 'त्सफ़त'],
+  'בית שאן': ['Beit Shan', 'بيت شان', 'Beit Chean'],
+  'סח\'נין': ['סחנין', 'סכנין'],
+  'אום אל-פחם': ['אום אלפחם', 'אום פחם', 'Umm el Fahem', 'Ум-эль-Фахем'],
+  'מג\'ד אל-כרום': ['מג\'ד אלכרום', 'מגד כרום', 'Majd el Kurum', 'मज्द अल-करुम'],
+  'באקה אל-גרביה': ['באקה', 'באקה אלגרביה', 'Baka al Garbiya', 'Baqa el Gharbiye', 'باقة', 'Бака-эль-Гарбие', 'बाक़ा अल-ग़र्बिय्ये'],
+  'כפר קאסם': ['כפר קסם', 'Kafr Kasem', 'कफ़र क़ासिम'],
+  'קלנסווה': ['קלנסוואה', 'Kalansawa', 'Qalansuwa', 'Калансава', 'Калансауэ'],
+  'טייבה': ['טאיבה', 'א-טייבה', 'Tayba', 'Et Tayibe', 'तायिबे', 'טיבה'],
+  'אור עקיבא': ['أور عقيبا'],
+  'פרדס חנה-כרכור': ['פרדס חנה', 'כרכור', 'Karkur', 'Каркур', 'كركور', 'परदेस हन्ना-कारकुर'],
+  'חדרה': ['Хедера', 'الخضيرة', 'حدارة', 'हादेरा'],
+  'קדימה-צורן': ['קדימה', 'צורן', 'Kadima', 'Tzoran', 'Кадима', 'Цоран', 'قديما-تسوران', 'कदीमा-त्सोरेन'],
+  'רמת השרון': ['Рамат-Ашарон', 'रामात हाशारोन'],
+  'יהוד-מונוסון': ['יהוד', 'Yehud', 'Иегуд', 'Йехуд', 'Єгуд', 'يهود', 'Иехуд-Монасон', 'يهود-مونوسون', 'यहूद-मोनोसोन', 'Ехуд', 'यहूद'],
+  'גני תקווה': ['جاني تكفا', 'गनेई तिक्वा', 'גני תיקווה'],
+  'אזור': ['अज़ूर'],
+  'מבשרת ציון': ['מבשרת', 'Mevasseret', 'Мевасерет', 'مبشيرت تسيون', 'Mévasséret Sion'],
+  'גבעת זאב': ['جبعات زئيف', 'Guivat Zeev'],
+  'ביתר עלית': ['ביתר עילית', 'ביתר', 'Betar Illit', 'Beitar', 'बेतार एलीत'],
+  'רהט': ['राहट'],
+  'ירוחם': ['Yeroham'],
+  'כרמיאל': ['Karmi\'el'],
+  'מעלות תרשיחא': ['מעלות', 'תרשיחא', 'Maalot', 'Маалот', 'ترشيحا', 'معلوت'],
+  'עראבה': ['עראבה אל-בטוף', 'Arabeh'],
+  'מגאר': ['מע\'אר', 'מר\'אר', 'Mghar', 'Mrar'],
+  'דאלית אל-כרמל': ['דלית אל כרמל', 'דלית אלכרמל', 'דאלית אלכרמל', 'Daliat el Carmel', 'Daliat al Carmel'],
+  'עוספיא': ['עספיא', 'עוספיה', 'עיספיא', 'Usfiya', 'Osfiya', 'Усфия'],
+  'יקנעם עילית': ['יקנעם', 'יוקנעם', 'יוקנעם עילית', 'יקנעם עלית', 'يقنعام'],
+  'בנימינה': ['בנימינה גבעת עדה', 'Benyamina', 'Binyamina Givat Ada', 'Биньямина-Гиват-Ада', 'Беньямина'],
+  'ג\'דיידה-מכר': ['ג\'דיידה', 'Jadeidi Makr'],
+  'כסייפה': ['Kseife'],
+  'שגב שלום': ['שקיב א-סלאם', 'Shaqib al Salam'],
+  'קריית אונו': ['קרית אונו'],
+  'כוכב יאיר': ['כוכב יאיר צור יגאל', 'Kochav Yair Tzur Yigal'],
+  'קיסריה': ['Caesaria', 'Cesarea', 'Kesaria', 'Keysarya'],
+  'תל שבע': ['תל א-סבע', 'Tel as Sabi'],
+  'ערערה בנגב': ['ערוער'],
+  'קרית ארבע': ['Kiryat Arba Hebron'],
+  'קריית טבעון': ['קרית טבעון', 'טבעון', 'Tivon', 'Тивон'],
+  'טובא-זנגריה': ['טובא', 'Tuba Zangariya'],
+  'ג\'סר א-זרקא': ['ג\'סר אל זרקא', 'ג\'סר אזרקא', 'גיסר א זרקא', 'Jisr al Zarqa'],
+};
+
+/**
+ * Those of the names above that are only a part of the town: a quarter of it, or
+ * one of two that were joined. The town is stored by its one name, but a street
+ * is looked for in the part that was written (lib/townLookup lookUpStreet).
+ */
+const TOWN_PARTS = [
+  'יפו', 'יפו העתיקה', 'נמל יפו', 'Yafo', 'Jaffa', 'Яффо', 'Яффа', 'يافا', 'याफ़ो', 'जाफ़ा', 'קריית חיים', 'Kiryat Haim', 'Кирьят-Хаим',
+  'הרצליה פיתוח', 'Герцлія Пітуах', 'Herzliya Pituach', 'מכבים רעות', 'קריית ספר', 'Kiryat Sefer', 'Кирьят-Сефер',
+  'פרדס חנה', 'כרכור', 'Karkur', 'Каркур', 'كركور', 'קדימה', 'צורן', 'Kadima', 'Tzoran', 'Кадима', 'Цоран',
+  'יהוד', 'Yehud', 'Иегуд', 'Йехуд', 'Єгуд', 'Ехуд', 'يهود', 'यहूद', 'מעלות', 'תרשיחא', 'Maalot', 'Маалот', 'ترشيحا', 'معلوت',
+  'ג\'דיידה', 'טובא',
+];
+
+/**
+ * Text as people type it, for comparing: accents, niqqud and the vowel marks of
+ * Arabic, ״ and ", hyphens and spaces, קרית and קריית, וו and ו, יי and י, and
+ * case. Both sides of a comparison go through it. lib/search normText is this.
+ */
+export function foldText(s: string | null | undefined): string {
+  return bareText(s).replace(/וו/g, 'ו').replace(/יי/g, 'י');
+}
+
+/** The same without the doubled vav and yod: ריינה is a town, and רינה a woman's name. */
+export function bareText(s: string | null | undefined): string {
+  return String(s ?? '')
+    // The hidden marks that come along with copied right-to-left text.
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+    // Letters apart from their marks: accents (Pardès, Césarée), Hebrew niqqud
+    // (but not the maqaf, a hyphen), the Devanagari dot, й/ё — each matches
+    // its plain spelling.
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f\u0591-\u05BD\u05BF-\u05C7]/g, '')
+    // The gershayim of a Hebrew abbreviation — the mark before a word's last
+    // letter, in ת"א, ראשל"צ, כ"ס — is kept, as one plain ": typed ״, ” or ",
+    // it is the same abbreviation. Dropping it made ת"א the letters תא, which
+    // also sit inside "קריית אתא" and at the start of "תאיר": the abbreviation
+    // found the wrong town's cleaners, and two letters of a name jumped the
+    // map to Tel Aviv.
+    // (Two apostrophes typed for it count as the same mark.)
+    .replace(/([\u05D0-\u05EA])(?:[״”“"]|''|׳׳)([\u05D0-\u05EA])(?![\u05D0-\u05EA])/g, '$1\uE000$2')
+    // Every other quote mark and apostrophe goes: ג'לג'וליה is גלגוליה, Be'er
+    // is Beer, Кір'ят and Кірʼят are one spelling.
+    .replace(/[״”“"׳’‘ʼ'`´]/g, '')
+    .replace(/\uE000/g, '"')
+    // Arabic: alef with or without hamza, final ya, ta marbuta, and the
+    // vowel marks and stretching that do not change a word.
+    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/[\u064B-\u065F\u0670ـ]/g, '')
+    // Devanagari nukta (ज़ / ज), Russian ё.
+    .replace(/\u093C/g, '').replace(/ё/g, 'е').replace(/Ё/g, 'Е')
+    .replace(/[-־–—\u2011]/g, ' ')
+    .replace(/קריית/g, 'קרית')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * One word of a town's name in another language, to the spelling its variants
+ * share: Qiryat/Kiriat, Petach/Petah, Tikvah/Tikva, Tzfat/Tsfat, Кирьят/Кір'ят,
+ * الناصرة/ناصرة. Used only to compare one name with another, never to show one.
+ */
+function sharedSpelling(word: string): string {
+  if (UPPER.test(word)) return 'עילית';
+  if (/[a-z]/.test(word)) {
+    return word.replace(/q/g, 'k').replace(/w/g, 'v').replace(/[ck]h/g, 'h').replace(/gh/g, 'g').replace(/t[sz]/g, 'z').replace(/ou/g, 'u')
+      .replace(/y/g, 'i').replace(/([aeiou])h$/, '$1').replace(/^(?:kafr|kufr|kefar)$/, 'kfar').replace(/^(?:bet|beth|bait)$/, 'beit');
+  }
+  if (/[\u0400-\u04ff]/.test(word)) {
+    return word.replace(/[ьъ]/g, '').replace(/э|є/g, 'е').replace(/і/g, 'и').replace(/ґ/g, 'г')
+      .replace(/ия/g, 'я').replace(/^кириат$/, 'кирят').replace(/^(?:кафр|кефар)$/, 'кфар').replace(/^бет$/, 'беит');
+  }
+  if (/[\u0620-\u064a]/.test(word)) {
+    // غ and ج: both are written for the Hebrew ג (كريات غات, كريات جات).
+    return word.replace(/^(?:قريات|قريه|كيريات|كريت)$/, 'كريات').replace(/^كفار$/, 'كفر').replace(/^ال(?=..)/, '').replace(/غ/g, 'ج');
+  }
+  return word.replace(/^(?:किर्यत|किरयात|किरयत)$/, 'किर्यात');
+}
+/**
+ * "Upper", in every spelling people use: Illit, Elit, Eilit, Элит, عليت, इलित. It
+ * makes another town of the name before it — נצרת עילית is נוף הגליל, not נצרת —
+ * and "Nazareth Eilit" was read as נצרת (review 24.12.2026). אילת is not one.
+ */
+const UPPER = /^(?:עי?לית|אי?לית|[ei]+l+ite?|[еэєиі]+л+[иі]т|(?:عي?|ا?ي)ليت|[इईएऐ]ल(?:्ल)?[िी]त)$/;
+
+/** A name as it is looked up. In Hebrew word by word (בתים is not בת ים); in other scripts the spaces do not count (Rishon LeZion, Rishon le Zion). */
+function townKey(folded: string): string {
+  const words = folded.split(/[\s,.;:()/!?]+/).filter(Boolean);
+  if (words.length === 0) return '';
+  if (/[\u05D0-\u05EA]/.test(folded)) return words.map((w) => (UPPER.test(w) ? 'עילית' : w)).join(' ');
+  // "Umm el-Fahm" is "Umm al-Fahm"; El-Ad and Karmi-el are names of their own.
+  return words.map((w, i) => (w === 'el' && i > 0 && i < words.length - 1 ? 'al' : sharedSpelling(w))).join('').replace(/([a-z\u0400-\u04ff])\1+/g, '$1');
+}
+
+/**
+ * One word of a town whose name has more (ביתר, מעלות, צורן, Rishon): another
+ * place has it in its name too — מבוא ביתר, a moshav, came out as ביתר עלית
+ * (review 24.12.2026). Not an abbreviation, and not a name the table has itself.
+ */
+const isShort = (name: string, town: string): boolean => /[\s-]/.test(town) && !/[\s\-"]/.test(name)
+  && !Object.prototype.hasOwnProperty.call(CITY_NAMES, name) && !WHOLE.includes(name);
+const WHOLE = ['ראשלצ', 'Beersheba', 'Беершеба', 'बीरशेबा'];
+const shortNames = new Set<string>();
+const partNames = new Set<string>();
+
+let spellings: Map<string, string> | null = null;
+function townSpellings(): Map<string, string> {
+  if (spellings) return spellings;
+  const map = new Map<string, string>();
+  const add = (name: string, town: string) => {
+    const bare = townKey(bareText(name));
+    if (bare && !map.has(bare)) map.set(bare, town);
+    // A short name with a letter fewer is another word (רינה): only as written.
+    const folded = townKey(foldText(name));
+    if (folded.length >= 5 && !map.has(folded)) map.set(folded, town);
+  };
+  // The one name of each town first, then what it is also called, then the rest of the table.
+  const oneName: Record<string, string> = {};
+  for (const [town, also] of Object.entries(TOWN_ALSO)) for (const n of also) if (Object.prototype.hasOwnProperty.call(CITY_NAMES, n)) oneName[n] = town;
+  for (const city of Object.keys(CITY_NAMES)) add(city, oneName[city] ?? city);
+  for (const city of Object.keys(CITY_NAMES)) for (const n of Object.values(CITY_NAMES[city])) add(n, oneName[city] ?? city);
+  for (const [town, also] of Object.entries(TOWN_ALSO)) for (const n of also) { add(n, town); if (isShort(n, town)) shortNames.add(townKey(bareText(n))); }
+  for (const n of TOWN_PARTS) partNames.add(townKey(bareText(n)));
+  return (spellings = map);
+}
+
+/** How this text is found among the names; '' when it is none of them. */
+function nameKey(text: string | null | undefined): string {
+  const s = String(text ?? '');
+  // No town's name is longer, and any account can write a text of any length.
+  if (!s || s.length > 60) return '';
+  const map = townSpellings();
+  const bare = townKey(bareText(s));
+  if (map.has(bare)) return bare;
+  // Under five letters the folded text is another word: איילת, a woman's name and
+  // the first word of the kibbutz איילת השחר, was read as אילת (review 24.12.2026).
+  const folded = townKey(foldText(s));
+  return folded.length >= 5 && map.has(folded) ? folded : '';
+}
+
+/**
+ * The one Hebrew name of the town this text names, in any accepted spelling and
+ * any of the seven languages; '' when the text is not a listed town's name, and
+ * nothing else. The town inside an address is read by lib/cityFromAddress, which
+ * asks here; everything that saves or compares a town goes through one of the
+ * two (24.12.2026: פתח תקווה, Хайфа and Haifa were each a town of their own).
+ *
+ * `inside`: the text stands beside other words, in a longer name. One word of a
+ * town's name is not the town there (isShort).
+ */
+export function townNamed(text: string | null | undefined, inside?: boolean): string {
+  const key = nameKey(text);
+  return key && !(inside === true && shortNames.has(key)) ? townSpellings().get(key) ?? '' : '';
+}
+
+/** Is this a name of only a part of its town — יפו, קריית חיים, צורן? (TOWN_PARTS) */
+export function partOfTown(text: string | null | undefined): boolean {
+  const key = nameKey(text);
+  return !!key && partNames.has(key);
+}
+
+/** The names a town goes by besides those of the table: the same place in the search. */
+export function otherTownNames(city: string): string[] {
+  return Object.prototype.hasOwnProperty.call(TOWN_ALSO, city) ? TOWN_ALSO[city] : [];
+}
+
+/**
  * A town as it is stored — in Hebrew, whichever of its names was typed. Only
  * from Hebrew can every screen name it in its own reader's language. What is
  * not one of our towns stays as typed.
  */
 export function townInHebrew(typed: string): string {
   const v = String(typed ?? '').trim();
-  if (!v || CITY_NAMES[v]) return v;
-  const low = v.toLowerCase();
-  return Object.keys(CITY_NAMES).find((c) => allCityNames(c).some((n) => n.toLowerCase() === low)) ?? v;
+  return townNamed(v) || v;
 }

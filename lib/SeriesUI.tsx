@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, ScrollView, TouchableOpacity, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { collection, doc, getDoc, getDocs, limit, query, where, writeBatch } from 'firebase/firestore';
@@ -14,7 +14,7 @@ import {
   SERIES_AHEAD, isRecurring, seriesDate, seriesDates, seriesClashes, forwardKeeps, minutesOfTime, shortDate, type BusyWindow,
 } from './recurringSeries';
 import { busyWindowsOn } from './cleanerTraits';
-import { rescheduleDays, withinWorkingHours, slotsExcept, type DayChoice } from './reschedulePick';
+import { hoursToMoveTo, movedHour, openingMove, rescheduleDays, withinWorkingHours, slotsExcept, type DayChoice, type MoveFrom } from './reschedulePick';
 import { canAskOneOffMove, oneOffOpenRequest } from './rescheduleOneOff';
 import { useNow } from './useNow';
 import { termsBeforeExtension } from './bookingAmount';
@@ -612,6 +612,8 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, co
   const [scope, setScope] = useState<'one' | 'forward'>(counter?.scope === 'forward' ? 'forward' : 'one');
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
+  // The hour pressed in the list by the person himself; '' until then.
+  const [picked, setPicked] = useState('');
   const [openList, setOpenList] = useState<'visit' | 'day' | 'hour' | null>(null);
   const [prof, setProf] = useState<{ availability: unknown; availabilitySet: boolean; slots: unknown[] } | null>(null);
   const [sending, setSending] = useState(false);
@@ -675,19 +677,18 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, co
   const sameAsked = !!time && date === askedDate && time === askedTime;
   const fits = !!date && !!time && !!day?.works && !hourBusy && !same && !sameAsked;
 
-  // A free hour that day: the one chosen if it is free there, else the first.
-  // Never the visit's own time — that is no change — nor the one just asked
-  // for; an offer starts from the free hour nearest to that one.
-  const freeHour = useCallback((d: DayChoice, keep = '') => {
-    const free = d.hours.filter(h => !h.busy && !(d.date === ownDate && h.time === ownTime) && !(d.date === askedDate && h.time === askedTime));
-    const far = (t: string) => Math.abs((minutesOfTime(t) ?? 0) - (minutesOfTime(askedTime) ?? 0));
-    const first = askedTime ? [...free].sort((a, z) => far(a.time) - far(z.time))[0] : free[0];
-    return (free.find(h => h.time === keep) ?? first)?.time ?? '';
-  }, [ownDate, ownTime, askedDate, askedTime]);
+  // What the hour of a day is worked out from (lib/reschedulePick movedHour,
+  // 24.12.2026): the one he picked, else the visit's own, else the free one
+  // nearest to it — it was the first free hour of the day, and a cleaning at
+  // 10:00 was asked for at 07:00. An offer goes by the hour it shows and by the
+  // one that was asked for.
+  const from: MoveFrom = useMemo(
+    () => ({ ownDate, ownTime, askedDate, askedTime, chosen: askedTime ? time : picked }),
+    [ownDate, ownTime, askedDate, askedTime, time, picked]);
 
-  // Where the pickers open: the visit's own day at another hour — one tap on
-  // send must never ask for a day nobody chose — else the first free day. An
-  // offer opens on the day that was asked for.
+  // Where the pickers open: the visit's own day, with the hour left to choose —
+  // one tap on send must never ask for a time nobody chose — else the first free
+  // day. An offer opens on the day that was asked for.
   useEffect(() => {
     if (!days.length) return;
     const on = days.find(d => d.date === date);
@@ -695,14 +696,13 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, co
       // Today's hours begin an hour from now, so the hour chosen can go off the
       // list while the sheet is open: the field then showed one hour and send
       // asked for another (23.12.2026).
-      if (time && !on.hours.some(h => h.time === time)) setTime(freeHour(on));
+      if (time && !on.hours.some(h => h.time === time)) setTime(movedHour(on, from));
       return;
     }
-    const open = days.filter(x => x.works && freeHour(x));
-    const d = open.find(x => x.date === askedDate) ?? open.find(x => x.date === ownDate) ?? open[0];
-    setDate(d?.date ?? '');
-    setTime(d ? freeHour(d) : '');
-  }, [days, date, time, freeHour, ownDate, askedDate]);
+    const open = openingMove(days, from);
+    setDate(open?.date ?? '');
+    setTime(open?.time ?? '');
+  }, [days, date, time, from]);
 
   // "From now on": the visits ahead that stay where they are — her new date
   // taken, or a day she does not work. Each keeps its old hour, which the
@@ -747,7 +747,7 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, co
         // 'client busy' (23.12.2026): the client's own other cleaning at that
         // hour, said to the client alone.
         Alert.alert('', trNow(r.why === 'client busy' ? 'jobDupMsg' : 'rsTaken'));
-        setTime(''); setReload(n => n + 1);
+        setTime(''); setPicked(''); setReload(n => n + 1);
         return;
       }
       Alert.alert('', trNow('rsFailed'));
@@ -802,7 +802,7 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, co
                   <PickField label={trNow('rsWhichVisit')} value={oldLabel} open={openList === 'visit'} onPress={() => toggle('visit')} />
                 )}
                 {openList === 'visit' && (
-                  <PickList chosen={visit.id} onPick={(id: string) => { setVisitId(id); setOpenList(null); setDate(''); setTime(''); }}
+                  <PickList chosen={visit.id} onPick={(id: string) => { setVisitId(id); setOpenList(null); setDate(''); setTime(''); setPicked(''); }}
                     rows={ahead.map(v => ({ key: v.id, value: v.id, label: visitLabel(String(v.bookingDate), String(v.startTime || '').trim()) }))} />
                 )}
                 {!counter && !single && <View accessibilityRole="radiogroup"
@@ -815,18 +815,18 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, co
                     <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
                       <PickField stacked label={trNow('rsNewDay')} value={date ? `${dayName(date)} ${shortDate(date)}` : '—'}
                         open={openList === 'day'} onPress={() => toggle('day')} />
-                      <PickField stacked label={trNow('rsNewHour')} value={time || '—'} disabled={!day?.works}
+                      <PickField stacked label={trNow('rsNewHour')} value={time || (day?.works && hoursToMoveTo(day, from).length ? trNow('selectTime') : '—')} disabled={!day?.works}
                         open={openList === 'hour'} onPress={() => toggle('hour')} />
                     </View>
                     {openList === 'day' && (
-                      <PickList chosen={date} onPick={(d: DayChoice) => { setDate(d.date); setTime(freeHour(d, time)); setOpenList(null); }}
+                      <PickList chosen={date} onPick={(d: DayChoice) => { setDate(d.date); setTime(movedHour(d, from)); setOpenList(null); }}
                         rows={days.map(d => ({
                           key: d.date, value: d, label: `${dayName(d.date)} ${shortDate(d.date)}`,
                           off: !d.works ? trNow('rsDayOff') : d.hours.every(h => h.busy) ? trNow('rsBusy') : undefined,
                         }))} />
                     )}
                     {openList === 'hour' && day && (
-                      <PickList chosen={time} onPick={(t: string) => { setTime(t); setOpenList(null); }}
+                      <PickList chosen={time} onPick={(t: string) => { setTime(t); setPicked(t); setOpenList(null); }}
                         rows={day.hours.map(h => ({ key: h.time, value: h.time, label: h.time, off: h.busy ? trNow('rsBusy') : undefined }))} />
                     )}
                     {day && day.works && day.hours.every(h => h.busy) ? warn(trNow('rsNoFree'))

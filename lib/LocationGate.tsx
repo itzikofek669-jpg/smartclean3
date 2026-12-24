@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useCoverScreen } from './screenCover';
 import { AppState, Linking, StyleSheet, TouchableOpacity, View } from 'react-native';
 import * as Location from 'expo-location';
 import { onAuthStateChanged } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { usePathname, useRouter } from 'expo-router';
 import { auth, db } from './firebase';
 import { useLanguage, T, useAppColors } from './LanguageContext';
 import { logError } from './logError';
@@ -16,7 +17,8 @@ import { setSignedOutTo } from './authRoute';
  *
  * כל המוצר בנוי על קרבה: מנקה רואה עבודות בטווח שהוא בחר, ולקוחות מוצאים אותו
  * לפי מרחק. חשבון מנקה בלי מיקום אינו חשבון מוגבל — הוא חשבון שאי אפשר להתאים
- * לו כלום, ולכן הוא נעול במקום להיראות שבור.
+ * לו כלום, ולכן הוא נעול במקום להיראות שבור — חוץ ממסך הפרופיל: כתובת שם נותנת
+ * לו מיקום (24.12.2026, כמו באתר).
  *
  * מנקים בלבד. לקוחות מחפשים לפי עיר ויכולים לעבוד בלי לשתף מיקום, ואדמין נעול
  * לא יוכל לתקן כלום.
@@ -35,27 +37,33 @@ export default function LocationGate() {
    * אכיפה של דרישה שכבר מולאה.
    */
   const [hasProfileCoords, setHasProfileCoords] = useState(false);
-  const [granted, setGranted] = useState(true);
-  const roleUidRef = useRef<string | null>(null);
+  const [allowed, setGranted] = useState(true);
+  const router = useRouter();
+  const pathname = usePathname();
+  // The profile and its form stay open: the address is written there.
+  const granted = allowed || pathname === '/profile';
 
-  // התפקיד נקרא פעם אחת לכל כניסה. יציאה מהחשבון מכבה את הנעילה מיד, אחרת
-  // המסך היה נשאר תקוע מעל מסך הכניסה.
-  useEffect(() => onAuthStateChanged(auth, async (user) => {
-    if (!user) { roleUidRef.current = null; setIsCleaner(false); setGranted(true); return; }
-    if (roleUidRef.current === user.uid) return;
-    roleUidRef.current = user.uid;
-    try {
-      const snap = await getDoc(doc(db, 'users', user.uid));
-      const d = snap.data();
-      setIsCleaner(d?.role === 'cleaner');
-      setHasProfileCoords(typeof d?.lat === 'number' && typeof d?.lng === 'number');
-    } catch (err) {
-      // קריאה שנכשלה לא נועלת אף אחד — עדיף חשבון פתוח בלי לדעת את התפקיד
-      // מאשר מנקה שנחסם בגלל תקלת רשת.
-      logError('LocationGate/role', err);
-      setIsCleaner(false);
-    }
-  }), []);
+  // The role and the place, for as long as the account is signed in: read once,
+  // the lock stayed after an address was saved. יציאה מהחשבון מכבה את הנעילה מיד,
+  // אחרת המסך היה נשאר תקוע מעל מסך הכניסה.
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    const unsub = onAuthStateChanged(auth, (user) => {
+      off?.(); off = undefined;
+      if (!user) { setIsCleaner(false); setGranted(true); return; }
+      off = onSnapshot(doc(db, 'users', user.uid), (snap) => {
+        const d = snap.data();
+        setIsCleaner(d?.role === 'cleaner');
+        setHasProfileCoords(typeof d?.lat === 'number' && typeof d?.lng === 'number');
+      }, (err) => {
+        // קריאה שנכשלה לא נועלת אף אחד — עדיף חשבון פתוח בלי לדעת את התפקיד
+        // מאשר מנקה שנחסם בגלל תקלת רשת.
+        logError('LocationGate/role', err);
+        setIsCleaner(false);
+      });
+    });
+    return () => { unsub(); off?.(); };
+  }, []);
 
   const check = useCallback(async () => {
     // אין setState כאן ללקוח/אדמין: הרינדור כבר יוצא מוקדם על !isCleaner, וקביעת
@@ -110,6 +118,10 @@ export default function LocationGate() {
       </T>
       <TouchableOpacity style={[s.btn, { backgroundColor: C.blue }]} onPress={ask}>
         <T style={s.btnText}>{tt.locationLockRecheck || 'הפעלתי — בדקו שוב'}</T>
+      </TouchableOpacity>
+      {/* An address there gives the place, with no permission at all (24.12.2026). */}
+      <TouchableOpacity accessibilityRole="button" style={[s.btn, { marginTop: 12, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue }]} onPress={() => router.push('/profile')}>
+        <T style={[s.btnText, { color: C.blue }]}>{tt.drawerProfile || 'הפרופיל שלי'}</T>
       </TouchableOpacity>
       <TouchableOpacity style={s.linkBtn} onPress={() => Linking.openSettings().catch(() => {})}>
         <T style={[s.linkText, { color: C.blue }]}>

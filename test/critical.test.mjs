@@ -15,7 +15,8 @@ import { canRepost, replacedByEdit, cancelledNotice, serverRepostWait, SERVER_RE
 import { urgentBackOut } from '../.tsbuild/urgentRequest.mjs';
 import { startDateOf, endDateOf, bookingHours, DEFAULT_BOOKING_HOURS, sameDayOverlap, bookingHoldsHours } from '../.tsbuild/bookingSlot.mjs';
 import { readCalendarRemoval, readCalendarRemovals, extractPushData } from '../.tsbuild/calendarPush.mjs';
-import { isUrgentRequestLive, isUrgentRequestExpired, expiryOf, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, hourOfTime, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, urgentEditContext, urgentPushPlan, urgentAlertedAfter, liveUrgentEdit, URGENT_EDIT_WINDOW_MS, urgentAlertOutcome, urgentPushQuiet, israelNow, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, urgentExpiresAt, URGENT_TTL_MS } from '../.tsbuild/urgentRequest.mjs';
+import { delivered } from './calendarPhone.mjs';
+import { isUrgentRequestLive, isUrgentRequestExpired, expiryOf, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, hourOfTime, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, urgentEditContext, urgentPushPlan, urgentAlertedAfter, urgentAlertOutcome, urgentPushQuiet, israelNow, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, urgentExpiresAt, URGENT_TTL_MS } from '../.tsbuild/urgentRequest.mjs';
 import { splitFields, reconcile, pendingMove, publicCoord, privateKeysFor } from '../.tsbuild/profileFields.mjs';
 import { spreadStacked } from '../.tsbuild/jobUtils.mjs';
 import { pushSilence } from '../.tsbuild/pushState.mjs';
@@ -276,6 +277,11 @@ test('the notification payload is found in every shape the platforms send', () =
     'android notification.data':     { notification: { data: payload } },
     'content.data':                  { content: { data: payload } },
     'already unwrapped':             payload,
+    // What the installed library makes of a push (test/calendarPhone.mjs delivered).
+    'android, as it came':           delivered('android', payload, { words: true }),
+    'android, data only':            delivered('android', payload),
+    'iphone, as it came':            delivered('ios', payload, { words: true }),
+    'iphone, data only':             delivered('ios', payload),
   };
   for (const [name, shape] of Object.entries(shapes)) {
     assert.deepEqual(readCalendarRemoval(extractPushData(shape)),
@@ -407,7 +413,7 @@ test('turning a booking down is told apart from cancelling one that was approved
 
   // The popup's title and sentence follow it, in every language.
   const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
-  assert.match(home, /\{declinedByCleaner\(cancelledPopup\)\s+\? \(\(t as any\)\.bookingRejectedPopupTitle \?\?/);
+  assert.match(home, /\{cancelledByAdmin \? cancelledAdminTitle : declinedByCleaner\(cancelledPopup\)\s+\? \(\(t as any\)\.bookingRejectedPopupTitle \?\?/);
   // Back out by itself: the grey line says only what happened; the news is in
   // its own box (Ofek, 16.12.2026).
   assert.match(home, /if \(declinedByCleaner\(cancelledPopup\)\) \{\s+if \(notice === 'reposted'\) return tt\.bookingRejectedPopupBase \?\?/);
@@ -919,6 +925,17 @@ test('a profile write is split, and a cleaner is placed to about a kilometre', (
   }, 'cleaner');
   assert.deepEqual(pub, { name: 'דנה', role: 'cleaner', city: 'חריש', price: 90, lat: 32.46, lng: 35.05 });
   assert.deepEqual(priv, { cleanerAddress: 'הגפן 3, חריש', bankAccount: '12345' });
+});
+
+test('her age and her citizenship are written to the private half alone, and leave the public one', () => {
+  const { pub, priv } = splitFields({ name: 'קרן', age: 34, citizenship: 'ישראלית' }, 'cleaner');
+  assert.deepEqual(pub, { name: 'קרן' });
+  assert.deepEqual(priv, { age: 34, citizenship: 'ישראלית' });
+  // The save removes from the public half every key named private (lib/privateProfile batchProfile)…
+  for (const k of ['age', 'citizenship']) assert.ok(privateKeysFor('cleaner').includes(k), k);
+  // …and a profile saved before is moved at the next sign-in, or by the admin's sweep.
+  const move = pendingMove({ role: 'cleaner', name: 'קרן', age: 34, citizenship: 'ישראלית' });
+  assert.deepEqual([move.any, move.keys], [true, ['age', 'citizenship']]);
 });
 
 test("a client's full home address does not stay in the public `city` field", () => {
@@ -1497,43 +1514,32 @@ test('only a job its client edited is hidden as "replaced"', () => {
 });
 
 test('an edited urgent request does not ring the cleaners it already rang', () => {
-  const T0 = 1_800_000_000_000;
   // The first send: everyone who would be rung is rung.
   const first = urgentPushPlan(['a', 'b', 'c'], null);
   assert.deepEqual(first, { push: ['a', 'b', 'c'], alerted: ['a', 'b', 'c'] });
   // ✏️ — the corrected request reaches a, b and a newcomer d. Only d is rung.
-  const edit = urgentEditContext('req1', { clientUid: 'me', pushedCleaners: first.alerted, notifiedCleaners: ['a', 'b', 'c', 'z'] }, T0);
-  assert.deepEqual(edit, { alerted: ['a', 'b', 'c'], chain: ['req1'], owner: 'me', at: T0 });
+  const edit = urgentEditContext('req1', { pushedCleaners: first.alerted, notifiedCleaners: ['a', 'b', 'c', 'z'] });
+  assert.deepEqual(edit, { alerted: ['a', 'b', 'c'], chain: ['req1'] });
   const second = urgentPushPlan(['a', 'b', 'd'], edit);
   assert.deepEqual(second.push, ['d']);
   assert.deepEqual(second.alerted, ['a', 'b', 'c', 'd']);
   // Edited again: the chain grows, and still nobody is rung twice.
-  const edit2 = urgentEditContext('req2', { clientUid: 'me', pushedCleaners: second.alerted, editChain: ['req1'] }, T0);
+  const edit2 = urgentEditContext('req2', { pushedCleaners: second.alerted, editChain: ['req1'] });
   assert.deepEqual(edit2.chain, ['req1', 'req2']);
   assert.deepEqual(urgentPushPlan(['a', 'c', 'd'], edit2).push, []);
   // The write that records who was rung never landed: who was alerted before still counts.
-  assert.deepEqual(urgentEditContext('req2', { clientUid: 'me', notifiedCleaners: [], alertedBefore: ['a', 'b'], editChain: ['req1'] }, T0).alerted, ['a', 'b']);
+  assert.deepEqual(urgentEditContext('req2', { notifiedCleaners: [], alertedBefore: ['a', 'b'], editChain: ['req1'] }).alerted, ['a', 'b']);
   // A request sent by a build that did not record who was rung: everyone it reached stands in.
-  assert.deepEqual(urgentEditContext('old', { notifiedCleaners: ['a', 'b'] }, T0).alerted, ['a', 'b']);
-  assert.deepEqual(urgentEditContext('old', null, T0), { alerted: [], chain: ['old'], owner: '', at: T0 });
+  assert.deepEqual(urgentEditContext('old', { notifiedCleaners: ['a', 'b'] }).alerted, ['a', 'b']);
+  assert.deepEqual(urgentEditContext('old', null), { alerted: [], chain: ['old'] });
   // One call carries a limited number, and a duplicate in the list is one cleaner.
   assert.deepEqual(urgentPushPlan(['a', 'a', 'b', 'c'], null, 2), { push: ['a', 'b'], alerted: ['a', 'b'] });
 });
 
-test('only an ✏️ in progress holds a push back; a push that failed alerted nobody', () => {
-  const T0 = 1_800_000_000_000;
-  const edit = urgentEditContext('req1', { clientUid: 'me', pushedCleaners: ['a'] }, T0);
+test('only an ✏️ holds a push back; a push that failed alerted nobody', () => {
+  const edit = urgentEditContext('req1', { pushedCleaners: ['a'] });
   // No ✏️, no holding back: a new request rings everyone, whoever was rung before.
-  assert.deepEqual(urgentPushPlan(['a', 'b'], liveUrgentEdit(null, 'me', T0)).push, ['a', 'b']);
-  // The corrected request, sent from the form ✏️ opened.
-  assert.equal(liveUrgentEdit(edit, 'me', T0 + 5 * 60_000), edit);
-  assert.equal(liveUrgentEdit(edit, 'me', T0 + URGENT_EDIT_WINDOW_MS), edit);
-  // Hours later it is a new request — and never somebody else's.
-  assert.equal(liveUrgentEdit(edit, 'me', T0 + URGENT_EDIT_WINDOW_MS + 1), null);
-  assert.equal(liveUrgentEdit(edit, 'someone-else', T0 + 1000), null);
-  assert.equal(liveUrgentEdit(edit, '', T0 + 1000), null);
-  assert.equal(liveUrgentEdit(null, 'me', T0), null);
-  assert.equal(liveUrgentEdit(edit, 'me', T0 - 1000), null);                 // a clock that went backwards
+  assert.deepEqual(urgentPushPlan(['a', 'b'], null).push, ['a', 'b']);
   // Recorded as alerted only when the server rang somebody.
   const plan = urgentPushPlan(['a', 'b'], edit);
   assert.deepEqual(urgentAlertedAfter(plan, edit, 1), ['a', 'b']);
@@ -1837,7 +1843,7 @@ test('the past-bookings banner shows only with a booking to repeat', () => {
     'a direct request she has not answered yet is listed, as before');
   assert.ok(!home.includes('זמין לאחר הזמנה ראשונה'), 'and nothing stands in for it before the first booking');
   assert.ok(!home.includes('myBookings.length > 0 ?'), 'not the bare length of the list');
-  assert.match(home, /await bookingBatch\.commit\(\);\n\s+void markHasBooked\(clientUid\);/, 'written by the first booking');
+  assert.match(home, /await bookingBatch\.commit\(\);\n\s+\}\n\s+void dropUnsent\(unsentId\);\n\s+void markHasBooked\(clientUid\);/, 'written by the first booking');
 });
 
 test('past bookings offer only what can be booked again', () => {
@@ -1880,6 +1886,11 @@ test('a repeated booking opens on its own address and nothing else', () => {
   assert.deepEqual(prefillFromBooking({ addrCity: 'ירושלים', addrStreet: 'ירושלים 5' }),
     { city: 'ירושלים', street: 'ירושלים 5', floor: '', apt: '', isPrivate: false },
     'a street named after a town is a street');
+  // The town written in another language than the one it is kept in (24.12.2026).
+  assert.deepEqual(prefillFromBooking({ address: 'Герцля 5, Хайфа', addrCity: 'חיפה' }),
+    { city: 'חיפה', street: 'Герцля 5', floor: '', apt: '', isPrivate: false });
+  assert.deepEqual(prefillFromBooking({ addrCity: 'חיפה', addrStreet: 'Herzl 5, Haifa' }),
+    { city: '', street: 'Herzl 5, Haifa', floor: '', apt: '', isPrivate: false });
   assert.deepEqual(prefillFromBooking({ addrCity: 'חריש' }),
     { city: 'חריש', street: '', floor: '', apt: '', isPrivate: false }, 'no street known: nothing borrowed');
 
@@ -2042,16 +2053,16 @@ test('the phone never wipes the website\'s browser token from the shared private
   // document) on every launch, and deleted the whole document on sign-out and
   // on "notifications off" — each time cutting that account's browser off.
   const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
-  for (const p of ['app/_layout.tsx', 'lib/pushSwitch.ts', 'app/profile.tsx', 'app/home.tsx', 'lib/signOutDevice.ts']) {
+  for (const p of ['lib/pushTokenStore.ts', 'app/_layout.tsx', 'lib/pushSwitch.ts', 'app/profile.tsx', 'app/home.tsx', 'lib/signOutDevice.ts']) {
     const s = src(p);
-    for (const m of s.matchAll(/setDoc\(pushTokenRef\([^)]*\),[^;]*;/g)) {
+    for (const m of s.matchAll(/setDoc\((?:pushTokenRef\([^)]*\)|ref),[^;]*;/g)) {
       assert.match(m[0], /\{ merge: true \}/, `${p}: the phone's token is merged in, never replaces the document`);
     }
     assert.doesNotMatch(s, /deleteDoc\((pushTokenRef|priv)\b/, `${p}: the private document is not deleted whole`);
   }
   const store = src('lib/pushTokenStore.ts');
-  assert.match(store, /runTransaction\(db, async \(tx\) => \{[\s\S]*if \(d\?\.webToken\) tx\.update\(ref, \{ token: deleteField\(\), platform: deleteField\(\) \}\);\s*else tx\.delete\(ref\);/, 'only the phone\'s fields go, atomically');
-  assert.match(src('lib/signOutDevice.ts'), /clearPhoneToken\(uid, token\)/, 'sign-out removes only this phone\'s token');
+  assert.match(store, /runTransaction\(db, async \(tx\) => \{[\s\S]*if \(d\?\.webToken \|\|[^\n]*\{\s*tx\.update\(ref, \{ \.\.\.\(mine \? \{ token: deleteField\(\), platform: deleteField\(\), [^\n]*appSeen: deleteField\(\)[^\n]*\s*\} else tx\.delete\(ref\);/, 'only the phone\'s fields go, atomically');
+  assert.match(src('lib/signOutDevice.ts'), /const mine = token \|\| await tokenPutHere\(uid\);[\s\S]*: clearPhoneToken\(uid, mine \?\? ''\);/, 'sign-out removes only this phone\'s token');
   // Switching off keeps the phone's token and marks the account (Ofek,
   // 30.11.2026): the notification server lets a cancelled booking through and
   // nothing else — with no token, not even that could arrive.
@@ -2063,7 +2074,7 @@ test('the phone never wipes the website\'s browser token from the shared private
   const offBranch = layout.slice(layout.indexOf("meSnap.data()?.pushOptOut === true) {"), layout.indexOf('const { status: existing }'));
   assert.match(offBranch, /getPermissionsAsync\(\)/);
   assert.doesNotMatch(offBranch, /requestPermissionsAsync/);
-  assert.match(offBranch, /setDoc\(pushTokenRef\(uid\), pushTokenDoc\(offToken\), \{ merge: true \}\)/);
+  assert.match(offBranch, /keepPhoneToken\(uid, offToken\)/);
 });
 
 test('an outdated build is asked to update; anything unreadable never locks anyone out', async () => {
@@ -2163,12 +2174,15 @@ test('an address with no town is turned back, and her card has no blank line', (
   const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
   const at = home.indexOf('const placeForCleaner = ');
   assert.ok(at > 0);
-  assert.match(home.slice(at, at + 600), /if \(!placeForCleaner\) \{ setAddrEditMode\(true\); return Alert\.alert\(t\.error, \(t as any\)\.addressNeedsCity\); \}/);
-  assert.ok(home.indexOf('if (!placeForCleaner)') < home.indexOf('bookingBatch.set(bookingRef, {'), 'refused before anything is written');
+  // One check of the whole address, typed or saved (lib/addressLine addressGap, 24.12.2026): the town is part of it.
+  const gap = home.indexOf('const gap = addressGap({ street: addrStreet, city: addrCity, floor: addrFloor, apt: addrApt, isPrivate: addrPrivate }, CITY_COORDS);');
+  assert.ok(gap > 0 && gap < at);
+  assert.match(home.slice(gap, at), /if \(gap\) \{[\s\S]*setAddrEditMode\(true\);\s*return Alert\.alert\(t\.error, trNow\(ADDRESS_GAP_TEXT\[gap\]\)\);\s*\}/);
+  assert.ok(at < home.indexOf('bookingBatch.set(bookingRef, booking)') && at < home.indexOf('tx.set(bookingRef, booking)'), 'refused before anything is written');
   assert.match(home, /const urgentAddrOk = urgentAddrFull && !!cityFromAddress\(urgentAddress, CITY_COORDS\);/);
   assert.match(home, /if \(!cityFromAddress\(urgentAddress, CITY_COORDS\)\)\n\s+return Alert\.alert\(t\.error, \(t as any\)\.addressNeedsCity\);/);
   // A board job too: the town is all it shows of the address.
-  assert.match(home, /const postTown = cityFromAddress\(city, CITY_COORDS\);\n\s+const valid = types\.length > 0 && !!postTown &&/);
+  assert.match(home, /const postGap = postAddressGap\(city, CITY_COORDS\);\n\s+const valid = types\.length > 0 && !postGap &&/);
   const profile = readFileSync(new URL('../app/profile.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(profile, /\{cityOf\(t, [\w.]+addrCity\)\}\{'\\n'\}/, 'no town, no empty line above the note');
   const tr = readFileSync(new URL('../lib/translations.ts', import.meta.url), 'utf8');
@@ -2274,9 +2288,10 @@ test('"on my way" asks first, and only the yes moves the job and tells the clien
   const yes = profile.slice(profile.indexOf('const confirmOnWay = '), profile.indexOf('// ─── Cleaner: open chat with client'));
   // Only from "confirmed", read now; one yes at a time (review 12.12.2026).
   assert.match(yes, /if \(onWayBusyRef\.current\) return;\s*onWayBusyRef\.current = true;/);
-  assert.match(yes, /const live = await getDoc\(doc\(db, 'bookings', b\.id\)\);\s*if \(String\(live\.data\(\)\?\.status \|\| ''\) !== 'confirmed'\) return;/);
-  assert.match(yes, /await updateDoc\(doc\(db, 'bookings', b\.id\), \{ status: 'onway', onwayAt: now \}\);/);
-  assert.match(yes, /void notify\(\{ event: 'onway', bookingId: b\.id \}\);/);
+  // Read and written together, so with no reception nothing looks done (24.12.2026).
+  assert.match(yes, /const step = toStatus\(b, \{ status: 'onway', onwayAt: now \}\);\s*const r = await changeBooking\(b\.id, \(live\) => \{/);
+  assert.match(yes, /\}, \(\) => \{ void notify\(\{ event: 'onway', bookingId: b\.id \}\); \}\);\s*if \(r !== 'written'\) return;/);
+  assert.doesNotMatch(yes, /updateDoc\(doc\(db, 'bookings'/);
   // Maps and WhatsApp stay, after the yes.
   assert.match(yes, /trNow\('openMapsBtn'\)/);
   assert.match(yes, /trNow\('sendWhatsappBtn'\)/);

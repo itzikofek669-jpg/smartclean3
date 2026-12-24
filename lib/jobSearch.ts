@@ -30,8 +30,9 @@
  * shared-files.sha256 covers it.
  */
 
-import { normText } from './search';
-import { allCityNames } from './cityNames';
+import { asTyped, normText } from './search';
+import { allCityNames, townNamed } from './cityNames';
+import { townOf } from './townName';
 
 export interface SearchableJob {
   clientName?: string | null;
@@ -85,15 +86,19 @@ export function matchJob(job: SearchableJob, query: string, lookups: JobSearchLo
 
   const client = normText(job.clientName);
   const city = jobCityOf(job, lookups.fallbackCity);
-  const cityHe = normText(city);
-  const cityTr = city ? normText(lookups.cityName?.(city)) : '';
+  // The town by its one name (lib/townName): a job saved in "Хайфа" or "פתח
+  // תקווה" is found by חיפה and by פתח תקוה, and the other way round (24.12.2026).
+  const town = townOf(city);
+  const cityHe = [...new Set([city, town].map(normText).filter(Boolean))].join(' ');
+  const cityTr = city ? normText(lookups.cityName?.(city) || (town ? lookups.cityName?.(town) : '')) : '';
 
   if (q.length >= 2) {
-    if (wordStarts(client, q)) return 'client';
-    if (wordStarts(cityHe, q) || wordStarts(cityTr, q)) return 'place';
+    if (wordStarts(client, q) && asTyped(job.clientName, query)) return 'client';
+    if ((wordStarts(cityHe, q) && asTyped(`${city} ${town}`, query)) || wordStarts(cityTr, q)) return 'place';
     // Its name in any other language (lib/cityNames): "Haifa" on a Hebrew
     // screen. From three letters — "ha", "al", "ка" start dozens of them.
-    if (city && q.length >= 3 && allCityNames(city).slice(1).some((n) => wordStarts(normText(n), q))) return 'place';
+    if (city && q.length >= 3 && allCityNames(town || city).slice(1).some((n) => wordStarts(normText(n), q))) return 'place';
+    if (town && townNamed(query) === town) return 'place';
   }
 
   const services = Array.isArray(job.serviceTypes) && job.serviceTypes.length
@@ -103,7 +108,7 @@ export function matchJob(job: SearchableJob, query: string, lookups: JobSearchLo
     ...services.map((s) => normText(s)),
     ...services.map((s) => normText(lookups.serviceName?.(s))),
   ].filter(Boolean).join(' ');
-  return text.includes(q) ? 'service' : 'none';
+  return text.includes(q) && asTyped([job.clientName, city, town, ...services, ...services.map((s) => lookups.serviceName?.(s) ?? '')].join(' '), query) ? 'service' : 'none';
 }
 
 /**

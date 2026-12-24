@@ -37,9 +37,42 @@ import { stripEmoji } from './jobUtils';
  * ("ניקיון כללי + חלונות"), and the event went into everyone's calendar that
  * way (15.12.2026). Unknown names stay as stored.
  */
-function serviceTitle(raw: string): string {
-  const types = ((translations as any)[trLang()]?.types ?? {}) as Record<string, string>;
+function serviceTitle(raw: string, lang: string = trLang(), site = false): string {
+  const types = { ...(translations as any)[lang]?.types, ...(site ? SITE_NAMES[lang] : {}) } as Record<string, string>;
   return raw.split(' + ').map((k) => stripEmoji(types[k] ?? k) || k).join(' + ');
+}
+
+/**
+ * The services the website calls by another name than the app does, by language
+ * (compared 24.12.2026; none in Hebrew). An event put in from there before it
+ * named its booking is known by its title, and in Arabic an office cleaning's
+ * was not. "ניקוי רגיל" has no name of its own there and stays in Hebrew.
+ */
+const PLAIN = { 'ניקוי רגיל': 'ניקוי רגיל' };
+const SITE_NAMES: Record<string, Record<string, string>> = {
+  en: { ...PLAIN, 'סידורי בגדים וארונות': 'Wardrobe Organization' },
+  ru: { ...PLAIN, 'סידורי בגדים וארונות': 'Организация гардероба' },
+  uk: PLAIN,
+  fr: { ...PLAIN, 'סידורי בגדים וארונות': 'Organisation de garde-robe' },
+  ar: {
+    ...PLAIN, 'חלונות': 'النوافذ', 'ריצוף': 'الأرضيات', 'מרפסות': 'الشرفات', 'גינון': 'البستنة', 'שטיפת רכב': 'غسيل السيارة',
+    'ניקיון משרדים': 'تنظيف المكاتب', 'ניקיון אחרי אירוע': 'تنظيف ما بعد الفعاليات', 'מחסן ועליית גג': 'المستودع والعلية',
+    'סידורי בגדים וארונות': 'ترتيب الملابس والخزائن',
+  },
+  hi: {
+    ...PLAIN, 'חלונות': 'खिड़की सफाई', 'ריצוף': 'फर्श सफाई', 'שוטף': 'नियमित सफाई', 'לאחר שיפוץ': 'नवीनीकरण के बाद', 'מרפסות': 'बालकनी सफाई',
+    'ניקיון אחרי אירוע': 'इवेंट के बाद सफाई', 'מחסן ועליית גג': 'गोदाम और अटारी', 'סידורי בגדים וארונות': 'कपड़े और अलमारी व्यवस्था',
+  },
+};
+
+type Role = 'client' | 'cleaner';
+
+/** The event's title: what is cleaned, and the other side's name. `site`: as the website says it. */
+function titleOf(b: CalendarBooking, role: Role, lang: string = trLang(), site = false): string {
+  const other = role === 'cleaner' ? b.clientName : b.cleanerName;
+  const what = b.serviceType ? serviceTitle(b.serviceType, lang, site)
+    : lang === trLang() ? trNow('cleaningDefault') : String((translations as any)[lang]?.cleaningDefault ?? '');
+  return `${what}${other ? ` — ${other}` : ''}`;
 }
 
 /**
@@ -67,6 +100,403 @@ function serviceTitle(raw: string): string {
 const evtKey = (bookingId: string, forUid?: string) =>
   `cal_evt_${forUid ?? auth.currentUser?.uid ?? 'anon'}_${bookingId}`;
 
+/**
+ * The phone gave no answer: its store could not be read, or its calendar failed
+ * at something else than "no such event" (24.12.2026). Never taken for "there is
+ * none": a key that could not be read for a moment, as a cleaning was given
+ * another time, put a second event beside the first, which stayed on the old hour.
+ */
+const noAnswer = (err: unknown) => Object.assign(new Error(String((err as { message?: unknown })?.message ?? err)), { noAnswer: true });
+const isNoAnswer = (err: unknown) => (err as { noAnswer?: unknown } | null)?.noAnswer === true;
+
+const readStore = (k: string): Promise<string | null> => SecureStore.getItemAsync(k).catch((err) => { throw noAnswer(err); });
+
+/**
+ * One thing at a time with the calendar, in the order asked for. Several
+ * callers fire on the same status change at once — both root listeners, the
+ * confirm handler, a push — and each found no event and wrote one.
+ */
+let line: Promise<unknown> = Promise.resolve();
+function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  const run = line.then(job);
+  line = run.catch(() => {});
+  return run;
+}
+
+/**
+ * Which bookings have an event of ours in this phone's calendar (24.12.2026),
+ * for each account that was signed in here.
+ *
+ * The store cannot be listed. Two clients asked for the same hour, one was
+ * approved, and turning the other down swept the approved one's event away with
+ * its alarm. The ids are kept here, so that whoever takes an event out can ask
+ * first whose it is.
+ */
+const idxKey = (uid: string, part: number) => `cal_idx_${uid}${part ? `_${part}` : ''}`;
+/** The accounts with such a list: a provider who also books, on one phone. */
+const UIDS_KEY = 'cal_uids';
+/**
+ * One value of the store holds about 2,000 characters, so a list goes on in a
+ * second one, and a third. With the 80 newest alone kept, a provider with more
+ * visits ahead had the list written again for each of them at every start, each
+ * pushing another out (24.12.2026). What is over leaves it (tidyCalendar).
+ */
+const PART = 1800;
+/** The lists as the store has them: read once in a run, and changed here only. */
+const lists = new Map<string, string[][]>();
+/** Accounts on the list of accounts already, as far as this run knows. */
+const known = new Set<string>();
+
+function asList(raw: string | null): string[] {
+  try {
+    const v = JSON.parse(raw || '[]');
+    return Array.isArray(v) ? v.map(String) : [];
+  } catch { return []; }
+}
+const accounts = async () => asList(await readStore(UIDS_KEY));
+
+async function listOf(uid: string): Promise<string[][]> {
+  let parts = lists.get(uid);
+  if (!parts) {
+    parts = [];
+    for (let raw = await readStore(idxKey(uid, 0)); raw !== null; raw = await readStore(idxKey(uid, parts.length))) parts.push(asList(raw));
+    lists.set(uid, parts);
+  }
+  return parts;
+}
+
+async function writePart(uid: string, part: number, ids: string[]): Promise<void> {
+  await SecureStore.setItemAsync(idxKey(uid, part), JSON.stringify(ids));
+  (await listOf(uid))[part] = ids;
+}
+
+async function noteSynced(bookingId: string, on: boolean, uid: string): Promise<void> {
+  try {
+    const parts = await listOf(uid);
+    const at = parts.findIndex((p) => p.includes(bookingId));
+    if (!on) {
+      if (at >= 0) await writePart(uid, at, parts[at].filter((x) => x !== bookingId));
+      return;
+    }
+    if (at < 0) {
+      const room = parts.findIndex((p) => JSON.stringify([...p, bookingId]).length <= PART);
+      await writePart(uid, room < 0 ? parts.length : room, [...(parts[room] ?? []), bookingId]);
+    }
+    if (known.has(uid)) return;
+    const all = await accounts();
+    if (!all.includes(uid)) await SecureStore.setItemAsync(UIDS_KEY, JSON.stringify([...all, uid].slice(-40)));
+    known.add(uid);
+  } catch (err) {
+    logError('calendarSync:note', err);
+  }
+}
+
+/** The times an event was written with. `ok`: it was read there afterwards (since 24.12.2026). */
+interface Mark { start: number; end: number; ok: boolean }
+
+async function readMark(key: string): Promise<Mark | null> {
+  const [from, until, ok] = String(await readStore(`${key}_at`) ?? '').split('|');
+  const m = { start: Date.parse(from), end: Date.parse(until), ok: ok === 'ok' };
+  return Number.isFinite(m.start) && Number.isFinite(m.end) ? m : null;
+}
+
+// ─── The events themselves ───────────────────────────────────────────────────
+
+/** First line of the notes of every event of ours; the booking is on the second (24.12.2026). */
+const OURS = 'A&M Clean';
+const notesFor = (bookingId: string) => `${OURS}\n#${bookingId}`;
+
+/** An event of the phone's calendar, as far as this file reads it. */
+interface Evt {
+  id: string;
+  calendarId?: string;
+  /** In a calendar that may be somebody else's (whoseIs). Known of what eventsAround found. */
+  far?: boolean;
+  title: string;
+  location: string;
+  notes: string;
+  start: number;
+  end: number;
+  alarms: Calendar.Alarm[];
+  /** The booking its notes name — the website's file and link write them the same. */
+  tag: string | null;
+  /** Its notes are ours: the first line, and nothing after it (as every build before 24.12.2026 wrote them). */
+  ours: boolean;
+  plain: boolean;
+}
+
+function shape(x: Calendar.Event): Evt {
+  const notes = String(x.notes ?? '');
+  // A calendar on the web may keep them as a page: "A&amp;M Clean<br>#…".
+  const lines = notes.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').trim().split('\n').map((l) => l.trim());
+  const ours = lines[0] === OURS;
+  return {
+    id: String(x.id), calendarId: x.calendarId, title: String(x.title ?? ''), location: String(x.location ?? ''), notes,
+    start: new Date(x.startDate as any).getTime(), end: new Date(x.endDate as any).getTime(), alarms: Array.isArray(x.alarms) ? x.alarms : [],
+    tag: (ours && /^#([A-Za-z0-9_-]{1,120})$/.exec(lines[1] ?? '')?.[1]) || null, ours, plain: ours && lines.length === 1,
+  };
+}
+
+/** The event under this number; null when the phone says there is none. */
+async function readEvent(eventId: string): Promise<Evt | null> {
+  try {
+    return shape(await Calendar.getEventAsync(eventId));
+  } catch (err) {
+    // Only the system's own "no such event" counts.
+    if (/could not be found/i.test(String((err as { message?: unknown })?.message ?? err))) return null;
+    throw noAnswer(err);
+  }
+}
+
+/**
+ * Whose calendar is it? (24.12.2026) With her calendar shared with him, to edit,
+ * his phone took out the event her app had written in it, for the cleaning stood
+ * in his own as well; hers wrote it once more, his took it out again, and it was
+ * gone from her calendar for good.
+ *
+ *   mine    the one this app writes in, others of the same owner, and one that is
+ *           on this phone only: whoever sees an event taken out of these sees the
+ *           one that stays.
+ *   theirs  another person's own, shared with this account: not looked into.
+ *   far     neither is sure — a second account, a group's calendar, and on an
+ *           iPhone every other one, for it does not say whose they are. An event
+ *           there is not taken out for another one's sake, only put on the
+ *           cleaning's new time, or taken out when the cleaning is called off:
+ *           both are right whoever's it is.
+ */
+function whoseIs(c: Calendar.Calendar, own: Calendar.Calendar | undefined): 'mine' | 'theirs' | 'far' {
+  const { ownerAccount: owner, source, isPrimary } = c as { ownerAccount?: string; source?: { name?: string; type?: string; isLocalAccount?: boolean }; isPrimary?: boolean };
+  if (!own || c.id === own.id || source?.isLocalAccount || source?.type === 'local') return 'mine';
+  if (owner && owner === (own as { ownerAccount?: string }).ownerAccount) return 'mine';
+  return owner && source?.name && owner !== source.name && !isPrimary && /@(?!group\.calendar\.google\.com$)/.test(owner) ? 'theirs' : 'far';
+}
+
+/** Every event from the first of these days to the last, and `more` days on: one look, whatever the number of cleanings. */
+async function eventsAround(times: (number | null | undefined)[], more = 0): Promise<Evt[]> {
+  const at = times.filter((t): t is number => typeof t === 'number' && Number.isFinite(t));
+  if (!at.length) return [];
+  const cals = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
+  const own = await writableOf(cals);
+  const whose = new Map(cals.filter(c => c.allowsModifications).map(c => [c.id, whoseIs(c, own)]));
+  const ids = [...whose.keys()].filter((id) => whose.get(id) !== 'theirs');
+  if (ids.length === 0) return [];
+  // A day more on each side: Android answers with events that lie wholly inside.
+  const day = (t: number, more: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + more); return d; };
+  return (await Calendar.getEventsAsync(ids, day(Math.min(...at), -1), day(Math.max(...at), 2 + more))).map(shape)
+    .map((e) => ({ ...e, far: whose.get(String(e.calendarId)) === 'far' }))
+    .filter((e) => Number.isFinite(e.start) && Number.isFinite(e.end));
+}
+
+/** Take an event out. True once it is surely not there. */
+async function takeOff(eventId: string): Promise<boolean> {
+  try {
+    await Calendar.deleteEventAsync(eventId);
+  } catch (err) {
+    logError('calendarSync:delete', err);
+  }
+  return (await readEvent(eventId)) === null;
+}
+
+/** A cleaning, whose it is here, and where its event belongs. */
+interface Spot { id: string; uid: string; key: string; start: number; end: number; role: Role; b?: CalendarBooking }
+
+type Slot = { start: number; end: number };
+const stands = (e: Slot, c: Slot) => e.start === c.start && e.end === c.end;
+
+const same = (a: unknown, b: unknown) => {
+  const plain = (x: unknown) => stripEmoji(String(x ?? '')).replace(/[\u200E\u200F]/g, '').replace(/\s+/g, ' ').trim();
+  return plain(a) === plain(b);
+};
+
+/** The slots a moved cleaning is known to have left: the server's note on it, and what this run saw. */
+const left = new Map<string, number[]>();
+function slotsLeft(b: CalendarBooking | undefined, key: string): number[] {
+  const from = b && startDateOf({ bookingDate: b.movedFromDate, startTime: b.movedFromTime });
+  return [...(from ? [from.getTime()] : []), ...(left.get(key) ?? [])];
+}
+/** Its event was written elsewhere than where it is now: a slot it left. */
+function noteLeft(c: Spot, mark: Mark | null): void {
+  if (mark && mark.start !== c.start && !left.get(c.key)?.includes(mark.start)) left.set(c.key, [...(left.get(c.key) ?? []), mark.start]);
+}
+const wasMoved = (b: CalendarBooking | undefined, key: string) => !!b?.rescheduledAt || slotsLeft(b, key).length > 0;
+
+/**
+ * Does an event that names no booking stand where this cleaning stands, or is
+ * known to have stood? One the server moved before it told where from: anywhere
+ * on its day. With the slot it left known, no other hour is its own — it may be
+ * that of a cleaning of another account in the same home.
+ */
+function onItsSlots(e: Slot, c: Spot): boolean {
+  if (e.start === c.start || slotsLeft(c.b, c.key).includes(e.start)) return true;
+  const day = (t: number) => new Date(t).toDateString();
+  return !!c.b?.rescheduledAt && !startDateOf({ bookingDate: c.b.movedFromDate, startTime: c.b.movedFromTime }) && day(e.start) === day(c.start);
+}
+
+/**
+ * Is the event under the stored number still this cleaning's? The phone gives
+ * its numbers out again when its calendar was read anew (the account taken off
+ * and put back): the number of a cleaning became somebody's dentist, and the
+ * move of the cleaning moved the dentist.
+ */
+async function isItsOwn(e: Evt, c: Spot, mark: Mark | null): Promise<boolean> {
+  if (e.tag) return e.tag === c.id;
+  const there = stands(e, c) || (!!mark && stands(e, mark));
+  // What a move by an earlier build left on an iPhone: an update blanks what it is not given.
+  if (Platform.OS === 'ios' && !e.title && !e.notes) return true;
+  // Its owner wrote other notes on it.
+  if (!e.ours) return !!c.b && (same(e.title, titleOf(c.b, c.role)) || (there && !!c.b.address && same(e.location, c.b.address)));
+  if (there || !mark || slotsLeft(c.b, c.key).includes(e.start)) return true;
+  // Ours, and where nobody put it: dragged there by hand — unless this cleaning's
+  // still stands where it was written, under another number.
+  return !(await eventsAround([mark.start])).some((x) => x.id !== e.id && x.ours && stands(x, mark) && same(x.title, e.title) && same(x.location, e.location));
+}
+
+/**
+ * Which events this phone keeps, and for whom: every account that was signed in
+ * here, and both sides of these bookings (a provider who also books). Asked
+ * before an event that is not surely ours is touched; if the store does not
+ * answer, nothing is.
+ */
+type Keepers = Map<string, { uid: string; id: string }[]>;
+async function keepers(uid: string, rows: CalendarBooking[]): Promise<Keepers> {
+  const keys = new Map<string, { uid: string; id: string }>();
+  const add = (u: string | undefined, id: string) => { if (u) keys.set(evtKey(id, u), { uid: u, id }); };
+  for (const u of new Set([uid, ...await accounts()])) for (const id of (await listOf(u)).flat()) add(u, id);
+  for (const b of rows) for (const u of [uid, b.clientUid, b.cleanerId]) add(u, b.id);
+  const out: Keepers = new Map();
+  for (const [key, who] of keys) {
+    const eventId = await readStore(key);
+    if (eventId) out.set(eventId, [...(out.get(eventId) ?? []), who]);
+  }
+  return out;
+}
+
+/**
+ * Not to be touched for this cleaning: another account's event of it, or — of
+ * one that names no booking — another cleaning's. A number kept by another
+ * cleaning for an event that names this one is only an old number.
+ */
+const anothers = (e: Evt, kin: Keepers, c: { id: string; uid: string }): boolean =>
+  !!kin.get(e.id)?.some((k) => (k.id === c.id ? k.uid !== c.uid : e.tag !== c.id));
+
+/** Put an event where its cleaning is, with everything it had. True when it was read there afterwards. */
+async function putThere(e: Evt, c: Spot, own: boolean): Promise<boolean> {
+  try {
+    await Calendar.updateEventAsync(e.id, wordsOf(e, c, own));
+  } catch (err) {
+    logError('calendarSync:move', err);
+  }
+  const now = await readEvent(e.id);
+  return !!now && stands(now, c);
+}
+
+/**
+ * All of it, every time: Android takes every reminder off an event that is
+ * updated, and puts back only those it is given; an iPhone blanks the title,
+ * the place and the notes too. Its own words stay, its owner may have added some.
+ * `own`: it is the one this phone keeps for the cleaning, not one taken over.
+ */
+function wordsOf(e: Evt, c: Spot, own: boolean) {
+  const alarms = e.alarms.filter((a) => typeof a?.relativeOffset === 'number' && !a.absoluteDate)
+    .map((a) => ({ relativeOffset: Math.round(Number(a.relativeOffset)), ...(a.method ? { method: a.method } : {}) }));
+  return {
+    title: e.title || (c.b ? titleOf(c.b, c.role) : undefined),
+    location: e.location || c.b?.address || undefined,
+    notes: e.plain || !e.notes.trim() ? notesFor(c.id) : e.notes,
+    startDate: new Date(c.start),
+    endDate: new Date(c.end),
+    timeZone: 'Asia/Jerusalem',
+    // None on its own, since these are written with their booking: its owner took it off.
+    alarms: alarms.length || (own && e.tag && !e.alarms.length) ? alarms : [{ relativeOffset: -60 }],
+  };
+}
+
+/**
+ * Not spoilt by a move of an earlier build: that one took its alarm off, and on
+ * an iPhone its title. One the push moved on since names its booking, and has no
+ * title all the same: the push does not know it.
+ */
+const sound = (e: Evt) => (e.tag ? !!e.title : !e.plain && !!e.notes.trim()) || (!!e.title && e.alarms.length > 0);
+
+/** This is the cleaning's event from now on. */
+async function keep(c: Spot, eventId: string): Promise<void> {
+  // Not kept: the event is found by its notes the next time, and kept then.
+  await SecureStore.setItemAsync(c.key, eventId).catch((err) => logError('calendarSync:keep', err));
+  await setMark(c, true);
+  await noteSynced(c.id, true, c.uid);
+}
+async function setMark(c: Spot, ok: boolean): Promise<void> {
+  const k = `${c.key}_at`;
+  await SecureStore.setItemAsync(k, `${new Date(c.start).toISOString()}|${new Date(c.end).toISOString()}${ok ? '|ok' : ''}`)
+    // The older one goes: read as where the event stands, it left the event there
+    // when the cleaning was given its former time back. With none it is looked at.
+    .catch(() => SecureStore.deleteItemAsync(k).catch(() => {}));
+}
+
+/**
+ * One event for a cleaning, on its time: its own, else one that stands there
+ * already, else another of `more`; the rest of them go. One that will not move
+ * is written anew, once the old one is surely out. False: the calendar lets
+ * none of it be changed, and nothing was added.
+ */
+async function leaveOne(c: Spot, own: Evt | null, more: Evt[]): Promise<boolean> {
+  let all = [...(own ? [own] : []), ...[...more].sort((a, z) => Number(stands(z, c)) - Number(stands(a, c)))];
+  let stays: string | null = null;
+  for (const e of all) {
+    if ((stands(e, c) && sound(e) && (e === own || e.alarms.length > 0)) || await putThere(e, c, e === own)) { stays = e.id; break; }
+  }
+  // On its time, though its words could not be mended.
+  stays ??= all.find((e) => stands(e, c))?.id ?? null;
+  if (!stays) {
+    const [old, ...rest] = all;
+    const calendarId = old.calendarId ?? await writableCalendarId();
+    if (!calendarId) return false;
+    // Taken out by us, not by its owner: until it stands on its time it is still
+    // to be written, also when it was written anew once before.
+    const again = `${c.key}_again`;
+    const once = await readStore(again);
+    if (once) await SecureStore.deleteItemAsync(again);
+    const made = await takeOff(old.id) ? String(await Calendar.createEventAsync(calendarId, wordsOf(old, c, old === own))) : null;
+    if (once) await SecureStore.setItemAsync(again, once).catch(() => {});
+    if (!made) return false;
+    stays = made;
+    all = rest;
+  }
+  if (stays !== own?.id) await keep(c, stays); else await setMark(c, true);
+  for (const e of all) if (e.id !== stays) await takeOff(e.id);
+  return true;
+}
+
+/**
+ * The same cleaning in the calendar of another account of this phone — a
+ * provider who also books: its event goes along to the new time, and is never
+ * taken out from here.
+ */
+async function alongside(c: Spot): Promise<void> {
+  for (const uid of new Set([...await accounts(), c.b?.clientUid, c.b?.cleanerId])) {
+    if (!uid || uid === c.uid) continue;
+    const other: Spot = { ...c, uid, key: evtKey(c.id, uid), role: c.role === 'client' ? 'cleaner' : 'client' };
+    const eventId = await readStore(other.key);
+    const e = eventId ? await readEvent(eventId) : null;
+    const mark = eventId ? await readMark(other.key) : null;
+    if (!e || stands(e, c) || !(await isItsOwn(e, other, mark))) continue;
+    // Put on this time already, and seen there: its owner dragged it since.
+    if (mark?.ok && stands(mark, c) && !slotsLeft(c.b, c.key).includes(e.start)) continue;
+    if (await putThere(e, other, true)) await setMark(other, true);
+  }
+}
+
+/** How many times each booking was brought here (addBookingToCalendar). */
+const asked = new Map<string, number>();
+/** Events looked for on the phone since the app started: once each. */
+const lookedFor = new Set<string>();
+/** The booking as it was last brought here, with its address: the lists carry none. */
+const told = new Map<string, CalendarBooking>();
+/** …and when: an app that is awake hears of every change by itself, within moments. */
+const heardAt = new Map<string, number>();
+/** Moved by the push, with the app running: the app is still to hear of it (bringIn). */
+const carried = new Set<string>();
+
 export interface CalendarBooking {
   id: string;
   bookingDate?: string;   // YYYY-MM-DD
@@ -76,6 +506,15 @@ export interface CalendarBooking {
   serviceType?: string;
   cleanerName?: string;
   clientName?: string;
+  status?: string;
+  clientUid?: string;
+  cleanerId?: string;
+  /** What it was when it was called off: 'pending' was never approved, so never in a calendar. */
+  cancelledFrom?: string;
+  /** When it was last given another time, and the slot it left (the notification server, reschedule_answer). */
+  rescheduledAt?: string;
+  movedFromDate?: string;
+  movedFromTime?: string;
 }
 
 /**
@@ -94,14 +533,18 @@ export interface CalendarBooking {
  * is the calendar this person lives in" to the weakest.
  */
 async function writableCalendarId(): Promise<string | null> {
-  const cals = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
+  return (await writableOf(await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT)))?.id ?? null;
+}
+
+async function writableOf(cals: Calendar.Calendar[]): Promise<Calendar.Calendar | undefined> {
   const writable = cals.filter(c => c.allowsModifications);
-  if (writable.length === 0) return null;
+  if (writable.length === 0) return undefined;
 
   if (Platform.OS === 'ios') {
     try {
       const def = await Calendar.getDefaultCalendarAsync();
-      if (def?.id && writable.some(c => c.id === def.id)) return def.id;
+      const own = writable.find(c => c.id === def?.id);
+      if (own) return own;
     } catch (_) { /* fall through to the heuristics below */ }
   }
 
@@ -124,7 +567,7 @@ async function writableCalendarId(): Promise<string | null> {
     ?? synced[0]
     ?? pool[0];
 
-  return pick.id;
+  return pick;
 }
 
 /** Marks that we've already offered calendar access once on this install. */
@@ -261,6 +704,8 @@ export function calendarSyncMessage(r: CalendarSyncResult): string {
 export type CalendarSyncResult =
   | 'added'
   | 'already-synced'
+  | 'moved'           // was there, and went along to the booking's new time
+  | 'later'           // the phone did not answer: nothing was written, asked again at the next change
   | 'no-id'
   | 'bad-slot'        // date/time not in the expected format
   | 'denied'          // user refused, or permission previously denied
@@ -269,173 +714,366 @@ export type CalendarSyncResult =
   | 'error';
 
 /**
- * Bookings currently mid-sync on this device.
+ * A confirmed booking in the device calendar: written in, or moved with the
+ * booking when it was given another time.
  *
- * The stored key alone is not enough. Between reading it and writing it there
- * are three awaits — a permission prompt among them — and several callers fire
- * on the same status change at once: the root listener for the client, the root
- * listener for the cleaner, and the confirm handler acting directly. All three
- * read "no key", all three create an event, and the booking lands in the
- * calendar two or three times. Only the last id gets stored, so cancelling then
- * removes one and leaves the rest behind for good.
- *
- * A promise per booking collapses those callers onto one attempt: whoever
- * arrives second awaits the first instead of racing it.
- */
-const inFlight = new Map<string, Promise<CalendarSyncResult>>();
-
-/**
- * Add a confirmed booking to the device calendar.
- *
- * Idempotent across both repeats and concurrency: the created event id is
- * stored per booking and per user, and simultaneous callers share one attempt.
+ * Idempotent across both repeats and concurrency: the event's id is stored per
+ * booking and per user, one caller goes at a time (inTurn), and before a new
+ * event is written the calendar itself is asked for one of this cleaning.
  */
 export async function addBookingToCalendar(
   b: CalendarBooking,
-  opts: { role: 'client' | 'cleaner'; title?: string; notes?: string } = { role: 'client' },
+  opts: { role: Role; title?: string; notes?: string } = { role: 'client' },
 ): Promise<CalendarSyncResult> {
   if (!b?.id) return 'no-id';
-  const key = evtKey(b.id);
-  const running = inFlight.get(key);
-  if (running) return running;
-
-  const attempt = addBookingToCalendarInner(b, opts, key)
-    .finally(() => { inFlight.delete(key); });
-  inFlight.set(key, attempt);
-  return attempt;
-}
-
-async function addBookingToCalendarInner(
-  b: CalendarBooking,
-  opts: { role: 'client' | 'cleaner'; title?: string; notes?: string },
-  key: string,
-): Promise<CalendarSyncResult> {
-  try {
-    const start = startDateOf(b);
-    const end   = endDateOf(b);
-
-    // Already synced? Bail before prompting for permission — unless the
-    // booking has moved since (a visit of a regular cleaning given a new time,
-    // reschedule_answer 17.12.2026): then the event moves with it. `_at` holds
-    // the times the event was written with. An event written before `_at` was
-    // kept has none: its own start in the calendar is read instead — taken as
-    // current, an event moved meanwhile stayed on the old time for good
-    // (review 18.12.2026).
-    const existing = await SecureStore.getItemAsync(key).catch(() => null);
-    if (existing) {
-      if (!start || !end) return 'already-synced';
-      const sig = `${start.toISOString()}|${end.toISOString()}`;
-      const was = await SecureStore.getItemAsync(`${key}_at`).catch(() => null);
-      if (was === sig) return 'already-synced';
-      const { status } = await Calendar.getCalendarPermissionsAsync();
-      if (status !== 'granted') return 'already-synced';
-      let moved = !!was;
-      if (!was) {
-        try {
-          const evt = await Calendar.getEventAsync(existing);
-          const at = evt?.startDate ? new Date(evt.startDate as any).getTime() : NaN;
-          const until = evt?.endDate ? new Date(evt.endDate as any).getTime() : NaN;
-          moved = Number.isFinite(at) && (at !== start.getTime() || (Number.isFinite(until) && until !== end.getTime()));
-        } catch {
-          // Gone from the calendar: nothing to move.
-          moved = false;
-        }
-      }
-      if (moved) {
-        try {
-          await Calendar.updateEventAsync(existing, { startDate: start, endDate: end });
-        } catch (err) {
-          // Deleted from the calendar by its owner: nothing to move.
-          logError('calendarSync:move', err);
-        }
-      }
-      await SecureStore.setItemAsync(`${key}_at`, sig).catch(() => {});
-      return 'already-synced';
-    }
-    if (!start || !end) return 'bad-slot';
-
-    // Never the system dialog from here. Every sync on every launch asked
-    // again, so "not now" — and Android's first refusal — was followed by the
-    // system prompt on the next start: asked twice, and more. Access is asked
-    // for once, with a sentence of context, by primeCalendarPermission.
-    const { status } = await Calendar.getCalendarPermissionsAsync();
-    if (status === 'undetermined') return 'declined';
-    if (status !== 'granted') return 'denied';
-
+  const uid = auth.currentUser?.uid ?? 'anon';
+  // One that waited, for the address or for the phone, gives way to a later
+  // one: with the booking's old time in hand it would put the event back.
+  const key = evtKey(b.id, uid);
+  const turn = (asked.get(key) ?? 0) + 1;
+  asked.set(key, turn);
+  const late = () => asked.get(key) !== turn;
+  const once = async (): Promise<CalendarSyncResult> => {
+    const res = await inTurn(() => bringIn(b, opts, uid, false));
+    if (res !== 'no-address') return res;
     // Since 9.11.2026 the cleaner reads the address only once the booking is
     // confirmed — so the copy she approved from has none. It is readable now
     // (the approve write came first); fetch it, or the event has no location.
-    if (!b.address && b.id) {
-      const det = await fetchDetailsWhenReadable({ id: b.id, status: (b as { status?: string }).status });
-      if (det.address) b = { ...b, address: det.address };
-    }
-
-    // A phone with no account synced has no writable calendar at all. Nothing
-    // the app can do about it, but the user can — so say so rather than
-    // vanishing.
-    const calendarId = await writableCalendarId();
-    if (!calendarId) return 'no-calendar';
-
-    const other = opts.role === 'cleaner' ? b.clientName : b.cleanerName;
-    const title = opts.title
-      ?? `${b.serviceType ? serviceTitle(b.serviceType) : trNow('cleaningDefault')}${other ? ` — ${other}` : ''}`;
-
-    const eventId = await Calendar.createEventAsync(calendarId, {
-      title,
-      startDate: start,
-      endDate: end,
-      location: b.address || undefined,
-      notes: opts.notes ?? 'A&M Clean',
-      timeZone: 'Asia/Jerusalem',
-      alarms: [{ relativeOffset: -60 }],   // remind an hour before
+    // Outside the line: it may wait on the network, and the others do not.
+    const det = await fetchDetailsWhenReadable({ id: b.id, status: b.status });
+    if (late()) return 'later';
+    return await inTurn(() => bringIn(det.address ? { ...b, address: det.address } : b, opts, uid, true)) as CalendarSyncResult;
+  };
+  try {
+    return await once().catch(async (err) => {
+      if (!isNoAnswer(err)) throw err;
+      // A moment later it usually does.
+      await new Promise((r) => setTimeout(r, 2000));
+      return late() ? 'later' : once();
     });
-
-    if (eventId) {
-      await SecureStore.setItemAsync(key, String(eventId)).catch(() => {});
-      await SecureStore.setItemAsync(`${key}_at`, `${start.toISOString()}|${end.toISOString()}`).catch(() => {});
-      return 'added';
-    }
-    return 'error';
   } catch (err) {
     // Never let a calendar problem surface as a booking failure — but do not
     // lose the evidence either. A silently swallowed throw here is what made
     // this whole path undiagnosable from a user's "nothing happened".
     logError('calendarSync:add', err);
-    return 'error';
+    return isNoAnswer(err) ? 'later' : 'error';
   }
 }
 
+async function bringIn(
+  b: CalendarBooking,
+  opts: { role: Role; title?: string; notes?: string },
+  uid: string,
+  addressAsked: boolean,
+): Promise<CalendarSyncResult | 'no-address'> {
+  const key = evtKey(b.id, uid);
+  const from = startDateOf(b);
+  const until = endDateOf(b);
+  const kept = await readStore(key);
+  if (!from || !until) return kept ? 'already-synced' : 'bad-slot';
+  const c: Spot = { id: b.id, uid, key, start: from.getTime(), end: until.getTime(), role: opts.role, b };
+  // A screen's copy of before the move: the event is on the new time already.
+  const last = told.get(key);
+  if (last?.rescheduledAt && last.rescheduledAt > (b.rescheduledAt ?? '')) return 'already-synced';
+  told.set(key, b.address ? b : { ...b, address: last?.address });
+  heardAt.set(key, Date.now());
+
+  // Already synced? Bail before prompting for permission — unless the booking
+  // has moved since (a visit of a regular cleaning given a new time,
+  // reschedule_answer 17.12.2026): then the event moves with it. `_at` holds
+  // the times the event was written with. And once in every run the event of a
+  // cleaning ahead is looked at itself: it may be gone while its id is still
+  // kept, or have stayed on the old hour while its record says it moved.
+  const mark = kept ? await readMark(key) : null;
+  const current = !!mark && stands(c, mark);
+  const ahead = c.end > Date.now();
+  if (kept && ahead) await noteSynced(b.id, true, uid);
+  // The push was here before the booking was: moved all the same, and the
+  // calendar is still to be read for others of it (tidyCalendar).
+  if (kept && current && (!ahead || lookedFor.has(key))) return carried.delete(key) ? 'moved' : 'already-synced';
+
+  // Never the system dialog from here. Every sync on every launch asked
+  // again, so "not now" — and Android's first refusal — was followed by the
+  // system prompt on the next start: asked twice, and more. Access is asked
+  // for once, with a sentence of context, by primeCalendarPermission.
+  const { status } = await Calendar.getCalendarPermissionsAsync();
+  if (status !== 'granted') return kept ? 'already-synced' : status === 'undetermined' ? 'declined' : 'denied';
+
+  noteLeft(c, mark);
+  const found = kept ? await readEvent(kept) : null;
+  lookedFor.add(key);
+  const own = found && await isItsOwn(found, c, mark) ? found : null;
+
+  if (own) {
+    const there = stands(own, c);
+    // Off its time, though the record says it was put there: an update an
+    // earlier build never checked, or one the account took back. Anywhere else
+    // its owner dragged it by hand, and it stays there until the next move.
+    const astray = !there && (!current || slotsLeft(b, key).includes(own.start) || (!mark!.ok && !!b.rescheduledAt));
+    if (!astray && (!there || sound(own))) {
+      if (there && !(current && mark!.ok)) await setMark(c, true);
+      return 'already-synced';
+    }
+    if (!(await leaveOne(c, own, []))) { logError('calendarSync:stuck', b.id); return 'already-synced'; }
+    if (there) return 'already-synced';
+    await alongside(c);
+    return 'moved';
+  }
+
+  // No event under its number, or no number. One of this cleaning may be there
+  // all the same: put in from the website, by this app before it was installed
+  // again, by another phone of the same calendar. Then that one is it.
+  const near = (await eventsAround([c.start, ...slotsLeft(b, key)]))
+    .filter((e) => !e.far && (e.tag === b.id || (e.plain && stands(e, c) && readsAs(e, c, found))));
+  if (near.length) {
+    const kin = await keepers(uid, [b]);
+    const free = near.filter((e) => !anothers(e, kin, c));
+    if (free.length) {
+      if (!(await leaveOne(c, null, free))) { logError('calendarSync:stuck', b.id); return 'already-synced'; }
+      return kept && !current ? 'moved' : 'already-synced';
+    }
+  }
+  if (kept) {
+    // Written again, once only for a booking: one its owner deletes by hand
+    // after that stays deleted.
+    if (!ahead || await readStore(`${key}_again`)) {
+      if (!current) await setMark(c, false);
+      return 'already-synced';
+    }
+  }
+
+  if (!b.address && !addressAsked) return 'no-address';
+
+  // A phone with no account synced has no writable calendar at all. Nothing
+  // the app can do about it, but the user can — so say so rather than
+  // vanishing.
+  const calendarId = await writableCalendarId();
+  if (!calendarId) return 'no-calendar';
+
+  const eventId = await Calendar.createEventAsync(calendarId, {
+    title: opts.title ?? titleOf(b, opts.role),
+    startDate: from,
+    endDate: until,
+    location: b.address || undefined,
+    notes: opts.notes ?? notesFor(b.id),
+    timeZone: 'Asia/Jerusalem',
+    alarms: [{ relativeOffset: -60 }],   // remind an hour before
+  });
+  if (!eventId) return 'error';
+  await keep(c, String(eventId));
+  if (kept) await SecureStore.setItemAsync(`${key}_again`, '1').catch(() => {});
+  return 'added';
+}
+
 /**
- * Remove a previously synced event (booking cancelled). Silently does nothing
- * if we never created one.
+ * Does it read as this cleaning's event does, title and place? In every
+ * language: the website may have been read in another one than the app, and has
+ * its own names for some services. `like`: the event this phone has for it, whose
+ * words may be older than the booking's.
  */
-export async function removeBookingFromCalendar(
+const readsAs = (e: Evt, c: Spot, like: { title?: string; location?: string } | null): boolean =>
+  [like?.title, ...Object.keys(translations).flatMap((L) => (c.b ? [titleOf(c.b, c.role, L), titleOf(c.b, c.role, L, true)] : []))].some((x) => !!x && same(e.title, x))
+  && [like?.location, c.b?.address].some((x) => x !== undefined && same(e.location, x));
+
+/**
+ * One event for each cleaning ahead (Ofek, 24.12.2026: a visit was moved, and
+ * the phone's calendar held both hours).
+ *
+ * The app moves the event it wrote. One put in from the website on the same
+ * phone, or left behind by an earlier installation, was a second event nobody
+ * knew of, and stayed on the old hour. So once in every run, and whenever a
+ * cleaning is given another time, the calendar is read — one look for all of
+ * them — and of the events of one cleaning one is left, on its time:
+ *
+ *   • an event that names the booking in its notes is surely the cleaning's;
+ *   • one of before 24.12.2026 names none. It goes only when it reads the same,
+ *     title and place, stands where this cleaning stands or is known to have
+ *     stood, and no other booking of this person begins there.
+ *
+ * Of a cleaning that was called off none is left, by the same two rules.
+ *
+ * Never an event this phone keeps for another booking or for another account,
+ * nor one in a calendar that may be somebody else's (whoseIs).
+ * `rows`: every booking of the account, both lists, as the server has them — one
+ * missing here would leave its event looking like nobody's.
+ */
+export function tidyCalendar(uid: string, rows: CalendarBooking[]): Promise<void> {
+  return inTurn(async () => {
+    if ((await Calendar.getCalendarPermissionsAsync()).status !== 'granted') return;
+    const all = [...new Map(rows.map((b) => [b.id, b])).values()].flatMap((b) => {
+      const from = startDateOf(b);
+      const until = endDateOf(b);
+      const key = evtKey(b.id, uid);
+      const role: Role = b.cleanerId === uid ? 'cleaner' : 'client';
+      return from && until ? [{ id: b.id, uid, key, start: from.getTime(), end: until.getTime(), role, b: { ...b, address: b.address || told.get(key)?.address } }] : [];
+    });
+    const ahead = all.filter((c) => c.end > Date.now() && (c.b.status === 'confirmed' || c.b.status === 'cancelled'));
+    if (!ahead.length) return;
+    // From today on, not from the first of the known hours: a cleaning moved
+    // twice before the app knew of it left a slot nobody can name any more, and
+    // an event there may still name the cleaning. And as far the other way.
+    const events = await eventsAround([Date.now(), ...ahead.flatMap((c) => [c.start, ...slotsLeft(c.b, c.key)])], 90);
+
+    /** Does another booking of this person, not called off, begin at that minute? */
+    const taken = (t: number, but: string) => all.some((x) => x.id !== but && x.start === t && !['cancelled', 'expired'].includes(String(x.b.status)));
+    let kin: Keepers | null = null;
+    const notAnothers = async (some: Evt[], c: Spot) => {
+      if (!some.length) return some;
+      const from = Math.min(...events.map((e) => e.start));
+      const to = Math.max(...events.map((e) => e.end));
+      const numbers = kin ??= await keepers(uid, all.filter((x) => x.start >= from && x.start <= to).map((x) => x.b));
+      return some.filter((e) => !anothers(e, numbers, c));
+    };
+    /** Seen to already, as another cleaning's. */
+    const settled = new Set<string>();
+    /** The old ones that name no booking, and are this cleaning's all the same. */
+    const nameless = (c: Spot, like: { title?: string; location?: string } | null) =>
+      events.filter((e) => e.plain && !settled.has(e.id) && onItsSlots(e, c) && !taken(e.start, c.id) && readsAs(e, c, like));
+    for (const c of ahead) {
+      try {
+        const tagged = events.filter((e) => e.tag === c.id);
+        // Called off: every event that names it goes, whoever put it there; and
+        // one that names none, on an hour it stood at. How its own read was kept
+        // as that was taken out (removeBookingFromCalendar). A request nobody
+        // approved had none.
+        if (c.b.status === 'cancelled') {
+          for (const e of tagged) await takeOff(e.id);
+          const was = await readStore(`${c.key}_was`);
+          const old = c.b.cancelledFrom === 'pending' ? [] : nameless(c, was ? JSON.parse(was) : null).filter((e) => !e.far);
+          for (const e of await notAnothers(old, c)) { settled.add(e.id); await takeOff(e.id); }
+          if (was) await SecureStore.deleteItemAsync(`${c.key}_was`).catch(() => {});
+          continue;
+        }
+
+        const kept = await readStore(c.key);
+        const its = async (e: Evt | null) => (e && await isItsOwn(e, c, await readMark(c.key)) ? e : null);
+        const held = events.find((e) => e.id === kept) ?? null;
+        const own = await its(held);
+        const free = await notAnothers([...tagged, ...nameless(c, own)].filter((e) => e !== own), c);
+        const near = (e: Evt) => !e.far || (!!own && e.calendarId === own.calendarId);
+        if (free.some(near)) {
+          // Its own is somewhere this look did not reach — a calendar its owner hid, another month: not decided here.
+          const elsewhere = !held && !!kept && !!(await its(await readEvent(kept)));
+          if (!elsewhere) {
+            for (const e of free) settled.add(e.id);
+            if (!(await leaveOne(c, own, free.filter(near)))) logError('calendarSync:stuck', c.id);
+          }
+        }
+        // Perhaps somebody else's: it stays, but not on an hour the cleaning left.
+        for (const e of free) if (!near(e) && e.start !== c.start && onItsSlots(e, c)) { settled.add(e.id); await putThere(e, c, false); }
+        if (wasMoved(c.b, c.key)) await alongside(c);
+      } catch (err) {
+        // In doubt it is left: seen to at the next start.
+        logError('calendarSync:tidy', err);
+      }
+    }
+    // What is over, or not this account's any more, leaves the list.
+    const still = new Set(all.filter((c) => c.end > Date.now()).map((c) => c.id));
+    for (const [i, ids] of (await listOf(uid)).entries()) if (ids.some((id) => !still.has(id))) await writePart(uid, i, ids.filter((id) => still.has(id)));
+  }).catch((err) => logError('calendarSync:tidy', err));
+}
+
+/**
+ * Cleanings given another time, told by the push while the app is closed
+ * (lib/calendarTask): their events go along now, not at the next opening. Only
+ * for the account the push names, and only an event this phone has; one it has
+ * not is written when the app is next open.
+ *
+ * `uid` comes from the push for the reason `evtKey` gives.
+ */
+export function moveInCalendar(moves: { bookingId: string; bookingDate: string; startTime: string; uid?: string }[]): Promise<void> {
+  if (!moves.some((m) => m.uid)) return Promise.resolve();
+  return inTurn(async () => {
+    if ((await Calendar.getCalendarPermissionsAsync()).status !== 'granted') return;
+    const todo: { c: Spot; own: Evt | null; mark: Mark | null; was: number[] }[] = [];
+    for (const m of moves) {
+      if (!m.uid) continue;
+      try {
+        const key = evtKey(m.bookingId, m.uid);
+        const kept = await readStore(key);
+        if (!kept) continue;
+        const mark = await readMark(key);
+        const e = await readEvent(kept);
+        // Put there already, by the app itself: its owner may have dragged it since.
+        if (mark?.ok && mark.start === startDateOf(m)?.getTime()) continue;
+        // As long as it was: a move changes the day and the hour only.
+        const span = mark ?? e;
+        const from = startDateOf(m);
+        // Held up on the way: the app has just heard of a later move, away from
+        // there. Heard a while ago, it is asleep, and this one moves it back.
+        const last = Date.now() - (heardAt.get(key) ?? 0) < 120000 ? told.get(key) : undefined;
+        if (from && last && startDateOf({ bookingDate: last.movedFromDate, startTime: last.movedFromTime })?.getTime() === from.getTime()) continue;
+        const until = span && endDateOf({ ...m, hours: (span.end - span.start) / 3600000 });
+        if (!from || !until) continue;
+        const c: Spot = { id: m.bookingId, uid: m.uid, key, start: from.getTime(), end: until.getTime(), role: 'client' };
+        todo.push({ c, own: e && await isItsOwn(e, c, mark) ? e : null, mark, was: [...(mark ? [mark.start] : []), ...(e ? [e.start] : [])] });
+      } catch (err) {
+        logError('calendarSync:push', err);
+      }
+    }
+    if (!todo.length) return;
+    const events = await eventsAround(todo.flatMap((x) => [x.c.start, ...x.was]));
+    for (const { c, own, mark } of todo) {
+      try {
+        // Which of the old ones without a booking in their notes are this
+        // cleaning's cannot be told here, without the list of bookings.
+        const tagged = events.filter((e) => e.tag === c.id && e.id !== own?.id && (!e.far || e.calendarId === own?.calendarId));
+        const kin = tagged.length ? await keepers(c.uid, [{ id: c.id }]) : null;
+        const free = tagged.filter((e) => !anothers(e, kin!, c));
+        if (own || free.length) {
+          if (await leaveOne(c, own, free)) carried.add(c.key); else logError('calendarSync:stuck', c.id);
+          noteLeft(c, mark);
+        }
+        await alongside(c);
+      } catch (err) {
+        logError('calendarSync:push', err);
+      }
+    }
+  }).catch((err) => logError('calendarSync:push', err));
+}
+
+/**
+ * Take a booking's events out (cancelled, or given back): the one written here,
+ * and any other that names it in its notes. Silently does nothing if there is none.
+ */
+export function removeBookingFromCalendar(
   bookingId: string,
   b?: CalendarBooking,
   opts: { sweep?: boolean; uid?: string } = {},
 ): Promise<void> {
-  try {
-    const key = evtKey(bookingId, opts.uid);
-    const id = await SecureStore.getItemAsync(key).catch(() => null);
+  const uid = opts.uid ?? auth.currentUser?.uid ?? 'anon';
+  return inTurn(async () => {
+    const key = evtKey(bookingId, uid);
+    const kept = await readStore(key);
+    const start = b ? startDateOf(b)?.getTime() : undefined;
+    const end = b ? endDateOf(b)?.getTime() : undefined;
+    const mark = kept ? await readMark(key) : null;
+    let own: Evt | null = null;
+    // Called off, and not given back or declined: a push of the background task says only that.
+    const cancelled = !b || b.status === 'cancelled';
     // No stored event means this device never added one for the booking —
     // nothing to remove.
-    if (id) {
+    if (kept) {
+      const c: Spot = { id: bookingId, uid, key, start: start ?? NaN, end: end ?? NaN, role: b?.cleanerId === uid ? 'cleaner' : 'client', b };
+      const e = await readEvent(kept);
+      own = e && await isItsOwn(e, c, mark) ? e : null;
       // The key is only dropped once the event is actually gone. It used to
       // be deleted regardless: a failed delete then left the entry sitting
       // in the calendar with nothing left pointing at it, so no later
       // cancellation could ever find it again.
-      let deleted = false;
-      try {
-        await Calendar.deleteEventAsync(id);
-        deleted = true;
-      } catch (err) {
-        logError('calendarSync:delete', err);
-      }
-      if (deleted) {
-        await SecureStore.deleteItemAsync(key).catch(() => {});
-        await SecureStore.deleteItemAsync(`${key}_at`).catch(() => {});
+      if (!own || await takeOff(kept)) {
+        for (const k of [key, `${key}_at`, `${key}_again`]) await SecureStore.deleteItemAsync(k).catch(() => {});
+        await noteSynced(bookingId, false, uid);
+        // How it read, for the next look in the calendar: one put in from the
+        // website may stand on an hour this cleaning left, and only the list of all
+        // the bookings tells whose that hour is now (tidyCalendar).
+        if (own && cancelled && own.end > Date.now()) {
+          await SecureStore.setItemAsync(`${key}_was`, JSON.stringify({ title: own.title, location: own.location })).catch(() => {});
+        }
       }
     }
+    // One there was nothing of here, months ago, on every launch: no look for each.
+    if (!kept && !opts.sweep) return;
 
     // The sweep is OFF unless asked for, and that default matters.
     //
@@ -447,25 +1085,21 @@ export async function removeBookingFromCalendar(
     // afterwards by the ghost of the cancelled one.
     //
     // So it runs only on a genuine transition to cancelled, once, and never
-    // again for that booking.
-    if (!opts.sweep || !b) return;
-    const start = startDateOf(b);
-    const end   = endDateOf(b);
-    if (!start || !end) return;
-
-    const cals = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
-    const ids = cals.filter(c => c.allowsModifications).map(c => c.id);
-    if (ids.length === 0) return;
-
-    const events = await Calendar.getEventsAsync(ids, start, end);
+    // again for that booking. Never for a request nobody approved, which had no
+    // event to leave behind, and never on an event kept for another booking.
+    // One that stood with its own, and read the same, goes with it either way.
+    const sweep = !!opts.sweep && !!b && b.cancelledFrom !== 'pending' && start !== undefined;
+    const events = (await eventsAround([start, mark?.start, ...slotsLeft(b, key)]))
+      .filter((e) => (e.tag === bookingId ? !e.far || cancelled : e.plain && !e.far && ((sweep && e.start === start)
+        || (!!own?.title && stands(e, own) && same(e.title, own.title) && same(e.location, own.location)))));
+    if (!events.length) return;
+    const kin = await keepers(uid, b ? [b] : [{ id: bookingId }]);
     for (const e of events) {
-      if ((e as any)?.notes !== 'A&M Clean') continue;
-      if (new Date(e.startDate as any).getTime() !== start.getTime()) continue;
-      await Calendar.deleteEventAsync(e.id).catch(() => {});
+      // Another account's of this phone stays — unless the cleaning is off, which it is for both.
+      const off = b?.status === 'cancelled' && (kin.get(e.id) ?? []).every((k) => k.id === bookingId || e.tag === bookingId);
+      if (off || !anothers(e, kin, { id: bookingId, uid })) await takeOff(e.id);
     }
-  } catch (err) {
-    logError('calendarSync:remove', err);
-  }
+  }).catch((err) => logError('calendarSync:remove', err));
 }
 
 // ─── Calendar access, as the booking cards show it (Ofek 18.12.2026) ─────────
@@ -517,6 +1151,23 @@ export function onCalendarGranted(f: () => void): () => void {
   watchAppState();
   void refreshCalendarAccess();
   return () => { grantedSubs.delete(f); };
+}
+
+/**
+ * Does the app keep this phone's calendar? Told at once, and at every change:
+ * access is given, and there is a calendar to write in.
+ */
+export function onCalendarKept(f: (kept: boolean) => void): () => void {
+  let live = true;
+  const tell = (a: CalendarAccess) => {
+    if (a !== 'granted') { if (a) f(false); return; }
+    writableCalendarId().then((id) => { if (live && access === 'granted') f(!!id); }, (err) => logError('calendarSync:kept', err));
+  };
+  accessSubs.add(tell);
+  watchAppState();
+  if (access) tell(access);
+  void refreshCalendarAccess();
+  return () => { live = false; accessSubs.delete(tell); };
 }
 
 export function useCalendarAccess(): CalendarAccess {

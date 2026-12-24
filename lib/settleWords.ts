@@ -69,6 +69,13 @@ export interface SettleWords {
   /** The client marked an amount, and approved more time after it: what was marked, and what is left. */
   clientPaidPart: (w: PayWay, paid: number, left: number) => string;
   gotPaybox: string; gotBank: string;
+  /** Before the provider's mark is written (24.12.2026): the amount and who from. */
+  askGot: (amount: number, name: string) => string;
+  yesGot: string;
+  /** Beside "paid", for the provider alone: takes the mark back. */
+  gotUndo: string;
+  /** A finished job nobody marked as paid. */
+  notMarkedPaid: string;
   // ── the rating window
   rateTitle: string; rateSend: string;
   rateAlready: string; rateSent: string; rateFailed: string; later: string; rateText: string;
@@ -130,6 +137,7 @@ const he: SettleWords = {
   clientPaid: (w) => `הלקוח סימן ששילם ${w === 'cash' ? 'במזומן' : w === 'bank' ? 'בהעברה בנקאית' : `ב-${APP[w]}`}`,
   clientPaidPart: (w, p, l) => `הלקוח סימן ששילם ${sh(p)} ${w === 'cash' ? 'במזומן' : w === 'bank' ? 'בהעברה בנקאית' : `ב-${APP[w]}`}. נשאר ${sh(l)}.`,
   gotPaybox: 'קיבלתי ב-PayBox', gotBank: 'קיבלתי העברה',
+  askGot: (a, n) => `קיבלת ${a > 0 ? sh(a) : 'את התשלום'} ${n ? `מ-${nm(n)}` : 'מהלקוח'}?`, yesGot: 'כן, קיבלתי', gotUndo: 'ביטול הסימון', notMarkedPaid: 'עוד לא סומן כשולם',
   rateTitle: 'איך היה הניקיון?', rateSend: 'שליחת הדירוג',
   rateAlready: 'כבר דירגת את הניקיון הזה. תודה!', rateSent: 'הדירוג נשלח. תודה!', rateFailed: 'הדירוג לא נשלח. נסו שוב.', later: 'אחר כך', rateText: 'איך היה? (לא חובה)',
   formTitle: 'פרטי תשלום', formNote: 'הלקוח רואה אותם רק בהזמנה שאישרת, מרגע שהניקיון מתחיל.',
@@ -180,6 +188,7 @@ const en: SettleWords = {
   clientPaid: (w) => `The client marked it as paid ${w === 'cash' ? 'in cash' : w === 'bank' ? 'by bank transfer' : `with ${APP[w]}`}`,
   clientPaidPart: (w, p, l) => `The client marked ${sh(p)} as paid ${w === 'cash' ? 'in cash' : w === 'bank' ? 'by bank transfer' : `with ${APP[w]}`}. ${sh(l)} is left.`,
   gotPaybox: 'I received it in PayBox', gotBank: 'I received the transfer',
+  askGot: (a, n) => `Did you receive ${a > 0 ? sh(a) : 'the payment'} from ${n ? nm(n) : 'the client'}?`, yesGot: 'Yes, received', gotUndo: 'Undo the mark', notMarkedPaid: 'Not marked as paid yet',
   rateTitle: 'How was the cleaning?', rateSend: 'Send the rating',
   rateAlready: "You've already rated this cleaning. Thank you!", rateSent: 'Your rating was sent. Thank you!', rateFailed: 'The rating was not sent. Please try again.', later: 'Later', rateText: 'How was it? (optional)',
   formTitle: 'Payment details', formNote: 'A client sees them only on a booking you approved, from the moment the cleaning starts.',
@@ -230,6 +239,7 @@ const ru: SettleWords = {
   clientPaid: (w) => `Клиент отметил оплату ${w === 'cash' ? 'наличными' : w === 'bank' ? 'переводом' : `через ${APP[w]}`}`,
   clientPaidPart: (w, p, l) => `Клиент отметил оплату ${sh(p)} ${w === 'cash' ? 'наличными' : w === 'bank' ? 'переводом' : `через ${APP[w]}`}. Осталось ${sh(l)}.`,
   gotPaybox: 'Деньги в PayBox получены', gotBank: 'Перевод получен',
+  askGot: (a, n) => `${a > 0 ? `Вы получили ${sh(a)}` : 'Вы получили оплату'} ${n ? `от ${nm(n)}` : 'от клиента'}?`, yesGot: 'Да, деньги получены', gotUndo: 'Снять отметку', notMarkedPaid: 'Оплата ещё не отмечена',
   rateTitle: 'Как прошла уборка?', rateSend: 'Отправить оценку',
   rateAlready: 'Вы уже оценили эту уборку. Спасибо!', rateSent: 'Оценка отправлена. Спасибо!', rateFailed: 'Оценка не отправлена. Попробуйте снова.', later: 'Позже', rateText: 'Как всё прошло? (необязательно)',
   formTitle: 'Данные для оплаты', formNote: 'Клиент видит их только в подтверждённом вами заказе, с начала уборки.',
@@ -280,6 +290,7 @@ const uk: SettleWords = {
   clientPaid: (w) => `Клієнт позначив оплату ${w === 'cash' ? 'готівкою' : w === 'bank' ? 'переказом' : `через ${APP[w]}`}`,
   clientPaidPart: (w, p, l) => `Клієнт позначив оплату ${sh(p)} ${w === 'cash' ? 'готівкою' : w === 'bank' ? 'переказом' : `через ${APP[w]}`}. Залишилося ${sh(l)}.`,
   gotPaybox: 'Гроші в PayBox отримано', gotBank: 'Переказ отримано',
+  askGot: (a, n) => `${a > 0 ? `Ви отримали ${sh(a)}` : 'Ви отримали оплату'} ${n ? `від ${nm(n)}` : 'від клієнта'}?`, yesGot: 'Так, гроші отримано', gotUndo: 'Зняти позначку', notMarkedPaid: 'Оплату ще не позначено',
   rateTitle: 'Як пройшло прибирання?', rateSend: 'Надіслати оцінку',
   rateAlready: 'Ви вже оцінили це прибирання. Дякуємо!', rateSent: 'Оцінку надіслано. Дякуємо!', rateFailed: 'Оцінку не надіслано. Спробуйте ще раз.', later: 'Пізніше', rateText: 'Як усе пройшло? (необов’язково)',
   formTitle: 'Дані для оплати', formNote: 'Клієнт бачить їх лише в підтвердженому вами замовленні, від початку прибирання.',
@@ -330,6 +341,7 @@ const ar: SettleWords = {
   clientPaid: (w) => `سجّل العميل أنه دفع ${w === 'cash' ? 'نقدًا' : w === 'bank' ? 'بتحويل بنكي' : `عبر ${APP[w]}`}`,
   clientPaidPart: (w, p, l) => `سجّل العميل أنه دفع ${sh(p)} ${w === 'cash' ? 'نقدًا' : w === 'bank' ? 'بتحويل بنكي' : `عبر ${APP[w]}`}. بقي ${sh(l)}.`,
   gotPaybox: 'استلمت في PayBox', gotBank: 'استلمت التحويل',
+  askGot: (a, n) => `هل استلمت ${a > 0 ? sh(a) : 'الدفعة'} من ${n ? nm(n) : 'العميل'}؟`, yesGot: 'نعم، استلمت', gotUndo: 'إلغاء العلامة', notMarkedPaid: 'لم يُسجَّل كمدفوع بعد',
   rateTitle: 'كيف كان التنظيف؟', rateSend: 'إرسال التقييم',
   rateAlready: 'لقد قيّمت هذا التنظيف بالفعل. شكرًا!', rateSent: 'تم إرسال التقييم. شكرًا!', rateFailed: 'لم يتم إرسال التقييم. حاول مرة أخرى.', later: 'لاحقًا', rateText: 'كيف كان؟ (اختياري)',
   formTitle: 'تفاصيل الدفع', formNote: 'يراها العميل فقط في حجز وافقت عليه، منذ بدء التنظيف.',
@@ -380,6 +392,7 @@ const fr: SettleWords = {
   clientPaid: (w) => `Le client a marqué le paiement ${w === 'cash' ? 'en espèces' : w === 'bank' ? 'par virement' : `avec ${APP[w]}`}`,
   clientPaidPart: (w, p, l) => `Le client a marqué le paiement de ${sh(p)} ${w === 'cash' ? 'en espèces' : w === 'bank' ? 'par virement' : `avec ${APP[w]}`}. Il reste ${sh(l)}.`,
   gotPaybox: 'Reçu sur PayBox', gotBank: 'Virement reçu',
+  askGot: (a, n) => `Avez-vous reçu ${a > 0 ? sh(a) : 'le paiement'} de ${n ? nm(n) : 'votre client'} ?`, yesGot: 'Oui, reçu', gotUndo: 'Annuler le marquage', notMarkedPaid: 'Pas encore marqué comme payé',
   rateTitle: 'Comment s’est passé le ménage ?', rateSend: 'Envoyer la note',
   rateAlready: 'Vous avez déjà noté ce ménage. Merci !', rateSent: 'Votre note a été envoyée. Merci !', rateFailed: 'La note n’a pas été envoyée. Réessayez.', later: 'Plus tard', rateText: 'Comment ça s’est passé ? (facultatif)',
   formTitle: 'Informations de paiement', formNote: 'Le client les voit uniquement sur une réservation que vous avez acceptée, dès le début du ménage.',
@@ -430,6 +443,7 @@ const hi: SettleWords = {
   clientPaid: (w) => `ग्राहक ने ${w === 'cash' ? 'नकद' : w === 'bank' ? 'बैंक ट्रांसफ़र से' : `${APP[w]} से`} भुगतान दर्ज किया`,
   clientPaidPart: (w, p, l) => `ग्राहक ने ${w === 'cash' ? 'नकद' : w === 'bank' ? 'बैंक ट्रांसफ़र से' : `${APP[w]} से`} ${sh(p)} का भुगतान दर्ज किया। ${sh(l)} बाकी है।`,
   gotPaybox: 'PayBox में मिल गया', gotBank: 'ट्रांसफ़र मिल गया',
+  askGot: (a, n) => `क्या आपको ${n ? nm(n) : 'ग्राहक'} से ${a > 0 ? sh(a) : 'भुगतान'} मिल गया?`, yesGot: 'हाँ, मिल गया', gotUndo: 'निशान हटाएँ', notMarkedPaid: 'अभी तक भुगतान दर्ज नहीं हुआ',
   rateTitle: 'सफ़ाई कैसी रही?', rateSend: 'रेटिंग भेजें',
   rateAlready: 'आप इस सफ़ाई को पहले ही रेटिंग दे चुके हैं। धन्यवाद!', rateSent: 'रेटिंग भेज दी गई। धन्यवाद!', rateFailed: 'रेटिंग नहीं भेजी जा सकी। फिर कोशिश करें।', later: 'बाद में', rateText: 'कैसी रही? (वैकल्पिक)',
   formTitle: 'भुगतान का विवरण', formNote: 'ग्राहक इन्हें केवल आपकी स्वीकृत बुकिंग में, सफ़ाई शुरू होने के बाद देखता है।',

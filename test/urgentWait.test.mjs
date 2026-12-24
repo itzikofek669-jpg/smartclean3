@@ -14,6 +14,7 @@ import {
   askUrgentWait, takeUrgentWaitAsk,
 } from '../.tsbuild/urgentWait.mjs';
 import { isUrgentRequestLive } from '../.tsbuild/urgentRequest.mjs';
+import { tellUrgentNews, takeUrgentNews, onUrgentNews, URGENT_NEWS_MS } from '../.tsbuild/urgentNews.mjs';
 import { cut, miniReact } from './miniReact.mjs';
 import translations from '../.tsbuild/translations.mjs';
 
@@ -288,8 +289,8 @@ test('the home screen: the same request, the same words, and the row\'s button o
   assert.match(again, /const at = urgentAsk\.at;\s*let alive = true;/);
   assert.match(again, /const settle = \(stands: boolean\) => setUrgentAsk\(a => \(a\?\.at !== at \? a : stands \? \{ at, read: true \} : null\)\);/);
   // One is out: shown and listened to anew. None is, or the screen is ahead of
-  // the read (sending, ✏️, the window already open): the ask is let go.
-  assert.match(again, /readUrgentWait\(uid\)\s*\.then\(live => \{\s*if \(!alive\) return;\s*if \(urgentSendingNow\.current \|\| urgentEditBusy\.current \|\| urgentSheetOpen\.current \|\| !live\) \{ settle\(false\); return; \}\s*setUrgentRequestId\(live\.id\);\s*setUrgentWaiting\(true\);\s*watchUrgentRequest\(live\.id\);\s*settle\(true\);\s*\}\)/);
+  // the read (sending, the window already open, on ✏️ too): the ask is let go.
+  assert.match(again, /readUrgentWait\(uid\)\s*\.then\(live => \{\s*if \(!alive\) return;\s*if \(urgentSendingNow\.current \|\| urgentSheetOpen\.current \|\| !live\) \{ settle\(false\); return; \}\s*setUrgentRequestId\(live\.id\);\s*setUrgentWaiting\(true\);\s*watchUrgentRequest\(live\.id\);\s*settle\(true\);\s*\}\)/);
   // The read failed: the ask stands on what the screen already knows.
   assert.match(again, /\.catch\(err => \{ logError\('home:urgentRestore', err\); if \(alive\) settle\(true\); \}\);\s*return \(\) => \{ alive = false; \};/);
   assert.doesNotMatch(again, /setUrgentOpen/, 'the read opens nothing itself');
@@ -353,9 +354,11 @@ const SCREEN_EXIT_MS = 400;  // …and so does a screen sliding away
  * screen already shows as waiting (null: none). Mounted in front unless
  * `mount: false` (then `mount()`), as a client whose role is known.
  */
+/** Who hears of the pushes: the last home screen drawn, as only one is in front. */
+const hearing = new Set();
 function homeRig({ role = 'client', visitor = false, knows = null, mount = true } = {}) {
   const home = read('app/home.tsx');
-  const P = { role, visitor, knows, focused: true, covered: false, review: false, drawer: false, watched: [], reads: [] };
+  const P = { role, visitor, knows, focused: true, covered: false, review: false, drawer: false, watched: [], reads: [], cameForElse: { current: false } };
   const clock = { now: T0, seq: 0, timers: [] };
   const setTimeout_ = (fn, ms = 0) => { const id = ++clock.seq; clock.timers.push({ id, at: clock.now + Math.max(0, Number(ms) || 0), fn }); return id; };
   const clearTimeout_ = (id) => { clock.timers = clock.timers.filter((t) => t.id !== id); };
@@ -375,7 +378,7 @@ function homeRig({ role = 'client', visitor = false, knows = null, mount = true 
       const [urgentOpen, setUrgentOpen] = useState(false);
       const [urgentWaiting, setUrgentWaiting] = useState(!!P.knows);
       const [urgentRequestId, setUrgentRequestId] = useState(P.knows);
-      const urgentSendingNow = useRef(false), urgentEditBusy = useRef(false), urgentSheetOpen = useRef(false);
+      const urgentSendingNow = useRef(false), urgentSheetOpen = useRef(false);
       useEffect(() => { urgentSheetOpen.current = urgentOpen; }, [urgentOpen]);
       const watchUrgentRequest = (id) => { P.watched.push(id); };
       const readUrgentWait = (uid) => P.read(uid);
@@ -388,7 +391,7 @@ function homeRig({ role = 'client', visitor = false, knows = null, mount = true 
       const rateAsked = false, pendingReviewBooking = null, payFor = null;
       ${cut(home, 'const otherSheetUp = ', ';', 'home\'s other sheets')}
       ${cut(home, 'const { shown: shownWindow, busy: windowsBusy, onShow: windowShown } = useWindowQueue([', '}, [shownWindow, urgentAsk, urgentWaiting, urgentRequestId, otherSheetUp, homeFocused, screenCovered, windowShown]);', 'the queue and the ask\'s turn')}
-      return { shownWindow, windowsBusy, windowShown, urgentAsk, urgentOpen, setUrgentOpen, urgentWaiting, setUrgentWaiting, urgentRequestId, urgentSendingNow, urgentEditBusy };
+      return { urgentStill, urgentEnded, shownWindow, windowsBusy, windowShown, urgentAsk, urgentOpen, setUrgentOpen, urgentWaiting, setUrgentWaiting, urgentRequestId, urgentSendingNow };
     }
     return Home;`;
   const js = ts.transpileModule(src, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
@@ -396,6 +399,8 @@ function homeRig({ role = 'client', visitor = false, knows = null, mount = true 
     P, ...R.hooks, useFocusEffect, setTimeout: setTimeout_, clearTimeout: clearTimeout_, Date: { now: () => clock.now },
     auth: { currentUser: { uid: 'client-1' } }, logError: () => {}, wasAnnounced: () => false,
     takeUrgentWaitAsk, urgentWaitAskStands, URGENT_WAIT_ASK_MS,
+    takeUrgentNews, onUrgentNews: (fn) => { hearing.forEach((stop) => stop()); const stop = onUrgentNews(fn); hearing.add(stop); return () => { stop(); hearing.delete(stop); }; },
+    cameForElse: P.cameForElse, flatListRef: { current: null },
     SHEET_EXIT_MS: Number(home.match(/\nconst SHEET_EXIT_MS = (\d+);\n/)?.[1]),
   };
   assert.ok(env.SHEET_EXIT_MS >= SCREEN_EXIT_MS, 'a sheet\'s exit is waited out in full');
@@ -465,6 +470,9 @@ function homeRig({ role = 'client', visitor = false, knows = null, mount = true 
     leave() { P.focused = false; lastSlide = clock.now; settle(); },
     /** "עריכה או ביטול" on the row: the ask is left, as app/profile.tsx leaves it. */
     press() { askUrgentWait(clock.now); },
+    /** A push about the request was tapped (app/_layout.tsx). */
+    push(kind) { tellUrgentNews(kind, clock.now); settle(); },
+    cameForElse: P.cameForElse,
     /** …and home is the screen in front again, while the other slides away. */
     comeBack() { P.focused = true; lastSlide = clock.now; settle(); },
     /** The read of the request answers: the one that is out, or null. */
@@ -472,7 +480,7 @@ function homeRig({ role = 'client', visitor = false, knows = null, mount = true 
     fail(i = P.reads.length - 1) { const r = P.reads[i]; assert.ok(r && !r.done, 'a read is under way'); r.done = true; r.bad(new Error('offline')); settle(); },
   };
   // No ask left by another test.
-  takeUrgentWaitAsk(T0);
+  takeUrgentWaitAsk(T0); takeUrgentNews(T0);
   if (mount) rig.mount();
   return rig;
 }
@@ -731,18 +739,16 @@ test('run: the screen is ahead of the ask, the read fails, or it is not a client
   assert.equal(menu.out.urgentOpen, false);
   assert.equal(menu.out.urgentAsk, null);
 
-  // A request being sent, or ✏️ under way, when the read answers: let go.
-  for (const flag of ['urgentSendingNow', 'urgentEditBusy']) {
-    const mid = homeRig({ knows: 'r1' });
-    mid.leave();
-    mid.press();
-    mid.comeBack();
-    mid.act((o) => { o[flag].current = true; });
-    mid.answer({ id: 'r1' });
-    mid.wait(60_000);
-    assert.equal(mid.out.urgentOpen, false, flag);
-    assert.deepEqual(mid.watched, [], flag);
-  }
+  // A request being sent when the read answers: let go.
+  const mid = homeRig({ knows: 'r1' });
+  mid.leave();
+  mid.press();
+  mid.comeBack();
+  mid.act((o) => { o.urgentSendingNow.current = true; });
+  mid.answer({ id: 'r1' });
+  mid.wait(60_000);
+  assert.equal(mid.out.urgentOpen, false);
+  assert.deepEqual(mid.watched, []);
 
   // The read failed: the ask stands on what this screen already knows, as a
   // press on its own waiting line would — and opens nothing when it knows of none.
@@ -791,6 +797,93 @@ test('run: the screen is ahead of the ask, the read fails, or it is not a client
   assert.deepEqual(twice.onScreen, ['urgent window']);
   assert.equal(twice.events.filter((e) => e[1] === 'up').length, 1);
   assert.deepEqual(twice.refusals, []);
+});
+
+// ── The two pushes about a request nobody has taken (24.12.2026) ─────────────
+test('run: "nobody has taken it yet" opens the waiting card, and it says so', () => {
+  const rig = homeRig({ knows: 'r1' });
+  rig.push('wait');
+  assert.equal(rig.out.urgentStill, true);
+  assert.equal(rig.cameForElse.current, true, 'the rating window does not open by itself on top');
+  rig.answer({ id: 'r1' });
+  rig.wait(3000);
+  assert.deepEqual(rig.onScreen, ['urgent window']);
+  assert.equal(rig.out.urgentEnded, false);
+  // Taken or withdrawn on the way here: nothing opens.
+  const gone = homeRig();
+  gone.push('wait');
+  gone.answer(null);
+  gone.wait(3000);
+  assert.equal(gone.out.urgentOpen, false);
+});
+
+test('run: "its hour came" says it on the "when" card, and opens no window; from another screen too, once', () => {
+  const rig = homeRig();
+  rig.leave();
+  rig.push('end');
+  assert.equal(rig.out.urgentEnded, false, 'home is not in front');
+  rig.comeBack();
+  assert.equal(rig.out.urgentEnded, true);
+  rig.wait(3000);
+  assert.equal(rig.out.urgentOpen, false);
+  assert.equal(rig.reads.length, 0);
+  assert.equal(takeUrgentNews(rig.now), '', 'taken once');
+  // A provider's home, or one whose role is not known yet, leaves it standing.
+  rig.leave();
+  const early = homeRig({ role: null });
+  early.push('end');
+  assert.equal(early.out.urgentEnded, false);
+  early.set({ role: 'client' });
+  assert.equal(early.out.urgentEnded, true);
+  // An ask of long ago is no longer wanted.
+  tellUrgentNews('end', T0);
+  assert.equal(takeUrgentNews(T0 + URGENT_NEWS_MS), '');
+});
+
+test('the home screen: the words of both, and the end of a request it was watching', () => {
+  const home = read('app/home.tsx');
+  assert.match(home, /\{urgentStill && \(\s*<T [^\n]*\{trNow\('urgentStillNobody'\)\}<\/T>/);
+  const box = cut(home, '{urgentEnded && !urgentWaitShown && (', '\n        </View>\n      )}', 'the end');
+  assert.match(box, /trNow\('urgentNobody'\)/);
+  assert.match(box, /setUrgentEnded\(false\);[\s\S]{0,400}setWhenPick\(\{ urgent: true, ymd: whenTodayUrgentOpen \? whenTodayYmd : whenTomorrowYmd \}\);\s*\}\}>\s*<T [^\n]*\{trNow\('urgentPickHour'\)\}/);
+  for (const k of ['urgentStillNobody', 'urgentNobody', 'urgentPickHour', 'urgentBackOut', 'urgentMyRequest']) {
+    for (const L of LANGS) assert.ok(translations[L][k], `${k} in ${L}`);
+  }
+  // Watched, and run as it is: ended by its time, not by the client.
+  const watch = (last, { edit = null, ends = Date.now() - 1000 } = {}) => {
+    const log = [];
+    let heard;
+    const set = (k) => (v) => log.push([k, v]);
+    const env = {
+      urgentUnsubRef: { current: null }, urgentExpiryTimer: { current: null }, urgentSheetOpen: { current: false }, urgentEditBusy: { current: false }, urgentEdit: { current: edit }, urgentSendingNow: { current: false },
+      setTimeout: () => 1, clearTimeout: () => {}, db: {}, doc: () => 'ref', logError: () => {}, auth: { currentUser: { uid: 'c1' } },
+      onSnapshot: (_r, ok, bad) => { heard = { ok, bad }; return () => {}; }, expiryOf: () => ends, slotOf: () => null,
+      lastUrgentRef: { current: null }, getDoc: async () => ({ data: () => ({ address: 'x' }) }), urgentDetailsRef: (id) => id,
+      setUrgentWaitSlot: () => {}, setUrgentFoundName: () => {}, setUrgentFoundUid: () => {}, resetUrgentChoices: () => {}, urgentTimeDefaults: () => {}, removeUrgentRequest: async () => {}, setUrgentEditing: () => {}, setUrgentPhotos: () => {}, setUrgentNotes: () => {}, t: {},
+      // With no send of his it is not his own doing, and here nothing is in its place.
+      findUrgentSent: (e) => { log.push(['open', 'looked for']); if (!e.press) e.heard(); },
+      setUrgentWaiting: set('waiting'), setUrgentRequestId: set('id'), setUrgentStill: set('still'), setUrgentEnded: set('ended'), setUrgentOpen: set('open'),
+    };
+    const js = ts.transpileModule(`${cut(home, 'const watchUrgentRequest = (id: string) => {', '\n    urgentUnsubRef.current = unsub;\n  };', 'the watch')} return watchUrgentRequest;`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+    new Function(...Object.keys(env), js)(...Object.values(env))('r1');
+    env.urgentUnsubRef.current = env.urgentUnsubRef.current ?? (() => {});
+    heard.ok({ exists: () => true, data: () => ({ status: 'open' }) });
+    last(heard);
+    return log.filter(([k]) => k === 'ended' || k === 'open').map(([k, v]) => `${k}:${v}`);
+  };
+  const doc_ = (d) => ({ exists: () => !!d, data: () => d });
+  assert.deepEqual(watch((h) => h.ok(doc_(null))), ['ended:true', 'open:false'], 'deleted once its time was up');
+  assert.deepEqual(watch((h) => h.ok(doc_({ status: 'expired' }))), ['ended:true', 'open:false']);
+  // Its hour is days ahead: he called it off on the website, or booked a provider in its place.
+  const ahead = { ends: Date.now() + 3 * 86400000 };
+  assert.deepEqual(watch((h) => h.ok(doc_({ status: 'expired' })), ahead), [], '"no provider took it" was said to whoever called it off');
+  assert.deepEqual(watch((h) => h.ok(doc_(null)), ahead), []);
+  assert.deepEqual(watch((h) => h.bad({ code: 'permission-denied' })), ['ended:true', 'open:false'], 'gone reads as refused');
+  assert.deepEqual(watch((h) => h.ok(doc_({ status: 'cancelled' }))), [], 'called off by the client');
+  assert.deepEqual(watch((h) => h.ok(doc_({ status: 'taken' }))), [], 'taken');
+  // The form ✏️ has up stays, with the card under it, once it is known that his other phone has put nothing in its place; a send of his own that had no answer may be what ended it.
+  assert.deepEqual(watch((h) => h.ok(doc_(null)), { edit: { id: 'r1', press: '', open: true } }), ['open:looked for', 'ended:true']);
+  assert.deepEqual(watch((h) => h.ok(doc_(null)), { edit: { id: 'r1', press: 'x', open: true } }), ['open:looked for']);
 });
 
 test('the website picks and names the request the same way', crossRepo, () => {

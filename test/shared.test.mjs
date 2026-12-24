@@ -44,7 +44,10 @@ test('registration is never followed by a sign-out', crossRepo, () => {
   // arrived left the account unreachable — nobody could complete a signup.
   for (const p of [appFile('app/register.tsx'),
                    siteFile('src/pages/Register.tsx')]) {
-    assert.ok(!/signOut\(/.test(read(p)), `${p} signs the new account out`);
+    // But for an account that has its profile already, or may have: signed in to
+    // only to ask that, when the email was found taken (24.12.2026).
+    const rest = read(p).replace(/if \(there !== false\) \{[\s\S]*?\n\s*\}/, '');
+    assert.ok(!/signOut\(/.test(rest), `${p} signs the new account out`);
   }
 });
 
@@ -77,6 +80,7 @@ const SHARED_PAIRS = [
   ['lib/displayOrder.ts',  'src/lib/displayOrder.ts'],
   ['lib/cityFromAddress.ts', 'src/lib/cityFromAddress.ts'],
   ['lib/homeTown.ts', 'src/lib/homeTown.ts'],
+  ['lib/townName.ts', 'src/lib/townName.ts'],
   ['lib/urgentRequest.ts', 'src/lib/urgentRequest.ts'],
   ['lib/urgentReach.ts', 'src/lib/urgentReach.ts'],
   ['lib/townLookup.ts', 'src/lib/townLookup.ts'],
@@ -127,6 +131,23 @@ const SHARED_PAIRS = [
   ['lib/settleWords.ts', 'src/lib/settleWords.ts'],
   ['lib/payForm.ts', 'src/lib/payForm.ts'],
   ['lib/liveJob.ts', 'src/lib/liveJob.ts'],
+  ['lib/addressLine.ts', 'src/lib/addressLine.ts'],
+  ['lib/providerPrice.ts', 'src/lib/providerPrice.ts'],
+  ['lib/within.ts', 'src/lib/within.ts'],
+  ['lib/statusChange.ts', 'src/lib/statusChange.ts'],
+  ['lib/missedCancels.ts', 'src/lib/missedCancels.ts'],
+  ['lib/chatPending.ts', 'src/lib/chatPending.ts'],
+  ['lib/heldReleased.ts', 'src/lib/heldReleased.ts'],
+  ['lib/homePlace.ts', 'src/lib/homePlace.ts'],
+  ['lib/detailsMove.ts', 'src/lib/detailsMove.ts'],
+  ['lib/adminBlock.ts', 'src/lib/adminBlock.ts'],
+  ['lib/bookingChange.ts', 'src/lib/bookingChange.ts'],
+  ['lib/ownSave.ts', 'src/lib/ownSave.ts'],
+  ['lib/endJob.ts', 'src/lib/endJob.ts'],
+  ['lib/jobExtension.ts', 'src/lib/jobExtension.ts'],
+  ['lib/replaceRequest.ts', 'src/lib/replaceRequest.ts'],
+  ['lib/noRole.ts', 'src/lib/noRole.ts'],
+  ['lib/profileEdit.ts', 'src/lib/profileEdit.ts'],
   ['lib/navigate.ts',      'src/lib/navigate.ts'],
   ['scripts/shared-hash.mjs', 'scripts/shared-hash.mjs'],
   ['firestore.rules',      'firestore.rules'],
@@ -173,14 +194,15 @@ test('both products derive a busy window with the same default length', crossRep
   // The bug: the claim path wrote the window through bookingSlot, whose default
   // is two hours, and both overlap checks defaulted to one. A booking with no
   // stated length was written 10:00–12:00 and read 10:00–11:00, so a second
-  // booking at 11:00 was approved and genuinely collided. Not a shared file, so
-  // nothing compared the two copies — this is the cheapest thing that does.
+  // booking at 11:00 was approved and genuinely collided. One function in the
+  // shared lib/bookingSlot since 24.12.2026: neither may go back to its own.
+  assert.match(read(appFile('lib/bookingSlot.ts')), /e: s \+ bookingHours\(j\) \* 60/);
   for (const [label, src] of [
     ['app',  read(appFile('lib/jobUtils.ts'))],
     ['site', read(siteFile('src/lib/bookings.ts'))],
   ]) {
-    assert.match(src, /const hours = bookingHours\(j\);/, `${label} derives its own default length`);
-    assert.doesNotMatch(src, /Number\(j\?\.hours\) > 0 \? Number\(j\.hours\) : 1/, `${label} still defaults to one hour`);
+    assert.match(src, /export \{ bookingBusyWindow \}/, `${label} has a busy window of its own`);
+    assert.doesNotMatch(src, /function bookingBusyWindow/, `${label} has a busy window of its own`);
   }
 });
 

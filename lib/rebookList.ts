@@ -7,6 +7,7 @@
  */
 import { bookingOrigin } from './bookingOrigin';
 import { seriesIdOf } from './recurringSeries';
+import { sameTown } from './townName';
 
 type PastBooking = {
   id?: string; status?: string; cleanerId?: string; hiddenFromRebook?: boolean;
@@ -105,15 +106,16 @@ export function prefillFromBooking(b: BookedAddress) {
     // addrCity is the town read from it. Both went back into the form, and
     // "book again" wrote "הרצל 5, תל אביב, תל אביב" (16.12.2026).
     const city = b.addrCity || '';
-    const inStreet = !!city && b.addrStreet.split(/\s*,\s*/).some((part) => part.trim() === city);
+    const inStreet = !!city && b.addrStreet.split(/\s*,\s*/).some((part) => sameTown(part, city));
     return { city: inStreet ? '' : city, street: b.addrStreet, floor: b.addrFloor || '', apt: b.addrApt || '', isPrivate };
   }
   const full = b.address || '';
   const parts = full.split(', ');
   const last = parts.length > 1 ? parts[parts.length - 1] : '';
-  const endsInCity = !!last && last === b.addrCity;
+  // By any of the town's names: "Герцля 5, Хайфа" is a job in חיפה (24.12.2026).
+  const endsInCity = !!last && !/\d/.test(last) && sameTown(last, b.addrCity);
   return {
-    city: endsInCity ? last : (full ? '' : b.addrCity || ''),
+    city: endsInCity ? String(b.addrCity) : (full ? '' : b.addrCity || ''),
     street: endsInCity ? parts.slice(0, -1).join(', ') : full,
     floor: '', apt: '', isPrivate,
   };

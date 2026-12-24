@@ -64,6 +64,8 @@ export const SHARED = [
   { name: 'bookingOrigin',  app: 'lib/bookingOrigin.ts',  web: 'src/lib/bookingOrigin.ts' },
   { name: 'cityFromAddress', app: 'lib/cityFromAddress.ts', web: 'src/lib/cityFromAddress.ts' },
   { name: 'homeTown',       app: 'lib/homeTown.ts',       web: 'src/lib/homeTown.ts' },
+  // A town by one name, whatever it was written in (24.12.2026).
+  { name: 'townName',       app: 'lib/townName.ts',       web: 'src/lib/townName.ts' },
   { name: 'jobSearch',      app: 'lib/jobSearch.ts',      web: 'src/lib/jobSearch.ts' },
   { name: 'search',         app: 'lib/search.ts',         web: 'src/lib/search.ts' },
   { name: 'terms',          app: 'lib/terms.ts',          web: 'src/lib/terms.ts' },
@@ -125,6 +127,39 @@ export const SHARED = [
   { name: 'payForm',        app: 'lib/payForm.ts',        web: 'src/lib/payForm.ts' },
   // The booking a payment or rating window stands on, as it is now (24.12.2026).
   { name: 'liveJob',        app: 'lib/liveJob.ts',        web: 'src/lib/liveJob.ts' },
+  // What an address still lacks for the provider to reach the door (24.12.2026):
+  // the booking form of both products and both boards ask here.
+  { name: 'addressLine', app: 'lib/addressLine.ts', web: 'src/lib/addressLine.ts' },
+  // What a provider charges, shown, filtered, booked and saved (24.12.2026).
+  { name: 'providerPrice', app: 'lib/providerPrice.ts', web: 'src/lib/providerPrice.ts' },
+  // How long a save is waited for before "no reception" is said (24.12.2026).
+  { name: 'within', app: 'lib/within.ts', web: 'src/lib/within.ts' },
+  // A press that changes a booking, and what is said when it did not go through (24.12.2026).
+  { name: 'statusChange', app: 'lib/statusChange.ts', web: 'src/lib/statusChange.ts' },
+  // Cancellations a provider was never told about (24.12.2026).
+  { name: 'missedCancels', app: 'lib/missedCancels.ts', web: 'src/lib/missedCancels.ts' },
+  // A chat message that has not left the device (24.12.2026).
+  { name: 'chatPending', app: 'lib/chatPending.ts', web: 'src/lib/chatPending.ts' },
+  // A job a provider took and did not approve in time (24.12.2026).
+  { name: 'heldReleased', app: 'lib/heldReleased.ts', web: 'src/lib/heldReleased.ts' },
+  // Which place the distances on a client's home screen are from (24.12.2026).
+  { name: 'homePlace', app: 'lib/homePlace.ts', web: 'src/lib/homePlace.ts' },
+  // The street, phone and notes of old bookings, moved to their private half (24.12.2026).
+  { name: 'detailsMove', app: 'lib/detailsMove.ts', web: 'src/lib/detailsMove.ts' },
+  // What blocking an account calls off, and what the management is told (24.12.2026).
+  { name: 'adminBlock', app: 'lib/adminBlock.ts', web: 'src/lib/adminBlock.ts' },
+  // A change of a booking that is saved or said, a lost answer included (24.12.2026).
+  { name: 'bookingChange', app: 'lib/bookingChange.ts', web: 'src/lib/bookingChange.ts' },
+  // A save whose answer never came, and the three presses that go by it: the end of
+  // a job, more time, and somebody else for the same hour (24.12.2026).
+  { name: 'ownSave', app: 'lib/ownSave.ts', web: 'src/lib/ownSave.ts' },
+  { name: 'endJob', app: 'lib/endJob.ts', web: 'src/lib/endJob.ts' },
+  { name: 'jobExtension', app: 'lib/jobExtension.ts', web: 'src/lib/jobExtension.ts' },
+  { name: 'replaceRequest', app: 'lib/replaceRequest.ts', web: 'src/lib/replaceRequest.ts' },
+  // An account with no profile, told from one that was not read (24.12.2026).
+  { name: 'noRole', app: 'lib/noRole.ts', web: 'src/lib/noRole.ts' },
+  // An edit of a profile writes only what was changed (24.12.2026).
+  { name: 'profileEdit', app: 'lib/profileEdit.ts', web: 'src/lib/profileEdit.ts' },
   // The guard itself. Two copies of this script that disagree are two
   // different ideas of what "in step" means.
   { name: 'sharedHash',     app: 'scripts/shared-hash.mjs', web: 'scripts/shared-hash.mjs' },

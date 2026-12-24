@@ -3,7 +3,7 @@ import { signOutOfDevice } from './signOutDevice';
 import { AppState, Linking, Platform, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import * as SecureStore from 'expo-secure-store';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, updateDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { mustVerifyEmail, sendVerificationEmail } from './emailVerification';
 import { useLanguage, T, useAppColors } from './LanguageContext';
@@ -12,6 +12,7 @@ import { logError } from './logError';
 import { BTN } from './buttonStyles';
 import { useCoverScreen } from './screenCover';
 import { setSignedOutTo } from './authRoute';
+import { useSignUpHeld } from './signUpHold';
 
 /**
  * מחזיק חשבון שלא אומת בפתח — בלי לנתק אותו.
@@ -33,7 +34,9 @@ export default function EmailVerifyGate() {
   const { t, lang, isRTL } = useLanguage();
   const C = useAppColors();
   const [user, setUser] = useState<User | null>(auth.currentUser);
-  const [blocked, setBlocked] = useState(() => !!auth.currentUser && mustVerifyEmail(auth.currentUser));
+  const [unverified, setBlocked] = useState(() => !!auth.currentUser && mustVerifyEmail(auth.currentUser));
+  // Not over the sign-up form while the profile is still being saved (lib/signUpHold).
+  const blocked = !useSignUpHeld() && unverified;
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
 
@@ -67,9 +70,11 @@ export default function EmailVerifyGate() {
       // same value each time the app was opened.
       if (!still && wasBlocked) {
         // A fresh token first: the rules accept emailVerified: true only from a
-        // token that says so, and the one in use predates the click.
+        // token that says so, and the one in use predates the click. On the
+        // profile that is there: a sign-up cut in the middle has none, and one
+        // made of this flag alone would stand in its place (24.12.2026).
         u.getIdToken(true)
-          .then(() => setDoc(doc(db, 'users', u.uid), { emailVerified: true }, { merge: true }))
+          .then(() => updateDoc(doc(db, 'users', u.uid), { emailVerified: true }))
           .catch(err => logError('EmailVerifyGate/flagVerified', err));
       }
       // Deliberately silent when still unverified: this runs every few seconds,

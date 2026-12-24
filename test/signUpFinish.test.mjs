@@ -1,0 +1,355 @@
+// A sign-up cut in the middle, and the profile form of a provider (review of
+// 24.12.2026): the screens' own lines, run on stand-ins. Nothing goes out.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
+import { cut } from './miniReact.mjs';
+import { loadLib } from './drawn.mjs';
+import * as town from '../.tsbuild/townLookup.mjs';
+import * as townName from '../.tsbuild/townName.mjs';
+import * as price from '../.tsbuild/providerPrice.mjs';
+import * as homeTownLib from '../.tsbuild/homeTown.mjs';
+import * as edit from '../.tsbuild/profileEdit.mjs';
+import { cityFromAddress } from '../.tsbuild/cityFromAddress.mjs';
+import { CITY_COORDS } from '../.tsbuild/jobUtils.mjs';
+import { notSavedText } from '../.tsbuild/statusChange.mjs';
+import { within } from '../.tsbuild/within.mjs';
+
+const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const DELETE = { deleted: true };
+const NEVER = new Promise(() => {});
+
+/** A screen's function, on `env`: a setter that is not there does nothing, any other missing name fails. */
+function screenFn(src, name, env) {
+  const js = ts.transpileModule(`${src}\nreturn ${name};`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } })
+    .outputText.replace(/\bimport\(/g, 'imported(');
+  const names = new Proxy(env, {
+    has: (o, k) => typeof k === 'string' && (k in o || !(k in globalThis)),
+    get: (o, k) => {
+      if (typeof k !== 'string') return undefined;
+      if (k in o) return o[k];
+      if (/^set[A-Z]/.test(k)) return () => {};
+      throw new Error(`the screen uses ${k}`);
+    },
+  });
+  return new Function('names', `with (names) { ${js} }`)(names);
+}
+const said = () => { const alerts = []; return { alerts, Alert: { alert: (...a) => { alerts.push(a); } } }; };
+const words = new Proxy({ types: {}, cities: {} }, { get: (o, k) => (k in o ? o[k] : `t.${String(k)}`) });
+
+// ── The phone's own map ─────────────────────────────────────────────────────
+/** lib/phonePlace on a phone whose map answers `hit`, and calls that point `there`. */
+const phoneMap = (hit, there) => {
+  const src = read('lib/phonePlace.ts');
+  const js = ts.transpileModule(src, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText
+    .replace(/Promise\.resolve\(\)\.then\(\(\) => __importStar\(require\('expo-location'\)\)\)/, 'require("expo-location")');
+  const has = {
+    'expo-location': { geocodeAsync: async () => (hit ? [{ latitude: hit.lat, longitude: hit.lng }] : []), reverseGeocodeAsync: async () => (there ? [there] : []) },
+    'firebase/firestore': { deleteField: () => DELETE }, './jobUtils': { CITY_COORDS }, './townLookup': town, './townName': townName,
+  };
+  const mod = { exports: {} };
+  new Function('require', 'module', 'exports', js)((m) => { assert.ok(m in has, m); return has[m]; }, mod, mod.exports);
+  return mod.exports;
+};
+test('the phone\'s own map is taken only for a place in the town she wrote', async () => {
+  const NES = { lat: 31.93, lng: 34.79 };
+  // "הרצל 5, מושב כרמיה" was answered with a Herzl 5 in Ness Ziona, and saved.
+  assert.equal(await phoneMap(NES, { city: 'נס ציונה' }).phonePlace('הרצל 5, מושב כרמיה', 'מושב כרמיה'), null);
+  assert.equal(await phoneMap(NES, null).phonePlace('הרצל 5, מושב כרמיה', 'מושב כרמיה'), null, 'nothing says where that is');
+  const K = { lat: 31.6, lng: 34.54 };
+  assert.deepEqual(await phoneMap(K, { city: 'כרמיה' }).phonePlace('משק 14, מושב כרמיה', 'מושב כרמיה'), K);
+  // A town of ours: by the distance.
+  assert.equal(await phoneMap(NES, { city: 'חיפה' }).phonePlace('הרצל 5, חיפה', 'חיפה'), null);
+  assert.deepEqual(await phoneMap({ lat: 32.8, lng: 34.99 }, null).phonePlace('הרצל 5, חיפה', 'חיפה'), { lat: 32.8, lng: 34.99 });
+  assert.equal(await phoneMap(null).phonePlace('הרצל 5, חיפה', 'חיפה'), null);
+  assert.equal(await phoneMap(K, { city: 'כרמיה' }).phonePlace('הרצל 5', ''), null, 'no town known: nothing to hold it against');
+});
+
+// ── The profile form of a provider ──────────────────────────────────────────
+const p = read('app/profile.tsx');
+const SAVE = cut(p, 'const saveEditProfile = async () => {', '\n  };\n', 'saving the form');
+const REG = 'ניקיון רגיל'; const WIN = 'חלונות'; const WASH = 'שטיפת רכב';
+
+/** The form opened on the profile `d`, changed by `now`, and saved. `maps`: what the two services answer. */
+async function saveForm(d, now = {}, { maps = null, claim = async () => true, phone = null } = {}) {
+  const base = { name: 'דנה', phone: '0501234567', city: 'חיפה', street: '', floor: '', apt: '', isPrivate: false, bio: 'שלום', types: [REG], payment: ['cash'], workAreas: [], languages: [], bringSupplies: false, isMobile: true, age: '30', citizenship: '', experience: '', maxDistance: '20', cleanerAddress: 'הרצל 5, חיפה' };
+  const form = { ...base, ...Object.fromEntries(Object.entries(d).filter(([k]) => k in base)) };
+  const prices = price.openedPrices(d, form.types);
+  const f = { ...form, prices, ...now };
+  const { alerts, Alert } = said();
+  const wrote = [];
+  const env = {
+    Alert, t: words, trNow: (k, v) => `${k}${v ? JSON.stringify(v) : ''}`, lang: 'he', uid: 'k1', db: {}, isCleaner: true,
+    editOpenedRef: { current: { fields: edit.editFields(form, true), phone: form.phone, city: form.city, types: form.types, prices, at: { lat: d.lat, lng: d.lng }, unsure: d.placeUnsure } },
+    loadedAddressRef: { current: form.cleanerAddress.trim() }, homeTownField: '', payForm: {}, payOpened: {}, payDraft: {},
+    editName: f.name, editPhone: f.phone, editCity: f.city, editStreet: f.street, editFloor: f.floor, editApt: f.apt, editAddrPrivate: f.isPrivate, editBio: f.bio,
+    editTypes: f.types, editPayment: f.payment, editWorkAreas: [], editLanguages: [], editBringSupplies: f.bringSupplies, editIsMobile: f.isMobile, editAge: f.age,
+    editCitizenship: '', editExperience: '', editMaxDistance: f.maxDistance, editCleanerAddress: f.cleanerAddress, editServicePricing: f.prices, townToSave: () => f.city,
+    normalizeLanguages: (x) => x, normalizePhone: (x) => x, SAVE_WAIT_MS: 60, within, CITY_COORDS, cityFromAddress, ...homeTownLib, ...edit, ...price, changedPayFields: () => [], ...townName,
+    ...phoneMap(phone?.hit, phone?.there), claimPhone: claim, releasePhone: async () => {}, logError: () => {}, firstError: (...x) => x.find(Boolean) || null,
+    writeBatch: () => ({ commit: async () => {} }), batchProfile: (_b, _u, data) => wrote.push(data), showEditPay: () => {},
+    sayNotSaved: (err, other) => Alert.alert('', notSavedText(err) || other),
+  };
+  for (const v of ['validateName', 'validatePhone', 'validateAge', 'validateDistance', 'validateExperience', 'validatePrice', 'validateBio', 'validateCity']) env[v] = () => null;
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => { if (!maps) throw new Error('down'); return { ok: true, json: async () => maps }; };
+  try { await screenFn(SAVE, 'saveEditProfile', env)(); } finally { globalThis.fetch = real; }
+  return { wrote: wrote[0] ?? null, alerts };
+}
+const HERS = { price: 80, servicePricing: { [REG]: 80 }, types: [WIN], lat: 32.81, lng: 34.99 };
+
+test('another service is added: the price of the one she does already stays (review 24.12.2026)', async () => {
+  const opened = price.openedPrices(HERS, [WIN]);
+  const { wrote, alerts } = await saveForm(HERS, { types: [WIN, WASH], prices: { ...opened, [WASH]: '200' } });
+  assert.deepEqual([wrote.price, wrote.servicePricing], [80, { [WIN]: 80, [WASH]: 200 }]);
+  assert.match(alerts.at(-1)[1], /profileUpdateSuccess/);
+  // The form really opens on them, and nobody touched it: nothing is written.
+  assert.match(cut(p, 'const openEditProfile = async', '\n  };\n', 'the opening'), /const spStr = openedPrices\(d, form\.types\);/);
+  assert.equal((await saveForm(HERS)).wrote, null);
+  // Emptied, and the service left on: said by its name, and nothing is saved.
+  const both = { price: 80, servicePricing: { [REG]: 80, [WIN]: 120 }, types: [REG, WIN], lat: 32.81, lng: 34.99 };
+  const empty = await saveForm(both, { prices: { [REG]: '', [WIN]: '120' } });
+  assert.equal(empty.wrote, null);
+  assert.deepEqual(empty.alerts, [['t.error', `priceMissingFor${JSON.stringify({ service: REG })}`]]);
+});
+
+const VILLAGE = { city: 'מושב כרמיה', cleanerAddress: 'משק 12, מושב כרמיה', lat: 31.6, lng: 34.54, price: 80, servicePricing: { [REG]: 80 } };
+test('a house number put right in a village the maps do not know keeps her place', async () => {
+  const { wrote, alerts } = await saveForm(VILLAGE, { cleanerAddress: 'משק 14, מושב כרמיה' }, { maps: { features: [] } });
+  assert.equal(wrote.cleanerAddress, 'משק 14, מושב כרמיה');
+  assert.ok(!('lat' in wrote) && !('lng' in wrote), 'the place was taken away, and the account locked');
+  assert.match(alerts.at(-1)[1], /placeNotFound/);
+  // Another town the maps do not know either: the old place is not hers.
+  const moved = await saveForm(VILLAGE, { cleanerAddress: 'משק 3, מושב נהלל' }, { maps: { features: [] } });
+  assert.deepEqual([moved.wrote.lat, moved.wrote.lng], [DELETE, DELETE]);
+});
+
+test('she moved while no map answered: said, marked, and looked for again', async () => {
+  const HAIFA = { price: 80, servicePricing: { [REG]: 80 }, lat: 32.81, lng: 34.99 };
+  const { wrote, alerts } = await saveForm(HAIFA, { cleanerAddress: 'משק 14, מושב כרמיה' });
+  assert.equal(wrote.city, 'מושב כרמיה'); assert.equal(wrote.placeUnsure, 'moved'); assert.ok(!('lat' in wrote));
+  assert.match(alerts.at(-1)[1], /placeNotChecked/);
+  // The next save, of the text about her alone: the maps answer now.
+  const there = { features: [{ properties: { countrycode: 'IL', osm_key: 'place', osm_value: 'village' }, geometry: { coordinates: [34.54, 31.6] } }] };
+  const next = await saveForm({ ...HAIFA, city: 'מושב כרמיה', cleanerAddress: 'משק 14, מושב כרמיה', placeUnsure: 'moved' }, { bio: 'חדש' }, { maps: there });
+  assert.deepEqual([next.wrote.lat, next.wrote.lng, next.wrote.placeUnsure], [31.6, 34.54, DELETE]);
+  // It is her own alone, beside her address.
+  assert.match(read('lib/profileFields.ts'), /const ALWAYS_PRIVATE = \[[\s\S]*?'placeUnsure',[\s\S]*?\];/);
+});
+
+test('and when her profile is opened', async () => {
+  const AGAIN = cut(p, 'const checkPlaceAgain = async', '\n  };\n', 'looking again');
+  const run = async (d, now, answer) => {
+    const wrote = []; const { alerts, Alert } = said();
+    const env = {
+      uid: 'k1', PLACE_LOOKED: new Set(), homeTown: homeTownLib.homeTown, CITY_COORDS, db: {}, Alert, t: words, trNow: (k) => k, logError: assert.fail, within, SAVE_WAIT_MS: 60,
+      providerPlace: async (q) => { assert.equal(q.moved, false); return answer; }, PLACE_SAY: { '': '', none: 'placeNotFound' }, townShown: (x) => x,
+      ownProfileFromServer: async () => now, writeBatch: () => ({ commit: async () => {} }), batchProfile: (_b, u, data, role, how) => wrote.push([u, data, role, how]),
+    };
+    await screenFn(AGAIN, 'checkPlaceAgain', env)(d);
+    return { wrote, alerts, looked: env.PLACE_LOOKED.size };
+  };
+  const d = { cleanerAddress: 'משק 14, מושב כרמיה', city: 'מושב כרמיה', placeUnsure: 'device' };
+  const found = { fields: { lat: 31.6, lng: 34.54, placeUnsure: DELETE }, say: '' };
+  assert.deepEqual((await run(d, d, found)).wrote, [['k1', found.fields, 'cleaner', 'update']]);
+  assert.deepEqual(await run({ ...d, placeUnsure: undefined }, d, found), { wrote: [], alerts: [], looked: 0 }, 'no mark: nothing is looked for');
+  assert.deepEqual((await run(d, { ...d, cleanerAddress: 'הרצל 5, חיפה' }, found)).wrote, [], 'she saved another address meanwhile');
+  assert.deepEqual(await run(d, d, { fields: {}, say: '' }), { wrote: [], alerts: [], looked: 0 }, 'still no answer: the next opening asks again');
+  assert.match(p, /if \(bothHalves && d\.role === 'cleaner'\) void checkPlaceAgain\(d\);/);
+});
+
+test('a phone number alone never changes the town, and "taken" is said only when it is', async () => {
+  const at = { lat: 32.81, lng: 34.99, price: 80, servicePricing: { [REG]: 80 } };
+  for (const cleanerAddress of ['רקפת', 'נווה שאנן', 'הדר הכרמל']) {
+    const { wrote } = await saveForm({ ...at, city: 'חיפה', cleanerAddress }, { phone: '0509999999' });
+    assert.deepEqual(wrote, { phone: '0509999999' }, cleanerAddress);
+  }
+  // One that names its town for certain still puts a wrong one right.
+  assert.equal((await saveForm({ ...at, city: 'רקפת', cleanerAddress: 'רקפת 27, חיפה' }, { phone: '0509999999' })).wrote.city, 'חיפה');
+  const other = { phone: '0509999999' };
+  assert.deepEqual((await saveForm(at, other, { claim: async () => false })).alerts, [['t.error', 't.vErrPhoneTaken']]);
+  const lost = Object.assign(new Error('x'), { code: 'unavailable' });
+  for (const claim of [async () => { throw lost; }, () => NEVER]) {
+    const { wrote, alerts } = await saveForm(at, other, { claim });
+    assert.equal(wrote, null);
+    assert.deepEqual(alerts, [['', 'stNoNet']], 'not "registered to somebody else"');
+  }
+});
+
+test('holding a number: a refusal is another\'s, no answer is neither', async () => {
+  const { claimPhone } = loadLib('lib/accountChecks.ts', {
+    'firebase/firestore': { doc: () => ({}), runTransaction: async (_db, fn) => fn(tx), getDoc: async () => tx.get(), setDoc: async () => tx.set(), deleteDoc: async () => {}, getDocs: async () => ({ docs: [] }), query: () => {}, collection: () => {}, where: () => {}, limit: () => {} },
+    './firebase': { db: {} }, './validate': { normalizePhone: (x) => x }, './logger': { logError: () => {} },
+  });
+  let tx = { get: async () => { throw Object.assign(new Error('no'), { code: 'permission-denied' }); }, set: () => {} };
+  assert.equal(await claimPhone('0501234567', 'k1'), false);
+  tx = { get: async () => { throw Object.assign(new Error('off'), { code: 'unavailable' }); }, set: () => {} };
+  await assert.rejects(claimPhone('0501234567', 'k1'), /off/);
+});
+
+// ── A sign-up cut in the middle ─────────────────────────────────────────────
+const reg = read('app/register.tsx');
+const SIGN_UP = cut(reg, 'const handleRegister = async () => {', '\n  };\n', 'the sign-up');
+
+/** The form, on a server that has `accounts` (email → password) and `profiles`. */
+function form(server, over = {}) {
+  const { alerts, Alert } = said();
+  const auth = { currentUser: null };
+  const steps = [];
+  const held = [];
+  const env = {
+    Alert, auth, db: {}, t: words, trNow: (k) => k, lang: 'he', role: 'client', name: 'דנה', email: 'D@x.co', password: '12345678', phone: '0501234567', termsOk: true, ageOk: true, privacyOk: true,
+    city: 'הרצל 5, חיפה', isPrivateHouse: true, clientFloor: '', clientApt: '', prefLang: 'he', addrGap: '', photoB64: '', types: [], servicePricing: {}, home: { address: '', town: '', gap: '' },
+    signUpPlace: async () => ({ lat: 32.8, lng: 35 }), phonePlace: async () => null, devicePosition: async () => null, normalizePhone: (x) => x, console: { error: () => {} }, logError: () => {},
+    CITY_COORDS, cityFromAddress, unpricedService: price.unpricedService, pricesToSave: price.pricesToSave, validatePrice: () => null, DAY_KEYS: [], availability: {}, clearIntent: () => {},
+    firstError: () => null, validateName: () => null, validateEmail: () => null, validatePassword: () => null, validatePhone: () => null, validateAge: () => null, validateDistance: () => null,
+    madeHere: { current: null }, holdForSignUp: (on) => held.push(on), SAVE_WAIT_MS: 40, within, notSavedText,
+    createUserWithEmailAndPassword: async (a, email, password) => {
+      const e = email.toLowerCase();
+      if (server.accounts[e]) throw Object.assign(new Error('used'), { code: 'auth/email-already-in-use' });
+      server.accounts[e] = password; steps.push('create');
+      a.currentUser = { uid: e, email: e };
+      return { user: a.currentUser };
+    },
+    signInWithEmailAndPassword: async (a, email, password) => {
+      const e = email.toLowerCase();
+      if (server.offline) throw Object.assign(new Error('net'), { code: 'auth/network-request-failed' });
+      if (server.accounts[e] !== password) throw Object.assign(new Error('bad'), { code: 'auth/invalid-credential' });
+      steps.push('signIn'); a.currentUser = { uid: e, email: e };
+      return { user: a.currentUser };
+    },
+    signOut: async (a) => { steps.push('signOut'); a.currentUser = null; },
+    doc: (_db, _c, id) => id, getDocFromServer: async (id) => { if (server.silent) return NEVER; return { exists: () => id in server.profiles }; },
+    writeBatch: () => { const w = {}; return { w, commit: () => server.commit(w) }; },
+    batchProfile: (b, id, data) => { b.w.id = id; b.w.data = data; }, batchAvatar: () => {}, claimPhone: async () => true,
+    imported: async (m) => (m === 'firebase/auth' ? { deleteUser: async (u) => { steps.push('delete'); delete server.accounts[u.email]; auth.currentUser = null; } } : m === 'expo-secure-store' ? { setItemAsync: async () => {} } : {}),
+    upsertStructuredAddress: async () => {}, mustVerifyEmail: () => true, sendVerificationEmail: async () => { steps.push('mail'); }, router: { replace: assert.fail }, ...over,
+  };
+  return { press: screenFn(SIGN_UP, 'handleRegister', env), alerts, steps, held, auth, env };
+}
+const newServer = () => {
+  const s = { accounts: {}, profiles: {} };
+  s.commit = async (w) => { s.profiles[w.id] = w.data; };
+  return s;
+};
+
+test('a sign-up whose profile got no answer says so, keeps the form, and the next press finishes it', async () => {
+  const s = newServer();
+  const save = s.commit; s.commit = () => NEVER;
+  const f = form(s);
+  await f.press();
+  assert.deepEqual(f.alerts, [['t.error', 'stNoNet']]);
+  assert.deepEqual(f.steps, ['create'], 'nothing is taken back: it may still get there');
+  assert.deepEqual(f.held, [true], 'and the form stays');
+  s.commit = save;
+  await f.press();
+  assert.deepEqual(f.steps, ['create', 'mail']);
+  assert.equal(s.profiles['d@x.co'].name, 'דנה');
+  assert.equal(f.held.at(-1), false, 'the layout goes home from here');
+  assert.equal(f.alerts.length, 1);
+});
+
+test('the first one did get there, late: the second is refused, and that is no failure', async () => {
+  const s = newServer(); const f = form(s);
+  s.commit = (w) => { s.profiles[w.id] = w.data; return NEVER; };
+  await f.press();
+  s.commit = async () => { throw Object.assign(new Error('no'), { code: 'permission-denied' }); };
+  await f.press();
+  assert.equal(f.alerts.length, 1); assert.deepEqual(f.steps, ['create', 'mail']); assert.equal(f.held.at(-1), false);
+});
+
+test('come back to after "already registered", and no answer again: the press after it goes on from there', async () => {
+  const s = newServer(); s.accounts['d@x.co'] = '12345678';
+  const save = s.commit; s.commit = () => NEVER;
+  const f = form(s);
+  await f.press();
+  assert.deepEqual([f.alerts, f.steps], [[['t.error', 'stNoNet']], ['signIn']]);
+  // Its profile landed meanwhile: it was "already registered", and he was signed out.
+  s.profiles['d@x.co'] = { name: 'דנה' };
+  s.commit = async () => { throw Object.assign(new Error('no'), { code: 'permission-denied' }); };
+  await f.press();
+  assert.deepEqual([f.alerts.length, f.steps, f.auth.currentUser?.uid, f.held.at(-1)], [1, ['signIn', 'mail'], 'd@x.co', false]);
+  // Refused, and there is no profile: not made here, so it is not deleted.
+  const r = newServer(); r.accounts['d@x.co'] = '12345678'; r.commit = () => NEVER;
+  const g = form(r);
+  await g.press();
+  r.commit = async () => { throw Object.assign(new Error('no'), { code: 'permission-denied' }); };
+  await g.press();
+  assert.ok(r.accounts['d@x.co']); assert.ok(!g.steps.includes('delete')); assert.equal(g.alerts[1][1], 't.regErrProfileSave');
+  s.commit = save;
+});
+
+test('closed in the middle: signing up again with the same email and password finishes it', async () => {
+  const s = newServer(); s.accounts['d@x.co'] = '12345678';
+  const f = form(s);
+  await f.press();
+  assert.deepEqual(f.steps, ['signIn', 'mail']); assert.ok(s.profiles['d@x.co']); assert.deepEqual(f.alerts, []); assert.equal(f.held.at(-1), false);
+  // Refused: an account this form did not make is not deleted.
+  const r = newServer(); r.accounts['d@x.co'] = '12345678';
+  r.commit = async () => { throw Object.assign(new Error('no'), { code: 'permission-denied' }); };
+  const g = form(r);
+  await g.press();
+  assert.deepEqual(g.steps, ['signIn']); assert.ok(r.accounts['d@x.co']); assert.equal(g.alerts[0][1], 't.regErrProfileSave');
+});
+
+test('an account that is whole, another\'s, or not reached: said as it is, and nobody is left signed in', async () => {
+  const used = 't.regErrEmailInUse\n\nt.regErrEmailInUseHint';
+  const whole = newServer(); whole.accounts['d@x.co'] = '12345678'; whole.profiles['d@x.co'] = { name: 'old' };
+  let f = form(whole); await f.press();
+  assert.deepEqual(f.alerts, [['t.error', used]]); assert.equal(f.auth.currentUser, null); assert.equal(whole.profiles['d@x.co'].name, 'old'); assert.equal(f.held.at(-1), false);
+  const other = newServer(); other.accounts['d@x.co'] = 'another-one';
+  f = form(other); await f.press();
+  assert.deepEqual(f.alerts, [['t.error', used]]); assert.deepEqual(f.steps, []);
+  const off = newServer(); off.accounts['d@x.co'] = '12345678'; off.offline = true;
+  f = form(off); await f.press();
+  assert.deepEqual(f.alerts, [['t.error', 't.errNoInternet']]);
+  // Signed in, and the server does not say whether there is a profile: not guessed.
+  const mute = newServer(); mute.accounts['d@x.co'] = '12345678'; mute.silent = true;
+  f = form(mute); await f.press();
+  assert.deepEqual(f.alerts, [['t.error', 'stNoNet']]); assert.deepEqual(f.steps, ['signIn', 'signOut']); assert.deepEqual(mute.profiles, {});
+});
+
+test('a profile that is refused is taken back whole, as before', async () => {
+  const s = newServer(); s.commit = async () => { throw Object.assign(new Error('no'), { code: 'permission-denied' }); };
+  const f = form(s); await f.press();
+  assert.deepEqual(f.steps, ['create', 'delete']); assert.deepEqual(f.alerts, [['t.error', 't.regErrDefault']]); assert.equal(f.held.at(-1), false); assert.deepEqual(s.accounts, {});
+});
+
+test('a provider placed by where her phone is, for want of an answer, is told and marked', async () => {
+  const her = { role: 'cleaner', photoB64: 'x', types: [REG], payment: ['cash'], servicePricing: { [REG]: '80' }, home: { address: 'משק 14, מושב כרמיה', town: 'מושב כרמיה', gap: '' }, bio: '', citizenship: '', cleanerAge: '30', maxDistance: 20, isMobile: true, bringSupplies: false };
+  const Location = { getForegroundPermissionsAsync: async () => ({ status: 'granted' }) };
+  const go = async (over, answered = false) => {
+    const s = newServer();
+    const f = form(s, { ...her, ...over,
+      signUpPlace: async (q) => { const at = await q.device(); return at && { ...at, ...(answered ? {} : { unsure: true }) }; } });
+    const was = f.env.imported; f.env.imported = async (m) => (m === 'expo-location' ? Location : was(m));
+    await f.press();
+    return { saved: s.profiles['d@x.co'], first: f.alerts[0][1] };
+  };
+  const phoneAt = { devicePosition: async () => ({ lat: 32.08, lng: 34.78 }) };
+  let r = await go(phoneAt);
+  assert.equal(r.saved.placeUnsure, 'device'); assert.equal(r.first, 'placeByDevice');
+  r = await go(phoneAt, true);
+  assert.ok(!('placeUnsure' in r.saved)); assert.equal(r.first, 't.cleanerPermBody', 'the maps answered, and do not know it: as before');
+  r = await go({ ...phoneAt, phonePlace: async () => ({ lat: 31.6, lng: 34.54 }) });
+  assert.ok(!('placeUnsure' in r.saved)); assert.equal(r.saved.lat, 31.6);
+});
+
+test('while a sign-up is on its way the layout, the pushes and the email window wait for it', () => {
+  const layout = read('app/_layout.tsx');
+  assert.match(layout, /if \(!shown \|\| signingUp\) return;/);
+  assert.match(layout, /\}, \[shown, signingUp, authUser, segments\]\);/);
+  assert.match(layout, /pushRegisteredFor\.current !== user\.uid && !signUpHeld\(\)/);
+  assert.match(layout, /if \(signingUp \|\| !authUser \|\| pushRegisteredFor\.current === authUser\.uid\) return;/);
+  assert.match(read('lib/EmailVerifyGate.tsx'), /const blocked = !useSignUpHeld\(\) && unverified;/);
+  assert.match(reg, /useEffect\(\(\) => \(\) => holdForSignUp\(false\), \[\]\);/, 'left in the middle, nothing stays held');
+  const hold = loadLib('lib/signUpHold.ts', { react: { useSyncExternalStore: (_s, get) => get() } });
+  let heard = 0; const off = hold.onSignUpHold(() => { heard++; });
+  hold.holdForSignUp(true); hold.holdForSignUp(true); assert.deepEqual([hold.useSignUpHeld(), heard], [true, 1]);
+  off(); hold.holdForSignUp(false); assert.deepEqual([hold.signUpHeld(), heard], [false, 1]);
+  // Where he comes back to: what to do is said there.
+  assert.match(read('app/home.tsx'), /why === 'noProfile' \? `\\n\\n\$\{trNow\('noProfileFinish'\)\}` : ''/);
+  // The verified flag alone never makes a profile.
+  assert.doesNotMatch(read('lib/EmailVerifyGate.tsx') + read('app/home.tsx'), /setDoc\(doc\(db, 'users', [a-z.]+\), \{ emailVerified: true \}/);
+});

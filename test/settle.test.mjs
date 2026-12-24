@@ -258,12 +258,17 @@ test('the popup: the latest one over, once put off not again, never one rated in
   assert.equal(ban.ratePopupJob([a, { ...b, cleanerRating: 4 }], new Set(['a']), now), null);
   assert.equal(ban.ratePopupJob([job({ status: 'active' })], new Set(), il('13:30')), null, 'she may still be there');
   assert.equal(ban.ratePopupJob([job({ status: 'active' })], new Set(), il('16:00')).id, 'b1');
+  assert.equal(ban.ratePopupJob([job()], new Set(), il('13:30')), null, 'approved and not closed yet: the same three hours');
+  assert.equal(ban.ratePopupJob([job()], new Set(), il('16:00')).id, 'b1');
   assert.equal(ban.ratePopupJob([job({ status: 'done', bookingDate: '2026-12-01' })], new Set(), now), null);
 });
 
 test('closes by itself: as the app did, on Israel’s clock and in half hours', () => {
-  assert.equal(ban.closesByItself(job({ hours: 2.5 }), il('12:29')), false);
-  assert.equal(ban.closesByItself(job({ hours: 2.5 }), il('12:30')), true);
+  // Three hours after the end in every state (24.12.2026): an approved job was
+  // closed a minute after it, before she had pressed anything.
+  assert.equal(ban.closesByItself(job({ hours: 2.5 }), il('12:31')), false, 'approved, just over');
+  assert.equal(ban.closesByItself(job({ hours: 2.5 }), il('15:29')), false);
+  assert.equal(ban.closesByItself(job({ hours: 2.5 }), il('15:30')), true);
   assert.equal(ban.closesByItself(job({ status: 'onway' }), il('15:59')), false);
   assert.equal(ban.closesByItself(job({ status: 'active' }), il('16:00')), true);
   assert.equal(ban.closesByItself(job({ recurring: 'weekly' }), il('16:00')), false);
@@ -352,4 +357,56 @@ test('documents: a map where the new fields belong is dropped', () => {
   assert.equal(shape.shapeOwnProfile({ name: 'x' }, { bitLink: 'https://www.bitpay.co.il/app/me/ABCDE' }).bitLink, 'https://www.bitpay.co.il/app/me/ABCDE');
   assert.equal(shape.shapePrivateProfile({ bitLink: 'https://www.bitpay.co.il/app/me/ABCDE' }).bitLink, 'https://www.bitpay.co.il/app/me/ABCDE');
   assert.equal(rooms.homeRoomsOf(shape.shapeOwnProfile({}, { homeRooms: '4' })), '4');
+});
+
+// ── "I got the money", asked, taken back and shown (24.12.2026) ──
+test('got the money: asked with what is left, marked, and taken back to the state it waited in', () => {
+  const b = job({ status: 'active', payment: 'cash', paymentStatus: 'awaiting_cash' });
+  assert.equal(pay.gotAmount(b), 240);
+  const marked = { ...b, ...pay.gotMark(il('12:00')) };
+  assert.deepEqual([marked.paymentStatus, marked.paidAt], ['paid', il('12:00').toISOString()]);
+  assert.equal(pay.payDone(marked), true);
+  const { paidAt: _gone, ...back } = { ...marked, ...pay.gotUndone(marked) };
+  assert.deepEqual(back, b, 'exactly as before the press');
+  assert.equal(pay.payDone(back), false, 'and the client can pay again');
+  for (const [way, state] of [['bit', 'awaiting_bit'], ['paybox', 'awaiting_paybox'], ['bank', 'awaiting_bank'], ['cash', 'awaiting_cash']])
+    assert.equal(pay.gotUndone(job({ payment: way })).paymentStatus, state);
+  // The client had marked it as paid: his mark stays, and the question still names a sum.
+  const said = job({ status: 'done', clientPaidAt: il('13:00').toISOString(), clientPaidWith: 'bit', clientPaidAmount: 240 });
+  assert.equal(pay.amountDue(said), 0);
+  assert.equal(pay.gotAmount(said), 240);
+  assert.equal(pay.gotAmount(null), 0);
+});
+
+test('taking the mark back: hers, only on a marked job, up to seven days after it', () => {
+  const b = (o) => job({ status: 'done', paymentStatus: 'paid', paidAt: 'x', ...o });
+  for (const status of ['confirmed', 'onway', 'active', 'done']) assert.equal(pay.mayUndoGot(b({ status }), il('14:00')), true, status);
+  assert.equal(pay.mayUndoGot(b({ status: 'cancelled' }), il('14:00')), false);
+  assert.equal(pay.mayUndoGot(b({ paymentStatus: 'awaiting_bit' }), il('14:00')), false);
+  assert.equal(pay.mayUndoGot(b(), il('13:00', '2028-01-12')), true, 'the seventh day');
+  assert.equal(pay.mayUndoGot(b(), il('13:01', '2028-01-12')), false);
+  assert.equal(pay.mayUndoGot(b({ bookingDate: undefined }), il('14:00')), false);
+  assert.equal(pay.mayUndoGot(null), false);
+});
+
+test('a finished job says whether it was paid; one that was not finished says nothing', () => {
+  const b = (o) => pay.moneyState(job({ status: 'done', ...o }));
+  assert.equal(b({ paymentStatus: 'paid' }), 'paid');
+  assert.equal(b({ paymentStatus: 'awaiting_bit' }), 'open');
+  assert.equal(b({ clientPaidAt: 'x', clientPaidWith: 'bit', clientPaidAmount: 240 }), 'said');
+  for (const none of [{ status: 'active', paymentStatus: 'paid' }, { status: 'cancelled' }, { clientNoShowAt: 'x' }, { total: 0 }, { cleanerId: '' }]) assert.equal(b(none), null, JSON.stringify(none));
+  assert.equal(pay.moneyState(null), null);
+});
+
+test('the question and the marks in all seven languages', () => {
+  const heOnly = /[\u0590-\u05FF]/;
+  for (const L of ['he', 'en', 'ru', 'uk', 'ar', 'fr', 'hi']) {
+    const w = words.settleWords(L);
+    const q = w.askGot(250, 'Dana');
+    assert.match(q, /250/, L); assert.match(q, /Dana/, L);
+    for (const t of [q, w.askGot(0, ''), w.yesGot, w.gotUndo, w.notMarkedPaid]) {
+      assert.ok(t && !/undefined|null|\b0\b/.test(t), `${L}: ${t}`);
+      assert.equal(heOnly.test(t), L === 'he', `${L}: ${t}`);
+    }
+  }
 });

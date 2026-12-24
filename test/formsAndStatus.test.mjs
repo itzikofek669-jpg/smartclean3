@@ -1,0 +1,454 @@
+// What the forms and the booking buttons of both products ask before they save
+// (24.12.2026): the shared files behind them. This test is the same in both.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { addressGap, addressParts, addressWhole, postAddressGap, ADDRESS_GAP_TEXT } from '../.tsbuild/addressLine.mjs';
+import * as price from '../.tsbuild/providerPrice.mjs';
+import * as st from '../.tsbuild/statusChange.mjs';
+import * as can from '../.tsbuild/missedCancels.mjs';
+import * as chat from '../.tsbuild/chatPending.mjs';
+import { within } from '../.tsbuild/within.mjs';
+import { movedHour, openingMove, hoursToMoveTo } from '../.tsbuild/reschedulePick.mjs';
+import { endDateOf } from '../.tsbuild/bookingSlot.mjs';
+import { busyWindowOf } from '../.tsbuild/bookingActions.mjs';
+import { signUpPlace, placeOnSave, ownPlace, findAddress, kmFromTown } from '../.tsbuild/townLookup.mjs';
+import { CITY_COORDS as KNOWN } from '../.tsbuild/jobUtils.mjs';
+
+// ── The address: enough of it to reach the door ──
+const at = (o) => ({ street: '', city: '', floor: '', apt: '', isPrivate: false, ...o });
+
+test('a booking needs a street with a number and a town, and in a building the floor and the flat', () => {
+  assert.equal(addressGap(at({ street: 'הרצל 5', city: 'רמת גן', floor: '2', apt: '3' }), KNOWN), '');
+  assert.equal(addressGap(at({ street: 'הרצל 5', city: 'רמת גן', isPrivate: true }), KNOWN), '');
+  assert.equal(addressGap(at({ city: 'תל אביב', isPrivate: true }), KNOWN), 'street');
+  assert.equal(addressGap(at({ street: 'תל אביב' }), KNOWN), 'street', 'a town typed as the street');
+  assert.equal(addressGap(at({ street: 'הרצל', city: 'רמת גן', isPrivate: true }), KNOWN), 'number');
+  assert.equal(addressGap(at({ street: 'הרצל 5', isPrivate: true }), KNOWN), 'town');
+  assert.equal(addressGap(at({ street: 'הרצל 5', city: 'רמת גן' }), KNOWN), 'floor');
+  assert.equal(addressGap(at({ street: 'הרצל 5', city: 'רמת גן', floor: 'קרקע' }), KNOWN), 'apt');
+  assert.equal(addressGap(at({ street: 'הרצל 5', city: 'רמת גן', floor: 'קרקע', apt: 'ב' }), KNOWN), '', 'a flat with a letter');
+  assert.equal(addressGap(at({}), KNOWN), 'street');
+  for (const [street, city] of [['Herzl 5', 'Haifa'], ['улица Герцля 5', 'Хайфа'], ['شارع هرتسل 5', 'حيفا']])
+    assert.equal(addressGap(at({ street, city, isPrivate: true }), KNOWN), '', street);
+});
+
+test('an older saved address is one line: read whole, and a full one is not sent back', () => {
+  assert.equal(addressGap(at({ street: 'הרצל 5, רמת גן, קומה 2, דירה 3' }), KNOWN), '');
+  assert.equal(addressGap(at({ street: 'הרצל 5, רמת גן (בית פרטי)' }), KNOWN), '');
+  assert.equal(addressGap(at({ street: 'הרצל 5 רמת גן', isPrivate: true }), KNOWN), '', 'no comma');
+  assert.equal(addressGap(at({ street: 'הרצל 5, רמת גן' }), KNOWN), 'floor', 'asked to complete it');
+  assert.equal(addressGap(at({ street: 'קומה 2, דירה 3, רמת גן' }), KNOWN), 'street', 'a floor is no house number');
+});
+
+test('a saved line comes apart into the form, and goes back as it was', () => {
+  const lines = ['הרצל 5, רמת גן, קומה 2, דירה 3', 'הרצל 5, רמת גן, בית פרטי', 'הרצל 5, רמת גן'];
+  assert.deepEqual(addressParts(lines[0], KNOWN), at({ street: 'הרצל 5', city: 'רמת גן', floor: '2', apt: '3' }));
+  assert.deepEqual(addressParts(lines[1], KNOWN), at({ street: 'הרצל 5', city: 'רמת גן', isPrivate: true }));
+  assert.deepEqual(addressParts('הרצל 5, רמת גן (בית פרטי)', KNOWN), at({ street: 'הרצל 5', city: 'רמת גן', isPrivate: true }));
+  assert.deepEqual(addressParts('רמת גן, הרצל 5', KNOWN), at({ street: 'הרצל 5', city: 'רמת גן' }));
+  assert.deepEqual(addressParts('Herzl 5, Haifa, floor 2, apt 3', KNOWN), at({ street: 'Herzl 5', city: 'Haifa', floor: '2', apt: '3' }));
+  assert.deepEqual(addressParts('Herzl 5, Haifa, 2nd floor', KNOWN), at({ street: 'Herzl 5', city: 'Haifa', floor: '2nd' }));
+  assert.deepEqual(addressParts('Герцля 5, Хайфа, этаж 2, кв. 3', KNOWN), at({ street: 'Герцля 5', city: 'Хайфа', floor: '2', apt: '3' }));
+  assert.deepEqual(addressParts('', KNOWN), at({})); assert.deepEqual(addressParts(undefined, KNOWN), at({}));
+  for (const l of lines) assert.equal(addressWhole(addressParts(l, KNOWN)), l);
+  // A street whose name only begins like the word for a flat keeps it.
+  assert.equal(addressParts('Flathead 5, Haifa', KNOWN).street, 'Flathead 5');
+  // The ground floor in its usual words, and a flat that is a letter: a whole
+  // address was sent back to be filled in, with the floor in the street field.
+  const ground = 'הרצל 5, רמת גן, קומת קרקע, דירה 1';
+  assert.deepEqual(addressParts(ground, KNOWN), at({ street: 'הרצל 5', city: 'רמת גן', floor: 'קרקע', apt: '1' }));
+  assert.equal(addressGap(at({ street: ground }), KNOWN), '');
+  for (const [flat, apt] of [['דירה ב', 'ב'], ["דירה ב'", "ב'"], ['apt B', 'B'], ['кв. А', 'А']]) {
+    const line = `הרצל 5, רמת גן, קומה 2, ${flat}`;
+    assert.deepEqual(addressParts(line, KNOWN), at({ street: 'הרצל 5', city: 'רמת גן', floor: '2', apt }), flat);
+    assert.equal(addressGap(at({ street: line }), KNOWN), '', flat);
+  }
+  assert.equal(addressParts('הרצל 5, רמת גן, קומה 2, דירה קטנה', KNOWN).apt, '', 'a word is not which flat');
+});
+
+test('a post on the board: a street with a number, and a town', () => {
+  for (const ok of ['הרצל 5, חיפה', 'הרצל 5 חיפה', 'חיפה, הרצל 5', 'Herzl 5, Haifa', 'הרצל 5, רמת גן, קומה 2, דירה 3']) assert.equal(postAddressGap(ok, KNOWN), '', ok);
+  for (const bad of ['חיפה', 'תל אביב', '', undefined, 'רמת גן, קומה 2, דירה 3', 'חיפה 3303101', 'הרצל, חיפה', 'א 1']) assert.equal(postAddressGap(bad, KNOWN), 'number', String(bad));
+  assert.equal(postAddressGap('הרצל 5', KNOWN), 'town');
+});
+
+// ── Prices ──
+const REG = 'ניקיון רגיל'; const WIN = 'ניקוי חלונות'; const OFF = 'ניקיון משרדים';
+
+test('one price for a provider everywhere, and none is a dash, never cheap', () => {
+  assert.equal(price.shownPrice({ price: 90, servicePricing: { [WIN]: 60 } }), 90);
+  assert.equal(price.shownPrice({ price: 0, servicePricing: { [WIN]: 150, [OFF]: 120 } }), 120);
+  assert.equal(price.shownPrice({ price: '80' }), 80, 'older builds wrote it as text');
+  for (const none of [{}, { price: 0 }, { price: null, servicePricing: { [WIN]: 0 } }, { price: 'x', servicePricing: ['x'] }, { price: 1e999 }, { price: -5 }, null, undefined]) {
+    assert.equal(price.shownPrice(none), null);
+    assert.equal(price.withinMaxPrice(none, 100), false, 'not within any limit');
+    assert.equal(price.withinMaxPrice(none, 0), true, 'no limit: in the list');
+  }
+  assert.equal(price.withinMaxPrice({ servicePricing: { [WIN]: 150 } }, 100), false);
+  assert.equal(price.withinMaxPrice({ price: 100 }, '100'), true);
+  assert.deepEqual([{}, { price: 90 }, { price: 50 }, { servicePricing: { [WIN]: 70 } }].sort(price.cheaperFirst).map(price.shownPrice), [50, 70, 90, null]);
+});
+
+test('a booking is priced by the services chosen, or is not sent', () => {
+  const her = { price: 80, servicePricing: { [WIN]: 150, [OFF]: 60 } };
+  assert.equal(price.bookingRate(her, [WIN]), 150);
+  assert.equal(price.bookingRate(her, [REG]), 80, 'no price of its own: the general one');
+  assert.equal(price.bookingRate(her, [OFF, REG]), 80, 'the dearest of them');
+  assert.equal(price.bookingRate({ price: 0, servicePricing: { [WIN]: 150 } }, [WIN]), 150);
+  assert.equal(price.bookingRate({ price: 0, servicePricing: { [WIN]: 150 } }, [REG]), null);
+  assert.equal(price.bookingRate({}, [REG]), null); assert.equal(price.bookingRate(her, []), null); assert.equal(price.bookingRate(null, [REG]), null);
+});
+
+test('sign-up: a price for each service chosen, and the missing one by name', () => {
+  assert.equal(price.unpricedService([WIN], { [WIN]: '150' }), '', 'windows alone: nothing is asked of the regular cleaning');
+  assert.equal(price.unpricedService([WIN, REG], { [WIN]: '150' }), REG);
+  assert.equal(price.unpricedService([WIN], { [REG]: '70' }), WIN);
+  assert.equal(price.unpricedService([WIN], { [WIN]: '  ' }), WIN); assert.equal(price.unpricedService([WIN], undefined), WIN);
+  // A regular price typed and then unchosen is not saved as hers.
+  assert.deepEqual(price.pricesToSave([WIN], { [WIN]: '150', [REG]: '70' }), { price: 150, servicePricing: { [WIN]: 150 } });
+  assert.deepEqual(price.pricesToSave([WIN, REG], { [WIN]: '150', [REG]: '70' }), { price: 70, servicePricing: { [WIN]: 150, [REG]: 70 } });
+  assert.deepEqual(price.pricesToSave([OFF, WIN], { [WIN]: '150', [OFF]: '90' }), { price: 90, servicePricing: { [OFF]: 90, [WIN]: 150 } }, 'the first she chose');
+  assert.deepEqual(price.pricesToSave([], { [WIN]: '150' }), { price: 150, servicePricing: { [WIN]: 150 } });
+});
+
+// Stored by the old sign-up, which asked everybody for the price of a regular
+// cleaning: she does only windows, and ₪80 stood beside a service she never offered.
+test('editing: a service with no price of its own stands at the general one, and never takes another\'s', () => {
+  const WASH = 'שטיפת רכב';
+  const her = { price: 80, servicePricing: { [REG]: 80 } };
+  const opened = { chosen: [WIN], prices: price.openedPrices(her, [WIN]) };
+  assert.equal(opened.prices[WIN], '80', 'what a client pays for her windows today');
+  assert.equal(price.bookingRate(her, [WIN]), 80);
+  assert.deepEqual(price.priceEdit(opened, opened), { touched: false, gap: false }, 'a form nobody touched writes nothing');
+  // She adds car washing at ₪200: her windows stay at ₪80.
+  const now = { chosen: [WIN, WASH], prices: { ...opened.prices, [WASH]: '200' } };
+  assert.equal(price.priceEdit(now, opened).touched, true);
+  const saved = price.pricesToSave(now.chosen, now.prices);
+  assert.deepEqual(saved, { price: 80, servicePricing: { [WIN]: 80, [WASH]: 200 } });
+  assert.equal(price.bookingRate(saved, [WIN]), 80); assert.equal(price.bookingRate(saved, [WASH]), 200);
+  // The same with the general price alone, and no map at all.
+  assert.deepEqual(price.openedPrices({ price: 120 }, [WIN]), { [WIN]: '120' });
+  assert.deepEqual(price.openedPrices({ price: 120 }, []), { [REG]: '120' }, 'no service chosen: as before');
+  assert.deepEqual(price.openedPrices({ price: 90, servicePricing: { [WIN]: 60, [OFF]: null } }, [REG, WIN, OFF]), { [REG]: '90', [WIN]: '60', [OFF]: '90' });
+  assert.deepEqual(price.openedPrices({ price: 0 }, [WIN]), {}); assert.deepEqual(price.openedPrices(null, [WIN]), {});
+  // Emptied, with the service left on: said by its name, and not saved at the windows' price.
+  assert.equal(price.unpricedService([WIN, REG], { [WIN]: '120', [REG]: '' }), REG);
+});
+
+test('editing: prices are checked only when she touched them, and cleared ones stop the save', () => {
+  const was = { chosen: [REG, WIN], prices: { [REG]: '70', [WIN]: 150 } };
+  assert.deepEqual(price.priceEdit(was, was), { touched: false, gap: false });
+  assert.deepEqual(price.priceEdit({ chosen: [WIN, REG], prices: { [REG]: 70, [WIN]: '150' } }, was), { touched: false, gap: false }, 'the same, in another order and type');
+  assert.deepEqual(price.priceEdit({ ...was, prices: { [REG]: '', [WIN]: '' } }, was), { touched: true, gap: true });
+  assert.deepEqual(price.priceEdit({ ...was, prices: { [REG]: '80', [WIN]: 150 } }, was), { touched: true, gap: false });
+  assert.deepEqual(price.priceEdit({ chosen: [WIN], prices: was.prices }, was), { touched: true, gap: false });
+  // Stored with no price since the old days: a new phone number is saved with nothing asked.
+  assert.deepEqual(price.priceEdit({ chosen: [REG], prices: {} }, { chosen: [REG], prices: {} }), { touched: false, gap: false });
+});
+
+// ── A press that did not go through ──
+test('inside the transaction: as it was, already so, or something else happened', () => {
+  assert.equal(st.changeStep({ status: 'pending' }, 'pending', 'confirmed'), 'write');
+  assert.equal(st.changeStep({ status: 'confirmed' }, 'pending', 'confirmed'), 'done', 'the late first press landed: a second one is harmless');
+  assert.equal(st.changeStep({ status: 'cancelled' }, 'pending', 'confirmed'), 'moved');
+  assert.equal(st.changeStep(null, 'pending', 'confirmed'), 'moved');
+});
+
+test('what is said: no reception, changed meanwhile, or the screen\'s own words', async () => {
+  const err = (code, message = '') => Object.assign(new Error(message), { code });
+  assert.equal(st.notSavedText(err('unavailable')), 'stNoNet');
+  assert.equal(st.notSavedText(err('firestore/unavailable')), 'stNoNet');
+  assert.equal(st.notSavedText(err('', 'Failed to get document because the client is offline.')), 'stNoNet');
+  assert.equal(st.notSavedText(err('permission-denied')), '');
+  assert.equal(st.notSavedText(err('permission-denied'), false), 'stNoNet', 'the browser knows it is offline');
+  assert.equal(st.notSavedText(undefined), '');
+  assert.equal(st.notSavedText(new st.BookingMovedError('cancelled'), false), 'stMovedCancelled');
+  assert.equal(st.notSavedText(new st.BookingMovedError('confirmed')), 'stMovedApproved');
+  assert.equal(st.notSavedText(new st.BookingMovedError('done')), 'stMovedOther');
+  // The wait itself, as the plain writes use it.
+  const late = await within(20, new Promise(() => {})).catch((e) => e);
+  assert.equal(st.notSavedText(late), 'stNoNet');
+  assert.equal(await within(1000, Promise.resolve(5)), 5);
+});
+
+// ── Cancellations the provider was not told about ──
+test('missed cancellations: the first run keeps quiet, later ones are told once', () => {
+  const NOW = new Date('2026-12-24T08:00:00+02:00');
+  const b = (o) => ({ id: 'x', status: 'cancelled', cancelledBy: 'client', cancelledAt: '2026-12-24T01:00:00.000Z', bookingDate: '2026-12-25', startTime: '10:00', ...o });
+  const rows = [
+    b({ id: 'a' }), b({ id: 'b', cancelledBy: 'admin', cancelledAt: '2026-12-24T03:00:00.000Z' }),
+    b({ id: 'mine', cancelledBy: 'cleaner' }), b({ id: 'past', bookingDate: '2026-12-23' }), b({ id: 'today-past', bookingDate: '2026-12-24', startTime: '07:30' }),
+    b({ id: 'edited', replacedBy: 'n' }), b({ id: 'live', status: 'confirmed' }), b({ id: 'odd', bookingDate: undefined }),
+    b({ id: 's2', seriesCancel: 'K', bookingDate: '2027-01-08' }), b({ id: 's1', seriesCancel: 'K', bookingDate: '2027-01-01' }),
+  ];
+  const first = can.missedCancels(rows, null, NOW);
+  assert.deepEqual(first.tell, []);
+  assert.deepEqual([...first.seen].sort(), ['a', 'b', 's1', 's2']);
+  const next = can.missedCancels(rows, [], NOW);
+  assert.deepEqual(next.tell.map((g) => g.map((x) => x.id)), [['a'], ['b'], ['s1', 's2']], 'the soonest cleaning first; a series is one window, by date');
+  assert.equal(next.more, 0);
+  assert.deepEqual(can.missedCancels(rows, next.seen, NOW).tell, [], 'once');
+  assert.deepEqual(can.missedCancels([...rows, b({ id: 'n' })], next.seen, NOW).tell.map((g) => g[0].id), ['n']);
+  // The stored list: read, broken, capped.
+  assert.equal(can.readCancelSeen(null), null); assert.equal(can.readCancelSeen('{'), null); assert.equal(can.readCancelSeen('{"a":1}'), null);
+  assert.deepEqual(can.readCancelSeen('["a",5]'), ['a', '5']); assert.deepEqual(can.readCancelSeen('[]'), []);
+  assert.deepEqual(can.addCancelSeen(['a'], ['n', 'a']), ['a', 'n']); assert.deepEqual(can.addCancelSeen(null, ['n']), ['n']);
+  assert.match(can.cancelSeenKey('Ab1'), /^[A-Za-z0-9._-]+$/);
+});
+
+test('missed cancellations: one client cannot fill the screen, hide another\'s, or bring them back', () => {
+  const NOW = new Date('2026-12-24T08:00:00+02:00');
+  const b = (o) => ({ id: 'x', status: 'cancelled', cancelledBy: 'client', cleanerId: 'me', clientUid: 'spam', cancelledAt: '2026-12-24T01:00:00.000Z', bookingDate: '2026-12-25', startTime: '07:00', ...o });
+  const spam = Array.from({ length: 260 }, (_, i) => b({ id: `s${i}` }));
+  const real = [b({ id: 'r1', clientUid: 'dana', bookingDate: '2026-12-28' }), b({ id: 'r2', clientUid: 'miri', bookingDate: '2026-12-27' })];
+  const got = can.missedCancels([...spam, ...real], [], NOW);
+  assert.equal(got.tell.length, can.MISSED_WINDOWS);
+  assert.deepEqual(got.tell.map((g) => g[0].clientUid).sort(), ['dana', 'miri', 'spam'], 'each client\'s first before anyone\'s second');
+  assert.equal(got.more, 259);
+  // Two hundred were kept and the other sixty came back at every opening.
+  const again = can.missedCancels([...spam, ...real], got.seen, NOW);
+  assert.deepEqual([again.tell, again.more], [[], 0]);
+  assert.deepEqual([...again.seen].sort(), [...got.seen].sort());
+  // What is no longer ahead goes from the list in time; what is ahead never does.
+  const old = Array.from({ length: 500 }, (_, i) => `o${i}`);
+  const kept = can.missedCancels([...spam, ...real], [...real.map((x) => x.id), ...old], NOW).seen;
+  assert.equal(kept.length, 200 + 262); assert.ok(kept.includes('r1') && kept.includes('o499') && !kept.includes('o0'));
+  // A visit of a series is a booking of its own in the number.
+  const series = Array.from({ length: 4 }, (_, k) => [0, 1].map((i) => b({ id: `k${k}-${i}`, seriesCancel: `K${k}` }))).flat();
+  assert.deepEqual([can.missedCancels(series, [], NOW).tell.length, can.missedCancels(series, [], NOW).more], [3, 2]);
+  // `replacedBy` on a job she holds is no edit: the rules let its client write it, and the cancellation was silent.
+  assert.equal(can.missedCancels([b({ id: 'q', replacedBy: 'x' })], [], NOW).tell.length, 1);
+  assert.equal(can.missedCancels([b({ id: 'q', replacedBy: 'x', cleanerId: '' })], [], NOW).tell.length, 0);
+});
+
+// ── A message that has not left ──
+test('waiting to be sent: after two seconds, and gone once it is sent', () => {
+  const t0 = Date.parse('2026-12-24T08:00:00.000Z');
+  const m = { pending: true, createdAt: '2026-12-24T08:00:00.000Z' };
+  assert.equal(chat.waitsToSend(m, t0 + 500), false);
+  assert.equal(chat.waitsToSend(m, t0 + 2000), true);
+  assert.equal(chat.waitsToSend({ ...m, pending: false }, t0 + 60000), false);
+  assert.equal(chat.waitsToSend({ createdAt: m.createdAt }, t0 + 60000), false);
+  assert.equal(chat.waitsToSend(m, t0 - 60000), true, 'the clock moved back');
+  assert.equal(chat.waitsToSend({ pending: true }, t0), true);
+  assert.equal(chat.nextWaitIn([m, { pending: false, createdAt: m.createdAt }], t0 + 500), 1500);
+  assert.equal(chat.nextWaitIn([m], t0 + 2500), null); assert.equal(chat.nextWaitIn([], t0), null);
+  assert.equal(chat.anyPending([{ pending: false }, m]), true); assert.equal(chat.anyPending([{}]), false);
+});
+
+// ── The hour the "move" window shows ──
+const day = (date, hours, busy = []) => ({ date, works: true, hours: hours.map((time) => ({ time, busy: busy.includes(time) })) });
+const H = ['07:00', '08:00', '09:00', '10:00', '11:00', '12:00'];
+
+test('moving a cleaning: its own hour on another day, else the nearest free one, never the first of the day', () => {
+  const m = { ownDate: '2026-12-28', ownTime: '10:00' };
+  assert.equal(movedHour(day('2026-12-29', H), m), '10:00');
+  assert.equal(movedHour(day('2026-12-29', H, ['10:00']), m), '09:00', 'the nearest, the earlier of two');
+  assert.equal(movedHour(day('2026-12-29', H, ['09:00', '10:00']), m), '11:00');
+  assert.equal(movedHour(day('2026-12-28', H), m), '', 'its own day: nothing until he picks');
+  assert.equal(hoursToMoveTo(day('2026-12-28', H), m).includes('10:00'), false);
+  assert.equal(movedHour(day('2026-12-29', H), { ...m, chosen: '12:00' }), '12:00', 'the hour he picked himself');
+  assert.equal(movedHour(day('2026-12-29', H, ['12:00']), { ...m, chosen: '12:00' }), '10:00', 'taken there: back to its own');
+  assert.equal(movedHour(day('2026-12-29', H, H), m), '', 'never a taken hour');
+  assert.deepEqual(openingMove([day('2026-12-28', H), day('2026-12-29', H)], m), { date: '2026-12-28', time: '' });
+  assert.deepEqual(openingMove([day('2026-12-28', H, H), day('2026-12-29', H)], m), { date: '2026-12-29', time: '10:00' });
+  assert.equal(openingMove([], m), null);
+  // Answering with another time: from the hour that was asked for.
+  const answer = { ...m, askedDate: '2026-12-29', askedTime: '11:00' };
+  assert.equal(movedHour(day('2026-12-29', H), answer), '10:00', 'not the very one asked for');
+  assert.equal(movedHour(day('2026-12-30', H), answer), '11:00');
+});
+
+// ── A length no day holds ──
+test('a booking of an impossible length has no end, and nothing throws', () => {
+  for (const hours of [1e308, Infinity]) {
+    const b = { bookingDate: '2026-12-28', startTime: '10:00', hours };
+    const end = endDateOf(b);
+    assert.ok(end === null || Number.isFinite(end.getTime()), String(hours));
+    assert.doesNotThrow(() => busyWindowOf(b));
+  }
+  assert.equal(busyWindowOf({ bookingDate: 'x', startTime: 'y', hours: 2 }), null);
+  assert.ok(busyWindowOf({ bookingDate: '2026-12-28', startTime: '10:00', hours: 2 }));
+});
+
+// ── Where a provider and a client are: by the address, not by the phone ──
+const TOWN = { lat: 32.082, lng: 34.813 };                 // רמת גן
+const PHONE = { lat: 32.794, lng: 34.989 };                // חיפה
+const answer = (lng, lat) => ({ features: [{ properties: { countrycode: 'IL', osm_key: 'building', osm_value: 'yes', type: 'house', street: 'הרצל', housenumber: '5', city: 'רמת גן', name: '' }, geometry: { coordinates: [lng, lat] } }] });
+const withFetch = async (json, fn) => {
+  const real = globalThis.fetch; let asked = 0;
+  globalThis.fetch = async () => { asked++; if (!json) throw new Error('down'); return { ok: true, json: async () => json }; };
+  try { return [await fn(), asked]; } finally { globalThis.fetch = real; }
+};
+const HERE = { address: 'הרצל 5, רמת גן', town: 'רמת גן', listed: TOWN };
+
+test('sign-up: her street, else her town; the phone only when there is no such town', async () => {
+  let phone = 0;
+  const device = async () => { phone++; return PHONE; };
+  assert.deepEqual((await withFetch(answer(34.8021, 32.0853), () => signUpPlace({ ...HERE, device })))[0], { lat: 32.0853, lng: 34.8021 });
+  assert.deepEqual((await withFetch(null, () => signUpPlace({ ...HERE, device })))[0], TOWN, 'the map service is down: her town');
+  assert.equal(phone, 0, 'the phone was not asked');
+  assert.deepEqual((await withFetch(null, () => signUpPlace({ address: 'שום מקום 5', town: '', listed: null, device })))[0], PHONE);
+  assert.equal((await withFetch(null, () => signUpPlace({ address: 'שום מקום 5', town: '', device: async () => ({ lat: 48.8, lng: 2.3 }) })))[0], null, 'abroad is no place of work');
+  assert.equal((await withFetch(null, () => signUpPlace({ address: 'שום מקום 5', town: '', device: async () => { throw new Error('refused'); } })))[0], null);
+});
+
+test('sign-up from a village no table lists: "no answer" is not "not found"', async () => {
+  const village = { address: 'משק 14, מושב כרמיה', town: 'מושב כרמיה', listed: null, device: async () => PHONE };
+  // Asked again once, and then the device's place is said to be one nobody checked.
+  const [at, asked] = await withFetch(null, () => signUpPlace(village));
+  assert.deepEqual(at, { ...PHONE, unsure: true });
+  assert.equal(asked, 4, 'both services, twice');
+  // They answered, and do not know it: the device, as before, and nothing more to check.
+  const [known, once] = await withFetch({ features: [] }, () => signUpPlace(village));
+  assert.deepEqual(known, PHONE);
+  assert.equal(once, 2);
+  // Silent the first time only.
+  const real = globalThis.fetch; let n = 0;
+  globalThis.fetch = async () => { if (n++ < 2) throw new Error('down'); return { ok: true, json: async () => ({ features: [{ properties: { countrycode: 'IL', osm_key: 'place', osm_value: 'village' }, geometry: { coordinates: [34.54, 31.6] } }] }) }; };
+  try { assert.deepEqual(await signUpPlace(village), { lat: 31.6, lng: 34.54 }); } finally { globalThis.fetch = real; }
+});
+
+test('saving a profile: the position moves only with the address', async () => {
+  const stored = { lat: 32.0853, lng: 34.8021 };
+  const save = (o, json = null) => withFetch(json, () => placeOnSave({ ...HERE, stored, moved: false, ...o }));
+  assert.deepEqual(await save({}), [{ place: 'keep', say: '' }, 0], 'a price alone: nothing is even looked up');
+  assert.deepEqual((await save({ moved: true }, answer(34.82, 32.09)))[0], { place: { lat: 32.09, lng: 34.82 }, say: '' });
+  assert.deepEqual((await save({ moved: true }))[0], { place: 'keep', say: 'town' }, 'only the town is found, and she is in it');
+  assert.deepEqual((await save({ moved: true, stored: PHONE }))[0], { place: TOWN, say: 'town' }, 'moved to another town');
+  assert.deepEqual((await save({ moved: true, address: 'שום מקום 5', town: '', listed: null }))[0], { place: 'clear', say: 'none' });
+  assert.deepEqual((await save({ stored: null }))[0], { place: TOWN, say: '' }, 'none was saved');
+  // Placed by the phone at sign-up, forty miles from her own address: put right quietly.
+  assert.deepEqual((await save({ stored: PHONE }, answer(34.8021, 32.0853)))[0], { place: { lat: 32.0853, lng: 34.8021 }, say: '' });
+  assert.ok(kmFromTown(PHONE, TOWN) > 15); assert.equal(kmFromTown(null, TOWN), null);
+});
+
+test('a town nobody lists: a position is lost only when the maps answered, and she moved', async () => {
+  const stored = { lat: 32.69, lng: 35.197 };
+  const nahalal = { address: 'משק 5, מושב נהלל', town: 'מושב נהלל', listed: null, stored, moved: true };
+  // `answers`: what each service does — null: down; a number: that status; else its answer.
+  const save = async (o, answers) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const a = answers[String(url).includes('photon') ? 0 : 1];
+      if (a === null) throw new Error('down');
+      return typeof a === 'number' ? { ok: false, status: a, json: async () => ({}) } : { ok: true, json: async () => a };
+    };
+    try { return await placeOnSave({ ...nahalal, ...o }); } finally { globalThis.fetch = real; }
+  };
+  const none = [{ features: [] }, []];
+  for (const down of [[null, null], [429, 503], [{ features: [] }, null], [null, []]]) {
+    assert.deepEqual(await save({ townBefore: 'מושב נהלל' }, down), { place: 'keep', say: '' }, `no answer, the same town: ${JSON.stringify(down)}`);
+    // Another town, and nobody to ask: the place is still the old town's. Said, and marked (24.12.2026).
+    assert.deepEqual(await save({ townBefore: 'חיפה' }, down), { place: 'keep', say: 'unchecked', unsure: 'moved' }, JSON.stringify(down));
+    assert.deepEqual(await save({ stored: null }, down), { place: 'keep', say: 'unchecked', unsure: 'moved' });
+  }
+  // Marked: looked up again by the next save, whatever was changed in it, and when the profile is opened.
+  const later = { moved: false, townBefore: 'מושב נהלל' };
+  assert.deepEqual(await save({ ...later, unsure: 'moved' }, [null, null]), { place: 'keep', say: '', unsure: 'moved' }, 'still no answer: the mark stays, and nothing is said again');
+  const here = { features: [{ properties: { countrycode: 'IL', osm_key: 'place', osm_value: 'village' }, geometry: { coordinates: [35.3, 32.9] } }] };
+  assert.deepEqual(await save({ ...later, unsure: 'moved' }, [here, []]), { place: { lat: 32.9, lng: 35.3 }, say: '' }, 'found: put right, and the mark goes');
+  assert.deepEqual(await save({ ...later, unsure: 'moved' }, none), { place: 'clear', say: 'none' }, 'the maps do not know it: the old town\'s place is not hers');
+  assert.deepEqual(await save({ ...later, unsure: 'device' }, none), { place: 'keep', say: '' }, 'signed up there by her device: nothing better is known');
+  assert.deepEqual(await save(later, none), { place: 'keep', say: '' }, 'no mark: an old profile is left alone');
+  assert.deepEqual(await save({ townBefore: 'מושב נהלל' }, none), { place: 'keep', say: 'none' }, 'the same town: only the rest of the line was changed');
+  assert.deepEqual(await save({ townBefore: 'חיפה' }, none), { place: 'clear', say: 'none' }, 'another town: the old place is wrong');
+  assert.deepEqual(await save({}, none), { place: 'clear', say: 'none' });
+  assert.deepEqual(await save({ also: async () => ({ lat: 32.7, lng: 35.2 }) }, [null, null]), { place: { lat: 32.7, lng: 35.2 }, say: '' }, 'the phone knew');
+});
+
+test('a client\'s own place: the address in its town, else the town, else what is saved', async () => {
+  assert.deepEqual((await withFetch(answer(34.8021, 32.0853), () => ownPlace({ ...HERE, saved: PHONE })))[0], { lat: 32.0853, lng: 34.8021 });
+  assert.deepEqual((await withFetch(null, () => ownPlace({ ...HERE, saved: PHONE })))[0], TOWN);
+  assert.deepEqual((await withFetch(null, () => ownPlace({ address: 'הרצל 5', town: '', saved: PHONE })))[0], PHONE);
+  assert.equal((await withFetch(null, () => ownPlace({ address: 'הרצל 5', town: '' })))[0], null);
+  assert.equal((await withFetch(answer(34.8021, 32.0853), () => findAddress(HERE.address, HERE.town, HERE.listed)))[0].by, 'street');
+});
+
+test('every text these ask for is there, in all seven languages, with nothing left in Hebrew', () => {
+  const src = readFileSync(new URL('../lib/translations.ts', import.meta.url), 'utf8');
+  const table = new Function(`return ${/const FORMS_STATUS_TEXT[^=]*= (\{[\s\S]*?\n\});/.exec(src)[1]}`)();
+  const asked = [
+    ...Object.values(ADDRESS_GAP_TEXT).filter((k) => k.startsWith('fill')), 'addrFillRest', 'boardTownOnly', 'placeOnlyTown', 'placeNotFound',
+    'noPriceYet', 'noPriceCantBook', 'priceNeedOne', 'priceMissingFor', 'priceNeededTitle', 'priceNeededSub',
+    'stNoNet', 'stMovedCancelled', 'stMovedApproved', 'stMovedOther', 'chatWaiting', 'cancelledByMgmt', 'cancelledMoreToo', 'onlyMgmtSees', 'repReporter', 'repGone',
+  ].sort();
+  const braces = (t) => (t.match(/\{\w+\}/g) ?? []).join();
+  assert.deepEqual(Object.keys(table).sort(), ['ar', 'en', 'fr', 'he', 'hi', 'ru', 'uk']);
+  for (const [L, words] of Object.entries(table)) {
+    assert.deepEqual(Object.keys(words).sort(), asked, L);
+    for (const [k, t] of Object.entries(words)) {
+      assert.equal(/[\u0590-\u05FF]/.test(t), L === 'he', `${L}.${k}`);
+      assert.equal(braces(t), braces(table.he[k]), `${L}.${k}: the same blanks`);
+    }
+  }
+  // Written once more in the old dictionary, further up: these come last, so they are what is shown.
+  for (const k of ['addressNoNumber', 'addressNeedsCity']) assert.ok(src.split(`${k}:`).length > 6, k);
+});
+
+// The texts as a reader gets them, all the additions in: the app's are compiled
+// for the tests, the website's are bundled here.
+async function dictionary() {
+  const built = new URL('../.tsbuild/translations.mjs', import.meta.url);
+  if (existsSync(built)) return (await import(built.href)).default;
+  const { build } = await import('esbuild');
+  const out = await build({ entryPoints: [new URL('../src/lib/translations.ts', import.meta.url).pathname], bundle: true, write: false, format: 'esm', platform: 'node', logLevel: 'silent' });
+  return (await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].contents).toString('base64'))).default;
+}
+const LANGS7 = ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk'];
+
+// "The most per hour" was what the client always paid (24.12.2026): the form
+// says the price is the price. The search filter's maximum is a maximum.
+test('an urgent job and a board post: the price per hour that will be paid, not a maximum', async () => {
+  const dict = await dictionary();
+  const MOST = /מקסימ|משוער|תקציב|\bmax|estimat|budget|макс|пример|бюджет|أقصى|تقدير|ميزانية|estim|अधिकतम|अनुमानित|बजट|приблиз/i;
+  for (const L of LANGS7) {
+    for (const k of ['urgentMaxPriceLabel', 'estimatedTotal', 'pickBudgetNote']) {
+      assert.ok(dict[L][k]?.trim(), `${L}.${k}`);
+      assert.doesNotMatch(dict[L][k], MOST, `${L}.${k}`);
+    }
+    assert.match(dict[L].filterMaxPriceLabel, MOST, `${L}: the filter keeps its maximum`);
+  }
+  assert.equal(dict.he.urgentMaxPriceLabel, 'המחיר לשעה שתשלמו');
+  assert.equal(dict.he.estimatedTotal, 'סך הכול');
+  assert.equal(dict.he.pickBudgetNote, 'בחר/י מחיר לשעה');
+  // The assistant tells how to send an urgent request, in every language.
+  const at = (...paths) => readFileSync(paths.map((p) => new URL(p, import.meta.url)).find((u) => existsSync(u)), 'utf8');
+  const others = at('../lib/supportBotI18n.ts', '../src/lib/supportBotI18n.ts');
+  const urgent = [...others.matchAll(/^  urgent(?:App)?: \{\n([\s\S]*?)\n  \},/gm)].map((m) => m[1]);
+  assert.ok(urgent.length >= 2);
+  for (const said of urgent) assert.doesNotMatch(said, MOST);
+  assert.match(at('../app/support.tsx', '../src/lib/supportBot.ts'), /ואת המחיר לשעה שתשלמו, ושולחים/);
+});
+
+test('no answer, back out, blocked: the texts are there in all seven languages, with the same blanks', async () => {
+  const dict = await dictionary();
+  const asked = {
+    reqExpired: '', reqNoAnswer: '', reqReplaceAsk: '', replaceExplain: '', heldReleased: '',
+    urgentBackOut: '', urgentMyRequest: '', urgentStillNobody: '', urgentNobody: '', urgentPickHour: '', regPlaceMissing: '',
+    blockAskCancel: '{name},{n}', blockAskCancelOne: '{name}', blockAndCancel: '', blockOnly: '',
+    blockedCancelled: '{n}', blockCancelFailed: '', blockCountFailed: '', a11yMessages: '', a11yMessagesUnread: '{n}',
+  };
+  for (const L of LANGS7) for (const [k, blanks] of Object.entries(asked)) {
+    const t = dict[L][k];
+    assert.ok(typeof t === 'string' && t.trim(), `${L}.${k}`);
+    assert.equal(/[\u0590-\u05FF]/.test(t), L === 'he', `${L}.${k}`);
+    assert.equal((t.match(/\{\w+\}/g) ?? []).sort().join(), blanks, `${L}.${k}: the same blanks`);
+  }
+  assert.equal(dict.he.reqExpired, 'לא התקבלה תשובה בזמן');
+  assert.equal(dict.he.urgentNobody, 'אף אחד לא התפנה בזמן. אפשר לבחור שעה אחרת.');
+});
+
+test('not sent, not saved, not checked: the texts of the second round, in all seven languages', async () => {
+  const dict = await dictionary();
+  const asked = { msgNotSent: '', urgentSwapAsk: '{name}', placeByDevice: '', placeNotChecked: '', noProfileFinish: '', saveFailedMsg: '', bookNoNet: '', noProfile: '', stNoNet: '' };
+  for (const L of LANGS7) for (const [k, blanks] of Object.entries(asked)) {
+    const t = dict[L][k];
+    assert.ok(typeof t === 'string' && t.trim(), `${L}.${k}`);
+    assert.equal(/[\u0590-\u05FF]/.test(t), L === 'he', `${L}.${k}`);
+    assert.equal((t.match(/\{\w+\}/g) ?? []).sort().join(), blanks, `${L}.${k}: the same blanks`);
+  }
+  assert.equal(dict.he.msgNotSent, 'ההודעה לא נשלחה. אפשר לנסות שוב.');
+  assert.equal(dict.he.stNoNet, 'אין חיבור לאינטרנט. לחצו שוב כשהחיבור חוזר.');
+});

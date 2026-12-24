@@ -5,6 +5,7 @@ import { Image } from 'expo-image';
 import { trNow } from './trNow';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
+import { SIDE_PHOTO_CHARS } from './jobPhotoRoom';
 import { T, useAppColors, useLanguage } from './LanguageContext';
 
 // תמונות לעבודה — "ניקיון בזמן שלך" וניקיון דחוף.
@@ -77,11 +78,21 @@ export async function pickPhotoUri(t: any): Promise<string | null> {
   return res.canceled || !res.assets[0] ? null : res.assets[0].uri;
 }
 
+/** The steps a photo is made smaller by until it is under `aim`, and what is refused past them. */
+export interface PhotoFit { steps: readonly { width: number; compress: number }[]; aim: number; most: number }
+/** Up to three of the client's photos on one job. */
+const JOB_FIT: PhotoFit = { steps: [{ width: 900, compress: 0.4 }, { width: 720, compress: 0.35 }, { width: 600, compress: 0.3 }], aim: 260_000, most: 320_000 };
+/** Before and after: up to six more on the same booking (lib/jobPhotoRoom). */
+export const SIDE_FIT: PhotoFit = {
+  steps: [{ width: 800, compress: 0.4 }, { width: 720, compress: 0.35 }, { width: 600, compress: 0.3 }, { width: 480, compress: 0.3 }],
+  aim: SIDE_PHOTO_CHARS, most: SIDE_PHOTO_CHARS * 1.5,
+};
+
 /**
  * One photo, taken or picked, as a compressed JPEG data URL — or null when the
  * user cancelled or it could not be read (after saying so).
  */
-export async function pickJobPhoto(t: any, chosen?: Source): Promise<string | null> {
+export async function pickJobPhoto(t: any, chosen?: Source, fit: PhotoFit = JOB_FIT): Promise<string | null> {
   const source = chosen ?? await askSource(t);
   if (!source) return null;
   // iOS: the question above is still sliding away when its button answers, and
@@ -104,20 +115,20 @@ export async function pickJobPhoto(t: any, chosen?: Source): Promise<string | nu
   if (res.canceled || !res.assets[0]) return null;
   let b64: string | null | undefined;
   try {
-    for (const st of [{ width: 900, compress: 0.4 }, { width: 720, compress: 0.35 }, { width: 600, compress: 0.3 }]) {
+    for (const st of fit.steps) {
       const out = await ImageManipulator.manipulateAsync(
         res.assets[0].uri, [{ resize: { width: st.width } }],
         { compress: st.compress, format: ImageManipulator.SaveFormat.JPEG, base64: true },
       );
       b64 = out.base64;
-      if (b64 && b64.length <= 260_000) break;
+      if (b64 && b64.length <= fit.aim) break;
     }
   } catch {
     Alert.alert(t.error, t.imageReadError);
     return null;
   }
   if (!b64) { Alert.alert(t.error, t.imageReadError); return null; }
-  if (b64.length > 320_000) { Alert.alert(t.imageTooLargeTitle ?? '', t.imageTooLargeMsg ?? 'התמונה גדולה מדי'); return null; }
+  if (b64.length > fit.most) { Alert.alert(t.imageTooLargeTitle ?? '', t.imageTooLargeMsg ?? 'התמונה גדולה מדי'); return null; }
   return `data:image/jpeg;base64,${b64}`;
 }
 

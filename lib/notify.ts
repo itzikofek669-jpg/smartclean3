@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { auth } from './firebase';
 import { logError } from './logError';
 
@@ -37,9 +38,13 @@ export type NotifyEvent =
   // A review was written: the server counts her 1–2 star reviews and tells the admins at 3 and 5.
   | { event: 'review_posted'; cleanerId: string; bookingId: string }
   | { event: 'admin_broadcast'; title: string; body: string; recipients: string[] }
-  // An admin blocked a provider (23.12.2026): the server takes her off the
-  // visitors' list now, not at its next build. Admins only; rings nobody.
-  | { event: 'admin_block'; uid: string }
+  // An admin blocked an account (23.12.2026): the server takes her off the
+  // visitors' list now, not at its next build. Admins only. With
+  // `cancelBookings` it also calls off that account's coming cleanings and
+  // tells each other side; the answer says how many (24.12.2026).
+  | { event: 'admin_block'; uid: string; cancelBookings?: boolean }
+  // A report was sent from the menu: the admins are told one is waiting.
+  | { event: 'report_filed'; reportId: string }
   // Visits of a regular cleaning called off, some or all (lib/recurringSeries):
   // the server cancels them, frees her hours unless she keeps them, and rings
   // the other side once. `key` makes a retry the same request.
@@ -53,13 +58,16 @@ export type NotifyEvent =
  * were skipped. Never throws: whatever happened already happened, whether or
  * not a phone buzzes about it.
  */
-export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: number; ok?: boolean; status?: number; why?: string; note?: string; quiet?: boolean; offHours?: boolean; asked?: number; reached?: string[] }> {
+export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: number; ok?: boolean; status?: number; why?: string; note?: string; quiet?: boolean; offHours?: boolean; asked?: number; reached?: string[]; cancelled?: number }> {
   // `ok`: the server took the request — for an event that does something
   // (series_cancel), whether it was done.
   const none = { sent: 0, skipped: 0, ok: false };
   try {
     const idToken = await auth.currentUser?.getIdToken();
     if (!idToken) return none;
+    // Kept before it is sent, not when it failed: the app is often closed the
+    // moment the approval is seen.
+    if (e.event === 'booking_confirmed') untoldIs(e.bookingId, true);
     // Once more on a server error or a dropped connection: the server gives
     // its once-only marker back when nothing went out (worker/notify.js), and
     // a confirmation or cancellation push was otherwise lost for good (audit
@@ -79,6 +87,7 @@ export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: n
       await new Promise((r) => setTimeout(r, 2500));
       res = await send();
     }
+    if (e.event === 'booking_confirmed') { if (res.status < 500) untoldIs(e.bookingId, false); else againLater(); }
     if (!res.ok) {
       logError('notify', new Error(`${e.event}: ${res.status}`));
       // `why`: the server's own word for a refusal — "busy" or something changed.
@@ -99,11 +108,74 @@ export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: n
       offHours: body?.note === 'off_hours',
       ...(typeof body?.note === 'string' ? { note: body.note } : {}),
       ...(typeof body?.asked === 'number' ? { asked: body.asked } : {}),
+      ...(typeof body?.cancelled === 'number' ? { cancelled: body.cancelled } : {}),
       ...(Array.isArray(body?.reached) ? { reached: body.reached.filter((u: unknown): u is string => typeof u === 'string') } : {}),
     };
   } catch (err) {
     logError('notify', err);
+    if (e.event === 'booking_confirmed') { untoldIs(e.bookingId, true); againLater(); }
     return none;
+  }
+}
+
+// ── An approval the server did not hear of (24.12.2026) ─────────────────────
+// As on the website (src/lib/notify.ts). The approval itself is in the database.
+// The rest of a regular cleaning, and the client's message, are made by the server
+// on this report: a connection that fell at that second left the first visit
+// alone, and the client told nothing. So it is kept on the phone and sent again —
+// after a while, when the app is back in front, and at the next start
+// (app/_layout). Safe to repeat: the server rings nobody twice.
+const UNTOLD_KEY = 'untold_approvals';
+const UNTOLD_KEEP_MS = 3 * 86_400_000;
+const AGAIN_MS = [15_000, 60_000, 5 * 60_000];
+interface Untold { uid: string; id: string; at: number }
+let turn = 0;
+let timer: ReturnType<typeof setTimeout> | undefined;
+let telling = false;
+// One read and write of the list after another, or two of them lose one.
+let listWork: Promise<void> = Promise.resolve();
+
+async function untold(): Promise<Untold[]> {
+  try {
+    const list = JSON.parse((await AsyncStorage.getItem(UNTOLD_KEY)) || '[]') as Untold[];
+    return Array.isArray(list) ? list.filter((x) => !!x && typeof x.id === 'string' && Date.now() - Number(x.at) < UNTOLD_KEEP_MS) : [];
+  } catch { return []; }
+}
+
+/** It got there (or was answered), or not yet. */
+function untoldIs(id: string, missed: boolean): void {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return;
+  listWork = listWork.then(async () => {
+    const all = await untold();
+    const before = all.find((x) => x.id === id);
+    if (missed ? before : !before) return;
+    const list = missed ? [...all, { uid, id, at: Date.now() }] : all.filter((x) => x.id !== id);
+    if (list.length) await AsyncStorage.setItem(UNTOLD_KEY, JSON.stringify(list));
+    else await AsyncStorage.removeItem(UNTOLD_KEY);
+  }).catch((err) => logError('notify:untold', err));
+}
+
+function againLater(): void {
+  // Every five minutes from then on: nothing tells the app that the connection is back.
+  if (!timer) timer = setTimeout(() => { timer = undefined; void tellUntold(); }, AGAIN_MS[Math.min(turn++, AGAIN_MS.length - 1)]);
+}
+
+/**
+ * Send again what is waiting for whoever is signed in; nothing waiting, nothing is
+ * done. `fresh`: the app came to the front, or somebody signed in — the tries
+ * start over.
+ */
+export async function tellUntold(fresh: boolean = false): Promise<void> {
+  if (fresh) turn = 0;
+  const uid = auth.currentUser?.uid;
+  if (!uid || telling) return;
+  telling = true;
+  try {
+    await listWork;
+    for (const x of await untold()) if (x.uid === uid) await notify({ event: 'booking_confirmed', bookingId: x.id });
+  } finally {
+    telling = false;
   }
 }
 

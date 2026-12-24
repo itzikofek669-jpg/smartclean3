@@ -42,7 +42,7 @@ import { toFront } from '../lib/authRoute';
 import { usePublicProviders, usePublicFree } from '../lib/publicProviders';
 import { visitorMapStep } from '../lib/publicData';
 import { saveIntent, clearIntent, takeIntent, hasIntent, resumeGate, resumeAction, type IntentKind, type IntentWhen, type GuestIntent } from '../lib/guestIntent';
-import { withBookingDetails, migrateOpenJobDetails, healJobTown, fetchBookingDetails, urgentDetailsRef, DETAIL_KEYS } from '../lib/bookingDetails';
+import { withBookingDetails, migrateOpenJobDetails, healJobTown, fetchBookingDetails, readBookingDetails, urgentDetailsRef, DETAIL_KEYS } from '../lib/bookingDetails';
 
 /**
  * The slots a cleaner's document holds against the ones just worked out, field
@@ -75,13 +75,13 @@ import * as Location from 'expo-location';
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
 
 import * as SecureStore from 'expo-secure-store';
-import { collection, addDoc, documentId, getDocs, query, where, doc, getDoc, setDoc, onSnapshot, orderBy, updateDoc, arrayUnion, arrayRemove, runTransaction, writeBatch } from 'firebase/firestore';
+import { collection, addDoc, documentId, getDocs, getDocFromServer, getDocsFromServer, query, where, doc, getDoc, setDoc, onSnapshot, orderBy, updateDoc, arrayUnion, arrayRemove, runTransaction, writeBatch } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { useScreenCovered } from '../lib/screenCover';
 import { setAnnouncedBooking, wasAnnounced } from '../lib/confirmPresence';
 import {
   getSavedAddresses, upsertStructuredAddress, setPrimaryAddress, deleteAddressById,
-  MAX_ADDRESSES, upsertAddress, replaceSavedAddresses, type SavedAddress,
+  MAX_ADDRESSES, upsertAddress, placeSavedAddresses, type SavedAddress,
 } from '../lib/savedAddresses';
 import { resolvePhoto, chatImageUri } from '../lib/photos';
 import { BitCard, BIT_URL } from '../lib/BitCard';
@@ -90,28 +90,20 @@ import { fetchPortfolio } from '../lib/portfolio';
 import { demoCleanersEnabled } from '../lib/demoMode';
 import { confirmLangChange } from '../lib/confirmLang';
 import { endJob } from '../lib/endJob';
-import { allCityNames as cityAllNames, cityNamesFor } from '../lib/cityNames';
+import { cityNamesFor } from '../lib/cityNames';
+import { sameTown, townShown } from '../lib/townName';
 
 /**
  * A town in the language on screen, as the website's board shows it. The
- * cleaner's cards gave "רמת גן" in English. Hebrew, or a town with no
+ * cleaner's cards gave "רמת גן" in English. By its one name, whatever spelling
+ * or language it was saved in (lib/townName, 24.12.2026); a town with no
  * translation: as stored.
  */
 const cityNameCache: Record<string, Record<string, string>> = {};
 function cityShown(city: string, lang: string): string {
-  if (!city || lang === 'he') return city;
-  const names = cityNameCache[lang] ?? (cityNameCache[lang] = cityNamesFor(lang));
-  return names[city] || city;
-}
-/**
- * A town key by the name it goes by today, in Hebrew (what an address keeps):
- * the town table keeps a former name ('נצרת עילית') as a key of its own, so an
- * address that says it still finds the town, and the Hebrew dictionary names
- * it 'נוף הגליל'. Only a name that is itself a town key; anything else as is.
- */
-function cityNameToday(city: string): string {
-  const n = (translations.he.cities as Record<string, string>)[city];
-  return n && n !== city && CITY_COORDS[n] ? n : city;
+  if (!city) return city;
+  const names = cityNameCache[lang] ?? (cityNameCache[lang] = lang === 'he' ? (translations.he.cities as Record<string, string>) : cityNamesFor(lang));
+  return townShown(city, names);
 }
 import { canRepost, bookingOrigin, cancelledNotice, repostCopyId, repostSlot, serverRepostWait } from '../lib/bookingOrigin';
 import { writeRepostCopy } from '../lib/repostCopy';
@@ -124,7 +116,7 @@ import {
   workingHoursVerdict, bookableStarts, freeStretches, busyWindowsOn, isOnShiftNow,
 } from '../lib/cleanerTraits';
 import { urgentReach, type ReachProfile } from '../lib/urgentReach';
-import { lookUpStreet, lookUpTown } from '../lib/townLookup';
+import { lookUpStreet, lookUpTown, ownPlace } from '../lib/townLookup';
 import { filterBoard, nearestCity } from '../lib/jobSearch';
 import { notify } from '../lib/notify';
 import { SeriesPreview, SeriesDateChips, seriesHeadline } from '../lib/SeriesUI';
@@ -132,16 +124,16 @@ import { askToRemind } from '../lib/dayBeforeReminder';
 import { isRecurring } from '../lib/recurringSeries';
 import { devicePosition } from '../lib/devicePosition';
 import { JobPhotosField, jobPhotosOf, pickPhotoUri } from '../lib/JobPhotos';
-import { normText, resolvePlace, searchCleaners, servicesAsked } from '../lib/search';
+import { normText, resolvePlace, searchCleaners, servicesAsked, suggestTowns } from '../lib/search';
 import {
-  CITY_COORDS, CITY_KEYS_BY_LEN, regionFromLat,
+  CITY_COORDS, regionFromLat,
   cityNameOf, getCoordsForCleaner, getJobCoords, hasKnownPlace, isRegionGuess, spreadStacked,
   getDistanceKm, getDistanceMeters,
   formatJobDate, bookingBusyWindow, windowsOverlap,
   stripEmoji, countWords, limitWords, buildFullAddress,
 } from '../lib/jobUtils';
 import { busyUntilNow, compareCleaners, compareJobs, isAvailableNow, rotationRank } from '../lib/displayOrder';
-import { isUrgentRequestLive, releasedByMe, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, hourOfTime, urgentEditContext, urgentPushPlan, urgentAlertedAfter, liveUrgentEdit, urgentAlertOutcome, urgentPushQuiet, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, israelNow, urgentExpiresAt, expiryOf, slotOf, urgentBackOut, UrgentEditContext } from '../lib/urgentRequest';
+import { isUrgentRequestLive, releasedByMe, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, hourOfTime, urgentEditContext, urgentPushPlan, urgentAlertedAfter, urgentAlertOutcome, urgentPushQuiet, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, israelNow, urgentExpiresAt, expiryOf, slotOf, urgentBackOut } from '../lib/urgentRequest';
 import { bookingHoldsHours, canRateNow, startsLater, startDateOf, requestsOverlap, type DatedRequest } from '../lib/bookingSlot';
 import { unansweredPast } from '../lib/bookingTabs';
 import { claimUpdate, occupiesCleanerTime, pendingSlotMissed, pendingSlotExpired, expiryUpdate, rejectionUpdate, isBoardJobOfferable, busySlotOf, declinedByCleaner } from '../lib/bookingActions';
@@ -149,7 +141,20 @@ import { daysAround, diaryBusySlots, todayYmd, type DiaryEntry } from '../lib/wo
 import { myBookingsAround } from '../lib/bookingsAround';
 import { nextJob, dayWord } from '../lib/nextJob';
 import { modalTop } from '../lib/modalTop';
-import { splitAddressLine, joinAddressLine } from '../lib/addressLine';
+import { ChatWaiting, hasNewFromThem } from '../lib/ChatWaiting';
+import { withSlowNotice } from '../lib/slowAnswer';
+import { listAnswer } from '../lib/listAnswer';
+import { onUrgentNews, takeUrgentNews } from '../lib/urgentNews';
+import { homeAsk } from '../lib/homePlace';
+import { noRoleState, ROLE_WAIT_MS } from '../lib/noRole';
+import { handedBack, heldGone, heldJobs, isBackOnBoard, type HeldJob } from '../lib/heldReleased';
+import { SAVE_WAIT_MS, notSavedText, whyNotSaved } from '../lib/statusChange';
+import { changeBooking } from '../lib/bookingChange';
+import { keepUnsent, dropUnsent } from '../lib/unsentBooking';
+import { markSent, ownSave } from '../lib/ownSave';
+import { within } from '../lib/within';
+import { splitAddressLine, joinAddressLine, addressGap, postAddressGap, ADDRESS_GAP_TEXT } from '../lib/addressLine';
+import { shownPrice, withinMaxPrice, bookingRate } from '../lib/providerPrice';
 import { resolveRole } from '../lib/resolveRole';
 import { MAP_STYLE_LIGHT, MAP_STYLE_DARK } from '../lib/mapStyle';
 import { useTheme } from '../lib/ThemeContext';
@@ -189,11 +194,19 @@ import { ROOMS, ROOM_HOURS, FORM_HOURS, formHours, formRooms, roomsApply, roomsF
 import { rememberRooms, useHomeRooms } from '../lib/homeRooms';
 import { awaitingState } from '../lib/payWays';
 
-/** A city key in the screen's language — own keys only, so typed text such as
+/** A town in the screen's language, by its one name (lib/townName) — own keys only, so typed text such as
  *  "__proto__" can't come back as an object and crash the render (review 26.11.2026). */
 function cityOf(t: any, x: any): string {
   const c = t?.cities;
-  return typeof x === 'string' && c && Object.prototype.hasOwnProperty.call(c, x) ? String(c[x]) : (x ?? '');
+  const town = typeof x === 'string' ? townShown(x) : '';
+  return town && c && Object.prototype.hasOwnProperty.call(c, town) ? String(c[town]) : town || (x ?? '');
+}
+/** Where the town begins in an address being typed: after the last comma, else after the house number. */
+function townTyped(line: string): { head: string; tail: string } {
+  const comma = line.lastIndexOf(',');
+  const num = /^(.*\d\S*)\s+(.*)$/.exec(line);
+  if (comma >= 0) return { head: line.slice(0, comma), tail: line.slice(comma + 1) };
+  return num ? { head: num[1], tail: num[2] } : { head: '', tail: line };
 }
 
 
@@ -623,7 +636,7 @@ export const JOB_NOTES_MAX_WORDS = 15;
  * Returns false if the lookup itself fails — a flaky read must never block a
  * legitimate booking.
  */
-// `exceptId`: the job being edited, which would otherwise clash with itself.
+// `except`: the job or the urgent request being edited, which would otherwise clash with itself.
 /**
  * The client's own bookings and open urgent requests on a day that still hold
  * their hours, as start and length. Throws when the read fails.
@@ -633,7 +646,7 @@ export const JOB_NOTES_MAX_WORDS = 15;
  * urgent request only while it is open and has not lapsed: a taken one is
  * held by the booking the claim made, which ends when the job does.
  */
-async function clientHeldOn(uid: string, dateStr: string, exceptId?: string): Promise<{ startTime?: string; hours?: unknown }[]> {
+async function clientHeldOn(uid: string, dateStr: string, except: string[] = []): Promise<{ startTime?: string; hours?: unknown; urgentId?: string }[]> {
   if (!uid || !dateStr) return [];
   const [bk, ur] = await Promise.all([
     getDocs(query(collection(db, 'bookings'), where('clientUid', '==', uid), where('bookingDate', '==', dateStr))),
@@ -641,9 +654,12 @@ async function clientHeldOn(uid: string, dateStr: string, exceptId?: string): Pr
   ]);
   const now = new Date();
   return [
-    ...bk.docs.filter(d => d.id !== exceptId && bookingHoldsHours(d.data() as any, now)),
-    ...ur.docs.filter(d => String((d.data() as any)?.status) === 'open' && isUrgentRequestLive(d.data() as any, now)),
-  ].map(d => d.data() as any);
+    // Nor the booking a provider has just made of the request being edited: "taken" is said of it when it is sent.
+    ...bk.docs.filter(d => !except.includes(d.id) && !except.includes(String((d.data() as any)?.urgentRequestId ?? '')) && bookingHoldsHours(d.data() as any, now)).map(d => d.data() as any),
+    // Nor the one his other phone has put in the place of the request being edited (`editChain`): it is that one he corrects.
+    ...ur.docs.filter(d => !except.includes(d.id) && !((d.data() as any)?.editChain ?? []).some((x: string) => except.includes(x)) && String((d.data() as any)?.status) === 'open' && isUrgentRequestLive(d.data() as any, now))
+      .map(d => ({ ...(d.data() as any), urgentId: d.id })),
+  ];
 }
 
 /**
@@ -654,15 +670,22 @@ async function clientHeldOn(uid: string, dateStr: string, exceptId?: string): Pr
  * 21.12.2026). The same two equality queries per day, no new index. As the
  * website's (lib/postJob clientHeldAround).
  */
-async function clientHeldAround(uid: string, dateStr: string, exceptId?: string): Promise<DatedRequest[]> {
+async function clientHeldAround(uid: string, dateStr: string, except?: string[]): Promise<HeldRequest[]> {
   if (!uid || !dateStr) return [];
   const days = await Promise.all(daysAround(dateStr).map(async date =>
-    (await clientHeldOn(uid, date, exceptId)).map(d => ({ date, startTime: d?.startTime, hours: d?.hours }))));
+    (await clientHeldOn(uid, date, except)).map(d => ({ date, startTime: d?.startTime, hours: d?.hours, urgentId: d?.urgentId }))));
   return days.flat();
 }
+/** `urgentId`: held by an urgent request of his that nobody has taken yet. */
+type HeldRequest = DatedRequest & { urgentId?: string };
 
-async function hasClashingRequest(uid: string, dateStr: string, startTime: string, hours: number, exceptId?: string): Promise<boolean> {
-  if (!uid || !dateStr || !startTime) return false;
+async function hasClashingRequest(uid: string, dateStr: string, startTime: string, hours: number, except?: string[]): Promise<boolean> {
+  return (await clashingRequests(uid, dateStr, startTime, hours, except)).length > 0;
+}
+
+/** The client's own that share time with these hours. */
+async function clashingRequests(uid: string, dateStr: string, startTime: string, hours: number, except?: string[]): Promise<HeldRequest[]> {
+  if (!uid || !dateStr || !startTime) return [];
   try {
     // Any shared time, not only the same starting minute: a client with an
     // urgent request out for 12:00–14:00 could send another for 12:30 or
@@ -670,15 +693,179 @@ async function hasClashingRequest(uid: string, dateStr: string, startTime: strin
     // across midnight: one at 22:00 for six hours and another at 01:00 the
     // next morning (requestsOverlap; the same day exactly as before).
     const want: DatedRequest = { date: dateStr, startTime, hours };
-    const held = await clientHeldAround(uid, dateStr, exceptId);
-    return held.some(d => requestsOverlap(want, d));
+    const held = await clientHeldAround(uid, dateStr, except);
+    return held.filter(d => requestsOverlap(want, d));
   } catch (err) {
     // Fails open on purpose — a read that did not answer must not stop a
     // client ordering — but not silently: without this the guard could be off
     // for everyone and nothing would say so.
     logError('home:hasClashingRequest', err);
-    return false;
+    return [];
   }
+}
+
+// בקשה שנגמרה — פגה, בוטלה או הוחלפה במתוקנת — נמחקת, החלק הפרטי (כתובת
+// וטלפון) קודם: אחרי שהבקשה עצמה איננה, החוקים כבר לא יודעים של מי הוא. כך
+// עושים האתר וה"ניקוי" שבפרופיל; ביטול ועריכה כאן רק סימנו `cancelled` והשאירו
+// את המסמך ואת הכתובת לתמיד. רק בקשה שעדיין פתוחה (או שכבר סומנה כגמורה):
+// נבדק בטרנזקציה, כדי לא לדרוס בקשה שנותן שירות לקח בינתיים.
+async function removeUrgentRequest(id: string) {
+  const ref = doc(db, 'urgentRequests', id);
+  try {
+    await runTransaction(db, async (tx) => {
+      const cur = await tx.get(ref);
+      if (!cur.exists()) return;
+      const st = String((cur.data() as any)?.status ?? '');
+      if (st !== 'open' && st !== 'cancelled' && st !== 'expired') return;
+      tx.delete(urgentDetailsRef(id));
+      tx.delete(ref);
+    });
+  } catch (err) { logError('home:urgentRemove', err); }
+}
+
+/** The rules read a document's own fields: one of his that is not there any more is "denied". No connection is no answer. */
+function goneIfRefused(err: any): null {
+  if (err?.code !== 'permission-denied') throw err;
+  return null;
+}
+
+/**
+ * The client's own cancel of an urgent request nobody has taken; throws
+ * 'URGENT_TAKEN' when one has.
+ * בטרנזקציה, כמו עריכה: נותן שירות יכול לקחת אותה באותו רגע, ועדכון רגיל דרס
+ * אותו — הלקוח ראה "בוטלה" והמנקה נשאר עם הזמנה. גם בלי רשת זה נכשל מיד,
+ * ולא נכתב בחזרה כשהיא חוזרת.
+ */
+async function cancelOwnUrgentRequest(id: string) {
+  const ref = doc(db, 'urgentRequests', id);
+  await within(SAVE_WAIT_MS, runTransaction(db, async (tx) => {
+    const d: any = (await tx.get(ref).catch(goneIfRefused))?.data();
+    if (d?.status === 'taken') throw new Error('URGENT_TAKEN');
+    if (d?.status === 'open') tx.update(ref, { status: 'cancelled' });
+  }).then(() => { void removeUrgentRequest(id); }));
+}
+
+const newUrgentId = () => doc(collection(db, 'urgentRequests')).id;
+
+/** ✏️ on the urgent request that is out: it stays out until the corrected one is sent in its place. */
+interface UrgentEdit {
+  /** The request, and the id of the one that goes in its place: the same from press to press. */
+  id: string;
+  newId: string;
+  /** The form as the request filled it, and as each press sent it, by the time of the press. */
+  form: string;
+  presses: Record<string, string>;
+  /** The last press on "send", until its answer; 'next' on its way to the save. 'off': called off, whatever became of it. */
+  press: string;
+  /** The press that is known to be out: what follows it has run. */
+  known: string;
+  /** The form is up. */
+  open: boolean;
+  /** The request was heard to be over, and whether his own send or his other phone ended it is being looked for: what is done if neither did. */
+  heard?: () => void;
+  /** The request that is over and has nothing in its place: what is sent is a new one. */
+  alone?: string;
+}
+
+/**
+ * His request that took the place of `id` from another phone, or from the
+ * website: a corrected one lists in `editChain` the ids it has had. Out, or
+ * taken already; null when there is none. An urgent request is for today or for
+ * tomorrow, so it is looked for by its day, as clientHeldOn does.
+ */
+async function urgentInPlaceOf(uid: string, id: string): Promise<{ id: string; r: any } | null> {
+  const now = new Date();
+  const days = await within(SAVE_WAIT_MS, Promise.all(daysAround(ymdOf(now)).map(day =>
+    getDocsFromServer(query(collection(db, 'urgentRequests'), where('clientUid', '==', uid), where('dateStr', '==', day))))));
+  const there = days.flatMap(x => x.docs).map(d => ({ id: d.id, r: d.data() as any }))
+    .filter(({ r }) => Array.isArray(r.editChain) && r.editChain.includes(id) && (r.status === 'taken' || (r.status === 'open' && isUrgentRequestLive(r, now))));
+  return there.find(x => x.r.status === 'open') ?? there[0] ?? null;
+}
+
+/**
+ * ✏️, sent: the request that is out is called off and the corrected one goes out,
+ * both or neither (Ofek, 24.12.2026; until then ✏️ itself called it off, and
+ * whoever closed the form was left with none). A new one and not a change of the
+ * old, so a provider never takes one thing and gets another. Throws
+ * 'URGENT_TAKEN' when one has it. Over by itself meanwhile, or called off on
+ * another phone: the corrected one is a new request, and rings everyone. Corrected
+ * there: the one that took its place is the one this press corrects.
+ *
+ * Answers with the request that is out now. null: nothing was sent — the form is
+ * as the request went out, or a later press has it in hand. `onOut` hears of it
+ * late too, and after an answer that was lost (lib/ownSave).
+ */
+async function replaceUrgentRequest(edit: UrgentEdit, form: string, request: any, details: { address: string; phone: string }, onOut: (id: string, r: any) => void): Promise<{ id: string; r: any } | null> {
+  // Called off while the send was on its way here: nothing goes out after that.
+  if (edit.press === 'off') return null;
+  const at = String(request.createdAt);
+  const from = doc(db, 'urgentRequests', edit.id), to = doc(db, 'urgentRequests', edit.newId);
+  const mark = (x: string) => `urgent|${to.id}|${x}`;
+  edit.press = at;
+  edit.presses[at] = form;
+  let out: any = null;
+  let elsewhere = false;
+  const work = runTransaction(db, async (tx) => {
+    elsewhere = false;
+    const old: any = (await tx.get(from).catch(goneIfRefused))?.data();
+    // Off already: by this very press, its answer lost, or by one before it?
+    const up: any = old?.status === 'open' ? null : (await tx.get(to).catch(goneIfRefused))?.data();
+    if (old?.status === 'taken' || up?.status === 'taken') throw new Error('URGENT_TAKEN');
+    if (edit.press !== at || (old?.status === 'open' && form === edit.form)) return null;
+    if (up?.status === 'open') {
+      out = up;
+      if (edit.presses[up.createdAt] !== form) return { mark: '' };
+      markSent(mark(up.createdAt));
+      return { mark: mark(up.createdAt) };
+    }
+    // Off, and not by this phone.
+    if (old?.status !== 'open' && edit.alone !== edit.id) { elsewhere = true; return { mark: '' }; }
+    // Whoever was alerted about this request is not alerted again. `editOf`: which
+    // one it corrects, and the ids it has had (a push for an older version leads
+    // here — profile.tsx acceptReqId).
+    const was = old?.status === 'open' && isUrgentRequestLive(old) ? urgentEditContext(edit.id, old) : null;
+    out = { ...request, ...(was ? { editOf: edit.id, editChain: was.chain, alertedBefore: was.alerted } : {}) };
+    if (old?.status === 'open') tx.update(from, { status: 'cancelled' });
+    tx.set(to, out);
+    tx.set(urgentDetailsRef(to.id), details);
+    markSent(mark(at));
+    return { mark: mark(at) };
+  });
+  const saved = await ownSave(mark(at), work, () => { if (edit.press === at) onOut(to.id, out); },
+    () => getDocFromServer(to).then(s => s.data()?.createdAt === at, err => !!goneIfRefused(err)));
+  if (!saved) {
+    if (edit.press === at) edit.press = '';
+    return null;
+  }
+  if (saved.mark) return { id: to.id, r: out };
+  if (elsewhere) {
+    const there = await urgentInPlaceOf(request.clientUid, edit.id);
+    Object.assign(edit, there ? { id: there.id } : { alone: edit.id });
+  } else {
+    // The press before this one was saved after all, with other details: that is the
+    // request that is out, and this press corrects it.
+    void removeUrgentRequest(edit.id);
+    Object.assign(edit, { id: edit.newId, newId: newUrgentId(), form: edit.presses[out.createdAt] ?? '' });
+  }
+  return replaceUrgentRequest(edit, form, request, details, onOut);
+}
+
+/**
+ * A job of the client's own that waits on the board, taken down; throws
+ * 'JOB_TAKEN' when a provider has it. עבודה מהלוח שאף נותן שירות לא לקח: אין צד
+ * שני להודיע לו. בטרנזקציה, כי נותן שירות יכול לקחת אותה רגע לפני — ואז לא
+ * מבטלים בשקט מאחורי גבו. Off at his own word already — this very press, its
+ * answer lost on the way, or the one before it — is done, and not "a provider
+ * took it" (24.12.2026).
+ */
+async function removeOwnOpenJob(id: string) {
+  const ref = doc(db, 'bookings', id);
+  await within(SAVE_WAIT_MS, runTransaction(db, async tx => {
+    const cur: any = (await tx.get(ref)).data();
+    if (cur?.status === 'cancelled' && cur.cancelledBy === 'client' && !cur.cleanerId && !cur.replacedBy) return;
+    if (!cur || cur.cleanerId || cur.open !== true || cur.status !== 'pending') throw new Error('JOB_TAKEN');
+    tx.update(ref, { status: 'cancelled', cancelledBy: 'client', cancelledAt: new Date().toISOString() });
+  }));
 }
 
 /**
@@ -871,7 +1058,7 @@ function ModalBackHandler({ onBack }: { onBack: () => void }) {
 // ─── Drawer ──────────────────────────────────────────────────────────────────
 const PANEL_W = 270;
 
-function DrawerMenu({ visible, onClose, onProfile, onLogout, onMessages, onReport, onSupport, onActiveBookings, onAccessibility, onDiary, visitor = false, onLogin, onRegister, onProviders }: any) {
+function DrawerMenu({ visible, onClose, onProfile, onLogout, onMessages, unread = 0, onReport, onSupport, onActiveBookings, onAccessibility, onDiary, visitor = false, onLogin, onRegister, onProviders }: any) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const { t, lang, setLang, flipSide, setFlipSide, isRTL } = useLanguage();
   const C = useAppColors();
@@ -1082,9 +1269,14 @@ function DrawerMenu({ visible, onClose, onProfile, onLogout, onMessages, onRepor
             style={ds.item}
             onPress={() => { onClose(); onMessages(); }}
             accessibilityRole="button"
-            accessibilityLabel={t.drawerMessages}
+            accessibilityLabel={unread > 0 ? trNow('a11yMessagesUnread', { n: unread }) : t.drawerMessages}
           >
             <T style={[ds.itemText, { flex: 1 }]}>{t.drawerMessages}</T>
+            {unread > 0 && (
+              <View style={{ minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6, backgroundColor: '#EF4444', alignItems: 'center', justifyContent: 'center' }}>
+                <T style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>{unread > 99 ? '99+' : unread}</T>
+              </View>
+            )}
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -1374,7 +1566,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
               })()}
             </View>
             <T style={s.profileName}>{cleaner.name}</T>
-            <T style={s.profileCity}>{t.cities[cleaner.city] || cleaner.city}</T>
+            <T style={s.profileCity}>{cityOf(t, cleaner.city)}</T>
             {/* Same answer as the dot on her card: "● available now" only while she is
                 inside today's hours. Booking below still follows `available` — a
                 client can book her for a time she does work. */}
@@ -1402,7 +1594,8 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
               <View style={s.statDivider} />
               <View style={s.statBox}><T style={s.statVal}>{cleaner.reviews}</T><T style={s.statLabel}>{t.reviewsSuffix}</T></View>
               <View style={s.statDivider} />
-              <View style={s.statBox}><T style={s.statVal}>₪{cleaner.price}</T><T style={s.statLabel}>{t.perHour}</T></View>
+              {/* No price set: a dash, never ₪0 (lib/providerPrice, 24.12.2026). */}
+              <View style={s.statBox}><T style={s.statVal}>{shownPrice(cleaner) === null ? '—' : `₪${shownPrice(cleaner)}`}</T><T style={s.statLabel}>{shownPrice(cleaner) === null ? trNow('noPriceYet') : t.perHour}</T></View>
             </View>
             {/* The level, said in full: what it is and how it is earned — the
                 badges removed above failed exactly there. */}
@@ -1478,7 +1671,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
             {/* תפריט אנכי במרווחים שווים — פירוט נפתח רק בלחיצה */}
             <View style={{ flexDirection: 'column', gap: 8, alignItems: 'stretch', width: '100%' }}>
               {cleaner.types.map((tp: string) => {
-                const svcPrice = cleaner.servicePricing?.[tp] ?? cleaner.price;
+                const svcPrice = bookingRate(cleaner, [tp]);
                 return (
                   // השירות בתחילת השורה והמחיר בסופה: מימין לשמאל בעברית ובערבית. האפליקציה
                   // לא מפעילה forceRTL, ושורה רגילה שמה את המחיר מימין.
@@ -2041,14 +2234,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
     if (cancellingId) return;
     setCancellingId(j.id);
     try {
-      // עבודה מהלוח שאף נותן שירות לא לקח: אין צד שני להודיע לו. בטרנזקציה, כי
-      // נותן שירות יכול לקחת אותה רגע לפני — ואז לא מבטלים בשקט מאחורי גבו.
-      const ref = doc(db, 'bookings', j.id);
-      await runTransaction(db, async tx => {
-        const cur: any = (await tx.get(ref)).data();
-        if (!cur || cur.cleanerId || cur.open !== true || cur.status !== 'pending') throw new Error('JOB_TAKEN');
-        tx.update(ref, { status: 'cancelled', cancelledBy: 'client', cancelledAt: new Date().toISOString() });
-      });
+      await removeOwnOpenJob(j.id);
       // האחרונה בוטלה — אין מה שמחכה, חוזרים למסך הראשי.
       if ((openJobs?.length ?? 0) <= 1) onClose();
     } catch (err: any) {
@@ -2057,7 +2243,8 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
         return;
       }
       logError('home:cancelOpenJob', err);
-      Alert.alert(t.error, (t as any).errGeneric ?? 'שגיאה — נסה שוב');
+      const why = notSavedText(err);
+      Alert.alert(why ? '' : t.error, why ? trNow(why) : (t as any).errGeneric ?? 'שגיאה — נסה שוב');
     } finally {
       setCancellingId('');
     }
@@ -2103,14 +2290,17 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   }, [visible, ejId]);
 
   // השלמת ערים — מתוך רשימת הערים המובנית
+  // Only the town of the address: a street already typed stays (24.12.2026,
+  // when the street became required), and a town is found by any of its names
+  // and spellings (lib/search suggestTowns), each offered once.
   const computeCitySugg = (txt: string) => {
     setCity(txt);
-    const q = txt.trim();
-    if (q.length < 1) { setCitySugg([]); return; }
-    // A town by the name it goes by today, once: the table keeps 'נצרת עילית'
-    // as a key of its own, and it was offered beside 'נוף הגליל' — one town
-    // twice (review 21.12.2026). Typing the old name still finds it.
-    setCitySugg(Array.from(new Set(CITY_KEYS_BY_LEN.filter(c => c.includes(q)).map(cityNameToday))).slice(0, 6));
+    setCitySugg(suggestTowns(townTyped(txt).tail, CITY_COORDS));
+  };
+  const pickCity = (c: string) => {
+    const head = townTyped(city).head.trim();
+    setCity(head ? `${head}, ${c}` : c);
+    setCitySugg([]);
   };
   const toggle = (k: string) => setTypes(p => p.includes(k) ? p.filter(x => x !== k) : [...p, k]);
   // אי אפשר לפרסם לתאריך/שעה שכבר עברו (היום ושעה שחלפה)
@@ -2126,15 +2316,17 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   };
   const isPastJob = jobInPast();
   // The town is all a board job shows of its address; a saved address with
-  // none ("הרצל 5, קומה 2") went up with no place at all (12.12.2026).
-  const postTown = cityFromAddress(city, CITY_COORDS);
-  const valid = types.length > 0 && !!postTown && !isPastJob && budget > 0;
+  // none ("הרצל 5, קומה 2") went up with no place at all (12.12.2026). A town
+  // alone went up too, and whoever took the job got no street to go to
+  // (24.12.2026): the same check as on the website, for an edit as well.
+  const postGap = postAddressGap(city, CITY_COORDS);
+  const valid = types.length > 0 && !postGap && !isPastJob && budget > 0;
   // מה חסר נאמר רק אחרי לחיצה על "פרסם", במקום אחד ליד הכפתור. אזהרה ליד כל שדה
   // הופיעה עוד לפני שנגעו בטופס, והכפתור היה אפור בלי להסביר למה.
   const missing = types.length === 0 ? ((t as any).pickServiceHint ?? 'יש לבחור לפחות סוג ניקיון אחד')
     : city.trim().length < 2 ? ((t as any).pickCityHint ?? 'יש להזין עיר')
-    : !postTown ? (t as any).addressNeedsCity
-    : budget <= 0 ? ((t as any).pickBudgetNote ?? 'בחר/י סכום מקסימלי לשעה')
+    : postGap ? trNow(ADDRESS_GAP_TEXT[postGap])
+    : budget <= 0 ? ((t as any).pickBudgetNote ?? 'בחר/י מחיר לשעה')
     : '';
 
   const dateStr = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -2160,6 +2352,9 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   }, [dateStr]);
   const [calOpen, setCalOpen] = useState(false);
   const dayLocale = CAL_LOCALES[lang] || 'he-IL';
+  // What the presses of this edit sent, in their order: the id of the job each one
+  // makes, and that job. One no answer came to may stand there (24.12.2026).
+  const editsSent = useRef<{ id: string; job: string }[]>([]);
 
   const submit = async () => {
     if (!valid || busy) return;
@@ -2171,7 +2366,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
       const uid = auth.currentUser?.uid || '';
       const startStr = hhmm(hour);
       // מניעת פרסום כפול — כולל בקשה דחופה קיימת לאותו תאריך+שעה
-      if (await hasClashingRequest(uid, dateStr, startStr, hours, editJob?.id)) {
+      if (await hasClashingRequest(uid, dateStr, startStr, hours, editJob?.id ? [editJob.id, ...editsSent.current.map(x => x.id)] : [])) {
         setBusy(false);
         Alert.alert('', (t as any).jobDupMsg ?? 'כבר פרסמת/הזמנת ניקיון לתאריך ולשעה האלה — בחר/י שעה אחרת.');
         return;
@@ -2213,21 +2408,36 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
       const details = { address: city.trim(), notes: notes.trim(), phone: await ownPhone(uid) };
       const detailsRef = doc(db, 'bookings', jobRef.id, 'private', 'details');
       if (editJob?.id) {
-        const oldRef = doc(db, 'bookings', editJob.id);
-        await runTransaction(db, async (tx) => {
-          const cur = await tx.get(oldRef);
-          const d: any = cur.data();
-          if (!cur.exists() || d?.cleanerId || d?.open !== true || d?.status !== 'pending') throw new Error('JOB_TAKEN');
+        const sent = editsSent.current;
+        const job = JSON.stringify([{ ...jobDoc, createdAt: '' }, details]);
+        const nth = sent.push({ id: jobRef.id, job }) - 1;
+        await within(SAVE_WAIT_MS, runTransaction(db, async (tx) => {
+          let oldRef = doc(db, 'bookings', editJob.id);
+          let d: any = (await tx.get(oldRef)).data();
+          // Saved by this very press, its answer lost, or by one before it that said
+          // "no connection": then the job that one made is the one to change now — or
+          // it is this very job, and there is nothing to do. It was read as "a provider
+          // took it", or as saved with the new hour never written. (Past this press:
+          // one after it has gone further.)
+          for (let n = 0; (n = sent.findIndex(x => x.id === d?.replacedBy)) >= 0;) {
+            if (n >= nth || sent[n].job === job) return;
+            oldRef = doc(db, 'bookings', sent[n].id);
+            d = (await tx.get(oldRef)).data();
+          }
+          if (!d || d.cleanerId || d.open !== true || d.status !== 'pending') throw new Error('JOB_TAKEN');
           tx.set(jobRef, jobDoc);
           tx.set(detailsRef, details);
           // `replacedBy`: an edit, not a cancellation — the client's list hides it.
           tx.update(oldRef, { status: 'cancelled', cancelledBy: 'client', cancelledAt: new Date().toISOString(), replacedBy: jobRef.id });
-        });
+        }));
       } else {
         const jobBatch = writeBatch(db);
         jobBatch.set(jobRef, jobDoc);
         jobBatch.set(detailsRef, details);
-        await jobBatch.commit();
+        // Said when it waits for a connection; the form stays shut till the answer.
+        await keepUnsent({ uid, path: 'bookings', id: jobRef.id, name: '', date: dateStr, time: startStr });
+        await withSlowNotice(SAVE_WAIT_MS, jobBatch.commit(), () => Alert.alert('', trNow('bookNoNet')))
+          .finally(() => dropUnsent(jobRef.id));
       }
       upsertAddress(city.trim()).catch(() => {});   // שמור את הכתובת למילוי אוטומטי בפעם הבאה
       onPosted?.(!!editJob?.id);
@@ -2244,7 +2454,8 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
         return;
       }
       logError('home:postJob', err);
-      Alert.alert(t.error, (t as any).jobPostError ?? 'שגיאה בפרסום העבודה — נסה שוב');
+      const why = notSavedText(err);
+      Alert.alert(why ? '' : t.error, why ? trNow(why) : (t as any).jobPostError ?? 'שגיאה בפרסום העבודה — נסה שוב');
     } finally { setBusy(false); }
   };
 
@@ -2257,7 +2468,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
     // the field itself, not the top: since 22.12.2026 the day and the hours
     // sit above it.
     if (types.length === 0) { setSvcOpen(true); formScrollRef.current?.scrollTo({ y: Math.max(0, svcYRef.current - 8), animated: true }); }
-    else if (!postTown) revealCity();
+    else if (postGap) revealCity();
   };
 
   // עיר והערות הם שדות הכתיבה, ושניהם בתחתית הטופס: בלי זה המקלדת עלתה והשדה
@@ -2289,7 +2500,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
                   </T>
                   <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right' }} numberOfLines={1}>
                     {String(j.serviceType || '').split(' + ').filter(Boolean).map((st: string) => stripEmoji(String(t.types[st] || st))).join(', ')}
-                    {j.addrCity ? ` · ${String((t.cities as any)?.[j.addrCity] || j.addrCity)}` : ''}
+                    {j.addrCity ? ` · ${cityOf(t, j.addrCity)}` : ''}
                   </T>
                   <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
                     <TouchableOpacity accessibilityRole="button" disabled={!!cancellingId} onPress={() => onEditJob?.(j.id, true)} style={pendingBtn('#EFF6FF', C.blue)}>
@@ -2364,7 +2575,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
                         </T>
                         <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right' }} numberOfLines={1}>
                           {String(j.serviceType || '').split(' + ').filter(Boolean).map((st: string) => String(t.types[st] || st)).join(', ')}
-                          {j.addrCity ? ` · ${String((t.cities as any)?.[j.addrCity] || j.addrCity)}` : ''}
+                          {j.addrCity ? ` · ${cityOf(t, j.addrCity)}` : ''}
                         </T>
                       </View>
                       <TouchableOpacity
@@ -2428,9 +2639,9 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
             )}
           </View>
 
-          {/* סכום מקסימלי לשעה — אותה בחירה כמו בבקשה דחופה */}
+          {/* המחיר לשעה — אותה בחירה כמו בבקשה דחופה */}
           <View style={{ gap: 6 }}>
-            <T style={fieldLabel}>{(t as any).urgentMaxPriceLabel ?? 'סכום מקסימלי לשעה'}</T>
+            <T style={fieldLabel}>{(t as any).urgentMaxPriceLabel ?? 'המחיר לשעה שתשלמו'}</T>
             <View style={{ flexDirection: 'row-reverse', gap: 4 }}>
               {budgetChoices(budget).map(p => (
                 <TouchableOpacity
@@ -2455,16 +2666,18 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
 
           <View style={{ gap: 6 }} onLayout={e => { cityYRef.current = e.nativeEvent.layout.y; }}>
             <T style={fieldLabel}>{(t as any).cityStreetLabel ?? 'עיר ורחוב'}</T>
-            <TextInput style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1.5, borderColor: tried && !postTown ? '#B45309' : C.blueBorder, padding: 12, textAlign: 'right', color: C.textDark }} value={city} onChangeText={computeCitySugg} onFocus={revealCity} onBlur={() => setTimeout(() => setCitySugg([]), 180)} placeholder={(t as any).citySearchPh ?? 'הקלד עיר…'} placeholderTextColor={C.textSub} />
+            <TextInput style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1.5, borderColor: tried && !!postGap ? '#B45309' : C.blueBorder, padding: 12, textAlign: 'right', color: C.textDark }} value={city} onChangeText={computeCitySugg} onFocus={revealCity} onBlur={() => setTimeout(() => setCitySugg([]), 180)} placeholder={(t as any).cityStreetPh ?? 'הקלד עיר ורחוב…'} placeholderTextColor={C.textSub} />
             {citySugg.length > 0 && (
               <View style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1, borderColor: C.blueBorder, overflow: 'hidden' }}>
                 {citySugg.map((c, i) => (
-                  <TouchableOpacity key={c} onPress={() => { setCity(c); setCitySugg([]); }} style={{ paddingVertical: 11, paddingHorizontal: 14, borderBottomWidth: i < citySugg.length - 1 ? 1 : 0, borderBottomColor: C.blueBorder }}>
-                    <T style={{ fontSize: 14, color: C.textDark, textAlign: 'right' }}>{c}</T>
+                  <TouchableOpacity key={c} onPress={() => pickCity(c)} style={{ paddingVertical: 11, paddingHorizontal: 14, borderBottomWidth: i < citySugg.length - 1 ? 1 : 0, borderBottomColor: C.blueBorder }}>
+                    <T style={{ fontSize: 14, color: C.textDark, textAlign: 'right' }}>{cityOf(t, c)}</T>
                   </TouchableOpacity>
                 ))}
               </View>
             )}
+            {/* So that nobody is afraid to write the street. */}
+            <T style={{ fontSize: 12, lineHeight: 17, color: C.textSub, textAlign: 'right' }}>{trNow('boardTownOnly')}</T>
           </View>
 
           <View style={{ gap: 6 }}>
@@ -2574,7 +2787,7 @@ function HoursWheelPicker({ value, onChange, values, compact, accent }: { value:
 }
 
 // ─── InlineBookingChat — צ'אט מוטבע במסך המתנה / אישור ─────────────────────
-function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeText, onSend, scrollRef, clientUid, accentColor, bgColor, borderColor, onSendImage, onStartRecording, onStopRecording, isRecording }: {
+function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeText, onSend, scrollRef, clientUid, accentColor, bgColor, borderColor, onSendImage, onStartRecording, onStopRecording, isRecording, recordingClock }: {
   open: boolean;
   onToggle: () => void;
   chatId: string;
@@ -2591,6 +2804,7 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
   onStartRecording?: () => void;
   onStopRecording?: () => void;
   isRecording?: boolean;
+  recordingClock?: string;
 }) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const { t, isRTL } = useLanguage();
@@ -2642,6 +2856,7 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
                   return (
                     <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
                       <Image source={{ uri }} style={{ width: 150, height: 112, borderRadius: 12, borderWidth: 1, borderColor: '#E5E7EB' }} contentFit="cover" />
+                      <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                     </View>
                   );
                 }
@@ -2662,6 +2877,7 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
                         <IncomingText chatId={chatId} messageId={m.id} text={m.text} recent={i >= messages.length - TRANSLATE_LAST} style={{ fontSize: 13, color: '#1F2937', lineHeight: 18 }} />
                       )}
                     </View>
+                    <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                   </View>
                 );
               })
@@ -2670,6 +2886,13 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
 
           {/* Input row */}
           <KeyboardAvoidingView behavior="padding">
+            {/* How long it has been recording, as in every other chat; it stops by
+                itself at 30 seconds. In the flow: this box cuts off what is above it. */}
+            {isRecording && (
+              <View style={{ flexDirection: 'row', justifyContent: 'center', paddingTop: 8 }}>
+                <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {recordingClock}</T>
+              </View>
+            )}
             <View style={{ flexDirection: 'row', gap: 6, padding: 10, borderTopWidth: 1, borderColor: '#F3F4F6', alignItems: 'center' }}>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn}
                 style={[CHAT_BTN, { backgroundColor: accentColor, opacity: text.trim() ? 1 : 0.5 }]}
@@ -2730,9 +2953,15 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   // found address, which it then joins from the parts (lib/addressLine).
   const [addrLine, setAddrLine] = useState<string | null>(null);
   const [addrEditMode,   setAddrEditMode]   = useState(false); // false = הצג סיכום כתובת ראשית; true = עריכה/בחירה
+  // The saved address chosen has parts missing (24.12.2026): its fields opened, and this says why.
+  const [addrShort,      setAddrShort]      = useState(false);
   const [detectingLoc,   setDetectingLoc]   = useState(false);
 
-  const fillFromSaved = (a: SavedAddress) => {
+  // Asked when it is filled in, not only at "book": the fields open there and then,
+  // with the note (as on the website). True when a part is missing.
+  const fillFromSaved = (a: SavedAddress): boolean => {
+    const short = !!addressGap({ street: a.street || a.address || '', city: a.city || '', floor: a.floor || '', apt: a.apt || '', isPrivate: a.isPrivate || false }, CITY_COORDS);
+    setAddrShort(short);
     setSelectedAddrId(a.id);
     setAddrLine(null);
     setAddrCity(a.city || '');
@@ -2740,6 +2969,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     setAddrFloor(a.floor || '');
     setAddrApt(a.apt || '');
     setAddrPrivate(a.isPrivate || false);
+    return short;
   };
 
   const detectMyLocation = async () => {
@@ -2760,7 +2990,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
           } catch (_) {}
         }
       }
-      await replaceSavedAddresses(addrs);
+      // Only the found places are added to the list as it is saved now.
+      await placeSavedAddresses(addrs);
       // find nearest saved address
       let nearest: SavedAddress | null = null;
       let minDist = Infinity;
@@ -2805,7 +3036,10 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       setAddrFloor(known.floor);
       setAddrApt(known.apt);
       setAddrPrivate(known.isPrivate);
-      setAddrEditMode(!known.street && !known.city);
+      const none = !known.street && !known.city;
+      const short = !none && !!addressGap(known, CITY_COORDS);
+      setAddrShort(short);
+      setAddrEditMode(none || short);
     }
     getSavedAddresses().then(addrs => {
       setSavedAddresses(addrs);
@@ -2815,10 +3049,10 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
         const matched = !prebookData.addrStreet && prebookData.address
           ? addrs.find(a => a.address === prebookData.address)
           : undefined;
-        if (matched) fillFromSaved(matched);
+        if (matched) setAddrEditMode(fillFromSaved(matched));
       } else {
         const primary = addrs.find(a => a.isPrimary) || addrs[0];
-        if (primary) { fillFromSaved(primary); setAddrEditMode(false); }
+        if (primary) setAddrEditMode(fillFromSaved(primary));
         else setAddrEditMode(true);
       }
 
@@ -2884,6 +3118,15 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const [showSuccess,   setShowSuccess]   = useState(false);
   const [bookedDetails, setBookedDetails] = useState<{ name: string; hours: number; total: number; cleanerUid: string; startTime: string; dateStr: string; address: string } | null>(null);
   const [showWaiting,   setShowWaiting]   = useState(false);
+  // From the press until the server has the booking (24.12.2026): 'sending',
+  // then 'slow' with no answer in 15 seconds. The screen said "sent" before
+  // anything left the phone. '' = it is there.
+  const [sending,       setSending]       = useState<'' | 'sending' | 'slow'>('');
+  // Which press the answer belongs to: one that arrives after the window was
+  // closed must not set screens on whatever is booked next.
+  const sendRun   = useRef(0);
+  // The booking on its way: 'going', then 'slow' with no answer in 15 seconds.
+  const unsentRef = useRef<'' | 'going' | 'slow'>('');
 
   // ── Inline chat (waiting / success screens) ──────────────────────────────
   const [inlineChatOpen,    setInlineChatOpen]    = useState(false);
@@ -2956,7 +3199,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   // past midnight, which the check at "book" refuses (21.12.2026). The check
   // when booking still runs on its own; a read that fails here just says nothing.
   const pickedDay = ymd(bookingDate);
-  const [myDay, setMyDay] = useState<{ day: string; held: DatedRequest[] } | null>(null);
+  const [myDay, setMyDay] = useState<{ day: string; held: HeldRequest[] } | null>(null);
   useEffect(() => {
     const uid = auth.currentUser?.uid || '';
     if (!visible || !uid) return;
@@ -3097,25 +3340,29 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   // out, adding a cheap type to it lowered the whole booking.
   const effectivePrice = cleaner
     ? (() => {
-        const prices = serviceTypes.map(st => Number(cleaner.servicePricing?.[st] ?? cleaner.price) || 0);
-        return prices.length ? Math.max(...prices) : cleaner.price;
+        return bookingRate(cleaner, serviceTypes) ?? 0;
       })()
     : 0;
+  // She has set no price for what was chosen: nothing to book at (lib/providerPrice).
+  const noPrice = !!cleaner && effectivePrice <= 0;
   const total   = effectivePrice * hours;
   const LOCALE_MAP: Record<string, string> = { he: 'he-IL', en: 'en-GB', ru: 'ru-RU', ar: 'ar-u-nu-latn', fr: 'fr-FR', hi: 'hi-IN', uk: 'uk-UA' };
   const fmtDate = (d: Date) => d.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\u200F/g, '');
 
   const handleBook = async () => {
-    if (bookingLock.current || saving) return;   // כבר בתהליך — מנע הזמנה כפולה
-    if (addrEditMode) {
-      // עריכה ידנית — דרוש שדות מבניים מלאים
-      if (!addrStreet.trim()) return Alert.alert(t.error, t.fillStreetRequired ?? 'יש למלא רחוב ומספר בית');
-      if (!/\d/.test(addrStreet)) return Alert.alert(t.error, t.addressNoNumber);
-      if (!addrPrivate && !addrFloor.trim()) return Alert.alert(t.error, t.fillFloorRequired ?? 'יש למלא קומה');
-      if (!addrPrivate && !addrApt.trim()) return Alert.alert(t.error, t.fillAptRequired ?? 'יש למלא מספר דירה');
-    } else {
-      // כתובת שמורה (סיכום) — כבר מלאה, רק ודא שקיימת
-      if (!addrStreet.trim() && !addrCity.trim()) return Alert.alert(t.error, t.fillStreetRequired ?? 'יש לבחור כתובת');
+    if (bookingLock.current || saving) {   // כבר בתהליך — מנע הזמנה כפולה
+      // One that has not left the phone yet is still going out: said, not a dead button.
+      if (unsentRef.current) Alert.alert('', trNow(unsentRef.current === 'slow' ? 'bookNoNet' : 'bookStillSending'));
+      return;
+    }
+    if (noPrice) return Alert.alert('', trNow('noPriceCantBook'));
+    // אותה בדיקה לכתובת שנערכה ולכתובת שמורה (lib/addressLine addressGap): רחוב,
+    // מספר, עיר, ובבניין גם קומה ודירה. שמורה שחסר בה פרט נפתחת לעריכה, עם הסבר.
+    const gap = addressGap({ street: addrStreet, city: addrCity, floor: addrFloor, apt: addrApt, isPrivate: addrPrivate }, CITY_COORDS);
+    if (gap) {
+      if (!addrEditMode && (addrStreet.trim() || addrCity.trim())) setAddrShort(true);
+      setAddrEditMode(true);
+      return Alert.alert(t.error, trNow(ADDRESS_GAP_TEXT[gap]));
     }
     const address = buildFullAddress(addrCity, addrStreet, addrFloor, addrApt, addrPrivate);
     // The town the provider sees before she approves (Ofek, 2.12.2026: "at least
@@ -3124,10 +3371,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     // reached her with no place at all. Not the town field on its own: the line
     // splitter puts any last part there, "כניסה ב" included.
     const placeForCleaner = cityFromAddress(address, CITY_COORDS);
-    // No town, no booking. "Street and number" alone was accepted, and the
-    // provider got the booking with a blank line where the town goes (Ofek,
-    // 12.12.2026). The fields open, so a saved address without one can be fixed.
-    if (!placeForCleaner) { setAddrEditMode(true); return Alert.alert(t.error, (t as any).addressNeedsCity); }
+    // No town, no booking (Ofek, 12.12.2026): the check above asks for it.
 
     // ── ולידציה: אמצעי תשלום שנותן השירות מקבל ───────────────────────────
     // הטופס זוכר את אמצעי התשלום מהפעם הקודמת — אולי כזה שנותן השירות הזה לא
@@ -3182,6 +3426,9 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     // תאריך מקומי (לא UTC) — חייב להיות זהה לפורמט שבו ההזמנה נשמרת, אחרת הבדיקה רצה על היום הלא נכון
     const localDateStr = `${bookingDate.getFullYear()}-${String(bookingDate.getMonth()+1).padStart(2,'0')}-${String(bookingDate.getDate()).padStart(2,'0')}`;
 
+    // The urgent requests this booking takes the place of (asked below).
+    let insteadOf: string[] = [];
+
     // כל הוולידציות הסינכרוניות עברו — נעל מיד (לפני הבדיקות האסינכרוניות)
     // כדי שלחיצה כפולה מהירה לא תיצור שתי הזמנות
     bookingLock.current = true;
@@ -3195,9 +3442,21 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     {
       const pad = (n: number) => String(n).padStart(2, '0');
       const myStart = `${pad(selectedDateTime.getHours())}:${pad(selectedDateTime.getMinutes())}`;
-      if (await hasClashingRequest(auth.currentUser?.uid || '', localDateStr, myStart, hours)) {
+      const clash = await clashingRequests(auth.currentUser?.uid || '', localDateStr, myStart, hours);
+      if (clash.some(d => !d.urgentId)) {
         bookingLock.current = false;
         return Alert.alert('' + t.overlapTitle, (t as any).jobDupMsg ?? 'כבר יש לך ניקיון שהוזמן לשעות האלה — בחר/י שעות אחרות.');
+      }
+      // Only his own urgent request, which nobody has taken: choosing a provider
+      // himself is the way out it was told to offer, so this booking takes its
+      // place (24.12.2026). It stays out until this one is about to be sent.
+      if (clash.length) {
+        const yes = await new Promise<boolean>(answer => Alert.alert('', trNow('urgentSwapAsk', { name: cleaner.name }), [
+          { text: t.cancel, style: 'cancel', onPress: () => answer(false) },
+          { text: t.confirmBtnText, onPress: () => answer(true) },
+        ], { cancelable: true, onDismiss: () => answer(false) }));
+        if (!yes) { bookingLock.current = false; return; }
+        insteadOf = [...new Set(clash.map(d => d.urgentId!))];
       }
     }
 
@@ -3228,17 +3487,23 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     ).catch(() => {});
     SecureStore.setItemAsync('last_payment_method', payment).catch(() => {});
 
-    // ── עבור מיד למסך המתנה ──────────────────────────────────────────────
+    // ── עבור מיד למסך: "שולח..." עד שההזמנה באמת אצל השרת ───────────────
     const cleanerUid = cleaner.uid || cleaner.id;
     const stH = String(Math.floor(startHour)).padStart(2, '0');
     const stM = startHour % 1 === 0.5 ? '30' : '00';
     const startTimeStr = `${stH}:${stM}`;
     const dateStr = bookingDate.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { weekday: 'short', day: 'numeric', month: 'numeric' }).replace(/\u200F/g, '');
     setBookedDetails({ name: cleaner.name, hours, total, cleanerUid, startTime: startTimeStr, dateStr, address });
+    const run = ++sendRun.current;
+    let sent = false;
+    let unsentId = '';
+    unsentRef.current = 'going';
+    setSending('sending');
     setShowWaiting(true);
 
     setSaving(true);
     try {
+      await withSlowNotice(SAVE_WAIT_MS, (async () => {
       const clientUid = auth.currentUser?.uid || '';
       let clientName = 'לקוח';
       try {
@@ -3262,8 +3527,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       // the cleaner's own list query kept returning it after a cancellation, when
       // she may no longer read the booking itself. See lib/bookingDetails.
       const bookingRef = doc(collection(db, 'bookings'));
-      const bookingBatch = writeBatch(db);
-      bookingBatch.set(bookingRef, {
+      const booking = {
         cleanerId: cleaner.id, cleanerName: cleaner.name,
         clientUid, clientName, hours, payment, paymentStatus, total,
         addrCity: placeForCleaner, addrPrivate,
@@ -3283,16 +3547,57 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
         pricePerHour: effectivePrice,
         busyFrom: busyFromISO,
         busyUntil: busyUntilISO,
-      });
+      };
       const clientPhone = await ownPhone(clientUid);
-      bookingBatch.set(doc(db, 'bookings', bookingRef.id, 'private', 'details'), { address, addrStreet, addrFloor, addrApt, phone: clientPhone });
-      await bookingBatch.commit();
+      const detailsRef = doc(db, 'bookings', bookingRef.id, 'private', 'details');
+      const details = { address, addrStreet, addrFloor, addrApt, phone: clientPhone };
+      // Until it is there: closed before that, the client is told at the next opening.
+      unsentId = bookingRef.id;
+      await keepUnsent({ uid: clientUid, path: 'bookings', id: unsentId, name: String(cleaner.name || ''), date: localDateStr, time: startTimeStr });
+      if (insteadOf.length) {
+        // The request off and the booking made, both or neither, as on the website: a
+        // booking that was refused left the client with neither (24.12.2026). A
+        // transaction does not wait in the phone for a connection as a batch does, so
+        // it is tried again until there is an answer, and the form stays shut till then.
+        let went = false;
+        for (;;) {
+          try {
+            await runTransaction(db, async (tx) => {
+              const reqs = await Promise.all(insteadOf.map(id => tx.get(doc(db, 'urgentRequests', id)).catch(goneIfRefused)));
+              if (reqs.some(r => r?.data()?.status === 'taken')) throw new Error('URGENT_TAKEN');
+              if (went && (await tx.get(bookingRef).catch(goneIfRefused))?.exists()) return;   // saved, and its answer lost
+              for (const r of reqs) if (r?.data()?.status === 'open') tx.update(r.ref, { status: 'cancelled' });
+              tx.set(bookingRef, booking);
+              tx.set(detailsRef, details);
+              went = true;
+            });
+            break;
+          } catch (err) {
+            // Not for an hour that has come meanwhile.
+            if (whyNotSaved(err) !== 'offline' || Date.now() >= selectedDateTime.getTime()) throw err;
+            await new Promise(r => setTimeout(r, 5000));
+          }
+        }
+        for (const id of insteadOf) void removeUrgentRequest(id);
+      } else {
+        const bookingBatch = writeBatch(db);
+        bookingBatch.set(bookingRef, booking);
+        bookingBatch.set(detailsRef, details);
+        await bookingBatch.commit();
+      }
+      void dropUnsent(unsentId);
       void markHasBooked(clientUid);
 
       // ── שמור bookingId והאזן לשינוי סטטוס ───────────────────────────────
-      setPendingBookingId(bookingRef.id);
-      setSaving(false);
+      const here = sendRun.current === run;   // the window is still on this booking
+      sent = true;
+      unsentRef.current = '';
       bookingLock.current = false;
+      if (here) {
+        setSending('');
+        setPendingBookingId(bookingRef.id);
+        setSaving(false);
+      }
       // עדכן existingBookings כדי שבדיקת חפיפה תעבוד מיידית
       onBookingCreated?.(cleaner.id, {
         id: bookingRef.id, status: 'pending', cleanerId: cleaner.id, cleanerName: cleaner.name,
@@ -3304,8 +3609,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       });
 
       // ── האזן לשינוי סטטוס (אישור מנקה) ──────────────────────────────────
-      if (unsubBookingRef.current) unsubBookingRef.current();
-      unsubBookingRef.current = onSnapshot(doc(db, 'bookings', bookingRef.id), (snap) => {
+      if (here && unsubBookingRef.current) unsubBookingRef.current();
+      if (here) unsubBookingRef.current = onSnapshot(doc(db, 'bookings', bookingRef.id), (snap) => {
         const status = snap.data()?.status;
         if (status === 'confirmed' || status === 'active') {
           if (unsubBookingRef.current) { unsubBookingRef.current(); unsubBookingRef.current = null; }
@@ -3315,7 +3620,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
           setShowWaiting(false);
           setShowSuccess(true);
         }
-        if (status === 'cancelled') {
+        if (status === 'cancelled' || status === 'expired') {
           if (unsubBookingRef.current) { unsubBookingRef.current(); unsubBookingRef.current = null; }
           setShowWaiting(false);
         }
@@ -3353,18 +3658,39 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       // follows the booking from then on (lib/dayBeforeReminder, app/_layout.tsx sync).
       await askToRemind();
       onBookingCreated?.(cleaner.id);
+      })(), () => {
+        // No answer in 15 seconds. The booking waits in the phone and goes out
+        // with the connection, so the form stays shut: a second press is a
+        // second booking.
+        if (sent) return;
+        unsentRef.current = 'slow';
+        if (sendRun.current === run) setSending('slow');
+      });
     } catch (err: any) {
-      setSaving(false);
+      // It is booked; only something after it failed.
+      if (sent) { logError('home:afterBooking', err); return; }
+      const why = notSavedText(err);
+      // No answer to the last: looked for at the next opening (lib/unsentBooking).
+      if (unsentId && !why) void dropUnsent(unsentId);
+      unsentRef.current = '';
       bookingLock.current = false;
-      setShowWaiting(false);
-      setBookedDetails(null);
-      Alert.alert(t.error, t.bookingCreateError ?? 'שגיאה ביצירת ההזמנה — נסה שוב');
+      if (sendRun.current === run) {
+        // Back to the form, with everything filled.
+        setSending('');
+        setSaving(false);
+        setShowWaiting(false);
+        setBookedDetails(null);
+      }
+      // His urgent request was taken a moment before: that is the cleaning he has.
+      if (err?.message === 'URGENT_TAKEN') { Alert.alert('', trNow('urgentCancelTakenMsg')); return; }
+      Alert.alert(why ? '' : t.error, why ? trNow(why) : t.bookingCreateError ?? 'שגיאה ביצירת ההזמנה — נסה שוב');
     }
   };
 
   // ── Subscribe inline chat when waiting/success ──────────────────────────
   useEffect(() => {
-    const shouldListen = (showWaiting || showSuccess) && bookedDetails?.cleanerUid;
+    // No chat while the booking is still going out.
+    const shouldListen = (showWaiting || showSuccess) && !sending && bookedDetails?.cleanerUid;
     if (!shouldListen) return;
     const clientUid = auth.currentUser?.uid || '';
     const chatId = [clientUid, bookedDetails!.cleanerUid].sort().join('_');
@@ -3376,9 +3702,11 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     // This chat is on screen: no "new message" popup about it, and no push
     // (lib/chatPresence) — as in every other chat.
     setActiveChat(chatId);
-    inlineChatUnsubRef.current = onSnapshot(q, snap => {
-      const msgs = snap.docs.map(d => ({ ...d.data(), id: d.id })) as any[];
+    inlineChatUnsubRef.current = onSnapshot(q, { includeMetadataChanges: true }, snap => {
+      const msgs = snap.docs.map(d => ({ ...d.data(), id: d.id, pending: d.metadata.hasPendingWrites })) as any[];
       setInlineChat({ chatId, list: msgs });
+      // Read while on screen: the mark above is of the opening only.
+      if (prevInlineMsgCount.current > 0 && hasNewFromThem(snap, clientUid)) updateDoc(doc(db, 'chats', chatId), { unreadBy: arrayRemove(clientUid) }).catch(() => {});
       // פתח ורענן תמיד כשמגיעה הודעה חדשה (מכל צד)
       if (msgs.length > prevInlineMsgCount.current) {
         setInlineChatOpen(true);
@@ -3387,7 +3715,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       prevInlineMsgCount.current = msgs.length;
     }, () => {});
     return () => { if (inlineChatUnsubRef.current) inlineChatUnsubRef.current(); setActiveChat(null); };
-  }, [showWaiting, showSuccess, bookedDetails?.cleanerUid]);
+  }, [showWaiting, showSuccess, sending, bookedDetails?.cleanerUid]);
 
   const sendInlineChat = async () => {
     const msg = inlineChatText.trim();
@@ -3417,8 +3745,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     } catch (err) {
       // לא נשלחה: הטקסט חוזר ונאמר לו, כמו ב-messages.tsx (סקירה 20.12.2026).
       logError('home:write', err);
-      setInlineChatText(msg);
-      Alert.alert(t.error, (t as any).errNoInternet ?? t.error);
+      setInlineChatText(now => now.trim() ? now : msg);
+      Alert.alert('', trNow(notSavedText(err) || 'msgNotSent'));
     }
   };
 
@@ -3447,7 +3775,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       await setDoc(doc(db, 'chats', chatId), { participants: [clientUid, otherUid].sort(), lastMessage: '📷', lastMessageAt: new Date().toISOString(), lastSenderUid: clientUid, unreadBy: arrayUnion(otherUid), deletedFor: [] }, { merge: true });
       void notify({ event: 'message', chatId });   // an image or a voice note rings like text
       setTimeout(() => inlineChatScroll.current?.scrollToEnd({ animated: true }), 200);
-    } catch (err: any) { Alert.alert(t.imageSendError, err?.message || t.error); }
+    } catch (err) { logError('home:inlineChat', err); Alert.alert(t.imageSendError, trNow(notSavedText(err) || 'msgNotSent')); }
   };
 
   // הקלטה קולית בצ'אט המוטמע — press and hold, let go to send (lib/useHoldToRecord).
@@ -3468,9 +3796,12 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   };
   const inlineVoice = useHoldToRecord(sendInlineVoice, 'home:inlineChat',
     // The chat is on the waiting and the confirmed screens only.
-    visible && inlineChatOpen && bookedDetails && (showWaiting || showSuccess) ? bookedDetails.cleanerUid : '');
+    visible && inlineChatOpen && bookedDetails && !sending && (showWaiting || showSuccess) ? bookedDetails.cleanerUid : '');
 
   const handleClose = () => {
+    // One still going out keeps going; its answer is no longer this screen's.
+    sendRun.current++;
+    setSending(''); setSaving(false); setAddrShort(false);
     setAddrLine(null); setAddrCity(''); setAddrStreet(''); setAddrFloor(''); setAddrApt(''); setAddrPrivate(false); setSelectedAddrId('');
     setPickedHours(undefined); setPickedRooms(undefined); setRoomsFrom(null);
     setBookingDate(new Date()); setStartHour(9); setRecurring('once');
@@ -3505,15 +3836,12 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       // no cancelledBy the website never showed her the cancellation (audit
       // 22.11.2026). In a transaction, so an answer that landed a second earlier
       // is seen: a job already under way or over is not this screen's to cancel.
-      const ref = doc(db, 'bookings', pendingBookingId);
-      const cancelled = await runTransaction(db, async (tx) => {
-        const snap = await tx.get(ref);
-        const st = snap.exists() ? String(snap.data().status || '') : '';
-        if (st !== 'pending' && st !== 'confirmed') return false;
-        tx.update(ref, { status: 'cancelled', cancelledBy: 'client', cancelledAt: new Date().toISOString() });
-        return true;
-      });
-      if (cancelled) void notify({ event: 'booking_cancelled', bookingId: pendingBookingId });
+      // Saved and its answer lost, it still counts as cancelled here, and she is
+      // told (lib/bookingChange, 24.12.2026).
+      await changeBooking(pendingBookingId, (live) => (
+        live?.status === 'pending' || live?.status === 'confirmed'
+          ? { status: 'cancelled', cancelledBy: 'client', cancelledAt: new Date().toISOString() } : null
+      ), () => { void notify({ event: 'booking_cancelled', bookingId: pendingBookingId }); });
       // busySlots לא מנוקה מכאן: הלקוח אינו מורשה לכתוב למסמך המנקה (חוקי
       // Firestore). השרת משחרר את השעה עם booking_cancelled.
     } catch (err) {
@@ -3521,7 +3849,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       // not close as if the booking were cancelled (review 22.11.2026).
       logError('home:write', err);
       setCancellingBooking(false);
-      Alert.alert(t.error, (t as any).errNoInternet ?? t.error);
+      const why = notSavedText(err);
+      if (why) Alert.alert('', trNow(why)); else Alert.alert(t.error, t.updateStatusError);
       return;
     }
     setCancellingBooking(false);
@@ -3545,15 +3874,21 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
 
             {/* אנימציית המתנה */}
             <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: C.blueLight, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: C.blue }}>
-              <ActivityIndicator size="large" color={C.blue} accessibilityLabel={t.pendingSentMsg} />
+              <ActivityIndicator size="large" color={C.blue} accessibilityLabel={sending ? trNow('urgentSending') : t.pendingSentMsg} />
             </View>
 
             <T style={{ fontSize: 20, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
-              {t.pendingTitle}
+              {sending ? trNow('urgentSending') : t.pendingTitle}
             </T>
-            <T style={{ fontSize: 13, color: C.blue, textAlign: 'center', lineHeight: 18 }}>
-              {t.pendingSentMsg}
-            </T>
+            {sending === 'slow' ? (
+              <T accessibilityLiveRegion="polite" style={{ fontSize: 14, fontWeight: '700', color: '#B45309', textAlign: 'center', lineHeight: 20 }}>
+                {trNow('bookNoNet')}
+              </T>
+            ) : !sending ? (
+              <T style={{ fontSize: 13, color: C.blue, textAlign: 'center', lineHeight: 18 }}>
+                {t.pendingSentMsg}
+              </T>
+            ) : null}
 
             {/* כרטיס פרטי הזמנה */}
             <View style={{ backgroundColor: '#fff', borderRadius: 16, padding: 14, width: '100%', gap: 8, borderWidth: 1, borderColor: C.blueBorder, elevation: 3 }}>
@@ -3586,7 +3921,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
             {/* ─── צ'אט עם המנקה ─── */}
             {/* Same key on both screens: the waiting screen turning into the
                 confirmed one keeps this chat, and a finger on its mic. */}
-            <InlineBookingChat
+            {!sending && <InlineBookingChat
               key="inlineChat"
               open={inlineChatOpen}
               onToggle={() => setInlineChatOpen(v => !v)}
@@ -3599,12 +3934,13 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               onStartRecording={inlineVoice.start}
               onStopRecording={inlineVoice.stop}
               isRecording={inlineVoice.recording}
+              recordingClock={inlineVoice.clock}
               scrollRef={inlineChatScroll}
               clientUid={auth.currentUser?.uid || ''}
               accentColor={C.blue}
               bgColor={C.blueLight}
               borderColor={C.blueBorder}
-            />
+            />}
           </ScrollView>
 
           {/* הכפתורים מחוץ לגלילה, קבועים בתחתית. הקטנת המסך לבד לא הספיקה: הצ'אט
@@ -3613,11 +3949,12 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
           <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: insets.bottom + 12, gap: 8 }}>
             {/* כפתור ביטול */}
             <TouchableOpacity
-              style={{ ...BTN, backgroundColor: cancellingBooking ? '#D1D5DB' : '#FEE2E2', width: '100%', borderWidth: 1.5, borderColor: '#FCA5A5' }}
+              style={{ ...BTN, backgroundColor: cancellingBooking || sending ? '#F1F5F9' : '#FEE2E2', width: '100%', borderWidth: 1.5, borderColor: cancellingBooking || sending ? '#CBD5E1' : '#FCA5A5' }}
               onPress={handleCancelPending}
-              disabled={cancellingBooking}
+              disabled={cancellingBooking || !!sending}
+              accessibilityState={{ disabled: cancellingBooking || !!sending }}
             >
-              <T style={{ fontSize: 15, fontWeight: '800', color: cancellingBooking ? '#9CA3AF' : '#DC2626', textAlign: 'center' }}>
+              <T style={{ fontSize: 15, fontWeight: '800', color: cancellingBooking || sending ? '#64748B' : '#DC2626', textAlign: 'center' }}>
                 {cancellingBooking ? t.cancellingText : t.cancelBookingBtn}
               </T>
             </TouchableOpacity>
@@ -3700,6 +4037,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               onStartRecording={inlineVoice.start}
               onStopRecording={inlineVoice.stop}
               isRecording={inlineVoice.recording}
+              recordingClock={inlineVoice.clock}
               scrollRef={inlineChatScroll}
               clientUid={auth.currentUser?.uid || ''}
               accentColor="#059669"
@@ -3756,8 +4094,13 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
             <T style={{ fontSize: 13, color: C.textSub, textAlign: 'center', marginTop: -2 }}>
               {/* LRM in left-to-right languages: a Hebrew name first made the
                   whole line read right to left — "hr/₪90 · שם". */}
-              {isRtlNow() ? '' : '‎'}{cleaner.name}{isRtlNow() ? '' : '‎'} · ₪{effectivePrice}{t.perHour}
+              {isRtlNow() ? '' : '‎'}{cleaner.name}{isRtlNow() ? '' : '‎'} · {noPrice ? '—' : `₪${effectivePrice}${t.perHour}`}
             </T>
+            {noPrice && (
+              <T style={{ fontSize: 13, lineHeight: 19, color: '#92400E', backgroundColor: '#FEF3C7', borderRadius: 10, padding: 10, textAlign: 'right', overflow: 'hidden' }}>
+                {trNow('noPriceCantBook')}
+              </T>
+            )}
 
             {/* סוג שירות — כפתורים, אפשר כמה */}
             {cleaner?.types?.length > 0 && (
@@ -3770,7 +4113,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                       <TouchableOpacity key={tp} accessibilityRole="checkbox" accessibilityState={{ checked: sel }} onPress={() => toggleServiceType(tp)} style={pill(sel)}>
                         {/* With what this provider charges for it — the price above and in the
                             summary follows the type chosen. */}
-                        <T style={pillText(sel)}>{stripEmoji(t.types[tp] || tp)} · ₪{cleaner.servicePricing?.[tp] ?? cleaner.price}</T>
+                        <T style={pillText(sel)}>{stripEmoji(t.types[tp] || tp)}{bookingRate(cleaner, [tp]) === null ? '' : ` · ₪${bookingRate(cleaner, [tp])}`}</T>
                       </TouchableOpacity>
                     );
                   })}
@@ -3870,10 +4213,13 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               if (!myDay || myDay.day !== pickedDay || bookWindow?.allBusy) return null;
               const pad = (n: number) => String(n).padStart(2, '0');
               const start = `${pad(Math.floor(startHour))}:${startHour % 1 ? '30' : '00'}`;
-              if (!myDay.held.some(d => requestsOverlap({ date: pickedDay, startTime: start, hours }, d))) return null;
+              const clash = myDay.held.filter(d => requestsOverlap({ date: pickedDay, startTime: start, hours }, d));
+              if (!clash.length) return null;
+              // His urgent request alone does not stop him: this booking takes its place.
+              const swap = clash.every(d => d.urgentId);
               return (
-                <T style={{ fontSize: 12.5, color: '#DC2626', fontWeight: '700', textAlign: 'right', marginTop: 6 }}>
-                  {(t as any).jobDupMsg ?? 'כבר פרסמת/הזמנת ניקיון לתאריך ולשעה האלה — בחר/י שעה אחרת.'}
+                <T style={{ fontSize: 12.5, color: swap ? '#92400E' : '#DC2626', fontWeight: '700', textAlign: 'right', marginTop: 6 }}>
+                  {swap ? trNow('urgentSwapAsk', { name: cleaner?.name }) : (t as any).jobDupMsg ?? 'כבר פרסמת/הזמנת ניקיון לתאריך ולשעה האלה — בחר/י שעה אחרת.'}
                 </T>
               );
             })()}
@@ -3913,6 +4259,11 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                 <T style={{ flex: 1, fontSize: 14, fontWeight: '700', color: C.textDark, textAlign: 'right' }}>{addressText(buildFullAddress(addrCity, addrStreet, addrFloor, addrApt, addrPrivate), trLang())}</T>
               </TouchableOpacity>
             ) : (<>
+            {addrShort && (
+              <T style={{ fontSize: 13, lineHeight: 19, color: '#92400E', backgroundColor: '#FEF3C7', borderRadius: 10, padding: 10, textAlign: 'right', overflow: 'hidden' }}>
+                {trNow('addrFillRest')}
+              </T>
+            )}
             {savedAddresses.length > 0 && (
               <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
                 {savedAddresses.map(a => (
@@ -3961,7 +4312,6 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                     placeholder={t.floorPh}
                     value={addrFloor}
                     onChangeText={t => { setAddrFloor(t); setSelectedAddrId(''); }}
-                    keyboardType="numeric"
                     placeholderTextColor={C.textSub}
                   />
                   <TextInput
@@ -3969,7 +4319,6 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                     placeholder={t.aptNumberPh}
                     value={addrApt}
                     onChangeText={t => { setAddrApt(t); setSelectedAddrId(''); }}
-                    keyboardType="numeric"
                     placeholderTextColor={C.textSub}
                   />
                 </View>
@@ -4009,19 +4358,19 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
             {/* סיכום */}
             <View style={{ backgroundColor: C.blueLight, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, gap: 6 }}>
               <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                <T style={{ fontSize: 14, color: C.textDark }}>₪{effectivePrice} × {hours} {(t as any).hoursShort ?? 'שעות'}</T>
-                <T style={{ fontSize: 14, color: C.textDark }}>₪{total}</T>
+                <T style={{ fontSize: 14, color: C.textDark }}>{noPrice ? '—' : `₪${effectivePrice}`} × {hours} {(t as any).hoursShort ?? 'שעות'}</T>
+                <T style={{ fontSize: 14, color: C.textDark }}>{noPrice ? '—' : `₪${total}`}</T>
               </View>
               <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', borderTopWidth: 1, borderStyle: 'dashed', borderTopColor: C.blueBorder, paddingTop: 8, marginTop: 2 }}>
                 <T style={{ fontSize: 16, fontWeight: '900', color: C.blue }}>{(t as any).totalSummaryLabel ?? 'סה״כ'}</T>
-                <T style={{ fontSize: 16, fontWeight: '900', color: C.blue }}>₪{total}</T>
+                <T style={{ fontSize: 16, fontWeight: '900', color: C.blue }}>{noPrice ? '—' : `₪${total}`}</T>
               </View>
               <T style={{ fontSize: 13.5, fontWeight: '700', color: C.textDark, textAlign: 'center', lineHeight: 19, marginTop: 4 }}>{(t as any).priceByBookedHours ?? 'המחיר לפי השעות שהוזמנו — גם אם הניקיון מסתיים מוקדם.'}</T>
             </View>
 
             {/* אשר הזמנה / ביטול — זה לצד זה */}
             <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
-              <TouchableOpacity accessibilityRole="button" style={{ ...BTN, flex: 1, backgroundColor: C.blue, opacity: saving ? 0.7 : 1 }} onPress={handleBook} disabled={saving}>
+              <TouchableOpacity accessibilityRole="button" style={{ ...BTN, flex: 1, backgroundColor: C.blue, opacity: saving || noPrice ? 0.7 : 1 }} onPress={handleBook} disabled={saving}>
                 <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>{saving ? t.savingText : t.confirmBtnText}</T>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" style={{ ...BTN, flex: 1, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue }} onPress={handleClose} disabled={saving}>
@@ -4070,24 +4419,36 @@ function ChatModal({ cleaner, visible, onClose }: any) {
     : '';
   const messages = loaded.chatId === chatId ? loaded.list : NO_MESSAGES;
   const stick = useStickToEnd(scrollRef, `${chatId}:${messages.length}`);
+  // The line belongs to the partner on screen: what was typed to one was still
+  // there with the next. Adjusted during render, as the clock of the booking form.
+  const [textFor, setTextFor] = useState('');
+  if (chatId && textFor !== chatId) { setTextFor(chatId); setText(''); }
+  // Who is on screen when a send fails: the text goes back only to its own line.
+  const chatOnScreen = useRef('');
+  useEffect(() => { chatOnScreen.current = visible ? chatId : ''; }, [chatId, visible]);
 
   useEffect(() => {
     if (!cleaner || !chatId || !visible) return;
     setActiveChat(chatId);   // המשתמש בצ'אט הזה — לא להקפיץ פופ-אפ עליו
     prevMsgCount.current = 0;
+    const markRead = () => { updateDoc(doc(db, 'chats', chatId), { unreadBy: arrayRemove(clientUid) }).catch(() => {}); };
+    markRead();
     const msgsCol = collection(db, 'chats', chatId, 'messages');
     const q = query(msgsCol, orderBy('createdAt', 'asc'));
-    const unsub = onSnapshot(q,
+    const unsub = onSnapshot(q, { includeMetadataChanges: true },
       snap => {
-        const newMsgs = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+        const newMsgs = snap.docs.map(d => ({ ...d.data(), id: d.id, pending: d.metadata.hasPendingWrites }));
+        // An answer that only says "it was sent" moves nothing (lib/ChatWaiting).
+        const more = newMsgs.length > prevMsgCount.current;
+        if (prevMsgCount.current > 0 && hasNewFromThem(snap, clientUid)) markRead();
         prevMsgCount.current = newMsgs.length;
         setLoaded({ chatId, list: newMsgs });
-        setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
+        if (more) setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
       },
       _err => { /* permission error */ }
     );
     return () => { unsub(); setActiveChat(null); };
-  }, [chatId, cleaner, visible]);
+  }, [chatId, cleaner, visible, clientUid]);
 
   const send = async () => {
     if (!text.trim() || !chatId) return;
@@ -4134,7 +4495,13 @@ function ChatModal({ cleaner, visible, onClose }: any) {
         // שכבר נמצא בצ'אט הזה. ראה lib/notify ו-lib/chatPresence.
         void notify({ event: 'message', chatId });
       } catch (err) { logError('home:write', err); }
-    } catch (err) { logError('home:write', err); }
+    } catch (err) {
+      // Not sent: the text goes back and the client is told, as in messages.tsx.
+      // It vanished without a word (24.12.2026).
+      logError('home:write', err);
+      if (chatOnScreen.current === chatId) setText(now => now.trim() ? now : msg);
+      Alert.alert('', trNow(notSavedText(err) || 'msgNotSent'));
+    }
   };
 
   // Press and hold to record, let go to send (lib/useHoldToRecord). Throws only
@@ -4189,8 +4556,9 @@ function ChatModal({ cleaner, visible, onClose }: any) {
         unreadBy: arrayUnion(otherUid), deletedFor: [],
       }, { merge: true });
       void notify({ event: 'message', chatId });   // an image or a voice note rings like text
-    } catch (err: any) {
-      Alert.alert(t.imageSendError, err?.message || t.error);
+    } catch (err) {
+      logError('home:chat', err);
+      Alert.alert(t.imageSendError, trNow(notSavedText(err) || 'msgNotSent'));
     }
   };
 
@@ -4274,6 +4642,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
                         contentFit="cover"
                       />
                     </TouchableOpacity>
+                    <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                   </View>
                 );
               }
@@ -4292,6 +4661,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
                         {isPlaying ? trNow('voicePlaying') : trNow('voiceMessageLabel')}
                       </T>
                     </TouchableOpacity>
+                    <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                   </View>
                 );
               }
@@ -4302,6 +4672,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
                       ? <T style={{ color: C.textDark, fontSize: 14 }}>{m.text}</T>
                       : <IncomingText chatId={chatId} messageId={m.id} text={m.text} recent={i >= messages.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} />}
                   </View>
+                  <ChatWaiting pending={m.fromUid === clientUid && m.pending} createdAt={m.createdAt} />
                 </View>
               );
             })}
@@ -4310,7 +4681,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
             <View style={[s.chatRow, { paddingVertical: 8 }]}>
               {voice.recording && (
                 <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-                  <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio}</T>
+                  <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {voice.clock}</T>
                 </View>
               )}
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn} style={[s.sendBtn, !text.trim() && { opacity: 0.5 }]} onPress={send}><ChatIcon name="send" color={C.white} /></TouchableOpacity>
@@ -4397,8 +4768,8 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           {/* price pill */}
           <LinearGradient colors={['#3E8DE3', '#1E6FB8']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.pricePill}>
-            <T style={s.pricePillNum}>₪{cleaner.price}</T>
-            <T style={s.pricePillSub}>{t.perHour}</T>
+            <T style={s.pricePillNum}>{shownPrice(cleaner) === null ? '—' : `₪${shownPrice(cleaner)}`}</T>
+            <T style={s.pricePillSub}>{shownPrice(cleaner) !== null ? t.perHour : trNow('noPriceYet')}</T>
           </LinearGradient>
           {/* identity — right-aligned, fills the middle */}
           <View style={{ flex: 1, alignItems: 'flex-end', gap: 2 }}>
@@ -4409,7 +4780,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               <T style={[s.cardName, { fontSize: fs(16), color: highContrast ? HC.blue : C.blue }]}>{cleaner.name}</T>
             </TouchableOpacity>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-              <T style={[s.cardCity, { fontSize: fs(12), color: highContrast ? HC.sub : C.textSub }]}>{(() => { const cn = cityNameOf(cleaner); return t.cities[cn] || cn; })()}</T>
+              <T style={[s.cardCity, { fontSize: fs(12), color: highContrast ? HC.sub : C.textSub }]}>{cityOf(t, cityNameOf(cleaner))}</T>
               {/* Her level — earned by rated jobs through the app only, and
                   explained on her profile (lib/retention cleanerLevel). Nothing
                   shows for a cleaner without one. */}
@@ -4694,19 +5065,22 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
                 const statusLabel = trNow(b.status === 'done' ? 'stDone' : b.status === 'confirmed' ? 'stConfirmed' : b.status === 'active' ? 'stActive' : 'stPending');
                 return (
                   <View key={b.id} style={{ backgroundColor: C.white, borderRadius: 18, padding: 16, borderWidth: 1.5, borderColor: C.blueBorder, gap: 10, elevation: 2, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 6 }}>
-                    {/* שורת כותרת + סטטוס + כפתור מחיקה */}
-                    <View style={{ flexDirection: row, justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                      <T style={{ fontSize: 16, fontWeight: '900', color: C.textDark, flex: 1, textAlign: align }}>{b.cleanerName}</T>
+                    {/* שורת כותרת + סטטוס + כפתור הסרה מהרשימה */}
+                    <View style={{ flexDirection: row, flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <T style={{ fontSize: 16, fontWeight: '900', color: C.textDark, flexGrow: 1, flexShrink: 1, flexBasis: 100, textAlign: align }}>{b.cleanerName}</T>
                       <View style={{ flexDirection: row, alignItems: 'center', gap: 8 }}>
                         <View style={{ backgroundColor: statusBg, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 }}>
                           <T style={{ fontSize: 11, fontWeight: '700', color: statusColor }}>{statusLabel}</T>
                         </View>
+                        {/* "Remove from the list", in the ordinary colours: in red it said "delete" about
+                            a cleaning still ahead, which stayed booked (24.12.2026). */}
                         <TouchableOpacity
+                          accessibilityRole="button"
                           onPress={() => handleDelete(b)}
                           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                          style={{ minWidth: 28, paddingHorizontal: 8, height: 28, borderRadius: 14, backgroundColor: '#FEE2E2', alignItems: 'center', justifyContent: 'center' }}
+                          style={{ minHeight: 28, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 14, borderWidth: 1, borderColor: C.blueBorder, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' }}
                         >
-                          <T style={{ fontSize: 12, color: '#EF4444', fontWeight: '800', textAlign: 'center' }}>{trNow('deleteBtn')}</T>
+                          <T style={{ fontSize: 12, color: C.textSub, fontWeight: '700', textAlign: 'center' }}>{trNow('removeFromRebook')}</T>
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -4990,22 +5364,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const focusCity = React.useCallback((cityName: string) => {
     const name = String(cityName || '').trim();
     if (name.length < 2 || !mapRef.current) return;
-    const low = name.toLowerCase();
-    let coords: { lat: number; lng: number } | undefined = CITY_COORDS[name];
-    // התאמה לפי תרגום (שם מתורגם → מפתח עברי)
-    if (!coords) {
-      const heKey = Object.keys((t as any).cities || {}).find(k => String((t as any).cities[k]).trim().toLowerCase() === low);
-      if (heKey && CITY_COORDS[heKey]) coords = CITY_COORDS[heKey];
-    }
-    // התאמה חלקית — עיר שמכילה את מה שהוקלד (תחילית קודם)
-    if (!coords) {
-      const keys = Object.keys(CITY_COORDS);
-      const hit = keys.find(k => k.toLowerCase().startsWith(low)) || keys.find(k => k.toLowerCase().includes(low));
-      if (hit) coords = CITY_COORDS[hit];
-    }
+    // By any of a town's names and spellings, or the start of one (lib/search).
+    let coords: { lat: number; lng: number } | null = resolvePlace(name, CITY_COORDS, c => String((t as any).cities?.[c] || ''));
     // גיבוי — מנקה שעירו מכילה את מה שהוקלד
     if (!coords) {
-      const cl = ALL_CLEANERS.find((c: any) => String(c.city || '').toLowerCase().includes(low));
+      const cl = ALL_CLEANERS.find((c: any) => normText(c.city).includes(normText(name)));
       if (cl?.lat && cl?.lng) coords = { lat: cl.lat, lng: cl.lng };
     }
     if (coords) {
@@ -5040,6 +5403,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const [chatWith,   setChatWith]   = useState<any>(null);
   const [drawer,     setDrawer]     = useState(false);
   const [userCoords,    setUserCoords]    = useState<{ lat: number; lng: number } | null>(null);
+  // userCoords is the address on the profile, not where the phone is: distances
+  // are measured from it, and no "I am here" dot is drawn (24.12.2026).
+  const [coordsAreHome, setCoordsAreHome] = useState(false);
   // דגל רינדור לסמן המיקום — חייב להתחיל true כדי שה-View ייצויר ויופיע באנדרואיד
   const [dotTracks,     setDotTracks]     = useState(true);
   const [tracksMarkers, setTracksMarkers] = useState(true); // ביצועי מפה — מפסיק לעקוב אחרי טעינת הסמנים
@@ -5091,31 +5457,23 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const [showFilterCitySugg, setShowFilterCitySugg] = useState(false);
   // התמקדות במפה כשבוחרים עיר בסינון
   useEffect(() => { if (filterCity.trim()) focusCityRef.current(filterCity.trim()); }, [filterCity]);
+  // The towns to offer while one is typed, in the search and in the filter: by
+  // any of a town's names and spellings, each once (lib/search suggestTowns),
+  // then a provider's own town the table does not hold. In the screen's language
+  // (Ofek, 7.11.2026: it stayed Hebrew after the language changed); both read a
+  // translated name too — resolvePlace below.
+  const townsTyped = (text: string): string[] => {
+    const nq = normText(text);
+    if (!nq) return [];
+    const unlisted = ALL_CLEANERS.map((c: any) => townShown(c.city)).filter(c => !!c && !CITY_COORDS[c] && normText(c).includes(nq));
+    return Array.from(new Set([...suggestTowns(text, CITY_COORDS), ...unlisted])).slice(0, 6).map(c => cityOf(t, c));
+  };
   // חישוב הצעות ערים לשדה הסינון
   const computeFilterCitySugg = (text: string) => {
     setFilterCity(text);
-    const q = text.trim().toLowerCase();
-    if (q.length < 1) { setFilterCitySugg([]); setShowFilterCitySugg(false); return; }
-    const names = Array.from(new Set([
-      ...ALL_CLEANERS.map((c: any) => String(c.city || '')),
-      ...Object.keys(CITY_COORDS),
-    ])).filter(Boolean);
-    // Found by any of a town's names and offered in the screen's language
-    // (Ofek, 7.11.2026: it stayed Hebrew after the language changed). The
-    // filter reads a translated name too — resolvePlace below.
-    const nq = normText(text);
-    const seen = new Set<string>();
-    const matches = names
-      .map(c => ({ shown: cityNameOf(c) || c, keys: [c, ...cityAllNames(c)].map(n => normText(n)).filter(Boolean) }))
-      .filter(m => !!nq && m.keys.some(k => k.includes(nq)))
-      .filter(m => (seen.has(m.shown) ? false : (seen.add(m.shown), true)));
-    matches.sort((a, b) => {
-      const ap = a.keys.some(k => k.startsWith(nq)) ? 0 : 1;
-      const bp = b.keys.some(k => k.startsWith(nq)) ? 0 : 1;
-      return ap !== bp ? ap - bp : a.shown.localeCompare(b.shown, lang);
-    });
-    setFilterCitySugg(matches.slice(0, 6).map(m => m.shown));
-    setShowFilterCitySugg(matches.length > 0);
+    const towns = townsTyped(text);
+    setFilterCitySugg(towns);
+    setShowFilterCitySugg(towns.length > 0);
   };
 
   // תפקיד המשתמש
@@ -5213,6 +5571,20 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // lists — so no urgent request rings her, and a banner asks her for her
   // address (Ofek, 22.12.2026). False until her profile has been read.
   const [myPlaceUnknown, setMyPlaceUnknown] = useState(false);
+  // She has set no price at all, so nobody can book her: a strip as the one
+  // above says so (24.12.2026). False until her profile has been read.
+  const [myPriceMissing, setMyPriceMissing] = useState(false);
+  // What the user document answered while there is no role, and the four seconds
+  // it is given (lib/noRole). `roleTry` asks again.
+  const [roleAnswer, setRoleAnswer] = useState<{ exists: boolean; fromCache: boolean } | null>(null);
+  const [roleWaited, setRoleWaited] = useState(false);
+  const [roleTry, setRoleTry] = useState(0);
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    if (visitor || myRole !== null) return;
+    const id = setTimeout(() => setRoleWaited(true), ROLE_WAIT_MS);
+    return () => clearTimeout(id);
+  }, [visitor, myRole, roleTry]);
   // מה שהחלון הקופץ של בקשה דחופה צריך לדעת על המנקה עצמה. ref ולא state: המאזין
   // לבקשות מוקם פעם אחת, ו-state בתוכו היה נשאר בערך של רגע ההקמה.
   const myUrgentProfileRef = useRef<ReachProfile & { availability: unknown; availabilitySet: boolean; coords: { lat: number; lng: number } | null }>(
@@ -5284,7 +5656,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               promptEndJob(b.id);
             } catch (err) {
               logError('home:endPopup', err);
-              Alert.alert(t.error, t.updateStatusError);
+              Alert.alert('', trNow(notSavedText(err) || 'saveFailedMsg'));
               endPromptOpen.current = false;
             }
           },
@@ -5698,7 +6070,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const [urgentPhotos,    setUrgentPhotos]    = useState<string[]>([]);
   const [urgentNotes,     setUrgentNotes]     = useState('');
   const [urgentPhotoBusy, setUrgentPhotoBusy] = useState(false);   // a photo still on its way — hold the send
-  const [urgentMaxPrice,  setUrgentMaxPrice]  = useState(80); // סכום מקסימלי לשעה — מסנן מנקים בטווח
+  const [urgentMaxPrice,  setUrgentMaxPrice]  = useState(80); // המחיר לשעה שהלקוח ישלם — מסנן מנקים בטווח
   const [urgentSending,   setUrgentSending]   = useState(false);
   const [urgentWaiting,   setUrgentWaiting]   = useState(false);
   const [urgentRequestId, setUrgentRequestId] = useState<string|null>(null);
@@ -5707,21 +6079,15 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // is agreed there, not by editing the request.
   const [urgentFoundUid, setUrgentFoundUid] = useState('');
   const [urgentSavedAddresses, setUrgentSavedAddresses] = useState<SavedAddress[]>([]);
-  // ✏️ מושך את הבקשה ושולח אותה מתוקנת. לנותני השירות זו אותה בקשה עם פרטים
-  // אחרים, לא קריאה שנייה: מי שכבר קיבל עליה התראה לא מקבל עוד אחת — השינוי
-  // פשוט מופיע בבקשה. כאן נשמר, מרגע ה-✏️ ועד השליחה, מי כבר קיבל.
-  //
-  // רק עריכה מחזיקה פוש. ההקשר חי בדיוק מה-✏️ ועד שהטופס נסגר: בקשה שנשלחת
-  // מאותו טופס היא הבקשה המתוקנת, וכל בקשה אחרת — גם דקה אחרי שהטופס נסגר —
-  // היא בקשה חדשה שמצלצלת לכולם. גרסה קודמת החזיקה אותו חצי שעה גם אחרי
-  // סגירה, ולקוח שלחץ ✏️, סגר, ושלח בקשה חדשה — לא צלצל לאף אחד.
-  const urgentEditCtx = useRef<UrgentEditContext | null>(null);
-  // A second tap on ✏️ — while the first is still running, or queued before the
-  // card disappears — found the request already cancelled by the first and
-  // announced "a provider already took it" over the reopened form. (Declared
-  // here, ahead of the listener that reads them.)
+  // ✏️ פותח את הטופס על הבקשה שבחוץ, והיא נשארת בחוץ עד שהמתוקנת נשלחת במקומה
+  // (replaceUrgentRequest); סגירה בלי שליחה משאירה אותה כמו שהיא (אופק,
+  // 24.12.2026). לנותני השירות זו אותה בקשה עם פרטים אחרים, לא קריאה שנייה: מי
+  // שכבר קיבל עליה התראה לא מקבל עוד אחת — השינוי פשוט מופיע בבקשה.
+  const [urgentEditing, setUrgentEditing] = useState(false);   // הטופס פתוח על הבקשה שבחוץ
+  // מה-✏️ ועד שהטופס נסגר, או עד שיש תשובה לשליחה שלא ענו עליה.
+  const urgentEdit = useRef<UrgentEdit | null>(null);
+  // ✏️ is reading the request. Put back by the listener when it is taken, or over: nothing is left to edit.
   const urgentEditBusy = useRef(false);
-  const urgentEditedId = useRef<string | null>(null);
   // "עריכה או ביטול" on the waiting request's row in the client's bookings
   // (app/profile.tsx) asked for the urgent window: when, and whether the
   // request has been read again since. Null: nothing is asked.
@@ -5743,6 +6109,24 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // A visitor ('/') has no request out.
     if (at && !visitor) setUrgentAsk({ at, read: false });
   }, [visitor]));
+  // The two pushes about a request nobody has taken (lib/urgentNews, 24.12.2026):
+  // near its hour the waiting card opens and says what can still be done; past
+  // it, the "when" card says so and offers another hour. As it does when the
+  // request ends with this screen in front: the card went with no word.
+  const [urgentStill, setUrgentStill] = useState(false);
+  const [urgentEnded, setUrgentEnded] = useState(false);
+  useFocusEffect(useCallback(() => {
+    if (visitor || myRole !== 'client') return;
+    const take = () => {
+      const news = takeUrgentNews(Date.now());
+      if (!news) return;
+      cameForElse.current = true;
+      if (news === 'wait') { setUrgentStill(true); setUrgentAsk({ at: Date.now(), read: false }); }
+      else { setUrgentEnded(true); flatListRef.current?.scrollToOffset({ offset: 0, animated: true }); }
+    };
+    take();
+    return onUrgentNews(take);
+  }, [visitor, myRole]));
   // Not for ever (URGENT_WAIT_ASK_MS): whatever it is waiting for — the read,
   // a window of the queue still up, a gate — the ask is let go, so the window
   // never opens by itself long after the button was pressed.
@@ -5774,7 +6158,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const urgentSheetOpen = useRef(false);
   useEffect(() => {
     urgentSheetOpen.current = urgentOpen;
-    if (!urgentOpen) urgentEditCtx.current = null;
+    if (urgentOpen) return;
+    urgentEditBusy.current = false;
+    if (urgentEdit.current) urgentEdit.current.open = false;
+    if (!urgentEdit.current?.press && !urgentEdit.current?.heard && !urgentSendingNow.current) urgentEdit.current = null;
   }, [urgentOpen]);
 
   // ── הזמנות קודמות — חזרה על הזמנה קודמת ───────────────────────────────────
@@ -5803,23 +6190,20 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     setUrgentHours(undefined); setUrgentRooms(undefined);
   };
 
-  // בקשה שנגמרה — פגה, בוטלה או נמשכה לעריכה — נמחקת, החלק הפרטי (כתובת
-  // וטלפון) קודם: אחרי שהבקשה עצמה איננה, החוקים כבר לא יודעים של מי הוא. כך
-  // עושים האתר וה"ניקוי" שבפרופיל; ביטול ו-✏️ כאן רק סימנו `cancelled` והשאירו
-  // את המסמך ואת הכתובת לתמיד. רק בקשה שעדיין פתוחה (או שכבר סומנה כגמורה):
-  // נבדק בטרנזקציה, כדי לא לדרוס בקשה שנותן שירות לקח בינתיים.
-  const removeUrgentRequest = async (id: string) => {
-    const ref = doc(db, 'urgentRequests', id);
-    try {
-      await runTransaction(db, async (tx) => {
-        const cur = await tx.get(ref);
-        if (!cur.exists()) return;
-        const st = String((cur.data() as any)?.status ?? '');
-        if (st !== 'open' && st !== 'cancelled' && st !== 'expired') return;
-        tx.delete(urgentDetailsRef(id));
-        tx.delete(ref);
-      });
-    } catch (err) { logError('home:urgentRemove', err); }
+  // The request as it was last read, for "another hour" once nobody took it: the
+  // form comes back as it was sent, with only the hour to choose (as on the website).
+  const lastUrgentRef = useRef<{ id: string; sent: any; address: string } | null>(null);
+  const urgentAgainRef = useRef(false);
+  /** The form as a request was sent, but for its day and hour. */
+  const fillUrgentForm = (sent: any, address: string) => {
+    setUrgentHours(Number(sent?.hours) > 0 ? Number(sent.hours) : FORM_HOURS);
+    if (typeof sent?.serviceType === 'string' && sent.serviceType) setUrgentServiceTypes(sent.serviceType.split(' + ').filter(Boolean));
+    setUrgentRooms(roomsOf(sent?.rooms));
+    if (typeof sent?.paymentMethod === 'string' && sent.paymentMethod) setUrgentPayment(sent.paymentMethod);
+    if (Number(sent?.maxPrice) > 0) setUrgentMaxPrice(Number(sent.maxPrice));
+    if (address) setUrgentAddress(address);
+    setUrgentPhotos(jobPhotosOf(sent?.photos));
+    setUrgentNotes(typeof sent?.publicNotes === 'string' ? sent.publicNotes : '');
   };
 
   // ── המאזין לבקשה שבחוץ ────────────────────────────────────────────────────
@@ -5838,10 +6222,47 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       urgentUnsubRef.current = null;
       if (urgentExpiryTimer.current) { clearTimeout(urgentExpiryTimer.current); urgentExpiryTimer.current = null; }
     };
+    // Its address is in the private half, which goes with it: read while it is there.
+    if (lastUrgentRef.current?.id !== id) {
+      const last: NonNullable<typeof lastUrgentRef.current> = { id, sent: null, address: '' };
+      lastUrgentRef.current = last;
+      getDoc(urgentDetailsRef(id)).then(d => { last.address = String((d.data() as any)?.address ?? ''); }).catch(() => {});
+    }
+    // When it stops waiting, as last read: one that is gone after it was not called off, its time was up.
+    let endsAt: number | null = null;
+    const endOf = (d: any): number | null => {
+      const ends = [expiryOf(d), slotOf(d)].filter((x): x is number => x !== null);
+      return ends.length ? Math.min(...ends) : null;
+    };
+    const itsTimeCame = () => endsAt !== null && Date.now() >= endsAt;
+    /** It is over, and nobody has it. `nobody`: its time came. */
+    const over = (nobody: boolean, looked = false) => {
+      const edit = urgentEdit.current;
+      if (edit && (edit.press || edit.open) && !looked) {
+        // A send of his own that no answer came to may be what ended it, or his
+        // other phone, with the corrected one in its place: looked for.
+        edit.heard = () => over(nobody, true);
+        if (!urgentSendingNow.current) void findUrgentSent(edit);
+        return;
+      }
+      // The window makes way for the "when" card, which says it. Not the form ✏️ has up.
+      if (nobody) setUrgentEnded(true);
+      if (nobody && !edit?.open) setUrgentOpen(false);
+      urgentEditBusy.current = false;
+      urgentEdit.current = null;
+      setUrgentEditing(false);
+      setUrgentStill(false);
+      setUrgentWaiting(false);
+      setUrgentRequestId(null);
+      // The form comes back from under the waiting card: start it afresh. The one
+      // ✏️ has up stays as he left it, and is a new request from here on.
+      if (!edit?.open) { urgentTimeDefaults(); resetUrgentChoices(); }
+    };
     const unsub = onSnapshot(
       doc(db, 'urgentRequests', id),
       snap => {
         const d: any = snap.data();
+        if (d?.status === 'open' && lastUrgentRef.current?.id === id) lastUrgentRef.current.sent = d;
         if (d?.status === 'open') setUrgentWaitSlot({ id, dateStr: String(d.dateStr || ''), startTime: String(d.startTime || '') });
         if (d?.status === 'taken') {
           // No Alert here. A cleaner taking the request in this app confirms the
@@ -5852,33 +6273,36 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           // shows the name while the sheet is open.
           // החלון סגור (חזרו למסך הראשי אחרי השליחה): ההודעה מגיעה בפוש ובפופאפ
           // האישור, ופתיחה חוזרת מראה טופס חדש — לא כרטיס "נמצא".
-          setUrgentFoundName(urgentSheetOpen.current ? (d.takenByName || '') : '');
+          setUrgentFoundName(urgentSheetOpen.current ? (d.takenByName || t.cleanerLabel || 'נותן שירות') : '');
           setUrgentFoundUid(String(d.takenByUid || d.takenBy || ''));
+          setUrgentStill(false);
           setUrgentWaiting(false);
+          // Over the form ✏️ has up too: said at once, and nothing is left to edit.
+          urgentEditBusy.current = false;
+          if (urgentEdit.current) { urgentEdit.current = null; setUrgentPhotos([]); setUrgentNotes(''); }
+          setUrgentEditing(false);
           if (!urgentSheetOpen.current) resetUrgentChoices();
           stop();
         } else if (!snap.exists() || d?.status === 'expired' || d?.status === 'cancelled') {
           // Gone — deleted counts too (the website and the profile's sweep
           // delete a lapsed request; the card used to wait on it for ever).
-          setUrgentWaiting(false);
-          setUrgentRequestId(null);
-          // The form comes back from under the waiting card: start it afresh
-          // — unless this is ✏️ withdrawing the request, which brings the
-          // form back as it was sent (handleEditUrgent).
-          if (!urgentEditBusy.current && urgentEditedId.current !== id) { urgentTimeDefaults(); resetUrgentChoices(); }
+          // 'expired' too: the website writes it when he calls the request off, edits it
+          // or books a provider in its place, days before its hour (24.12.2026).
+          if (endsAt === null && d) endsAt = endOf(d);
+          over(d?.status !== 'cancelled' && itsTimeCame());
           stop();
         } else if (d?.status === 'open' && urgentUnsubRef.current === unsub && !urgentExpiryTimer.current) {
           // Nobody took it and its time is up — its two hours, or the hour it
           // asked for, whichever comes first (isUrgentRequestLive stops showing
           // it at either). It stops waiting then, not whenever something else
           // next happens to touch the document.
-          const ends = [expiryOf(d), slotOf(d)].filter((x): x is number => x !== null);
-          if (ends.length) {
+          endsAt = endOf(d);
+          if (endsAt !== null) {
             urgentExpiryTimer.current = setTimeout(() => {
               urgentExpiryTimer.current = null;
               if (urgentUnsubRef.current !== unsub) return;
               void removeUrgentRequest(id);
-            }, Math.max(0, Math.min(...ends) - Date.now()) + 1000);
+            }, Math.max(0, endsAt - Date.now()) + 1000);
           }
         }
       },
@@ -5892,9 +6316,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         // (20.12.2026). Signing out is denied the same way, and needs nothing.
         if ((err as { code?: string })?.code === 'permission-denied' && auth.currentUser) {
           if (urgentExpiryTimer.current) { clearTimeout(urgentExpiryTimer.current); urgentExpiryTimer.current = null; }
-          setUrgentWaiting(false);
-          setUrgentRequestId(null);
-          if (!urgentEditBusy.current && urgentEditedId.current !== id) { urgentTimeDefaults(); resetUrgentChoices(); }
+          over(itsTimeCame());
         }
       },
     );
@@ -5937,7 +6359,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   //  - none is (taken or lapsed on the way here): the ask has nothing to open;
   //  - the read failed: the ask stands on what this screen already knows, as a
   //    press on its own waiting line would.
-  // Not while one is being sent or ✏️ is under way, nor with the window open:
+  // Not while one is being sent, nor with the window open (✏️ included):
   // the screen is ahead of the read then, and the ask has nothing to add.
   useEffect(() => {
     if (!urgentAsk || urgentAsk.read || myRole !== 'client') return;
@@ -5950,7 +6372,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     readUrgentWait(uid)
       .then(live => {
         if (!alive) return;
-        if (urgentSendingNow.current || urgentEditBusy.current || urgentSheetOpen.current || !live) { settle(false); return; }
+        if (urgentSendingNow.current || urgentSheetOpen.current || !live) { settle(false); return; }
         setUrgentRequestId(live.id);
         setUrgentWaiting(true);
         watchUrgentRequest(live.id);
@@ -5960,14 +6382,14 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     return () => { alive = false; };
   }, [urgentAsk, myRole]);
 
-  // Every way the sheet closes except sending. ✏️ withdraws the request before
-  // anything is sent in its place, so closing the form then leaves the client
-  // with no request out — and nothing used to say so.
+  // Every way the sheet closes except sending: back to the main screen, and
+  // nothing is said (Ofek, 24.12.2026). A request being edited is out as it was,
+  // on its waiting line there.
   const closeUrgentSheet = () => {
-    if (urgentEditCtx.current && !urgentWaiting && !urgentSendingNow.current) {
-      Alert.alert('', (t as any).urgentEditAbandoned ?? 'הבקשה הקודמת בוטלה ולא נשלחה מחדש. כדי להזמין ניקיון דחוף, שלח/י בקשה חדשה.');
-    }
     if (!urgentWaiting) setUrgentFoundName('');
+    // The request has them; the next form starts without, as after sending.
+    if (urgentEdit.current?.open) { setUrgentPhotos([]); setUrgentNotes(''); }
+    setUrgentEditing(false);
     setUrgentTried(false);
     setUrgentOpen(false);
   };
@@ -5978,29 +6400,30 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // נלקחה בזמן שהחלון היה סגור: ההודעה על כך כבר הגיעה (פוש ופופאפ האישור).
     // מסך "ממתינה" מוצג רק כל עוד אף נותן שירות לא לקח — אחרת טופס חדש.
     if (!urgentWaiting && urgentFoundName) setUrgentFoundName('');
-    // בקשה כבר בחוץ: הטופס עדיין מחזיק את מה שנשלח, ו-✏️ מחזיר אותו לתיקון.
-    // האיפוס שלמטה רץ בכל פתיחה, ולכן ✏️ הציג "היום, השעה הקרובה, שעתיים"
-    // במקום מה שנשלח — ושליחה חוזרת שידרה שעה אחרת.
+    // בקשה כבר בחוץ: מוצג כרטיס ההמתנה, ו-✏️ ממלא את הטופס ממנה (handleEditUrgent).
     if (urgentWaiting) {
       getSavedAddresses().then(setUrgentSavedAddresses).catch(() => {});
       return;
     }
+    const again = urgentAgainRef.current && lastUrgentRef.current?.sent ? lastUrgentRef.current : null;
+    urgentAgainRef.current = false;
     // טען כתובות שמורות + כתובת ראשית
     getSavedAddresses().then(addrs => {
       setUrgentSavedAddresses(addrs);
       const primary = addrs.find(a => a.isPrimary) || addrs[0];
-      if (primary) setUrgentAddress(primary.address);
+      if (primary && !again?.address) setUrgentAddress(primary.address);
     }).catch(() => {});
     // אמצעי תשלום אחרון
     SecureStore.getItemAsync('last_payment_method').then(pay => {
-      if (pay) setUrgentPayment(pay as any);
+      if (pay && !again?.sent.paymentMethod) setUrgentPayment(pay as any);
     }).catch(() => {});
     urgentTimeDefaults();
+    if (again) fillUrgentForm(again.sent, again.address);
     // Opened from the "when" card's purple row: its day, hour and length, over
     // the defaults above (21.12.2026). Any other opening starts from those.
     const pre = urgentPresetRef.current;
     urgentPresetRef.current = null;
-    if (pre) { setUrgentDate(pre.date); setUrgentHour(pre.h); setUrgentHours(pre.n); }
+    if (pre) { setUrgentDate(pre.date); setUrgentHour(pre.h); if (pre.n || !again) setUrgentHours(pre.n); }
   }, [urgentOpen]);
 
 
@@ -6064,7 +6487,19 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     else if (!urgentAddrOk) urgentScrollRef.current?.scrollTo({ y: Math.max(0, urgentAddrYRef.current - 8), animated: true });
   };
 
+  /** The form as it stands, to tell whether anything on it was changed since ✏️ filled it. */
+  const urgentForm = () => JSON.stringify([urgentDate, urgentHour, urgentHours, [...urgentServiceTypes].sort(), urgentRooms ?? null,
+    urgentPayment, urgentMaxPrice, urgentAddress.trim(), urgentPhotos, urgentNotes.trim()]);
+  useEffect(() => {
+    if (urgentEditing && urgentEdit.current && !urgentEdit.current.press) urgentEdit.current.form = urgentForm();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urgentEditing]);
+
   const handleSendUrgent = async () => {
+    const edit = urgentEditing ? urgentEdit.current : null;
+    const form = edit ? urgentForm() : '';
+    // Nothing was changed: the request that is out is the one he wants.
+    if (edit && !edit.press && form === edit.form) { closeUrgentSheet(); return; }
     if (urgentServiceTypes.length === 0)
       return Alert.alert(t.error, (t as any).selectServiceTypeMulti ?? 'בחר/י סוג שירות');
     if (!urgentAddress.trim() || urgentAddress.trim().length < 5)
@@ -6097,10 +6532,15 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     SecureStore.setItemAsync('last_payment_method', urgentPayment).catch(() => {});
     setUrgentSending(true);
     urgentSendingNow.current = true;
+    // From here on the press before this one is not the one that counts, and the
+    // end of the request is not "over" until this one has its answer.
+    const before = edit?.press ?? '';
+    if (edit && urgentEdit.current) urgentEdit.current.press = 'next';
+    // Nothing more is said of a send he has called off, or once the found card is up (watchUrgentRequest).
+    const noNews = () => !!edit && (edit.press === 'off' || (edit.open && urgentEdit.current !== edit));
     try {
       const uid = auth.currentUser?.uid;
       if (!uid) { urgentSendingNow.current = false; setUrgentSending(false); return; }
-      const editCtx = liveUrgentEdit(urgentEditCtx.current, uid);
       let clientName = 'לקוח';
       // Where the JOB is, not where the phone is. The request was placed at the
       // phone's GPS fix — or at a fixed point in Tel Aviv when location was off
@@ -6123,12 +6563,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // provider in Jaffa with a 5 km range never rang for a job in "תל אביב".
       // Not found, or not in time: the town's point, as before.
       const jobStreet = jobTown ? await lookUpStreet(urgentAddress, jobCity, jobTown, asApp) : null;
-      let jobAt: { lat: number; lng: number } | null = jobStreet ?? jobTown ?? userCoords;
+      let jobAt: { lat: number; lng: number } | null = jobStreet ?? jobTown ?? (coordsAreHome ? null : userCoords);
       // Rounded as every public position, once: the point the request stores is
       // the one each provider's range is measured from — here, on the website,
       // in her own app's window and on the server alike.
       if (jobAt) jobAt = { lat: publicCoord(jobAt.lat), lng: publicCoord(jobAt.lng) };
-      setUrgentFoundName('');   // a new request: the last one's "found" card is over
+      if (!edit) setUrgentFoundName('');   // a new request: the last one's "found" card is over
       try {
         const snap = await getDoc(doc(db, 'users', uid));
         clientName = snap.data()?.name || 'לקוח';
@@ -6146,9 +6586,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       const mm = urgentHour % 1 === 0.5 ? '30' : '00';
 
       // מניעת בקשה דחופה כפולה — כולל עבודה שכבר פורסמה לאותו תאריך+שעה
-      if (await hasClashingRequest(uid, dateStr, `${hh}:${mm}`, urgentHours)) {
+      if (await hasClashingRequest(uid, dateStr, `${hh}:${mm}`, urgentHours, edit ? [edit.id, edit.newId] : [])) {
         urgentSendingNow.current = false; setUrgentSending(false);
-        Alert.alert('', (t as any).jobDupMsg ?? 'כבר פרסמת/הזמנת ניקיון לתאריך ולשעה האלה — בחר/י שעה אחרת.');
+        if (!noNews()) Alert.alert('', (t as any).jobDupMsg ?? 'כבר פרסמת/הזמנת ניקיון לתאריך ולשעה האלה — בחר/י שעה אחרת.');
         return;
       }
 
@@ -6161,10 +6601,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // the same write. An open request is readable by every signed-in account
       // — that is what a broadcast is — and it carried the full address and
       // this phone's exact GPS fix. See lib/bookingDetails urgentDetailsRef.
-      const reqRef = doc(collection(db, 'urgentRequests'));
-      const reqBatch = writeBatch(db);
-      reqBatch.set(urgentDetailsRef(reqRef.id), { address: urgentAddress.trim(), phone: await ownPhone(uid) });
-      reqBatch.set(reqRef, {
+      const details = { address: urgentAddress.trim(), phone: await ownPhone(uid) };
+      const request = {
         clientUid: uid, clientName,
         // The city alone, as the website writes it: the booking a claim makes
         // copies it, and without it every urgent booking had no city at all.
@@ -6190,19 +6628,89 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         createdAt: new Date().toISOString(),
         expiresAt,
         notifiedCleaners: [],
-        // An edit of an earlier request: which one, the ids it has had (a push
-        // for an older version leads here — profile.tsx acceptReqId), and who
-        // was already alerted, so their app does not pop it up again either.
-        ...(editCtx ? { editOf: editCtx.chain[editCtx.chain.length - 1], editChain: editCtx.chain, alertedBefore: editCtx.alerted } : {}),
-      });
-      await reqBatch.commit();
-      setUrgentRequestId(reqRef.id);
+      };
+      if (edit) {
+        let told: Promise<void> | undefined;
+        const now = await replaceUrgentRequest(edit, form, request, details, (id, r) => { told = urgentReplaced(edit, id, r); });
+        if (!now) { if (!noNews()) closeUrgentSheet(); }   // called off: what is open by now is another form
+        else if (edit.press === request.createdAt) await (told ?? urgentReplaced(edit, now.id, now.r));   // or called off meanwhile
+      } else {
+        const reqRef = doc(collection(db, 'urgentRequests'));
+        const reqBatch = writeBatch(db);
+        reqBatch.set(urgentDetailsRef(reqRef.id), details);
+        reqBatch.set(reqRef, request);
+        // Said when it waits for a connection; the form stays shut till the answer.
+        await keepUnsent({ uid, path: 'urgentRequests', id: reqRef.id, name: '', date: dateStr, time: `${hh}:${mm}` });
+        await withSlowNotice(SAVE_WAIT_MS, reqBatch.commit(), () => Alert.alert('', trNow('bookNoNet')))
+          .finally(() => dropUnsent(reqRef.id));
+        await urgentIsOut(reqRef.id, request);
+      }
+    } catch (err: any) {
+      // הבקשה לא נשלחה: בלי זה הספינר נעצר בשקט והטופס נשאר כאילו כלום.
+      const taken = err?.message === 'URGENT_TAKEN';
+      if (!taken) logError('home:urgentSend', err);
+      const why = notSavedText(err);
+      if (!noNews()) Alert.alert(taken || why ? '' : t.error, taken
+        ? ((t as any).urgentEditTakenMsg ?? 'נותן שירות כבר לקח את הבקשה, ולכן אי אפשר לערוך אותה.')
+        : why ? trNow(why) : (t as any).errUrgentSendFailed ?? 'שגיאה בשליחת הבקשה');
+    } finally {
+      urgentSendingNow.current = false;
+      setUrgentSending(false);
+      if (edit?.press === 'next') edit.press = before;   // it did not get as far as the save
+      // The one it was to replace was heard to be over meanwhile, and no answer came: is the new one there?
+      if (edit?.heard && urgentEdit.current === edit) void findUrgentSent(edit);
+    }
+  };
+
+  /** The corrected request is out: from the answer to its press, or found when the connection was back. Once for each. */
+  const urgentReplaced = async (edit: UrgentEdit, id: string, r: any) => {
+    if (edit.known === r.createdAt || auth.currentUser?.uid !== r.clientUid) return;
+    edit.known = r.createdAt;
+    if (urgentEdit.current === edit) urgentEdit.current = null;
+    if (id !== edit.id) void removeUrgentRequest(edit.id);
+    await urgentIsOut(id, r);
+  };
+
+  /** The request being edited is over: is the corrected one in its place, from a send of his that no answer came to, or from his other phone? */
+  const findUrgentSent = async (edit: UrgentEdit) => {
+    const read = (id: string) => getDocFromServer(doc(db, 'urgentRequests', id)).then(s => {
+      const r: any = s.data();
+      return r?.status === 'open' || r?.status === 'taken' ? { id, r } : null;
+    }, goneIfRefused);
+    // Or, corrected twice, the one of the press before (replaceUrgentRequest).
+    const there = await read(edit.newId).then(x => x ?? read(edit.id))
+      .then(x => x ?? urgentInPlaceOf(auth.currentUser?.uid ?? '', edit.id)).catch(() => undefined);
+    // Another press has it in hand, or it was called off.
+    if (urgentEdit.current !== edit || urgentSendingNow.current || edit.press === 'off') return;
+    if (there === undefined) { setTimeout(() => { if (urgentEdit.current === edit) void findUrgentSent(edit); }, SAVE_WAIT_MS); return; }
+    if (there?.r.status === 'open' && there.r.createdAt in edit.presses) { void urgentReplaced(edit, there.id, there.r); return; }
+    if (there?.r.status === 'open') {
+      // From his other phone: the one the form corrects from here on, and the one that waits when it is closed.
+      Object.assign(edit, { id: there.id, press: '', heard: undefined });
+      if (!edit.open) urgentEdit.current = null;
+      setUrgentStill(false);
+      setUrgentRequestId(there.id);
+    }
+    if (there) { watchUrgentRequest(there.id); return; }
+    edit.press = '';
+    edit.heard?.();
+  };
+
+  /** The request is out: whoever it is for is alerted, and it waits on the home screen. */
+  const urgentIsOut = async (id: string, r: any) => {
+    try {
+      // The end of the one it was edited from is no news here.
+      urgentUnsubRef.current?.(); urgentUnsubRef.current = null;
+      setUrgentRequestId(id);
+      setUrgentStill(false); setUrgentEnded(false);
+      const editCtx = r.editOf ? urgentEditContext(id, r) : null;
+      const jobAt = typeof r.lat === 'number' && typeof r.lng === 'number' ? { lat: r.lat, lng: r.lng } : null;
 
       // ניקיון דחוף זמין בכל שעה (הוסרה הגבלת השעה)
       try {
         const nowHour = new Date().getHours();
         if (nowHour >= 24) { // לעולם לא — ההגבלה בוטלה
-          await updateDoc(doc(db,'urgentRequests', reqRef.id), { status: 'expired' });
+          await updateDoc(doc(db,'urgentRequests', id), { status: 'expired' });
           Alert.alert(t.urgentAfterHoursTitle, '');
           urgentSendingNow.current = false; setUrgentSending(false);
           return;
@@ -6212,7 +6720,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         const ring: string[] = []; // מתוך notified — מי שגם עובד/ת בשעות האלה
         // בטווח שהגדיר/ה, בתקציב ולא בעבודה באותה שעה — והטלפון מצלצל רק בשעות
         // שהוא/היא עובד/ת (lib/urgentReach, אותו קובץ באתר). השעות לפי ישראל.
-        const slot = { dateStr, startTime: `${hh}:${mm}`, hours: urgentHours, maxPrice: urgentMaxPrice };
+        const slot = { dateStr: r.dateStr, startTime: r.startTime, hours: r.hours, maxPrice: r.maxPrice };
         const nowIL = israelNow();
         for (const cd of cleanersSnap.docs) {
           const cData = cd.data();
@@ -6233,7 +6741,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         // בין 20:00 ל-08:00 לא מצלצלים לאף אחד (lib/urgentRequest urgentPushQuiet):
         // הבקשה כבר בלוח של כל המנקים, וזה הכל. השרת מחזיק באותו קו לפי שעון ישראל.
         const quiet = urgentPushQuiet(israelNow());
-        const reqDoc = doc(db,'urgentRequests', reqRef.id);
+        const reqDoc = doc(db,'urgentRequests', id);
         // מי שכבר קיבל התראה בגרסאות הקודמות נרשם מיד; מי שמקבל עכשיו — רק
         // אחרי שהשרת אישר שצלצל למישהו. פוש שנכשל לא "התריע" לאף אחד, ועריכה
         // אחריו היא ההתראה הראשונה שלהם, לא חזרה.
@@ -6243,7 +6751,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           await updateDoc(reqDoc, { notifiedCleaners: notified, pushedCleaners: urgentAlertedAfter(plan, editCtx, 0) });
         } catch (err) { logError('home:urgentNotified', err); }
         const alertedBefore = editCtx?.alerted.length ?? 0;
-        setUrgentAlertInfo({ id: reqRef.id, asked: plan.push.length, sent: null, skipped: 0, before: alertedBefore, quiet });
+        setUrgentAlertInfo({ id, asked: plan.push.length, sent: null, skipped: 0, before: alertedBefore, quiet });
         if (notified.length > 0) announceUrgentAlert(urgentAlertOutcome(plan.push.length, null, alertedBefore, 0, quiet));
         // הפוש עצמו — דרך שרת ההתראות, רק למי שעובד/ת ביום ובשעות האלה.
         // השרת קורא את הבקשה, בודק שהיא פתוחה ובחלון 07–22, ושהנמענים מנקים —
@@ -6251,12 +6759,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         // הוא מקבל עד 500 נמענים בבקשה (MAX_URGENT_RECIPIENTS ב-worker/notify.js).
         // לא ממתינים לו: הלקוח לא מחכה שטלפונים יצלצלו.
         if (plan.push.length && !quiet) {
-          void notify({ event: 'urgent', requestId: reqRef.id, recipients: plan.push })
+          void notify({ event: 'urgent', requestId: id, recipients: plan.push })
             .then(r => {
               const q = !!r.quiet;   // the server's clock had already passed 20:00
               // The server left everyone out as off duty right now: no phone to ring.
               const asked = r.offHours ? 0 : r.asked ?? plan.push.length;
-              setUrgentAlertInfo(cur => (cur && cur.id === reqRef.id ? { ...cur, asked, sent: r.sent, skipped: r.skipped, quiet: q } : cur));
+              setUrgentAlertInfo(cur => (cur && cur.id === id ? { ...cur, asked, sent: r.sent, skipped: r.skipped, quiet: q } : cur));
               announceUrgentAlert(urgentAlertOutcome(asked, r.sent, alertedBefore, r.skipped, q));
               return r.sent > 0 ? updateDoc(reqDoc, { pushedCleaners: urgentAlertedAfter(plan, editCtx, r.sent, r.reached) }) : undefined;
             })
@@ -6275,11 +6783,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         logError('home:write', err);
         // The request is out, but who to ring was never worked out: say that
         // no alert went, instead of a waiting card that implies one did.
-        setUrgentAlertInfo(cur => (cur && cur.id === reqRef.id ? cur : { id: reqRef.id, asked: 1, sent: 0, skipped: 0, before: 0 }));
+        setUrgentAlertInfo(cur => (cur && cur.id === id ? cur : { id, asked: 1, sent: 0, skipped: 0, before: 0 }));
         announceUrgentAlert('failed');
       }
 
-      urgentEditCtx.current = null;   // sent — whatever comes next is a new request
+      setUrgentEditing(false);
       setUrgentWaiting(true);
       // The card's choice is done with: the waiting line takes its place.
       setWhenPick(null); setWhenLen(null);
@@ -6292,104 +6800,75 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // בקשה ויצא לפני שמנקה ענתה השאיר מאזין חי, שקרא setState על עץ שכבר
       // אינו מורכב ופתח Alert מעל מסך אחר. אחרי התנתקות השאילתה גם נדחית
       // ע"י החוקים, ובלי onError הדחייה הזאת בלתי נראית.
-      watchUrgentRequest(reqRef.id);
-    } catch (err) {
-      // הבקשה לא נשלחה: בלי זה הספינר נעצר בשקט והטופס נשאר כאילו כלום.
-      logError('home:urgentSend', err);
-      Alert.alert(t.error, (t as any).errUrgentSendFailed ?? 'שגיאה בשליחת הבקשה');
-    }
-    urgentSendingNow.current = false;
-    setUrgentSending(false);
+      watchUrgentRequest(id);
+    } catch (err) { logError('home:urgentIsOut', err); }
   };
 
-  // ✏️ עריכה: הבקשה נשלחה אבל אף נותן שירות עוד לא לקח אותה — מבטלים אותה
-  // וחוזרים לטופס עם אותם פרטים, לתקן ולשלוח מחדש. מחדש ולא עדכון במקום: נותני
-  // השירות קיבלו פוש על הפרטים הישנים, והבקשה המתוקנת צריכה להגיע אליהם כחדשה.
-  // בטרנזקציה, כדי לא לבטל בקשה שנלקחה באותו רגע.
+  // ✏️ עריכה: הבקשה נשלחה ואף נותן שירות עוד לא לקח אותה — הטופס נפתח עם מה
+  // שנשלח, לתקן ולשלוח מחדש. כאן רק קוראים; הבקשה ממשיכה לחכות (urgentEditing).
   const handleEditUrgent = async () => {
-    if (!urgentRequestId || urgentEditBusy.current || urgentEditedId.current === urgentRequestId) return;
+    if (!urgentRequestId || urgentEditBusy.current) return;
+    const id = urgentRequestId;
     urgentEditBusy.current = true;
-    const ref = doc(db, 'urgentRequests', urgentRequestId);
-    let sent: any = null;
-    // The address is in the request's private half. Read before the request is
-    // withdrawn: the form holds it only if it is the form that sent it — after
-    // the app was reopened it does not, and ✏️ came back with an empty address.
-    const sentAddress = await getDoc(urgentDetailsRef(urgentRequestId))
-      .then(d => String((d.data() as any)?.address ?? ''))
-      .catch(() => '');
     try {
-      await runTransaction(db, async (tx) => {
-        const cur = await tx.get(ref);
-        const d: any = cur.data();
-        if (!cur.exists() || d?.status !== 'open') throw new Error('URGENT_TAKEN');
-        sent = d;
-        tx.update(ref, { status: 'cancelled' });
-      });
-    } catch (err: any) {
-      if (err?.message !== 'URGENT_TAKEN') logError('home:editUrgent', err);
-      Alert.alert('', err?.message === 'URGENT_TAKEN'
-        ? ((t as any).urgentEditTakenMsg ?? 'נותן שירות כבר לקח את הבקשה, ולכן אי אפשר לערוך אותה.')
-        : ((t as any).genericError ?? 'שגיאה — נסה שוב'));
-      return;
+      // As the listener last read it. The address is in the request's private half:
+      // the form holds it only if it is the form that sent it. With no answer
+      // nothing opens: a form on another address would be sent to that one.
+      const last = lastUrgentRef.current?.id === id ? lastUrgentRef.current : null;
+      const [sent, address] = await within(SAVE_WAIT_MS, Promise.all([
+        last?.sent ?? getDoc(doc(db, 'urgentRequests', id)).then(d => d.data()),
+        last?.address || getDoc(urgentDetailsRef(id)).then(d => String((d.data() as any)?.address ?? '')),
+      ]));
+      if (!urgentEditBusy.current) return;   // taken, over, or the window closed meanwhile
+      // One sent before, that no answer came to, is still the same edit; so is one whose request is over, while that is looked into.
+      if (!urgentEdit.current?.press && !urgentEdit.current?.heard) urgentEdit.current = { id, newId: newUrgentId(), form: '', presses: {}, press: '', known: '', open: true };
+      urgentEdit.current.open = true;
+      const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      urgentOpenedOn.current = new Date();   // "today" and "tomorrow" are said from now
+      if (sent?.dateStr === ymd(new Date())) setUrgentDate('today');
+      else if (sent?.dateStr === ymd(tomorrow)) setUrgentDate('tomorrow');
+      const hm = /^(\d{1,2}):(\d{2})$/.exec(String(sent?.startTime ?? ''));
+      if (hm) setUrgentHour(Number(hm[1]) + (hm[2] === '30' ? 0.5 : 0));
+      setUrgentAddress(address);   // '' too: never the address of another request
+      fillUrgentForm(sent, address);
+      setUrgentFoundName('');
+      setUrgentTried(false);
+      setUrgentEditing(true);
+    } catch (err) {
+      logError('home:editUrgent', err);
+      const why = notSavedText(err);
+      Alert.alert('', why ? trNow(why) : ((t as any).errGeneric ?? 'שגיאה — נסה שוב'));
     } finally {
       urgentEditBusy.current = false;
     }
-    urgentEditedId.current = urgentRequestId;
-    // Whoever was alerted about this request is not alerted again when the
-    // corrected one goes out.
-    // Only if the form is still up: ✏️ answered after the sheet was closed
-    // belongs to no form, and must not hold back the next request's push.
-    urgentEditCtx.current = urgentSheetOpen.current ? urgentEditContext(urgentRequestId, sent) : null;
-    // The form comes back as it was sent, read from the request itself: the
-    // photos were cleared on sending, and the rest is the record of what the
-    // providers were told. (The address is in the private half; the form still
-    // holds it.)
-    const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    if (sent?.dateStr === ymd(new Date())) setUrgentDate('today');
-    else if (sent?.dateStr === ymd(tomorrow)) setUrgentDate('tomorrow');
-    const hm = /^(\d{1,2}):(\d{2})$/.exec(String(sent?.startTime ?? ''));
-    if (hm) setUrgentHour(Number(hm[1]) + (hm[2] === '30' ? 0.5 : 0));
-    setUrgentHours(Number(sent?.hours) > 0 ? Number(sent.hours) : FORM_HOURS);
-    if (typeof sent?.serviceType === 'string' && sent.serviceType) setUrgentServiceTypes(sent.serviceType.split(' + ').filter(Boolean));
-    setUrgentRooms(roomsOf(sent?.rooms));
-    if (typeof sent?.paymentMethod === 'string' && sent.paymentMethod) setUrgentPayment(sent.paymentMethod);
-    if (Number(sent?.maxPrice) > 0) setUrgentMaxPrice(Number(sent.maxPrice));
-    if (sentAddress) setUrgentAddress(sentAddress);
-    setUrgentPhotos(jobPhotosOf(sent?.photos));
-    setUrgentNotes(typeof sent?.publicNotes === 'string' ? sent.publicNotes : '');
-    // Withdrawn and read: the document and its private half go (removeUrgentRequest).
-    void removeUrgentRequest(urgentRequestId);
-    setUrgentWaiting(false);
-    setUrgentRequestId(null);
-    setUrgentFoundName('');
   };
 
   const handleCancelUrgent = async () => {
     if (!urgentRequestId) return;
-    const id = urgentRequestId;
-    const ref = doc(db,'urgentRequests', id);
+    // An ✏️ sent with no answer: called off too, whatever became of it.
+    const sent = urgentEdit.current?.press ? { ...urgentEdit.current } : null;
+    if (sent) urgentEdit.current!.press = 'off';
     try {
-      // בטרנזקציה, כמו ✏️: נותן שירות יכול לקחת אותה באותו רגע, ועדכון רגיל דרס
-      // אותו — הלקוח ראה "בוטלה" והמנקה נשאר עם הזמנה. גם בלי רשת זה נכשל מיד,
-      // ולא נכתב בחזרה כשהיא חוזרת.
-      await runTransaction(db, async (tx) => {
-        const d: any = (await tx.get(ref)).data();
-        if (d?.status === 'taken') throw new Error('URGENT_TAKEN');
-        if (d?.status === 'open') tx.update(ref, { status: 'cancelled' });
-      });
+      for (const id of new Set([urgentRequestId, ...(sent ? [sent.id, sent.newId] : [])])) await cancelOwnUrgentRequest(id);
     } catch (err: any) {
+      // Not known to be off: what became of that ✏️ still counts.
+      if (sent && urgentEdit.current?.press === 'off') {
+        urgentEdit.current.press = sent.press;
+        if (urgentEdit.current.heard) void findUrgentSent(urgentEdit.current);
+      }
       if (err?.message === 'URGENT_TAKEN') {
         Alert.alert('', (t as any).urgentCancelTakenMsg ?? 'נותן שירות כבר לקח את הבקשה. אפשר לבטל את ההזמנה מהפרופיל.');
         return;
       }
       // בלי רשת הבקשה עדיין בחוץ — לא להעמיד פנים שבוטלה.
       logError('home:urgentCancel', err);
-      Alert.alert(t.error, (t as any).errGeneric ?? 'שגיאה — נסה שוב');
+      const why = notSavedText(err);
+      Alert.alert(why ? '' : t.error, why ? trNow(why) : (t as any).errGeneric ?? 'שגיאה — נסה שוב');
       return;
     }
-    void removeUrgentRequest(id);
+    urgentEdit.current = null;
     setUrgentWaiting(false);
     setUrgentRequestId(null);
     setUrgentFoundName('');
@@ -6522,9 +7001,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       snap => {
         const out = urgentBackOut(snap.exists() ? (snap.data() as any) : null);
         setCancelledRequest({ key: cancelledKey, out });
-        // Not over a request already on screen, one being sent, or the form of
-        // an ✏️ in progress — the card would cover it.
-        if (out === true && !urgentUnsubRef.current && !urgentSendingNow.current && !urgentEditCtx.current) {
+        // Not over a request already on screen, one being sent, or an ✏️ sent
+        // with no answer yet.
+        if (out === true && !urgentUnsubRef.current && !urgentSendingNow.current && !urgentEdit.current) {
           setUrgentFoundName('');   // the cleaner it named has just walked away
           setUrgentRequestId(cancelledReqId);
           setUrgentWaiting(true);
@@ -6550,9 +7029,17 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const cancelledBackEntry = cancelledPopup ? boardBack[cancelledPopup.id] : undefined;
   const cancelledUrgentOut = cancelledBack && !!cancelledReqId && cancelledOut === true;
   const canCancelPosting = cancelledBack && (!!cancelledBackEntry?.open || cancelledUrgentOut);
+  // The management called it off, not the provider (24.12.2026): said so.
+  const cancelledByAdmin = cancelledPopup?.cancelledBy === 'admin'
+    || (Array.isArray(cancelledPopup?.seriesGroup) && cancelledPopup.seriesGroup.some((v: any) => v.cancelledBy === 'admin'));
+  const cancelledAdminTitle = trNow('cancelledByMgmt', { name: cancelledPopup?.cleanerName ? ` — ${cancelledPopup.cleanerName}` : '' });
+  // …and with nothing to post again (an urgent booking whose request is over),
+  // the way to book somebody else is the form for another time. As on the website.
+  const bookOther = cancelledByAdmin && !!cancelledPopup && !cancelledPopup.seriesGroup && !cancelledBack && !canRepost(cancelledPopup);
   const cancelledSub = (() => {
     const tt = t as any;
     const notice = cancelledKind;
+    if (cancelledByAdmin) return notice === 'repost' || notice === 'replace' ? trNow('replaceExplain') : '';
     if (notice === 'repost') return tt.bookingCancelledPopupSub ?? 'נותן השירות ביטל את ההזמנה. אפשר לפרסם אותה מחדש ונותני שירות אחרים באזור יוכלו לקחת אותה.';
     // A direct booking: it can go on the board too, at the client's press, and
     // the sentence says what shows there (lib/bookingOrigin canRepost).
@@ -6586,21 +7073,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     setRemovingBack(true);
     try {
       if (back?.open) {
-        const ref = doc(db, 'bookings', back.id);
-        await runTransaction(db, async tx => {
-          const cur: any = (await tx.get(ref)).data();
-          if (!cur || cur.cleanerId || cur.open !== true || cur.status !== 'pending') throw new Error('JOB_TAKEN');
-          tx.update(ref, { status: 'cancelled', cancelledBy: 'client', cancelledAt: new Date().toISOString() });
-        });
+        await removeOwnOpenJob(back.id);
       } else {
         const reqId = String(cancelledReqId);
-        const ref = doc(db, 'urgentRequests', reqId);
-        await runTransaction(db, async tx => {
-          const d: any = (await tx.get(ref)).data();
-          if (d?.status === 'taken') throw new Error('URGENT_TAKEN');
-          if (d?.status === 'open') tx.update(ref, { status: 'cancelled' });
-        });
-        void removeUrgentRequest(reqId);
+        await cancelOwnUrgentRequest(reqId);
         if (urgentRequestId === reqId) { setUrgentWaiting(false); setUrgentRequestId(null); setUrgentFoundName(''); }
       }
       // Done is done: back to the home screen, no "cancelled — OK" on top
@@ -6613,7 +7089,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         Alert.alert('', (t as any).urgentCancelTakenMsg ?? 'נותן שירות כבר לקח את הבקשה. אפשר לבטל את ההזמנה מהפרופיל.');
       } else {
         logError('home:removeBoardBack', err);
-        Alert.alert(t.error, (t as any).errGeneric ?? 'שגיאה — נסה שוב');
+        const why = notSavedText(err);
+        Alert.alert(why ? '' : t.error, why ? trNow(why) : (t as any).errGeneric ?? 'שגיאה — נסה שוב');
       }
     } finally {
       setRemovingBack(false);
@@ -6629,7 +7106,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // private half — written together, so the two land together or not at all.
   // At the id the server writes its own copy at (lib/repostCopy, 21.12.2026),
   // so the job is never on the board twice: 'write' when it went up, 'server'
-  // when the server's copy is there, 'duplicate' when another of the client's.
+  // when the server's copy is there, 'duplicate' when the client's own is — by the
+  // press before this one, whose answer never came (24.12.2026). Throws when it is
+  // not known, no later than SAVE_WAIT_MS.
   const writeRepost = async (b: any, uid: string): Promise<'write' | 'server' | 'duplicate'> => {
     const types: string[] = Array.isArray(b?.serviceTypes) && b.serviceTypes.length
       ? b.serviceTypes
@@ -6673,14 +7152,17 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // The client's own, when the job reposted never carried one.
       phone: b?.phone || await ownPhone(uid),
     };
-    const slot = b?.id ? await writeRepostCopy(String(b.id), uid, job, details) : 'elsewhere';
+    const slot = b?.id ? await within(SAVE_WAIT_MS, writeRepostCopy(String(b.id), uid, job, details)) : 'elsewhere';
     if (slot !== 'elsewhere') return slot;
     // That id is taken by a copy cancelled since: under a new one, as before.
     const repostRef = doc(collection(db, 'bookings'));
     const repostBatch = writeBatch(db);
     repostBatch.set(repostRef, job);
     repostBatch.set(doc(db, 'bookings', repostRef.id, 'private', 'details'), details);
-    await repostBatch.commit();
+    // Said when it waits for a connection; the window stays shut till the answer, as a posting's form.
+    await keepUnsent({ uid, path: 'bookings', id: repostRef.id, name: '', date: job.bookingDate, time: job.startTime });
+    await withSlowNotice(SAVE_WAIT_MS, repostBatch.commit(), () => Alert.alert('', trNow('bookNoNet')))
+      .finally(() => dropUnsent(repostRef.id));
     return 'write';
   };
 
@@ -6694,12 +7176,20 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     let failed = 0;
     try {
       for (const v0 of g.seriesGroup) {
-        const v = v0.address ? v0 : { ...v0, ...(await fetchBookingDetails(v0.id)) };
-        const when = new Date(`${v.bookingDate || ''}T${v.startTime || ''}`);
+        const when = new Date(`${v0.bookingDate || ''}T${v0.startTime || ''}`);
         if (isNaN(when.getTime()) || when.getTime() <= Date.now()) continue;
-        if (await hasClashingRequest(uid, String(v.bookingDate), String(v.startTime), Number(v.hours) || 2)) continue;
-        // Already back on the board ('server', 'duplicate'): nothing to post.
-        try { if (await writeRepost(v, uid) === 'write') posted++; } catch (err) { failed++; logError('home:repostSeries', err); }
+        if (await hasClashingRequest(uid, String(v0.bookingDate), String(v0.startTime), Number(v0.hours) || 2, [repostCopyId(String(v0.id))])) continue;
+        try {
+          const v = v0.address ? v0 : { ...v0, ...(await readBookingDetails(v0.id)) };
+          // Put back by the server already: nothing to post. By the press before this one: posted.
+          if (await writeRepost(v, uid) !== 'server') posted++;
+        } catch (err) {
+          failed++;
+          logError('home:repostSeries', err);
+          // No connection: the window stays, and the next press goes on from here.
+          const why = notSavedText(err);
+          if (why) { Alert.alert('', trNow(why)); return; }
+        }
       }
       markCancelledSeen(g.seriesGroup.map((v: any) => v.id));
       dropCancelled(g.id);
@@ -6715,10 +7205,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // עברה את שתיהן ופרסמה את העבודה פעמיים.
     if (reposting) return;
     setReposting(true);
-    // הפופאפ מוזן מ-snapshot גולמי שלא עבר מיזוג, אז אין בו כתובת. פרסום מחדש
-    // כמו שהוא כתב פרטים ריקים, ומי שתפסה את העבודה החדשה קיבלה בלי רחוב.
-    if (b && !b.address && b.id) b = { ...b, ...(await fetchBookingDetails(b.id)) };
     try {
+      // הפופאפ מוזן מ-snapshot גולמי שלא עבר מיזוג, אז אין בו כתובת. פרסום מחדש
+      // כמו שהוא כתב פרטים ריקים, ומי שתפסה את העבודה החדשה קיבלה בלי רחוב.
+      if (b && !b.address && b.id) b = { ...b, ...(await readBookingDetails(b.id)) };
       const uid = auth.currentUser?.uid || '';
       const dateStr = String(b?.bookingDate || '');
       const startTime = String(b?.startTime || '');
@@ -6744,24 +7234,26 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         const copy: any = await getDoc(doc(db, 'bookings', repostCopyId(String(b.id)))).then(x => x.data()).catch(() => null);
         if (repostSlot(String(b.id), copy, uid) === 'server') return;
       }
-      const dup = () => Alert.alert('', (t as any).jobDupMsg ?? 'כבר פרסמת/הזמנת ניקיון לתאריך ולשעה האלה — בחר/י שעה אחרת.');
-      if (await hasClashingRequest(uid, dateStr, startTime, Number(b?.hours) || 2)) {
-        dup();
+      // Not his own copy of this very job: up by the press before this one, whose
+      // answer never came, it was read as another cleaning at that hour (24.12.2026).
+      if (await hasClashingRequest(uid, dateStr, startTime, Number(b?.hours) || 2, [repostCopyId(String(b?.id))])) {
+        Alert.alert('', (t as any).jobDupMsg ?? 'כבר פרסמת/הזמנת ניקיון לתאריך ולשעה האלה — בחר/י שעה אחרת.');
         return;
       }
       // Written at the id the server's copy has (lib/repostCopy): its copy
       // there a moment before answers as it does above.
       const slot = await writeRepost(b, uid);
       if (slot === 'server') return;
-      if (slot === 'duplicate') { dup(); return; }
       markCancelledSeen(b?.id);
       dropCancelled(b?.id);
       // "Again" only of a job that was on the board before (lib/bookingOrigin).
       Alert.alert('', bookingOrigin(b) === 'direct'
         ? ((t as any).replaceOkMsg ?? 'ההזמנה פורסמה — נותני שירות באזור שלך יראו אותה')
         : ((t as any).repostOkMsg ?? 'ההזמנה פורסמה מחדש — נותני שירות באזור שלך יראו אותה'));
-    } catch (_) {
-      Alert.alert(t.error, (t as any).repostErrMsg ?? 'הפרסום מחדש נכשל — נסה/י שוב');
+    } catch (err) {
+      logError('home:repost', err);
+      const why = notSavedText(err);
+      Alert.alert(why ? '' : t.error, why ? trNow(why) : (t as any).repostErrMsg ?? 'הפרסום מחדש נכשל — נסה/י שוב');
     } finally {
       setReposting(false);
     }
@@ -6872,18 +7364,28 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     setToastMsg(msg); setToastType(type); setToastVisible(true);
     toastTimer.current = setTimeout(() => setToastVisible(false), 2800);
   };
+  // "The time to approve has passed, and the job went back to the board": once,
+  // and by the screen that is in front — the profile says its own.
+  const [heldNote, setHeldNote] = useState(false);
+  useEffect(() => {
+    if (!heldNote) return;
+    const id = setTimeout(() => { setHeldNote(false); if (homeFocused) showToast(trNow('heldReleased'), 'info'); }, 0);
+    return () => clearTimeout(id);
+  }, [heldNote, homeFocused]);
 
   const handleSendReport = async () => {
     if (!reportDesc.trim()) return;
     setReportSending(true);
     try {
-      await addDoc(collection(db, 'reports'), {
+      const report = await addDoc(collection(db, 'reports'), {
         type: reportType,
         target: reportTarget.trim(),
         description: reportDesc.trim(),
         reportedBy: auth.currentUser?.uid || '',
         createdAt: new Date().toISOString(),
       });
+      // The admins' phones ring; the report is saved either way (24.12.2026).
+      void notify({ event: 'report_filed', reportId: report.id });
       Alert.alert('', t.reportSuccess);
       setReportOpen(false);
       setReportTarget('');
@@ -6937,24 +7439,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     setSearch(text);
     if (text.length < 1) { setSearchSugg([]); setShowSearchSugg(false); return; }
     const sq = text.toLowerCase();
-    // הצעות ערים — מתוך כל ערי הארץ (CITY_COORDS) + ערים של מנקים, תחילית קודמת.
-    // העיר מוצעת בשם שלה בשפת המסך ונמצאת גם לפיו: קודם ההשוואה הייתה רק מול
-    // המפתח העברי, ולכן "Haifa" לא קיבל הצעה אף שהחיפוש עצמו מוצא אותה.
+    // הצעות ערים — מתוך כל ערי הארץ (CITY_COORDS) + ערים של מנקים, תחילית קודמת (townsTyped).
     const nq = normText(text);
-    const cleanerCities = ALL_CLEANERS.map(c => String(c.city || ''));
-    const allCityNames = Array.from(new Set([...cleanerCities, ...Object.keys(CITY_COORDS)])).filter(Boolean);
-    const seenTown = new Set<string>();
-    const cityMatches = allCityNames
-      .map(c => ({ shown: cityNameOf(c) || c, keys: [normText(c), normText(cityNameOf(c))].filter(Boolean) }))
-      .filter(m => !!nq && m.keys.some(k => k.includes(nq)))
-      .filter(m => (seenTown.has(m.shown) ? false : (seenTown.add(m.shown), true)));
-    // תחילית (מתחיל ב-) קודם, אחר כך הכלה — כך "ראשי תיבות" של עיר מקפיצים אותה ראשונה
-    cityMatches.sort((a, b) => {
-      const ap = a.keys.some(k => k.startsWith(nq)) ? 0 : 1;
-      const bp = b.keys.some(k => k.startsWith(nq)) ? 0 : 1;
-      return ap !== bp ? ap - bp : a.shown.localeCompare(b.shown, lang);
-    });
-    const cities = cityMatches.slice(0, 6).map(m => ({ label: m.shown, kind: 'city' as const }));
+    const cities = townsTyped(text).map(label => ({ label, kind: 'city' as const }));
     const names   = ALL_CLEANERS
       .filter(c => String(c.name || '').toLowerCase().includes(sq))
       .slice(0, 3)
@@ -6992,10 +7479,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // provider in a town the table does not list was "placed" there, 36 km from
   // Netanya, and hidden. One with no place is not hidden.
   // לחיפוש: גם שם העיר והשירותים בשפה שנבחרה, וה-types של האפליקציה כ-services.
+  // The town on its own, so that it is read by any of its names (lib/search textMatches).
   const asSearchable = (c: any) => ({
     name: c.name,
-    city: [c.city, cityNameOf(c.city)].filter(Boolean).join(' '),
-    workAreas: c.workAreas,
+    city: c.city,
+    workAreas: [...(Array.isArray(c.workAreas) ? c.workAreas : []), cityOf(t, c.city)].filter(Boolean),
     services: (Array.isArray(c.types) ? c.types : []).flatMap((tp: string) => [tp, t.types[tp]].filter(Boolean)),
     lat: isRegionGuess(c) ? undefined : c.lat,
     lng: isRegionGuess(c) ? undefined : c.lng,
@@ -7033,7 +7521,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   if (filterMaxPrice < 999) {
     // המחיר הכללי, בלי קשר לסוג שנבחר (אופק, 5.11.2026) — המחיר לפי סוג הוא
     // להזמנה עצמה, בטופס שנפתח מהכרטיס.
-    filtered = filtered.filter(c => Number(c.price || 0) <= filterMaxPrice);
+    // One with no price at all is within none (lib/providerPrice): she came first, at ₪0.
+    filtered = filtered.filter(c => withinMaxPrice(c, filterMaxPrice));
   }
 
   // 6. דירוג מינימלי
@@ -7114,14 +7603,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     });
   }
 
-  // המפה מציגה את כל המנקים (בכל הארץ) — לא מוגבלת ל-30 ק"מ
+  // המפה והרשימה מציגות את כל המנקים (בכל הארץ), הקרובים ראשונים, כמו באתר. הרשימה
+  // נחתכה ל-30 ק"מ, ומי שגר/ה רחוק יותר לא נראה/תה בה בכלל (24.12.2026).
   const mapFiltered = filtered;
-  // "קרוב אלי" מסנן רק את רשימת הכרטיסים (ל-30 ק"מ) — אך לא כשמחפשים/מסננים עיר
-  // (and not with a day chosen: the distance is already hers, without the fallback).
-  if (nearbyMode && userCoords && !search.trim() && !filterCity.trim() && !whenOn) {
-    const nearby = filtered.filter(c => getDistanceKm(userCoords.lat, userCoords.lng, c.lat, c.lng) <= NEARBY_KM);
-    if (nearby.length > 0) filtered = nearby;
-  }
 
   // ── סדר התצוגה ─────────────────────────────────────────────────────────────
   // זמינות, ואז רצועת מרחק, ואז רצועת דירוג, ואז רוטציה — ראה lib/displayOrder.
@@ -7217,15 +7701,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
 
   useEffect(() => {
     if (!mapRef.current) return;
-    const trimmed = search.trim().toLowerCase();
-    if (trimmed.length < 2) return;
-    // חיפוש בתוצאות המסוננות — גם בעברית וגם בשפה הנבחרת
-    const exact   = filtered.find(c =>
-      c.city.toLowerCase() === trimmed || String(t.cities[c.city] || '').toLowerCase() === trimmed
-    );
-    const partial = filtered.find(c =>
-      c.city.toLowerCase().includes(trimmed) || String(t.cities[c.city] || '').toLowerCase().includes(trimmed)
-    );
+    const typed = normText(search);
+    if (typed.length < 2) return;
+    // חיפוש בתוצאות המסוננות — לפי כל שם וכתיב של העיר, וגם חלק משם
+    const exact   = filtered.find(c => sameTown(c.city, search));
+    const partial = filtered.find(c => normText(c.city).includes(typed) || normText(cityOf(t, c.city)).includes(typed));
     const match   = exact || partial;
     if (match) {
       mapRef.current.animateToRegion(
@@ -7238,12 +7718,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // cleaner, whose board holds jobs rather than people. Fall back to the
     // city table so the map follows the search for both roles instead of
     // sitting still while the list below it changes.
-    const key = CITY_KEYS_BY_LEN.find(c => {
-      const he = c.toLowerCase();
-      const tr = String((t.cities as any)?.[c] || '').toLowerCase();
-      return he.includes(trimmed) || (tr && tr.includes(trimmed));
-    });
-    const coords = key ? CITY_COORDS[key] : null;
+    const coords = searchPlace;
     if (coords) {
       mapRef.current.animateToRegion(
         { latitude: coords.lat, longitude: coords.lng, latitudeDelta: 0.3, longitudeDelta: 0.3 },
@@ -7258,16 +7733,33 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // Once no gate covers the screen: the system prompt opened above "verify
   // your email" (lib/screenCover).
   const locationAsked = useRef(false);
+  const phoneFound = useRef(false);   // the phone's own position is in: the profile's no longer replaces it
   useEffect(() => {
     if (visitor) return;
     if (screenCovered || locationAsked.current) return;
     locationAsked.current = true;
+    // No permission, or no fix: a client's distances are measured from the
+    // address on the profile, as on the website — a provider at the other end of
+    // the country was offered as free, with no distance beside her. Nothing on
+    // the profile places it: no distance, as before; never a guess.
+    const fromProfile = async () => {
+      const uid = auth.currentUser?.uid;
+      const me = uid ? await fetchOwnProfile(uid) : null;
+      if (!me || me.role === 'cleaner') return;
+      const ask = homeAsk(me, CITY_COORDS);
+      const at = ask && await ownPlace({ ...ask, headers: { 'User-Agent': 'A&M CleanApp/1.0' } });
+      if (!at || auth.currentUser?.uid !== uid || phoneFound.current) return;
+      setCoordsAreHome(true);
+      setUserCoords(at);
+      setNearbyMode(true);
+    };
     (async () => {
       try {
         const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted') return;
-        const coords = await devicePosition();
-        if (!coords) return;
+        const coords = status === 'granted' ? await devicePosition() : null;
+        if (!coords) { await fromProfile(); return; }
+        phoneFound.current = true;
+        setCoordsAreHome(false);
         setUserCoords(coords);
         setNearbyMode(true);
         // אפשר לסמן להצטלם פעם אחת, ואז לכבות tracking לחיסכון בביצועים
@@ -7282,12 +7774,15 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // A visitor is told one thing whatever went wrong, and where to go instead (the website's).
     const guestBlocked = () => Alert.alert('', (t as any).locationBlockedGuest ?? 'לא הצלחנו לאתר את המיקום. אפשר לחפש עיר בשורת החיפוש');
     try {
-      let coords = userCoords;
+      // The home address is not where the phone is: that is asked for here.
+      let coords = coordsAreHome ? null : userCoords;
       if (!coords) {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') { if (visitor) guestBlocked(); else Alert.alert(t.error, t.locationPermDenied); return; }
         coords = await devicePosition();
         if (!coords) { if (visitor) guestBlocked(); else alertNoPosition(t); return; }
+        phoneFound.current = true;
+        setCoordsAreHome(false);
         setUserCoords(coords);
       }
       setNearbyMode(true);
@@ -7334,6 +7829,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // מסמך שעדיין לא קיים אינו "לקוח" — הוא תשובה שטרם הגיעה. עכשיו מחכים לו,
     // והתפקיד נקבע כשהוא באמת נכתב.
     const unsubUserDoc = onSnapshot(doc(db, 'users', uid), snap => {
+      if (!roleSetupRef.current) setRoleAnswer({ exists: snap.exists(), fromCache: snap.metadata.fromCache });
       if (snap.exists()) {
         const raw = snap.data();
         // Email, phone, addresses and bank details still on the readable-by-all
@@ -7361,7 +7857,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 // The token too: the rules accept emailVerified: true only from a
                 // token that says so, and reload() leaves the old one in use.
                 await auth.currentUser?.getIdToken(true);
-                await setDoc(doc(db, 'users', uid), { emailVerified: true }, { merge: true });
+                await updateDoc(doc(db, 'users', uid), { emailVerified: true });
               }
             } catch (err) { logError('home:flagVerified', err); }
           })();
@@ -7399,13 +7895,15 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           // places her for nobody.
           const placed = !!coords && hasKnownPlace(data);
           setMyPlaceUnknown(!placed);
+          const myPrice = shownPrice(data);
+          setMyPriceMissing(myPrice === null);
           myUrgentProfileRef.current = {
             availability: data.availability,
             availabilitySet: data.availabilitySet === true,
             pushOffHours: data.pushOffHours === true,
             coords: placed ? coords : null,
             maxDistance: data.maxDistance,
-            price: Number(data.price || 0),
+            price: myPrice ?? 0,
             busySlots: data.busySlots,
             blocked: data.blocked === true,
           };
@@ -7436,8 +7934,23 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             syncBusySlots();
           });
           const pendingQ = query(collection(db, 'bookings'), where('cleanerId', '==', uid));
-          cleanerPendingUnsubRef.current = onSnapshot(pendingQ, snap => {
+          // The history is the server's first answer (lib/listAnswer): with no
+          // reception the phone's own empty copy came first, and every booking
+          // waiting for her was announced as new once the connection was back.
+          let heard = false;
+          // Board jobs she took and has not approved: one the server put back is said, once (lib/heldReleased).
+          let held: HeldJob[] = [];
+          cleanerPendingUnsubRef.current = onSnapshot(pendingQ, { includeMetadataChanges: true }, snap => {
+            const kind = listAnswer(heard, snap);
+            if (kind === 'same' || (kind === 'cache' && snap.empty)) return;
+            const fromServer = kind !== 'cache';
+            if (fromServer) heard = true;
             const all = snap.docs.map(d => ({ ...(d.data() as any), id: d.id }));
+            const released = kind === 'news' ? heldGone(held, all) : [];
+            held = heldJobs(all);
+            released.forEach(id => {
+              getDoc(doc(db, 'bookings', id)).then(b => { if (b.exists() && isBackOnBoard(b.data())) setHeldNote(true); }).catch(() => {});
+            });
             // ── עבודות שנתפסו ולא אושרו וזמנן עבר ─────────────────────────
             // אף סוויפ קיים לא נוגע בהן: כולם מסננים ['confirmed','active','onway'].
             // עד עכשיו זה לא היה חסר, כי תפיסה מהלוח קפצה ישר ל-confirmed. מרגע
@@ -7445,9 +7958,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             // אותה, ואיש לא סוגר אותה לעולם.
             // And the client is told, as on any release or cancellation — only
             // their own screen said so before (audit 22.11.2026).
-            all.filter(b => pendingSlotMissed(b, uid))
+            if (fromServer) all.filter(b => pendingSlotMissed(b, uid))
               .forEach(b => {
                 const write = rejectionUpdate(b);
+                if ((write as any).open === true) handedBack.add(b.id);
                 // Only news still worth hearing: a cancellation of a slot that
                 // began within the day. A board job back "on the board" after its
                 // hour, or word weeks late, only misleads (review 22.11.2026).
@@ -7460,7 +7974,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             // בקשה שנשלחה אליה ישירות, או הביקור הבא של עבודה חוזרת, שלא נענתה
             // ומועדה עבר — פגה בשקט. שום סוויפ לא סגר אותה: היא הוצעה לאישור
             // ימים אחרי המועד, ונספרה אצל הלקוח כהזמנה חיה בשעה הזו.
-            all.filter(b => pendingSlotExpired(b, uid))
+            if (fromServer) all.filter(b => pendingSlotExpired(b, uid))
               .forEach(b => updateDoc(doc(db, 'bookings', b.id), expiryUpdate())
                 .catch(err => logError('home:expirePending', err)));
 
@@ -7507,14 +8021,16 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               .sort((a, b) => (a.date + String(a.s).padStart(4, '0'))
                 .localeCompare(b.date + String(b.s).padStart(4, '0')));
             // With her private diary visits, published together — syncBusySlots.
-            bookingSlotsRef.current = { uid, busy: toSlots(live), pending: toSlots(pendingDocs), windows: busy };
-            syncBusySlots();
+            if (fromServer) {
+              bookingSlotsRef.current = { uid, busy: toSlots(live), pending: toSlots(pendingDocs), windows: busy };
+              syncBusySlots();
+            }
             // The popup goes once its booking is no longer waiting. Home stays
             // mounted under the approval screen: she rejected the booking there,
             // and its "new booking" popup was still here when she came back
             // (12.12.2026).
             setNewBookingModal((cur: any) => (cur && !pendingDocs.some(b => b.id === cur.id) ? null : cur));
-            if (prevCleanerPendingRef.current >= 0 && count > prevCleanerPendingRef.current) {
+            if (kind === 'news' && prevCleanerPendingRef.current >= 0 && count > prevCleanerPendingRef.current) {
               setNewBookingFlash(true);
               setTimeout(() => setNewBookingFlash(false), 6000);
               // פופ-אפ באפליקציה: הזמנה חדשה (ללא תלות בהתראות פוש)
@@ -7538,7 +8054,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 }
               }
             }
-            prevCleanerPendingRef.current = count;
+            if (fromServer) prevCleanerPendingRef.current = count;
             setCleanerPendingCount(count);
           }, () => {});
         }
@@ -7552,7 +8068,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     getDocs(query(collection(db, 'bookings'), where('clientUid', '==', uid)))
       .then(async snap => {
         const bks = snap.docs.map(d => ({ ...shapeJob(d.data()), id: d.id }));
-        bks.sort((a: any, b: any) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        bks.sort((a: any, b: any) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
         setMyBookings(bks);
         // A waiting job with no town — on the board or with a provider — gets
         // it from its own address here too, so a client who never opens the profile heals hers (12.12.2026).
@@ -7586,11 +8102,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       if (cleanerPendingUnsubRef.current) cleanerPendingUnsubRef.current();
       if (diaryUnsubRef.current) diaryUnsubRef.current();
     };
-  }, []);
+  }, [roleTry]);
 
   // ── עבודה שנותן השירות שכח לסגור ────────────────────────────────────────────
-  // The client's phone closes it (lib/jobBanner closesByItself): its end passed on
-  // Israel's clock, three hours more once she was on her way, and never a regular
+  // The client's phone closes it (lib/jobBanner closesByItself): three hours after
+  // its end on Israel's clock, whatever state it was left in (24.12.2026: one she
+  // forgot to start was still closed at the end itself), and never a regular
   // cleaning, whose next visit only her own "סיום" books. This phone used to mark
   // it done the minute its hours were up: a provider who started at 10:40 on a
   // 10:00–12:00 job lost the "finished" button at 12:05 — and with it the bill
@@ -7866,12 +8383,19 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const claimJobNow = async (job: any) => {
     try {
       const uid = auth.currentUser?.uid || '';
+      const ref = doc(db, 'bookings', job.id);
+      // The job as the server has it; null: not his to read, another provider holds it.
+      const live = (): Promise<any> => within(SAVE_WAIT_MS, getDocFromServer(ref)).then(x => x.data() ?? null, goneIfRefused);
+      // Sent by a press before this one, and no answer came (24.12.2026). Taken by
+      // it, its own hours are his published busy ones by now: "you have a job then".
+      const isHis = (d: any) => !!uid && d?.cleanerId === uid;
+      let won = claimedByMeRef.current.has(job.id) && isHis(await live());
       // הלוח כבר מסתיר עבודות חופפות, אבל זה תצלום רגעי — כרטיס ישן עדיין ניתן
       // ללחיצה, ולכן הפעולה עצמה חייבת לבדוק שהמנקה באמת פנוי.
       // וגם ההזמנות שלה עצמה, נקראות עכשיו: השעות המפורסמות יכולות לפגר אחרי
       // עבודה שלקחה לפני רגע (סימולציה, 20.12.2026).
-      if (await isCleanerBusy(uid, String(job.bookingDate || ''), String(job.startTime || ''), Number(job.hours) || 2)
-        || await holdsThatHour(uid, job)) {
+      if (!won && (await isCleanerBusy(uid, String(job.bookingDate || ''), String(job.startTime || ''), Number(job.hours) || 2)
+        || await within(SAVE_WAIT_MS, holdsThatHour(uid, job)))) {
         Alert.alert('', (t as any).alreadyBookedThenMsg ?? 'כבר יש לך עבודה בשעה הזו — לא ניתן לקחת שתיים חופפות');
         return;
       }
@@ -7879,12 +8403,13 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       try { const d = await getDoc(doc(db, 'users', uid)); if (d.exists() && d.data()?.name) myName = d.data()!.name; } catch (_) {}
       // תפיסה אטומית — טרנזקציה מבטיחה שרק מנקה אחד יזכה גם אם שניים לוחצים
       // בו-זמנית (getDoc ואז updateDoc זה racy; טרנזקציה לא)
-      const ref = doc(db, 'bookings', job.id);
-      let won = false;
-      try {
-        won = await runTransaction(db, async (tx) => {
+      if (!won) try {
+        won = await within(SAVE_WAIT_MS, runTransaction(db, async (tx) => {
           const cur = await tx.get(ref);
           const d: any = cur.data();
+          // His already: this very press was saved and its answer was lost, so the
+          // transaction ran again — and he was told somebody else took it.
+          if (cur.exists() && d?.cleanerId === uid) return true;
           if (!cur.exists() || d?.cleanerId || d?.status !== 'pending') return false;
           // וגם: שהעבודה עוד לפנינו. הלוח מסנן עבודות שזמנן עבר, אבל זה תצלום
           // רגעי — כרטיס שנפתח ב-08:55 עדיין ניתן ללחיצה ב-09:01, והתפיסה
@@ -7896,7 +8421,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           claimedByMeRef.current.add(job.id);
           tx.update(ref, claimUpdate(uid, myName, d) as any);   // Firestore's update() wants an index signature
           return true;
-        });
+        }));
       } catch (err) {
         // Not "someone beat you to it". A transaction that throws on a bad
         // connection was reported as the job having been taken, so a cleaner on
@@ -7904,14 +8429,13 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         // the check inside the transaction knows it was taken.
         // …and a refusal is that too: once another cleaner holds the job, the
         // rules no longer let this one read it, so the transaction's own read
-        // is denied before its check can run. That is "taken", not an error.
-        if ((err as any)?.code === 'permission-denied') {
-          Alert.alert('', (t as any).jobTakenMsg ?? 'העבודה כבר נתפסה על ידי נותן שירות אחר');
-          return;
-        }
-        logError('home:claimJob', err);
-        Alert.alert(t.error, (t as any).jobClaimError ?? 'שגיאה בתפיסת העבודה — נסה שוב');
-        return;
+        // is denied before its check can run. That is "taken", not an error —
+        // unless it is his: the same claim sent twice on a bad line. Still free:
+        // a real refusal.
+        if ((err as any)?.code !== 'permission-denied') throw err;
+        const now = await live();
+        won = isHis(now);
+        if (!won && now && !now.cleanerId && now.status === 'pending') throw err;
       }
       if (!won) {
         Alert.alert('', (t as any).jobTakenMsg ?? 'העבודה כבר נתפסה על ידי נותן שירות אחר');
@@ -7921,8 +8445,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // שירות יכולים לקחת ולהחזיר, והלקוח קיבל פוש על כל אחד. הוא שומע כשמאשרים.
       Alert.alert('', (t as any).jobClaimedOk ?? 'תפסת את העבודה! נפתח צ\'אט עם הלקוח');
       openClientChat(job.clientUid, job.clientName);
-    } catch (e) {
-      Alert.alert(t.error, (t as any).jobClaimError ?? 'שגיאה בתפיסת העבודה — נסה שוב');
+    } catch (err) {
+      logError('home:claimJob', err);
+      const why = notSavedText(err);
+      Alert.alert(why ? '' : t.error, why ? trNow(why) : (t as any).jobClaimError ?? 'שגיאה בתפיסת העבודה — נסה שוב');
     }
   };
 
@@ -8220,7 +8746,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   useEffect(() => {
     if (myRole !== 'cleaner') return;
     const q = query(collection(db, 'urgentRequests'), where('status', '==', 'open'));
-    const unsub = onSnapshot(q, async snap => {
+    const unsub = onSnapshot(q, { includeMetadataChanges: true }, async snap => {
+      // What was open before is what the server first answers with, not the phone's
+      // empty copy: with no reception, every open request came as a new one.
+      const kind = listAnswer(urgentInitedRef.current, snap);
+      if (kind === 'same' || kind === 'cache') return;
       const now = new Date();
       const reqs = snap.docs.map(d => ({ ...shapeJob(d.data()), id: d.id } as any)).filter((r: any) => isUrgentRequestLive(r, now) && !releasedByMe(r, auth.currentUser?.uid));
       // A request someone took, or the client withdrew, leaves this set: a popup
@@ -8337,10 +8867,21 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         next.forEach(raiseCancelled);
       }).catch(() => {});
     };
+    // Called off by somebody else: the provider, or the management (24.12.2026 —
+    // the server cancels the cleanings ahead of an account that was blocked, and
+    // the client found out on the day). As the website's useBookingStatusNotify.
+    const calledOff = (b: any) => b?.cancelledBy === 'cleaner' || b?.cancelledBy === 'admin';
     const q = query(collection(db, 'bookings'), where('clientUid', '==', uid));
-    let initialLoad = true;
+    // The history is the server's first answer (lib/listAnswer, 24.12.2026): with
+    // no reception the phone's own empty copy came first, and every old approval
+    // and cancellation was announced once the connection was back.
+    let heard = false;
     // Which bookings a cleaner was holding, so a hand-back can be told apart.
-    const unsub = onSnapshot(q, snap => {
+    const unsub = onSnapshot(q, { includeMetadataChanges: true }, snap => {
+      const kind = listAnswer(heard, snap);
+      if (kind === 'same' || (kind === 'cache' && snap.empty)) return;
+      if (kind !== 'cache') heard = true;
+      const initialLoad = kind === 'first';
       // The document's own id last, here and below: a stored `id` must not stand in
       // for it (23.12.2026, test/docIds.test.mjs).
       clientDocsRef.current = snap.docs.map(d => ({ ...(d.data() as any), id: d.id }));
@@ -8429,11 +8970,13 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         // undoing it brought the booking back to `confirmed`, and the client
         // was told "🎉 confirmed" about a booking approved hours earlier.
         if (data.status === 'onway' || data.status === 'active' || data.status === 'done') seenConfirmedRef.current.add(d.id);
+        // The phone's own copy, before the server answered: drawn, and nothing said of it.
+        if (kind === 'cache') return;
         if (initialLoad) {
           if (data.status === 'confirmed') seenConfirmedRef.current.add(d.id);
           if (data.status === 'cancelled') {
             seenCancelledRef.current.add(d.id);
-            if (data.cancelledBy === 'cleaner' && !reposted.has(d.id)) {
+            if (calledOff(data) && !reposted.has(d.id)) {
               if (slotRebooked(data, d.id)) quietlySeen.push(d.id); else missed.push({ ...data, id: d.id });
             }
           }
@@ -8467,7 +9010,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         }
         // ביטול ביוזמת המנקה — הלקוח נשאר בלי מנקה, אז מציגים לו את מלוא פרטי
         // ההזמנה שבוטלה ומציעים לפרסם אותה מחדש.
-        if (data.status === 'cancelled' && data.cancelledBy === 'cleaner'
+        if (data.status === 'cancelled' && calledOff(data)
             && !seenCancelledRef.current.has(d.id) && !reposted.has(d.id)) {
           seenCancelledRef.current.add(d.id);
           if (slotRebooked(data, d.id)) quietlySeen.push(d.id);
@@ -8476,7 +9019,6 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       });
       if (quietlySeen.length) markCancelledSeen(quietlySeen);
       if (initialLoad && missed.length) announceMissedCancellation(missed);
-      initialLoad = false;
     }, err => {
       // Was `() => {}`. That empty handler is what let a missing index hide:
       // the listener failed on every snapshot and looked exactly like a client
@@ -8675,17 +9217,16 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     mapRef.current?.animateToRegion(REGION_DEFAULTS[key], 600);
   };
 
+  const leaveAccount = async () => {
+    await SecureStore.deleteItemAsync('remember_email').catch(() => {});
+    await SecureStore.deleteItemAsync('remember_pass').catch(() => {});
+    await signOutOfDevice();
+    toFront(router);
+  };
   const handleLogout = () => {
     Alert.alert(t.logoutConfirm, t.logoutMsg, [
       { text: t.cancel, style: 'cancel' },
-      {
-        text: t.logoutConfirm, style: 'destructive', onPress: async () => {
-          await SecureStore.deleteItemAsync('remember_email').catch(() => {});
-          await SecureStore.deleteItemAsync('remember_pass').catch(() => {});
-          await signOutOfDevice();
-          toFront(router);
-        }
-      },
+      { text: t.logoutConfirm, style: 'destructive', onPress: leaveAccount },
     ]);
   };
 
@@ -8697,11 +9238,36 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // כותרת ההזמנה, מצב ריק של לקוח — עד שהמסמך הגיע, ואם הוא לא הגיע (פתיחה
   // בלי רשת) גם אחרי. משם היא יכלה להיכנס לזרימת הזמנה של לקוח.
   // A visitor has no role at all (app/index): the visitor's home, not the spinner.
+  // After four seconds, what happened and a way on, as on the website
+  // (ProtectedRoute): it turned with no end (24.12.2026, lib/noRole). The role
+  // is still never guessed, and when it does come the screen goes on by itself.
   if (myRole === null && !visitor) {
+    const why = noRoleState(roleWaited, roleAnswer);
+    const outline = { ...BTN, alignSelf: 'stretch' as const, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue };
     return (
       <SafeAreaViewCtx style={[s.wrap, { alignItems: 'center', justifyContent: 'center' }]} edges={['left', 'right']}>
         <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
-        <ActivityIndicator size="large" color="#10B981" />
+        {why === 'wait' || leaving ? <ActivityIndicator size="large" color="#10B981" /> : (
+          <View style={{ width: '100%', maxWidth: 360, paddingHorizontal: 24, gap: 12, alignItems: 'center' }}>
+            <T accessibilityLiveRegion="polite" style={{ fontSize: 16, lineHeight: 24, color: C.textDark, textAlign: 'center', marginBottom: 6 }}>
+              {trNow(why === 'noProfile' ? 'noProfile' : 'profileMissing')}
+              {why === 'noProfile' ? `\n\n${trNow('noProfileFinish')}` : ''}
+            </T>
+            <TouchableOpacity accessibilityRole="button" style={{ ...BTN, alignSelf: 'stretch', backgroundColor: C.blue }}
+              onPress={() => { setRoleWaited(false); setRoleAnswer(null); setRoleTry(n => n + 1); }}>
+              <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>{t.tryAgainBtn}</T>
+            </TouchableOpacity>
+            {why === 'noProfile' && (
+              <TouchableOpacity accessibilityRole="button" style={outline} onPress={() => router.push('/support')}>
+                <T style={{ fontSize: 15, fontWeight: '800', color: C.blue, textAlign: 'center' }}>{t.drawerSupport}</T>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity accessibilityRole="button" style={outline}
+              onPress={() => { setLeaving(true); void leaveAccount().finally(() => setLeaving(false)); }}>
+              <T style={{ fontSize: 15, fontWeight: '800', color: C.blue, textAlign: 'center' }}>{t.drawerLogout}</T>
+            </TouchableOpacity>
+          </View>
+        )}
       </SafeAreaViewCtx>
     );
   }
@@ -8910,6 +9476,28 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           </View>
         </TouchableOpacity>
       )}
+      {/* Its hour came and nobody took it: said once, with the way to another hour. */}
+      {urgentEnded && !urgentWaitShown && (
+        <View accessibilityLiveRegion="polite" style={{ borderRadius: 14, borderWidth: 1.5, borderColor: '#7C3AED', backgroundColor: '#F5F3FF', paddingVertical: 10, paddingHorizontal: 12, gap: 8 }}>
+          <View style={{ flexDirection: 'row-reverse', alignItems: 'flex-start', gap: 8 }}>
+            <T style={{ flex: 1, fontSize: 14, lineHeight: 20, fontWeight: '800', color: '#5B21B6', textAlign: 'right' }}>{trNow('urgentNobody')}</T>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.closeBtn} onPress={() => setUrgentEnded(false)} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+              <MaterialIcons name="close" size={20} color="#6D28D9" />
+            </TouchableOpacity>
+          </View>
+          <TouchableOpacity accessibilityRole="button" style={{ ...BTN_SM, alignSelf: 'stretch', backgroundColor: '#7C3AED', paddingHorizontal: 12 }}
+            onPress={() => {
+              setUrgentEnded(false);
+              // The form this leads to opens as the request was sent (urgentAgainRef).
+              urgentAgainRef.current = true;
+              const n = Number(lastUrgentRef.current?.sent?.hours);
+              if (n >= 1 && n <= 12) setWhenLen(n);
+              setWhenPick({ urgent: true, ymd: whenTodayUrgentOpen ? whenTodayYmd : whenTomorrowYmd });
+            }}>
+            <T style={{ fontSize: 13, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{trNow('urgentPickHour')}</T>
+          </TouchableOpacity>
+        </View>
+      )}
       {waitingJobs.length > 0 && (
         <TouchableOpacity activeOpacity={0.85} accessibilityRole="button" onPress={openNewPostJob}
           style={{ borderRadius: 14, borderWidth: 1.5, borderColor: C.blue, backgroundColor: C.blueLight, paddingVertical: 10, paddingHorizontal: 12, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -8986,17 +9574,17 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
 
       {/* Past bookings, while no day is chosen — only with one to book again
           (hasRebookable, 22.12.2026; it stood on the stored flag before). White
-          since 22.12.2026, so the blue card above leads. See lib/rebookList. */}
+          since 22.12.2026, so the blue card above leads. Its name alone, and low
+          (Ofek, 24.12.2026). See lib/rebookList. */}
       {!whenOn && myRole === 'client' && hasRebookable ? (
         <TouchableOpacity
           onPress={() => setQuickRebookOpen(true)}
           accessibilityRole="button"
-          style={{ borderRadius: 16, borderWidth: 1.5, borderColor: C.blueBorder, backgroundColor: '#FFFFFF', paddingVertical: 12, paddingHorizontal: 14, alignItems: 'center',
+          style={{ borderRadius: 16, borderWidth: 1.5, borderColor: C.blueBorder, backgroundColor: '#FFFFFF', minHeight: 40, paddingVertical: 8, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center',
             elevation: 2, shadowColor: '#185FA5', shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}
           activeOpacity={0.85}
         >
-          <T style={{ alignSelf: 'stretch', color: C.blue, fontSize: 14, fontWeight: '900', textAlign: 'center' }}>{t.prevBookingsShort}</T>
-          <T style={{ alignSelf: 'stretch', color: C.textSub, fontSize: 11, marginTop: 1, textAlign: 'center' }}>{t.rebookSubtitle}</T>
+          <T style={{ alignSelf: 'stretch', color: C.blue, fontSize: 15, fontWeight: '900', textAlign: 'center' }}>{t.prevBookingsShort}</T>
         </TouchableOpacity>
       ) : null}
 
@@ -9336,6 +9924,19 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             </View>
           </TouchableOpacity>
         )}
+        {/* The same strip for a provider with no price: clients cannot book her until she sets one. */}
+        {myRole === 'cleaner' && myPriceMissing && (
+          <TouchableOpacity
+            style={{ backgroundColor: '#FEF3C7', borderWidth: 1.5, borderColor: '#F59E0B', borderRadius: 16, paddingVertical: 10, paddingHorizontal: 14, marginHorizontal: 10, marginVertical: 8, flexDirection: 'row-reverse', alignItems: 'center' }}
+            onPress={() => router.push('/profile')}
+            activeOpacity={0.88}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <T style={{ color: '#042C53', fontSize: 15, fontWeight: '900' }}>{trNow('priceNeededTitle')}</T>
+              <T style={{ color: '#042C53', fontSize: 13, fontWeight: '600' }}>{trNow('priceNeededSub')}</T>
+            </View>
+          </TouchableOpacity>
+        )}
         <View style={s.mapWrap}>
           <MapView ref={mapRef} style={s.map}
             provider={(Platform.OS === 'ios' && Constants.appOwnership === 'expo') ? undefined : PROVIDER_GOOGLE}
@@ -9358,8 +9959,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 strokeWidth={2}
               />
             )}
-            {/* נקודת "המיקום שלי" — כתומה (מותאמת, במקום הנקודה הכחולה של המערכת) */}
-            {userCoords && (
+            {/* נקודת "המיקום שלי" — כתומה (מותאמת, במקום הנקודה הכחולה של המערכת). לא על הכתובת שבפרופיל. */}
+            {userCoords && !coordsAreHome && (
               <Marker
                 coordinate={{ latitude: userCoords.lat, longitude: userCoords.lng }}
                 anchor={{ x: 0.5, y: 0.5 }}
@@ -9842,6 +10443,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         onActiveBookings={() => router.push({ pathname: '/profile', params: { section: 'active' } })}
         onLogout={handleLogout}
         onMessages={() => router.push('/messages')}
+        unread={unreadCount}
         onReport={() => { setDrawer(false); setTimeout(() => setReportOpen(true), SHEET_EXIT_MS); }}
         onSupport={() => router.push('/support')}
         onAccessibility={() => { setDrawer(false); setTimeout(() => setA11yOpen(true), SHEET_EXIT_MS); }}
@@ -10199,7 +10801,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           {Array.isArray(cancelledPopup?.seriesGroup) ? (
           <View style={{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, padding: 28, paddingBottom: 40, alignItems: 'center', gap: 14 }}>
             <Text style={{ fontSize: 22, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
-              {trNow('serGoneTitle', { name: cancelledPopup.cleanerName || trNow('providerWord') })}
+              {cancelledByAdmin ? cancelledAdminTitle : trNow('serGoneTitle', { name: cancelledPopup.cleanerName || trNow('providerWord') })}
             </Text>
             <View style={{ width: '100%', backgroundColor: C.blueLight, borderWidth: 1.5, borderColor: C.blueBorder, borderRadius: 16, padding: 14, gap: 10 }}>
               <SeriesDateChips
@@ -10227,13 +10829,13 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           ) : (
           <View style={{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, padding: 28, paddingBottom: 40, alignItems: 'center', gap: 14 }}>
             <Text style={{ fontSize: 22, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
-              {declinedByCleaner(cancelledPopup)
+              {cancelledByAdmin ? cancelledAdminTitle : declinedByCleaner(cancelledPopup)
                 ? ((t as any).bookingRejectedPopupTitle ?? 'ההזמנה נדחתה')
                 : ((t as any).bookingCancelledPopupTitle ?? 'ההזמנה בוטלה')}
             </Text>
-            <Text style={{ fontSize: 14, color: '#6B7280', textAlign: 'center', lineHeight: 22 }}>
+            {!!cancelledSub && <Text style={{ fontSize: 14, color: '#6B7280', textAlign: 'center', lineHeight: 22 }}>
               {cancelledSub}
-            </Text>
+            </Text>}
 
             {/* Back out by itself: big and plain, in the app's blue (Ofek, 16.12.2026). */}
             {cancelledBack && (
@@ -10242,14 +10844,16 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                   <MaterialIcons name="check" size={26} color="#fff" />
                 </View>
                 <View style={{ flex: 1 }}>
+                  {/* An urgent request goes out again, and the providers are rung again
+                      (worker/notify.js, 24.12.2026): it is a request, not an ad. */}
                   <Text style={{ fontSize: 19, fontWeight: '900', color: C.blue, textAlign: 'right' }}>
-                    {(t as any).repostedTitle ?? 'המודעה פורסמה מחדש'}
+                    {cancelledUrgentOut ? trNow('urgentBackOut') : ((t as any).repostedTitle ?? 'המודעה פורסמה מחדש')}
                   </Text>
-                  <Text style={{ fontSize: 14, fontWeight: '600', color: C.textDark, lineHeight: 21, marginTop: 3, textAlign: 'right' }}>
+                  {!cancelledUrgentOut && <Text style={{ fontSize: 14, fontWeight: '600', color: C.textDark, lineHeight: 21, marginTop: 3, textAlign: 'right' }}>
                     {cancelledBackEntry && !cancelledBackEntry.open
                       ? ((t as any).repostedTakenSub ?? 'נותן שירות אחר כבר לקח אותה.')
                       : ((t as any).repostedSub ?? 'נותני שירות אחרים באזור יכולים לקחת אותה עכשיו — אין צורך לעשות דבר.')}
-                  </Text>
+                  </Text>}
                 </View>
               </View>
             )}
@@ -10308,9 +10912,16 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 only at the client's word, while nobody has taken it. */}
             {/* Back on the board: nothing to do, so "OK" leads; calling the
                 posting off is the quiet second choice. */}
+            {/* An urgent request that is out again: its waiting card, on its turn after this window. */}
+            {cancelledUrgentOut && (
+              <TouchableOpacity style={{ ...BTN, backgroundColor: C.blue, width: '100%' }}
+                onPress={() => { closeCancelledPopup(); setUrgentAsk({ at: Date.now(), read: false }); }}>
+                <Text style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>{trNow('urgentMyRequest')}</Text>
+              </TouchableOpacity>
+            )}
             {cancelledBack && (
-              <TouchableOpacity style={{ ...BTN, backgroundColor: C.blue, width: '100%' }} onPress={closeCancelledPopup}>
-                <Text style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>{(t as any).okBtn ?? 'אישור'}</Text>
+              <TouchableOpacity style={{ ...BTN, backgroundColor: cancelledUrgentOut ? C.white : C.blue, borderWidth: cancelledUrgentOut ? 1.5 : 0, borderColor: C.blue, width: '100%' }} onPress={closeCancelledPopup}>
+                <Text style={{ fontSize: 15, fontWeight: '900', color: cancelledUrgentOut ? C.blue : '#fff' }}>{(t as any).okBtn ?? 'אישור'}</Text>
               </TouchableOpacity>
             )}
             {canCancelPosting && (
@@ -10335,6 +10946,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                     ? `${(t as any).replaceBtn ?? 'מצאו לי נותן שירות אחר לאותה שעה'}`
                     : `${(t as any).repostBtn ?? 'פרסם מחדש וחפש נותן שירות אחר'}`}
                 </Text>
+              </TouchableOpacity>
+            )}
+            {bookOther && (
+              <TouchableOpacity style={{ ...BTN, backgroundColor: C.blue, width: '100%' }}
+                onPress={() => { closeCancelledPopup(); setTimeout(openNewPostJob, SHEET_EXIT_MS); }}>
+                <Text style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>{trNow('bookLaterBtn')}</Text>
               </TouchableOpacity>
             )}
             {!cancelledBack && (
@@ -10393,9 +11010,13 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           <ScrollView ref={urgentScrollRef} contentContainerStyle={{ padding: 16, gap: 14 }} keyboardShouldPersistTaps="handled">
 
             {/* ── מצב המתנה ── */}
-            {urgentWaiting && (
+            {urgentWaiting && !urgentEditing && (
               <View style={{ backgroundColor: C.white, borderRadius: 20, padding: 28, alignItems: 'center', gap: 14, borderWidth: 2, borderColor: '#7C3AED' }}>
                 <T style={{ fontSize: 18, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>{(t as any).urgentPendingMsg ?? 'הבקשה ממתינה לאישור נותן שירות'}</T>
+                {/* Opened by the push that nobody has taken it yet. */}
+                {urgentStill && (
+                  <T style={{ fontSize: 14, fontWeight: '700', lineHeight: 21, color: C.textDark, textAlign: 'center' }}>{trNow('urgentStillNobody')}</T>
+                )}
                 {/* What became of the alert: how many phones rang, or why none did. */}
                 {(() => {
                   const info = urgentAlertInfo && urgentAlertInfo.id === urgentRequestId ? urgentAlertInfo : null;
@@ -10449,7 +11070,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             )}
 
             {/* ── טופס ניקוי דחוף — אותו סידור כמו "ניקיון בזמן שלך", בסגול שלו ── */}
-            {!urgentWaiting && urgentFoundName === '' && (
+            {(!urgentWaiting || urgentEditing) && urgentFoundName === '' && (
               <>
                 {/* סוג שירות — שורה אחת שנפתחת. אפשר לבחור כמה, אז היא נשארת פתוחה */}
                 <View style={{ gap: 6 }}>
@@ -10520,9 +11141,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                   </View>
                 </View>
 
-                {/* סכום מקסימלי לשעה — שולח רק למנקים בטווח */}
+                {/* המחיר לשעה שהלקוח ישלם — שולח רק למנקים בטווח */}
                 <View style={{ gap: 6 }}>
-                  <T style={s.fieldLabel}>{(t as any).urgentMaxPriceLabel ?? 'סכום מקסימלי לשעה'}</T>
+                  <T style={s.fieldLabel}>{(t as any).urgentMaxPriceLabel ?? 'המחיר לשעה שתשלמו'}</T>
                   <View style={{ flexDirection: 'row-reverse', gap: 4 }}>
                     {budgetChoices(urgentMaxPrice).map(p => (
                       <TouchableOpacity
@@ -10603,7 +11224,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
 
           {/* הכפתור קבוע בתחתית, ומה שחסר נאמר לידו. באייפון SafeAreaView כבר מרחיק
               אותו מהקצה; באנדרואיד הוא View רגיל. */}
-          {!urgentWaiting && urgentFoundName === '' && (
+          {(!urgentWaiting || urgentEditing) && urgentFoundName === '' && (
             <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: (Platform.OS === 'ios' ? 0 : insets.bottom) + 12, gap: 8, backgroundColor: C.bluePale, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
               {urgentTried && !!urgentMissing && (
                 <T style={{ color: '#B45309', fontSize: 13, fontWeight: '800', textAlign: 'center' }}>{urgentMissing}</T>
@@ -10668,6 +11289,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 placeholderTextColor={C.textSub}
                 textAlign={isRTL ? 'right' : 'left'}
                 value={reportTarget}
+                maxLength={200}
                 onChangeText={setReportTarget}
               />
             )}
@@ -10677,6 +11299,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               placeholderTextColor={C.textSub}
               textAlign={isRTL ? 'right' : 'left'}
               value={reportDesc}
+              maxLength={4000}
               onChangeText={setReportDesc}
               multiline
             />

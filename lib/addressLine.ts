@@ -1,4 +1,5 @@
 import { cityFromAddress } from './cityFromAddress';
+import { townNamed } from './cityNames';
 
 /**
  * The booking form's address as one line, the way the urgent form takes it
@@ -45,4 +46,104 @@ export function splitAddressLine(line: unknown, known: Record<string, unknown>):
 /** The street and town back as one line, for the field. */
 export function joinAddressLine(street: unknown, city: unknown): string {
   return [street, city].map((x) => String(x ?? '').trim()).filter(Boolean).join(', ');
+}
+
+// ── The whole address, and what is missing of it (24.12.2026) ───────────────
+//
+// The website took a booking for "תל אביב" alone, and both boards a job for a
+// town with no street: the provider who took it was sent to the middle of a
+// city. One check for both products' forms, and one reading of an address saved
+// as a single line. Shared, byte-identical, since then.
+
+/** An address as the booking form's own fields. */
+export interface AddressParts { street: string; city: string; floor: string; apt: string; isPrivate: boolean }
+
+/** What is still missing, in the order the form asks; '' when nothing is. */
+export type AddressGap = '' | 'street' | 'number' | 'town' | 'floor' | 'apt';
+
+/** The text that says it (lib/translations, both products). */
+export const ADDRESS_GAP_TEXT: Record<Exclude<AddressGap, ''>, string> = {
+  street: 'fillStreetRequired', number: 'addressNoNumber', town: 'addressNeedsCity', floor: 'fillFloorRequired', apt: 'fillAptRequired',
+};
+
+// The floor, the flat and the house as this product writes them in a saved line,
+// and as people type them in the other languages. The word may come last ("2nd
+// floor", "2 этаж").
+const FLOOR = 'קומה|קומת|floor|fl\\.?|étage|этаж|поверх|الطابق|طابق|मंज़िल';
+const FLAT = "דירה|apt\\.?|apartment|flat|appt\\.?|appartement|кв\\.?|квартира|شقة|फ़्लैट";
+const HOUSE = /^\(?\s*(בית פרטי|private house|частный дом|بيت خاص|maison individuelle|निजी मकान|приватний будинок)\s*\)?$/i;
+const HOUSE_AFTER = /\s*\(\s*(בית פרטי|private house|частный дом|بيت خاص|maison individuelle|निजी मकान|приватний будинок)\s*\)\s*$/i;
+const FLOOR_FIRST = new RegExp(`^(?:${FLOOR})\\s+(\\S.*)$`, 'i');
+const FLOOR_LAST = new RegExp(`^(\\S+)\\s+(?:${FLOOR})$`, 'i');
+// A space or the number right after it: "Flathead 5" is a street.
+const FLAT_FIRST = new RegExp(`^(?:${FLAT})(?:\\s+|(?=\\d))(\\S.*)$`, 'i');
+// Which flat: a number, or one letter ("דירה ב", "apt B").
+const FLAT_IS = /\d|^[A-Za-z\u05D0-\u05EA\u0400-\u04FF\u0620-\u064A]['׳]?$/;
+
+/** A saved line, "הרצל 5, רמת גן, קומה 2, דירה 3", as the form's fields. What is not read stays in the street. */
+export function addressParts(line: unknown, known: Record<string, unknown>): AddressParts {
+  const out: AddressParts = { street: '', city: '', floor: '', apt: '', isPrivate: false };
+  const rest: string[] = [];
+  for (let part of String(line ?? '').replace(/،/g, ',').split(',').map((p) => p.trim())) {
+    if (HOUSE_AFTER.test(part)) { out.isPrivate = true; part = part.replace(HOUSE_AFTER, '').trim(); }
+    if (!part) continue;
+    if (HOUSE.test(part)) { out.isPrivate = true; continue; }
+    const floor = FLOOR_FIRST.exec(part) ?? FLOOR_LAST.exec(part);
+    if (floor && !out.floor) { out.floor = floor[1].trim(); continue; }
+    const flat = FLAT_FIRST.exec(part);
+    if (flat && FLAT_IS.test(flat[1].trim()) && !out.apt) { out.apt = flat[1].trim(); continue; }
+    rest.push(part);
+  }
+  const split = splitAddressLine(rest.join(', '), known);
+  out.street = split.street;
+  out.city = split.city;
+  // The town written first: "רמת גן, הרצל 5".
+  if (!out.city && rest.length > 1 && !/\d/.test(rest[0])) {
+    if (townNamed(rest[0])) { out.city = rest[0]; out.street = rest.slice(1).join(', '); }
+  }
+  // …and with no comma at all ("הרצל 5 רמת גן") the street keeps it.
+  return out;
+}
+
+/** The fields as the one line both products save. */
+export function addressWhole(p: AddressParts): string {
+  const f = (x: unknown) => String(x ?? '').trim();
+  return [
+    f(p.street), f(p.city),
+    p.isPrivate ? 'בית פרטי' : (f(p.floor) ? `קומה ${f(p.floor)}` : ''),
+    !p.isPrivate && f(p.apt) ? `דירה ${f(p.apt)}` : '',
+  ].filter(Boolean).join(', ');
+}
+
+/**
+ * The first thing missing for a provider to reach the door: the street, its
+ * number, the town, and in a building the floor and the flat.
+ *
+ * Asked of the fields and of a saved address alike. An older saved address is
+ * one line inside `street` with the rest empty, so the whole of it is read
+ * again first, and one that is complete is not sent back to be filled in.
+ */
+export function addressGap(p: AddressParts, known: Record<string, unknown>): AddressGap {
+  const whole = addressWhole(p);
+  const a = addressParts(whole, known);
+  const town = cityFromAddress(whole, known);
+  // "חיפה" alone is a town, not a street with no number.
+  if (!a.street || townNamed(a.street)) return 'street';
+  if (!/\d/.test(a.street)) return 'number';
+  if (!town) return 'town';
+  if (a.isPrivate) return '';
+  // Hers as typed in the field too: a flat can be "ב".
+  return !a.floor && !String(p.floor ?? '').trim() ? 'floor' : !a.apt && !String(p.apt ?? '').trim() ? 'apt' : '';
+}
+
+/**
+ * The same for a job on the board, whose form is one line: a street with its
+ * number, and a town. The number of a floor, of a flat or of a zip code is not
+ * the house's.
+ */
+export function postAddressGap(line: unknown, known: Record<string, unknown>): '' | 'number' | 'town' {
+  const a = addressParts(line, known);
+  const street = a.street.replace(/(^|\s)\d{5,7}(?=\s|$)/g, ' ');
+  if (String(line ?? '').trim().length < 5 || !/\d/.test(street)) return 'number';
+  return cityFromAddress(String(line ?? ''), known) ? '' : 'town';
 }

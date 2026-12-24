@@ -62,11 +62,12 @@ const card = () => {
 test('the client\'s card: pay and rate by the shared rules, and no cancel once its hours are over', () => {
   const c = card();
   assert.match(c, /const now = new Date\(nowMs\);/);
-  assert.match(c, /const canPay = !forCleaner && payOffered\(b, now\);/);
-  assert.match(c, /const canRate = !forCleaner && canRateNow\(b, now\);/);
+  // Nor for a request he never answered: there was no cleaning (24.12.2026).
+  assert.match(c, /const canPay = !forCleaner && !unanswered && payOffered\(b, now\);/);
+  assert.match(c, /const canRate = !forCleaner && !unanswered && canRateNow\(b, now\);/);
   assert.match(c, /\{canPay && cardBtn\(b\.clientPaidAt \? w\.payRest\(amountDue\(b\)\) : w\.pay\(amountDue\(b\)\), \(\) => overSheet\(\(\) => setPayTarget\(b\)\)/);
   assert.match(c, /\{canRate && cardBtn\(`\$\{t\.rateTitle\}`, \(\) => overSheet\(\(\) => setRateTarget\(b\)\)/);
-  assert.match(c, /\{\(forCleaner \|\| \(!pastDay && !overForClient\) \|\| b\.status === 'pending'\) && \(b\.status === 'pending' \|\|/);
+  assert.match(c, /\{!unanswered && \(forCleaner \|\| \(!pastDay && !overForClient\) \|\| b\.status === 'pending'\) && \(b\.status === 'pending' \|\|/);
   assert.match(read('app/profile.tsx'), /const canCancel = \['pending','confirmed'\]\.includes\(b\.status\) && !jobOver\(b, new Date\(nowMs\)\);/);
   // The stars he gave show on any rated job; the "days left to review" countdown is gone.
   assert.match(c, /\{!forCleaner && Number\(b\.cleanerRating\) > 0 && \(/);
@@ -122,19 +123,22 @@ test('what the card says about paying: both sides, all of it, a part of it, and 
 test('"end" asks the client only for what is still to be paid, and for nothing when it is', async () => {
   const end = async (b, actualTotal = b.total) => {
     const log = { sheet: null, asked: [], errors: [] };
-    await run(`${cut(read('app/profile.tsx'), 'const handleEndCleaning = async (b: any) => {', '\n  };\n', '"end"')} return handleEndCleaning;`, {
+    await run(`${cut(read('app/profile.tsx'), 'const askGotMoney = (b: any, ', '\n  };\n', 'the question')} ${cut(read('app/profile.tsx'), 'const handleEndCleaning = async (b: any) => {', '\n  };\n', '"end"')} return handleEndCleaning;`, {
+      settleWords, lang: 'he', sayNotSaved: (err) => { throw err; },
       ...payWays, dayNotYet: () => false, tellDayNotYet: assert.fail, t: { cashPaymentTitle: 'cash', updateStatusError: 'failed' }, uid: 'p1', userName: '', availability: {}, availabilitySet: false,
-      endJob: async () => ({ actualHours: b.hours, actualTotal, now: 'now' }), setIncomingBks: () => {}, Alert: { alert: (title, text) => log.asked.push([title, text]) },
+      endJob: async () => ({ actualHours: b.hours, actualTotal, now: 'now' }), setIncomingBks: () => {}, Alert: { alert: (title, text, buttons) => { log.asked.push([title, text]); log.buttons = buttons.map((x) => [x.text, x.style]); } },
       getDoc: async () => ({ data: () => ({}) }), doc: () => '', db: {}, clientPhoneOf: async () => '', setPaySheetAmount: (n) => { log.sheet = n; }, setPaySheetClientPhone: () => {}, setPaySheetClientName: () => {},
       setPaySheetTab: () => {}, overSheet: (fn) => fn(), setPaySheetOpen: () => {}, handlePaymentReceived: () => {},
     })(b);
+    // Two clear buttons: closing the question is "not yet" (24.12.2026).
+    if (log.asked.length) assert.deepEqual(log.buttons, [[he.notYet, 'cancel'], [he.yesGot, undefined]]);
     return [log.sheet, log.asked];
   };
   assert.deepEqual(await end(job()), [240, []]);
   assert.deepEqual(await end(job({ clientPaidAt: 'x', clientPaidWith: 'bit', clientPaidAmount: 240 })), [null, []], 'he paid all of it');
   assert.deepEqual(await end(job(PART)), [80, []], 'what was added since');
-  assert.deepEqual(await end(job({ ...PART, payment: 'cash', clientPaidWith: 'cash' })), [null, [['cash', '₪80 אבי?']]]);
-  assert.deepEqual(await end(job({ payment: 'cash', clientPaidAt: 'x', clientPaidWith: 'cash', clientPaidAmount: 240 })), [null, [['cash', '₪240 אבי?']]], 'did it reach her?');
+  assert.deepEqual(await end(job({ ...PART, payment: 'cash', clientPaidWith: 'cash' })), [null, [['cash', he.askGot(80, 'אבי')]]]);
+  assert.deepEqual(await end(job({ payment: 'cash', clientPaidAt: 'x', clientPaidWith: 'cash', clientPaidAmount: 240 })), [null, [['cash', he.askGot(240, 'אבי')]]], 'did it reach her?');
   // She pressed "got the money" before "end".
   assert.deepEqual(await end(job({ paymentStatus: 'paid' })), [null, []]);
   assert.deepEqual(await end(job({ paymentStatus: 'paid', payment: 'cash' })), [null, []]);

@@ -3,8 +3,8 @@
 // Blocking a provider hid her from signed-in clients at once, but the
 // visitors' list is a snapshot the notification server rebuilds on a schedule,
 // and it kept showing her for hours. The admin screen now reports a block that
-// was written (lib/adminActions setUserBlocked → the server's `admin_block`),
-// as the website's lib/adminActions does. The server's side — admins only, and
+// was written (lib/adminActions tellBlocked or cancelComing → the server's
+// `admin_block`), as the website's lib/adminActions does. The server's side — admins only, and
 // she leaves what /public/providers serves — is tested in the website's
 // test/notify.test.mjs.
 import { test } from 'node:test';
@@ -13,102 +13,202 @@ import fs from 'node:fs';
 import path from 'node:path';
 import url from 'node:url';
 import ts from 'typescript';
+import * as adminBlock from '../.tsbuild/adminBlock.mjs';
+import { within } from '../.tsbuild/within.mjs';
 
 const APP = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
 const SITE = process.env.SITE_REPO ?? path.resolve(APP, '..', 'A-M-Clean');
 const crossRepo = { skip: fs.existsSync(path.join(SITE, 'package.json')) ? false : `website repo not found at ${SITE}` };
 const read = (p) => fs.readFileSync(path.join(APP, p), 'utf8');
-const mod = (code) => `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
-
 /**
- * The app's own lib/adminActions.ts, run as it is with its three imports stood
- * in for: what it writes, what it reports, and in what order. `key` keeps two
- * loads apart.
+ * The app's own lib/adminActions.ts, run as it is with its database and its
+ * server stood in for: what it writes, what it reports, and what it says back.
  */
-async function loadAdminActions(key) {
-  const firestore = mod(`
-    const t = globalThis.${key};
-    export const doc = (db, ...p) => p.join('/');
-    export const updateDoc = async (ref, data) => {
-      await null;
-      if (t.refuse) throw new Error('permission-denied');
-      t.log.push(['write', ref, data]);
-    };`);
-  const server = mod(`
-    const t = globalThis.${key};
-    export const notify = (e) => { t.log.push(['notify', e]); return t.notifyFails ? Promise.reject(new Error('offline')) : Promise.resolve({ sent: 0, skipped: 0 }); };`);
-  const none = mod('export const db = {};');
-  const js = ts.transpileModule(read('lib/adminActions.ts'), {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText
-    .replace("'firebase/firestore'", `'${firestore}'`)
-    .replace("'./firebase'", `'${none}'`)
-    .replace("'./notify'", `'${server}'`);
-  assert.ok(!/from '(?!data:)/.test(js), 'every import of lib/adminActions is stood in for here');
-  return import(mod(js));
+function loadAdminActions({ refuse = false, hang = false, rows = {}, answer = { ok: true, cancelled: 0 } } = {}) {
+  const log = [];
+  const mods = {
+    'firebase/firestore': {
+      doc: (_db, ...p) => p.join('/'), collection: (_db, n) => n,
+      where: (f, op, v) => [f, op, v], query: (c, ...w) => ({ c, w }),
+      updateDoc: async (ref, data) => {
+        if (hang) await new Promise(() => {});
+        if (refuse) throw new Error('permission-denied');
+        log.push(['write', ref, data]);
+      },
+      getDocsFromServer: async (q) => {
+        log.push(['read', q.c, q.w]);
+        if (refuse) throw Object.assign(new Error('offline'), { code: 'unavailable' });
+        return { docs: (rows[q.w[0][0]] ?? []).map((b) => ({ id: b.id, data: () => b })) };
+      },
+    },
+    './firebase': { db: {} },
+    './notify': { notify: (e) => { log.push(['notify', e]); return answer === 'throws' ? Promise.reject(new Error('offline')) : Promise.resolve(answer); } },
+    './adminBlock': adminBlock, './bookingSlot': { israelWall: () => ({ date: '2026-12-24', time: '10:00' }) },
+    './statusChange': { SAVE_WAIT_MS: 30 }, './within': { within },
+  };
+  const js = ts.transpileModule(read('lib/adminActions.ts'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const out = {};
+  new Function('require', 'exports', js)((n) => { assert.ok(n in mods, n); return mods[n]; }, out);
+  return { ...out, log };
 }
 
-test('a block is reported to the server once it is written; an unblock and a refused block are not', async () => {
-  const seen = { log: [], refuse: false, notifyFails: false };
-  globalThis.__adminBlockA = seen;
-  try {
-    const { setUserBlocked } = await loadAdminActions('__adminBlockA');
-    await setUserBlocked('hours', true);
-    assert.deepEqual(seen.log, [['write', 'users/hours', { blocked: true }], ['notify', { event: 'admin_block', uid: 'hours' }]],
-      'the block first, then the report');
-    // Unblocking reports nothing: she is back at the server's next build.
-    seen.log.length = 0;
-    await setUserBlocked('hours', false);
-    assert.deepEqual(seen.log, [['write', 'users/hours', { blocked: false }]]);
-    // A block the rules refused, or made offline, is not reported — and the
-    // screen hears of it, to say so.
-    seen.log.length = 0;
-    seen.refuse = true;
-    await assert.rejects(() => setUserBlocked('hours', true), /permission-denied/);
-    assert.deepEqual(seen.log, []);
-  } finally { delete globalThis.__adminBlockA; }
+test('blocking writes the flag and nothing else; refused or unanswered, it is said and nothing is reported', async () => {
+  const a = loadAdminActions();
+  await a.setUserBlocked('hours', true);
+  await a.setUserBlocked('hours', false);
+  assert.deepEqual(a.log, [['write', 'users/hours', { blocked: true }], ['write', 'users/hours', { blocked: false }]]);
+  const no = loadAdminActions({ refuse: true });
+  await assert.rejects(() => no.setUserBlocked('hours', true), /permission-denied/);
+  // No connection: the write neither succeeds nor fails, and the button said nothing.
+  await assert.rejects(() => loadAdminActions({ hang: true }).setUserBlocked('hours', true), /no answer/);
+  assert.deepEqual(no.log, []);
 });
 
-test('the report is best effort: a server that cannot be reached does not undo or fail the block', async () => {
-  const seen = { log: [], refuse: false, notifyFails: true };
-  globalThis.__adminBlockB = seen;
+test('the report is best effort: a server that cannot be reached does not fail the block', async () => {
   const unhandled = [];
   const onUnhandled = (err) => unhandled.push(err);
   process.on('unhandledRejection', onUnhandled);
   try {
-    const { setUserBlocked } = await loadAdminActions('__adminBlockB');
-    await setUserBlocked('hours', true);
-    assert.deepEqual(seen.log.map((l) => l[0]), ['write', 'notify']);
-    // The failed report is swallowed, not left as a rejection nobody handles.
+    const a = loadAdminActions({ answer: 'throws' });
+    a.tellBlocked('hours');
+    assert.deepEqual(a.log, [['notify', { event: 'admin_block', uid: 'hours', cancelBookings: false }]]);
     await new Promise((r) => setTimeout(r, 20));
     assert.deepEqual(unhandled, []);
-  } finally {
-    process.off('unhandledRejection', onUnhandled);
-    delete globalThis.__adminBlockB;
-  }
+  } finally { process.off('unhandledRejection', onUnhandled); }
 });
 
-test('the admin screen blocks through it, and names the event the server knows', () => {
+test('before a block: the cleanings ahead, on both sides, each once, asked of the server', async () => {
+  const b = (id, status, bookingDate) => ({ id, status, bookingDate });
+  const a = loadAdminActions({ rows: {
+    cleanerId: [b('1', 'pending', '2026-12-24'), b('2', 'confirmed', '2026-12-30'), b('3', 'confirmed', '2026-12-23')],
+    clientUid: [b('2', 'confirmed', '2026-12-30'), b('4', 'onway', '2026-12-24')],
+  } });
+  assert.equal(await a.countComing('x'), 3);
+  assert.deepEqual(a.log.map((l) => l[2][0]), [['cleanerId', '==', 'x'], ['clientUid', '==', 'x']]);
+  // Not known is not "none": the screen says it could not check.
+  await assert.rejects(() => loadAdminActions({ refuse: true }).countComing('x'));
+});
+
+test('calling them off: how many the server cancelled, or that it did not answer', async () => {
+  const a = loadAdminActions({ answer: { ok: true, cancelled: 4 } });
+  assert.equal(await a.cancelComing('x'), 4);
+  assert.deepEqual(a.log, [['notify', { event: 'admin_block', uid: 'x', cancelBookings: true }]]);
+  for (const answer of [{ ok: false }, { ok: true }, 'throws']) assert.equal(await loadAdminActions({ answer }).cancelComing('x'), null);
+});
+
+/** The window itself (lib/AdminBlockAsk), drawn and pressed. */
+function askWindow(actions) {
+  const cells = []; let i = 0; let effects = [];
+  const cell = (init) => { if (!(i in cells)) cells[i] = init(); i += 1; return cells[i - 1]; };
+  const react = {
+    createElement: (type, props, ...kids) => ({ type, props: props ?? {}, kids: kids.flat(9) }), Fragment: 'Fragment',
+    useState: (v) => { const c = cell(() => ({ v })); c.set ??= (n) => { c.v = n; }; return [c.v, c.set]; },
+    useCallback: (f, deps) => { const c = cell(() => ({ f, deps })); if (deps.some((d, k) => d !== c.deps[k])) { c.f = f; c.deps = deps; } return c.f; },
+    useEffect: (f, deps) => { const c = cell(() => ({})); if (!c.deps || deps.some((d, k) => d !== c.deps[k])) { c.deps = deps; effects.push(f); } },
+  };
+  react.default = react;
+  const mods = {
+    react, 'react-native': { ActivityIndicator: 'Busy', Modal: 'Modal', TouchableOpacity: 'Button', View: 'View' },
+    './LanguageContext': { T: 'T' }, './buttonStyles': { BTN: {}, BTN_TEXT: {} },
+    './adminActions': actions, './logError': { logError: () => {} }, './trNow': { trNow: (k, v) => (v ? `${k}(${v.n})` : k) },
+  };
+  const js = ts.transpileModule(read('lib/AdminBlockAsk.tsx'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+  const out = {};
+  new Function('require', 'exports', js)((n) => { assert.ok(n in mods, n); return mods[n]; }, out);
+  const w = { closed: 0, failed: [], buttons: [], text: '' };
+  const C = { card: '', text: '', sub: '', blue: '', border: '', red: '' };
+  const draw = () => {
+    i = 0; effects = [];
+    const tree = out.AdminBlockAsk({ uid: 'x', name: 'דנה', C, onClose: () => { w.closed += 1; }, onFailed: (e) => w.failed.push(e.message) });
+    w.buttons = []; w.text = '';
+    const words = (n) => (typeof n === 'string' ? n : (n?.kids ?? []).map(words).join(''));
+    const walk = (n) => { if (!n?.type) return; if (n.type === 'Button') { w.buttons.push([words(n), n.props.onPress]); return; } if (n.type === 'T') w.text = words(n); n.kids.forEach(walk); };
+    walk(tree);
+    effects.forEach((f) => f());
+  };
+  w.settle = async () => { for (let k = 0; k < 10; k += 1) { await null; draw(); } };
+  w.press = async (label) => { const b = w.buttons.find((x) => x[0] === label); assert.ok(b, `${label} in ${w.buttons.map((x) => x[0])}`); b[1](); await w.settle(); };
+  w.labels = () => w.buttons.map((x) => x[0]);
+  draw();
+  return w;
+}
+
+test('the question: how many are ahead, block and cancel, or only block; with none, the question of before', async () => {
+  const did = [];
+  const actions = (n, over = {}) => ({
+    countComing: async () => n, setUserBlocked: async (u, b) => { did.push(['block', u, b]); },
+    tellBlocked: (u) => did.push(['tell', u]), cancelComing: async (u) => { did.push(['cancel', u]); return n; }, ...over,
+  });
+  const w = askWindow(actions(3));
+  await w.settle();
+  assert.equal(w.text, 'blockAskCancel(3)');
+  assert.deepEqual(w.labels(), ['blockAndCancel', 'blockOnly', 'cancel']);
+  await w.press('blockAndCancel');
+  assert.deepEqual(did, [['block', 'x', true], ['cancel', 'x']], 'the block first');
+  assert.equal(w.text, 'blockedCancelled(3)');
+  assert.deepEqual(w.labels(), ['closeBtn']);
+  did.length = 0;
+  const only = askWindow(actions(1));
+  await only.settle();
+  assert.equal(only.text, 'blockAskCancelOne(1)');
+  await only.press('blockOnly');
+  assert.deepEqual([did, only.closed], [[['block', 'x', true], ['tell', 'x']], 1]);
+  const none = askWindow(actions(0));
+  await none.settle();
+  assert.deepEqual([none.text, none.labels()], ['האם לחסום את דנה?', ['לחסום', 'cancel']]);
+});
+
+test('could not count, could not block, could not cancel: each is said, and can be tried again', async () => {
+  let up = false; const did = [];
+  const actions = {
+    countComing: async () => { if (!up) throw new Error('offline'); return 2; },
+    setUserBlocked: async () => { did.push('block'); if (!up) throw new Error('refused'); },
+    tellBlocked: () => did.push('tell'), cancelComing: async () => { did.push('cancel'); return did.filter((x) => x === 'cancel').length > 1 ? 2 : null; },
+  };
+  const w = askWindow(actions);
+  await w.settle();
+  assert.equal(w.text, 'blockCountFailed');
+  assert.deepEqual(w.labels(), ['tryAgainBtn', 'blockOnly', 'cancel']);
+  up = true;
+  await w.press('tryAgainBtn');
+  assert.equal(w.text, 'blockAskCancel(2)');
+  await w.press('blockAndCancel');
+  assert.equal(w.text, 'blockCancelFailed', 'blocked, and not called off');
+  await w.press('tryAgainBtn');
+  assert.equal(w.text, 'blockedCancelled(2)');
+  assert.deepEqual(did, ['block', 'cancel', 'cancel'], 'the block is not written again');
+  up = false; did.length = 0;
+  const no = askWindow({ ...actions, countComing: async () => 2 });
+  await no.settle();
+  await no.press('blockAndCancel');
+  assert.deepEqual([no.failed, no.closed, did], [['refused'], 1, ['block']], 'nothing is cancelled for a block that was not written');
+});
+
+test('the admin screen blocks through the window, and nothing on it writes the flag past it', () => {
   const admin = read('app/admin.tsx');
   assert.match(admin, /import \{ setUserBlocked \} from '\.\.\/lib\/adminActions';/);
-  // "לחסום" and "לשחרר" both go through it, with the new state.
   const from = admin.indexOf('const handleBlock = ');
   const block = admin.slice(from, admin.indexOf('const handleDeleteUser', from));
-  assert.match(block, /const action = currentlyBlocked \? 'לשחרר' : 'לחסום';/);
-  assert.match(block, /try \{ await setUserBlocked\(uid, !currentlyBlocked\); \}\s*catch \(e\) \{ logError\('admin:block', e\); Alert\.alert\('שגיאה', /);
-  // Nothing on the screen writes the flag past it.
-  assert.doesNotMatch(admin, /blocked: !currentlyBlocked/);
+  assert.match(block, /if \(!currentlyBlocked\) \{ setBlocking\(\{ uid, name \}\); return; \}/);
+  assert.match(block, /try \{ await setUserBlocked\(uid, false\); \} catch \(e\) \{ actionFailed\(e\); \}/);
+  assert.match(admin, /\{blocking && \(\s*<AdminBlockAsk/);
   assert.doesNotMatch(admin, /updateDoc\([^)]*\), \{ blocked:/);
   // The event is one the app's notify() may send.
-  assert.match(read('lib/notify.ts'), /\| \{ event: 'admin_block'; uid: string \}/);
-  // An unblock never reports: only `if (blocked)`.
-  assert.match(read('lib/adminActions.ts'), /await updateDoc\(doc\(db, 'users', uid\), \{ blocked \}\);\s*if \(blocked\) void notify\(\{ event: 'admin_block', uid \}\)\.catch\(\(\) => \{\}\);/);
+  assert.match(read('lib/notify.ts'), /\| \{ event: 'admin_block'; uid: string; cancelBookings\?: boolean \}/);
+  // A cancellation from the list: the live booking decides, and a finished one stays finished.
+  const cancel = admin.slice(admin.indexOf('const handleCancelBooking = '), admin.indexOf('const handleSendPush'));
+  assert.match(cancel, /changeBooking\(bookingId, \(live\) => \{\s*(?:\/\/[^\n]*\n\s*)*urgentRequestId = String\(live\?\.urgentRequestId \?\? ''\);\s*if \(live\?\.status === 'cancelled'\) return null;\s*(?:\/\/[^\n]*\n\s*)*if \(!live \|\| live\.status === 'done' \|\| live\.status === 'expired'\) throw new BookingMovedError/);
+  assert.match(cancel, /catch \(e\) \{ actionFailed\(e\); \}/);
+  // A report: the name and phone of who sent it (lib/docShape reporterOf), the code small.
+  assert.match(admin, /<ReportedBy report=\{r\} users=\{users\} \/>/);
+  assert.doesNotMatch(admin, /מדווח: \{r\.reportedBy\}/);
 });
 
 test('the website sends the same event, and its server answers it for admins only', crossRepo, () => {
   const site = (p) => fs.readFileSync(path.join(SITE, p), 'utf8');
-  assert.match(site('src/lib/notify.ts'), /\| \{ event: 'admin_block'; uid: string \}/);
-  assert.match(site('src/lib/adminActions.ts'), /await updateDoc\(doc\(db, 'users', uid\), \{ blocked \}\);\s*if \(blocked\) void notify\(\{ event: 'admin_block', uid \}\)\.catch\(\(\) => \{\}\);/);
+  assert.match(site('src/lib/notify.ts'), /\| \{ event: 'admin_block'; uid: string; cancelBookings\?: boolean \}/);
+  assert.match(site('src/lib/adminActions.ts'), /await within\(SAVE_WAIT_MS, updateDoc\(doc\(db, 'users', uid\), \{ blocked \}\)\);/);
+  assert.equal(read('lib/adminBlock.ts'), site('src/lib/adminBlock.ts'), 'the same cleanings are counted');
   const worker = site('worker/notify.js');
   const from = worker.indexOf('async admin_block(env, caller, p) {');
   assert.ok(from > 0, 'the server has the event');

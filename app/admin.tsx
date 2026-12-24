@@ -1,15 +1,15 @@
-import { trLang } from '../lib/trNow';
+import { trLang, trNow } from '../lib/trNow';
 import { addressText } from '../lib/addressText';
 import React, { useEffect, useRef, useState } from 'react';
 import { signOutOfDevice } from '../lib/signOutDevice';
 import {
   View, ScrollView, TouchableOpacity, TextInput,
   Alert, StyleSheet, StatusBar, ActivityIndicator,
-  Animated, Platform, Switch,
+  Animated, Platform, Switch, Linking,
 } from 'react-native';
 import {
   collection, onSnapshot, query, orderBy, limit,
-  updateDoc, doc, getDoc, getDocs, where, addDoc, deleteDoc, writeBatch,
+  updateDoc, doc, getDocs, where, addDoc, deleteDoc, writeBatch,
 } from 'firebase/firestore';
 
 import * as SecureStore from 'expo-secure-store';
@@ -23,13 +23,19 @@ import { releaseUrgentRequest } from '../lib/urgentRelease';
 import { fetchPrivateProfile } from '../lib/privateProfile';
 import { broadcast, notify } from '../lib/notify';
 import { setUserBlocked } from '../lib/adminActions';
+import { AdminBlockAsk } from '../lib/AdminBlockAsk';
+import { changeBooking } from '../lib/bookingChange';
+import { BookingMovedError, notSavedText } from '../lib/statusChange';
+import { cityFromAddress } from '../lib/cityFromAddress';
+import { CITY_COORDS } from '../lib/jobUtils';
+import { FAR_FROM_TOWN_KM, kmFromTown } from '../lib/townLookup';
 import AppVersionAdmin from '../lib/AppVersionAdmin';
 import { replacedByEdit } from '../lib/bookingOrigin';
 import { bookingAmount, countsAsDoneWork } from '../lib/bookingAmount';
 import { pairRetention, repeatRate, GONE_AFTER_DAYS } from '../lib/retention';
 import { logError } from '../lib/logError';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
-import { shapeCleaner, shapeJob, shapePrivateProfile, shapeReport } from '../lib/docShape';
+import { reporterOf, shapeCleaner, shapeJob, shapePrivateProfile, shapeReport } from '../lib/docShape';
 import { toFront } from '../lib/authRoute';
 
 // ─── Palette ──────────────────────────────────────────────────────────────────
@@ -87,6 +93,7 @@ const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
   active:    { bg: '#D1FAE5', text: '#065F46' },
   done:      { bg: '#D1FAE5', text: '#065F46' },
   cancelled: { bg: '#FEE2E2', text: '#991B1B' },
+  expired:   { bg: '#FEE2E2', text: '#991B1B' },
 };
 const STATUS_LABELS: Record<string, string> = {
   pending:   'ממתין',
@@ -95,6 +102,7 @@ const STATUS_LABELS: Record<string, string> = {
   active:    'פעיל',
   done:      'בוצע',
   cancelled: 'בוטל',
+  expired:   'פג',
 };
 
 // ─── Main screen ──────────────────────────────────────────────────────────────
@@ -238,17 +246,34 @@ export default function AdminScreen() {
     .sort((a, b) => (b.rating || 0) - (a.rating || 0))
     .slice(0, 5);
 
+  // Providers whose saved position is far from their own town: they signed up
+  // away from home, and the phone's place was saved instead of the address
+  // (24.12.2026). Saving the address again puts them right; nobody is moved
+  // from here. As on the website's admin page.
+  const farFromTown = cleaners.flatMap((c) => {
+    const town = cityFromAddress(String(c.city || ''), CITY_COORDS);
+    const listed = Object.prototype.hasOwnProperty.call(CITY_COORDS, town) ? CITY_COORDS[town] : null;
+    const km = kmFromTown(c, listed);
+    return km !== null && km > FAR_FROM_TOWN_KM ? [{ c, km: Math.round(km) }] : [];
+  }).sort((x, y) => y.km - x.km);
+  const [farOpen, setFarOpen] = useState(false);
+
   // ── Actions ─────────────────────────────────────────────────────────────────
+  // A refused or offline write said nothing, and the admin took it as done (audit 22.11.2026).
+  const actionFailed = (e: unknown) => {
+    logError('admin:action', e);
+    const why = notSavedText(e);
+    Alert.alert('שגיאה', why ? trNow(why) : 'הפעולה נכשלה — בדוק את החיבור ונסה שוב');
+  };
+  // A block asks first what is to become of the cleanings still ahead
+  // (lib/AdminBlockAsk, 24.12.2026); a release has nothing to ask.
+  const [blocking, setBlocking] = useState<{ uid: string; name: string } | null>(null);
   const handleBlock = (uid: string, name: string, currentlyBlocked: boolean) => {
-    const action = currentlyBlocked ? 'לשחרר' : 'לחסום';
-    Alert.alert(`${action} משתמש`, `האם ${action} את ${name}?`, [
+    if (!currentlyBlocked) { setBlocking({ uid, name }); return; }
+    Alert.alert('לשחרר משתמש', `האם לשחרר את ${name}?`, [
       { text: 'ביטול', style: 'cancel' },
-      { text: action, style: 'destructive', onPress: async () => {
-        // A refused or offline write said nothing, and the admin took it as done (audit 22.11.2026).
-        // A block that was written is reported to the server too, which takes
-        // her off the visitors' list at once (lib/adminActions, 23.12.2026).
-        try { await setUserBlocked(uid, !currentlyBlocked); }
-        catch (e) { logError('admin:block', e); Alert.alert('שגיאה', 'הפעולה נכשלה — בדוק את החיבור ונסה שוב'); }
+      { text: 'לשחרר', onPress: async () => {
+        try { await setUserBlocked(uid, false); } catch (e) { actionFailed(e); }
       }},
     ]);
   };
@@ -294,18 +319,30 @@ export default function AdminScreen() {
     Alert.alert('ביטול הזמנה', 'האם לבטל הזמנה זו?', [
       { text: 'לא', style: 'cancel' },
       { text: 'כן, בטל', style: 'destructive', onPress: async () => {
-        const ref = doc(db, 'bookings', bookingId);
-        // נקרא לפני הביטול כדי לשחרר גם את הבקשה הדחופה שממנה נולדה ההזמנה —
-        // אחרת היא נשארת 'taken' לנצח: מחוץ ללוח של כולם ולא ניתנת לתפיסה.
+        // Read and written together (lib/bookingChange): with no connection it
+        // fails and is said, and a cleaning that ended while the list stood open
+        // is not turned into a cancelled one.
         let urgentRequestId = '';
-        try { urgentRequestId = String((await getDoc(ref)).data()?.urgentRequestId ?? ''); } catch (_) {}
-        try { await updateDoc(ref, { status: 'cancelled', cancelledBy: 'admin', cancelledAt: new Date().toISOString() }); }
-        catch (e) { logError('admin:cancel', e); Alert.alert('שגיאה', 'הפעולה נכשלה — בדוק את החיבור ונסה שוב'); return; }
-        // The server frees the provider's hours now and tells both parties
-        // (worker/notify.js booking_cancelled, admin branch). Without it her
-        // hour stayed "busy" until her app next ran, and nobody was told.
-        void notify({ event: 'booking_cancelled', bookingId });
-        await releaseUrgentRequest({ urgentRequestId }, 'admin');
+        try {
+          await changeBooking(bookingId, (live) => {
+            // הבקשה הדחופה שממנה נולדה ההזמנה משתחררת איתה —
+            // אחרת היא נשארת 'taken' לנצח: מחוץ ללוח של כולם ולא ניתנת לתפיסה.
+            // Before anything else: the next press may find the first one's
+            // cancellation, and follow it up (24.12.2026).
+            urgentRequestId = String(live?.urgentRequestId ?? '');
+            if (live?.status === 'cancelled') return null;
+            // Over, one way or the other: a request nobody answered in time was not
+            // called off by the management.
+            if (!live || live.status === 'done' || live.status === 'expired') throw new BookingMovedError(live?.status);
+            return { status: 'cancelled', cancelledBy: 'admin', cancelledAt: new Date().toISOString() };
+          }, () => {
+            // The server frees the provider's hours now and tells both parties
+            // (worker/notify.js booking_cancelled, admin branch). Without it her
+            // hour stayed "busy" until her app next ran, and nobody was told.
+            void notify({ event: 'booking_cancelled', bookingId });
+            void releaseUrgentRequest({ urgentRequestId }, 'admin');
+          });
+        } catch (e) { actionFailed(e); }
       }},
     ]);
   };
@@ -613,6 +650,23 @@ export default function AdminScreen() {
                 ? ` · ${cleaners.filter(c => c.blocked).length} חסומים`
                 : ''}
             </T>
+            {farFromTown.length > 0 && (
+              <View style={s.card}>
+                <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: farOpen }} onPress={() => setFarOpen(!farOpen)}>
+                  <T style={[s.cardTitle, { marginBottom: farOpen ? 8 : 0 }]}>{farFromTown.length} נותני שירות מסומנים במפה רחוק מהעיר שלהם</T>
+                </TouchableOpacity>
+                {farOpen && (
+                  <>
+                    <T style={{ fontSize: 13, color: C.sub, textAlign: 'right', marginBottom: 6 }}>כדי לתקן: לבקש מנותן השירות להיכנס לעריכת הפרופיל ולשמור שוב את הכתובת.</T>
+                    {farFromTown.map(({ c, km }) => (
+                      <T key={c.uid} style={{ fontSize: 13, color: C.text, textAlign: 'right', paddingVertical: 4 }} onPress={c.phone ? () => { void Linking.openURL(`tel:${c.phone}`).catch(() => {}); } : undefined}>
+                        {c.name || 'ללא שם'} · {c.city} · {km} ק&quot;מ{c.phone ? ` · ${c.phone}` : ''}
+                      </T>
+                    ))}
+                  </>
+                )}
+              </View>
+            )}
             {filteredCleaners.length === 0
               ? <T style={s.emptyText}>לא נמצאו נותני שירות</T>
               : filteredCleaners.map(c => (
@@ -701,7 +755,7 @@ export default function AdminScreen() {
                       ₪{bookingAmount(b)} · {b.hours} שע׳ · {b.payment || b.paymentMethod || ''}
                     </T>
                   </View>
-                  {b.status !== 'cancelled' && b.status !== 'done' && (
+                  {b.status !== 'cancelled' && b.status !== 'done' && b.status !== 'expired' && (
                     <TouchableOpacity
                       style={s.cancelBtn}
                       onPress={() => handleCancelBooking(b.id)}
@@ -755,7 +809,7 @@ export default function AdminScreen() {
                   {/* תיאור */}
                   <T style={{ fontSize: 13, color: C_DEFAULT.text, lineHeight: 20, marginBottom: 10 }}>{r.description}</T>
                   {/* מדווח */}
-                  <T style={{ fontSize: 11, color: C_DEFAULT.sub, marginBottom: 10 }}>מדווח: {r.reportedBy}</T>
+                  <ReportedBy report={r} users={users} />
                   {/* כפתורים */}
                   <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', gap: 8 }}>
                     {!r.resolved && (
@@ -867,6 +921,16 @@ export default function AdminScreen() {
         )}
 
       </ScrollView>
+
+      {blocking && (
+        <AdminBlockAsk
+          uid={blocking.uid}
+          name={blocking.name}
+          C={C}
+          onClose={() => setBlocking(null)}
+          onFailed={actionFailed}
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -878,6 +942,30 @@ function useAdminColors() {
   const C = highContrast ? HC_ADMIN : C_DEFAULT;
   const s = rtlRows(createS(C), isRTL, ['header', 'statsGrid', 'statCard', 'revenueBannerRow', 'dashHeader', 'dashLiveBadge', 'chart', 'topRow', 'recentRow', 'userCard', 'bookingCard', 'promoRow', 'infoRow']);
   return { C, s };
+}
+
+/**
+ * Who reported, to call back: it printed the account's code, which nothing here
+ * takes (24.12.2026). The code stays, small, beside the name. `users` is every
+ * account, with no limit, so one that is not there is a deleted one.
+ */
+function ReportedBy({ report, users }: { report: any; users: any[] }) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
+  const by = reporterOf(report, users);
+  if (!by) return null;
+  const link = { color: C_DEFAULT.blue, textDecorationLine: 'underline' as const };
+  return (
+    <View style={{ marginBottom: 10, gap: 2 }}>
+      <T style={{ fontSize: 13, color: C_DEFAULT.text, textAlign: 'right' }}>{trNow('repReporter')}: {by.gone ? trNow('repGone') : (by.name || 'ללא שם')}</T>
+      {!!by.phone && (
+        <T accessibilityRole="link" style={{ fontSize: 13, textAlign: 'right', paddingVertical: 4, ...link }} onPress={() => { void Linking.openURL(`tel:${by.phone}`).catch(() => {}); }}>{by.phone}</T>
+      )}
+      {!!by.email && (
+        <T accessibilityRole="link" style={{ fontSize: 13, textAlign: 'right', paddingVertical: 4, ...link }} onPress={() => { void Linking.openURL(`mailto:${by.email}`).catch(() => {}); }}>{by.email}</T>
+      )}
+      <T style={{ fontSize: 10, color: C_DEFAULT.sub, textAlign: 'right' }}>{by.code}</T>
+    </View>
+  );
 }
 
 function StatCard({ icon, label, value, color }: {

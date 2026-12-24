@@ -1,6 +1,6 @@
 /**
- * Take a cancelled cleaning out of the device calendar without the app being
- * opened.
+ * Take a cancelled cleaning out of the device calendar, and move one that was
+ * given another time, without the app being opened.
  *
  * The device calendar can only be written by a process on that device holding
  * calendar permission — no server can reach into it. So a cancellation reached
@@ -28,7 +28,7 @@
  */
 import * as TaskManager from 'expo-task-manager';
 import * as Notifications from 'expo-notifications';
-import { removeBookingFromCalendar } from './calendarSync';
+import { removeBookingFromCalendar, moveInCalendar } from './calendarSync';
 import { readCalendarRemovals, readBookingMoves, extractPushData } from './calendarPush';
 import { dropDayBefore, moveDayBefore } from './dayBeforeReminder';
 import { logError } from './logError';
@@ -46,8 +46,12 @@ TaskManager.defineTask(CALENDAR_PUSH_TASK, async ({ data, error }) => {
   // The phone's own "cleaning tomorrow" is not left to ring for a day the
   // cleaning was moved from, or for one that was called off (23.12.2026). First:
   // the calendar below may take its time, or be refused.
-  for (const move of readBookingMoves(push)) await moveDayBefore(move);
+  const moves = readBookingMoves(push);
+  for (const move of moves) await moveDayBefore(move);
   for (const removal of removals) await dropDayBefore(removal.bookingId);
+  // The events of an approved move go to the new time now: until the app was
+  // next opened the phone's calendar held the old one, alarm and all (24.12.2026).
+  if (moves.length) await moveInCalendar(moves);
   // Not for us — a chat push, a broadcast, anything else. Silence is correct.
   for (const removal of removals) {
     try {

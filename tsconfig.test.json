@@ -23,6 +23,7 @@
     "lib/mapStyle.ts",
     "lib/cityFromAddress.ts",
     "lib/homeTown.ts",
+    "lib/townName.ts",
     "lib/profileFields.ts",
     "lib/cleanerTraits.ts",
     "lib/recurringSeries.ts",
@@ -66,6 +67,22 @@
     "lib/rateAsk.ts",
     "lib/settleWords.ts",
     "lib/payForm.ts",
-    "lib/liveJob.ts"
+    "lib/liveJob.ts",
+    "lib/providerPrice.ts",
+    "lib/within.ts",
+    "lib/statusChange.ts",
+    "lib/missedCancels.ts",
+    "lib/listAnswer.ts",
+    "lib/slowAnswer.ts",
+    "lib/noRole.ts",
+    "lib/heldReleased.ts", "lib/detailsMove.ts",
+    "lib/homePlace.ts",
+    "lib/urgentNews.ts",
+    "lib/chatPending.ts",
+    "lib/settingSaver.ts",
+    "lib/profileEdit.ts",
+    "lib/jobPhotoRoom.ts",
+    "lib/adminBlock.ts",
+    "lib/alertQueue.ts"
   ]
 }

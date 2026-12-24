@@ -11,15 +11,32 @@
  * Runs as a mod because android/ is written anew by every prebuild. It throws
  * when it cannot find its place: a build that quietly went without it would
  * draw the labels in regular or bold only.
+ *
+ * And the width of a line (24.12.2026). From Android 15 a TextView breaks its
+ * lines by the drawn shapes of the letters, which in Arabic and Hindi reach
+ * past the width they are given, while React Native still measures by that
+ * width (views/text/TextLayoutManager): the box came out a hair too narrow and
+ * the last word went to a second line that nobody sees ("forgot password" lost
+ * its end). The theme turns it off for every label at once, as it was up to
+ * Android 14, so both sides count the same. To take out when React Native
+ * measures with setUseBoundsForWidth itself.
  */
-const { withMainApplication } = require('expo/config-plugins');
+const { AndroidConfig, withAndroidStyles, withMainApplication } = require('expo/config-plugins');
 
 const NAME = 'am-default';
 const LINE = `com.facebook.react.common.assets.ReactFontManager.getInstance().addCustomFont("${NAME}", android.graphics.Typeface.DEFAULT)`;
 const ANCHOR = /(override fun onCreate\(\) \{\s*\n(\s*)super\.onCreate\(\)\n)/;
 
+const WIDTH_ITEM = 'android:useBoundsForWidth';
+
 module.exports = function withSystemTypeface(config) {
-  return withMainApplication(config, (cfg) => {
+  const themed = withAndroidStyles(config, (cfg) => {
+    cfg.modResults = AndroidConfig.Styles.assignStylesValue(cfg.modResults, {
+      add: true, parent: AndroidConfig.Styles.getAppThemeGroup(), name: WIDTH_ITEM, value: 'false',
+    });
+    return cfg;
+  });
+  return withMainApplication(themed, (cfg) => {
     const { contents } = cfg.modResults;
     if (contents.includes(LINE)) return cfg;
     if (!ANCHOR.test(contents)) throw new Error('withSystemTypeface: MainApplication.onCreate was not found');

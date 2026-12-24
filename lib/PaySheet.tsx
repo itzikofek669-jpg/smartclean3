@@ -13,6 +13,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Clipboard, Linking, TouchableOpacity, View } from 'react-native';
 import { doc, runTransaction } from 'firebase/firestore';
+import { within } from './within';
 import { SettleSheet } from './SettleSheet';
 import { jobGone } from './bookingSlot';
 import { BTN, BTN_SM } from './buttonStyles';
@@ -98,28 +99,23 @@ export function PaySheet({ b, onClose, onMarked, onChat, visible, onShow }: PayS
     if (busy.current || !asking) return;
     busy.current = true;
     setSaving(true); setSaveFailed(false);
-    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await Promise.race([
-        // A transaction and not a plain write: offline, that one waits without a
-        // word for the network, and the card would say "paid" on this phone alone.
-        // The booking is read first: marked meanwhile on another phone, there is nothing
-        // to write, and a mark is never taken back down (lib/payWays paidAnswer).
-        runTransaction(db, async (tx) => {
-          const ref = doc(db, 'bookings', id);
-          const snap = await tx.get(ref);
-          if (!snap.exists()) throw new Error('paySheet: no such booking');
-          const said = paidAnswer(shapeJob(snap.data()), asking);
-          if (said) tx.update(ref, { ...said });
-        }),
-        new Promise((_, no) => { timer = setTimeout(() => no(new Error('no answer')), SAVE_WAIT_MS); }),
-      ]);
+      // A transaction and not a plain write: offline, that one waits without a
+      // word for the network, and the card would say "paid" on this phone alone.
+      // The booking is read first: marked meanwhile on another phone, there is nothing
+      // to write, and a mark is never taken back down (lib/payWays paidAnswer).
+      await within(SAVE_WAIT_MS, runTransaction(db, async (tx) => {
+        const ref = doc(db, 'bookings', id);
+        const snap = await tx.get(ref);
+        if (!snap.exists()) throw new Error('paySheet: no such booking');
+        const said = paidAnswer(shapeJob(snap.data()), asking);
+        if (said) tx.update(ref, { ...said });
+      }));
       onMarked(w.marked);
     } catch (err) {
       logError('paySheet:mark', err);
       setSaveFailed(true);
     }
-    clearTimeout(timer);
     busy.current = false;
     setSaving(false);
   };

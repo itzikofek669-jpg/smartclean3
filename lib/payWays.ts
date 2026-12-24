@@ -15,7 +15,7 @@
  * and it puts a person's number in a URL.
  */
 import { bookingAmount, type AmountFields } from './bookingAmount';
-import { daysFromToday, minutesPastStart, type SettleFields } from './bookingSlot';
+import { daysFromToday, minutesPastEnd, minutesPastStart, type SettleFields } from './bookingSlot';
 
 /** In the order they are shown, as in the approved picture. The server's copy (worker/notify.js) keeps the same one. */
 export const PAY_WAYS = ['bit', 'paybox', 'bank', 'cash'] as const;
@@ -195,4 +195,55 @@ export function paidMark(b: PaidFields, way: PayWay, now: Date = new Date(), amo
  */
 export function paidAnswer(b: PaidFields, q: PayQuestion, now: Date = new Date()): ReturnType<typeof paidMark> | null {
   return payDone(b) || amountMarked(b) !== q.marked ? null : paidMark(b, q.way, now, q.amount);
+}
+
+// ── "I got the money", the provider's own mark (24.12.2026) ─────────────────
+//
+// One press beside "end the cleaning" marked the job as paid at once, with no
+// question and no way back, and took the client's pay button away. Now it asks
+// with the amount (settleWords askGot), can be taken back, and a finished job
+// says to both sides whether it was paid.
+
+/** The amount the question names: what is left, or all of it when the client marked it as paid already. */
+export function gotAmount(b: PaidFields | null | undefined): number {
+  return b ? amountDue(b) || bookingAmount(b) : 0;
+}
+
+/** What "yes, I got it" writes. */
+export function gotMark(now: Date = new Date()): { paymentStatus: 'paid'; paidAt: string } {
+  return { paymentStatus: 'paid', paidAt: now.toISOString() };
+}
+
+/**
+ * What taking it back writes, next to removing `paidAt` (deleteField): the job
+ * waits for the way it was booked with, as before the press. What the client
+ * marked stays as they marked it.
+ */
+export function gotUndone(b: PaidFields): { paymentStatus: string } {
+  return { paymentStatus: awaitingState(b.payment) };
+}
+
+/** How long after the job the mark can be taken back: as long as the client is asked to pay it. */
+export const GOT_UNDO_DAYS = 7;
+
+/** Is "take the mark back" offered? To its provider, on a job of hers that was not called off. */
+export function mayUndoGot(b: PaidFields | null | undefined, now: Date = new Date()): boolean {
+  if (!b || !b.cleanerId || b.paymentStatus !== 'paid' || b.clientNoShowAt) return false;
+  if (!['confirmed', 'onway', 'active', 'done'].includes(String(b.status))) return false;
+  const past = minutesPastEnd(b, now);
+  return past !== null && past <= GOT_UNDO_DAYS * 1440;
+}
+
+/**
+ * What a finished job says about the money, on both sides' cards:
+ *   'paid'   she marked that she has it
+ *   'said'   the client marked all of it as paid, she has not
+ *   'open'   nobody has
+ * null: nothing to say — not finished, called off, never took place, or free.
+ */
+export function moneyState(b: PaidFields | null | undefined): 'paid' | 'said' | 'open' | null {
+  if (!b || !b.cleanerId || b.status !== 'done' || b.clientNoShowAt) return null;
+  if (b.paymentStatus === 'paid') return 'paid';
+  if (!(bookingAmount(b) > 0)) return null;
+  return payDone(b) ? 'said' : 'open';
 }

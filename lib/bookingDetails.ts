@@ -1,10 +1,12 @@
-import { doc, getDoc, setDoc, updateDoc, deleteField } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteField, runTransaction } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { logError } from './logError';
 import { CITY_COORDS } from './jobUtils';
 import { cityFromAddress } from './cityFromAddress';
 import { isBoardJobOfferable } from './bookingActions';
 import { shapeDetails } from './docShape';
+import { carriesDetails, detailsMove } from './detailsMove';
+import { whyNotSaved } from './statusChange';
 
 /**
  * The part of a booking that says where the client actually lives.
@@ -55,7 +57,12 @@ const deniedAt = new Map<string, number>();
 const LIVE_FOR_CLEANER = ['confirmed', 'onway', 'active', 'done'];
 const copyWaited = new Set<string>();
 
-export async function fetchBookingDetails(bookingId: string): Promise<BookingDetails> {
+/**
+ * For what is about to be written from it, a copy of the job or its next visit:
+ * with no connection it throws. "No address" was the answer then, and the next
+ * visit of a regular cleaning was booked with none (24.12.2026).
+ */
+export async function readBookingDetails(bookingId: string): Promise<BookingDetails> {
   const hit = cache.get(bookingId);
   if (hit) return hit;
   try {
@@ -74,12 +81,18 @@ export async function fetchBookingDetails(bookingId: string): Promise<BookingDet
     return d;
   } catch (err) {
     if ((err as { code?: string })?.code === 'permission-denied') deniedAt.set(bookingId, Date.now());
-    // Not a party (or offline). The caller renders what it has rather than
-    // failing the screen — a missing street is a worse day than a blank one,
-    // but a blank list is worse than both.
+    if (whyNotSaved(err) === 'offline') throw err;
+    // Not a party.
     logError('bookingDetails/fetch', err);
     return {};
   }
+}
+
+export async function fetchBookingDetails(bookingId: string): Promise<BookingDetails> {
+  // Offline: the caller renders what it has rather than failing the screen — a
+  // missing street is a worse day than a blank one, but a blank list is worse
+  // than both.
+  return readBookingDetails(bookingId).catch((err) => { logError('bookingDetails/fetch', err); return {}; });
 }
 
 // Once per booking per app session.
@@ -322,36 +335,31 @@ export async function migrateOpenJobDetails(b: {
   if (b.open !== true || b.status !== 'pending') return false;
   if (attempted.has(b.id)) return false;
   attempted.add(b.id);
-  const carries = DETAIL_KEYS.some((k) => {
-    const v = b[k as keyof typeof b];
-    return typeof v === 'string' && v !== '';
-  });
-  if (!carries) return false;
+  if (!carriesDetails(b as unknown as Record<string, unknown>)) return false;
   try {
-    // Only the fields this booking actually carries. Writing the whole set with
-    // '' for the missing ones erased what was already in the private half — the
-    // client's own screen fills in the phone there (backfillClientPhone), and a
-    // migration a moment later blanked it.
-    const move: BookingDetails = {};
-    for (const k of DETAIL_KEYS) {
-      const v = (b as Record<string, unknown>)[k];
-      if (typeof v === 'string' && v !== '') (move as Record<string, string>)[k] = v;
-    }
-    await writeBookingDetails(b.id, move);
-    // Only once the copy is safely written. The reverse order would leave a job
-    // with no address at all if the second write failed.
-    await updateDoc(doc(db, 'bookings', b.id), {
+    // Both documents as they are now, written together (24.12.2026, as on the
+    // website): the list on screen can be old, and what the private half already
+    // holds decides what is moved (lib/detailsMove).
+    const ref = doc(db, 'bookings', b.id);
+    const privRef = doc(db, 'bookings', b.id, 'private', 'details');
+    const moved = await runTransaction(db, async (tx) => {
+      const pub = (await tx.get(ref)).data() as Record<string, unknown> | undefined;
+      if (!pub || pub.open !== true || pub.status !== 'pending') return false;
+      const priv = (await tx.get(privRef)).data() as Record<string, unknown> | undefined;
+      const plan = detailsMove(pub, priv);
+      if (!plan) return false;
+      if (Object.keys(plan.move).length) tx.set(privRef, plan.move, { merge: true });
       // addrCity held a full saved address on jobs posted from a pre-filled form.
-      addrCity: cityFromAddress(b.addrCity || '', CITY_COORDS) || cityFromAddress(b.address || '', CITY_COORDS),
-      address: deleteField(),
-      addrStreet: deleteField(),
-      addrFloor: deleteField(),
-      addrApt: deleteField(),
-      notes: deleteField(),
-      phone: deleteField(),
+      const was = typeof pub.addrCity === 'string' ? pub.addrCity : '';
+      const town = cityFromAddress(was, CITY_COORDS) || cityFromAddress(plan.address, CITY_COORDS);
+      tx.update(ref, {
+        ...(town !== was && (town || plan.address) ? { addrCity: town } : {}),
+        ...Object.fromEntries(plan.off.map((k) => [k, deleteField()])),
+      });
+      return true;
     });
-    cache.delete(b.id);
-    return true;
+    if (moved) cache.delete(b.id);
+    return moved;
   } catch (err) {
     logError('bookingDetails/migrate', err);
     return false;

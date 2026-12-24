@@ -43,17 +43,45 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(uid())).data.get('role', '') == 'cleaner';
     }
 
+    // Her email is confirmed. An account opened a minute ago on a made-up
+    // address, role 'cleaner', took one job after another off the board and one
+    // urgent request after another, and with each came a client's street, flat
+    // and phone (24.12.2026). The token says so, or the profile does: both
+    // sign-up forms write emailVerified: false, and only a confirmed token may
+    // change it (users, below). A profile without the field is from before
+    // 1.9.2026, when confirming was not asked for, and stays as it was.
+    // Beside callerIsCleaner, which has read the same document.
+    function callerEmailConfirmed() {
+      return request.auth.token.get('email_verified', false) == true
+        || get(/databases/$(database)/documents/users/$(uid())).data.get('emailVerified', true) != false;
+    }
+
+    // Text of a sane length, or nothing: a field left out, null or removed is
+    // fine. And a short list of texts (`payment` was one word before it was a
+    // list) — size() alone counts the entries, so a list holding one text of
+    // 900 KB passed it.
+    function shortText(v, cap) {
+      return v == null || (v is string && v.size() <= cap);
+    }
+    function shortList(v) {
+      return v == null || (v is string && v.size() <= 300)
+        || (v is list && v.size() <= 200 && (v.size() == 0 || v.join('').size() <= 5000));
+    }
+
     // The photos a job or an urgent request may carry: at most three of the
     // compressed pictures both products write (the app's lib/JobPhotos, the
     // website's lib/imageCompress). Nothing checked the list, so a hand-written
     // job could carry an address on somebody's server — every cleaner opening
     // the board then called it, and was seen doing so — or megabytes of
     // anything, downloaded by each of them.
-    function jobPhotoIsOurs(p) {
-      return p is string && p.size() <= 400000
+    function isInlinePicture(p) {
+      return p is string
         && (p[0:23] == 'data:image/jpeg;base64,'
             || p[0:22] == 'data:image/png;base64,'
             || p[0:23] == 'data:image/webp;base64,');
+    }
+    function jobPhotoIsOurs(p) {
+      return isInlinePicture(p) && p.size() <= 400000;
     }
     function jobPhotosAreBounded(d) {
       return !('photos' in d)
@@ -71,6 +99,62 @@ service cloud.firestore {
     function publicNotesAreBounded(d) {
       return !('publicNotes' in d)
         || (d.publicNotes is string && d.publicNotes.size() <= 600);
+    }
+
+    // The words of a job the other side reads and downloads, and the time every
+    // list sorts by: a Firestore date there threw in the sort, and one booking
+    // or one urgent request left the other side's whole list loading for good
+    // (24.12.2026; the screens cope as well, lib/docShape). `keys`: what to
+    // look at, so a value stored before this blocks no other write.
+    function jobTextSane(d, keys) {
+      return (!keys.hasAny(['createdAt']) || shortText(d.get('createdAt', null), 40))
+        && (!keys.hasAny(['rooms']) || shortText(d.get('rooms', null), 20))
+        && (!keys.hasAny(['clientName']) || shortText(d.get('clientName', null), 300))
+        && (!keys.hasAny(['cleanerName']) || shortText(d.get('cleanerName', null), 300))
+        && (!keys.hasAny(['serviceType']) || shortText(d.get('serviceType', null), 600))
+        && (!keys.hasAny(['serviceTypes']) || shortList(d.get('serviceTypes', null)))
+        && (!keys.hasAny(['addrCity']) || shortText(d.get('addrCity', null), 300));
+    }
+
+    // The rest of what the other side downloads with a job (24.12.2026): one sum
+    // for them all, so a create pays for one look and not for a dozen. Text, a
+    // number, a yes or a no, or nothing: a map, a list or a date among them has
+    // no text to add up, and is refused.
+    function jobWordsSane(d) {
+      return [d.get('payment', ''), d.get('paymentStatus', ''), d.get('recurring', ''), d.get('source', ''),
+              d.get('bookingDate', ''), d.get('startTime', ''), d.get('busyFrom', ''), d.get('busyUntil', ''),
+              d.get('hours', ''), d.get('pricePerHour', '')].join('').size() <= 600
+        && d.get('recurringDates', []).join('').size() <= 3000;
+    }
+    // What only its client writes on it: where the home is (older builds kept the
+    // address here; lengths as on the private half, detailsSane, together).
+    function clientHalfSane(d) {
+      return [d.get('address', ''), d.get('addrStreet', ''), d.get('addrFloor', ''), d.get('addrApt', ''),
+              d.get('phone', ''), d.get('lat', ''), d.get('lng', '')].join('').size() <= 700
+        && shortText(d.get('notes', null), 3000);
+    }
+    // The words of a live job on an edit. `keys`: what the write touches, and
+    // nothing else is looked at, so a value stored before this stands in no
+    // other write's way. An answer to "more time" touches none of them
+    // (extensionWriteIsAllowed), and it is the write nearest the budget: it does
+    // not pay for the looking either.
+    function jobEditSane(d, keys) {
+      return keys.hasAny(['extResult'])
+        || ((!keys.hasAny(['photos', 'publicNotes', 'createdAt', 'rooms', 'clientName', 'cleanerName', 'serviceType', 'serviceTypes', 'addrCity'])
+              || ((!keys.hasAny(['photos']) || jobPhotosAreBounded(d))
+                  && (!keys.hasAny(['publicNotes']) || publicNotesAreBounded(d))
+                  && jobTextSane(d, keys)))
+            && (!keys.hasAny(['address', 'addrStreet', 'addrFloor', 'addrApt', 'phone', 'lat', 'lng', 'notes']) || clientHalfSane(d))
+            && (!keys.hasAny(['hours', 'paymentStatus', 'busyFrom', 'busyUntil'])
+                || [d.get('hours', ''), d.get('paymentStatus', ''), d.get('busyFrom', ''), d.get('busyUntil', '')].join('').size() <= 200)
+            && (!keys.hasAny(['cancelledAt', 'expiredAt', 'onwayAt', 'startedAt', 'paidAt', 'reviewDeadline', 'replacedBy'])
+                || ((!keys.hasAny(['cancelledAt']) || shortText(d.get('cancelledAt', null), 40))
+                    && (!keys.hasAny(['expiredAt']) || shortText(d.get('expiredAt', null), 40))
+                    && (!keys.hasAny(['onwayAt']) || shortText(d.get('onwayAt', null), 40))
+                    && (!keys.hasAny(['startedAt']) || shortText(d.get('startedAt', null), 40))
+                    && (!keys.hasAny(['paidAt']) || shortText(d.get('paidAt', null), 40))
+                    && (!keys.hasAny(['reviewDeadline']) || shortText(d.get('reviewDeadline', null), 40))
+                    && (!keys.hasAny(['replacedBy']) || shortText(d.get('replacedBy', null), 200)))));
     }
 
     // A verified address, not just a claimed one. Password sign-up accepts any
@@ -276,8 +360,10 @@ service cloud.firestore {
       function freeSlotsSane() {
         let f = request.resource.data.freeSlots;
         return f is list && f.size() <= 2
-          && (f.size() < 1 || (f[0] is map && f[0].keys().hasOnly(['id', 'date', 's', 'e', 'createdAt'])))
-          && (f.size() < 2 || (f[1] is map && f[1].keys().hasOnly(['id', 'date', 's', 'e', 'createdAt'])));
+          && (f.size() < 1 || (f[0] is map && f[0].keys().hasOnly(['id', 'date', 's', 'e', 'createdAt'])
+                               && f[0].values().join('').size() <= 200))
+          && (f.size() < 2 || (f[1] is map && f[1].keys().hasOnly(['id', 'date', 's', 'e', 'createdAt'])
+                               && f[1].values().join('').size() <= 200));
       }
 
       // Her name is on every client's list and in every push and chat header,
@@ -290,6 +376,69 @@ service cloud.firestore {
       function nameSane() {
         let n = request.resource.data.get('name', null);
         return n == null || (n is string && n.size() <= 300);
+      }
+
+      // The rest of what is on her card, of a sane size. Free, one provider
+      // stored a giant text as her town and every client's home screen took
+      // most of a minute to open (trial of 23.12.2026). `keys`: every field on
+      // create, the ones written on an update. The town is a part of her
+      // address, which the private half takes up to 300; the lists are chips.
+      // A price is a number, and in older builds the number as text.
+      // NOT a closed list of fields: a field this does not name is still free,
+      // and refusing one that a build out there writes would refuse a sign-up.
+      function shortNumber(v) {
+        return v == null || v is number || (v is string && v.size() <= 20);
+      }
+      function cardTextSane(keys) {
+        let d = request.resource.data;
+        return (!keys.hasAny(['city']) || shortText(d.get('city', null), 300))
+          && (!keys.hasAny(['region']) || shortText(d.get('region', null), 300))
+          && (!keys.hasAny(['district']) || shortText(d.get('district', null), 300))
+          && (!keys.hasAny(['address']) || shortText(d.get('address', null), 300))
+          && (!keys.hasAny(['cleanerAddress']) || shortText(d.get('cleanerAddress', null), 300))
+          && (!keys.hasAny(['phone']) || d.get('phone', null) is number || shortText(d.get('phone', null), 60))
+          && (!keys.hasAny(['price']) || shortNumber(d.get('price', null)))
+          && (!keys.hasAny(['experience']) || d.get('experience', null) is number || shortText(d.get('experience', null), 100))
+          && (!keys.hasAny(['workAreas']) || shortList(d.get('workAreas', null)))
+          && (!keys.hasAny(['types']) || shortList(d.get('types', null)))
+          && (!keys.hasAny(['services']) || shortList(d.get('services', null)))
+          && (!keys.hasAny(['languages']) || shortList(d.get('languages', null)))
+          && (!keys.hasAny(['payment']) || shortList(d.get('payment', null)))
+          // Every client who opens the list downloads these with her card too
+          // (24.12.2026). Together: text, a number, or nothing.
+          && (!keys.hasAny(['lat', 'lng', 'maxDistance', 'createdAt', 'gender', 'citizenship', 'preferredLang', 'referralCode',
+                            'email', 'street', 'floor', 'apt', 'apartment'])
+              || [d.get('lat', ''), d.get('lng', ''), d.get('maxDistance', ''), d.get('createdAt', ''), d.get('gender', ''),
+                  d.get('citizenship', ''), d.get('preferredLang', ''), d.get('referralCode', ''), d.get('email', ''),
+                  d.get('street', ''), d.get('floor', ''), d.get('apt', ''), d.get('apartment', '')].join('').size() <= 1000)
+          && (!keys.hasAny(['servicePricing', 'availability', 'availableDates', 'portfolio'])
+              || ((!keys.hasAny(['servicePricing']) || pricesSane(d.get('servicePricing', null)))
+                  && (!keys.hasAny(['availability']) || weekSane(d.get('availability', null)))
+                  && (!keys.hasAny(['availableDates']) || datesSane(d.get('availableDates', null)))
+                  && (!keys.hasAny(['portfolio']) || oldGallerySane(d.get('portfolio', null)))));
+      }
+      // A price per service: { name: number }, or the number as text.
+      function pricesSane(v) {
+        return v == null || (v is map && v.size() <= 40
+          && v.keys().join('').size() <= 3000 && v.values().join('').size() <= 1000);
+      }
+      // Her week: seven days at most, each { active, start, end }. Seven empty
+      // ones after them, so there are always seven to look at.
+      function weekSane(v) {
+        let w = v is map ? v.values().concat([{}, {}, {}, {}, {}, {}, {}]) : [];
+        return v == null || (v is map && v.size() <= 7
+          && w[0].values().concat(w[1].values()).concat(w[2].values()).concat(w[3].values())
+              .concat(w[4].values()).concat(w[5].values()).concat(w[6].values()).join('').size() <= 500);
+      }
+      // The days she marked one by one (the app's calendar). Nobody clears the
+      // days gone by, so the list only grows: years of them.
+      function datesSane(v) {
+        return v == null || (v is list && v.size() <= 1500 && (v.size() == 0 || v.join('').size() <= 20000));
+      }
+      // Her gallery, from before it had a document of its own (userPortfolios,
+      // 14.8.2026). Both products only take it off here now.
+      function oldGallerySane(v) {
+        return v == null || (v is list && v.size() <= 12 && (v.size() == 0 || v.join('').size() <= 250000));
       }
 
       // The photo as builds before 12.8.2026 kept it, on the profile itself:
@@ -314,6 +463,45 @@ service cloud.firestore {
         return (!keys.hasAny(['photoB64']) || legacyPhotoOk(d.get('photoB64', null), 900000))
           && (!keys.hasAny(['photo']) || legacyPhotoOk(d.get('photo', null), 250000))
           && (!keys.hasAny(['photoUrl']) || legacyPhotoOk(d.get('photoUrl', null), 250000));
+      }
+
+      // The hours she is taken: maps of a date and a few numbers and times, which
+      // both products write whole each time (`busySlots`, `pendingSlots`), and
+      // every client's list downloads and reads. Lists, of a thousand at most;
+      // and what this write ADDS to them, up to a hundred entries, small.
+      //
+      // What CANNOT be asked: the size of every entry of a longer list. Rules do
+      // not run over a list; each entry looked at costs about six of the 1,000
+      // expressions a request may take. A full week of private hours goes up
+      // eight weeks at once, so more than a hundred new ones in one write is a
+      // real, if rare, provider — refused, her calendar would stay as it was and
+      // she would be booked twice, with nothing said. So past a hundred only the
+      // count is held.
+      function slotsAdded(key) {
+        let now = request.resource.data.get(key, []);
+        let before = resource == null ? [] : resource.data.get(key, []);
+        return now is list ? now.removeAll(before is list ? before : []) : [];
+      }
+      function tenSmall(t) {
+        return t[0].values().concat(t[1].values()).concat(t[2].values()).concat(t[3].values()).concat(t[4].values())
+          .concat(t[5].values()).concat(t[6].values()).concat(t[7].values()).concat(t[8].values()).concat(t[9].values())
+          .join('').size() <= 1500;
+      }
+      function slotListSane(v) {
+        return v == null || (v is list && v.size() <= 1000);
+      }
+      function slotsSane() {
+        let added = slotsAdded('busySlots').concat(slotsAdded('pendingSlots'));
+        let n = added.size();
+        // Ten empty ones at the end, so the last ten is always a whole ten.
+        let a = added.concat([{}, {}, {}, {}, {}, {}, {}, {}, {}, {}]);
+        return slotListSane(request.resource.data.get('busySlots', null))
+          && slotListSane(request.resource.data.get('pendingSlots', null))
+          && (n > 100
+              || ((n < 1 || tenSmall(a[0:10])) && (n < 11 || tenSmall(a[10:20])) && (n < 21 || tenSmall(a[20:30]))
+                  && (n < 31 || tenSmall(a[30:40])) && (n < 41 || tenSmall(a[40:50])) && (n < 51 || tenSmall(a[50:60]))
+                  && (n < 61 || tenSmall(a[60:70])) && (n < 71 || tenSmall(a[70:80])) && (n < 81 || tenSmall(a[80:90]))
+                  && (n < 91 || tenSmall(a[90:100]))));
       }
 
       function emailVerifiedIsHonest() {
@@ -369,31 +557,49 @@ service cloud.firestore {
         && nameSane()
         && bioSane()
         && (!request.resource.data.keys().hasAny(['freeSlots']) || freeSlotsSane())
+        && cardTextSane(request.resource.data.keys())
+        && (!request.resource.data.keys().hasAny(['busySlots', 'pendingSlots']) || slotsSane())
         && legacyPhotosSane(request.resource.data.keys());
 
+      // What she may change on her own profile. `keys`: what the write touches.
+      function ownEditSane(keys) {
+        return !touchesOwnRating()
+        // Moderation state is the admin's, not the subject's. The role field is
+        // here because it is not moderation but it is just as much theirs:
+        // a client account wrote itself role 'cleaner' and appeared in
+        // cleaner discovery, and role 'admin' passed the website's route
+        // guard, which reads profile.role straight through.
+        // lowReviewCount: the notify server's count of her 1–2 star reviews,
+        // which the admin screen flags — not hers to reset.
+        // idVerified: an old spelling of the badge the website still honoured —
+        // anyone could award it to themselves (security review, 7.11.2026).
+        // level / levelStats: the notify server's count of her rated jobs, cancellations
+        // and months, and the level they earn (worker/notify.js updateLevel, 28.11.2026).
+        && !keys.hasAny(['blocked', 'blockedUntilReview', 'identityVerified', 'idVerified', 'adminNote', 'role', 'lowReviewCount', 'level', 'levelStats'])
+        // Set to false (sign-up, in either order of writes) or, with a
+        // confirmed token, anything; never removed by an unconfirmed one.
+        && (!keys.hasAny(['emailVerified'])
+            || request.resource.data.get('emailVerified', null) == false
+            || request.auth.token.get('email_verified', false) == true)
+        && (!keys.hasAny(['bio']) || bioSane())
+        && (!keys.hasAny(['name']) || nameSane())
+        // Not while she is blocked: she went on telling clients she had room
+        // (24.12.2026). Taking one down stays open to her: what is left was
+        // all there before.
+        && (!keys.hasAny(['freeSlots'])
+            || (freeSlotsSane()
+                && (resource.data.get('blocked', false) != true
+                    || resource.data.get('freeSlots', []).hasAll(request.resource.data.freeSlots))))
+        && cardTextSane(keys)
+        && (!keys.hasAny(['busySlots', 'pendingSlots']) || slotsSane())
+        && legacyPhotosSane(keys);
+      }
+
       allow update: if isAdmin()
-        || (signedIn() && uid() == userId && !touchesOwnRating()
-            // Moderation state is the admin's, not the subject's. The role field is
-            // here because it is not moderation but it is just as much theirs:
-            // a client account wrote itself role 'cleaner' and appeared in
-            // cleaner discovery, and role 'admin' passed the website's route
-            // guard, which reads profile.role straight through.
-            // lowReviewCount: the notify server's count of her 1–2 star reviews,
-            // which the admin screen flags — not hers to reset.
-            // idVerified: an old spelling of the badge the website still honoured —
-            // anyone could award it to themselves (security review, 7.11.2026).
-            // level / levelStats: the notify server's count of her rated jobs, cancellations
-            // and months, and the level they earn (worker/notify.js updateLevel, 28.11.2026).
-            && !changed().hasAny(['blocked', 'blockedUntilReview', 'identityVerified', 'idVerified', 'adminNote', 'role', 'lowReviewCount', 'level', 'levelStats'])
-            // Set to false (sign-up, in either order of writes) or, with a
-            // confirmed token, anything; never removed by an unconfirmed one.
-            && (!changed().hasAny(['emailVerified'])
-                || request.resource.data.get('emailVerified', null) == false
-                || request.auth.token.get('email_verified', false) == true)
-            && (!changed().hasAny(['bio']) || bioSane())
-            && (!changed().hasAny(['name']) || nameSane())
-            && (!changed().hasAny(['freeSlots']) || freeSlotsSane())
-            && legacyPhotosSane(changed()))
+        // The hours she is taken go up alone, from every build, each time one of
+        // her jobs changes; asked about first, so the rest of the budget is theirs.
+        || (signedIn() && uid() == userId
+            && (changed().hasOnly(['busySlots', 'pendingSlots']) ? slotsSane() : ownEditSane(changed())))
         || (signedIn() && uid() != userId && callerNotBlocked() && isValidRatingUpdate(userId));
 
       allow delete: if isAdmin();
@@ -574,9 +780,14 @@ service cloud.firestore {
     // the website (src/lib/webPush.ts) — kept here and not on the public
     // profile, where anyone could copy it into their own account. Either may be
     // absent: the app writes only the first, the website only the second.
+    // One phone with both on it (24.12.2026): `webKind`, what the browser is on
+    // (the site's src/lib/phoneBrowser.ts), so a phone rings once; `appSeen`,
+    // when the app was last open there, without which both are rung; `calendar`,
+    // whether the app keeps that phone's calendar, so the site offers no second
+    // event there.
     function pushTokenSane() {
       let d = request.resource.data;
-      return d.keys().hasOnly(['token', 'updatedAt', 'platform', 'webToken'])
+      return d.keys().hasOnly(['token', 'updatedAt', 'platform', 'webToken', 'webKind', 'calendar', 'appSeen'])
         && (!('token' in d) || (d.token is string
           && d.token.size() <= 220
           && d.token.matches('^Expo(nent)?PushToken\\[[^\\]]+\\]$')))
@@ -584,6 +795,10 @@ service cloud.firestore {
           && d.webToken.size() >= 20
           && d.webToken.size() <= 4096
           && d.webToken.matches('^[A-Za-z0-9_:-]+$')))
+        && d.get('webKind', 'phone') in ['phone', 'computer']
+        && d.get('calendar', false) is bool
+        && d.get('appSeen', '') is string
+        && d.get('appSeen', '').size() <= 40
         && d.get('updatedAt', '') is string
         && d.get('platform', '') is string
         && d.get('platform', '').size() <= 20;
@@ -738,6 +953,22 @@ service cloud.firestore {
       // here — there is no document. Single reads of a `-r` id only.
       allow get: if signedIn() && resource == null && bookingId.matches('.*-r$');
 
+      function bookableProvider(p) {
+        return p.get('role', '') == 'cleaner' && p.get('blocked', false) != true;
+      }
+      // A client's booking that names a provider asks her; it does not say she
+      // took it. Sent as a job off the board or as an urgent one, both products
+      // read it as hers already (lib/bookingActions occupiesCleanerTime): her
+      // hour was closed to everyone else without a word from her (24.12.2026).
+      // Every form writes 'direct'. A booking with no origin is one from before
+      // the field, and is read by its other marks (lib/bookingOrigin), so it may
+      // carry none of those three.
+      function asksHer(d) {
+        return d.get('origin', null) == 'direct'
+          || (!(d.get('origin', null) in ['open', 'urgent'])
+              && d.get('urgent', false) != true && d.get('open', false) != true && d.get('repostedFrom', '') in ['', null]);
+      }
+
       // The creator must own the booking they are creating — and a booking is
       // only ever born pending.
       //
@@ -749,7 +980,9 @@ service cloud.firestore {
       // and the settlement fields belong to the closing write, which has its
       // own branch and its own cap.
       allow create: if signedIn() && callerNotBlocked()
-        && publicNotesAreBounded(request.resource.data) && (
+        && publicNotesAreBounded(request.resource.data)
+        && jobTextSane(request.resource.data, request.resource.data.keys())
+        && jobWordsSane(request.resource.data) && (
         request.resource.data.get('clientUid', '') == uid()
         // `-next` ids are the recurring branch's. A client could create one
         // first and the cleaner's real next visit was then refused.
@@ -779,7 +1012,14 @@ service cloud.firestore {
           // alone (lib/recurringSeries). A booking born with them was taken
           // for an approved series, and confirmed visits were booked for any
           // cleaner it named (review 17.12.2026).
-          'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne'
+          'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne', 'movedFromDate', 'movedFromTime',
+          // Nor whose cancellation it was, before there is one: planted here,
+          // a refusal of hers that did not write them again counted as a job
+          // she had approved and cancelled (24.12.2026).
+          'cancelledBy', 'cancelledFrom',
+          // Nor what no new booking has ever carried, and nothing bounds.
+          'cancelledAt', 'reviewDeadline', 'replacedBy', 'region', 'price', 'clientRating',
+          'confirmedAt', 'beforePhotos', 'afterPhotos'
         ])
         // Not born paid: the cleaner's "mark paid" button disappears on a paid
         // booking (security review, 7.11.2026).
@@ -795,9 +1035,12 @@ service cloud.firestore {
         && (!request.resource.data.keys().hasAny(['addrCity'])
             || (request.resource.data.addrCity is string && request.resource.data.addrCity.size() <= 80))
         // Named cleaner is a cleaner: a booking naming another client landed in
-        // that client's dashboard for good (bookings cannot be deleted).
+        // that client's dashboard for good (bookings cannot be deleted). And one
+        // an admin has not blocked: "book again" on the website sent the job to a
+        // blocked provider, who is on no list (24.12.2026).
         && (request.resource.data.get('cleanerId', '') == ''
-            || get(/databases/$(database)/documents/users/$(request.resource.data.cleanerId)).data.get('role', '') == 'cleaner')
+            || (asksHer(request.resource.data)
+                && bookableProvider(get(/databases/$(database)/documents/users/$(request.resource.data.cleanerId)).data)))
         // An urgent booking points at the client's OWN request. Pointing at
         // another client's let a sock-puppet cleaner test guesses of that
         // client's address against the copy rule below.
@@ -809,6 +1052,8 @@ service cloud.firestore {
         // was enforced by the clients alone: an older build — or anyone with a
         // console — could write them straight back onto the public document.
         && (request.resource.data.get('open', false) != true || !clientHalfOnTheBooking())
+        && clientHalfSane(request.resource.data)
+        && shortText(request.resource.data.get('repostedFrom', null), 200)
         && jobPhotosAreBounded(request.resource.data)
 
       // A cleaner creating the booking that an urgent claim produces.
@@ -824,7 +1069,7 @@ service cloud.firestore {
       // open, and name the same client. Rules see the pre-transaction state, so
       // the request is still 'open' here even though the same transaction is
       // about to mark it taken.
-      || (signedIn() && callerIsCleaner()
+      || (signedIn() && callerIsCleaner() && callerEmailConfirmed()
           && request.resource.data.get('cleanerId', '') == uid()
           // Hers from the first write: neither an urgent claim nor a repeat
           // visit belongs on the board, and a board job is world-readable.
@@ -841,7 +1086,9 @@ service cloud.firestore {
             // client's rating for good (23.12.2026).
             'cleanerReviewText', 'reviewedAt',
             'extRequest', 'extResult', 'origHours', 'origTotal',
-            'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne'
+            'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne', 'movedFromDate', 'movedFromTime',
+            'cancelledBy', 'cancelledFrom', 'cancelledAt', 'reviewDeadline', 'replacedBy', 'region', 'price', 'clientRating',
+            'confirmedAt', 'beforePhotos', 'afterPhotos'
           ])
           && request.resource.data.keys().hasAll(['urgentRequestId'])
           // One booking per claim, ever: its id is the request's and hers. With
@@ -911,8 +1158,18 @@ service cloud.firestore {
             // client's rating for good (23.12.2026).
             'cleanerReviewText', 'reviewedAt',
             'extRequest', 'extResult', 'origHours', 'origTotal',
-            'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne'
+            'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne', 'movedFromDate', 'movedFromTime',
+            'cancelledBy', 'cancelledFrom', 'cancelledAt', 'reviewDeadline', 'replacedBy', 'region', 'price', 'clientRating',
+            'confirmedAt', 'beforePhotos', 'afterPhotos',
+            // Nor an urgent request: the next visit of a regular cleaning came
+            // from none. Pointed at a stranger's, by one person holding both the
+            // client and the provider, it was the address oracle once more —
+            // private/details took a guessed address only when it was that
+            // stranger's (24.12.2026). Builds from before 20.12.2026 copied the
+            // origin of the visit before it, so 'open' still passes.
+            'urgentRequestId'
           ])
+          && request.resource.data.get('origin', '') != 'urgent'
           && request.resource.data.keys().hasAll(['parentBookingId'])
           && exists(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId))
           && get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('cleanerId', '') == uid()
@@ -1031,6 +1288,12 @@ service cloud.firestore {
       // (lib/bookingActions), and a four-field allowlist DENIED every real claim
       // while the rules test — which sent only the four — passed. The feature was
       // completely broken and the suite said it was fine.
+      // Her name and the hours on it, which its client reads.
+      function heldTextSane() {
+        return shortText(request.resource.data.get('cleanerName', null), 300)
+          && shortText(request.resource.data.get('busyFrom', null), 40)
+          && shortText(request.resource.data.get('busyUntil', null), 40);
+      }
       function onlyClaimsTheJob() {
         return changed().hasOnly([
           'cleanerId', 'cleanerName', 'open', 'status', 'busyFrom', 'busyUntil'
@@ -1061,7 +1324,22 @@ service cloud.firestore {
           // …and the marks of a regular cleaning, which only the server writes
           // (notify Worker, ensureSeries / series_cancel). Here rather than a
           // clause of its own: the live branch is near the expression budget.
-          && !changed().hasAny(['seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne']);
+          // …and which urgent request the booking came from, for the client as
+          // well as the cleaner: written at creation and never after. Free to
+          // repoint, it was an address oracle: one person with two accounts
+          // pointed a booking of their own at a stranger's request, and the copy
+          // branch of private/details took a guessed address only when it was
+          // that stranger's (attack trial, 23.12.2026).
+          // …and the older marks of where it came from (asksHer above); with them
+          // how it is paid and how often it repeats, which no build of either
+          // product ever edited: written at creation, looked at there.
+          // …and when the server booked a visit (confirmedAt: no build of either
+          // product writes one, and an approval carried 300,000 characters in it),
+          // and the before and after photos, which belong to a finished job alone
+          // (sidePhotosSane, 24.12.2026).
+          && !changed().hasAny(['urgentRequestId', 'urgent', 'repostedFrom', 'source', 'region', 'payment', 'recurring', 'recurringDates', 'price',
+                                'confirmedAt', 'beforePhotos', 'afterPhotos',
+                                'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne', 'movedFromDate', 'movedFromTime']);
       }
       // Only the release branch below may put a booking back on the board. The
       // same probe reopened a finished, PAID job this way — `paymentStatus`,
@@ -1120,11 +1398,7 @@ service cloud.firestore {
             // one, and both products hide it). Free for a cleaner to write, it
             // made a live booking vanish from its client's list.
             'replacedBy',
-            'addrStreet', 'addrCity', 'addrFloor', 'addrApt', 'phone',
-            // Which urgent request this booking came from. Free to repoint, it
-            // was an address oracle: the copy branch below accepts a guessed
-            // address only when it matches that request's private half.
-            'urgentRequestId', 'clientName',
+            'addrStreet', 'addrCity', 'addrFloor', 'addrApt', 'phone', 'clientName',
             // What was agreed, not just where. A probe on a live booking rewrote
             // hours to 12, replaced the service, wiped the client's notes,
             // changed the payment method and renamed the cleaner on the record.
@@ -1292,10 +1566,23 @@ service cloud.firestore {
           'clientPaidAt', 'clientPaidWith', 'clientPaidAmount', 'clientNoShowAt'
         ]);
       }
+      // The before and after photos: pictures, and one more at a time, as the app
+      // adds them (the website only shows them). Any text passed, 900 KB of it
+      // (24.12.2026). No size of its own here: builds before 24.12.2026 save the
+      // camera's picture as it came, up to all a document can hold (1 MiB). Taking
+      // one off, and one that lies there from before, stand in nobody's way.
+      function sidePhotosSane(key) {
+        let now = request.resource.data.get(key, []);
+        let before = resource.data.get(key, []);
+        let added = now is list ? now.removeAll(before is list ? before : []) : [now];
+        return now == before || added.size() == 0
+          || (added.size() == 1 && now is list && isInlinePicture(added[0]));
+      }
       // ...each by the party it belongs to.
       function afterJobFieldsByTheRightParty() {
         return (!changed().hasAny(['beforePhotos', 'afterPhotos'])
-                || resource.data.get('cleanerId', '') == uid())
+                || (resource.data.get('cleanerId', '') == uid()
+                    && sidePhotosSane('beforePhotos') && sidePhotosSane('afterPhotos')))
           && (!changed().hasAny(['hiddenFromRebook'])
               || resource.data.get('clientUid', '') == uid())
           // The client's verdict on the job is the client's to write. Either
@@ -1329,16 +1616,39 @@ service cloud.firestore {
       // as both products write it (bookingActions rejectionUpdate): without that
       // the nightly count did not see it. Not before the end, for app builds
       // older than 7.10.2026, which write no cancelledFrom.
+      //
+      // In nobody's name but hers (24.12.2026): written as the client's, her
+      // cancellation read "you cancelled" on his screen and counted for nothing.
+      // Absent is fine here too, for old builds.
+      // Judged on the booking as it is left, and the two marks move only
+      // together with the cancellation itself: written in a step before it, they
+      // were taken by a plain cancellation afterwards.
+      //
+      // And what she called off is what it was: an agreed job written down as
+      // one she had not answered yet was "turned down" to the client, and did
+      // not count (24.12.2026). Any of the three agreed steps for any other — a
+      // card on her screen may be one step behind — and a waiting one as
+      // waiting. Absent is fine, as above, before the end.
+      //
+      // And a provider an admin has blocked takes on nothing new: a request
+      // waiting for her answer she may turn down or let lapse, not approve. What
+      // she had approved already she still finishes, or cancels (24.12.2026).
       function cleanerStatusChangeIsAllowed() {
         return isTheClient()
-          || !changed().hasAny(['status'])
-          || (resource.data.get('status', '') in ['confirmed', 'active', 'onway']
-              ? (request.resource.data.get('status', '') in ['confirmed', 'onway', 'active', 'done']
-                  || (request.resource.data.get('status', '') == 'cancelled'
-                      && ((request.resource.data.get('cancelledBy', '') == 'cleaner'
+          || !changed().hasAny(['status', 'cancelledBy', 'cancelledFrom'])
+          || (request.resource.data.get('status', '') == 'cancelled'
+              ? (request.resource.data.get('cancelledBy', 'cleaner') == 'cleaner'
+                  && (!(resource.data.get('status', '') in ['confirmed', 'active', 'onway'])
+                      ? request.resource.data.get('cancelledFrom', resource.data.get('status', '')) == resource.data.get('status', '')
+                      : ((request.resource.data.get('cancelledBy', '') == 'cleaner'
                             && request.resource.data.get('cancelledFrom', '') in ['confirmed', 'onway', 'active'])
-                          || (slotReads(resource.data) && !pastBookedEnd(resource.data, 600000)))))
-              : request.resource.data.get('status', '') != 'done');
+                          || (request.resource.data.get('cancelledFrom', 'confirmed') in ['confirmed', 'onway', 'active']
+                              && slotReads(resource.data) && !pastBookedEnd(resource.data, 600000)))))
+              : (!changed().hasAny(['cancelledBy', 'cancelledFrom'])
+                  && (resource.data.get('status', '') in ['confirmed', 'active', 'onway']
+                      ? request.resource.data.get('status', '') in ['confirmed', 'onway', 'active', 'done']
+                      : (request.resource.data.get('status', '') in ['expired', 'handled']
+                          || (request.resource.data.get('status', '') != 'done' && callerNotBlocked())))));
       }
 
       // Once a provider has agreed to the job, its hours are no longer the
@@ -1358,14 +1668,21 @@ service cloud.firestore {
           || changed().hasAny(['extResult']);
       }
 
+      // A cancellation of his is his (24.12.2026): written as the provider's, of a
+      // job she had approved, a few of them took her level away — the nightly
+      // count believes these two marks (worker/notify.js countBookings). Judged as
+      // on her side above: the booking as it is left, whenever they were written
+      // — at its creation too. Absent is fine: old builds leave them out.
       function clientStatusChangeIsAllowed() {
         return !isTheClient()
-          || !changed().hasAny(['status'])
+          || !changed().hasAny(['status', 'cancelledBy', 'cancelledFrom'])
           // Not one he has rated, nor one he rates in this same write: the stars
           // stayed on her average, and the job they were for became a cancelled
           // one she could no longer close.
           || (request.resource.data.get('status', '') == 'cancelled'
-              && request.resource.data.get('cleanerRating', null) == null)
+              && request.resource.data.get('cleanerRating', null) == null
+              && request.resource.data.get('cancelledBy', 'client') == 'client'
+              && !changed().hasAny(['cancelledFrom']))
           // …and only once its booked end has come: from days ahead it opened the
           // rating of a job nobody had done yet (23.12.2026). Both products close
           // one by themselves only after that — by the phone's own clock, in the
@@ -1376,6 +1693,7 @@ service cloud.firestore {
           // write alone: a job closed so waits for its real end to be rated
           // (jobIsOver).
           || (request.resource.data.get('status', '') == 'done'
+              && !changed().hasAny(['cancelledBy', 'cancelledFrom'])
               && resource.data.get('status', '') in ['confirmed', 'active', 'onway']
               && slotReads(resource.data) && pastBookedEnd(resource.data, 57600000));
       }
@@ -1502,7 +1820,9 @@ service cloud.firestore {
           ])
           && request.resource.data.get('cleanerId', '') == ''
           && request.resource.data.get('open', false) == true
-          && request.resource.data.get('status', '') == 'pending';
+          && request.resource.data.get('status', '') == 'pending'
+          && shortText(request.resource.data.get('releasedAt', null), 40)
+          && heldTextSane();
       }
 
       // Either party may progress the job (accept / cancel / complete), an
@@ -1513,9 +1833,12 @@ service cloud.firestore {
       // simple clauses fit on the live branch before a client approving an
       // extension is refused. Adding to it: re-run test/rules.test.mjs, whose
       // client and cleaner sign in with verified addresses as real accounts do.
-      // Counted 24.12.2026: that approval leaves about 170 of the 1,000 on a job
-      // off the board, and a rating of a job still open about 200. The website's
-      // test/load/repro-expression-limit.mjs prints what every write leaves.
+      // Counted 24.12.2026: a rating of a job still open leaves about 140 of the
+      // 1,000, a client's whole edit of a waiting one about the same, her "end"
+      // and that approval about 170. (Creating the booking of an urgent claim
+      // leaves about 150 of its own, and a provider's whole profile about 140.)
+      // The website's test/load/repro-expression-limit.mjs prints what every
+      // update of a job leaves.
       allow update: if isAdmin()
         // Either party progressing a live job.
         || (isParty() && !bookingIsSettled()
@@ -1550,26 +1873,29 @@ service cloud.firestore {
             && clientStatusChangeIsAllowed()
             && cleanerStatusChangeIsAllowed()
             && cleanerIsNotDestroyingABoardJob()
-            && (!changed().hasAny(['photos']) || jobPhotosAreBounded(request.resource.data))
-            && (!changed().hasAny(['publicNotes']) || publicNotesAreBounded(request.resource.data)))
+            && jobEditSane(request.resource.data, changed()))
         // Rating and settling a job that is already over.
         || (isParty() && bookingIsSettled() && onlyAfterTheJobFields()
             && bookingSettlementByCleaner() && billingIsPlausible()
             && finishedAtIsHonest()
             && clientSettlesHonestly()
-            && afterJobFieldsByTheRightParty())
+            && afterJobFieldsByTheRightParty()
+            && (!changed().hasAny(['paymentStatus', 'paidAt', 'reviewDeadline', 'clientRating'])
+                || [request.resource.data.get('paymentStatus', ''), request.resource.data.get('paidAt', ''),
+                    request.resource.data.get('reviewDeadline', ''), request.resource.data.get('clientRating', '')].join('').size() <= 300))
         // A cleaner claiming an unheld job off the board. The destination is
         // pinned: a probe claimed one straight to `done`, and another claimed a
         // job somebody else was already holding, because neither the resulting
         // status nor the current cleanerId was checked.
-        || (isOpenJob() && callerIsCleaner() && callerNotBlocked()
+        || (isOpenJob() && callerIsCleaner() && callerEmailConfirmed() && callerNotBlocked()
             && bookingClientUnchanged() && bookingMoneyUnchanged()
             && bookingOriginUnchanged()
             && resource.data.get('cleanerId', '') == ''
             && onlyClaimsTheJob()
             && request.resource.data.get('cleanerId', '') == uid()
             && request.resource.data.get('status', '') == 'pending'
-            && request.resource.data.get('open', false) == false)
+            && request.resource.data.get('open', false) == false
+            && heldTextSane())
         // The holder putting a board job back.
         || (releasesBoardJob() && bookingClientUnchanged() && bookingMoneyUnchanged());
 
@@ -1598,7 +1924,12 @@ service cloud.firestore {
             && parent().get('cleanerId', '') == uid()
             && parent().get('origin', '') == 'urgent'
             && parent().get('status', '') != 'cancelled'
-            && parent().get('urgentRequestId', '') != '';
+            && parent().get('urgentRequestId', '') != ''
+            // The request of this booking's own client. A booking could be
+            // pointed at a stranger's until 24.12.2026, and one that was is
+            // pointed there still.
+            && get(/databases/$(database)/documents/urgentRequests/$(parent().urgentRequestId)).data.get('clientUid', '')
+               == parent().get('clientUid', '');
         }
         function urgentPrivate() {
           return get(/databases/$(database)/documents/urgentRequests/$(parent().urgentRequestId)/private/details).data;
@@ -1713,9 +2044,38 @@ service cloud.firestore {
       // and that outsider could then read the chat document, `lastMessage` and
       // participant names included. The doc id already names both parties;
       // the field may only restate it.
-      function participantsMatchId() {
-        return !('participants' in request.resource.data)
-          || request.resource.data.participants.hasOnly(chatId.split('_'));
+      //
+      // And all of it: both of them, always. hasOnly alone passed a list of one,
+      // an empty one and a missing one, and the conversations list asks by this
+      // field — so one side took the thread off the other's screen (24.12.2026).
+      // Asked of a new thread, and of a write that touches the field: a thread
+      // stored without it must still be markable read and hideable.
+      function bothParticipants() {
+        let ids = chatId.split('_');
+        let p = request.resource.data.get('participants', null);
+        return p is list && p.size() == ids.size() && p.hasOnly(ids) && p.hasAll(ids);
+      }
+
+      // One thread between two people: the id is exactly their two uids, in
+      // order. inChatId() asks only that the caller is somewhere in it, so with a
+      // third part, or the two the other way round, a stranger filled someone's
+      // list with as many threads as he liked (24.12.2026). New threads only —
+      // whatever is stored stays readable.
+      // And letter for letter: split() leaves out empty parts at the end, so
+      // '<a>_<b>_' and '<a>_<b>__' read as the same two, a thread for every '_'.
+      function isThePairsId() {
+        let ids = chatId.split('_');
+        return ids.size() == 2 && ids[0] < ids[1] && uid() in ids
+          && chatId == ids[0] + '_' + ids[1];
+      }
+
+      // What a thread holds, and nothing else: a field no screen reads carried
+      // 900 KB into the other side's list. Every key a build of either product
+      // has ever written: the last two are the app's, the stamp of the
+      // automatic "approved" message (still written) and a reply's date (5.2026).
+      function onlyThreadFields(keys) {
+        return keys.hasOnly(['participants', 'participantNames', 'lastMessage', 'lastMessageAt',
+                             'lastSenderUid', 'unreadBy', 'deletedFor', 'lastMessageAuto', 'lastAutoReplyDate']);
       }
 
       allow read: if isParticipant() || inChatId() || isAdmin();
@@ -1749,9 +2109,12 @@ service cloud.firestore {
       // Checked only on the fields a write touches (all of them on create): a
       // thread stored before these bounds must still be markable read and
       // hideable, or its unread badge sticks for good.
-      function threadFieldsSane(keys) {
+      // `before`: the thread as stored, {} for a new one.
+      function threadFieldsSane(keys, before) {
         let ids = chatId.split('_');
         let names = request.resource.data.get('participantNames', {});
+        let namesBefore = before.get('participantNames', {});
+        let unreadBefore = before.get('unreadBy', []);
         return (!keys.hasAny(['lastMessage'])
             || (request.resource.data.lastMessage is string
                 // A message's own text is capped at 4000 (messages rule); the
@@ -1759,7 +2122,10 @@ service cloud.firestore {
                 && request.resource.data.lastMessage.size() <= 4000))
           && (!keys.hasAny(['participantNames'])
             || (names.get(ids[0], '') is string && names.get(ids[0], '').size() <= 200
-                && (ids.size() < 2 || (names.get(ids[1], '') is string && names.get(ids[1], '').size() <= 200))))
+                && (ids.size() < 2 || (names.get(ids[1], '') is string && names.get(ids[1], '').size() <= 200))
+                // The two of them and nobody else; what an old thread already
+                // holds beside them is not this write's doing.
+                && names.diff(namesBefore is map ? namesBefore : {}).affectedKeys().hasOnly(ids)))
           // The list both products sort, filter and badge by. Nothing typed
           // these three, so any account could create a thread with the person
           // it chose and a number or a map in one of them — and that person's
@@ -1774,18 +2140,33 @@ service cloud.firestore {
                 && request.resource.data.lastMessageAt.size() <= 40))
           && (!keys.hasAny(['unreadBy'])
             || !('unreadBy' in request.resource.data)
-            || (request.resource.data.unreadBy is list && request.resource.data.unreadBy.size() <= 2))
+            || (request.resource.data.unreadBy is list && request.resource.data.unreadBy.size() <= 2
+                && request.resource.data.unreadBy.toSet()
+                     .difference((unreadBefore is list ? unreadBefore : []).toSet())
+                     .hasOnly(ids)))
+          && (!keys.hasAny(['lastSenderUid'])
+            || shortText(request.resource.data.get('lastSenderUid', null), 128))
+          && (!keys.hasAny(['lastMessageAuto'])
+            || request.resource.data.get('lastMessageAuto', null) is bool
+            || shortText(request.resource.data.get('lastMessageAuto', null), 40))
+          && (!keys.hasAny(['lastAutoReplyDate'])
+            || shortText(request.resource.data.get('lastAutoReplyDate', null), 40))
           && (!keys.hasAny(['deletedFor'])
             || !('deletedFor' in request.resource.data)
             || (request.resource.data.deletedFor is list && request.resource.data.deletedFor.size() <= 2));
       }
-      allow create: if isAdmin() || (inChatId() && participantsMatchId() && callerNotBlocked()
-        && threadFieldsSane(request.resource.data.keys()));
+      allow create: if isAdmin() || (signedIn() && isThePairsId() && bothParticipants() && callerNotBlocked()
+        && onlyThreadFields(request.resource.data.keys())
+        && threadFieldsSane(request.resource.data.keys(), {})
+        // Hidden from nobody but the caller, from the first write on.
+        && request.resource.data.get('deletedFor', []).hasOnly([uid()]));
       allow update: if isAdmin()
-        || (inChatId() && participantsMatchId() && hidesOnlyForSelf()
+        || (inChatId() && hidesOnlyForSelf()
+            && (!changed().hasAny(['participants']) || bothParticipants())
+            && onlyThreadFields(changed())
             // A blocked account may still hide a thread for itself, nothing more.
             && (callerNotBlocked() || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deletedFor']))
-            && threadFieldsSane(changed()));
+            && threadFieldsSane(changed(), resource.data));
       // Admin only. Deleting the document removed the thread from BOTH people's
       // lists — the other party saw no conversation while its messages stayed —
       // which undoes "hide only for yourself" above. Neither product deletes it.
@@ -1845,8 +2226,14 @@ service cloud.firestore {
     match /supportMessages/{msgId} {
       allow read: if isAdmin()
         || (signedIn() && resource.data.get('uid', '') == uid());
+      // No screen of either product writes here today; text, of the length a
+      // report may have, for one that will.
       allow create: if signedIn()
-        && request.resource.data.get('uid', '') == uid();
+        && request.resource.data.get('uid', '') == uid()
+        && shortText(request.resource.data.get('text', null), 4000)
+        && shortText(request.resource.data.get('message', null), 4000)
+        && shortText(request.resource.data.get('name', null), 300)
+        && shortText(request.resource.data.get('createdAt', null), 40);
       allow update, delete: if isAdmin();
     }
 
@@ -1888,7 +2275,25 @@ service cloud.firestore {
           && (!keys.hasAny(['address']) || (d.address is string && d.address.size() <= 300))
           && (!keys.hasAny(['clientName']) || (d.clientName is string && d.clientName.size() <= 200))
           && (!keys.hasAny(['startTime']) || d.startTime == null
-              || (d.startTime is string && d.startTime.matches('^[0-9]{1,2}:[0-9]{2}$')));
+              || (d.startTime is string && d.startTime.matches('^[0-9]{1,2}:[0-9]{2}$')))
+          // The rooms, and the time every list sorts by (jobTextSane, above).
+          && (!keys.hasAny(['rooms']) || shortText(d.get('rooms', null), 20))
+          && (!keys.hasAny(['createdAt']) || shortText(d.get('createdAt', null), 40))
+          // How it is paid, the day (a date, and 'today' or 'tomorrow'), and the
+          // request this one is an edit of: 300,000 characters went into each, to
+          // every provider's board (24.12.2026). One sum, with the numbers beside
+          // them, which are numbers in both products: about 150 at the longest.
+          && (!keys.hasAny(['paymentMethod', 'dateStr', 'date', 'editOf', 'lat', 'lng', 'hours', 'total', 'maxPrice', 'pricePerHour', 'price'])
+              || [d.get('paymentMethod', ''), d.get('dateStr', ''), d.get('date', ''), d.get('editOf', ''), d.get('lat', ''), d.get('lng', ''),
+                  d.get('hours', ''), d.get('total', ''), d.get('maxPrice', ''), d.get('pricePerHour', ''), d.get('price', '')].join('').size() <= 400)
+          && urgentClaimSane(d, keys);
+      }
+      // Who took it, when, and until when it is up: a name and two ISO times, on
+      // a claim and on a release as well.
+      function urgentClaimSane(d, keys) {
+        return (!keys.hasAny(['takenByName']) || shortText(d.get('takenByName', null), 300))
+          && (!keys.hasAny(['takenAt']) || shortText(d.get('takenAt', null), 40))
+          && (!keys.hasAny(['expiresAt']) || shortText(d.get('expiresAt', null), 40));
       }
       // Cleaners who let this request go. Decision 9.11.2026: one who released
       // it can't claim it again. Absent on older documents = nobody.
@@ -1920,7 +2325,7 @@ service cloud.firestore {
         // 21.12.2026): off every board from the start, and it named her as
         // its holder without her having claimed anything.
         && request.resource.data.get('status', '') == 'open'
-        && !request.resource.data.keys().hasAny(['takenByUid', 'takenBy'])
+        && !request.resource.data.keys().hasAny(['takenByUid', 'takenBy', 'takenByName', 'takenAt', 'releasedBy'])
         && urgentFieldsSane(request.resource.data, request.resource.data.keys())
         && jobPhotosAreBounded(request.resource.data)
         && publicNotesAreBounded(request.resource.data);
@@ -1941,7 +2346,8 @@ service cloud.firestore {
             && publicNotesAreBounded(request.resource.data))
         // A cleaner claims a request that is genuinely open, touching only the
         // claim fields, and may only claim it for themselves.
-        || (signedIn() && callerIsCleaner() && callerNotBlocked() && urgentOwnerUnchanged() && onlyClaimFields()
+        || (signedIn() && callerIsCleaner() && callerEmailConfirmed() && callerNotBlocked() && urgentOwnerUnchanged() && onlyClaimFields()
+            && urgentClaimSane(request.resource.data, changed())
             && resource.data.get('status', '') == 'open'
             && request.resource.data.get('status', '') == 'taken'
             && !releasedByCaller()
@@ -1965,6 +2371,7 @@ service cloud.firestore {
         // has passed is reopened rather than cancelled; isUrgentRequestLive
         // hides it from every board and its owner's sweep clears it.
         || (urgentHolder() && urgentOwnerUnchanged() && onlyClaimFields()
+            && urgentClaimSane(request.resource.data, changed())
             && request.resource.data.get('status', '') == 'open'
             // And actually lets go. A "release" that kept takenByUid still named
             // the releaser as holder, and the urgent booking branch reads exactly
@@ -2074,6 +2481,8 @@ service cloud.firestore {
         && request.resource.data.get('target', '') is string
         && request.resource.data.get('description', '') is string
         && request.resource.data.get('createdAt', '') is string
+        && request.resource.data.get('type', '').size() <= 80
+        && request.resource.data.get('createdAt', '').size() <= 40
         && request.resource.data.get('description', '').size() <= 4000
         && request.resource.data.get('target', '').size() <= 200;
       allow update, delete: if isAdmin();
@@ -2100,7 +2509,17 @@ service cloud.firestore {
         && request.resource.data.get('message', '') is string
         && request.resource.data.get('cleanerName', '') is string
         && request.resource.data.get('bookingDate', '') is string
-        && request.resource.data.get('createdAt', '') is string;
+        && request.resource.data.get('createdAt', '') is string
+        // …of a sane length (24.12.2026). The app's box for the message has no
+        // limit of its own, so this one is far past what anyone types there; the
+        // names are copied from profiles, which take up to 300.
+        && request.resource.data.get('message', '').size() <= 10000
+        && request.resource.data.get('clientName', '').size() <= 300
+        && request.resource.data.get('cleanerName', '').size() <= 300
+        && (request.resource.data.get('clientPhone', '') is number
+            || request.resource.data.get('clientPhone', '').size() <= 60)
+        && request.resource.data.get('bookingDate', '').size() <= 40
+        && request.resource.data.get('createdAt', '').size() <= 40;
       allow update, delete: if isAdmin();
     }
 

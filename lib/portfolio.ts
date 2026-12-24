@@ -1,5 +1,7 @@
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, getDocFromServer, setDoc } from 'firebase/firestore';
 import { db } from './firebase';
+import { SAVE_WAIT_MS } from './statusChange';
+import { within } from './within';
 
 /**
  * A cleaner's "my work" gallery — one Firestore document per cleaner.
@@ -77,10 +79,28 @@ export function fetchPortfolio(uid: string, legacy?: unknown): Promise<string[]>
 
   const pending = getDoc(doc(db, PORTFOLIOS, uid))
     .then(snap => (snap.exists() ? clean((snap.data() as any)?.images) : clean(legacy)))
-    // A denied or offline read still shows whatever the user document carried.
-    .catch(() => clean(legacy));
+    // A denied or offline read still shows whatever the user document carried —
+    // and is not kept: the next opening asks again.
+    .catch(() => { cache.delete(uid); return clean(legacy); });
   cache.set(uid, pending);
   return pending;
+}
+
+/**
+ * The gallery to build a save on. Unlike fetchPortfolio this one fails out loud:
+ * a read that failed and came back empty, then saved with one new photo on it,
+ * would replace the whole gallery with that photo. As on the website; here it is
+ * asked of the server alone, because the phone's own copy answers "no gallery"
+ * where there is no reception, and no longer than SAVE_WAIT_MS.
+ *
+ * No gallery of her own yet: the one an old profile still carries on the user
+ * document, read there now, because the save after this removes it.
+ */
+export async function readPortfolioForEdit(uid: string): Promise<string[]> {
+  const snap = await within(SAVE_WAIT_MS, getDocFromServer(doc(db, PORTFOLIOS, uid)));
+  if (snap.exists()) return clean((snap.data() as any)?.images);
+  const user = await within(SAVE_WAIT_MS, getDocFromServer(doc(db, 'users', uid)));
+  return clean((user.data() as any)?.portfolio);
 }
 
 /** Overwrite the gallery. The caller owns ordering; this only validates. */

@@ -25,6 +25,7 @@ import * as bookingAmount from '../.tsbuild/bookingAmount.mjs';
 import * as workDiary from '../.tsbuild/workDiary.mjs';
 import * as addressText from '../.tsbuild/addressText.mjs';
 import * as calendarPush from '../.tsbuild/calendarPush.mjs';
+import { delivered } from './calendarPhone.mjs';
 import * as trNowMod from '../.tsbuild/trNow.mjs';
 import translations from '../.tsbuild/translations.mjs';
 
@@ -167,6 +168,18 @@ function card(b, forCleaner, { answers = [], busySlots = [], hers = { availabili
       hit.props.onPress();
       m.paint(); await settled(); m.paint();
     },
+    /** What stands in "new day" or "new hour". */
+    field: (k) => all(m.tree(), (n) => String(n.props.accessibilityLabel ?? '').startsWith(`${RS(k)}: `))[0].props.accessibilityLabel.split(': ')[1],
+    /** Opens that list and presses the row that ends so. */
+    pick(k, row) {
+      all(m.tree(), (n) => String(n.props.accessibilityLabel ?? '').startsWith(`${RS(k)}: `))[0].props.onPress();
+      m.paint();
+      const hit = buttons(m.tree()).find((n) => words(n.children)[0]?.endsWith(row));
+      assert.ok(hit && hit.props.disabled !== true, `no free row "${row}"`);
+      hit.props.onPress();
+      m.paint();
+    },
+    canSend: (name) => button(m.tree(), RS('rsSendFor', { name })).props.disabled !== true,
   };
 }
 const RS = (k, vars) => translations.he[k] && trNow(k, vars);
@@ -201,17 +214,39 @@ test('the sheet: her hours are read, no "only this visit / from now on", and wha
   const text = said(c.tree());
   for (const k of ['rsThisVisit', 'rsFwdWeekly', 'rsFwdMonthly', 'rsWhichVisit', 'rsNoneAhead']) assert.ok(!text.includes(RS(k)), k);
   assert.equal(all(c.tree(), (n) => n.props.accessibilityRole === 'radiogroup').length, 0);
-  // It opens on the booking's own day at the first other free hour, the old time beside the new.
-  assert.ok(text.includes('30/12 · 10:00'), text);
+  // It opens on the booking's own day with no hour: nobody chose one, so nothing can be sent yet.
+  assert.ok(c.field('rsNewDay').endsWith('30/12'));
+  assert.equal(c.field('rsNewHour'), trNow('selectTime'));
+  assert.equal(c.canSend('דנה'), false);
+  // Picked by hand: the old time beside the new.
+  // 09:00: free of her other job — its own two hours do not stand in its way.
+  c.pick('rsNewHour', '09:00');
+  assert.ok(said(c.tree()).includes('30/12 · 10:00') && said(c.tree()).includes('30/12 · 09:00'), said(c.tree()));
   await c.press(RS('rsSendFor', { name: 'דנה' }));
   assert.equal(c.sent.length, 1);
   const { key, ...rest } = c.sent[0];
-  // 09:00: the first hour free of her other job — its own two hours do not stand in its way.
   assert.deepEqual(rest, { event: 'reschedule_ask', bookingId: 'b1', scope: 'one', date: '2026-12-30', time: '09:00' });
   assert.match(key, /^r[a-z0-9]+$/);
   // Sent: the sheet is gone, nothing is announced — the request itself says so on the card.
   assert.equal(sheets(c.tree()).length, 0);
   assert.deepEqual(c.alerts, []);
+});
+
+test('moved to another day the cleaning keeps its hour; taken there, the free one nearest to it', async () => {
+  const c = card(booking(), false, { busySlots: [{ date: '2026-12-29', s: 600, e: 660 }] });
+  await c.press(RS('rsBtn'));
+  c.pick('rsNewDay', ' 31/12');
+  assert.equal(c.field('rsNewHour'), '10:00');
+  // 29.12 at 10:00 is another job of hers, until 11:00: two hours fit until 10:00 or from 11:00.
+  c.pick('rsNewDay', ' 29/12');
+  assert.equal(c.field('rsNewHour'), '11:00');
+  // An hour picked by hand goes along from day to day.
+  c.pick('rsNewHour', '16:00');
+  c.pick('rsNewDay', ' 31/12');
+  assert.equal(c.field('rsNewHour'), '16:00');
+  c.pick('rsNewDay', ' 30/12');
+  await c.press(RS('rsSendFor', { name: 'דנה' }));
+  assert.deepEqual([c.sent[0].date, c.sent[0].time], ['2026-12-30', '16:00']);
 });
 
 test('a busy hour and a day she does not work are listed and cannot be picked', async () => {
@@ -260,29 +295,35 @@ test('the server’s answers to asking: changed closes the sheet, taken and fail
   for (const [answer, text, open] of cases) {
     const c = card(booking(), false, { answers: [answer] });
     await c.press(RS('rsBtn'));
+    c.pick('rsNewHour', '11:00');
     await c.press(RS('rsSendFor', { name: 'דנה' }));
     assert.deepEqual(c.alerts, [RS(text)], JSON.stringify(answer));
     assert.equal(sheets(c.tree()).length, open, JSON.stringify(answer));
     // Her hours are read again once one of them turned out taken.
     assert.equal(c.asked.length, ['rsTaken', 'jobDupMsg'].includes(text) ? 2 : 1, JSON.stringify(answer));
+    // And the hour is asked for anew, never put in by itself.
+    if (c.asked.length === 2) assert.equal(c.canSend('דנה'), false);
   }
 });
 
 test('an hour of today that goes off the list while the sheet is open is not the one sent', async () => {
-  // Today at 18:00. It is 12:00, so the hours on offer begin at 13:00, and the sheet opens there.
+  // Today at 18:00. It is 12:00, so the hours on offer begin at 13:00, and he picks that one.
   const c = card(booking({ bookingDate: '2026-12-23', startTime: '18:00' }), false);
   await c.press(RS('rsBtn'));
-  const hour = () => all(c.tree(), (n) => String(n.props.accessibilityLabel ?? '').startsWith(`${RS('rsNewHour')}: `))[0].props.accessibilityLabel.split(': ')[1];
-  assert.equal(hour(), '13:00');
-  // A minute later 13:00 is less than an hour away: the first hour now is 13:30, in the field and in what is sent.
+  c.pick('rsNewHour', '13:00');
+  assert.equal(c.field('rsNewHour'), '13:00');
+  // A minute later 13:00 is less than an hour away: it is gone from the field, and he is asked again.
   clock.now = NOW + 60000; c.paint();
-  assert.equal(hour(), '13:30');
-  assert.ok(said(c.tree()).includes('23/12 · 13:30') && !said(c.tree()).includes('13:00'), said(c.tree()));
+  assert.equal(c.field('rsNewHour'), trNow('selectTime'));
+  assert.ok(!said(c.tree()).includes('13:00'), said(c.tree()));
+  assert.equal(c.canSend('דנה'), false);
+  c.pick('rsNewHour', '13:30');
   await c.press(RS('rsSendFor', { name: 'דנה' }));
   assert.deepEqual([c.sent[0].date, c.sent[0].time], ['2026-12-23', '13:30']);
   // An hour still on the list is left alone, however many minutes go by.
   const d = card(booking(), false);
   await d.press(RS('rsBtn'));
+  d.pick('rsNewHour', '07:00');
   clock.now = NOW + 3 * 3600000; d.paint();
   await d.press(RS('rsSendFor', { name: 'דנה' }));
   assert.deepEqual([d.sent[0].date, d.sent[0].time], ['2026-12-30', '07:00']);
@@ -374,8 +415,8 @@ test('every active booking card mounts OneOffMove, for both sides', () => {
   assert.equal(profile.split('<OneOffMove').length, 2, 'in one place');
   // Under the series' box, above the buttons, on a full card: a history card is `compact`.
   // Only the small line "its day has not come" may stand between them (dayNotYet.test.mjs).
-  assert.match(profile, /\n {10}\{extra\}\n(?: {10}\{\/\*[^\n]*\*\/\}\n)? {10}\{!compact && <OneOffMove b=\{b\} forCleaner=\{forCleaner\} \/>\}\n\n(?: {10}\{notYet && \([\s\S]{0,400}?\n {10}\)\}\n\n)?[^\n]*\n {10}<View style=\{cardActions\}>/);
-  assert.match(profile, /showing\.map\(b => renderBookingCard\(b, isCleaner, bookingsTab === 'history'\)\)/);
+  assert.match(profile, /\n {10}\{extra\}\n(?: {10}\{\/\*[^\n]*\*\/\}\n)? {10}\{!compact && <OneOffMove b=\{b\} forCleaner=\{forCleaner\} \/>\}\n\n(?: {10}\{toReplace && \([\s\S]{0,300}?\n {10}\)\}\n\n)?(?: {10}\{notYet && \([\s\S]{0,400}?\n {10}\)\}\n\n)?[^\n]*\n {10}<View style=\{cardActions\}>/);
+  assert.match(profile, /showing\.map\(b => \(b\.id === openBookingId[\s\S]{0,160}renderBookingCard\(b, isCleaner, true\)\}<\/View>\s*: renderBookingCard\(b, isCleaner, true\)\)\)/);
   // Not on the chat's strip, the home screen or anywhere else.
   for (const f of fs.readdirSync(path.join(APP, 'app')).filter((n) => n.endsWith('.tsx') && n !== 'profile.tsx')) {
     assert.ok(!read(`app/${f}`).includes('OneOffMove'), f);
@@ -434,7 +475,7 @@ function phone({ optedOut = false, permission = 'granted' } = {}) {
     './firebase': { auth: { get currentUser() { return state.uid ? { uid: state.uid } : null; }, set currentUser(u) { state.uid = u?.uid ?? ''; } }, db: {} },
     './addressText': addressText, './trNow': trNowMod,
     './logError': { logError: (where, err) => errors.push(err) },
-    './pushTokenStore': { clearPhoneToken: async () => {}, pushTokenRef: (u) => u, pushTokenDoc: (t) => t },
+    './pushTokenStore': { clearPhoneToken: async () => {}, keepPhoneToken: async () => {}, tokenPutHere: async () => '' },
     './translateMessage': { translator: { forget: async () => {} } },
   };
   const lib = load('lib/dayBeforeReminder.ts', mods);
@@ -611,12 +652,12 @@ test('signed out: none of this account’s reminders is left, and the next accou
 test('the app closed: the push of a cancellation or of an approved move takes the wrong day off', async () => {
   /** lib/calendarTask as the phone runs it, on this phone's reminders. */
   const woken = (p) => {
-    let run; const removed = [];
+    let run; const removed = []; const went = [];
     load('lib/calendarTask.ts', {
       ...p.mods, 'expo-task-manager': { defineTask: (_name, f) => { run = f; } }, './calendarPush': calendarPush,
-      './calendarSync': { removeBookingFromCalendar: async (id) => { removed.push(id); throw new Error('no calendar access'); } },
+      './calendarSync': { removeBookingFromCalendar: async (id) => { removed.push(id); throw new Error('no calendar access'); }, moveInCalendar: async (m) => { went.push(m.map((x) => x.bookingId)); } },
     });
-    return { push: (data) => run({ data: { notification: { data } } }), removed };
+    return { push: (data) => run({ data: delivered('android', data, { words: true }) }), removed, went };
   };
   const p = phone();
   setTrLang('ru');
@@ -636,7 +677,7 @@ test('the app closed: the push of a cancellation or of an approved move takes th
   assert.match(now.content.body, /Завтра в 14:30/, 'in the language it was set in');
   assert.equal(p.pending.get('daybefore-b2').trigger.timestamp, at(2027, 0, 11, 10, 0));
   assert.ok(!p.pending.has('daybefore-b8'), 'none here to move: none is set');
-  assert.deepEqual(t.removed, [], 'a move is not a cancellation: the calendar is left alone');
+  assert.deepEqual([t.removed, t.went], [[], [['b1', 'b2', 'b8']]], 'a move is not a cancellation: the events go along (test/calendarOne.test.mjs)');
   // The app opens and hears the same: nothing to do.
   p.state.profile = true; p.did.length = 0;
   await tell(p, { bookingDate: '2027-01-05', startTime: '14:30' });
@@ -674,7 +715,7 @@ test('the bookings’ listener: nothing for an order still waiting, a reminder o
   const p = phone();
   const sync = cut('app/_layout.tsx', 'sync', {
     followDayBefore: p.followDayBefore, dropDayBefore: p.dropDayBefore, warned: false, removedCancelled: new Set(),
-    fetchDetailsWhenReadable: async (b) => ({ address: `${HOME} (${b.id})` }),
+    fetchDetailsWhenReadable: async (b) => ({ address: `${HOME} (${b.id})` }), lastDocs: { client: [], cleaner: [] },
     addBookingToCalendar: async () => 'added', removeBookingFromCalendar: async () => {}, calendarSyncMessage: () => '',
     hasWarnedCalendar: async () => false, markCalendarWarned: async () => {}, Alert: {}, logError: (w, e) => p.errors.push(e),
   });
@@ -743,13 +784,11 @@ test('the website mounts the same component on both cards and passes `single` to
 
 test('the sheet’s day-and-hour rule and its answers to a refusal are the same on the website', crossRepo, () => {
   const [a, w] = [read('lib/SeriesUI.tsx'), site('src/components/SeriesUI.tsx')].map(noComments);
-  const rule = (src) => {
-    const from = src.indexOf('const on = days.find(');
-    return src.slice(from, src.indexOf('freeHour, ownDate, askedDate]', from)).replace(/\s+/g, ' ').replace(/\((\w)\) =>/g, '$1 =>');
-  };
-  assert.ok(rule(a).includes('setTime(freeHour(on))'));
-  assert.equal(rule(a), rule(w));
+  // Both ask lib/reschedulePick, which is one file in the two repositories
+  // (scripts/shared-hash.mjs): no rule of their own is left in either sheet.
   for (const src of [a, w]) {
+    for (const ask of ['openingMove(days', 'movedHour(on', 'movedHour(d']) assert.ok(src.includes(ask), ask);
+    assert.ok(!/freeHour|firstFree/.test(src));
     assert.ok(src.includes("r.why !== 'busy' && r.why !== 'client busy'"));
     assert.ok(src.includes("trNow(r.why === 'client busy' ? 'jobDupMsg' : 'rsTaken')"));
   }

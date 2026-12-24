@@ -34,14 +34,20 @@ export async function writeRepostCopy(
   if (!origId || !uid) return 'elsewhere';
   const ref = doc(db, 'bookings', repostCopyId(origId));
   const decide = (snap: DocumentSnapshot) => repostSlot(origId, snap.exists() ? snap.data() : null, uid);
+  let sent = false;
   try {
     return await runTransaction(db, async (tx) => {
-      const slot = decide(await tx.get(ref));
+      const snap = await tx.get(ref);
+      // Written by this very press, and the answer lost on the way: it is up, and
+      // not "you already posted for this hour" (24.12.2026).
+      if (sent && snap.exists() && !!job.createdAt && snap.data()?.createdAt === job.createdAt) return 'write';
+      const slot = decide(snap);
       if (slot !== 'write') return slot;
       // Together or not at all: the rule for the private half reads the job
       // through getAfter, which sees this same commit.
       tx.set(ref, job);
       tx.set(doc(db, 'bookings', ref.id, 'private', 'details'), details);
+      sent = true;
       return slot;
     });
   } catch (err) {
@@ -49,8 +55,9 @@ export async function writeRepostCopy(
     // Refused. The read, with nothing there under the old rules or a booking
     // there that is not this client's: the old way. A copy of theirs, seen
     // now, still answers — never a second one beside it. Readable and empty:
-    // the write itself was refused, and a new id would be refused the same.
-    const now = await getDoc(ref).then(decide, () => null);
+    // the write itself was refused, and a new id would be refused the same. No
+    // connection is no answer: his copy may be there (24.12.2026).
+    const now = await getDoc(ref).then(decide, (e) => { if (e?.code !== 'permission-denied') throw e; return null; });
     if (now === null) return 'elsewhere';
     if (now === 'write') throw err;
     return now;

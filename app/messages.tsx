@@ -39,6 +39,9 @@ import * as ImageManipulator from 'expo-image-manipulator';
 import * as FileSystem from 'expo-file-system/legacy';
 import { voiceNoteSource } from '../lib/voiceNotes';
 import { useHoldToRecord } from '../lib/useHoldToRecord';
+import { ChatWaiting, hasNewFromThem } from '../lib/ChatWaiting';
+import { changeBooking, toStatus } from '../lib/bookingChange';
+import { notSavedText } from '../lib/statusChange';
 import { chatImageUri } from '../lib/photos';
 import { voiceFileName } from '../lib/voiceFile';
 import { Image } from 'expo-image';
@@ -110,7 +113,11 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
   // While the window slides away it has no chat any more, and still shows the last one.
   const shownId                       = chatId || loaded.chatId;
   const messages                      = loaded.chatId === shownId ? loaded.list : NO_MESSAGES;
-  const [text, setText]               = useState('');
+  // What is being typed belongs to the chat on screen: another conversation
+  // opens on an empty line (24.12.2026).
+  const [draft, setDraft]             = useState({ to: '', text: '' });
+  const text                          = draft.to === shownId ? draft.text : '';
+  const setText                       = (typed: string) => setDraft({ to: shownId, text: typed });
   // "Marked as paid", from the Bit card (lib/NoteToast).
   const [note, setNote] = useState('');
   const [selectedMsgs, setSelectedMsgs] = useState<Set<string>>(new Set());
@@ -224,22 +231,29 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
 
     try {
       if (approve) {
-        await updateDoc(doc(db, 'bookings', b.id), { status: 'confirmed' });
-        // הלקוח חייב לדעת. בלי זה האישור קרה בשקט והלקוח לא ידע אם יש לו מנקה.
-        notifyClient(b, true).catch(err => logError('messages:notifyApprove', err));
+        // Saved, or an error: never "approved" on this phone alone (lib/bookingChange).
+        const r = await changeBooking(b.id, toStatus(b, { status: 'confirmed' }), () => {
+          // הלקוח חייב לדעת. בלי זה האישור קרה בשקט והלקוח לא ידע אם יש לו מנקה.
+          notifyClient(b, true).catch(err => logError('messages:notifyApprove', err));
+        });
+        if (r === 'busy') return;
+        // Approved already, by a press whose answer never came: the server drops a second push.
+        if (r === 'already') notifyClient(b, true).catch(err => logError('messages:notifyApprove', err));
         addBookingToCalendar({ ...b, status: 'confirmed' }, { role: 'cleaner' })
           .catch(err => logError('messages:calendarAdd', err));
       } else {
         // עבודה שהלקוח פרסם ללוח חוזרת ללוח; הזמנה שהופנתה אליי מתבטלת.
         const released = rejectionReleasesToBoard(b);
-        await updateDoc(doc(db, 'bookings', b.id), rejectionUpdate(b));
-        // The urgent request this booking came from has to go back on the
-        // board too, or it stays locked on 'taken' — off every board and
-        // claimable by nobody. The other two reject paths already did this;
-        // only the chat bar did not.
-        await releaseUrgentRequest(b, 'cleaner').catch(err => logError('messages:releaseUrgent', err));
+        const r = await changeBooking(b.id, toStatus(b, rejectionUpdate(b)), () => {
+          // The urgent request this booking came from has to go back on the
+          // board too, or it stays locked on 'taken' — off every board and
+          // claimable by nobody. The other two reject paths already did this;
+          // only the chat bar did not.
+          releaseUrgentRequest(b, 'cleaner').catch(err => logError('messages:releaseUrgent', err))
+            .finally(() => { notifyClient(b, false, released).catch(err => logError('messages:notifyReject', err)); });
+        });
+        if (r === 'busy') return;
         removeBookingFromCalendar(b.id, b).catch(() => {});
-        notifyClient(b, false, released).catch(err => logError('messages:notifyReject', err));
       }
       setPendingBooking(null);
       // Decided, either way: nothing is left to do in this conversation, and
@@ -247,7 +261,8 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
       onDecided?.();
     } catch (err) {
       logError('messages:decide', err);
-      Alert.alert(t.error, (t as any).genericError ?? 'שגיאה');
+      const why = notSavedText(err);
+      if (why) Alert.alert('', (t as any)[why]); else Alert.alert(t.error, (t as any).genericError ?? 'שגיאה');
     }
   };
 
@@ -276,17 +291,20 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
       updateDoc(doc(db, 'chats', chatId), { unreadBy: arrayRemove(myUid) }).catch(() => {});
     }
     const q = query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc'));
-    const unsub = onSnapshot(q, snap => {
+    let had = 0;
+    const unsub = onSnapshot(q, { includeMetadataChanges: true }, snap => {
       // The document's own id last: the other side writes the message, and two with
       // one stored `id` broke the keyed list (23.12.2026, test/docIds.test.mjs).
-      setLoaded({ chatId, list: snap.docs.map(d => ({ ...d.data(), id: d.id })) });
+      setLoaded({ chatId, list: snap.docs.map(d => ({ ...d.data(), id: d.id, pending: d.metadata.hasPendingWrites })) });
       // Read only with the app in front: Android keeps this listener running
       // in the background, and a message that came then lost its unread mark
-      // and its badge (audit 22.11.2026).
-      if (myUid && AppState.currentState === 'active') {
+      // and its badge (audit 22.11.2026). And only for a message of theirs: an
+      // answer that only says "yours was sent" changes nothing (lib/ChatWaiting).
+      if (myUid && hasNewFromThem(snap, myUid) && AppState.currentState === 'active') {
         updateDoc(doc(db, 'chats', chatId), { unreadBy: arrayRemove(myUid) }).catch(() => {});
       }
-      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
+      if (snap.size > had) setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
+      had = snap.size;
     });
     // Back in front with this chat open: what came meanwhile is read now.
     const appSub = AppState.addEventListener('change', (st) => {
@@ -333,9 +351,10 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
     } catch (err) {
       // Not sent (offline, refused, too long): the text comes back and she is
       // told, as on the website. It was cleared and dropped without a word.
+      // To its own chat, and not over what was typed since.
       logError('messages:send', err);
-      setText(msg);
-      Alert.alert(t.error, (t as any).errNoInternet ?? t.error);
+      setDraft(d => (d.to === chatId && d.text.trim() ? d : { to: chatId, text: msg }));
+      Alert.alert('', trNow(notSavedText(err) || 'msgNotSent'));
     }
   };
 
@@ -391,8 +410,9 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
       // דרך שרת ההתראות: הוא בודק שהשולח בשיחה, כותב את הנוסח, ולא שולח למי
       // שכבר נמצא בצ'אט הזה. ראה lib/notify ו-lib/chatPresence.
       await notify({ event: 'message', chatId });
-    } catch (err: any) {
-      Alert.alert(t.imageSendError, err?.message || t.error);
+    } catch (err) {
+      logError('messages:image', err);
+      Alert.alert(t.imageSendError, trNow(notSavedText(err) || 'msgNotSent'));
     }
   };
 
@@ -774,6 +794,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                       )}
                     </View>
                   )}
+                  <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                 </TouchableOpacity>
               );
             })}
@@ -804,7 +825,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
             <View style={cs.inputRow}>
               {voice.recording && (
                 <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-                  <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio}</T>
+                  <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {voice.clock}</T>
                 </View>
               )}
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn} style={[cs.sendBtn, !text.trim() && { opacity: 0.5 }]} onPress={send}>

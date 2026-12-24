@@ -1,4 +1,17 @@
 import { townInHebrew } from '../lib/cityNames';
+import { ChatWaiting, hasNewFromThem } from '../lib/ChatWaiting';
+import { changeBooking, toStatus } from '../lib/bookingChange';
+import { BookingMovedError, SAVE_WAIT_MS, notSavedText } from '../lib/statusChange';
+import { within } from '../lib/within';
+import { settingSaver } from '../lib/settingSaver';
+import { editFields, editPatch, type EditForm } from '../lib/profileEdit';
+import { openedPrices, priceEdit, pricesToSave, unpricedService } from '../lib/providerPrice';
+import { photoRoom, withPhoto } from '../lib/jobPhotoRoom';
+import { markSent, ownSave } from '../lib/ownSave';
+import { canReplace, replaceRequest } from '../lib/replaceRequest';
+import { heldGone, heldJobs, isBackOnBoard, type HeldJob } from '../lib/heldReleased';
+import { SIDE_FIT, pickJobPhoto } from '../lib/JobPhotos';
+import { townShown } from '../lib/townName';
 import { takeTurn } from '../lib/crossing';
 import { BitCard } from '../lib/BitCard';
 import { MyReviews } from '../lib/MyReviews';
@@ -8,7 +21,7 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import DateTimePicker from '@react-native-community/datetimepicker';
 import {
   View, Text, StyleSheet, ScrollView, FlatList, TouchableOpacity,
-  StatusBar, ActivityIndicator, Alert, Modal, Share, Linking,
+  StatusBar, ActivityIndicator, Alert, AppState, Modal, Share, Linking,
    KeyboardAvoidingView, Platform, BackHandler, Clipboard, Keyboard,
 } from 'react-native';
 import TextInput from '../lib/DirTextInput';
@@ -18,7 +31,7 @@ import * as ImageManipulator from 'expo-image-manipulator';
 import { useRouter, useLocalSearchParams, useIsFocused } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, deleteField,
+  doc, getDoc, getDocFromServer, setDoc, updateDoc, addDoc, deleteDoc, deleteField,
   collection, query, where, getDocs, orderBy, arrayRemove, arrayUnion, onSnapshot, runTransaction, writeBatch,
 } from 'firebase/firestore';
 import { pushTokenRef } from '../lib/pushTokenStore';
@@ -41,7 +54,7 @@ import {
 import * as Calendar from 'expo-calendar/legacy';
 import { saveAvatar as savePhotoDoc, fetchAvatar, resolvePhoto, chatImageUri } from '../lib/photos';
 import {
-  fetchPortfolio, savePortfolio as savePortfolioDoc,
+  fetchPortfolio, readPortfolioForEdit, savePortfolio as savePortfolioDoc,
   MAX_PORTFOLIO_IMAGES, MAX_PORTFOLIO_IMAGE_CHARS, MAX_PORTFOLIO_TOTAL_CHARS, PORTFOLIO_PHOTO_CHARS,
 } from '../lib/portfolio';
 import {
@@ -85,11 +98,11 @@ import { shouldOfferRebook } from '../lib/retention';
 import { PayDetailsFields } from '../lib/PayDetailsFields';
 import { changedPayFields, linkProblem, payFormOf, storedPayField, type PayForm } from '../lib/payForm';
 import { payOffered } from '../lib/jobBanner';
-import { amountDue, amountMarked, detailsMissing, paidWith, payDone, payWaysOf, type PayWay } from '../lib/payWays';
+import { amountDue, amountMarked, detailsMissing, gotAmount, gotMark, gotUndone, mayUndoGot, moneyState, paidWith, payDone, payWaysOf, type PayWay } from '../lib/payWays';
 import { settleWords } from '../lib/settleWords';
 import { urgentWaitOf, urgentWaitTitle, askUrgentWait } from '../lib/urgentWait';
 import { withBookingDetails, migrateOpenJobDetails, healJobTown, fetchBookingDetails, backfillClientPhone, needsPhoneBackfill, urgentDetailsRef } from '../lib/bookingDetails';
-import { batchProfile, fetchOwnProfile, idPhotoRef, ownPhone } from '../lib/privateProfile';
+import { batchProfile, fetchOwnProfile, idPhotoRef, ownPhone, privateProfileRef } from '../lib/privateProfile';
 import { firstError, validateName, validatePhone, validatePrice, validateAge, validateDistance, normalizePhone } from '../lib/validate';
 import { trNow, isRtlNow, trLang } from '../lib/trNow';
 import { serviceLinesFor } from '../lib/serviceLines';
@@ -100,7 +113,7 @@ import { cityFromAddress } from '../lib/cityFromAddress';
 import { homeAddress, homeTown } from '../lib/homeTown';
 import { bookingOrigin, replacedByEdit } from '../lib/bookingOrigin';
 import { bookingBusyWindow, windowsOverlap, CITY_COORDS } from '../lib/jobUtils';
-import { lookUpAddress, inIsrael } from '../lib/townLookup';
+import { providerPlace, PLACE_SAY } from '../lib/phonePlace';
 import { releaseUrgentRequest } from '../lib/urgentRelease';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
 import * as SecureStore from 'expo-secure-store';
@@ -128,6 +141,19 @@ function cityOf(t: any, x: any): string {
 function serviceListOf(x: any): string[] {
   if (Array.isArray(x?.serviceTypes) && x.serviceTypes.length) return x.serviceTypes.map(String);
   return typeof x?.serviceType === 'string' ? x.serviceType.split(' + ').filter(Boolean) : [];
+}
+
+/**
+ * One's own profile, both halves, from the server and never from this phone's
+ * copy: what the edit form is filled from and compared with (24.12.2026). Fails
+ * where there is no reception instead of answering with blanks. null: there is
+ * no profile document.
+ */
+async function ownProfileFromServer(uid: string): Promise<Record<string, any> | null> {
+  const [pub, priv] = await within(SAVE_WAIT_MS, Promise.all([
+    getDocFromServer(doc(db, 'users', uid)), getDocFromServer(privateProfileRef(uid)),
+  ]));
+  return pub.exists() ? shapeOwnProfile(pub.data(), priv.exists() ? priv.data() : {}) as Record<string, any> : null;
 }
 
 /** An urgent request's hours as a number, as the website's claim reads them
@@ -375,6 +401,8 @@ const PAY_ICONS: Record<string, string> = { bit: '', cash: '', paybox: '', bank:
 // מעקב הזמנות שכבר הוצגו לאישור — ברמת המודול כדי לשרוד טעינות-מחדש של הפרופיל (ניווט מפוש)
 const NO_MESSAGES: any[] = [];
 const SHOWN_PENDING = new Set<string>();
+// Whose place on the map was looked for again on opening the profile, in this run of the app.
+const PLACE_LOOKED = new Set<string>();
 const NO_PAY_DETAILS = payFormOf(null);
 // מעקב הזמנות שכבר אושרו — מונע שליחת פוש/הודעת אישור פעמיים
 const CONFIRM_SENT = new Set<string>();
@@ -535,7 +563,7 @@ export default function ProfileScreen() {
       } },
     ]);
   };
-  const { tab, requestId, section, acceptReqId, confirmBookingId } = useLocalSearchParams<{ tab?: string; requestId?: string; section?: string; acceptReqId?: string; confirmBookingId?: string }>();
+  const { tab, requestId, section, acceptReqId, confirmBookingId, openBookingId } = useLocalSearchParams<{ tab?: string; requestId?: string; section?: string; acceptReqId?: string; confirmBookingId?: string; openBookingId?: string }>();
   const { t, lang, setLang, flipSide, isRTL } = useLanguage();
   const C = useAppColors();
   // How many rooms the home has, beside the hours wherever a job's facts are
@@ -641,13 +669,17 @@ export default function ProfileScreen() {
     setSavedAddrs(await getSavedAddresses());
   };
 
+  // The list could not be read or written (lib/savedAddresses): nothing of it
+  // was changed, and it is said (24.12.2026).
+  const addrNotSaved = () => Alert.alert('', (t as any).saveFailedMsg ?? 'השמירה נכשלה. נסה/י שוב.');
+
   const handleSetPrimary = async (id: string) => {
-    await setPrimaryAddress(id);
+    if (!(await setPrimaryAddress(id))) return addrNotSaved();
     await loadAddrs();
   };
 
   const handleDeleteAddr = async (id: string) => {
-    await deleteAddressById(id);
+    if (!(await deleteAddressById(id))) return addrNotSaved();
     await loadAddrs();
   };
 
@@ -657,7 +689,7 @@ export default function ProfileScreen() {
     if (savedAddrs.length >= 5) return Alert.alert('', t.maxAddressesReached);
     const exists = savedAddrs.find(a => a.address === trimmed);
     if (exists) { setNewAddrInput(''); return; }
-    await upsertAddress(trimmed);
+    if (!(await upsertAddress(trimmed))) return addrNotSaved();
     await loadAddrs();
     setNewAddrInput('');
   };
@@ -729,6 +761,37 @@ export default function ProfileScreen() {
     setActiveTab('bookings');
     if (bk.status === 'pending') setPendingConfirmBooking(bk);
   }, [confirmBookingId, incomingBks]);
+
+  // A board job he took and did not approve in time went back to the board, by
+  // the server: it left this list with no word (24.12.2026). Said once; not for
+  // one he gave back himself (lib/heldReleased).
+  const heldRef = useRef<HeldJob[]>([]);
+  useEffect(() => {
+    if (cleanerBksState !== 'ready') return;
+    const gone = heldGone(heldRef.current, incomingBks);
+    heldRef.current = heldJobs(incomingBks);
+    gone.forEach((id) => {
+      getDoc(doc(db, 'bookings', id))
+        .then((snap) => { if (isBackOnBoard(snap.data() as any)) setNote(trNow('heldReleased')); })
+        .catch(() => { /* taken by another meanwhile, or no reception: nothing to say */ });
+    });
+  }, [incomingBks, cleanerBksState]);
+
+  // `openBookingId`, from a push about one booking ("no answer yet", "no answer in
+  // time", 24.12.2026): the list it is in by now, on its card, marked for a
+  // moment. As the website's `&booking=<id>`.
+  const [flashId, setFlashId] = useState('');
+  const wantedShown = useRef('');
+  const wanted = openBookingId ? [...bookings, ...incomingBks].find((b: any) => b.id === openBookingId) : undefined;
+  useEffect(() => {
+    if (!wanted || wantedShown.current === wanted.id) return;
+    wantedShown.current = wanted.id;
+    setBookingsTab(bookingTabs([wanted], (b: any) => pastAndOver(b) || unansweredPast(b)).history.length ? 'history' : 'active');
+    setFlashId(wanted.id);
+    const off = setTimeout(() => setFlashId(''), 4000);
+    return () => clearTimeout(off);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted?.id]);
 
   // Urgent requests
   const [urgentRequests, setUrgentRequests] = useState<any[]>([]);
@@ -877,7 +940,7 @@ export default function ProfileScreen() {
       // Not sent: the text comes back and she is told, as in messages.tsx.
       logError('profile:write', err);
       setConfirmChatInput(msg);
-      Alert.alert(t.error, (t as any).errNoInternet ?? t.error);
+      Alert.alert('', trNow(notSavedText(err) || 'msgNotSent'));
     }
   };
 
@@ -895,10 +958,14 @@ export default function ProfileScreen() {
   // last client's messages for a moment, under its own chat id.
   const [pendingChat,          setPendingChat]          = useState<{ clientUid: string; list: any[] }>({ clientUid: '', list: NO_MESSAGES });
   const pendingChatMsgs = pendingChat.clientUid === (pendingConfirmBooking?.clientUid ?? '') ? pendingChat.list : NO_MESSAGES;
-  const [pendingChatInput,     setPendingChatInput]      = useState('');
+  // What is being typed belongs to the client on screen: with the next one the
+  // line is empty (24.12.2026). The same in the chat below.
+  const [pendingDraft,         setPendingDraft]          = useState({ to: '', text: '' });
+  const pendingTo = String(pendingConfirmBooking?.clientUid ?? '');
+  const pendingChatInput = pendingDraft.to === pendingTo ? pendingDraft.text : '';
+  const setPendingChatInput = (text: string) => setPendingDraft({ to: pendingTo, text });
   const [showPendingTimeChange,setShowPendingTimeChange] = useState(false);
-  const [pendingNewDate,       setPendingNewDate]        = useState('');
-  const [pendingNewTime,       setPendingNewTime]        = useState('');
+
   const [pendingPickerDate,    setPendingPickerDate]     = useState(new Date());
   const [showDatePicker,       setShowDatePicker]        = useState(false);
   const [showTimePicker,       setShowTimePicker]        = useState(false);
@@ -921,10 +988,13 @@ export default function ProfileScreen() {
     setChatClientUid(clientUid);
     setChatClientName(pendingConfirmBooking.clientName || t.clientWord);
     const q = query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc'));
-    pendingChatUnsubRef.current = onSnapshot(q, snap => {
-      const msgs = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+    let had = 0;
+    pendingChatUnsubRef.current = onSnapshot(q, { includeMetadataChanges: true }, snap => {
+      const msgs = snap.docs.map(d => ({ ...d.data(), id: d.id, pending: d.metadata.hasPendingWrites }));
       setPendingChat({ clientUid, list: msgs });
-      setTimeout(() => toEnd(pendingChatScrollRef.current), 80);
+      // An answer that only says "it was sent" moves nothing (lib/ChatWaiting).
+      if (msgs.length > had) setTimeout(() => toEnd(pendingChatScrollRef.current), 80);
+      had = msgs.length;
     }, () => {});
     return () => { if (pendingChatUnsubRef.current) pendingChatUnsubRef.current(); };
   }, [pendingConfirmBooking]);
@@ -954,19 +1024,30 @@ export default function ProfileScreen() {
     } catch (err) {
       // Not sent: the text comes back and she is told (review 20.12.2026).
       logError('profile:write', err);
-      if (!overrideText) setPendingChatInput(msg);
-      Alert.alert(t.error, (t as any).errNoInternet ?? t.error);
+      // To that client's line, and not over what was typed since.
+      if (!overrideText) setPendingDraft(d => (d.to === clientUid && d.text.trim() ? d : { to: clientUid, text: msg }));
+      Alert.alert('', trNow(notSavedText(err) || 'msgNotSent'));
     }
   };
 
+  // The panel only writes to the client: approving is always for the day and
+  // hour the client ordered, which the button names (24.12.2026). It opens on
+  // them — it stood on the minute this screen was opened, and a provider who
+  // changed the hour alone proposed today.
+  const openTimeChange = () => {
+    if (showPendingTimeChange) { setShowPendingTimeChange(false); return; }
+    const booked = new Date(`${pendingConfirmBooking?.bookingDate}T${pendingConfirmBooking?.startTime}`);
+    setPendingPickerDate(isNaN(booked.getTime()) ? new Date() : booked);
+    setShowDatePicker(false); setShowTimePicker(false);
+    setShowPendingTimeChange(true);
+  };
   const suggestTimeChange = async () => {
-    const datePart = pendingNewDate || pendingPickerDate.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\u200F/g, '');
-    const timePart = pendingNewTime || pendingPickerDate.toLocaleTimeString(LOCALE_MAP[lang] || 'he-IL', { hour: '2-digit', minute: '2-digit' });
+    if (pendingPickerDate.getTime() <= Date.now()) { Alert.alert('', t.pastTimeError); return; }
+    const datePart = pendingPickerDate.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\u200F/g, '');
+    const timePart = pendingPickerDate.toLocaleTimeString(LOCALE_MAP[lang] || 'he-IL', { hour: '2-digit', minute: '2-digit' });
     const msg = trNow('timeProposalMsg', { date: datePart, time: timePart });
-    await sendPendingChat(msg);
     setShowPendingTimeChange(false);
-    setPendingNewDate('');
-    setPendingNewTime('');
+    await sendPendingChat(msg);
   };
 
   // Edit profile modal
@@ -983,7 +1064,6 @@ export default function ProfileScreen() {
   const [editAddrPrivate,  setEditAddrPrivate]  = useState(false);
   const [editPhone,        setEditPhone]        = useState('');
   const [editBio,          setEditBio]          = useState('');
-  const [editPrice,        setEditPrice]        = useState('');
   const [editTypes,        setEditTypes]        = useState<string[]>([]);
   const [editPayment,      setEditPayment]      = useState<string[]>([]);
   const [editWorkAreas,    setEditWorkAreas]    = useState<string[]>([]);
@@ -997,12 +1077,18 @@ export default function ProfileScreen() {
   const [editLanguages,    setEditLanguages]    = useState<string[]>([]);
   const [editCleanerAddress, setEditCleanerAddress] = useState('');
   const [editServicePricing,setEditServicePricing]= useState<Record<string,string>>({});
-  const loadedPricingRef = useRef<Record<string, string>>({});
+  // What the form opened with, from the server: what is saved is what differs
+  // from it (lib/profileEdit, 24.12.2026). Null: nothing was loaded.
+  const editOpenedRef = useRef<{
+    fields: Record<string, unknown>; phone: string; city: string;
+    types: string[]; prices: Record<string, string>; at: { lat?: unknown; lng?: unknown }; unsure?: unknown;
+  } | null>(null);
   const loadedAddressRef = useRef('');
   // The town's own field, as in the sign-up form (lib/homeTown).
   const [askTown, setAskTown] = useState(false);
   const [homeTownField, setHomeTownField] = useState('');
   const [editSaving,       setEditSaving]       = useState(false);
+  const [editOpening,      setEditOpening]      = useState(false);
   // Payment details (cleaner), as the edit form holds them (lib/PayDetailsFields).
   // Kept with what the form opened with: only what she changed is saved.
   const [payOpened,        setPayOpened]        = useState<PayForm>(NO_PAY_DETAILS);
@@ -1034,7 +1120,9 @@ export default function ProfileScreen() {
   const [chatClientUid, setChatClientUid] = useState('');
   const [chatClientName,setChatClientName]= useState('');
   const [chatMessages,  setChatMessages]  = useState<any[]>([]);
-  const [chatInput,     setChatInput]     = useState('');
+  const [chatDraft,     setChatDraft]     = useState({ to: '', text: '' });
+  const chatInput = chatDraft.to === chatClientUid ? chatDraft.text : '';
+  const setChatInput = (text: string) => setChatDraft({ to: chatClientUid, text });
   const [chatOpen,      setChatOpen]      = useState(false);
   const chatScrollRef = useRef<ScrollView>(null);
   const chatStick = useStickToEnd(chatScrollRef, `${chatClientUid}:${chatMessages.length}`);
@@ -1072,7 +1160,7 @@ export default function ProfileScreen() {
     setReportSending(true);
     try {
       // שמירה ב-Firestore
-      await addDoc(collection(db, 'reports'), {
+      const sent = await addDoc(collection(db, 'reports'), {
         type: reportType,
         target: reportTarget.trim(),
         description: reportDesc.trim(),
@@ -1080,6 +1168,8 @@ export default function ProfileScreen() {
         createdAt: new Date().toISOString(),
         resolved: false,
       });
+      // The admins are told that one is waiting (24.12.2026).
+      void notify({ event: 'report_filed', reportId: sent.id });
 
       // שליחת אימייל לאדמין
       const typeLabel = reportType === 'bug' ? 'באג' : reportType === 'cleaner' ? 'דיווח על נותן שירות' : 'דיווח על לקוח';
@@ -1130,62 +1220,75 @@ export default function ProfileScreen() {
 
   /** `toPay`: from "add details" — the form opens on the payment buttons. */
   const openEditProfile = async (toPay = false) => {
+    if (editOpening) return;
+    setEditOpening(true);
     try {
-      // Both halves: the address, phone and bank fields live in the private one.
-      const d = await fetchOwnProfile(uid);
-      if (d) {
-        setEditName(d.name        || '');
-        townRef.current = { stored: d.city || '', shown: String((t.cities as any)?.[d.city] || d.city || '') };
-        setEditCity(townRef.current.shown);
-        setEditStreet(d.street    || '');
-        setEditFloor(d.floor      || '');
+      // Both halves, and from the server: the address, phone and bank fields live
+      // in the private one, and a form filled from this phone's copy, or not at
+      // all, saved blanks over the real ones.
+      const d = await ownProfileFromServer(uid);
+      if (!d) { Alert.alert('', (t as any).roleNotLoadedYet ?? 'הפרופיל עדיין נטען. נסה שוב בעוד רגע.'); return; }
+      // Whose form this is, by that same answer and never by a guess.
+      const forCleaner = d.role === 'cleaner';
+      setUserRole(d.role || '');
+      townRef.current = { stored: d.city || '', shown: townShown(d.city, t.cities as any) };
+      const form: EditForm = {
+        name: d.name || '', phone: d.phone || '', city: d.city || '',
+        street: d.street || '', floor: d.floor || '',
         // Both spellings, as the website reads them: registration (app and site)
         // writes apartment / isPrivateHouse, this form apt / isPrivate. Reading
         // only the second opened a registered client's flat number blank, and
         // saving rebuilt her address without it (audit 22.11.2026).
-        setEditApt(d.apt || d.apartment || '');
-        setEditAddrPrivate(d.isPrivate ?? d.isPrivateHouse ?? false);
-        setEditPhone(d.phone      || '');
-        setEditBio(d.bio          || '');
-        setEditPrice(String(d.price || ''));
-        setEditTypes(d.types      || []);
-        setEditPayment(d.payment  || []);
-        setEditWorkAreas(d.workAreas || []);
-        setEditBringSupplies(d.bringSupplies !== false);
-        setEditIsMobile(d.isMobile !== false);
-        setEditCleanerAddress(d.cleanerAddress || '');
-        loadedAddressRef.current = String(d.cleanerAddress || '').trim();
-        setAskTown(false); setHomeTownField('');
-        setEditAge(d.age ? String(d.age) : '');
-        setEditCitizenship(d.citizenship || '');
-        setEditExperience(d.experience != null ? String(d.experience) : '');
+        apt: d.apt || d.apartment || '',
+        isPrivate: d.isPrivate ?? d.isPrivateHouse ?? false,
+        bio: d.bio || '', types: d.types || [], payment: d.payment || [], workAreas: d.workAreas || [],
+        languages: normalizeLanguages(d.languages),
+        bringSupplies: d.bringSupplies !== false, isMobile: d.isMobile !== false,
+        age: d.age ? String(d.age) : '', citizenship: d.citizenship || '',
+        experience: d.experience != null ? String(d.experience) : '',
         // A stored 999 ("no limit" from older sign-ups) is past the validator's
-        // 200 and refused every later save, whatever she had changed. Shown and
-        // saved as the ceiling it means.
-        setEditMaxDistance(d.maxDistance != null ? String(Math.min(Number(d.maxDistance) || 0, 200) || d.maxDistance) : '');
-        setEditLanguages(normalizeLanguages(d.languages));
-        const sp = d.servicePricing || {};
-        const spStr: Record<string,string> = {};
-        Object.entries(sp).forEach(([k,v]) => { spStr[k] = String(v); });
-        // אם אין מחיר לניקיון רגיל — מלא מהמחיר הישן
-        if (!spStr['ניקיון רגיל'] && d.price) spStr['ניקיון רגיל'] = String(d.price);
-        setEditServicePricing(spStr);
-        loadedPricingRef.current = spStr;
-        const pay = payFormOf(d);
-        setPayOpened(pay); setPayForm(pay); setPayChecked(false);
-      }
+        // 200 and refused every later save, whatever she had changed. Shown as
+        // the ceiling it means.
+        maxDistance: d.maxDistance != null ? String(Math.min(Number(d.maxDistance) || 0, 200) || d.maxDistance) : '',
+        cleanerAddress: String(d.cleanerAddress || ''),
+      };
+      setEditName(form.name); setEditPhone(form.phone);
+      setEditCity(townRef.current.shown);
+      setEditStreet(form.street); setEditFloor(form.floor); setEditApt(form.apt); setEditAddrPrivate(form.isPrivate);
+      setEditBio(form.bio); setEditTypes(form.types); setEditPayment(form.payment); setEditWorkAreas(form.workAreas);
+      setEditBringSupplies(form.bringSupplies); setEditIsMobile(form.isMobile);
+      setEditCleanerAddress(form.cleanerAddress);
+      loadedAddressRef.current = form.cleanerAddress.trim();
+      setAskTown(false); setHomeTownField('');
+      setEditAge(form.age); setEditCitizenship(form.citizenship);
+      setEditExperience(form.experience); setEditMaxDistance(form.maxDistance);
+      setEditLanguages(form.languages);
+      // Each service with what a client pays for it today, also one that has no
+      // price of its own (lib/providerPrice openedPrices).
+      const spStr = openedPrices(d, form.types);
+      setEditServicePricing(spStr);
+      const pay = payFormOf(d);
+      setPayOpened(pay); setPayForm(pay); setPayChecked(false);
+      editOpenedRef.current = {
+        fields: editFields(form, forCleaner), phone: normalizePhone(form.phone), city: d.city || '',
+        types: form.types, prices: spStr, at: { lat: d.lat, lng: d.lng }, unsure: d.placeUnsure,
+      };
     } catch (err) {
       // Not opened half-filled: saving a form whose private fields failed to
       // load writes blanks over the real phone, addresses and bank details.
       logError('profile:openEdit', err);
       Alert.alert(t.error, (t as any).errNoInternet ?? 'אין חיבור לאינטרנט');
       return;
+    } finally {
+      setEditOpening(false);
     }
     editToPayRef.current = toPay;
     setEditOpen(true);
   };
 
   const saveEditProfile = async () => {
+    const opened = editOpenedRef.current;
+    if (!opened) return Alert.alert('', (t as any).roleNotLoadedYet ?? 'הפרופיל עדיין נטען. נסה שוב בעוד רגע.');
     // אותה ולידציה שההרשמה מריצה. המסך הזה בדק רק ששם לא ריק, ולכן היה דלת
     // אחורית לכל מה ש-validate.ts קיים בשביל לחסום: טלפון ריק, מחיר 0 או
     // 999999, גיל 3, רדיוס 10000 ק"מ. וזה המסך שמנקות משתמשות בו שוב ושוב,
@@ -1193,20 +1296,26 @@ export default function ProfileScreen() {
     const err = firstError(
       validateName(editName),
       validatePhone(editPhone),
-      // required=false: מנקה ששמור לה מחיר 0 (ההרשמה נופלת ל-0) הייתה נחסמת
-      // כאן מלשמור את הפרופיל בכלל — גם כשהיא רק מתקנת טלפון. מחיר שהוקלד
-      // עדיין נבדק מול הטווח; מחיר שלא קיים לא חוסם שמירה של שדה אחר.
-      // Every typed rate, as registration and the website check them: only one
-      // was, so "חלונות" saved at ₪1 or ₪99999 (audit 22.11.2026).
-      // Only rates typed in this edit: an old stored rate from before the checks,
-      // or under a service since renamed, must not block saving a phone fix.
-      ...(isCleaner ? Object.entries(editServicePricing)
-        .filter(([k, v]) => String(v ?? '').trim() !== '' && String(v) !== String(loadedPricingRef.current[k] ?? ''))
-        .map(([, v]) => validatePrice(String(v), false)) : []),
       isCleaner ? validateAge(editAge) : null,
       isCleaner ? validateDistance(editMaxDistance) : null,
     );
     if (err) return Alert.alert(t.error, err);
+    // Her prices, when she changed them or her services: not left with none, and
+    // each a real one, named by its service. Untouched they do not stop the
+    // save, nor are they written — an old profile priced at 0, or an old rate
+    // from before the checks, can still change its phone (24.12.2026).
+    const priced = priceEdit({ chosen: editTypes, prices: editServicePricing }, { chosen: opened.types, prices: opened.prices });
+    if (isCleaner && priced.touched) {
+      for (const k of editTypes) {
+        const typed = String(editServicePricing[k] ?? '');
+        const bad = typed !== String(opened.prices[k] ?? '') ? validatePrice(typed, false) : null;
+        if (bad) return Alert.alert(t.error, `${(t.types as any)[k] || k}: ${bad}`);
+      }
+      // One left empty would be booked at the price of another: said by its name.
+      const missing = unpricedService(editTypes, editServicePricing);
+      if (missing) return Alert.alert(t.error, trNow('priceMissingFor', { service: (t.types as any)[missing] || missing }));
+      if (priced.gap) return Alert.alert(t.error, (t as any).priceNeedOne);
+    }
     // A payment link that is none, or a number that is none, is not saved: said
     // here and beside its field, or she would think a client can pay her with it
     // (23.12.2026). An empty field never stops the save.
@@ -1228,10 +1337,29 @@ export default function ProfileScreen() {
     if (moved && home.gap === 'address') return Alert.alert(t.error, t.regErrAddress);
     if (moved && home.gap) { setAskTown(true); return Alert.alert(t.error, (t as any).homeTownAsk); }
     const newAddress = moved ? home.address : editCleanerAddress.trim();
-    const townRead = moved ? home.town : homeTown(editCleanerAddress, CITY_COORDS) || cityFromAddress(editCleanerAddress.trim(), CITY_COORDS);
+    // An address nobody touched changes the town only when it names one for
+    // certain, or none is saved: "רקפת", a street, went in place of Haifa on a
+    // save of a phone number (24.12.2026).
+    const townRead = moved ? home.town : homeTown(editCleanerAddress, CITY_COORDS)
+      || (opened.city ? '' : cityFromAddress(editCleanerAddress.trim(), CITY_COORDS));
 
     setEditSaving(true);
     try {
+      const form: EditForm = {
+        name: editName, phone: editPhone, city: townToSave(),
+        street: editStreet, floor: editFloor, apt: editApt, isPrivate: editAddrPrivate,
+        bio: editBio, types: editTypes, payment: editPayment, workAreas: editWorkAreas,
+        // Canonical order on the way out, so two cleaners who ticked the same
+        // boxes in a different sequence store the identical array.
+        languages: normalizeLanguages(editLanguages),
+        bringSupplies: editBringSupplies, isMobile: editIsMobile,
+        age: editAge, citizenship: editCitizenship, experience: editExperience, maxDistance: editMaxDistance,
+        cleanerAddress: newAddress,
+      };
+      // Only what was changed here (lib/profileEdit). Every field used to be
+      // written, the days of the week with them, from a screen that may have
+      // loaded none of it.
+      const data: Record<string, any> = editPatch(opened.fields, editFields(form, isCleaner));
       // ייחודיות טלפון — רק כאן, לעולם לא בהרשמה. isPhoneTaken היה קיים
       // ב-lib/accountChecks.ts בלי אף קורא באפליקציה; האתר קורא לו מ-
       // EditProfileModal מאז שנכתב.
@@ -1240,100 +1368,57 @@ export default function ProfileScreen() {
       // שנראה כמו בקרה. phoneIndex הוא מסמך אחד לכל מספר, שנוצר ולא נדרס, אז
       // מי שתפס ראשון מחזיק והשני נדחה ע"י מסד הנתונים עצמו.
       const phone = normalizePhone(editPhone);
-      const prevPhone = normalizePhone(userPhone || '');
+      const prevPhone = opened.phone;
       if (phone && phone !== prevPhone) {
-        if (!(await claimPhone(phone, uid))) {
+        // No answer throws, and is said as a save that did not go through.
+        if (!(await within(SAVE_WAIT_MS, claimPhone(phone, uid)))) {
           setEditSaving(false);
           return Alert.alert(t.error, (t as any).vErrPhoneTaken ?? 'מספר הטלפון הזה כבר רשום לחשבון אחר.');
         }
       }
-      const spNum: Record<string,number> = {};
-      Object.entries(editServicePricing).forEach(([k,v]) => { if (v) spNum[k] = Number(v); });
-
-      // מנקה: איתור מיקום לפי הכתובת (גיאוקודינג) — שמירת קואורדינטות + עיר מתוך הכתובת
-      let geoExtra: { lat?: number; lng?: number; city?: string } = {};
-      if (isCleaner && editCleanerAddress.trim()) {
+      const payFields: Partial<PayForm> = {};
+      let placeSay = '';
+      const placeTown = townRead || opened.city;
+      if (isCleaner) {
+        // The prices of the services she offers, and of no other.
+        if (priced.touched) Object.assign(data, pricesToSave(editTypes, editServicePricing));
         // The city, read the way every job is — the last comma part was often the
         // flat number or the street, and discovery places a cleaner by this field.
-        const cityGuess = townRead;
-        if (cityGuess) geoExtra.city = cityGuess;
-        // Her position: the lookup the website's form makes (lib/townLookup) —
-        // her street when it can be found, else her town — over HTTP, so it
-        // needs no location permission. The phone's own geocoder was the only
-        // way, and on Android it refuses without that permission: nothing was
-        // stored, nothing was said, and the notice asking for her address
-        // stayed up with her urgent pushes off (review 23.12.2026). It is the
-        // fallback now, and only for an answer inside Israel.
-        const listed = cityGuess && Object.prototype.hasOwnProperty.call(CITY_COORDS, cityGuess) ? CITY_COORDS[cityGuess] : null;
-        let at = cityGuess ? await lookUpAddress(newAddress, cityGuess, listed, { 'User-Agent': 'A&M CleanApp/1.0' }) : null;
-        if (!at) {
-          try {
-            const Location = await import('expo-location');
-            const res = await Location.geocodeAsync(newAddress);
-            const hit = res && res[0] ? { lat: res[0].latitude, lng: res[0].longitude } : null;
-            if (inIsrael(hit)) at = hit;
-          } catch (_) {}
+        if (townRead && townRead !== opened.city) data.city = townRead;
+        // Her position (lib/townLookup placeOnSave, as on the website): looked up
+        // when she changed the address, or when none is saved in her town. Every
+        // save looked it up, a save of a price alone too, and moved her from her
+        // street to the middle of town. Over HTTP, so it needs no location
+        // permission; the phone's own geocoder is the way after it, and only for
+        // an answer in that town (lib/phonePlace).
+        if (newAddress) {
+          // `townBefore`: a house number put right in a village the maps do not
+          // know took her good position away, and locked the account.
+          const { fields, say } = await providerPlace({
+            moved, address: newAddress, town: placeTown, stored: opened.at, unsure: opened.unsure,
+            townBefore: homeTown(loadedAddressRef.current, CITY_COORDS) || opened.city,
+          });
+          Object.assign(data, fields);
+          placeSay = PLACE_SAY[say];
         }
-        if (at) { geoExtra.lat = at.lat; geoExtra.lng = at.lng; }
+        for (const k of payChanged) payFields[k] = k === 'bitPhone' ? normalizePhone(payForm.bitPhone) : storedPayField(k, payForm[k]);
+        // Private, all of them (lib/profileFields ALWAYS_PRIVATE).
+        Object.assign(data, payFields);
       }
 
-      // לקוח: הרכבת כתובת מלאה (כמו בתצוגה המקדימה) — לשמירה והצגה
-      const clientFullAddr = [
-        editStreet.trim(),
-        townToSave(),
-        editAddrPrivate ? 'בית פרטי' : (editFloor.trim() ? `קומה ${editFloor.trim()}` : ''),
-        (!editAddrPrivate && editApt.trim()) ? `דירה ${editApt.trim()}` : '',
-      ].filter(Boolean).join(', ');
-
-      // One batch, two documents: what anyone may read about you, and what only
-      // you may. See lib/privateProfile.
-      const payFields: Partial<PayForm> = {};
-      for (const k of payChanged) payFields[k] = k === 'bitPhone' ? normalizePhone(payForm.bitPhone) : storedPayField(k, payForm[k]);
-      const profileBatch = writeBatch(db);
-      batchProfile(profileBatch, uid, {
-        name:          editName.trim(),
-        city:          isCleaner ? (geoExtra.city || townToSave()) : townToSave(),
-        ...(geoExtra.lat != null ? { lat: geoExtra.lat, lng: geoExtra.lng } : {}),
-        ...(!isCleaner && clientFullAddr ? { address: clientFullAddr } : {}),
-        street:        editStreet.trim(),
-        floor:         editFloor.trim(),
-        apt:           editApt.trim(),
-        apartment:     editAddrPrivate ? '' : editApt.trim(),
-        isPrivate:     editAddrPrivate,
-        isPrivateHouse: editAddrPrivate,
-        // normalizePhone: ההרשמה שומרת מנורמל וכאן נשמר הגלם, אז '050-123-4567'
-        // הפסיק להתאים לבדיקת הכפילות של האתר ולחיפוש של האדמין.
-        phone:         phone,
-        bio:           editBio.trim(),
-        price:         Number(editServicePricing['ניקיון רגיל']) || Number(Object.values(editServicePricing).find(v => v)) || 0,
-        types:         editTypes,
-        payment:       editPayment,
-        workAreas:     editWorkAreas,
-        bringSupplies: editBringSupplies,
-        isMobile:      editIsMobile,
-        age:           Number(editAge) || null,
-        citizenship:   editCitizenship.trim(),
-        experience:    Number(editExperience) || 0,
-        // Unset reads as 30 km everywhere else (the urgent alert, the board);
-        // saving the profile with the field empty used to store 10 and quietly
-        // cut the cleaner out of everything further away.
-        maxDistance:   Number(editMaxDistance) > 0 ? Number(editMaxDistance) : 30,
-        // Canonical order on the way out, so two cleaners who ticked the same
-        // boxes in a different sequence store the identical array.
-        languages:     normalizeLanguages(editLanguages),
-        cleanerAddress:   newAddress,
-        servicePricing:   spNum,
-        availability,
-        // Private, all of them (lib/profileFields ALWAYS_PRIVATE).
-        ...payFields,
-      }, isCleaner ? 'cleaner' : 'client', 'update');
-      await profileBatch.commit();
+      if (Object.keys(data).length) {
+        // One batch, two documents: what anyone may read about you, and what only
+        // you may. See lib/privateProfile.
+        const profileBatch = writeBatch(db);
+        batchProfile(profileBatch, uid, data, isCleaner ? 'cleaner' : 'client', 'update');
+        await within(SAVE_WAIT_MS, profileBatch.commit());
+      }
       // המספר הישן חוזר רק עכשיו, כשהפרופיל באמת נושא את החדש. שחרור לפני
       // השמירה השאיר, כששמירה נכשלה, פרופיל על מספר שכבר לא מוחזק — פנוי לכל אחד.
       if (phone && phone !== prevPhone) await releasePhone(prevPhone, uid);
       // לקוח: עדכן/הוסף את הכתובת הראשית ב"הכתובות שלי" כדי שתופיע מיד
-      if (!isCleaner && clientFullAddr) {
-        await upsertAddress(clientFullAddr);
+      if (!isCleaner && data.address) {
+        await upsertAddress(data.address);
         await loadAddrs();
       }
 
@@ -1342,13 +1427,37 @@ export default function ProfileScreen() {
       setUserName(editName.trim());
       setUserPhone(editPhone.trim());
       setEditOpen(false);
-      Alert.alert('', t.profileUpdateSuccess);
+      // Saved, and the map did not find the street, or the place at all: said,
+      // or she thinks clients see her on her street (24.12.2026).
+      const where = placeSay ? trNow(placeSay, { town: townShown(placeTown, t.cities as any) }) : '';
+      Alert.alert('', where ? `${t.profileUpdateSuccess}\n\n${where}` : t.profileUpdateSuccess);
     } catch (e) {
       logError('profile:saveEdit', e);
-      Alert.alert(t.error, t.profileSaveError);
+      sayNotSaved(e, t.profileSaveError);
     } finally {
       setEditSaving(false);
     }
+  };
+
+  // Her place was never checked against her address (`placeUnsure`): no map service
+  // answered when she signed up, or moved to another town. Looked for again when the
+  // profile is opened — it stayed the old town's for good (24.12.2026).
+  const checkPlaceAgain = async (d: Record<string, any>) => {
+    const address = String(d.cleanerAddress || '').trim();
+    if (!d.placeUnsure || !address || PLACE_LOOKED.has(uid)) return;
+    PLACE_LOOKED.add(uid);
+    try {
+      const town = homeTown(address, CITY_COORDS) || String(d.city || '');
+      const { fields, say } = await providerPlace({ moved: false, address, town, townBefore: String(d.city || ''), stored: { lat: d.lat, lng: d.lng }, unsure: d.placeUnsure });
+      if (!Object.keys(fields).length) { PLACE_LOOKED.delete(uid); return; }   // still no answer
+      // Not over a form saved meanwhile.
+      const now = await ownProfileFromServer(uid);
+      if (!now?.placeUnsure || String(now.cleanerAddress || '').trim() !== address) return;
+      const placeBatch = writeBatch(db);
+      batchProfile(placeBatch, uid, fields, 'cleaner', 'update');
+      await within(SAVE_WAIT_MS, placeBatch.commit());
+      if (PLACE_SAY[say]) Alert.alert('', trNow(PLACE_SAY[say], { town: townShown(town, t.cities as any) }));
+    } catch (err) { PLACE_LOOKED.delete(uid); logError('profile:placeAgain', err); }
   };
 
   const toggleEdit = (arr: string[], setArr: (v: string[]) => void, key: string) => {
@@ -1357,8 +1466,14 @@ export default function ProfileScreen() {
 
   useEffect(() => {
     if (!uid) return;
+    // Until both halves have arrived: opened with no reception the screen read
+    // once, and stayed with no name, no days and no role (24.12.2026).
+    let left = false;
+    let again: ReturnType<typeof setTimeout> | undefined;
+    let wait = 4000;
     // ── טעינת נתוני פרופיל (חד-פעמי) ──────────────────────────────────────
-    (async () => {
+    const readOwn = async () => {
+      let whole = false;
       try {
         // Falls back to the public half: this screen only displays, and a
         // failed private read (offline, nothing cached yet) used to leave the
@@ -1371,6 +1486,8 @@ export default function ProfileScreen() {
           // Shaped as fetchOwnProfile shapes it (lib/docShape).
           return snap.exists() ? shapeOwnProfile(snap.data(), {}) as Record<string, any> : null;
         });
+        if (left) return;
+        whole = bothHalves;
         if (d) {
           setUserName(d.name        || '');
           setUserEmail(d.email      || '');
@@ -1423,13 +1540,17 @@ export default function ProfileScreen() {
           setReferralCode(code);
           // Only from both halves: the public one alone holds none of these.
           if (bothHalves) setMyPay(payFormOf(d));
+          if (bothHalves && d.role === 'cleaner') void checkPlaceAgain(d);
           setMyWays(d.payment);
         }
       } catch (err) { logError('profile:write', err); }
       finally { setLoading(false); }
+      if (left) return;
+      if (!whole) { again = setTimeout(() => { void readOwn(); }, wait); wait = Math.min(wait * 2, 30000); }
       // טען כתובות שמורות (לקוח)
       loadAddrs();
-    })();
+    };
+    void readOwn();
 
     // ── הזמנות לקוח — בזמן אמת ─────────────────────────────────────────────
     // הערה: orderBy מוסר מהקוורי כדי להימנע מדרישת composite index ב-Firestore
@@ -1443,7 +1564,7 @@ export default function ProfileScreen() {
         // and a stored `id` stood in for it — an answer went to another booking, or to
         // none (23.12.2026, test/docIds.test.mjs).
         const docs = snap.docs.map(d => ({ ...shapeJob(d.data()), id: d.id })).filter((b: any) => !replacedByEdit(b));
-        docs.sort((a: any, b: any) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        docs.sort((a: any, b: any) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
         setBookings(docs);
         setClientBksState('ready');
         // הכתובת המדויקת וההערות יושבות במסמך משנה פרטי — ראה lib/bookingDetails.
@@ -1471,7 +1592,7 @@ export default function ProfileScreen() {
       query(collection(db, 'bookings'), where('cleanerId', '==', uid)),
       snap => {
         const docs = snap.docs.map(d => ({ ...shapeJob(d.data()), id: d.id }));
-        docs.sort((a: any, b: any) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        docs.sort((a: any, b: any) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
         setIncomingBks(docs);
         setCleanerBksState('ready');
         // אותו מיזוג בצד המנקה: ברגע שהעבודה שלה, הכתובת נטענת אליה.
@@ -1483,7 +1604,7 @@ export default function ProfileScreen() {
       (err) => { logError('profile:cleanerBookings', err); setCleanerBksState('failed'); },
     );
 
-    return () => { unsubClient(); unsubCleaner(); };
+    return () => { left = true; clearTimeout(again); unsubClient(); unsubCleaner(); };
   }, [uid]);
 
   // ── בקשות דחופות — בזמן אמת (אחרי שהתפקיד ידוע) ──
@@ -1613,101 +1734,109 @@ export default function ProfileScreen() {
     }
   };
 
+  // A press that saves itself: what was not saved goes back to what it was, and
+  // that is said (lib/settingSaver, 24.12.2026). "Saved" only once it is.
+  const [saveSetting] = useState(() => settingSaver((err) => {
+    logError('profile:setting', err);
+    Alert.alert('', trNow((notSavedText(err) || 'saveFailedMsg') as any));
+  }));
+  const putMine = (data: Record<string, unknown>) => setDoc(doc(db, 'users', uid), data, { merge: true });
+
   const toggleArea = async (area: string) => {
-    const next = workAreas.includes(area)
-      ? workAreas.filter(a => a !== area)
-      : [...workAreas, area];
-    setWorkAreas(next);
-    await setDoc(doc(db, 'users', uid), { workAreas: next }, { merge: true });
+    const had = workAreas.includes(area);
+    const saved = await saveSetting({
+      key: `area:${area}`, prev: had, next: !had,
+      show: (on) => setWorkAreas(list => (on ? [...list.filter(a => a !== area), area] : list.filter(a => a !== area))),
+      write: (on) => putMine({ workAreas: on ? arrayUnion(area) : arrayRemove(area) }),
+    });
+    if (!saved) return;
     setAreasSaved(true);
     setTimeout(() => setAreasSaved(false), 2000);
   };
 
-  const toggleDay = async (day: string) => {
-    const cur = availability[day] || { active: false, start: 9, end: 18 };
-    const next = { ...availability, [day]: { ...cur, active: !cur.active } };
-    setAvailability(next);
+  // One day at a time: the whole week from this screen's copy was written on
+  // every press, and a day that was not saved took the others with it.
+  // availabilitySet: she chose her days herself, so a week with every day off
+  // means she is not taking bookings (lib/cleanerTraits).
+  const saveDay = async (day: string, next: { active: boolean; start: number; end: number }, again = false) => {
+    const saved = await saveSetting({
+      key: `day:${day}`, prev: availability[day] || { active: false, start: 9, end: 18 }, next, again,
+      show: (v) => setAvailability(week => ({ ...week, [day]: v })),
+      write: (v) => putMine({ availability: { [day]: v }, availabilitySet: true }),
+    });
+    if (!saved) return;
     setAvailabilitySet(true);
-    // availabilitySet: she chose her days herself, so a week with every day
-    // off means she is not taking bookings (lib/cleanerTraits).
-    await setDoc(doc(db, 'users', uid), { availability: next, availabilitySet: true }, { merge: true });
     setAvailSaved(true);
     setTimeout(() => setAvailSaved(false), 2000);
   };
 
-  const updateDayHours = async (day: string, type: 'start' | 'end', delta: number) => {
+  const toggleDay = (day: string) => {
+    const cur = availability[day] || { active: false, start: 9, end: 18 };
+    void saveDay(day, { ...cur, active: !cur.active });
+  };
+
+  const updateDayHours = (day: string, type: 'start' | 'end', delta: number) => {
     const cur = availability[day] || { active: true, start: 9, end: 18 };
     let val = (cur[type] ?? (type === 'start' ? 9 : 18)) + delta;
     val = Math.max(6, Math.min(23, val));
     if (type === 'start' && val >= cur.end) return;
     if (type === 'end'   && val <= cur.start) return;
-    const next = { ...availability, [day]: { ...cur, [type]: val } };
-    setAvailability(next);
-    setAvailabilitySet(true);
-    // availabilitySet: she chose her days herself, so a week with every day
-    // off means she is not taking bookings (lib/cleanerTraits).
-    await setDoc(doc(db, 'users', uid), { availability: next, availabilitySet: true }, { merge: true });
-    setAvailSaved(true);
-    setTimeout(() => setAvailSaved(false), 2000);
+    void saveDay(day, { ...cur, [type]: val }, true);
   };
 
   // ─── Monthly availability calendar ──────────────────────────────────────────
   const toggleAvailableDate = async (dateStr: string) => {
-    const updated = availableDates.includes(dateStr)
-      ? availableDates.filter(d => d !== dateStr)
-      : [...availableDates, dateStr];
-    setAvailableDates(updated);
-    await setDoc(doc(db, 'users', uid), { availableDates: updated }, { merge: true });
+    const had = availableDates.includes(dateStr);
+    const saved = await saveSetting({
+      key: `date:${dateStr}`, prev: had, next: !had,
+      show: (on) => setAvailableDates(list => (on ? [...list.filter(d => d !== dateStr), dateStr] : list.filter(d => d !== dateStr))),
+      write: (on) => putMine({ availableDates: on ? arrayUnion(dateStr) : arrayRemove(dateStr) }),
+    });
+    if (!saved) return;
     setAvailSaved(true);
     setTimeout(() => setAvailSaved(false), 1500);
   };
 
   // ─── Status: whether clients see this cleaner as available ───────────────────
   // The same `available` flag the website's toggle writes.
-  const toggleAvailable = async () => {
+  const toggleAvailable = () => {
     if (isAvailable === null) return;
-    const next = !isAvailable;
-    setIsAvailable(next);
-    try {
-      await setDoc(doc(db, 'users', uid), { available: next }, { merge: true });
-    } catch (err) {
-      setIsAvailable(!next);
-      logError('profile:available', err);
-      Alert.alert(t.error, t.updateStatusError);
-    }
+    void saveSetting({ key: 'available', prev: isAvailable, next: !isAvailable, show: setIsAvailable, write: (v) => putMine({ available: v }) });
   };
 
-  const toggleShowPhone = async (val: boolean) => {
-    setShowPhone(val);
-    await setDoc(doc(db, 'users', uid), { showPhone: val }, { merge: true });
+  const toggleShowPhone = (val: boolean) => {
+    void saveSetting({ key: 'showPhone', prev: !val, next: val, show: setShowPhone, write: (v) => putMine({ showPhone: v }) });
   };
 
   // ─── Upload before/after photo ───────────────────────────────────────────────
   const uploadJobPhoto = (bookingId: string, type: 'before' | 'after') => {
     const field = type === 'before' ? 'beforePhotos' : 'afterPhotos';
     const doUpload = async (source: 'gallery' | 'camera') => {
-      const picker = source === 'gallery'
-        ? async () => {
-            const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-            if (!perm.granted) return Alert.alert(t.error, t.galleryPermDenied);
-            return ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, allowsEditing: true, aspect: [4,3], quality: 0.1, base64: true });
-          }
-        : async () => {
-            const perm = await ImagePicker.requestCameraPermissionsAsync();
-            if (!perm.granted) return Alert.alert(t.error, t.cameraPermDenied);
-            return ImagePicker.launchCameraAsync({ allowsEditing: true, aspect: [4,3], quality: 0.1, base64: true });
-          };
-      const res = await picker();
-      if (!res || res.canceled || !res.assets[0].base64) return;
-      const uri = `data:image/jpeg;base64,${res.assets[0].base64}`;
+      // Resized and squeezed as the client's own photos are (lib/JobPhotos), to a
+      // smaller size: they are kept on the booking, beside those (lib/jobPhotoRoom).
+      const uri = await pickJobPhoto(t, source === 'gallery' ? 'library' : 'camera', SIDE_FIT);
+      if (!uri) return;
+      let room: ReturnType<typeof photoRoom> = 'ok';
+      let updated: string[] = [];
       try {
-        const bSnap = await getDoc(doc(db, 'bookings', bookingId));
-        const current: string[] = bSnap.data()?.[field] || [];
-        const updated = [...current, uri];
-        await updateDoc(doc(db, 'bookings', bookingId), { [field]: updated });
+        // In a transaction: two photos added quickly do not take each other's place.
+        await within(SAVE_WAIT_MS, runTransaction(db, async (tx) => {
+          const ref = doc(db, 'bookings', bookingId);
+          const live = (await tx.get(ref)).data();
+          room = photoRoom(live, field, uri);
+          if (room !== 'ok') throw new Error('PHOTOS_FULL');
+          updated = withPhoto(live, field, uri);
+          tx.update(ref, { [field]: updated });
+        }));
         const upd = (prev: any[]) => prev.map(b => b.id === bookingId ? { ...b, [field]: updated } : b);
         setBookings(upd); setIncomingBks(upd);
-      } catch (e: any) { Alert.alert(t.error, e?.message); }
+      } catch (err) {
+        const why = room as ReturnType<typeof photoRoom>;
+        if (why === 'many') return Alert.alert('', (t as any).jobPhotosMax);
+        if (why === 'heavy') return Alert.alert(t.imageTooLargeTitle, t.imageTooLargeMsg);
+        logError('profile:jobPhoto', err);
+        sayNotSaved(err, (t as any).saveFailedMsg ?? 'השמירה נכשלה. נסה/י שוב.');
+      }
     };
     Alert.alert(t.addPhotoBtn, '', [
       { text: `${t.galleryOption}`,   onPress: () => doUpload('gallery') },
@@ -1793,13 +1922,15 @@ export default function ProfileScreen() {
     // state starts empty and fills asynchronously, so adding a photo during
     // that window used to persist a one-image gallery over the real one and
     // then delete the legacy copy — destroying every existing photo.
-    // fetchPortfolio caches its promise, so this is the same in-flight read.
+    // Read from the server now, and nothing is written when that fails: a read
+    // that failed counted as "no photos", and one photo added with a weak
+    // connection was the whole gallery from then on (24.12.2026).
     let current: string[];
     try {
-      current = await fetchPortfolio(uid);
+      current = await readPortfolioForEdit(uid);
     } catch (err) {
       logError('profile:portfolioRead', err);
-      Alert.alert('', (t as any).saveFailedMsg ?? 'השמירה נכשלה. נסה/י שוב.');
+      sayNotSaved(err, (t as any).saveFailedMsg ?? 'השמירה נכשלה. נסה/י שוב.');
       return;
     }
     const updated = [...current, uri];
@@ -1818,7 +1949,7 @@ export default function ProfileScreen() {
     } catch (err) {
       setPortfolio(current);   // put the list back; the write didn't land
       logError('profile:portfolioSave', err);
-      Alert.alert('', (t as any).saveFailedMsg ?? 'השמירה נכשלה. נסה/י שוב.');
+      sayNotSaved(err, (t as any).saveFailedMsg ?? 'השמירה נכשלה. נסה/י שוב.');
     }
   };
 
@@ -1833,15 +1964,22 @@ export default function ProfileScreen() {
           // wrong list removes the wrong photo.
           const target = portfolio[index];
           if (!target) return;
+          // …and from the list as it is on the server, as adding does.
+          portfolioBusyRef.current = true;
+          setPortfolioBusy(true);
           const before = portfolio;
-          const updated = portfolio.filter((uri) => uri !== target);
-          setPortfolio(updated);
+          setPortfolio(before.filter((uri) => uri !== target));
           try {
+            const updated = (await readPortfolioForEdit(uid)).filter((uri) => uri !== target);
             await writePortfolio(updated, true);
+            setPortfolio(updated);
           } catch (err) {
             setPortfolio(before);
             logError('profile:portfolioDelete', err);
-            Alert.alert('', (t as any).saveFailedMsg ?? 'השמירה נכשלה. נסה/י שוב.');
+            sayNotSaved(err, (t as any).saveFailedMsg ?? 'השמירה נכשלה. נסה/י שוב.');
+          } finally {
+            portfolioBusyRef.current = false;
+            setPortfolioBusy(false);
           }
         },
       },
@@ -1918,6 +2056,13 @@ export default function ProfileScreen() {
     return String(raw).replace(/\D/g, '').replace(/^0/, '');
   };
 
+  // A press that was not saved, in the words of lib/statusChange: no reception,
+  // or the booking changed meanwhile; else this screen's own (24.12.2026).
+  const sayNotSaved = (err: unknown, other: string = t.updateStatusError) => {
+    const why = notSavedText(err);
+    if (why) Alert.alert('', (t as any)[why]); else Alert.alert(t.error, other);
+  };
+
   // The day of a job as its card writes it: "יום א׳, 27.12.26"; short: "27.12.26".
   const jobDayText = (b: any, short = false): string => (b.bookingDate
     ? dateOnly(b.bookingDate).toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { ...(short ? {} : { weekday: 'short' as const }), day: '2-digit', month: '2-digit', year: '2-digit' }).replace(/\u200F/g, '')
@@ -1948,21 +2093,25 @@ export default function ProfileScreen() {
   const confirmOnWay = async (b: any) => {
     if (onWayBusyRef.current) return;
     onWayBusyRef.current = true;
+    let later: any = null;
     try {
-      // Only from "confirmed", read now, not from the card: a job already on
-      // the way or started from another device went back to "on the way" and
-      // the client was pushed again.
-      const live = await getDoc(doc(db, 'bookings', b.id));
-      if (String(live.data()?.status || '') !== 'confirmed') return;
-      // Moved to a later day while the question was open ("שינוי מועד").
-      const cur = { ...b, ...live.data(), id: b.id };
-      if (dayNotYet(cur)) return tellDayNotYet(cur, t.onWayBtn);
       const now = new Date().toISOString();
-      await updateDoc(doc(db, 'bookings', b.id), { status: 'onway', onwayAt: now });
+      const step = toStatus(b, { status: 'onway', onwayAt: now });
+      const r = await changeBooking(b.id, (live) => {
+        // From the booking as it is now, not from the card: one already on the
+        // way or started from another device is left as it is. And moved to a
+        // later day while the question was open ("שינוי מועד"): not today's.
+        const write = step(live);
+        const cur = { ...b, ...live, id: b.id };
+        if (write && dayNotYet(cur)) { later = cur; throw new Error('DAY_NOT_YET'); }
+        return write;
+      }, () => { void notify({ event: 'onway', bookingId: b.id }); });
+      if (r !== 'written') return;
       setIncomingBks(prev => prev.map(x => x.id === b.id ? { ...x, status: 'onway', onwayAt: now } : x));
-      void notify({ event: 'onway', bookingId: b.id });
-    } catch (_) {
-      Alert.alert(t.error, t.updateStatusError);
+    } catch (err) {
+      if (later) return tellDayNotYet(later, t.onWayBtn);
+      logError('profile:onWay', err);
+      sayNotSaved(err);
       return;
     } finally {
       onWayBusyRef.current = false;
@@ -2006,12 +2155,18 @@ export default function ProfileScreen() {
     if (chatUnsubRef.current) chatUnsubRef.current();
     const chatId = [uid, chatClientUid].sort().join('_');
     // סמן כנקרא — הסר uid מ-unreadBy
-    updateDoc(doc(db, 'chats', chatId), { unreadBy: arrayRemove(uid) }).catch(() => {});
+    const markRead = () => { updateDoc(doc(db, 'chats', chatId), { unreadBy: arrayRemove(uid) }).catch(() => {}); };
+    markRead();
     const q = query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc'));
-    chatUnsubRef.current = onSnapshot(q, snap => {
-      const msgs = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+    let had = 0;
+    chatUnsubRef.current = onSnapshot(q, { includeMetadataChanges: true }, snap => {
+      const msgs = snap.docs.map(d => ({ ...d.data(), id: d.id, pending: d.metadata.hasPendingWrites }));
       setChatMessages(msgs);
-      setTimeout(() => chatScrollRef.current?.scrollToEnd({ animated: true }), 100);
+      // Read while on screen, with the app in front (the mark above is of the
+      // opening only). An answer that only says "it was sent" does nothing.
+      if (had > 0 && hasNewFromThem(snap, uid) && AppState.currentState === 'active') markRead();
+      if (msgs.length > had) setTimeout(() => chatScrollRef.current?.scrollToEnd({ animated: true }), 100);
+      had = msgs.length;
     }, () => {});
     return () => { if (chatUnsubRef.current) { chatUnsubRef.current(); chatUnsubRef.current = null; } };
   }, [chatOpen, chatClientUid]);
@@ -2060,8 +2215,8 @@ export default function ProfileScreen() {
       // Not sent: the text comes back and she is told, as in messages.tsx. It
       // was cleared and dropped without a word (review 20.12.2026).
       logError('profile:sendCleanerMessage', err);
-      setChatInput(msg);
-      Alert.alert(t.error, (t as any).errNoInternet ?? t.error);
+      setChatDraft(d => (d.to === chatClientUid && d.text.trim() ? d : { to: chatClientUid, text: msg }));
+      Alert.alert('', trNow(notSavedText(err) || 'msgNotSent'));
     }
   };
 
@@ -2107,8 +2262,9 @@ export default function ProfileScreen() {
         unreadBy: arrayUnion(chatClientUid), deletedFor: [],
       }, { merge: true });
       void notify({ event: 'message', chatId });   // an image or a voice note rings like text
-    } catch (err: any) {
-      Alert.alert(t.imageSendError, err?.message || t.error);
+    } catch (err) {
+      logError('profile:chat', err);
+      Alert.alert(t.imageSendError, trNow(notSavedText(err) || 'msgNotSent'));
     }
   };
 
@@ -2186,12 +2342,14 @@ export default function ProfileScreen() {
     if (dayNotYet(b)) return tellDayNotYet(b, t.startCleaningBtn);
     try {
       const now = new Date().toISOString();
-      await updateDoc(doc(db, 'bookings', b.id), { status: 'active', startedAt: now });
-      setIncomingBks(prev => prev.map(x => x.id === b.id ? { ...x, status: 'active', startedAt: now } : x));
-      // push to client
-      void notify({ event: 'started', bookingId: b.id });
-    } catch (_) {
-      Alert.alert(t.error, t.updateStatusError);
+      const r = await changeBooking(b.id, toStatus(b, { status: 'active', startedAt: now }), () => {
+        // push to client
+        void notify({ event: 'started', bookingId: b.id });
+      });
+      if (r === 'written') setIncomingBks(prev => prev.map(x => x.id === b.id ? { ...x, status: 'active', startedAt: now } : x));
+    } catch (err) {
+      logError('profile:start', err);
+      sayNotSaved(err);
     }
   };
 
@@ -2221,7 +2379,7 @@ export default function ProfileScreen() {
               const upd: any = b.status === 'active'
                 ? { status: back, startedAt: deleteField(), ...(early && b.onwayAt ? { onwayAt: deleteField() } : {}) }
                 : { status: 'confirmed', onwayAt: deleteField() };
-              await updateDoc(doc(db, 'bookings', b.id), upd);
+              if (await changeBooking(b.id, toStatus(b, upd)) !== 'written') return;
               setIncomingBks(prev => prev.map(x => {
                 if (x.id !== b.id) return x;
                 const { startedAt: _s, onwayAt: _o, ...rest } = x;
@@ -2231,7 +2389,7 @@ export default function ProfileScreen() {
               }));
             } catch (err) {
               logError('profile:undoProgress', err);
-              Alert.alert(t.error, t.updateStatusError);
+              sayNotSaved(err);
             }
           },
         },
@@ -2242,15 +2400,44 @@ export default function ProfileScreen() {
   // ─── Cleaner: mark payment received ──────────────────────────────────────────
   const handlePaymentReceived = async (b: any) => {
     try {
-      await updateDoc(doc(db, 'bookings', b.id), {
-        paymentStatus: 'paid',
-        paidAt: new Date().toISOString(),
+      const mark = gotMark();
+      await changeBooking(b.id, (live) => {
+        if (!live || live.status === 'cancelled') throw new BookingMovedError(live?.status);
+        return live.paymentStatus === 'paid' ? null : mark;
       });
-      const upd = (prev: any[]) => prev.map(bk => bk.id === b.id ? { ...bk, paymentStatus: 'paid' } : bk);
+      const upd = (prev: any[]) => prev.map(bk => bk.id === b.id ? { ...bk, ...mark } : bk);
       setBookings(upd); setIncomingBks(upd);
-    } catch (e: any) {
-      logError('profile:paymentReceived', e);
-      Alert.alert(t.error, e.message);
+    } catch (err) {
+      logError('profile:paymentReceived', err);
+      sayNotSaved(err);
+    }
+  };
+  // Asked first, with the amount and who from (24.12.2026): one press beside
+  // "end the cleaning" marked the job as paid and took the client's pay button
+  // away. Closing the question is "not yet". As the website's GotMoneyPrompt.
+  const askGotMoney = (b: any, title: string = gotMoneyLabel(b)) => {
+    const w = settleWords(lang);
+    Alert.alert(title, w.askGot(gotAmount(b), String(b.clientName || '').trim()), [
+      { text: w.notYet, style: 'cancel' },
+      { text: w.yesGot, onPress: () => { void handlePaymentReceived(b); } },
+    ]);
+  };
+  // Pressed by mistake: taken back, for a week after the job (lib/payWays), and
+  // the client can pay again.
+  const undoGotMoney = async (b: any) => {
+    try {
+      const back: any = gotUndone(b);
+      const r = await changeBooking(b.id, (live) => {
+        if (live?.paymentStatus !== 'paid') return null;
+        if (!mayUndoGot(live)) throw new BookingMovedError(live.status);
+        return { ...gotUndone(live), paidAt: deleteField() };
+      });
+      if (r === 'busy') return;
+      const upd = (prev: any[]) => prev.map(bk => { if (bk.id !== b.id) return bk; const { paidAt: _p, ...rest } = bk; return { ...rest, ...back }; });
+      setBookings(upd); setIncomingBks(upd);
+    } catch (err) {
+      logError('profile:paymentUndo', err);
+      sayNotSaved(err);
     }
   };
   // "I got the money", by the way the client says it was paid, else by the one
@@ -2286,10 +2473,7 @@ export default function ProfileScreen() {
       const said = payDone(closed) ? paidWith(closed) : null;
       const due = said ? actualTotal : amountDue(closed);
       if ((said ?? b.payment) === 'cash') {
-        Alert.alert(t.cashPaymentTitle, `₪${due} ${b.clientName || ''}?`, [
-          { text: t.cancel, style: 'cancel' },
-          { text: '' + (t.closeBtn || 'אישור'), onPress: () => handlePaymentReceived(b) },
-        ]);
+        askGotMoney(closed, t.cashPaymentTitle);
       } else if (!said) {
         try {
           const clientSnap0 = await getDoc(doc(db, 'users', b.clientUid));
@@ -2304,8 +2488,8 @@ export default function ProfileScreen() {
         } catch (_) {}
       }
 
-    } catch (_) {
-      Alert.alert(t.error, t.updateStatusError);
+    } catch (err) {
+      sayNotSaved(err);
     }
   };
 
@@ -2351,7 +2535,8 @@ export default function ProfileScreen() {
   const thisMonthEarned = thisMonthBks.filter(isWork).reduce((sum, b) => sum + bookingAmount(b), 0);
   const completedBks    = incomingBks.filter(isWork);
   const cancelledBks    = incomingBks.filter(b => b.status === 'cancelled');
-  const cancelRate      = incomingBks.length > 0 ? Math.round((cancelledBks.length / incomingBks.length) * 100) : 0;
+  // Those she called off herself, not the client or the management (24.12.2026).
+  const cancelRate      = incomingBks.length > 0 ? Math.round((cancelledBks.filter((b: any) => b.cancelledBy === 'cleaner').length / incomingBks.length) * 100) : 0;
   const allTimeEarned   = incomingBks.filter(isWork).reduce((sum, b) => sum + bookingAmount(b), 0);
   const clientFreq: Record<string, number> = {};
   incomingBks.forEach(b => { if (b.clientUid) clientFreq[b.clientUid] = (clientFreq[b.clientUid] || 0) + 1; });
@@ -2362,7 +2547,7 @@ export default function ProfileScreen() {
 
   // Weekly schedule
   const weekStart = (() => { const d = new Date(nowDate); d.setDate(d.getDate() - d.getDay()); d.setHours(0,0,0,0); return d; })();
-  const weekBookings = incomingBks.filter(b => { if (b.status === 'cancelled') return false; const d = new Date(b.bookingDate || b.createdAt); return d >= weekStart && d < new Date(weekStart.getTime() + 7*24*60*60*1000); });
+  const weekBookings = incomingBks.filter(b => { if (b.status === 'cancelled' || b.status === 'expired') return false; const d = new Date(b.bookingDate || b.createdAt); return d >= weekStart && d < new Date(weekStart.getTime() + 7*24*60*60*1000); });
 
   // Bar chart — last 6 months earnings
   const last6Months = Array.from({ length: 6 }, (_, i) => {
@@ -2401,10 +2586,9 @@ export default function ProfileScreen() {
     // כשמגיעים לכאן מקישור עמוק, וגם מאזין שנכשל משאיר אותו ריק — ואז כל
     // בדיקה עוברת בשקט. ואם השאילתה נכשלת, נכשלים סגור.
     {
-      const changed = showPendingTimeChange && canSuggestTime(b) && (pendingNewDate || pendingNewTime);
-      const tDate = changed ? `${pendingPickerDate.getFullYear()}-${String(pendingPickerDate.getMonth()+1).padStart(2,'0')}-${String(pendingPickerDate.getDate()).padStart(2,'0')}` : b.bookingDate;
-      const tTime = changed ? `${String(pendingPickerDate.getHours()).padStart(2,'0')}:${String(pendingPickerDate.getMinutes()).padStart(2,'0')}` : b.startTime;
-      // Not an hour that has already gone, unless a new one is being proposed.
+      const tDate = b.bookingDate;
+      const tTime = b.startTime;
+      // Not an hour that has already gone.
       // Opened from a push days later this approved a slot long past, and the
       // client's app then closed the job as done and asked for a review.
       if (tDate && tTime && slotIsPast(tDate, tTime)) {
@@ -2413,18 +2597,21 @@ export default function ProfileScreen() {
       }
       if (tDate && tTime) {
         try {
-          const [mine, own] = await Promise.all([
+          const [mine, own] = await within(SAVE_WAIT_MS, Promise.all([
             // The day either side too: a job tonight can run into tomorrow morning.
             myBookingsAround(uid, tDate),
             // An urgent request is taken right here: the board and the website
             // refuse one over hours she blocked in her work diary (`p`), this
             // screen looked at her bookings only (simulation, 20.12.2026).
             b?.urgentUnclaimed ? getDoc(doc(db, 'users', uid)) : null,
-          ]);
+          ]));
           const win = bookingBusyWindow({ bookingDate: tDate, startTime: tTime, hours: b.hours });
+          // The booking this very approval makes is not another job. An urgent request
+          // taken by a press whose answer never came stood in her own way as one (24.12.2026).
+          const itself = b?.urgentUnclaimed && b?.urgentReq ? urgentBookingId(b.urgentReq.id, uid) : b.id;
           const clash = win && mine.some((d) => {
             const x: any = { ...d.data(), id: d.id };
-            if (x.id === b.id || !occupiesCleanerTime(x)) return false;
+            if (x.id === itself || !occupiesCleanerTime(x)) return false;
             const xw = bookingBusyWindow(x);
             // With the hours she has asked that job's client to add (23.12.2026):
             // held until the client answers, as holdsThatHour on the board and the website.
@@ -2449,27 +2636,14 @@ export default function ProfileScreen() {
     if (CONFIRM_SENT.has(b.id)) { setPendingConfirmBooking(null); return; }
     CONFIRM_SENT.add(b.id);
     try {
-      // אם בוצע שינוי זמן — עדכן בהזמנה
-      const updates: any = { status: 'confirmed' };
-      const dateChanged = showPendingTimeChange && canSuggestTime(b) && (pendingNewDate || pendingNewTime);
-      if (dateChanged) {
-        // שמור בפורמט ISO עקבי — YYYY-MM-DD ו-HH:mm
-        const y  = pendingPickerDate.getFullYear();
-        const mm = String(pendingPickerDate.getMonth() + 1).padStart(2, '0');
-        const dd = String(pendingPickerDate.getDate()).padStart(2, '0');
-        const hh = String(pendingPickerDate.getHours()).padStart(2, '0');
-        const mi = String(pendingPickerDate.getMinutes()).padStart(2, '0');
-        updates.bookingDate = `${y}-${mm}-${dd}`;
-        updates.startTime   = `${hh}:${mi}`;
-        // The busy window moves with it. Left at the old hour, a later
-        // cancellation had the notification server free that hour — another
-        // job's, if she had taken one there (review 14.11.2026).
-        Object.assign(updates, busyFieldsOf({ bookingDate: updates.bookingDate, startTime: updates.startTime, hours: b.hours }));
-      }
       SHOWN_PENDING.add(b.id); // לא להקפיץ שוב את אותה הזמנה
-      await updateDoc(doc(db, 'bookings', b.id), updates);
-      const confirmed = { ...b, ...updates };
-      setIncomingBks(prev => prev.map(x => x.id === b.id ? confirmed : x));
+      const r = await changeBooking(b.id, toStatus(b, { status: 'confirmed' }), () => { void tellApproved(b); });
+      if (r === 'busy') { CONFIRM_SENT.delete(b.id); return; }
+      // Approved already, by a press whose answer never came: he may not have been
+      // told. The server and the chat line each take one per booking.
+      if (r === 'already') void tellApproved(b);
+      const confirmed = { ...b, status: 'confirmed' };
+      setIncomingBks(prev => prev.map(x => x.id === b.id ? { ...x, status: 'confirmed' } : x));
       // שני הצדדים סגורים (הלקוח הזמין, המנקה אישר) — ליומן המכשיר של המנקה
       // Same treatment as the client side: say why it didn't work rather than
       // dropping every failure on the floor.
@@ -2491,49 +2665,45 @@ export default function ProfileScreen() {
       // מסמנים את כל ההזמנות הממתינות הנוכחיות כ"הוצגו" — אפשר לאשר אותן מרשימת ההזמנות.
       incomingBks.forEach((x: any) => { if (x.status === 'pending') SHOWN_PENDING.add(x.id); });
       setActiveTab('bookings');
-
-      // שלח push + הודעת צ'אט ללקוח
-      try {
-        const dateLabel = confirmed.bookingDate || b.bookingDate || '';
-        const timeLabel = confirmed.startTime   || b.startTime   || '';
-        // לא שולחים פוש אישור כפול רק כשהלקיחה והאישור הם אותה פעולה כאן
-        // (claimAndConfirmUrgent שולח "נמצא מנקה"). בקשה דחופה שנלקחה באתר בגרסה
-        // שלפני 12.12.2026 ממתינה לאישור, ובלי הפוש הזה הלקוח לא שמע דבר כשהמנקה
-        // אישרה. מאז האתר מאשר בלקיחה עצמה, כמו כאן. השרת קורא את
-        // ההזמנה אחרי העדכון, כך שתאריך ושעה שהשתנו כאן הם אלה שבהתראה.
-        if (!b.urgentUnclaimed) void notify({ event: 'booking_confirmed', bookingId: b.id });
-        // שלח גם הודעת צ'אט אוטומטית ללקוח
-        const chatId = [uid, b.clientUid].sort().join('_');
-        const chatMsg = dateChanged
-          ? trNow('approvedMsgChanged', { date: dateLabel, time: timeLabel })
-          : trNow('approvedMsg', { date: dateLabel, time: timeLabel });
-        await addDoc(collection(db, 'chats', chatId, 'messages'), {
-          text: chatMsg, from: 'cleaner', fromUid: uid,
-          createdAt: new Date().toISOString(),
-        });
-        const autoAt = new Date().toISOString();
-        await setDoc(doc(db, 'chats', chatId), {
-          participants: [uid, b.clientUid],
-          lastMessage: chatMsg, lastMessageAt: autoAt,
-          lastSenderUid: uid,
-          unreadBy: [b.clientUid],
-          // Nobody typed this. The client is already being shown a booking-
-          // confirmed dialog for the very same event, so a "new message"
-          // alert on top of it is the same news twice. The message still
-          // lands in the chat to read; it just does not interrupt.
-          // The message's own time, not `true`: nothing ever set it back, so
-          // after one approval no later message in that chat popped up
-          // (review 20.12.2026). _layout skips only the message it stamps.
-          lastMessageAuto: autoAt,
-        }, { merge: true });
-      } catch (err) { logError('profile:write', err); }
-    } catch (e: any) {
+    } catch (err) {
       // The approval did not land (offline, refused) — let her press again.
       // The lock stayed set, so every later press closed the sheet and wrote
       // nothing until the app restarted, and the request expired at its hour.
       CONFIRM_SENT.delete(b.id);
-      Alert.alert(t.error, e?.message || t.error);
+      logError('profile:approve', err);
+      sayNotSaved(err);
     }
+  };
+
+  // Once an approval was saved: a push, and a line in the chat.
+  const tellApproved = async (b: any) => {
+    try {
+      // השרת קורא את ההזמנה אחרי העדכון, כך שהתאריך והשעה שבהתראה הם אלה שנשמרו.
+      void notify({ event: 'booking_confirmed', bookingId: b.id });
+      // שלח גם הודעת צ'אט אוטומטית ללקוח
+      const chatId = [uid, b.clientUid].sort().join('_');
+      const chatMsg = trNow('approvedMsg', { date: b.bookingDate || '', time: b.startTime || '' });
+      // One line for an approval: at a fixed id, and a message is never written over (rules).
+      await setDoc(doc(db, 'chats', chatId, 'messages', `approved_${b.id}`), {
+        text: chatMsg, from: 'cleaner', fromUid: uid,
+        createdAt: new Date().toISOString(),
+      });
+      const autoAt = new Date().toISOString();
+      await setDoc(doc(db, 'chats', chatId), {
+        participants: [uid, b.clientUid],
+        lastMessage: chatMsg, lastMessageAt: autoAt,
+        lastSenderUid: uid,
+        unreadBy: [b.clientUid],
+        // Nobody typed this. The client is already being shown a booking-
+        // confirmed dialog for the very same event, so a "new message"
+        // alert on top of it is the same news twice. The message still
+        // lands in the chat to read; it just does not interrupt.
+        // The message's own time, not `true`: nothing ever set it back, so
+        // after one approval no later message in that chat popped up
+        // (review 20.12.2026). _layout skips only the message it stamps.
+        lastMessageAuto: autoAt,
+      }, { merge: true });
+    } catch (err) { logError('profile:write', err); }
   };
 
   const getStatusLabel = (status: string) => {
@@ -2651,7 +2821,7 @@ export default function ProfileScreen() {
       // חדש וכותב אותו בחזרה בכל עלייה של האפליקציה ובכל שינוי אימות.
       // ההתראות חזרו, והכפתור המשיך להציג "כבוי". לא הייתה שום דרך לכבות
       // התראות מתוך האפליקציה.
-      await updateDoc(doc(db, 'users', uid), { pushToken: '', pushOptOut: true });
+      await within(SAVE_WAIT_MS, updateDoc(doc(db, 'users', uid), { pushToken: '', pushOptOut: true }));
       // The phone's address stays in the private copy (lib/pushTokenStore): with
       // alerts off the notification server still sends one thing — a cancelled
       // booking (Ofek, 30.11.2026) — and filters everything else by pushOptOut.
@@ -2663,8 +2833,9 @@ export default function ProfileScreen() {
         await Notifs.cancelAllScheduledNotificationsAsync();
       } catch (err) { logError('profile:cancelReminders', err); }
       setHasPushToken(false);
-    } catch (e: any) {
-      Alert.alert(t.error, e?.message || trNow('actionFailed'));
+    } catch (e) {
+      logError('profile:pushOff', e);
+      sayNotSaved(e, trNow('actionFailed'));
     }
     setPushToggleLoading(false);
   };
@@ -2674,13 +2845,7 @@ export default function ProfileScreen() {
   const setOffHours = async (allow: boolean) => {
     if (!uid || offHoursSaving || pushOffHours === allow) return;
     setOffHoursSaving(true);
-    try {
-      await updateDoc(doc(db, 'users', uid), { pushOffHours: allow });
-      setPushOffHours(allow);
-    } catch (e: any) {
-      logError('profile:pushOffHours', e);
-      Alert.alert(t.error, e?.message || trNow('actionFailed'));
-    }
+    await saveSetting({ key: 'offHours', prev: pushOffHours, next: allow, show: setPushOffHours, write: (v) => putMine({ pushOffHours: v }) });
     setOffHoursSaving(false);
   };
 
@@ -2735,9 +2900,17 @@ export default function ProfileScreen() {
       // claim, so one claim makes one booking (audit 22.11.2026).
       const bookingRef = doc(db, 'bookings', urgentBookingId(req.id, uid));
       const hours = urgentHoursOf(req);
+      // Hers already: by this very press, its answer lost on the way, or by one before
+      // it that no answer came to (24.12.2026). It read "somebody else took it", or that
+      // she has a job at that hour, and the client was told nothing. One who gave a
+      // request back cannot take it again, so the two ids are mark enough (lib/ownSave).
+      const mark = `urgent|${req.id}|${uid}`;
+      const isHers = (d: any) => d?.status === 'taken' && d?.takenByUid === uid;
       try {
-        await runTransaction(db, async (tx) => {
+        const work = runTransaction(db, async (tx) => {
           const fresh = await tx.get(reqRef);
+          // From an earlier run of the app too: he is told again, and the server drops a second word.
+          if (isHers(fresh.data())) { markSent(mark); return { mark }; }
           if (!fresh.exists() || fresh.data()?.status !== 'open') throw new Error('TAKEN');
           // takenBy וגם takenByUid. החוק דורש את שניהם מאז 704cb3f, והאפליקציה
           // כתבה רק את השני — כל קבלה של בקשה דחופה נדחתה והטרנזקציה כולה
@@ -2770,15 +2943,26 @@ export default function ProfileScreen() {
           // ממשיכה להחזיר גם אחרי ביטול.
           // בקשה מגרסה ישנה עדיין נושאת את הכתובת על השידור עצמו.
           if (req.address) tx.set(doc(db, 'bookings', bookingRef.id, 'private', 'details'), { address: req.address });
+          markSent(mark);
+          return { mark };
+        }).catch(async (err: any) => {
+          // Refused. Hers, when the same claim went out twice on a bad line. Not
+          // readable: once another cleaner holds the request the rules no longer
+          // let this one read it, so the transaction's own read is denied before
+          // its check can run — and the cleaner was shown a generic error over a
+          // form she could retry for ever. Still open: a real refusal.
+          if (err?.code !== 'permission-denied') throw err;
+          const live: any = await getDocFromServer(reqRef).then(x => x.data(), (e: any) => { if (e?.code !== 'permission-denied') throw e; return null; });
+          if (isHers(live)) { markSent(mark); return { mark }; }
+          throw live?.status === 'open' ? err : new Error('TAKEN');
         });
+        // נתפס בהצלחה ע"י המנקה הזה — פוש ללקוח, פעם אחת, גם כשהתשובה איחרה או אבדה.
         // הכתובת מהחלק הפרטי של הבקשה מועתקת להזמנה ע"י שרת ההתראות, על הפוש
-        // urgent_claimed שלמטה (11.11.2026: המנקה לא קוראת את החלק הפרטי בעצמה).
+        // הזה (11.11.2026: המנקה לא קוראת את החלק הפרטי בעצמה).
+        await ownSave(mark, work, () => { void notify({ event: 'urgent_claimed', requestId: req.id }); },
+          async () => isHers((await getDocFromServer(reqRef)).data()));
       } catch (txErr: any) {
-        // A refusal is "taken" too: once another cleaner holds the request the
-        // rules no longer let this one read it, so the transaction's own read
-        // is denied before its check can run — and the cleaner was shown a
-        // generic error over a form she could retry for ever.
-        if (txErr?.message === 'TAKEN' || txErr?.code === 'permission-denied') {
+        if (txErr?.message === 'TAKEN') {
           CONFIRM_SENT.delete(req.id);
           Alert.alert('', t.urgentAlreadyTaken);
           setPendingConfirmBooking(null);
@@ -2786,16 +2970,15 @@ export default function ProfileScreen() {
         }
         throw txErr;
       }
-      // נתפס בהצלחה ע"י המנקה הזה — פוש ללקוח
-      void notify({ event: 'urgent_claimed', requestId: req.id });
       // הערה: אין שולחים פוש "ההזמנה נתפסה" לשאר המנקים — מי שנמצא במסך האישור מקבל באנר באפליקציה.
       SHOWN_PENDING.add(bookingRef.id);
       incomingBks.forEach((x: any) => { if (x.status === 'pending') SHOWN_PENDING.add(x.id); });
       setActiveTab('bookings');
       setPendingConfirmBooking(null);
-    } catch (_) {
+    } catch (err) {
       CONFIRM_SENT.delete(req.id);
-      Alert.alert(t.error, t.acceptRequestError);
+      logError('profile:urgentClaim', err);
+      sayNotSaved(err, t.acceptRequestError);
     }
   };
 
@@ -2824,12 +3007,34 @@ export default function ProfileScreen() {
             const write = userRole === 'cleaner'
               ? rejectionUpdate(b)
               : { status: 'cancelled', cancelledBy: 'client', cancelledAt: new Date().toISOString() };
-            await updateDoc(doc(db, 'bookings', b.id), write);
-            // אל תשאיר את הבקשה הדחופה שממנה נולדה ההזמנה נעולה על 'taken'
-            await releaseUrgentRequest(b, userRole === 'cleaner' ? 'cleaner' : 'client');
+            const released = (write as any).open === true;
+            const step = toStatus(b, write);
+            const r = await changeBooking(b.id, (live) => {
+              // The client's own booking, approved while the question was open: still theirs to call off.
+              if (userRole === 'client' && b.status === 'pending' && live?.status === 'confirmed') return write;
+              return step(live);
+            }, () => {
+              // Once it was saved, and only then.
+              // אל תשאיר את הבקשה הדחופה שממנה נולדה ההזמנה נעולה על 'taken'
+              releaseUrgentRequest(b, userRole === 'cleaner' ? 'cleaner' : 'client')
+                .catch(err => logError('profile:write', err))
+                .finally(() => {
+                  // שלח פוש לצד השני על הביטול. עבודה שחזרה ללוח היא לא ביטול, והלקוח
+                  // צריך לדעת שהיא עדיין פתוחה. השרת בוחר את הנמען מתוך ההזמנה, ובביטול
+                  // מצרף לה את ה-uid שלו — המשימה ברקע מוחקת לפיו את הניקיון מהיומן.
+                  // לקוח שמבטל עבודה מהלוח שאף מנקה עוד לא לקח/ה — אין צד שני להודיע לו.
+                  if (released || b.cleanerId) {
+                    void notify({ event: released ? 'booking_released' : 'booking_cancelled', bookingId: b.id });
+                  }
+                });
+            });
+            if (r === 'busy') return;
             // ללקוח היא עוברת להיסטוריה. בלי זה היא נעלמה משתי הלשוניות עד לעדכון הבא.
-            setBookings(prev => userRole === 'cleaner' ? prev.filter(x => x.id !== b.id) : prev.map(x => x.id === b.id ? { ...x, ...write } : x));
-            setIncomingBks(prev => prev.filter(x => x.id !== b.id));
+            // Called off by the other side meanwhile ('already'): the listener brings it as it is.
+            if (r === 'written') {
+              setBookings(prev => userRole === 'cleaner' ? prev.filter(x => x.id !== b.id) : prev.map(x => x.id === b.id ? { ...x, ...write } : x));
+              setIncomingBks(prev => prev.filter(x => x.id !== b.id));
+            }
             // הסר מהיומן של מי שביטל — הצד השני מסיר אצלו דרך המאזין שלו
             removeBookingFromCalendar(b.id, b).catch(() => {});
             // busySlots של המנקה לא נכתב מכאן: ללקוח החוקים אוסרים לכתוב למסמך
@@ -2837,20 +3042,44 @@ export default function ProfileScreen() {
             // ({date, s, e, from, until}). השעה משתחררת אצל המנקה כשהרשימה שלה
             // מתעדכנת, ובביטול של לקוח גם השרת משחרר אותה מיד (booking_cancelled).
             // נמצא בבדיקת העומס, 14.11.2026.
-            // שלח פוש לצד השני על הביטול. עבודה שחזרה ללוח היא לא ביטול, והלקוח
-            // צריך לדעת שהיא עדיין פתוחה. השרת בוחר את הנמען מתוך ההזמנה, ובביטול
-            // מצרף לה את ה-uid שלו — המשימה ברקע מוחקת לפיו את הניקיון מהיומן.
-            const released = (write as any).open === true;
-            // לקוח שמבטל עבודה מהלוח שאף מנקה עוד לא לקח/ה — אין צד שני להודיע לו.
-            if (released || b.cleanerId) {
-              void notify({ event: released ? 'booking_released' : 'booking_cancelled', bookingId: b.id });
-            }
-          } catch (e: any) {
-            Alert.alert(t.error, e?.message || t.error);
+          } catch (err) {
+            logError('profile:cancel', err);
+            sayNotSaved(err);
           }
         },
       },
     ]);
+  };
+
+  // A request to one provider, not answered: called off and put on the board for
+  // the same hour, at the client's word (lib/replaceRequest, 24.12.2026).
+  const [replacing, setReplacing] = useState('');
+  const handleReplace = (b: any) => {
+    Alert.alert(trNow('replaceBtn'), trNow('reqReplaceAsk'), [
+      { text: t.cancel, style: 'cancel' },
+      { text: (t as any).okBtn ?? 'אישור', onPress: async () => {
+        if (replacing) return;
+        setReplacing(b.id);
+        try {
+          await replaceRequest(b, () => { void notify({ event: 'booking_cancelled', bookingId: b.id }); });
+          setNote((t as any).replaceOkMsg ?? 'ההזמנה פורסמה — נותני שירות באזור שלך יראו אותה');
+        } catch (err) {
+          logError('profile:replace', err);
+          sayNotSaved(err, (t as any).repostErrMsg ?? 'הפרסום מחדש נכשל — נסה/י שוב');
+        } finally {
+          setReplacing('');
+        }
+      } },
+    ]);
+  };
+  // "Book again" on a card: the form is on the home screen (lib/rebookAsk). Once,
+  // like the waiting request's button below.
+  const rebookAsked = useRef(false);
+  const rebookFrom = (b: any) => {
+    if (rebookAsked.current) return;
+    rebookAsked.current = true;
+    askRebook(b.id, Date.now());
+    router.dismissTo('/home');
   };
 
   // ─── Booking Card ─────────────────────────────────────────────────────────────
@@ -2890,7 +3119,13 @@ export default function ProfileScreen() {
   // לשוניות משנה את הגובה ואסור לו להזיז את המסך.
   const profileScrollRef = useRef<ScrollView>(null);
   const jumpedToBookingsRef = useRef(false);
+  // The card a push was about: where it stands in the list, under the list's own place.
+  const listTopRef = useRef(0);
+  const showWanted = (y: number) => {
+    setTimeout(() => profileScrollRef.current?.scrollTo({ y: Math.max(0, listTopRef.current + y - 12), animated: true }), 150);
+  };
   const jumpToBookings = (y: number) => {
+    listTopRef.current = y;
     if (!section || jumpedToBookingsRef.current) return;
     jumpedToBookingsRef.current = true;
     profileScrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: false });
@@ -2981,6 +3216,11 @@ export default function ProfileScreen() {
     // השירות (9.12.2026): בקשה שלא ענה עליה עוברת להיסטוריה, ושם היא הייתה
     // "ממתין" בזמן שהלקוח רואה "פג תוקף".
     const overdue = unansweredPast(b);
+    // A request to one provider that he never answered: nobody called it off, so
+    // there is nothing to cancel, to pay or to rate — only to book again
+    // (24.12.2026). The server writes it 'expired' a little after its hour.
+    const unanswered = !!b.cleanerId && (b.status === 'expired' || overdue);
+    const toReplace = !forCleaner && !compact && canReplace(b, new Date(nowMs));
     const unclosedPastJob = pastDay && (b.status === 'confirmed' || b.status === 'onway');
     // Its day has not come: "on my way", "start", "end" and "got the money" are grey, a line says
     // when they open, and a tap says it again (Ofek, 23.12.2026).
@@ -2990,8 +3230,16 @@ export default function ProfileScreen() {
     // `done`: a provider who forgets "end" left the client with no way to rate.
     const now = new Date(nowMs);
     const w = settleWords(lang);
-    const canPay = !forCleaner && payOffered(b, now);
-    const canRate = !forCleaner && canRateNow(b, now);
+    const canPay = !forCleaner && !unanswered && payOffered(b, now);
+    const canRate = !forCleaner && !unanswered && canRateNow(b, now);
+    // A finished job says to both whether it was paid (lib/payWays moneyState), and
+    // the provider can take a mark back that was pressed by mistake.
+    const money = compact ? moneyState(b) : null;
+    const undoGot = forCleaner && mayUndoGot(b, now) && (
+      <TouchableOpacity accessibilityRole="button" hitSlop={8} onPress={() => { void undoGotMoney(b); }}>
+        <T style={{ fontSize: 12, fontWeight: '700', color: C.textSub, textDecorationLine: 'underline' }}>{w.gotUndo}</T>
+      </TouchableOpacity>
+    );
     // Nor is a job called off once its hours are over: until midnight it could be.
     const overForClient = !forCleaner && jobOver(b, now);
     // What the client said, until she says the money is here: then it is as it was.
@@ -3025,7 +3273,8 @@ export default function ProfileScreen() {
     return (
       <View key={b.id} style={[s.bookingCard, compact
         ? { borderRadius: 16, padding: 0, overflow: 'hidden' }
-        : { borderEndWidth: 4, borderEndColor: statusBorderColor, borderRadius: 16, padding: 0, overflow: 'hidden' }]}>
+        : { borderEndWidth: 4, borderEndColor: statusBorderColor, borderRadius: 16, padding: 0, overflow: 'hidden' },
+        flashId === b.id && { borderWidth: 2, borderColor: C.blue }]}>
 
         {compact ? (() => {
           // ההיסטוריה — של הלקוח ושל נותן השירות באותו כרטיס (כמו באתר): סוג הניקיון
@@ -3044,13 +3293,21 @@ export default function ProfileScreen() {
                     <T style={{ fontSize: 12, color: C.textSub, textAlign: align }}>{(t as any).withCleanerLabel ?? 'עם'} {(forCleaner ? b.clientName : b.cleanerName) || '—'}</T>
                   </View>
                 </View>
-                <View style={getStatusStyle(st)}><T style={getStatusTextStyle(st)}>{getStatusLabel(st)}</T></View>
+                <View style={getStatusStyle(st)}><T style={getStatusTextStyle(st)}>{unanswered ? trNow('reqExpired') : getStatusLabel(st)}</T></View>
               </View>
               <T style={{ fontSize: 13, color: C.textSub, textAlign: align, writingDirection: isRTL ? 'rtl' : 'ltr' }}>
                 {b.bookingDate ? formatJobDate(String(b.bookingDate)) : '—'} {(t as any).atHour ?? 'בשעה'} {b.startTime || '--:--'}   {hours} {t.hoursUnit}{roomsTagOf(b) ? `   ${roomsTagOf(b)}` : ''}
               </T>
               {b.address ? <T style={{ fontSize: 13, color: C.textSub, textAlign: align, writingDirection: isRTL ? 'rtl' : 'ltr' }}>{addressText(b.address, trLang())}</T> : null}
               <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, textAlign: align }}>₪{total}</T>
+              {(money === 'paid' || (money === 'open' && !saidPaid)) && (
+                <View style={{ flexDirection: row, alignItems: 'center', gap: 10 }}>
+                  <View style={money === 'paid' ? [s.detailPill, s.statusPill] : [s.detailPill, s.statusPillPending]}>
+                    <T style={money === 'paid' ? s.statusPillText : s.statusPillTextPending}>{money === 'paid' ? w.paid : w.notMarkedPaid}</T>
+                  </View>
+                  {money === 'paid' && undoGot}
+                </View>
+              )}
             </View>
           );
         })() : (<>
@@ -3058,7 +3315,7 @@ export default function ProfileScreen() {
         <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingTop: 14, paddingBottom: 8 }}>
           <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10, flex: 1 }}>
             <View style={[s.bookingAvatar, { backgroundColor: statusBorderColor }]}>
-              <T style={s.bookingAvatarText}>{personName.charAt(0)}</T>
+              <T style={s.bookingAvatarText}>{String(personName).charAt(0)}</T>
             </View>
             <View style={{ flex: 1 }}>
               <T style={[s.bookingName, { fontSize: 16 }]}>{personName}</T>
@@ -3116,7 +3373,7 @@ export default function ProfileScreen() {
               </View>
             )}
             <View style={getStatusStyle(overdue ? 'expired' : b.status)}>
-              <T style={getStatusTextStyle(overdue ? 'expired' : b.status)}>{getStatusLabel(overdue ? 'expired' : b.status)}</T>
+              <T style={getStatusTextStyle(overdue ? 'expired' : b.status)}>{unanswered ? trNow('reqExpired') : getStatusLabel(overdue ? 'expired' : b.status)}</T>
             </View>
             {b.recurring === 'weekly'  && <T style={s.recurBadge}>{b.seriesId ? trNow('serBadge') : t.recurBadgeWeekly}</T>}
             {b.recurring === 'monthly' && <T style={s.recurBadge}>{b.seriesId ? trNow('serBadge') : t.recurBadgeMonthly}</T>}
@@ -3244,7 +3501,8 @@ export default function ProfileScreen() {
           {/* תשלום אושר */}
           {b.paymentStatus === 'paid' && (
             <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6, backgroundColor: '#D1FAE5', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 }}>
-              <T style={{ fontSize: 12, fontWeight: '800', color: '#065F46' }}>{t.paymentApproved}</T>
+              <T style={{ flex: 1, fontSize: 12, fontWeight: '800', color: '#065F46', textAlign: 'right' }}>{t.paymentApproved}</T>
+              {undoGot}
             </View>
           )}
         </View>
@@ -3366,6 +3624,10 @@ export default function ProfileScreen() {
           {/* A booking that is no visit of a series: "שינוי מועד", or the request waiting on it (23.12.2026). */}
           {!compact && <OneOffMove b={b} forCleaner={forCleaner} />}
 
+          {toReplace && (
+            <T style={{ fontSize: 13, fontWeight: '700', color: C.textSub, textAlign: 'right' }}>{trNow('reqNoAnswer')}</T>
+          )}
+
           {notYet && (
             <View style={s.dayNotYet}>
               <T style={s.dayNotYetText}>{`🔒 ${trNow('dnyLine', { date: jobDayText(b, true) })}`}</T>
@@ -3383,6 +3645,11 @@ export default function ProfileScreen() {
                 window there is for it (lib/RateWindow); רק הלקוח מדרג את המנקה. */}
             {canPay && cardBtn(b.clientPaidAt ? w.payRest(amountDue(b)) : w.pay(amountDue(b)), () => overSheet(() => setPayTarget(b)), { backgroundColor: C.blue })}
             {canRate && cardBtn(`${t.rateTitle}`, () => overSheet(() => setRateTarget(b)), { backgroundColor: C.blue })}
+
+            {/* A request to one provider: somebody else for the same hour while he has
+                not answered, and "book again" once its hour went by unanswered. */}
+            {toReplace && cardBtn(replacing === b.id ? '…' : trNow('replaceBtn'), () => handleReplace(b), { backgroundColor: C.blue })}
+            {!forCleaner && unanswered && canChatWithCleaner(b) && cardBtn(trNow('recurRebookBtn'), () => rebookFrom(b), { backgroundColor: C.blue })}
 
             {/* Edit — the client's own job on the board, while nobody has taken it.
                 Opens "ניקיון בזמן שלך" with its details (home.tsx, editJobId). */}
@@ -3432,12 +3699,12 @@ export default function ProfileScreen() {
             {/* Payment received button */}
             {forCleaner && b.paymentStatus && b.paymentStatus !== 'paid' && ['confirmed', 'onway', 'active', 'done'].includes(b.status) && cardBtn(
               gotMoneyLabel(b),
-              () => (notYet ? tellDayNotYet(b, gotMoneyLabel(b)) : handlePaymentReceived(b)),
+              () => (notYet ? tellDayNotYet(b, gotMoneyLabel(b)) : askGotMoney(b)),
               notYet ? s.cardBtnNotYet : s.cardBtnOutline, notYet ? s.cardBtnNotYetText : s.cardBtnOutlineText, notYet,
             )}
 
             {/* Cancel button — pending/confirmed/onway, both client and cleaner (כולל דחוף) */}
-            {(forCleaner || (!pastDay && !overForClient) || b.status === 'pending') && (b.status === 'pending' || b.status === 'confirmed' || b.status === 'onway') && cardBtn(t.cancelBookingBtn, () => handleCancelBooking(b), s.cardBtnCancel, s.cardBtnCancelText)}
+            {!unanswered && (forCleaner || (!pastDay && !overForClient) || b.status === 'pending') && (b.status === 'pending' || b.status === 'confirmed' || b.status === 'onway') && cardBtn(t.cancelBookingBtn, () => handleCancelBooking(b), s.cardBtnCancel, s.cardBtnCancelText)}
           </View>
         </View>
       </View>
@@ -3489,9 +3756,16 @@ export default function ProfileScreen() {
 
             {/* ─── Header ─── (insets.top because SafeAreaView is 0 inside a Modal) */}
             <View style={{ backgroundColor: C.blueLight, paddingHorizontal: 16, paddingTop: insets.top + 12, paddingBottom: 12, borderBottomWidth: 1.5, borderBottomColor: C.blueBorder }}>
-              <T style={{ fontSize: 16, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
-                {trNow('newBookingAwaiting')}
-              </T>
+              {/* A way out for whoever wants to think it over: the iPhone has no
+                  back button, and approve and turn down were the only two
+                  (24.12.2026). The booking keeps waiting in the list. */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <HeaderButton label={trNow('closeBtn')} onDark={false} onPress={() => setPendingConfirmBooking(null)} />
+                <T style={{ flex: 1, fontSize: 16, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
+                  {trNow('newBookingAwaiting')}
+                </T>
+                <View style={{ width: 72 }} />
+              </View>
             </View>
 
             {pendingConfirmBooking && (
@@ -3546,7 +3820,7 @@ export default function ProfileScreen() {
                 {canSuggestTime(pendingConfirmBooking) && (
                 <TouchableOpacity
                   style={{ ...BTN, flexDirection: 'row-reverse', gap: 8, marginHorizontal: 12, marginTop: 10, backgroundColor: C.blue, paddingHorizontal: 18, alignSelf: 'flex-end', elevation: 3, shadowColor: C.blueDark, shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 3 } }}
-                  onPress={() => setShowPendingTimeChange(v => !v)}
+                  onPress={openTimeChange}
                   activeOpacity={0.82}
                 >
                   <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{t.suggestTimeBtn}</T>
@@ -3669,6 +3943,7 @@ export default function ProfileScreen() {
                             <T style={{ color: isMe ? '#fff' : C.textDark, fontSize: 13 }}>{isPlaying ? t.recordingAudio ?? trNow('voicePlaying') : trNow('voiceMessageLabel')}</T>
                           </TouchableOpacity>
                           <T style={{ fontSize: 10, color: C.textSub, marginTop: 2 }}>{timeLabel}</T>
+                          <ChatWaiting pending={isMe && item.pending} createdAt={item.createdAt} />
                         </View>
                       );
                     }
@@ -3681,6 +3956,7 @@ export default function ProfileScreen() {
                             <Image source={{ uri }} style={{ width: 180, height: 135, borderRadius: 12, borderWidth: 1, borderColor: C.blueBorder }} contentFit="cover" />
                           </TouchableOpacity>
                           <T style={{ fontSize: 10, color: C.textSub, marginTop: 2 }}>{timeLabel}</T>
+                          <ChatWaiting pending={isMe && item.pending} createdAt={item.createdAt} />
                         </View>
                       );
                     }
@@ -3697,6 +3973,7 @@ export default function ProfileScreen() {
                             : <IncomingText chatId={[uid, pendingConfirmBooking.clientUid].sort().join('_')} messageId={item.id} text={item.text} recent={index >= pendingChatMsgs.length - TRANSLATE_LAST} style={{ fontSize: 14, color: C.textDark, lineHeight: 20 }} />}
                           <T style={{ fontSize: 10, color: isMe ? 'rgba(255,255,255,0.6)' : C.textSub, marginTop: 2 }}>{timeLabel}</T>
                         </View>
+                        <ChatWaiting pending={isMe && item.pending} createdAt={item.createdAt} />
                       </View>
                     );
                   }}
@@ -3706,7 +3983,7 @@ export default function ProfileScreen() {
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.white, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 8, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
                   {cleanerVoice.recording && (
                     <View style={{ position: 'absolute', top: -30, start: 0, end: 0, alignItems: 'center' }}>
-                      <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio}</T>
+                      <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {cleanerVoice.clock}</T>
                     </View>
                   )}
                   {/* תמונה והקלטה — בתוך שורת הכתיבה; "שליחה" מופיע לידה כשיש טקסט */}
@@ -3767,6 +4044,10 @@ export default function ProfileScreen() {
                     <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>
                       {isRecurring(pendingConfirmBooking?.recurring) && !pendingConfirmBooking?.seriesId ? trNow('serApproveBtn') : t.approveBookingBtn}
                     </T>
+                    {/* What "approve" books: the day and hour the client ordered, whatever stands in the panel above. */}
+                    <T style={{ fontSize: 12, fontWeight: '700', color: '#fff', textAlign: 'center' }}>
+                      {formatJobDate(String(pendingConfirmBooking?.bookingDate || ''))}  {pendingConfirmBooking?.startTime}
+                    </T>
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={{ ...BTN, flex: 1, backgroundColor: '#FEE2E2', borderWidth: 1.5, borderColor: '#FCA5A5' }}
@@ -3787,27 +4068,28 @@ export default function ProfileScreen() {
                           try {
                             // עבודה שהלקוח פרסם ללוח חוזרת ללוח ולא נמחקת —
                             // אותה החלטה כמו בצ'אט ובאתר. ראה lib/bookingActions.
-                            await updateDoc(doc(db, 'bookings', pcb.id), rejectionUpdate(pcb));
+                            const released = rejectionReleasesToBoard(pcb);
+                            const r = await changeBooking(pcb.id, toStatus(pcb, rejectionUpdate(pcb)), () => {
+                              // המנקה דחה — הבקשה הדחופה חוזרת ללוח של השאר
+                              releaseUrgentRequest(pcb, 'cleaner')
+                                .catch(err => logError('profile:write', err))
+                                // פוש ללקוח על הדחייה — אבל לא "בוטלה" כשהעבודה
+                                // רק חזרה ללוח. הלקוח היה מקבל "ההזמנה בוטלה"
+                                // ורואה ברשימה שלו "ממתין", בלי שום הסבר.
+                                .finally(() => { void notify({ event: released ? 'booking_released' : 'booking_cancelled', bookingId: pcb.id }); });
+                            });
+                            if (r === 'busy') return;
                           } catch (err) {
                             // הדחייה לא נשמרה: נאמר לה, והגיליון נשאר פתוח כדי
                             // שתלחץ שוב. קודם הגיליון נסגר כאילו נדחתה, וההזמנה
                             // נשארה ממתינה ולא קפצה לה שוב (סקירה 20.12.2026).
                             logError('profile:reject', err);
-                            Alert.alert(t.error, (t as any).errNoInternet ?? t.error);
+                            sayNotSaved(err);
                             return;
                           }
                           SHOWN_PENDING.add(pcb.id); // לא להקפיץ שוב את אותה הזמנה
-                          try {
-                            // המנקה דחה — הבקשה הדחופה חוזרת ללוח של השאר
-                            await releaseUrgentRequest(pcb, 'cleaner');
-                            setIncomingBks(prev => prev.filter(x => x.id !== pcb.id));
-                            removeBookingFromCalendar(pcb.id, pcb).catch(() => {});
-                            // פוש ללקוח על הדחייה — אבל לא "בוטלה" כשהעבודה
-                            // רק חזרה ללוח. הלקוח היה מקבל "ההזמנה בוטלה"
-                            // ורואה ברשימה שלו "ממתין", בלי שום הסבר.
-                            const released = rejectionReleasesToBoard(pcb);
-                            void notify({ event: released ? 'booking_released' : 'booking_cancelled', bookingId: pcb.id });
-                          } catch (err) { logError('profile:write', err); }
+                          setIncomingBks(prev => prev.filter(x => x.id !== pcb.id));
+                          removeBookingFromCalendar(pcb.id, pcb).catch(() => {});
                           incomingBks.forEach((x: any) => { if (x.status === 'pending') SHOWN_PENDING.add(x.id); });
                           setPendingConfirmBooking(null);
                         }},
@@ -3987,7 +4269,7 @@ export default function ProfileScreen() {
                 <Image source={{ uri: photoB64 }} style={s.avatarImg} contentFit="cover" />
               ) : (
                 <View style={s.avatarFallback}>
-                  <T style={s.avatarText}>{userName ? userName.charAt(0) : '?'}</T>
+                  <T style={s.avatarText}>{userName ? String(userName).charAt(0) : '?'}</T>
                 </View>
               )}
               <View style={s.cameraBtn}>
@@ -3999,10 +4281,13 @@ export default function ProfileScreen() {
             {!!userPhone && (
               <T style={s.email}>{userPhone}</T>
             )}
+            {/* Not before it is known: with no reception everybody was a client here. */}
+            {!!userRole && (
             <View style={s.roleBadge}>
               <T style={s.roleBadgeText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{isCleaner ? t.cleanerRole : t.clientRole}</T>
             </View>
-            <TouchableOpacity style={s.editProfileBtn} onPress={() => openEditProfile()}>
+            )}
+            <TouchableOpacity style={[s.editProfileBtn, editOpening && { opacity: 0.6 }]} disabled={editOpening} onPress={() => openEditProfile()}>
               <T style={s.editProfileBtnText}>{t.editProfileTitle}</T>
             </TouchableOpacity>
           </View>
@@ -4011,7 +4296,7 @@ export default function ProfileScreen() {
           {/* מימין לשמאל, כמו באתר: "הזמנות" ראשון מימין. */}
           <View style={[s.statsRow, { flexDirection: 'row-reverse' }]}>
             <View style={s.statBox}>
-              <T style={s.statVal}>{(isCleaner ? incomingBks : bookings).filter(b => b.status !== 'cancelled').length}</T>
+              <T style={s.statVal}>{(isCleaner ? incomingBks : bookings).filter(b => b.status !== 'cancelled' && b.status !== 'expired').length}</T>
               <T style={s.statLabel}>{t.bookingsLabel}</T>
             </View>
             <View style={s.statDivider} />
@@ -4152,7 +4437,7 @@ export default function ProfileScreen() {
                 ) : bookingsTab === 'active' && !isCleaner ? (
                   showing.map(b => (
                     <React.Fragment key={b.id}>
-                      <TouchableOpacity onPress={() => setActiveBookingDetail(b)} activeOpacity={0.85}>
+                      <TouchableOpacity onPress={() => setActiveBookingDetail(b)} activeOpacity={0.85} onLayout={b.id === openBookingId ? (e) => showWanted(e.nativeEvent.layout.y) : undefined}>
                         {renderBookingCard(b, false, false, !!stripOf(b) && <SeriesStrip inCard first={b} rest={stripOf(b)!.rest} all={stripOf(b)!.all} forCleaner={false} uid={uid} />)}
                       </TouchableOpacity>
                     </React.Fragment>
@@ -4164,7 +4449,9 @@ export default function ProfileScreen() {
                     </React.Fragment>
                   ))
                 ) : (
-                  showing.map(b => renderBookingCard(b, isCleaner, bookingsTab === 'history'))
+                  showing.map(b => (b.id === openBookingId
+                    ? <View key={b.id} onLayout={(e) => showWanted(e.nativeEvent.layout.y)}>{renderBookingCard(b, isCleaner, true)}</View>
+                    : renderBookingCard(b, isCleaner, true)))
                 )}
               </View>
             );
@@ -4383,7 +4670,7 @@ export default function ProfileScreen() {
                         {dayBks.map((b: any, bi: number) => (
                           <View key={bi} style={[s.scheduleBlock, { backgroundColor: b.status === 'active' ? '#D1FAE5' : b.status === 'confirmed' ? '#EDE9FE' : C.blueLight }]}>
                             <T style={{ fontSize: 8, color: C.textDark, fontWeight: '700' }}>{b.startTime || '?'}</T>
-                            <T style={{ fontSize: 7, color: C.textSub }} numberOfLines={1}>{(b.clientName || '').split(' ')[0]}</T>
+                            <T style={{ fontSize: 7, color: C.textSub }} numberOfLines={1}>{String(b.clientName || '').split(' ')[0]}</T>
                           </View>
                         ))}
                       </View>
@@ -4823,6 +5110,7 @@ export default function ProfileScreen() {
                         {isPlaying ? trNow('voicePlaying') : trNow('voiceMessageLabel')}
                       </T>
                     </TouchableOpacity>
+                    <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                   </View>
                 );
               }
@@ -4837,6 +5125,7 @@ export default function ProfileScreen() {
                         contentFit="cover"
                       />
                     </TouchableOpacity>
+                    <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                   </View>
                 );
               }
@@ -4850,6 +5139,7 @@ export default function ProfileScreen() {
                       ? <T style={{ color: C.textDark, fontSize: 14 }}>{m.text}</T>
                       : <IncomingText chatId={[uid, chatClientUid].sort().join('_')} messageId={m.id} text={m.text} recent={i >= chatMessages.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} />}
                   </View>
+                  <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                 </View>
               );
             })}
@@ -4858,7 +5148,7 @@ export default function ProfileScreen() {
               <View style={[s.chatInputRow, { alignItems: 'center', paddingVertical: 8, paddingHorizontal: 8 }]}>
                 {cleanerVoice.recording && (
                   <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-                    <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio}</T>
+                    <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {cleanerVoice.clock}</T>
                   </View>
                 )}
                 <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn} style={[s.chatSendBtn, !chatInput.trim() && { opacity: 0.5 }]} onPress={sendCleanerMessage}>
@@ -4946,6 +5236,7 @@ export default function ProfileScreen() {
                     <TextInput
                       style={{ backgroundColor: C.bg, borderRadius: 12, padding: 13, fontSize: 14, color: C.textDark, borderWidth: 1, borderColor: C.blueBorder, textAlign: 'right', minHeight: 90, textAlignVertical: 'top' }}
                       value={insuranceMsg}
+                      maxLength={4000}
                       onChangeText={setInsuranceMsg}
                       placeholder={t.insuranceMsgPlaceholder}
                       placeholderTextColor={C.textSub}
@@ -5120,10 +5411,13 @@ export default function ProfileScreen() {
                 <View style={{ flex: 1 }}>
                   <T style={ep.label}>{t.ageLabel}</T>
                   <TextInput style={ep.input} value={editAge} onChangeText={setEditAge} placeholder={t.agePlaceholder} keyboardType="number-pad" placeholderTextColor={C.textSub} textAlign="center" />
+                  {/* In the private half (lib/profileFields): said where they are asked for (24.12.2026). */}
+                  <T style={{ fontSize: 11, color: C.textSub, marginTop: 4, textAlign: 'center' }}>{trNow('onlyMgmtSees')}</T>
                 </View>
                 <View style={{ flex: 1 }}>
                   <T style={ep.label}>{t.citizenshipLabel}</T>
                   <TextInput style={ep.input} value={editCitizenship} onChangeText={setEditCitizenship} placeholder={t.citizenshipPlaceholder} placeholderTextColor={C.textSub} textAlign="center" />
+                  <T style={{ fontSize: 11, color: C.textSub, marginTop: 4, textAlign: 'center' }}>{trNow('onlyMgmtSees')}</T>
                 </View>
               </View>
 
@@ -5445,6 +5739,7 @@ export default function ProfileScreen() {
                   placeholderTextColor={C.textSub}
                   textAlign={isRTL ? 'right' : 'left'}
                   value={reportTarget}
+                  maxLength={200}
                   onChangeText={setReportTarget}
                 />
               </View>
@@ -5459,6 +5754,7 @@ export default function ProfileScreen() {
                 placeholderTextColor={C.textSub}
                 textAlign={isRTL ? 'right' : 'left'}
                 value={reportDesc}
+                maxLength={4000}
                 onChangeText={setReportDesc}
                 multiline
               />

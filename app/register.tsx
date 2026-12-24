@@ -14,8 +14,8 @@ import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { createUserWithEmailAndPassword, signOut } from 'firebase/auth';
-import { writeBatch } from 'firebase/firestore';
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
+import { doc, getDocFromServer, writeBatch } from 'firebase/firestore';
 import { batchProfile } from '../lib/privateProfile';
 import { auth, db } from '../lib/firebase';
 import { upsertStructuredAddress } from '../lib/savedAddresses';
@@ -33,9 +33,16 @@ import ServiceInfoBtn from '../lib/ServiceInfoBtn';
 import { logError } from '../lib/logError';
 import { devicePosition } from '../lib/devicePosition';
 import { claimPhone } from '../lib/accountChecks';
-import { sendVerificationEmail } from '../lib/emailVerification';
+import { mustVerifyEmail, sendVerificationEmail } from '../lib/emailVerification';
+import { phonePlace } from '../lib/phonePlace';
+import { holdForSignUp } from '../lib/signUpHold';
+import { SAVE_WAIT_MS, notSavedText } from '../lib/statusChange';
+import { within } from '../lib/within';
 import { homeAddress } from '../lib/homeTown';
 import { CITY_COORDS } from '../lib/jobUtils';
+import { cityFromAddress } from '../lib/cityFromAddress';
+import { signUpPlace } from '../lib/townLookup';
+import { pricesToSave, unpricedService } from '../lib/providerPrice';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
 
 const NAV_BAR_HEIGHT = Platform.OS === 'android'
@@ -363,7 +370,6 @@ export default function RegisterScreen() {
 
   // Cleaner-specific fields
   const [phone,          setPhone]          = useState('');
-  const [price,          setPrice]          = useState('');
   const [bio,            setBio]            = useState('');
   const [types,          setTypes]          = useState<string[]>([]);
   const [payment,        setPayment]        = useState<string[]>([]);
@@ -491,6 +497,11 @@ export default function RegisterScreen() {
   const missTypes = submitAttempted && role === 'cleaner' && types.length === 0;
   const missPay   = submitAttempted && role === 'cleaner' && payment.length === 0;
 
+  // The account this form made or came back to, while its profile is not known to be saved.
+  const madeHere = useRef<{ uid: string; isNew: boolean } | null>(null);
+  // Left in the middle: the home screen says that there is no profile, and what to do.
+  useEffect(() => () => holdForSignUp(false), []);
+
   const handleRegister = async () => {
     setSubmitAttempted(true);
     if (addrGap === 'town') setAskTown(true);
@@ -535,11 +546,22 @@ export default function RegisterScreen() {
         ...(role === 'cleaner' ? [
           validateAge(cleanerAge),
           validateDistance(String(maxDistance)),
-          validatePrice(price),
-          ...Object.values(servicePricing).map(v => validatePrice(String(v ?? ''), false)),
         ] : []),
       );
       if (invalid) return Alert.alert(t.error, invalid);
+      // Every service she offers carries a real rate, or she appears priced at ₪0
+      // — and only those: the price of a regular cleaning was asked of one who only
+      // does windows, without saying whose price was missing (24.12.2026, as on the
+      // website).
+      if (role === 'cleaner') {
+        const label = (key: string) => String(t.types[key] || key);
+        const missing = unpricedService(types, servicePricing);
+        if (missing) return Alert.alert(t.error, trNow('priceMissingFor', { service: label(missing) }));
+        for (const key of types) {
+          const bad = validatePrice(String(servicePricing[key] ?? ''));
+          if (bad) return Alert.alert(t.error, `${label(key)}: ${bad}`);
+        }
+      }
       // A working day that ends before it starts — say a cleared "until" field,
       // stored as 0 — was saved as typed, and bookings were then checked
       // against hours she never meant.
@@ -557,50 +579,82 @@ export default function RegisterScreen() {
     // tens of kilometres from where they are — they see the wrong jobs and
     // the wrong people see them.
     //
-    // Asked before the Auth account exists, so refusing leaves nothing behind
-    // to clean up. It was previously requested for cleaners only, after
-    // registration, and not required at all.
-    let coords: { lat: number; lng: number } | null = null;
+    // Where the address just typed is, and the phone only when that cannot be
+    // found (lib/townLookup signUpPlace, 24.12.2026): one who signed up from
+    // work stood on every client's map at work, and nobody at all could sign up
+    // without letting the app know where the phone is. So the permission is
+    // asked of nobody whose address was found, and refusing it stops nothing.
+    //
+    // Before the Auth account exists, so stopping here leaves nothing behind
+    // to clean up.
+    let coords: Awaited<ReturnType<typeof signUpPlace>> = null;
+    let fromPhoneMap = false;
     // The button shows it is working from here: a position can take seconds
     // to come, and the screen sat still for eight and more (audit 22.11.2026).
     setLoading(true);
     try {
-      const Location = await import('expo-location');
-      let perm = await Location.getForegroundPermissionsAsync();
-      if (perm.status !== 'granted') perm = await Location.requestForegroundPermissionsAsync();
-      if (perm.status !== 'granted') {
-        setLoading(false);
-        return Alert.alert(
-          (t as any).locationRequiredTitle ?? 'נדרשת הרשאת מיקום',
-          (t as any).locationRequiredMsg ??
-            'האפליקציה מתאימה בין לקוחות לנותני שירות לפי מרחק, ולכן ההרשמה דורשת גישה למיקום. '
-            + 'אפשר לאשר עכשיו, או לשנות בהגדרות המכשיר ולנסות שוב.',
-        );
-      }
-      // A fresh fix, or the last one from the past hour (lib/devicePosition).
-      coords = await devicePosition();
-      // No fix indoors or with a weak signal: the address just typed, placed
-      // on the map. Without it such a person could not register at all.
-      if (!coords) {
-        const typed = (role === 'cleaner' ? home.address : city).trim();
-        const hit = typed ? (await Location.geocodeAsync(typed).catch(() => []))[0] : undefined;
-        if (hit) coords = { lat: hit.latitude, lng: hit.longitude };
-      }
-      if (!coords) throw new Error('no position, fresh or recent');
+      const address = (role === 'cleaner' ? home.address : city).trim();
+      const town = role === 'cleaner' ? home.town : cityFromAddress(address, CITY_COORDS);
+      coords = await signUpPlace({
+        address, town,
+        listed: Object.prototype.hasOwnProperty.call(CITY_COORDS, town) ? CITY_COORDS[town] : null,
+        headers: { 'User-Agent': 'A&M CleanApp/1.0' },
+        device: async () => {
+          const Location = await import('expo-location');
+          let perm = await Location.getForegroundPermissionsAsync();
+          if (perm.status !== 'granted') perm = await Location.requestForegroundPermissionsAsync();
+          if (perm.status !== 'granted') return null;
+          // The address once more, by the phone's own map, before where the phone is.
+          // Only for an answer in her own town (lib/phonePlace).
+          const hit = await phonePlace(address, town).catch(() => null);
+          fromPhoneMap = !!hit;
+          return hit ?? devicePosition();
+        },
+      });
     } catch (err) {
       logError('register:location', err);
-      setLoading(false);
-      return Alert.alert(
-        (t as any).locationFailedTitle ?? 'לא הצלחנו לקבוע מיקום',
-        (t as any).locationFailedMsg ??
-          'בדוק/י שהמיקום מופעל במכשיר ונסה/י שוב.',
-      );
     }
+    if (!coords) {
+      setLoading(false);
+      return Alert.alert(t.error, trNow('regPlaceMissing'));
+    }
+    // No map service answered, and this is where the phone is now: she is told,
+    // and it is looked for again (lib/townLookup PlaceUnsure).
+    const byDevice = role === 'cleaner' && !!coords.unsure && !fromPhoneMap;
 
     // ── שלב 1: יצירת חשבון Auth ──────────────────────────────────────────
-    let cred: any;
+    // The form stays until the profile is there too (lib/signUpHold): the line can
+    // drop between the two, and the account left with no profile was a dead end —
+    // signing in showed an error, and signing up again "already registered".
+    let user: User;
+    // Made here, by this press or the one before it: only that one is ever taken back.
+    let isNew = true;
+    holdForSignUp(true);
     try {
-      cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      const mine = auth.currentUser;
+      if (mine && madeHere.current?.uid === mine.uid && mine.email === email.trim().toLowerCase()) { user = mine; isNew = madeHere.current.isNew; }
+      else {
+        try {
+          user = (await createUserWithEmailAndPassword(auth, email.trim(), password)).user;
+          madeHere.current = { uid: user.uid, isNew: true };
+        } catch (e: any) {
+          if (e?.code !== 'auth/email-already-in-use') throw e;
+          // His own, from a sign-up that was cut in the middle: the same password, and
+          // the server says there is no profile. It is finished now. Any other account
+          // is one to sign in to, as before.
+          const back = await signInWithEmailAndPassword(auth, email.trim(), password).catch(err => {
+            throw ['auth/network-request-failed', 'auth/too-many-requests'].includes(err?.code) ? err : e;
+          });
+          const there = await within(SAVE_WAIT_MS, getDocFromServer(doc(db, 'users', back.user.uid))).then(s => s.exists(), err => err);
+          if (there !== false) {
+            await signOut(auth).catch(() => {});
+            throw there === true ? e : there;
+          }
+          user = back.user;
+          isNew = false;
+          madeHere.current = { uid: user.uid, isNew };
+        }
+      }
       // An order a visitor started is a client's (lib/guestIntent), never a provider's.
       if (role === 'cleaner') clearIntent();
     } catch (e: any) {
@@ -611,7 +665,9 @@ export default function RegisterScreen() {
         e.code === 'auth/weak-password'         ? t.regErrWeakPassword :
         e.code === 'auth/network-request-failed' ? t.errNoInternet :
         e.code === 'auth/too-many-requests'      ? t.errTooMany :
+        notSavedText(e)                          ? trNow(notSavedText(e)) :
         t.regErrGeneric.replace('{code}', String(e.code || e.message || 'unknown'));
+      holdForSignUp(false);
       Alert.alert(t.error, msg);
       setLoading(false);
       return;
@@ -635,6 +691,7 @@ export default function RegisterScreen() {
         // Both roles: matching is by distance in both directions.
         lat: coords!.lat,
         lng: coords!.lng,
+        ...(byDevice ? { placeUnsure: 'device' } : {}),
       };
       if (role === 'client') {
         // כתובת מלאה — כולל קומה ומספר דירה אם גר בבניין
@@ -658,7 +715,9 @@ export default function RegisterScreen() {
         // certain (lib/homeTown).
         data.city          = home.town;
         data.phone         = normalizePhone(phone);   // פורמט אחיד לשני התפקידים
-        data.price         = Number(servicePricing['ניקיון רגיל']) || Number(price) || 0;
+        // The prices of the services she offers and of no other, and the general
+        // one, both always (lib/providerPrice pricesToSave).
+        Object.assign(data, pricesToSave(types, servicePricing));
         data.bio           = bio.trim();
         data.types         = types;
         data.payment       = payment;
@@ -676,10 +735,6 @@ export default function RegisterScreen() {
         if (cleanerAge)     data.age          = Number(cleanerAge) || 0;
         data.cleanerAddress = home.address;
         data.maxDistance = maxDistance;
-        // Convert servicePricing string values to numbers
-        const spNum: Record<string, number> = {};
-        Object.entries(servicePricing).forEach(([k, v]) => { if (v) spNum[k] = Number(v); });
-        if (Object.keys(spNum).length > 0) data.servicePricing = spNum;
         // Availability — save only active days (same format as profile.tsx: numeric hours)
         const activeDays: Record<string, { active: boolean; start: number; end: number }> = {};
         DAY_KEYS.forEach(d => { if (availability[d].active) activeDays[d] = { active: true, start: availability[d].start, end: availability[d].end }; });
@@ -699,29 +754,39 @@ export default function RegisterScreen() {
         // Email, address, floor and flat go to the private half in the same
         // write — see lib/privateProfile.
         const profileBatch = writeBatch(db);
-        batchProfile(profileBatch, cred.user.uid, data, role, 'set');
+        batchProfile(profileBatch, user.uid, data, role, 'set');
         // התמונה באותה כתיבה: כשנשמרה לבד לפני כן, כישלון שם נבלע והמנקה
         // נרשמה בלי תמונה (23.12.2026).
-        if (photoB64) batchAvatar(profileBatch, cred.user.uid, photoB64);
-        await profileBatch.commit();
-        // תופס את המספר באינדקס — best-effort, ולעולם לא חוסם הרשמה.
-        //
-        // הכלל הוא שההרשמה לא נבדקת על ייחודיות: בדיקה כזו שברה אותה פעמיים.
-        // אבל בלי לכתוב לאינדקס כאן, מספרים של נרשמים חדשים לא היו מיוצגים בו
-        // כלל, ומישהו אחר היה יכול לתפוס אותם בעריכת פרופיל. כתיבה שנכשלת
-        // נבלעת בשקט — היא אף פעם לא הסיבה שהרשמה נופלת.
-        claimPhone(normalizePhone(phone), cred.user.uid).catch(() => {});
+        if (photoB64) batchAvatar(profileBatch, user.uid, photoB64);
+        await within(SAVE_WAIT_MS, profileBatch.commit());
       } catch (profileErr) {
-        try {
-          const { deleteUser } = await import('firebase/auth');
-          await deleteUser(cred.user);
-          rolledBack = true;
-        } catch (_) {
-          // הגלגול לאחור נכשל — החשבון שרד. אין מה לעשות מהלקוח; השגיאה
-          // מוצגת למטה כדי שהמשתמש יפנה לתמיכה ולא ינסה שוב לתוך הודעה מבלבלת.
+        // No answer in time: it may still get there, so nothing is taken back. The
+        // form stays with everything in it, and the next press goes on from here.
+        if (notSavedText(profileErr)) throw profileErr;
+        // Refused because the press before it did get there, after its time was up.
+        const there = await within(SAVE_WAIT_MS, getDocFromServer(doc(db, 'users', user.uid))).then(s => s.exists(), () => false);
+        if (!there) {
+          if (isNew) {
+            try {
+              const { deleteUser } = await import('firebase/auth');
+              await deleteUser(user);
+              madeHere.current = null;
+              rolledBack = true;
+            } catch (_) {
+              // הגלגול לאחור נכשל — החשבון שרד. אין מה לעשות מהלקוח; השגיאה
+              // מוצגת למטה כדי שהמשתמש יפנה לתמיכה ולא ינסה שוב לתוך הודעה מבלבלת.
+            }
+          }
+          throw profileErr;
         }
-        throw profileErr;
       }
+      // תופס את המספר באינדקס — best-effort, ולעולם לא חוסם הרשמה.
+      //
+      // הכלל הוא שההרשמה לא נבדקת על ייחודיות: בדיקה כזו שברה אותה פעמיים.
+      // אבל בלי לכתוב לאינדקס כאן, מספרים של נרשמים חדשים לא היו מיוצגים בו
+      // כלל, ומישהו אחר היה יכול לתפוס אותם בעריכת פרופיל. כתיבה שנכשלת
+      // נבלעת בשקט — היא אף פעם לא הסיבה שהרשמה נופלת.
+      claimPhone(normalizePhone(phone), user.uid).catch(() => {});
       setLang(prefLang as Lang);
 
       // שמור כתובת לקוח בכתובות שמורות
@@ -757,12 +822,14 @@ export default function RegisterScreen() {
       //
       // ניתוק מיד אחרי ההרשמה הוא מה שנעל בחוץ כל מי שהמייל לא הגיע אליו.
       try {
-        await sendVerificationEmail(cred.user, prefLang);
+        if (mustVerifyEmail(user)) await sendVerificationEmail(user, prefLang);
       } catch (mailErr) {
         logError('register:sendVerification', mailErr);
       }
 
-      const goToLogin = () => router.replace('/home');
+      // The layout takes it from here, to the home screen and the "confirm your
+      // email" window over it.
+      const goToLogin = () => holdForSignUp(false);
 
       // ── מנקה: הסבר קצר ואז בקשת הרשאות מיקום + התראות ──
       // ההרשאות נשאלות אחרי הודעת האימות: היא הדבר שהמשתמש חייב לפעול לפיו,
@@ -779,19 +846,22 @@ export default function RegisterScreen() {
           if (loc.status !== 'granted') await Location.requestForegroundPermissionsAsync();
         } catch (_) {}
       };
-      const afterVerifyNotice = role === 'cleaner'
+      const askPermissions = role === 'cleaner'
         ? () => Alert.alert(t.cleanerPermTitle, t.cleanerPermBody, [
             { text: t.cleanerPermBtn, onPress: () => { requestCleanerPermissions().finally(goToLogin); } },
           ])
         : goToLogin;
 
-      afterVerifyNotice();
+      if (byDevice) Alert.alert('', trNow('placeByDevice'), [{ text: trNow('gotItBtn'), onPress: askPermissions }], { cancelable: false });
+      else askPermissions();
     } catch (e: any) {
       console.error('[REGISTER FIRESTORE ERROR]', e.code, e.message);
       logError('register:afterAuth', e);
       // "The account was created, sign in and contact support" is only true when
       // it could not be taken back (the website says "try again" here too).
-      Alert.alert(t.error, rolledBack ? t.regErrDefault
+      const why = notSavedText(e);
+      if (rolledBack) holdForSignUp(false);
+      Alert.alert(t.error, why ? trNow(why) : rolledBack ? t.regErrDefault
         : t.regErrProfileSave.replace('{code}', String(e.code || e.message || 'unknown')));
     } finally {
       setLoading(false);
@@ -979,11 +1049,13 @@ export default function RegisterScreen() {
                 <View style={s.field}>
                   <T style={s.label}>{t.citizenshipLabel}</T>
                   <TextInput style={s.input} placeholder={t.citizenshipPlaceholder} value={citizenship} onChangeText={setCitizenship} placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
+                  <T style={{ fontSize: 11, color: C.sub, textAlign: 'right', marginTop: 4 }}>{trNow('onlyMgmtSees')}</T>
                 </View>
 
                 <View style={s.field}>
                   <T style={s.label}>{t.ageLabel}</T>
                   <TextInput style={s.input} placeholder={t.agePlaceholder} value={cleanerAge} onChangeText={setCleanerAge} keyboardType="numeric" placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
+                  <T style={{ fontSize: 11, color: C.sub, textAlign: 'right', marginTop: 4 }}>{trNow('onlyMgmtSees')}</T>
                 </View>
 
                 <View style={s.field}>
@@ -1101,7 +1173,6 @@ export default function RegisterScreen() {
                           value={servicePricing[svc.key] || ''}
                           onChangeText={v => {
                             setServicePricing(prev => ({ ...prev, [svc.key]: v }));
-                            if (svc.key === 'ניקיון רגיל') setPrice(v);
                             if (v && !active) toggleItem(types, setTypes, svc.key);
                           }}
                           placeholder={svc.key === 'ניקיון רגיל' ? '70' : svc.key === 'ניקוי לפסח' ? '100' : '₪'}

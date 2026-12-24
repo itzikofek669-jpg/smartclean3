@@ -112,10 +112,11 @@ test('the card: the four steps are grey, answer with the reason, and nothing els
   }
   // Moved to a later day while the question "on my way?" was open.
   const yes = src.slice(src.indexOf('const confirmOnWay ='));
-  assert.ok(yes.indexOf('if (dayNotYet(cur)) return tellDayNotYet(cur') > 0 && yes.indexOf('dayNotYet(cur)') < yes.indexOf('updateDoc('));
+  assert.match(yes, /if \(write && dayNotYet\(cur\)\) \{ later = cur; throw new Error\('DAY_NOT_YET'\); \}\s*return write;/);
+  assert.match(yes, /if \(later\) return tellDayNotYet\(later, t\.onWayBtn\);/);
   assert.match(src, /const early = pressedEarly\(b\);/);
   // "Got the money" in the words of the way it is paid (gotMoneyLabel, 23.12.2026), and held all the same.
-  assert.match(card, /gotMoneyLabel\(b\),\s*\(\) => \(notYet \? tellDayNotYet\(b, gotMoneyLabel\(b\)\) : handlePaymentReceived\(b\)\),\s*notYet \? s\.cardBtnNotYet : s\.cardBtnOutline/);
+  assert.match(card, /gotMoneyLabel\(b\),\s*\(\) => \(notYet \? tellDayNotYet\(b, gotMoneyLabel\(b\)\) : askGotMoney\(b\)\),\s*notYet \? s\.cardBtnNotYet : s\.cardBtnOutline/);
   // The disabled state would swallow the tap, and with it the reason.
   assert.doesNotMatch(src.slice(src.indexOf('const cardBtn ='), src.indexOf('const renderBookingCard')), /accessibilityState=|accessibilityState:/);
   // No new request for more time on it either.

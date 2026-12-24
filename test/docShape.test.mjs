@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   shapeCleaner, shapeJob, shapeChat, shapeReview, shapeDetails, shapePrivateProfile, shapeOwnProfile,
-  shapeReport, shapeClaim, avatarUri, newestReviews, reviewDate,
+  shapeReport, shapeClaim, avatarUri, newestReviews, reviewDate, reporterOf,
 } from '../.tsbuild/docShape.mjs';
 import { resolveRole } from '../.tsbuild/resolveRole.mjs';
 import { getCoordsForCleaner, hasKnownPlace } from '../.tsbuild/jobUtils.mjs';
@@ -16,6 +16,9 @@ import { activeFreeSlots } from '../.tsbuild/freeSlots.mjs';
 import { levelProgress } from '../.tsbuild/retention.mjs';
 
 const MAP = { x: { y: 1 } };
+
+/** A Firestore Timestamp, as the database hands one over. */
+const stamp = (iso) => ({ seconds: Date.parse(iso) / 1000, nanoseconds: 0, toDate: () => new Date(iso) });
 
 test('docShape: a provider profile keeps only the types the screens read', () => {
   const d = shapeCleaner({
@@ -30,7 +33,7 @@ test('docShape: a provider profile keeps only the types the screens read', () =>
   assert.deepEqual(d.servicePricing, { 'ניקיון משרדים': 90 });
   assert.deepEqual(d.busySlots, [{ from: '2026-12-21T10:00', until: '2026-12-21T12:00' }]);
   assert.deepEqual(d.portfolio, ['https://x/y.jpg']);
-  assert.equal(d.phone, 501234567, 'a number is printable: kept');
+  assert.equal(d.phone, '501234567', 'a number is printable: kept, as its text');
   assert.equal(d.role, 'cleaner');
   assert.deepEqual(d.someNewField, MAP, 'a field this file does not know is left alone');
 });
@@ -45,7 +48,7 @@ test('docShape: a well-formed profile comes back unchanged', () => {
 });
 
 test('docShape: a board job keeps only the types the screens read', () => {
-  const ts = { seconds: 1, nanoseconds: 0, toDate: () => new Date(1000) };
+  const ts = stamp('2026-12-20T08:00:00.000Z');
   const j = shapeJob({
     serviceTypes: MAP, hours: MAP, total: [1], bookingDate: MAP, startTime: 1000, open: 'yes', photos: [MAP, 'data:image/png;base64,AA'],
     recurring: true, addrFloor: 3, createdAt: ts, clientName: MAP, reschedule: 'x', extRequest: { hours: 1 }, seriesSkip: [1, 'x'], rooms: MAP, laterField: MAP,
@@ -54,8 +57,8 @@ test('docShape: a board job keeps only the types the screens read', () => {
     assert.equal(j[k], undefined, k);
   assert.deepEqual(j.photos, ['data:image/png;base64,AA']);
   assert.equal(j.recurring, true, 'older builds wrote recurring: true');
-  assert.equal(j.addrFloor, 3);
-  assert.equal(j.createdAt, ts, 'a Timestamp is kept');
+  assert.equal(j.addrFloor, '3');
+  assert.equal(j.createdAt, '2026-12-20T08:00:00.000Z', 'a Timestamp is kept, as the text every list sorts by');
   assert.deepEqual(j.extRequest, { hours: 1 });
   assert.deepEqual(j.seriesSkip, [1]);
   assert.deepEqual(j.laterField, MAP, 'a field this file does not know is left alone');
@@ -76,16 +79,16 @@ test('docShape: a well-formed booking comes back unchanged, and nothing is chang
 });
 
 // ── 21.12.2026: every other document one person writes and another reads ──
-const TS = { seconds: 1, nanoseconds: 0, toDate: () => new Date(1000) };
+const TS = stamp('2026-12-20T09:30:00.000Z');
 const read = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 
 test('docShape: a Timestamp passes only where a time belongs, never where a screen prints text', () => {
   const j = shapeJob({ address: TS, cleanerReviewText: TS, serviceType: TS, createdAt: TS, finishedAt: TS, expiresAt: TS });
   for (const k of ['address', 'cleanerReviewText', 'serviceType']) assert.equal(j[k], undefined, k);
-  for (const k of ['createdAt', 'finishedAt', 'expiresAt']) assert.equal(j[k], TS, k);
+  for (const k of ['createdAt', 'finishedAt', 'expiresAt']) assert.equal(j[k], '2026-12-20T09:30:00.000Z', k);
   const c = shapeCleaner({ name: TS, bio: TS, email: MAP, phone: 501234567 });
   for (const k of ['name', 'bio', 'email']) assert.equal(c[k], undefined, k);
-  assert.equal(c.phone, 501234567);
+  assert.equal(c.phone, '501234567');
 });
 
 test('shapeChat: a planted thread comes back with every field the lists read, at its type', () => {
@@ -132,7 +135,7 @@ test('shapeChat: a well-formed thread keeps all it had', () => {
 });
 
 test('shapeReview: text as text, and one score from 1 to 5', () => {
-  const r = shapeReview({ authorId: 'c', authorName: { a: 1 }, name: MAP, clientName: ['x'], text: { a: 'x' }, createdAt: TS, date: 5, stars: 5, rating: 1 });
+  const r = shapeReview({ authorId: 'c', authorName: { a: 1 }, name: MAP, clientName: ['x'], text: { a: 'x' }, createdAt: MAP, date: 5, stars: 5, rating: 1 });
   for (const k of ['authorName', 'name', 'clientName', 'text', 'createdAt', 'date']) assert.equal(r[k], undefined, k);
   assert.equal(r.stars, 5, 'stars is what the rules require and the server counts');
   assert.equal(r.rating, 5, 'rating no longer disagrees with stars');
@@ -216,7 +219,7 @@ test('a report prints as text: every printed field is text or gone', () => {
   }
   // A number is text once it is its text.
   const n = shapeReport({ description: 12345, target: 7, createdAt: 1766500000000 });
-  assert.deepEqual([n.description, n.target, n.createdAt], ['12345', '7', '1766500000000']);
+  assert.deepEqual([n.description, n.target, n.createdAt], ['12345', '7', '2025-12-23T14:26:40.000Z']);
   assert.equal(shapeReport({ description: NaN }).description, undefined);
 });
 
@@ -373,9 +376,11 @@ test('the home screen reads your own profile through the shape; only the move to
   assert.equal((reads.match(/\braw\b/g) ?? []).length, 3, 'raw: declared, moved, shaped — and read nowhere else');
   assert.equal((reads.match(/snap\.data\(\)/g) ?? []).length, 1);
   // Everything the screen keeps is read off the shaped copy.
-  for (const k of ['name', 'maxDistance', 'availability', 'availabilitySet', 'busySlots', 'pendingSlots', 'freeSlots', 'price', 'blocked', 'pushOptOut', 'hasBooked']) {
+  for (const k of ['name', 'maxDistance', 'availability', 'availabilitySet', 'busySlots', 'pendingSlots', 'freeSlots', 'blocked', 'pushOptOut', 'hasBooked']) {
     assert.match(reads, new RegExp(`\\bdata\\.${k}\\b`), k);
   }
+  // Her price as clients see it, off the same copy (lib/providerPrice).
+  assert.match(reads, /const myPrice = shownPrice\(data\);/);
   // The shape comes before anything is read off it.
   assert.ok(listener.indexOf('const data = shapeOwnProfile(raw, {})') < listener.indexOf('data?.emailVerified'));
   assert.ok(listener.indexOf('const data = shapeOwnProfile(raw, {})') < listener.indexOf('resolveRole({ exists: snap.exists(), data })'));
@@ -426,7 +431,7 @@ test('a well-formed own profile reads on the home screen exactly as before', () 
   assert.equal(hasKnownPlace(data), true);
   // A client's, with the older fields still on the public half: read as they are.
   const client = { role: 'client', name: 'דנה', phone: 501234567, hasBooked: true, emailVerified: false };
-  assert.deepEqual(shapeOwnProfile(client, {}), client);
+  assert.deepEqual(shapeOwnProfile(client, {}), { ...client, phone: '501234567' });
   assert.equal(resolveRole({ exists: true, data: shapeOwnProfile(client, {}) }), 'client');
   // A document that is there but empty is still an answer, and still a client.
   assert.equal(resolveRole({ exists: true, data: shapeOwnProfile({}, {}) }), 'client');
@@ -523,4 +528,64 @@ test('a well-formed own profile reads in the diary exactly as before', () => {
   assert.deepEqual(levelProgress(data), levelProgress(raw));
   assert.equal(levelProgress(data).level, 'silver');
   assert.equal(levelProgress(data).counted, true);
+});
+
+// ── 24.12.2026: a date saved another way, and a value of the wrong type ──
+test('every list sorts rows whose date was saved another way, newest first', () => {
+  const rows = [
+    { id: 'text', createdAt: '2026-12-20T10:00:00.000Z' },
+    { id: 'stamp', createdAt: stamp('2026-12-20T12:00:00.000Z') },
+    { id: 'ms', createdAt: Date.parse('2026-12-20T11:00:00.000Z') },
+    { id: 'none' }, { id: 'map', createdAt: { x: 1 } }, { id: 'five', createdAt: 5 }, { id: 'huge', createdAt: 1e308 }, { id: 'yes', createdAt: true },
+    { id: 'broken', createdAt: { toDate: () => { throw new Error('x'); } } }, { id: 'fake', createdAt: { toDate: () => new Date(NaN) } },
+  ];
+  // The very sort that stood unwrapped in the bookings lists of both products.
+  const sort = (list) => list.map((r) => shapeJob(r)).sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')).map((r) => r.id);
+  assert.deepEqual(sort(rows).slice(0, 3), ['stamp', 'ms', 'text']);
+  assert.deepEqual(sort([...rows].reverse()).slice(0, 3), ['stamp', 'ms', 'text']);
+  assert.equal(sort(rows).length, rows.length, 'no booking is dropped with its date');
+  for (const k of ['takenAt', 'expiresAt', 'cancelledAt', 'finishedAt', 'clientPaidAt'])
+    assert.equal(shapeJob({ [k]: stamp('2026-12-20T12:00:00.000Z') })[k], '2026-12-20T12:00:00.000Z', k);
+  // A chat, a review and a report too.
+  assert.equal(shapeChat({ participants: ['a', 'b'], lastMessageAt: TS }).lastMessageAt, '2026-12-20T09:30:00.000Z');
+  assert.equal(reviewDate(shapeReview({ stars: 5, createdAt: TS }))?.toISOString(), '2026-12-20T09:30:00.000Z');
+  assert.equal(shapeReport({ createdAt: TS }).createdAt, '2026-12-20T09:30:00.000Z');
+  assert.equal(shapeClaim({ handledAt: TS }).handledAt, '2026-12-20T09:30:00.000Z');
+});
+
+test('a name saved as a number is read as text, and a length no day holds is no length', () => {
+  const j = shapeJob({ clientName: 5, cleanerName: 7.5, notes: 12, recurring: true, phone: 501234567 });
+  assert.deepEqual(j, { clientName: '5', cleanerName: '7.5', notes: '12', recurring: true, phone: '501234567' });
+  assert.equal(j.clientName.charAt(0), '5');
+  assert.deepEqual(shapeJob({ clientName: true, cleanerName: false, total: 200 }), { total: 200 }, 'a yes/no is no name; the rest of the booking stays');
+  for (const bad of [1e308, -5, 25, '1e308', MAP]) for (const k of ['hours', 'actualHours', 'origHours'])
+    assert.equal(shapeJob({ [k]: bad })[k], undefined, `${k} ${bad}`);
+  for (const ok of [0, 0.5, 3, '3', 24]) assert.equal(shapeJob({ hours: ok }).hours, ok);
+});
+
+test('a town saved in any language comes back by its one name; the address itself is not touched', () => {
+  assert.equal(shapeJob({ addrCity: 'Haifa' }).addrCity, 'חיפה');
+  assert.equal(shapeJob({ addrCity: 'Хайфа', address: 'Герцля 5, Хайфа' }).addrCity, 'חיפה');
+  assert.equal(shapeJob({ addrCity: 'Хайфа', address: 'Герцля 5, Хайфа' }).address, 'Герцля 5, Хайфа');
+  assert.equal(shapeCleaner({ city: 'تل أبيب' }).city, 'תל אביב');
+  assert.equal(shapeCleaner({ city: 'מקום שאיננו ברשימה' }).city, 'מקום שאיננו ברשימה');
+  assert.equal(shapeCleaner({ city: '' }).city, '');
+});
+
+test('her age and citizenship come from the private half, whichever half holds them', () => {
+  const own = shapeOwnProfile({ role: 'cleaner', name: 'קרן' }, { age: 34, citizenship: 'ישראלית' });
+  assert.equal(own.age, 34); assert.equal(own.citizenship, 'ישראלית');
+  // Not moved yet: still on the public half, and still hers to read.
+  const before = shapeOwnProfile({ role: 'cleaner', age: '34', citizenship: 'ישראלית' }, {});
+  assert.equal(before.age, '34'); assert.equal(before.citizenship, 'ישראלית');
+  assert.deepEqual(shapePrivateProfile({ age: MAP, citizenship: MAP }), {});
+});
+
+test('a report shows who filed it, and "deleted" is never a guess', () => {
+  const users = [{ uid: 'u1', name: 'דנה כהן', phone: 501234567, email: 'd@x.co' }, { id: 'u2', name: MAP }];
+  assert.deepEqual(reporterOf({ reportedBy: 'u1' }, users), { name: 'דנה כהן', phone: '501234567', email: 'd@x.co', gone: false, code: 'u1' });
+  assert.deepEqual(reporterOf({ reportedBy: 'u2' }, users), { name: '', phone: '', email: '', gone: false, code: 'u2' });
+  assert.deepEqual(reporterOf({ reportedBy: 'u9' }, users), { name: '', phone: '', email: '', gone: true, code: 'u9' });
+  for (const none of [undefined, null, []]) assert.equal(reporterOf({ reportedBy: 'u1' }, none), null, 'the users are not here yet');
+  assert.equal(reporterOf({}, users), null); assert.equal(reporterOf({ reportedBy: MAP }, users), null);
 });

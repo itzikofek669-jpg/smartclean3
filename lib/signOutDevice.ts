@@ -3,7 +3,7 @@ import { doc, runTransaction } from 'firebase/firestore';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { auth, db } from './firebase';
-import { clearPhoneToken } from './pushTokenStore';
+import { clearPhoneToken, tokenPutHere } from './pushTokenStore';
 import { logError } from './logError';
 import { translator } from './translateMessage';
 import { forgetDayBefore } from './dayBeforeReminder';
@@ -31,7 +31,9 @@ export async function signOutOfDevice(): Promise<void> {
         (Constants as any).easConfig?.projectId ??
         Constants.expoConfig?.slug;
       const perm = await Notifications.getPermissionsAsync();
-      const token = projectId && perm.status === 'granted'
+      // Asked for also when alerts are off here: it names this phone, needs no
+      // permission, and only what this phone put there is taken out.
+      const token = projectId
         ? (await within(Notifications.getExpoPushTokenAsync({ projectId }), 4000).catch(() => null))?.data
         : undefined;
       if (token) {
@@ -44,14 +46,15 @@ export async function signOutOfDevice(): Promise<void> {
         }), 4000).catch(err => logError('signOutOfDevice:profile', err));
       }
       // The private copy, or the notification server keeps ringing a phone its
-      // owner signed out of — also when notifications were switched off since,
-      // and there is no token to name: then this kind of phone's. Only the
-      // phone's token: the website's webToken shares the document.
-      // Without a token only when notifications are off here — not when the
-      // token fetch merely failed offline, or another phone's token could go.
-      const clear = token ? clearPhoneToken(uid, token)
-        : perm.status !== 'granted' ? clearPhoneToken(uid, undefined, Platform.OS) : null;
-      if (clear) await within(clear, 4000).catch(err => logError('signOutOfDevice:private', err));
+      // owner signed out of. Only the phone's token: the website's webToken
+      // shares the document. When it could not be fetched, the one this phone
+      // put there (24.12.2026). When that is not known either: with alerts off
+      // here, this kind of phone's; else none, it could be another phone of the
+      // account.
+      const mine = token || await tokenPutHere(uid);
+      const clear = mine === null && perm.status !== 'granted' ? clearPhoneToken(uid, undefined, Platform.OS)
+        : clearPhoneToken(uid, mine ?? '');
+      await within(clear, 4000).catch(err => logError('signOutOfDevice:private', err));
     } catch (err) {
       logError('signOutOfDevice', err);
     }

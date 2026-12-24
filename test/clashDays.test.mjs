@@ -246,7 +246,7 @@ test('every take and every approval in the app counts the hours she asked for (2
   const home = read(path.join(APP, 'app/home.tsx'));
   const holdsFn = home.slice(home.indexOf('async function holdsThatHour('), home.indexOf('async function holdsThatHour(') + 900);
   assert.match(holdsFn, /return !!otherWin && windowsOverlap\(win, windowWithAskedHours\(otherWin, other\)\);/);
-  assert.match(home, /\|\| await holdsThatHour\(uid, job\)\)/);
+  assert.match(home, /\|\| await within\(SAVE_WAIT_MS, holdsThatHour\(uid, job\)\)\)/);
   assert.match(read(path.join(APP, 'app/profile.tsx')), /return !!xw && windowsOverlap\(win, windowWithAskedHours\(xw, x\)\);/);
   assert.match(read(path.join(APP, 'app/messages.tsx')), /return !!xw && windowsOverlap\(win, windowWithAskedHours\(xw, x\)\);/);
   // None of the three compares against the other job's bare window any more.
