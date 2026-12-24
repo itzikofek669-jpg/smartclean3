@@ -21,6 +21,17 @@ import { daysFromToday, minutesPastEnd, minutesPastStart, type SettleFields } fr
 export const PAY_WAYS = ['bit', 'paybox', 'bank', 'cash'] as const;
 export type PayWay = typeof PAY_WAYS[number];
 
+/**
+ * The key of a stored way to pay's name, or null for one that has none, which is
+ * then shown as it is stored (24.12.2026). The client writes this field as free
+ * text, so it is compared and never looked up in an object: "__proto__" found one
+ * there, and an object where text is printed throws the whole screen.
+ */
+export function payWordKey(stored: unknown): 'payCash' | 'payBit' | 'payPaybox' | 'payBank' | 'payCard' | null {
+  return stored === 'cash' ? 'payCash' : stored === 'bit' ? 'payBit' : stored === 'paybox' ? 'payPaybox'
+    : stored === 'bank' ? 'payBank' : stored === 'card' ? 'payCard' : null;
+}
+
 const isWay = (v: unknown): v is PayWay => typeof v === 'string' && (PAY_WAYS as readonly string[]).includes(v);
 
 /**

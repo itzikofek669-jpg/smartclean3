@@ -601,3 +601,11 @@ test('a report shows who filed it, and "deleted" is never a guess', () => {
   for (const none of [undefined, null, []]) assert.equal(reporterOf({ reportedBy: 'u1' }, none), null, 'the users are not here yet');
   assert.equal(reporterOf({}, users), null); assert.equal(reporterOf({ reportedBy: MAP }, users), null);
 });
+
+test('her stars and their count kept as text are numbers, and what is no number is none', () => {
+  // Written by hand in the console: `.toFixed` of a text threw the admin's screen, and her page.
+  const c = shapeCleaner({ rating: '4.8', reviewCount: '12', reviewsCount: ' 3 ', price: '120' });
+  assert.deepEqual(c, { rating: 4.8, reviewCount: 12, reviewsCount: 3, price: '120' }, 'a price kept as text stays as it is');
+  for (const bad of ['abc', '', '  ', 'Infinity', MAP]) assert.deepEqual(shapeCleaner({ rating: bad, reviewCount: bad, reviewsCount: bad }), {}, JSON.stringify(bad));
+  assert.deepEqual(shapeCleaner({ rating: 5, reviewCount: 0 }), { rating: 5, reviewCount: 0 });
+});

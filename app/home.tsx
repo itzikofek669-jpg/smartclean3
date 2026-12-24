@@ -203,7 +203,7 @@ import { TRANSLATE_LAST } from '../lib/chatTranslate';
 import { useStickToEnd } from '../lib/useStickToEnd';
 import { ROOMS, ROOM_HOURS, FORM_HOURS, formHours, formRooms, roomsApply, roomsField, roomsOf, roomsWords, type Rooms } from '../lib/rooms';
 import { rememberRooms, useHomeRooms } from '../lib/homeRooms';
-import { awaitingState, payWaysOf } from '../lib/payWays';
+import { awaitingState, payWaysOf, payWordKey } from '../lib/payWays';
 
 /** A town in the screen's language, by its one name (lib/townName) — own keys only, so typed text such as
  *  "__proto__" can't come back as an object and crash the render (review 26.11.2026). */
@@ -10737,8 +10737,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               const b = newBookingModal;
               const svcKeys2: string[] = b.serviceTypes || (b.serviceType ? String(b.serviceType).split(' + ') : []);
               const svc = svcKeys2.map((st: string) => t.types[st] || st).filter(Boolean).join(', ');
-              const payMap: Record<string, string> = { cash: t.payCash || 'מזומן', bit: t.payBit || 'Bit', paybox: (t as any).payPaybox || 'Paybox', bank: t.payBank || 'העברה בנקאית', card: t.payCard || 'כרטיס', kochavit: (t as any).payKochavit || 'כוכבית' };
-              const pay = payMap[b.payment] || b.payment || '';
+              const payKey = payWordKey(b.payment);
+              const pay = payKey ? (t as any)[payKey] : b.payment === 'kochavit' ? ((t as any).payKochavit || 'כוכבית') : String(b.payment || '');
               const amount = b.total ?? (b.pricePerHour && b.hours ? jobTotal(b.pricePerHour, b.hours) : null);
               return (
                 <View style={{ marginBottom: 18, gap: 5 }}>

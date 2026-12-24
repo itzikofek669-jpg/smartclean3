@@ -11,6 +11,8 @@ import { shapeDetails } from '../.tsbuild/docShape.mjs';
 import * as detailsMove from '../.tsbuild/detailsMove.mjs';
 import * as bookingActions from '../.tsbuild/bookingActions.mjs';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
+import { adminFinds } from '../.tsbuild/adminBlock.mjs';
+import { payWordKey } from '../.tsbuild/payWays.mjs';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
@@ -149,4 +151,38 @@ test('small ones a person can see: no price, unread messages in the menu, and an
   assert.match(menu, /\{unread > 0 && \([\s\S]{0,300}unread > 99 \? '99\+' : unread/);
   assert.match(home, /<DrawerMenu[\s\S]{0,900}unread=\{/);
   assert.match(home, /Alert\.alert\('', trNow\(notSavedText\(err\) \|\| 'saveFailedMsg'\)\);/);
+});
+
+test('the admin\'s search: a booking by its town, a phone by its digits, and a name does not list everybody', () => {
+  // The street is in the private half: only the town is on the booking.
+  assert.equal(adminFinds(' חיפה', ['אבי', 'דנה', 'חיפה', undefined]), true);
+  assert.equal(adminFinds('DANA@', ['דנה', 'dana@example.com'], '0501234567'), true);
+  for (const typed of ['050-123', '050 1234567', '+972 50-123', '+972501234567', '4567']) assert.equal(adminFinds(typed, [], '0501234567'), true, typed);
+  assert.equal(adminFinds('0501234567', [], '+972-50-1234567'), true);
+  assert.equal(adminFinds('4567', [], 501234567), true, 'a phone stored as a number');
+  // No digits, or fewer than three, are "in" every phone.
+  for (const typed of ['אבי', '05', '--', 'רחוב 123']) assert.equal(adminFinds(typed, ['דנה'], '0501234567'), false, typed);
+  assert.equal(adminFinds('  ', ['דנה']), true, 'nothing typed: everybody');
+  const a = read('app/admin.tsx');
+  assert.match(a, /adminFinds\(bookingSearch, \[b\.clientName, b\.cleanerName, b\.addrCity, b\.address\]\)/);
+  assert.match(a, /adminFinds\(cleanerSearch, \[c\.name, c\.city, c\.email\], c\.phone\)/);
+  assert.match(a, /adminFinds\(clientSearch, \[c\.name, c\.email\], c\.phone\)/);
+});
+
+test('how a booking is paid is written by its name, and a word nobody knows as it is', () => {
+  assert.deepEqual(['cash', 'bit', 'paybox', 'bank', 'card'].map(payWordKey), ['payCash', 'payBit', 'payPaybox', 'payBank', 'payCard']);
+  // A free text field: looked up in an object, this one found an object, and the screen fell.
+  for (const odd of ['__proto__', 'constructor', 'המחאה', '', undefined, null, {}]) assert.equal(payWordKey(odd), null);
+  const a = read('app/admin.tsx');
+  const word = screenPart(cut(a, '  const payWord = ', '\n  };\n', 'the word of a payment'), 'payWord', { payWordKey, trNow: (k) => `<${k}>` });
+  assert.deepEqual(['cash', '__proto__', 'המחאה', undefined].map(word), ['<payCash>', '__proto__', 'המחאה', '']);
+  assert.ok(a.includes('{payWord(b.payment || b.paymentMethod)}'));
+  // The provider's window of a new request prints the same field.
+  assert.match(read('app/home.tsx'), /const payKey = payWordKey\(b\.payment\);/);
+});
+
+test('a count of an account\'s bookings says it is of the last 300 once the list was cut', () => {
+  const a = read('app/admin.tsx');
+  assert.match(a, /\{extraBookings\} הזמנות\{bookingsCut \? ` מתוך \$\{BOOKINGS_LIMIT\} האחרונות` : ''\}/);
+  assert.equal(a.split('bookingsCut={bookingsCut}').length - 1, 2, 'on both lists');
 });

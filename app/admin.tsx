@@ -24,6 +24,8 @@ import { fetchPrivateProfile } from '../lib/privateProfile';
 import { broadcast, notify } from '../lib/notify';
 import { setUserBlocked } from '../lib/adminActions';
 import { AdminBlockAsk } from '../lib/AdminBlockAsk';
+import { adminFinds } from '../lib/adminBlock';
+import { payWordKey } from '../lib/payWays';
 import { changeBooking } from '../lib/bookingChange';
 import { BookingMovedError, notSavedText } from '../lib/statusChange';
 import { cityFromAddress } from '../lib/cityFromAddress';
@@ -462,21 +464,18 @@ export default function AdminScreen() {
     ]);
   };
 
+  /** How a booking is paid, by its name; a word this list does not know, as it is stored. */
+  const payWord = (stored: unknown) => {
+    const key = payWordKey(stored);
+    return key ? trNow(key) : String(stored || '');
+  };
+
   // ── Filtered lists ──────────────────────────────────────────────────────────
-  // String(): an older document's phone or name can be a number, which has no includes().
-  const has = (v: unknown, q: string) => v != null && String(v).includes(q);
-  const filteredCleaners = cleaners.filter(c =>
-    !cleanerSearch || has(c.name, cleanerSearch) || has(c.city, cleanerSearch) || has(c.email, cleanerSearch)
-  );
-  const filteredClients = clients.filter(c =>
-    !clientSearch || has(c.name, clientSearch) || has(c.email, clientSearch) || has(c.phone, clientSearch)
-  );
-  const filteredBookings = bookings.filter(b =>
-    !bookingSearch ||
-    has(b.clientName, bookingSearch) ||
-    has(b.cleanerName, bookingSearch) ||
-    has(b.address, bookingSearch)
-  );
+  const filteredCleaners = cleaners.filter(c => adminFinds(cleanerSearch, [c.name, c.city, c.email], c.phone));
+  const filteredClients = clients.filter(c => adminFinds(clientSearch, [c.name, c.email], c.phone));
+  // By the town: the street is in the private half of a booking, and stays there.
+  // `address` is an old booking's, which carries it still.
+  const filteredBookings = bookings.filter(b => adminFinds(bookingSearch, [b.clientName, b.cleanerName, b.addrCity, b.address]));
 
   // ── Loading ──────────────────────────────────────────────────────────────────
   if (loading) return (
@@ -668,7 +667,7 @@ export default function AdminScreen() {
               style={s.searchInput}
               value={cleanerSearch}
               onChangeText={setCleanerSearch}
-              placeholder="חפש לפי שם, עיר, אימייל..."
+              placeholder="חפש לפי שם, עיר, אימייל, טלפון..."
               placeholderTextColor={C.sub}
             />
             <T style={s.listMeta}>
@@ -704,6 +703,7 @@ export default function AdminScreen() {
                   onBlock={() => handleBlock(c.uid, c.name || 'נותן שירות', !!c.blocked)}
                   onDelete={() => handleDeleteUser(c.uid, c.name || 'נותן שירות', 'cleaner')}
                   extraBookings={bookings.filter(b => (b.cleanerId || b.cleanerUid) === c.uid).length}
+                  bookingsCut={bookingsCut}
                 />
               ))}
           </View>
@@ -729,6 +729,7 @@ export default function AdminScreen() {
                   onBlock={() => handleBlock(c.uid, c.name || 'לקוח', !!c.blocked)}
                   onDelete={() => handleDeleteUser(c.uid, c.name || 'לקוח', 'client')}
                   extraBookings={bookings.filter(b => b.clientUid === c.uid).length}
+                  bookingsCut={bookingsCut}
                 />
               ))}
           </View>
@@ -741,7 +742,7 @@ export default function AdminScreen() {
               style={s.searchInput}
               value={bookingSearch}
               onChangeText={setBookingSearch}
-              placeholder="חפש לפי לקוח, נותן שירות, כתובת..."
+              placeholder="חפש לפי לקוח, נותן שירות, עיר..."
               placeholderTextColor={C.sub}
             />
             {/* Booking status filter pills */}
@@ -779,7 +780,7 @@ export default function AdminScreen() {
                     </T>
                     <T style={s.bookingSub}>{(b.address ? addressText(b.address, trLang()) : '') || b.addrCity}</T>
                     <T style={s.bookingAmount}>
-                      ₪{bookingAmount(b)} · {b.hours} שע׳ · {b.payment || b.paymentMethod || ''}
+                      ₪{bookingAmount(b)} · {b.hours} שע׳ · {payWord(b.payment || b.paymentMethod)}
                     </T>
                   </View>
                   {b.status !== 'cancelled' && b.status !== 'done' && b.status !== 'expired' && (
@@ -1010,8 +1011,8 @@ function StatCard({ icon, label, value, color }: {
   );
 }
 
-function UserCard({ user, isCleaner, onBlock, onDelete, extraBookings }: {
-  user: any; isCleaner?: boolean; onBlock?: () => void; onDelete?: () => void; extraBookings?: number;
+function UserCard({ user, isCleaner, onBlock, onDelete, extraBookings, bookingsCut }: {
+  user: any; isCleaner?: boolean; onBlock?: () => void; onDelete?: () => void; extraBookings?: number; bookingsCut?: boolean;
 }) {
   const { C, s } = useAdminColors();
   const { isRTL } = useLanguage();
@@ -1044,7 +1045,7 @@ function UserCard({ user, isCleaner, onBlock, onDelete, extraBookings }: {
             <T style={[s.userSub, { color: '#DC2626', fontWeight: '800' }]}>{user.lowReviewCount} ביקורות נמוכות</T>
           )}
           {extraBookings !== undefined && (
-            <T style={s.userSub}>{extraBookings} הזמנות</T>
+            <T style={s.userSub}>{extraBookings} הזמנות{bookingsCut ? ` מתוך ${BOOKINGS_LIMIT} האחרונות` : ''}</T>
           )}
         </View>
       </View>
