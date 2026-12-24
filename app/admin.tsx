@@ -125,6 +125,7 @@ export default function AdminScreen() {
   const [users,    setUsers]    = useState<any[]>([]);
   const [bookings, setBookings] = useState<any[]>([]);
   const [bookingsCut, setBookingsCut] = useState(false);
+  const [cameBack, setCameBack] = useState<ReadonlySet<string>>(new Set());
 
   // Tools
   const [pushTitle,    setPushTitle]    = useState('');
@@ -191,7 +192,13 @@ export default function AdminScreen() {
       // on a report that is not there, leaving this one on the list for good.
       snap => setReports(snap.docs.map(d => ({ ...shapeReport(d.data()), id: d.id })))
     );
-    return () => { unsubUsers(); unsubBookings(); unsubReports(); };
+    // Whom the server knew again: blocked before, deleted, and signed up again (decision 34). As on the website.
+    const unsubCameBack = onSnapshot(
+      query(collection(db, 'adminNotes'), where('cameBack', '>', '')),
+      snap => setCameBack(new Set(snap.docs.map(d => d.id))),
+      err => logError('admin/cameBack', err),
+    );
+    return () => { unsubUsers(); unsubBookings(); unsubReports(); unsubCameBack(); };
   }, []);
 
   // ── Derived data ────────────────────────────────────────────────────────────
@@ -675,6 +682,7 @@ export default function AdminScreen() {
                   key={c.uid}
                   user={c}
                   isCleaner
+                  cameBack={cameBack.has(c.uid)}
                   onBlock={() => handleBlock(c.uid, c.name || 'נותן שירות', !!c.blocked)}
                   onDelete={() => handleDeleteUser(c.uid, c.name || 'נותן שירות', 'cleaner')}
                   onReviewId={(ok) => handleReviewId(c, ok)}
@@ -702,6 +710,7 @@ export default function AdminScreen() {
                 <UserCard
                   key={c.uid}
                   user={c}
+                  cameBack={cameBack.has(c.uid)}
                   onBlock={() => handleBlock(c.uid, c.name || 'לקוח', !!c.blocked)}
                   onDelete={() => handleDeleteUser(c.uid, c.name || 'לקוח', 'client')}
                   extraBookings={bookings.filter(b => b.clientUid === c.uid).length}
@@ -987,8 +996,8 @@ function StatCard({ icon, label, value, color }: {
   );
 }
 
-function UserCard({ user, isCleaner, onBlock, onDelete, onReviewId, extraBookings, bookingsCut }: {
-  user: any; isCleaner?: boolean; onBlock?: () => void; onDelete?: () => void; onReviewId?: (approve: boolean) => void; extraBookings?: number; bookingsCut?: boolean;
+function UserCard({ user, isCleaner, cameBack, onBlock, onDelete, onReviewId, extraBookings, bookingsCut }: {
+  user: any; isCleaner?: boolean; cameBack?: boolean; onBlock?: () => void; onDelete?: () => void; onReviewId?: (approve: boolean) => void; extraBookings?: number; bookingsCut?: boolean;
 }) {
   const { C, s } = useAdminColors();
   const { isRTL } = useLanguage();
@@ -1020,6 +1029,12 @@ function UserCard({ user, isCleaner, onBlock, onDelete, onReviewId, extraBooking
             {user.blocked && (
               <View style={s.blockedBadge}>
                 <T style={s.blockedBadgeText}>חסום</T>
+              </View>
+            )}
+            {/* The phone or e-mail of an account that was blocked and deleted. */}
+            {cameBack && (
+              <View style={s.blockedBadge}>
+                <T style={s.blockedBadgeText}>נחסם בעבר</T>
               </View>
             )}
             {isCleaner && (user.identityVerified === true || idPending) && (

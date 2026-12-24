@@ -103,10 +103,10 @@ test('an ID photo on the admin\'s phone: looked at, then approved or turned down
 
   // Her card in the list.
   const admin = read('app/admin.tsx');
-  const card = (user, photo) => mount((hooks) => screenPart(cut(admin, 'function UserCard(', '\n}\n', 'the card'), 'UserCard', {
+  const card = (user, photo, more = {}) => mount((hooks) => screenPart(cut(admin, 'function UserCard(', '\n}\n', 'the card'), 'UserCard', {
     ...hooks, ...parts({ useAdminColors: () => ({ C: {}, s: {} }), useLanguage: () => ({ isRTL: true }), BOOKINGS_LIMIT: 300, fetchIdPhoto: async () => photo }),
     View: 'View', T: 'T', TouchableOpacity: 'TouchableOpacity', Image: 'Image',
-  }), { user: { uid: 'dana', name: 'דנה', ...user }, isCleaner: true, onReviewId: (ok) => answers.push(ok) });
+  }), { user: { uid: 'dana', name: 'דנה', ...user }, isCleaner: true, onReviewId: (ok) => answers.push(ok), ...more });
   const answers = [];
   const w = card({ idSubmittedAt: AT }, URL_).draw();
   assert.ok(w.says('ממתין לאימות')); assert.ok(w.button('אשר').props.disabled, 'not before it was looked at');
@@ -118,6 +118,10 @@ test('an ID photo on the admin\'s phone: looked at, then approved or turned down
   const done = card({ idSubmittedAt: AT, identityVerified: true }).draw();
   assert.ok(done.says('מאומת')); assert.ok(!done.button('אשר'));
   assert.ok(!card({}).draw().says('ממתין לאימות'));
+  // Whom the server knew again, blocked before (decision 34): said on the card, to the admin alone.
+  for (const cameBack of [true, false]) for (const isCleaner of [true, false]) assert.equal(card({}, null, { cameBack, isCleaner }).draw().says('נחסם בעבר'), cameBack);
+  assert.match(admin, /query\(collection\(db, 'adminNotes'\), where\('cameBack', '>', ''\)\),\s*snap => setCameBack\(new Set\(snap\.docs\.map\(d => d\.id\)\)\)/);
+  assert.equal(admin.split('cameBack={cameBack.has(c.uid)}').length, 3, 'providers and clients');
   // The provider's side: the server is told once the photo is saved, and a tap on the answer opens the profile.
   assert.match(read('app/profile.tsx'), /batch\.set\(idPhotoRef\(uid\)[\s\S]{0,260}await sendOrSay\(batch\.commit\(\)\);[^;]*void notify\(\{ event: 'id_submitted' \}\);/);
   assert.match(read('app/_layout.tsx'), /data\.type === 'id_reviewed'\) \{[^}]*router\.push\('\/profile'\);/);
