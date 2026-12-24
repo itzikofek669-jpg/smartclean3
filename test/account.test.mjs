@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cut } from './miniReact.mjs';
-import { loadLib, mount, parts, screenPart } from './drawn.mjs';
+import { elements, loadLib, mount, parts, screenPart, wordsOf } from './drawn.mjs';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
 import * as validate from '../.tsbuild/validate.mjs';
 import * as withinLib from '../.tsbuild/within.mjs';
@@ -371,4 +371,22 @@ test('an account deleted on a line that fell: what became of it is asked, and on
     for (let n = 0; n < 3; n++) await it.rig.answered();
     assert.deepEqual([it.alerts.at(-1)[1], it.out, it.store.has.remember_email], [words, out, is === 'done' ? undefined : 'a@b.co'], is);
   }
+});
+
+// ── A client's address at sign-up ───────────────────────────────────────────
+test('the sign-up form marks a client\'s address that is missing, as it marks the floor and the flat', () => {
+  const jsx = cut(read('app/register.tsx'), '            <View style={s.clientBlock}>', '              <SectionTitle>', 'his fields').replace(/\s*<SectionTitle>$/, '\n</View>');
+  const form = (env) => [...elements(screenPart(`const Fields = () => (${jsx});`, 'Fields', {
+    t: words, isRTL: true, C: COLORS, s: new Proxy({}, { get: (_o, k) => String(k) }), T: 'T', Text: 'Text', View: 'View', TextInput: 'TextInput', TouchableOpacity: 'TouchableOpacity', TogglePill: 'TogglePill',
+    city: '', clientFloor: '', clientApt: '', isPrivateHouse: false, submitAttempted: false, addrSuggestions: [], handleCityChange() {}, setClientFloor() {}, setClientApt() {}, setIsPrivateHouse() {}, ...env,
+  })())];
+  const red = (env) => form(env).filter((e) => e.type === 'TextInput' && [e.props.style].flat(9).includes('inputError')).map((e) => e.props.accessibilityLabel);
+  assert.deepEqual(red({}), [], 'nothing before a press');
+  assert.deepEqual(red({ submitAttempted: true }), ['clientAddressLabel', 'floorLabel', 'aptLabel']);
+  assert.deepEqual(red({ submitAttempted: true, city: 'חיפה' }), ['clientAddressLabel', 'floorLabel', 'aptLabel'], 'four letters: what the press refuses');
+  assert.deepEqual(red({ submitAttempted: true, city: 'הרצל 5, חיפה', clientFloor: '2' }), ['aptLabel']);
+  assert.deepEqual(red({ submitAttempted: true, city: 'הרצל 5, חיפה', isPrivateHouse: true }), []);
+  // No longer than the whole address may be with the floor and the flat (300 in the rules), as on the website.
+  assert.deepEqual(form({}).filter((e) => e.type === 'TextInput').map((e) => e.props.maxLength), [200, 10, 10]);
+  assert.ok(form({}).some((e) => e.type === 'Text' && wordsOf(e) === 'addressPrivateNote'));
 });
