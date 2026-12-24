@@ -15,7 +15,7 @@ import {
   View, StyleSheet, FlatList, TouchableOpacity,
    ScrollView, Modal, SafeAreaView, StatusBar,
   Alert, Dimensions, useWindowDimensions, Animated, Platform, Linking, Switch,
-  KeyboardAvoidingView, ActivityIndicator, BackHandler, Keyboard, AppState, AccessibilityInfo, Pressable,
+  KeyboardAvoidingView, ActivityIndicator, BackHandler, Keyboard, AppState, Pressable,
 } from 'react-native';
 import { PlainText as Text } from '../lib/PlainText';
 import TextInput from '../lib/DirTextInput';
