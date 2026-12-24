@@ -669,6 +669,7 @@ export default function AdminScreen() {
               value={cleanerSearch}
               onChangeText={setCleanerSearch}
               placeholder="חפש לפי שם, עיר, אימייל..."
+              accessibilityLabel="חפש לפי שם, עיר, אימייל"
               placeholderTextColor={C.sub}
             />
             <T style={s.listMeta}>
@@ -717,6 +718,7 @@ export default function AdminScreen() {
               value={clientSearch}
               onChangeText={setClientSearch}
               placeholder="חפש לפי שם, אימייל, טלפון..."
+              accessibilityLabel="חפש לפי שם, אימייל, טלפון"
               placeholderTextColor={C.sub}
             />
             <T style={s.listMeta}>{filteredClients.length} לקוחות</T>
@@ -742,6 +744,7 @@ export default function AdminScreen() {
               value={bookingSearch}
               onChangeText={setBookingSearch}
               placeholder="חפש לפי לקוח, נותן שירות, כתובת..."
+              accessibilityLabel="חפש לפי לקוח, נותן שירות, כתובת"
               placeholderTextColor={C.sub}
             />
             {/* Booking status filter pills */}
@@ -879,6 +882,7 @@ export default function AdminScreen() {
                 onChangeText={setPushTitle}
                 maxLength={80}
                 placeholder="לדוגמה: עדכון חשוב מ-A&M Clean"
+                accessibilityLabel="כותרת"
                 placeholderTextColor={C.sub}
               />
               <T style={s.fieldLabel}>תוכן ההודעה</T>
@@ -888,6 +892,7 @@ export default function AdminScreen() {
                 onChangeText={setPushBody}
                 maxLength={300}
                 placeholder="תוכן ההתראה..."
+                accessibilityLabel="תוכן ההודעה"
                 placeholderTextColor={C.sub}
                 multiline
               />

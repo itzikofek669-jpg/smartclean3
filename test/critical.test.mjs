@@ -2697,8 +2697,8 @@ test('providers of one town get a pin each, for everybody, and the map goes to t
 });
 
 // ── Screen readers, the keyboard and Android's Back (24.12.2026) ─────────────
-/** Every opening tag `<name …>` in the app's screens and windows, with where it is. The management's own screens are not among them. */
-const openings = (name) => ['app', 'lib'].flatMap((dir) => readdirSync(new URL(`../${dir}/`, import.meta.url)).filter((f) => f.endsWith('.tsx') && !/admin/i.test(f)).flatMap((f) => {
+/** Every opening tag `<name …>` in the app's screens and windows, with where it is. */
+const openings = (name) => ['app', 'lib'].flatMap((dir) => readdirSync(new URL(`../${dir}/`, import.meta.url)).filter((f) => f.endsWith('.tsx')).flatMap((f) => {
   const src = readFileSync(new URL(`../${dir}/${f}`, import.meta.url), 'utf8');
   return [...src.matchAll(new RegExp(`<${name}\\b`, 'g'))].map((m) => {
     let i = m.index; let d = 0;
@@ -2711,8 +2711,8 @@ test('every field says its name to a screen reader, also once something is typed
   const fields = openings('TextInput');
   assert.ok(fields.length > 40, String(fields.length));
   assert.deepEqual(fields.filter((x) => !/accessibilityLabel=/.test(x.tag)).map((x) => x.at), []);
-  // The name is not one more example: "3" and "05X" say nothing.
-  assert.deepEqual(fields.filter((x) => /accessibilityLabel="/.test(x.tag)).map((x) => x.at), []);
+  // The name is not one more example: "3" and "05X" say nothing. (The management's screens are in Hebrew alone.)
+  assert.deepEqual(fields.filter((x) => /accessibilityLabel="/.test(x.tag) && !/admin/i.test(x.at)).map((x) => x.at), []);
 });
 
 test("Android's Back closes every window: one without it held whoever opened it", () => {
