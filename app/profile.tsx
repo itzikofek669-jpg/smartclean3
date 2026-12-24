@@ -10,7 +10,8 @@ import { photoRoom, withPhoto } from '../lib/jobPhotoRoom';
 import { markSent, ownSave } from '../lib/ownSave';
 import { canReplace, replaceRequest } from '../lib/replaceRequest';
 import { heldGone, heldJobs, isBackOnBoard, type HeldJob } from '../lib/heldReleased';
-import { SIDE_FIT, pickJobPhoto } from '../lib/JobPhotos';
+import { SIDE_FIT, jobPhotosOf, pickJobPhoto } from '../lib/JobPhotos';
+import { BookingPhotos } from '../lib/BookingPhotos';
 import { townShown } from '../lib/townName';
 import { takeTurn } from '../lib/crossing';
 import { BitCard } from '../lib/BitCard';
@@ -2836,6 +2837,8 @@ export default function ProfileScreen() {
         pricePerHour: Math.round(Number(req.total) / hours) || 0,
         source: 'urgent', urgentRequestId: req.id,
         publicNotes: req.publicNotes || '',
+        // In hand here; once she takes it they stay on the request (lib/BookingPhotos).
+        photos: jobPhotosOf(req.photos), photoCount: jobPhotosOf(req.photos).length,
         // For the details line of the approval sheet (21.12.2026).
         ...roomsField(roomsOf(req.rooms), serviceListOf(req)),
       };
@@ -2890,6 +2893,9 @@ export default function ProfileScreen() {
             source: 'urgent', urgentRequestId: req.id,
             // ההערות של הלקוח מהבקשה כפי שנקראה בטרנזקציה — לכרטיס ההזמנה של נותן השירות.
             ...(fresh.data()?.publicNotes ? { publicNotes: fresh.data()?.publicNotes } : {}),
+            // The photos stay on the request (up to 1.2 MB): how many, so that her card
+            // offers to show them only when there are any (lib/BookingPhotos).
+            photoCount: jobPhotosOf(fresh.data()?.photos).length,
             // How many rooms, as the request now says: the client may have
             // changed it after the list was read (21.12.2026). The create rule
             // for a claim is a blacklist, so the field passes.
@@ -3456,6 +3462,8 @@ export default function ProfileScreen() {
           {/* What the client wrote about the job — from the private half once she holds it,
               or the public copy an urgent request or a board job carries. */}
           {(b.notes || b.publicNotes) ? <T style={{ fontSize: 13, color: C.textDark, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>{b.notes || b.publicNotes}</T> : null}
+          {/* …and the photos he attached (24.12.2026): they were on the board alone. */}
+          <BookingPhotos b={b} onOpen={(uris, at) => overSheet(() => { setPhotoViewerUris(uris); setPhotoViewerIdx(at); setPhotoViewerOpen(true); })} />
         </View>
         </>)}
 
@@ -3745,6 +3753,7 @@ export default function ProfileScreen() {
                     ? <T style={{ fontSize: 13, color: C.textDark }}>{addressText(pendingConfirmBooking.address, trLang())}</T>
                     : <T style={{ fontSize: 13, color: C.textDark }}>{pendingConfirmBooking.addrCity ? `${cityOf(t, pendingConfirmBooking.addrCity)}\n` : ''}<T style={{ fontSize: 12, color: C.textMid }}>{t.addressAfterApproval}</T></T>}
                   {(pendingConfirmBooking.notes || pendingConfirmBooking.publicNotes) ? <T style={{ fontSize: 13, color: C.textDark, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>{pendingConfirmBooking.notes || pendingConfirmBooking.publicNotes}</T> : null}
+                  <BookingPhotos key={pendingConfirmBooking.id} b={pendingConfirmBooking} />
                   {/* Outside the days or hours she set — a booking from a build older
                       than that check, or her hours changed since. */}
                   {(() => {

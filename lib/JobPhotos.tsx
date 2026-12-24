@@ -34,6 +34,15 @@ export function jobPhotosOf(photos: unknown): string[] {
     .slice(0, JOB_PHOTOS_MAX);
 }
 
+/**
+ * A booking whose photos are on the urgent request it came from (24.12.2026):
+ * worth a button. The claim writes how many there are; one taken by an older
+ * build does not say, and is asked. As on the website (lib/jobPhotos there).
+ */
+export function bookingMayHavePhotos(b: { urgentRequestId?: unknown; photoCount?: unknown }): boolean {
+  return !!b.urgentRequestId && (typeof b.photoCount !== 'number' || b.photoCount > 0);
+}
+
 export type Source = 'camera' | 'library';
 
 function askSource(t: any): Promise<Source | null> {

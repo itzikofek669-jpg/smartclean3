@@ -18,9 +18,10 @@ import * as statusChange from '../.tsbuild/statusChange.mjs';
 import { within } from '../.tsbuild/within.mjs';
 import { busyFieldsOf, claimUpdate, isBoardJobOfferable } from '../.tsbuild/bookingActions.mjs';
 import { cut } from './miniReact.mjs';
-import { compileTsx, loadLib } from './drawn.mjs';
+import { compileTsx, loadLib, parts } from './drawn.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const { jobPhotosOf } = loadLib('lib/JobPhotos.tsx', { react: {}, 'react-native': parts(), 'react-native-safe-area-context': {}, 'expo-image': {}, './trNow': {}, 'expo-image-picker': {}, 'expo-image-manipulator': {}, './jobPhotoRoom': {}, './LanguageContext': {} });
 const run = (src, env) => new Function(...Object.keys(env), ts.transpileModule(src, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText)(...Object.values(env));
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -334,13 +335,19 @@ test('an urgent request he took is his and the client hears of it once, also whe
       getDocFromServer: async (r) => mine(r, await d.getDocFromServer(r)), runTransaction: (db, fn) => d.runTransaction(db, (tx) => fn({ ...tx, get: async (r) => mine(r, await tx.get(r)) })),
       urgentBookingId: (r, u) => `${r}_${u}`, urgentHoursOf: () => 2, cityFromAddress: () => '', CITY_COORDS: {}, ...ownSave(looks), logError: nothing,
       sayNotSaved: (e, other) => log.push(statusChange.notSavedText(e) || other),
-      roomsField: rooms.roomsField, roomsOf: rooms.roomsOf, serviceListOf: () => [], busyFieldsOf, notify: async (e) => { told.push(e.event); },
+      roomsField: rooms.roomsField, roomsOf: rooms.roomsOf, serviceListOf: () => [], busyFieldsOf, jobPhotosOf, notify: async (e) => { told.push(e.event); },
       Alert: sayTo(log), t: { urgentAlreadyTaken: 'taken', acceptRequestError: 'error' }, incomingBks: [], setActiveTab: nothing,
     });
     return { d, line, log, told, press: () => press(req) };
   };
   const hers = (x) => [x.told, x.d.docs['bookings/r_p']?.status, x.d.wrote.length];
   const once = [['urgent_claimed'], 'confirmed', 2];
+  // The photos stay on the request, up to 1.2 MB of them: her booking says how many (lib/BookingPhotos).
+  for (const [photos, n] of [[['data:image/jpeg;base64,AA', 'data:image/jpeg;base64,BB'], 2], [undefined, 0]]) {
+    const x = claiming({ ...req, photos }, 'ok');
+    await x.press();
+    assert.deepEqual([x.d.docs['bookings/r_p'].photoCount, x.d.docs['bookings/r_p'].photos], [n, undefined]);
+  }
   for (const is of ['ok', 'lost', 'again']) {
     const x = claiming({ ...req }, is);
     await x.press();
