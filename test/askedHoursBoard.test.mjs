@@ -15,9 +15,8 @@
  * file: the busy hours it works out, the filter that reads them, and the
  * window's look at her bookings.
  *
- * Not here on purpose: the urgent requests listed with her bookings
- * (app/profile.tsx, and the website's dashboard). Nothing is hidden there for a
- * booked hour either, so nothing is for an asked one.
+ * The urgent requests listed with her bookings (app/profile.tsx) go by the same
+ * hours since 24.12.2026: lib/urgentForHer, checked in test/critical.test.mjs.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -171,7 +171,7 @@ function untoldIs(e: NotifyEvent, missed: boolean): void {
     const all = await untold();
     const before = all.find((x) => keptAs(x) === keptAs(it));
     if (missed ? before : !before) return;
-    const list = missed ? [...all, { uid, ...it, at: Date.now() }] : all.filter((x) => x !== before);
+    const list = missed ? [...all, { ...it, uid, at: Date.now() }] : all.filter((x) => x !== before);
     if (list.length) await AsyncStorage.setItem(UNTOLD_KEY, JSON.stringify(list));
     else await AsyncStorage.removeItem(UNTOLD_KEY);
   }).catch((err) => logError('notify:untold', err));
