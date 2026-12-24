@@ -189,7 +189,9 @@ test('the client\'s bookings: the waiting request is the first row of "פעיל�
   // The row: the line's own three texts.
   const from = profile.indexOf('{waitRow && urgentWait && (');
   assert.ok(from > 0, 'the row is drawn');
-  const row = profile.slice(from, profile.indexOf("{state === 'loading' ? (", from));
+  const spinner = profile.indexOf("{none && state === 'wait' ? (", from);
+  assert.ok(spinner > from, 'the row is drawn before the spinner');
+  const row = profile.slice(from, spinner);
   assert.match(row, /\{urgentWaitTitle\(urgentWait, new Date\(nowMs\), t as any\)\}/);
   assert.match(row, /\{\(t as any\)\.whenUrgentWaitSub \?\? 'הבקשה ממתינה לאישור נותן שירות'\}/);
   assert.match(row, /\(t as any\)\.whenUrgentWaitBtn \?\? 'עריכה או ביטול',/);

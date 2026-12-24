@@ -3,6 +3,8 @@ import { ChatWaiting } from '../lib/ChatWaiting';
 import { ChatTime, CHAT_TIME_ON_COLOR } from '../lib/ChatTime';
 import { ChatPhotoViewer } from '../lib/ChatPhotoViewer';
 import { ListNotLoaded } from '../lib/ListNotLoaded';
+import { listWatch, type ListLoad } from '../lib/listLoad';
+import { sendOrSay } from '../lib/sendOrSay';
 import { useChatMessages } from '../lib/useChatMessages';
 import { useVoicePlayer } from '../lib/useVoicePlayer';
 import { onCloseChats } from '../lib/openChat';
@@ -596,9 +598,10 @@ export default function ProfileScreen() {
   const [isAvailable,  setIsAvailable]  = useState<boolean | null>(null);
   // The provider's own rating, as clients see it; null until the profile answered.
   const [myRating,     setMyRating]     = useState<{ rating: number; count: number } | null>(null);
-  // What the history window can say: its list is empty until the first snapshot.
-  const [clientBksState,  setClientBksState]  = useState<'loading' | 'ready' | 'failed'>('loading');
-  const [cleanerBksState, setCleanerBksState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  // What the two lists can say while they are empty (lib/listLoad).
+  const [clientBksState,  setClientBksState]  = useState<ListLoad>('wait');
+  const [cleanerBksState, setCleanerBksState] = useState<ListLoad>('wait');
+  const [bksTries,        setBksTries]        = useState(0);
   const [bookings,     setBookings]     = useState<any[]>([]);
   const [incomingBks,  setIncomingBks]  = useState<any[]>([]);
   const [loading,      setLoading]      = useState(true);
@@ -625,6 +628,7 @@ export default function ProfileScreen() {
   const [portfolio,    setPortfolio]    = useState<string[]>([]);
   const [idVerified,   setIdVerified]   = useState(false);
   const [idSubmitted,  setIdSubmitted]  = useState(false);
+  const [idSending,    setIdSending]    = useState(false);
   const [userPhone,    setUserPhone]    = useState('');
   // null = עוד לא ידוע. היה useState(true), כלומר "יש טוקן" נוחש לפני
   // שהמסמך הגיע — ואם הקריאה נכשלה הכפתור נשאר ירוק וכתוב עליו "כבה"
@@ -1098,14 +1102,14 @@ export default function ProfileScreen() {
     setReportSending(true);
     try {
       // שמירה ב-Firestore
-      const sent = await addDoc(collection(db, 'reports'), {
+      const sent = await sendOrSay(addDoc(collection(db, 'reports'), {
         type: reportType,
         target: reportTarget.trim(),
         description: reportDesc.trim(),
         reportedBy: uid,
         createdAt: new Date().toISOString(),
         resolved: false,
-      });
+      }));
       // The admins are told that one is waiting (24.12.2026).
       void notify({ event: 'report_filed', reportId: sent.id });
 
@@ -1137,7 +1141,7 @@ export default function ProfileScreen() {
       // admin screen prints text (firestore.rules, insuranceRequests). A phone
       // an older profile holds as a number, or a provider's name written as
       // one on the booking, would have had the whole claim refused.
-      await addDoc(collection(db, 'insuranceRequests'), {
+      await sendOrSay(addDoc(collection(db, 'insuranceRequests'), {
         clientUid: uid,
         clientName: String(userName ?? ''),
         clientPhone: String(userPhone ?? ''),
@@ -1147,7 +1151,7 @@ export default function ProfileScreen() {
         cleanerName: String(lastBooking?.cleanerName || ''),
         createdAt: new Date().toISOString(),
         status: 'pending',
-      });
+      }));
       setInsuranceSent(true);
     } catch (_) {
       Alert.alert(t.error, t.insuranceRequestError);
@@ -1489,13 +1493,30 @@ export default function ProfileScreen() {
       loadAddrs();
     };
     void readOwn();
+    return () => { left = true; clearTimeout(again); };
+  }, [uid]);
 
+  // The bookings listen by themselves: "try again" on a list that did not load asks
+  // for them anew, and leaves the rest of the profile as it is.
+  useEffect(() => {
+    if (!uid) return;
+    setClientBksState('wait');
+    setCleanerBksState('wait');
+    const watchMine = listWatch(setClientBksState);
+    const watchHers = listWatch(setCleanerBksState);
+    let hadMine = false;
+    let hadHers = false;
     // ── הזמנות לקוח — בזמן אמת ─────────────────────────────────────────────
     // הערה: orderBy מוסר מהקוורי כדי להימנע מדרישת composite index ב-Firestore
     // המיון נעשה ב-JS לאחר הקבלה
     const unsubClient = onSnapshot(
       query(collection(db, 'bookings'), where('clientUid', '==', uid)),
+      { includeMetadataChanges: true },
       snap => {
+        watchMine.heard(snap);
+        // Nothing changed but where the list came from.
+        if (hadMine && !snap.docChanges().length) return;
+        hadMine = true;
         // A job the client edited was replaced by a new one (home.tsx PostJobModal);
         // listing the old one as "cancelled" would say they cancelled it.
         // The document's own id last, in every list here: the other side writes it too,
@@ -1504,7 +1525,6 @@ export default function ProfileScreen() {
         const docs = snap.docs.map(d => ({ ...shapeJob(d.data()), id: d.id })).filter((b: any) => !replacedByEdit(b));
         docs.sort((a: any, b: any) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
         setBookings(docs);
-        setClientBksState('ready');
         // הכתובת המדויקת וההערות יושבות במסמך משנה פרטי — ראה lib/bookingDetails.
         // המיזוג נעשה כאן, במקום שבו ההזמנות נטענות, כדי שכל מסך תצוגה ימשיך
         // לקרוא b.address בדיוק כמו קודם.
@@ -1522,28 +1542,31 @@ export default function ProfileScreen() {
         // half; fill it in wherever it is missing. See lib/bookingDetails.
         if (needsPhoneBackfill(docs as any)) void ownPhone(uid).then(phone => backfillClientPhone(docs as any, phone));
       },
-      (err) => { logError('profile:clientBookings', err); setClientBksState('failed'); },
+      (err) => { logError('profile:clientBookings', err); watchMine.lost(); },
     );
 
     // ── הזמנות נכנסות למנקה — בזמן אמת ────────────────────────────────────
     const unsubCleaner = onSnapshot(
       query(collection(db, 'bookings'), where('cleanerId', '==', uid)),
+      { includeMetadataChanges: true },
       snap => {
+        watchHers.heard(snap);
+        if (hadHers && !snap.docChanges().length) return;
+        hadHers = true;
         const docs = snap.docs.map(d => ({ ...shapeJob(d.data()), id: d.id }));
         docs.sort((a: any, b: any) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
         setIncomingBks(docs);
-        setCleanerBksState('ready');
         // אותו מיזוג בצד המנקה: ברגע שהעבודה שלה, הכתובת נטענת אליה.
         const myCleanerSeq = ++detailsSeqRef.current.cleaner;
         withBookingDetails(docs as any)
           .then(rows => { if (myCleanerSeq === detailsSeqRef.current.cleaner) setIncomingBks(rows as any); })
           .catch(err => logError('profile:cleanerDetails', err));
       },
-      (err) => { logError('profile:cleanerBookings', err); setCleanerBksState('failed'); },
+      (err) => { logError('profile:cleanerBookings', err); watchHers.lost(); },
     );
 
-    return () => { left = true; clearTimeout(again); unsubClient(); unsubCleaner(); };
-  }, [uid]);
+    return () => { watchMine.stop(); watchHers.stop(); unsubClient(); unsubCleaner(); };
+  }, [uid, bksTries]);
 
   // ── בקשות דחופות — בזמן אמת (אחרי שהתפקיד ידוע) ──
   useEffect(() => {
@@ -1658,12 +1681,11 @@ export default function ProfileScreen() {
       const dataUrl = out.base64
         ? `data:image/jpeg;base64,${out.base64}`
         : out.uri;
-      await savePhotoDoc(uid, dataUrl);
-      await setDoc(
+      await sendOrSay(savePhotoDoc(uid, dataUrl).then(() => setDoc(
         doc(db, 'users', uid),
         { hasPhoto: true, photoB64: deleteField(), photo: deleteField(), photoUrl: deleteField() },
         { merge: true },
-      );
+      )));
       setPhotoB64(dataUrl);
     } catch (e: any) {
       // Only the too-large error is written for the reader; any other is the system's own, in English.
@@ -1966,7 +1988,8 @@ export default function ProfileScreen() {
   // 1 MiB document limit, and on the profile it rode along with every read of
   // the cleaner's own details.
   const saveIdPhoto = async (localUri?: string) => {
-    if (!localUri) return;
+    if (!localUri || idSending) return;
+    setIdSending(true);
     try {
       const out = await ImageManipulator.manipulateAsync(
         localUri,
@@ -1978,12 +2001,14 @@ export default function ProfileScreen() {
       const batch = writeBatch(db);
       batch.set(idPhotoRef(uid), { dataUrl: `data:image/jpeg;base64,${out.base64}`, submittedAt: now });
       batch.set(doc(db, 'users', uid), { idSubmittedAt: now }, { merge: true });
-      await batch.commit();
+      await sendOrSay(batch.commit());
       setIdSubmitted(true);
       Alert.alert('', (t as any).idVerifySubmitted ?? 'התמונה נשלחה לבדיקה. התג יופיע בפרופיל אחרי אישור.');
     } catch (err) {
       logError('profile:saveIdPhoto', err);
       Alert.alert(t.error, t.saveImageError);
+    } finally {
+      setIdSending(false);
     }
   };
 
@@ -4136,6 +4161,7 @@ export default function ProfileScreen() {
             // A job whose hours still run past midnight stays here (pastAndOver).
             const { active, history } = bookingTabs(isCleaner ? incomingBks : bookings, (b: any) => pastAndOver(b) || unansweredPast(b));
             const state = isCleaner ? cleanerBksState : clientBksState;
+            const none = !(isCleaner ? incomingBks : bookings).length;
             // In date order; a visit of a regular cleaning is a card of its own
             // from two weeks before it, the ones further on under the series'
             // first card (lib/SeriesUI collapseSeries, 18.12.2026).
@@ -4163,7 +4189,7 @@ export default function ProfileScreen() {
                         accessibilityState={{ selected: on }}
                       >
                         <T style={[s.segBtnText, on && s.segBtnTextOn]}>
-                          {tab.label}{state === 'ready' ? ` (${tab.count})` : ''}
+                          {tab.label}{state === 'ready' || tab.count ? ` (${tab.count})` : ''}
                         </T>
                       </TouchableOpacity>
                     );
@@ -4198,12 +4224,11 @@ export default function ProfileScreen() {
                     </View>
                   </View>
                 )}
-                {state === 'loading' ? (
+                {/* "None" only on the word of the server (lib/listLoad). */}
+                {none && state === 'wait' ? (
                   <ActivityIndicator size="large" color={C.blue} style={{ marginVertical: 24 }} />
-                ) : state === 'failed' && showing.length === 0 ? (
-                  <View style={s.emptyBox}>
-                    <T style={s.emptyText}>{t.error}</T>
-                  </View>
+                ) : none && state === 'failed' ? (
+                  <ListNotLoaded onAgain={() => setBksTries(n => n + 1)} />
                 ) : showing.length === 0 ? (
                   bookingsTab === 'active' ? (
                     // With the waiting request on the list it is not empty.
@@ -5217,6 +5242,8 @@ export default function ProfileScreen() {
                     <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10, backgroundColor: '#DCFCE7', borderRadius: 12, padding: 12 }}>
                       <T style={{ fontSize: 14, fontWeight: '900', color: '#15803D' }}>{t.idVerifyDone}</T>
                     </View>
+                  ) : idSending ? (
+                    <ActivityIndicator size="small" color={C.blue} style={{ marginVertical: 8 }} />
                   ) : idSubmitted ? (
                     <View style={{ gap: 8 }}>
                       <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10, backgroundColor: '#FEF3C7', borderRadius: 12, padding: 12 }}>

@@ -3,7 +3,9 @@
 // profile. What they share is run as it is on stand-in hooks (test/drawn.mjs), and
 // the screens' own lines are cut out and drawn: which chat a push opens, what is
 // read and when, a recording and a photo, the time under a message, a chat that
-// did not load, and whose name stands over it.
+// did not load, and whose name stands over it. And, as in the website's file of the
+// same name: the other lists that said "nothing here" when nothing had loaded (the
+// job board, the diary, the bookings), and a save with no connection.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,6 +15,15 @@ import { chatNameOf } from '../.tsbuild/chatName.mjs';
 import { shapeChat } from '../.tsbuild/docShape.mjs';
 import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
 import * as voiceFile from '../.tsbuild/voiceFile.mjs';
+import * as workDiary from '../.tsbuild/workDiary.mjs';
+import * as retention from '../.tsbuild/retention.mjs';
+import * as freeSlots from '../.tsbuild/freeSlots.mjs';
+import * as docShape from '../.tsbuild/docShape.mjs';
+import * as rooms from '../.tsbuild/rooms.mjs';
+import * as settleWords from '../.tsbuild/settleWords.mjs';
+import * as slowAnswer from '../.tsbuild/slowAnswer.mjs';
+import * as within from '../.tsbuild/within.mjs';
+import { SAVE_WAIT_MS } from '../.tsbuild/statusChange.mjs';
 import translations from '../.tsbuild/translations.mjs';
 import { cut } from './miniReact.mjs';
 import { elements, h, loadLib, mount, parts, screenPart, wordsOf } from './drawn.mjs';
@@ -41,6 +52,8 @@ function database(users = {}) {
       return { exists: () => !!data, data: () => data };
     },
     onSnapshot: (path, options, next, error) => {
+      // One document, not a list.
+      if (path.split('/').length % 2 === 0) return () => {};
       assert.equal(options?.includeMetadataChanges, true, 'an empty answer of the server comes only so');
       const l = { path, next, error, live: true };
       d.listeners.push(l);
@@ -363,20 +376,34 @@ test('the line for a list that did not load: the words, and "try again"', () => 
   assert.ok(rig.says(he.loadBookingsError));
 });
 
-test('the chat window of the home screen: no greeting in the provider\'s name that she never wrote', () => {
-  const home = read('app/home.tsx');
-  const src = cut(home, 'function ChatModal({', '\n}\n', 'the chat window');
-  const draw = (load) => mount((hooks) => screenPart(src, 'ChatModal', {
+/** The chat window of the home screen, over `messages`. */
+function chatWindow(load, messages = []) {
+  const src = cut(read('app/home.tsx'), 'function ChatModal({', '\n}\n', 'the chat window');
+  return mount((hooks) => screenPart(src, 'ChatModal', {
     ...hooks, ...Object.fromEntries(['T', 'View', 'Modal', 'StatusBar', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ListNotLoaded', 'ChatPhotoViewer', 'BitCard', 'NoteToast', 'HeaderButton'].map((k) => [k, k])),
     useLanguage: () => ({ t: he }), useAppColors: () => colors, createS: styles, useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Keyboard: { addListener: () => ({ remove() {} }) }, Platform: { OS: 'ios' },
-    auth: signedIn.auth, useStickToEnd: () => ({}), useVoicePlayer: () => ({ playingId: null, play() {} }), useHoldToRecord: () => ({ recording: false }), useChatMessages: () => ({ messages: [], load, again() {} }),
-    setActiveChat() {}, onCloseChats: () => () => {}, trNow, isRtlNow: () => true,
+    auth: signedIn.auth, useStickToEnd: () => ({}), useVoicePlayer: () => ({ playingId: null, play() {} }), useHoldToRecord: () => ({ recording: false }), useChatMessages: () => ({ messages, load, again() {} }),
+    setActiveChat() {}, onCloseChats: () => () => {}, trNow, isRtlNow: () => true, chatImageUri: (m) => m.imageBase64,
   }), { cleaner: { uid: 'x', name: 'דנה' }, visible: true, onClose() {} });
-  const empty = draw('ready');
+}
+
+test('the chat window of the home screen: no greeting in the provider\'s name that she never wrote', () => {
+  const empty = chatWindow('ready');
   assert.ok(empty.says(he.chatEmptyHint));
   assert.equal(empty.all().some((e) => e.props.style?.some?.((s) => /^bubble/.test(s?.is))), false, 'no bubble');
   assert.equal(empty.texts().some((x) => x.includes(he.greetingPrefix || 'שלום')), false);
-  assert.equal(draw('failed').all().filter((e) => e.type === 'ListNotLoaded').length, 1);
+  assert.equal(chatWindow('failed').all().filter((e) => e.type === 'ListNotLoaded').length, 1);
+});
+
+test('an open photo goes with its chat, when a push of another one closes it', () => {
+  const rig = chatWindow('ready', [{ id: '1', fromUid: 'x', type: 'image', imageBase64: 'data:image/png;base64,AA' }]);
+  const photo = () => rig.all().find((e) => e.type === 'ChatPhotoViewer')?.props.uri;
+  rig.all().find((e) => e.type === 'TouchableOpacity' && elements(e.props.children).next().value?.type === 'Image').props.onPress();
+  rig.draw();
+  assert.equal(photo(), 'data:image/png;base64,AA');
+  rig.set({ cleaner: null, visible: false });
+  rig.set({ cleaner: { uid: 'y', name: 'אבי' }, visible: true });
+  assert.equal(photo(), null, 'it came up over the next chat');
 });
 
 // ── The list of conversations, drawn ────────────────────────────────────────
@@ -509,4 +536,321 @@ test('whose name: the profile\'s; with no profile only a deleted account\'s sign
   assert.equal(chatNameOf('a', null, bookingSlot.GONE_NAME), bookingSlot.GONE_NAME);
   assert.equal(chatNameOf('bot_3', null, 'מיכל'), 'מיכל');
   assert.equal(chatNameOf('7', null, 'מיכל'), 'מיכל');
+});
+
+// ── The other lists: the job board, the diary, the bookings ─────────────────
+
+/** Both lists of a screen, each spoken for by its path. */
+const lists = (d) => ({
+  say: (path, x) => d.on().filter((l) => l.path === path).forEach((l) => (x === 'error' ? l.error(new Error('no')) : l.next(x))),
+  asked: (path) => d.listeners.filter((l) => l.path === path).length,
+});
+const EMPTY = answer([]);
+const EMPTY_COPY = answer([], { cache: true });
+const waiting = (rig) => rig.all().some((e) => e.type === 'ActivityIndicator');
+const lostLine = (rig) => rig.all().find((e) => e.type === 'ListNotLoaded');
+
+/** The board's own lines out of the home screen: what it holds, its listeners, and what stands in the place of an empty list. */
+function board() {
+  const home = read('app/home.tsx');
+  const state = cut(home, 'const [openBookings, setOpenBookings] = useState', "? 'wait' : 'ready';", 'what the board holds');
+  const listen = cut(home, "useEffect(() => {\n    if (myRole !== 'cleaner') { setOpenBookings([]);", '}, [myRole, boardTries]);', 'its listeners');
+  const empty = cut(home, 'ListEmptyComponent={visitor &&', '\n          )}\n', 'the empty list').replace('ListEmptyComponent={', '').replace(/\}\s*$/, '');
+  const d = database();
+  const rig = mount((hooks) => screenPart(`function Board() { ${state} ${listen} return <View>{${empty}}</View>; }`, 'Board', {
+    ...hooks, ...d.firestore, ...signedIn, ...Object.fromEntries(['View', 'T', 'ActivityIndicator', 'ListNotLoaded', 'VisitorListFailed'].map((k) => [k, k])),
+    visitor: false, pub: { cleaners: [] }, whenOn: false, myRole: 'cleaner', t: he, s: styles(), C: colors, listWatch: listLoad.listWatch, shapeJob: (x) => x, releasedByMe: () => false, logError() {}, router: {}, trNow, emptyReasons: () => [],
+  }), {});
+  return Object.assign(rig, lists(d), { d });
+}
+const JOBS = 'bookings', URGENT = 'urgentRequests';
+
+test('the job board: "no jobs" only once the server answered for both of its lists', (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const rig = board();
+  const seen = () => { rig.draw(); return [waiting(rig), !!lostLine(rig), rig.says(he.noJobsTitle)]; };
+  assert.deepEqual(seen(), [true, false, false], 'before any answer');
+  rig.say(JOBS, EMPTY_COPY);
+  rig.say(URGENT, EMPTY);
+  assert.deepEqual(seen(), [true, false, false], 'on the word of the empty copy');
+  ctx.mock.timers.tick(LIST_WAIT_MS);
+  assert.deepEqual(seen(), [false, true, false]);
+  // The answer that came late replaces it by itself.
+  rig.say(JOBS, EMPTY);
+  assert.deepEqual(seen(), [false, false, true]);
+  // An error, and "try again" listens anew: the old listener is dead.
+  rig.say(URGENT, 'error');
+  assert.deepEqual(seen(), [false, true, false]);
+  lostLine(rig).props.onAgain();
+  assert.deepEqual(seen(), [true, false, false]);
+  assert.deepEqual([rig.asked(JOBS), rig.asked(URGENT), rig.d.on().length], [2, 2, 2]);
+  rig.say(JOBS, EMPTY); rig.say(URGENT, EMPTY);
+  assert.deepEqual(seen(), [false, false, true]);
+  rig.leave();
+  assert.equal(rig.d.on().length, 0);
+});
+
+/** The whole diary screen. `d.line`: what a write waits for. */
+function diary(users = {}) {
+  const d = saves(users);
+  const alerts = [];
+  const rig = mount((hooks) => {
+    const react = { __esModule: true, default: { Fragment: 'Fragment' }, ...hooks, useMemo: (f) => f() };
+    const Alert = { alert: (...a) => alerts.push(a) };
+    return loadLib('app/diary.tsx', {
+      react, 'react-native': parts({ Alert, Platform: { OS: 'ios' }, PixelRatio: { getFontScale: () => 1 } }), 'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
+      'expo-router': { useRouter: () => ({ push() {}, back() {} }), useLocalSearchParams: () => ({}) }, 'firebase/firestore': d.firestore, '../lib/firebase': signedIn,
+      '../lib/HeaderButton': { __esModule: true, default: 'HeaderButton' }, '../lib/DirTextInput': { __esModule: true, default: 'TextInput' }, '../lib/logError': { logError() {} },
+      '../lib/listLoad': listLoad, '../lib/ListNotLoaded': { ListNotLoaded: 'ListNotLoaded' }, '../lib/sendOrSay': sendOrSay(Alert),
+      '../lib/LanguageContext': { T: 'T', useLanguage: () => ({ t: he, lang: 'he', textScale: 1 }), useAppColors: () => colors }, '../lib/trNow': { trNow, trLang: () => 'he' },
+      '../lib/jobUtils': { formatJobDate: (x) => x }, '../lib/useNow': { useNow: () => Date.now() }, '../lib/workDiary': workDiary, '../lib/retention': retention, '../lib/freeSlots': freeSlots, '../lib/docShape': docShape,
+      '../lib/settleWords': settleWords, '../lib/topInset': { topInset: () => 0 }, '../lib/rooms': rooms, '../lib/FreeSlotSheet': {}, '../lib/buttonStyles': { BTN: {} },
+    }).default;
+  }, {});
+  return Object.assign(rig, lists(d), { d, alerts, words: () => rig.texts().join(' | ') });
+}
+const BLOCKS = 'users/me/diary';
+
+test('the diary: "no jobs on this day" only when her jobs and her blocks have both answered', (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const rig = diary();
+  const seen = () => { rig.draw(); return [lostLine(rig) ? lostLine(rig).props.text ?? 'all' : '', rig.says(he.diaryNothingDay)]; };
+  assert.deepEqual(seen(), ['', false], 'before any answer');
+  rig.say(BLOCKS, EMPTY);
+  rig.say(JOBS, EMPTY_COPY);
+  assert.deepEqual(seen(), ['', false], 'on the word of the empty copy');
+  ctx.mock.timers.tick(LIST_WAIT_MS);
+  assert.deepEqual(seen(), ['all', false]);
+  rig.say(JOBS, EMPTY);
+  assert.deepEqual(seen(), ['', true]);
+  // Only the blocks: in the words that are about them.
+  rig.say(BLOCKS, 'error');
+  assert.deepEqual(seen(), [he.diaryLoadError, false]);
+  lostLine(rig).props.onAgain();
+  rig.draw();
+  assert.equal(rig.asked(BLOCKS), 2);
+  rig.say(BLOCKS, EMPTY); rig.say(JOBS, EMPTY);
+  assert.deepEqual(seen(), ['', true]);
+  rig.leave();
+});
+
+/** The bookings of the profile screen: their listeners, and the two tabs as they are drawn. */
+function bookingsTabs(isCleaner) {
+  const profile = read('app/profile.tsx');
+  const state = cut(profile, 'const [clientBksState,', 'const [incomingBks,  setIncomingBks]  = useState<any[]>([]);', 'what the lists hold');
+  const listen = cut(profile, 'useEffect(() => {\n    if (!uid) return;\n    setClientBksState', '}, [uid, bksTries]);', 'their listeners');
+  const draw = cut(profile, '{(() => {\n            // מה שאף אחד', '\n          })()}', 'the tabs').replace(/^\{/, '').replace(/\}$/, '');
+  const d = database();
+  const details = [];
+  const rig = mount((hooks) => screenPart(`function Tabs() { ${state} const detailsSeqRef = useRef({ client: 0, cleaner: 0 }); ${listen} return ${draw}; }`, 'Tabs', {
+    ...hooks, ...d.firestore, db: {}, uid: 'me', isCleaner, listWatch: listLoad.listWatch, shapeJob: (x) => x, replacedByEdit: () => false, logError() {},
+    withBookingDetails: async (x) => { details.push(x.length); return x; }, migrateOpenJobDetails: async () => {}, healJobTown: async () => {}, needsPhoneBackfill: () => false,
+    bookingTabs: (all) => ({ active: all.filter((b) => b.status !== 'done'), history: all.filter((b) => b.status === 'done') }), pastAndOver: () => false, unansweredPast: () => false,
+    bookingsTab: 'active', setBookingsTab() {}, collapseSeries: (x) => ({ shown: x, strips: new Map() }), urgentWait: null, jumpToBookings() {}, showWanted() {}, setActiveBookingDetail() {}, renderBookingCard: (b) => ({ type: 'Card', props: { id: b.id } }),
+    ...Object.fromEntries(['View', 'T', 'TouchableOpacity', 'ActivityIndicator', 'ListNotLoaded', 'BlockedHoursLine'].map((k) => [k, k])), React: { Fragment: 'Fragment' }, s: styles(), t: he, C: colors, openBookingId: '',
+  }), {});
+  return Object.assign(rig, lists(d), { d, details });
+}
+
+test('"my bookings", the client\'s and the provider\'s: "none" and a 0 only on the word of the server', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const isCleaner of [false, true]) {
+    const rig = bookingsTabs(isCleaner);
+    const seen = () => { rig.draw(); return [waiting(rig), !!lostLine(rig), rig.says(he.noActiveCleanings), rig.texts().some((x) => x.includes('(0)'))]; };
+    assert.deepEqual(seen(), [true, false, false, false], 'before any answer');
+    rig.say(JOBS, EMPTY_COPY);
+    assert.deepEqual(seen(), [true, false, false, false], 'on the word of the empty copy');
+    ctx.mock.timers.tick(LIST_WAIT_MS);
+    assert.deepEqual(seen(), [false, true, false, false]);
+    assert.equal(rig.says(he.error), false, 'a bare "error" stood there');
+    rig.say(JOBS, EMPTY);
+    assert.deepEqual(seen(), [false, false, true, true]);
+    // An error, and "try again" asks for the bookings alone.
+    rig.say(JOBS, 'error');
+    assert.deepEqual(seen(), [false, true, false, false]);
+    const before = rig.d.listeners.length;
+    lostLine(rig).props.onAgain();
+    assert.deepEqual(seen(), [true, false, false, false]);
+    assert.deepEqual([rig.d.listeners.length, rig.d.on().length], [before + 2, 2]);
+    // What is on screen stays, whatever happens to the line; an answer that changes nothing reads nothing again.
+    rig.say(JOBS, answer([{ id: 'b1', status: 'confirmed' }]));
+    await rig.answered();
+    const reads = rig.details.length;
+    rig.say(JOBS, answer([{ id: 'b1', status: 'confirmed' }], { news: [] }));
+    assert.equal(rig.details.length, reads);
+    rig.say(JOBS, 'error');
+    rig.draw();
+    assert.deepEqual([!!lostLine(rig), rig.all().some((e) => e.type === 'Card')], [false, true]);
+    rig.leave();
+  }
+});
+
+// ── A save with no connection ───────────────────────────────────────────────
+
+/** The database of above, whose writes wait for `d.line`. */
+function saves(users = {}) {
+  const d = database(users);
+  let n = 0;
+  const write = async (kind, ref, data) => { d.writes.push([kind, ref, data]); await d.line; };
+  Object.assign(d.firestore, {
+    doc: (a, ...p) => (p.length ? p.join('/') : `${a}/new${++n}`),
+    updateDoc: (r, x) => write('update', r, x), setDoc: (r, x) => write('set', r, x), deleteDoc: (r) => write('delete', r), deleteField: () => null,
+    addDoc: async (c, x) => { await write('add', c, x); return { id: 'new' }; },
+    writeBatch: () => { const w = []; return { set: (r, x) => w.push(['set', r, x]), delete: (r) => w.push(['delete', r]), commit: async () => { d.writes.push(...w); await d.line; } }; },
+  });
+  d.hold = () => { let go; d.line = new Promise((yes) => { go = yes; }); return () => { d.line = undefined; go(); }; };
+  return d;
+}
+const sendOrSay = (Alert) => loadLib('lib/sendOrSay.ts', { 'react-native': { Alert }, './slowAnswer': slowAnswer, './statusChange': { SAVE_WAIT_MS }, './trNow': { trNow } });
+
+test('the diary: a block that waits for a connection says so once, the button off, and a late answer closes its own form only', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const rig = diary();
+  rig.say(BLOCKS, EMPTY); rig.say(JOBS, EMPTY);
+  const add = `＋ ${he.diaryAddBlockBtn}`;
+  const open = () => rig.all().find((e) => e.type === 'Modal').props.visible;
+  const saveBtn = () => rig.all().find((e) => e.type === 'TouchableOpacity' && [he.diarySaveOneBlock, '…'].includes(wordsOf(e.props.children)));
+  const go = rig.d.hold();
+  rig.press(add);
+  saveBtn().props.onPress();
+  rig.draw();
+  assert.equal(rig.alerts.length, 0);
+  ctx.mock.timers.tick(SAVE_WAIT_MS);
+  assert.deepEqual(rig.alerts, [['', he.saveNoNet]]);
+  assert.equal(saveBtn().props.disabled, true);
+  // Closed, and another one opened: the late answer leaves it, and its button is on again.
+  rig.press(he.cancel);
+  assert.equal(open(), false);
+  rig.press(add);
+  saveBtn().props.onPress();
+  assert.equal(rig.d.writes.length, 1, 'nothing is written twice');
+  go();
+  await rig.answered();
+  assert.deepEqual([open(), saveBtn().props.disabled], [true, false]);
+  saveBtn().props.onPress();
+  await rig.answered();
+  assert.deepEqual([open(), rig.d.writes.length, rig.alerts.length], [false, 2, 1]);
+  rig.leave();
+});
+
+test('the diary: "delete" and "free this date" of a block wait as the save does, one at a time', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const rig = diary();
+  const today = workDiary.todayYmd(new Date());
+  rig.say(BLOCKS, answer([{ id: 'e1', date: today, startTime: '10:00', hours: 3, repeat: 'weekly', skip: [], notes: 'חוג' }]));
+  rig.say(JOBS, EMPTY);
+  rig.draw();
+  rig.all().find((e) => e.props.onPress && wordsOf(e.props.children).includes('חוג')).props.onPress();
+  rig.draw();
+  const skip = he.diarySkipOne.replace('{date}', today);
+  const go = rig.d.hold();
+  rig.press(skip);
+  ctx.mock.timers.tick(SAVE_WAIT_MS);
+  assert.deepEqual(rig.alerts, [['', he.saveNoNet]]);
+  assert.deepEqual([rig.button(skip).props.disabled, rig.button(he.diaryDelete).props.disabled], [true, true]);
+  rig.button(he.diaryDelete).props.onPress();
+  assert.deepEqual([rig.alerts.length, rig.d.writes.length], [1, 1]);
+  go();
+  await rig.answered();
+  assert.equal(rig.all().find((e) => e.type === 'Modal').props.visible, false);
+  rig.leave();
+});
+
+test('free hours: said once, the button off until it is saved', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const d = saves();
+  const alerts = [];
+  const Alert = { alert: (...a) => alerts.push(a) };
+  const rig = mount((hooks) => loadLib('lib/FreeSlotSheet.tsx', {
+    react: { __esModule: true, default: {}, ...hooks, useMemo: (f) => f() }, 'react-native': parts({ Alert }), 'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
+    'firebase/firestore': d.firestore, './firebase': signedIn, './HeaderButton': { __esModule: true, default: 'HeaderButton' }, './trNow': { isRtlNow: () => true }, './logError': { logError() {} }, './sendOrSay': sendOrSay(Alert),
+    './LanguageContext': { T: 'T', useLanguage: () => ({ t: he }), useAppColors: () => colors }, './buttonStyles': { BTN: {} }, './freeSlots': freeSlots,
+  }).default, { visible: true, onClose() {}, uid: 'me', mine: null });
+  const publish = he.freePublish.replace('{n}', '1');
+  const go = d.hold();
+  rig.press(publish);
+  ctx.mock.timers.tick(SAVE_WAIT_MS);
+  assert.deepEqual(alerts, [['', he.saveNoNet]]);
+  assert.equal(rig.button('…').props.disabled, true);
+  rig.button('…').props.onPress();
+  assert.equal(d.writes.length, 1);
+  go();
+  await rig.answered();
+  assert.equal(rig.button(publish).props.disabled, false);
+  // Taking one off as well.
+  rig.set({ mine: { freeSlots: [d.writes[0][2].freeSlots[0]] } });
+  const back = d.hold();
+  rig.press(he.freeDelete);
+  alerts.at(-1)[2][1].onPress();
+  rig.draw();
+  ctx.mock.timers.tick(SAVE_WAIT_MS);
+  assert.deepEqual([alerts.at(-1), rig.button(he.freeDelete).props.disabled, d.writes.length], [['', he.saveNoNet], true, 2]);
+  back();
+  await rig.answered();
+  assert.equal(rig.button(he.freeDelete).props.disabled, false);
+  rig.leave();
+});
+
+test('a report, an insurance claim, the profile photo and the identity photo: each says that it waits, and ends as ever', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const [home, profile] = [read('app/home.tsx'), read('app/profile.tsx')];
+  const until = '\n  };';
+  const cases = [
+    [home, 'const handleSendReport = async () => {', 'handleSendReport', [], 'setReportSending'],
+    [profile, 'const handleSendReport = async () => {', 'handleSendReport', [], 'setReportSending'],
+    [profile, 'const handleInsuranceSubmit = async () => {', 'handleInsuranceSubmit', [], 'setInsuranceSending'],
+    [profile, 'const saveAvatar = async (', 'saveAvatar', ['file:x'], 'setUploading'],
+    [profile, 'const saveIdPhoto = async (', 'saveIdPhoto', ['file:x'], 'setIdSending'],
+  ];
+  for (const [src, from, name, args, flag] of cases) {
+    const d = saves();
+    const alerts = [];
+    const busy = [];
+    const Alert = { alert: (...a) => alerts.push(a) };
+    const lines = cut(src, from, until, name);
+    const setters = Object.fromEntries((lines.match(/\bset(?!Doc\b)[A-Z]\w*/g) ?? []).map((k) => [k, k === flag ? (x) => busy.push(x) : () => {}]));
+    const run = screenPart(lines, name, {
+      ...setters, ...d.firestore, ...signedIn, ...sendOrSay(Alert), Alert, t: he, lang: 'he', uid: 'me', reportDesc: 'x', reportType: 'bug', reportTarget: '', insuranceMsg: 'x', bookings: [], userName: '', userPhone: '', idSending: false, LOCALE_MAP: {}, ADMIN_EMAIL: '',
+      notify: async () => {}, logError: assert.fail, Linking: { openURL: async () => {} }, savePhotoDoc: async () => { await d.line; }, idPhotoRef: () => 'id', ImageManipulator: { manipulateAsync: async () => ({ base64: 'AA' }), SaveFormat: {} },
+    });
+    const go = d.hold();
+    const sent = run(...args);
+    for (let i = 0; i < 12; i++) await null;
+    assert.deepEqual([busy, alerts], [[true], []], name);
+    ctx.mock.timers.tick(SAVE_WAIT_MS);
+    assert.deepEqual(alerts, [['', he.saveNoNet]], name);
+    go();
+    await sent;
+    assert.deepEqual(busy, [true, false], name);
+    assert.equal(alerts.some(([title]) => title === he.error), false, name);
+  }
+  assert.match(profile, /idSending \? \(\s*<ActivityIndicator/, 'the identity photo on its way is seen');
+});
+
+test('a regular cleaning called off, her hours kept: blocks that got no answer are taken back, and nothing is called off', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const src = cut(read('lib/SeriesUI.tsx'), 'export async function cancelSeriesVisits(', '\n}\n', 'the calling off').replace('export ', '');
+  const run = (d, server, pushed) => screenPart(src, 'cancelSeriesVisits', {
+    ...d.firestore, doc: (a, ...p) => (p.length ? { path: p.join('/'), id: p.at(-1) } : { path: `${a}/new`, id: 'new' }), ...within, db: {}, SAVE_WAIT_MS, DIARY_BLOCK_NAME: '-', newKey: () => 'k', logError() {}, notify: async (e) => { pushed.push(e); return server; }, calledOffBy: async () => false,
+  })({ seriesId: 's1', visits: [{ id: 'v1', bookingDate: '2027-01-05', startTime: '10:00', hours: 3 }], all: false, keep: true, forCleaner: true, uid: 'me' });
+  const settle = async () => { for (let i = 0; i < 20; i++) await null; };
+  // The blocks themselves got no answer.
+  let d = saves(); let pushed = [];
+  d.hold();
+  let out;
+  run(d, { ok: true }, pushed).then((x) => { out = x; });
+  await settle();
+  assert.equal(out, undefined);
+  ctx.mock.timers.tick(SAVE_WAIT_MS);
+  await settle();
+  assert.deepEqual([out, d.writes.map(([k]) => k), d.writes[1][1].path === d.writes[0][1].path, pushed], [false, ['set', 'delete'], true, []]);
+  // The server called nothing off, and the taking back gets no answer either: not without end.
+  d = saves(); pushed = []; out = undefined;
+  const never = () => { d.hold(); return { ok: false }; };
+  run(d, { get ok() { never(); return false; } }, pushed).then((x) => { out = x; });
+  await settle();
+  assert.deepEqual([out, d.writes.map(([k]) => k), pushed.length], [undefined, ['set', 'delete'], 1]);
+  ctx.mock.timers.tick(SAVE_WAIT_MS);
+  await settle();
+  assert.equal(out, false);
 });

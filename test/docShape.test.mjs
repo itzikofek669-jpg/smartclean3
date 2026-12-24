@@ -324,7 +324,7 @@ test('the admin screen reads reports through the shape, and the app writes a cla
     assert.doesNotMatch(read(f), /(onSnapshot|getDocs)\([^;]*'insuranceRequests'/, f);
   }
   const profile = read('app/profile.tsx');
-  const from = profile.indexOf("await addDoc(collection(db, 'insuranceRequests'), {");
+  const from = profile.indexOf("await sendOrSay(addDoc(collection(db, 'insuranceRequests'), {");
   assert.ok(from > 0);
   const claim = profile.slice(from, profile.indexOf('});', from));
   assert.match(claim, /clientName: String\(userName \?\? ''\),/);
@@ -336,7 +336,7 @@ test('the admin screen reads reports through the shape, and the app writes a cla
   // …and both report forms: text the user typed, and an ISO time.
   for (const f of ['app/profile.tsx', 'app/home.tsx']) {
     const src = read(f);
-    const at = src.indexOf("await addDoc(collection(db, 'reports'), {");
+    const at = src.indexOf("await sendOrSay(addDoc(collection(db, 'reports'), {");
     assert.ok(at > 0, f);
     const report = src.slice(at, src.indexOf('});', at));
     assert.match(report, /type: reportType,\s*target: reportTarget\.trim\(\),\s*description: reportDesc\.trim\(\),/, f);

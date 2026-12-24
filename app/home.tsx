@@ -151,6 +151,7 @@ import { useVoicePlayer } from '../lib/useVoicePlayer';
 import { onCloseChats } from '../lib/openChat';
 import { listWatch, type ListLoad } from '../lib/listLoad';
 import { withSlowNotice } from '../lib/slowAnswer';
+import { sendOrSay } from '../lib/sendOrSay';
 import { listAnswer } from '../lib/listAnswer';
 import { onUrgentNews, takeUrgentNews } from '../lib/urgentNews';
 import { homeAsk } from '../lib/homePlace';
@@ -4458,7 +4459,8 @@ function ChatModal({ cleaner, visible, onClose }: any) {
     setActiveChat(chatId);   // המשתמש בצ'אט הזה — לא להקפיץ פופ-אפ עליו
     // A push of another chat was tapped: this one goes first (lib/openChat).
     const off = onCloseChats(() => { onClose(); return true; });
-    return () => { off(); setActiveChat(null); };
+    // An open photo goes with its chat: it came up again over the next one.
+    return () => { off(); setActiveChat(null); setViewerUri(null); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatId, visible]);
 
@@ -5684,6 +5686,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // ── לוח עבודות פתוחות למנקה (הזמנות ללא מנקה + שידורים דחופים) ──────────────
   const [openBookings, setOpenBookings] = useState<any[]>([]);   // bookings: open==true, pending
   const [openUrgent,   setOpenUrgent]   = useState<any[]>([]);   // urgentRequests: status==open
+  // Is an empty board empty, or did one of its two lists not load (lib/listLoad)?
+  const [boardLoads,   setBoardLoads]   = useState<{ jobs: ListLoad; urgent: ListLoad }>({ jobs: 'wait', urgent: 'wait' });
+  const [boardTries,   setBoardTries]   = useState(0);
+  const boardLoad: ListLoad = [boardLoads.jobs, boardLoads.urgent].includes('failed') ? 'failed'
+    : [boardLoads.jobs, boardLoads.urgent].includes('wait') ? 'wait' : 'ready';
   const [hiddenJobIds, setHiddenJobIds] = useState<Set<string>>(new Set()); // "דחה" מקומי
   // התפקיד שכבר הקמנו עבורו את המאזינים, כדי שכתיבה למסמך המשתמש (busySlots,
   // emailVerified) לא תקים אותם מחדש בכל פעם.
@@ -7345,13 +7352,13 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     if (!reportDesc.trim()) return;
     setReportSending(true);
     try {
-      const report = await addDoc(collection(db, 'reports'), {
+      const report = await sendOrSay(addDoc(collection(db, 'reports'), {
         type: reportType,
         target: reportTarget.trim(),
         description: reportDesc.trim(),
         reportedBy: auth.currentUser?.uid || '',
         createdAt: new Date().toISOString(),
-      });
+      }));
       // The admins' phones ring; the report is saved either way (24.12.2026).
       void notify({ event: 'report_filed', reportId: report.id });
       Alert.alert('', t.reportSuccess);
@@ -8104,9 +8111,13 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   useEffect(() => {
     if (myRole !== 'cleaner') { setOpenBookings([]); setOpenUrgent([]); return; }
     const uid = auth.currentUser?.uid;
+    setBoardLoads({ jobs: 'wait', urgent: 'wait' });
+    const watchB = listWatch(jobs => setBoardLoads(l => ({ ...l, jobs })));
+    const watchU = listWatch(urgent => setBoardLoads(l => ({ ...l, urgent })));
     const unsubB = onSnapshot(
       query(collection(db, 'bookings'), where('open', '==', true), where('status', '==', 'pending')),
-      snap => setOpenBookings(
+      { includeMetadataChanges: true },
+      snap => { watchB.heard(snap); setOpenBookings(
         // The document's own id last, here and below: its client writes it, and a
         // stored `id` stood in for it — she took another job, or none (23.12.2026,
         // test/docIds.test.mjs).
@@ -8115,22 +8126,24 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           // the clock — not here, where it was judged once per snapshot.
           .filter(b => !b.cleanerId && b.clientUid !== uid)
           .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
-      ),
-      () => {},
+      ); },
+      err => { logError('home:boardJobs', err); watchB.lost(); },
     );
     const unsubU = onSnapshot(
       query(collection(db, 'urgentRequests'), where('status', '==', 'open')),
+      { includeMetadataChanges: true },
       snap => {
+        watchU.heard(snap);
         setOpenUrgent(
           snap.docs.map(d => ({ ...shapeJob(d.data() as any), id: d.id }))
             .filter(r => r.clientUid !== uid && !releasedByMe(r, uid))
             .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
         );
       },
-      () => {},
+      err => { logError('home:boardUrgent', err); watchU.lost(); },
     );
-    return () => { unsubB(); unsubU(); };
-  }, [myRole]);
+    return () => { watchB.stop(); watchU.stop(); unsubB(); unsubU(); };
+  }, [myRole, boardTries]);
 
   // עבודות מאוחדות ללוח (מסתירים "נדחו" מקומית)
   // עבודות דמה (בוטים) — רק במצב דמו, לבדיקות. נוצרות בערים אמיתיות.
@@ -8327,7 +8340,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     router.push({ pathname: '/messages', params: {
       openChatId: [me, clientUid].sort().join('_'),
       openOtherUid: clientUid,
-      // No word in place of a name: what goes here is saved in the thread, and stops the look for the real one.
+      // No word in place of a name: it stands over the chat until the real one is read.
       openOtherName: clientName || '',
     } });
   };
@@ -10091,7 +10104,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             ? <VisitorListFailed onRetry={pub.retry} onLogin={() => router.push('/login' as any)} />
             : visitor && pub.loading && pub.cleaners.length === 0
               ? <ActivityIndicator style={{ marginTop: 40 }} size="large" color={C.blue} />
-              : whenOn ? null : myRole === 'cleaner' ? (
+              : whenOn ? null : myRole === 'cleaner' && !openBookings.length && !openUrgent.length && boardLoad !== 'ready' ? (
+            // "No jobs" only on the word of the server (lib/listLoad).
+            boardLoad === 'wait' ? <ActivityIndicator style={{ marginTop: 50 }} size="large" color={C.blue} />
+              : <ListNotLoaded onAgain={() => setBoardTries(n => n + 1)} style={{ marginTop: 30 }} />
+          ) : myRole === 'cleaner' ? (
             <View style={{ alignItems: 'center', marginTop: 50, paddingHorizontal: 24 }}>
               <T style={[s.empty, { marginBottom: 6 }]}>{(t as any).noJobsTitle ?? 'אין עבודות זמינות כרגע'}</T>
               <T style={{ fontSize: 13, color: C.textSub, textAlign: 'center' }}>{(t as any).noJobsSub ?? 'ברגע שלקוח יפרסם ניקיון — הוא יופיע כאן'}</T>

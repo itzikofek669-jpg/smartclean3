@@ -31,6 +31,9 @@ import { db, auth } from '../lib/firebase';
 import HeaderButton from '../lib/HeaderButton';
 import TextInput from '../lib/DirTextInput';
 import { logError } from '../lib/logError';
+import { listWatch, type ListLoad } from '../lib/listLoad';
+import { ListNotLoaded } from '../lib/ListNotLoaded';
+import { sendOrSay } from '../lib/sendOrSay';
 import { useLanguage, useAppColors, T, type AppColors } from '../lib/LanguageContext';
 import { trNow, trLang } from '../lib/trNow';
 import { formatJobDate } from '../lib/jobUtils';
@@ -125,14 +128,13 @@ export default function DiaryScreen() {
 
   const [entries, setEntries] = useState<DiaryEntry[]>([]);
   const [appJobs, setAppJobs] = useState<any[]>([]);
-  // The first answer for each, failed or not: the day view waits for both
-  // before it scrolls to the day's first item (dayFocus below).
-  const [entriesIn, setEntriesIn] = useState(false);
-  const [jobsIn, setJobsIn] = useState(false);
+  // Are there none, or did they not load (lib/listLoad)?
+  const [entriesLoad, setEntriesLoad] = useState<ListLoad>('wait');
+  const [jobsLoad, setJobsLoad] = useState<ListLoad>('wait');
+  const [tries, setTries] = useState(0);
   const [me, setMe] = useState<any>(null);
   // Her own document: the free windows she published come from it.
   const [meIn, setMeIn] = useState(false);
-  const [loadError, setLoadError] = useState(false);
   const [form, setForm] = useState<Form | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
@@ -143,13 +145,18 @@ export default function DiaryScreen() {
 
   useEffect(() => {
     if (!uid) return;
+    setEntriesLoad('wait');
+    setJobsLoad('wait');
+    const watchE = listWatch(setEntriesLoad);
+    const watchJ = listWatch(setJobsLoad);
     const unsubs = [
-      onSnapshot(collection(db, 'users', uid, 'diary'),
-        snap => { setLoadError(false); setEntries(snap.docs.map(d => ({ ...(d.data() as any), id: d.id }))); setEntriesIn(true); },
-        err => { logError('diary:entries', err); setLoadError(true); setEntriesIn(true); }),
-      onSnapshot(query(collection(db, 'bookings'), where('cleanerId', '==', uid)),
-        snap => { setAppJobs(snap.docs.map(d => ({ ...(shapeJob(d.data()) as any), id: d.id }))); setJobsIn(true); },
-        err => { logError('diary:bookings', err); setJobsIn(true); }),
+      watchE.stop, watchJ.stop,
+      onSnapshot(collection(db, 'users', uid, 'diary'), { includeMetadataChanges: true },
+        snap => { watchE.heard(snap); setEntries(snap.docs.map(d => ({ ...(d.data() as any), id: d.id }))); },
+        err => { logError('diary:entries', err); watchE.lost(); }),
+      onSnapshot(query(collection(db, 'bookings'), where('cleanerId', '==', uid)), { includeMetadataChanges: true },
+        snap => { watchJ.heard(snap); setAppJobs(snap.docs.map(d => ({ ...(shapeJob(d.data()) as any), id: d.id }))); },
+        err => { logError('diary:bookings', err); watchJ.lost(); }),
       // Her own document, as the home screen reads it (lib/docShape
       // shapeOwnProfile, 23.12.2026): the public half, as any other profile.
       // Its owner writes it, and this was the last listener on it that read
@@ -161,7 +168,9 @@ export default function DiaryScreen() {
       }, err => { logError('diary:me', err); setMeIn(true); }),
     ];
     return () => unsubs.forEach(u => u());
-  }, [uid]);
+  }, [uid, tries]);
+  // "No jobs on this day" only when both have answered.
+  const allIn = jobsLoad === 'ready' && entriesLoad === 'ready';
 
   // Her "התפנה לי מקום" windows still on offer, beside the jobs (lib/freeSlots).
   const freeActive = useMemo(
@@ -191,15 +200,20 @@ export default function DiaryScreen() {
   const blankRow = (date: string): DiaryBlockRow => ({ days: [Math.max(0, weekdayOf(date))], start: '09:00', end: '12:00' });
   // A new form's rows follow the date (rowsFollowingDate); an edit has no days.
   const moveDate = (f: Form, date: string): Form => ({ ...f, date, rows: f.id ? f.rows : rowsFollowingDate(f.rows, f.date, date) });
+  // Which opening of the form it is: a save that waited for a connection closes its
+  // own form, and not another one opened since.
+  const formNo = useRef(0);
   // Once by default: a block that repeats every week is chosen, not stumbled into.
   const openNew = (date = sel < today ? today : sel, row?: DiaryBlockRow) => {
     setFormError('');
+    formNo.current += 1;
     setForm({ id: '', occurrence: '', date, rows: [row ?? blankRow(date)], repeat: 'once', skip: [], noteWas: '' });
   };
   const openEdit = (it: DiaryItem) => {
     const e = entries.find(x => x.id === it.visit?.entryId);
     if (!e) return;
     setFormError('');
+    formNo.current += 1;
     const start = e.startTime;
     // Its line on one line, as its title reads it: notes from before 9.12 may
     // run over several.
@@ -233,8 +247,16 @@ export default function DiaryScreen() {
   // What the form would save, as the button counts it and the line under it lists it.
   const planned = useMemo(() => (form && !form.id ? diaryBlocksFromRows(form.rows, form.date, form.repeat) : null), [form]);
 
+  const thisForm = () => {
+    const mine = formNo.current;
+    return {
+      closeIt: () => { if (formNo.current === mine) setForm(null); },
+      sayFailed: () => { if (formNo.current === mine) setFormError(failed); },
+    };
+  };
   const save = async () => {
     if (!form || saving || !uid) return;
+    const { closeIt, sayFailed } = thisForm();
     if (form.id) {
       // One block changed. Only its own fields: an entry from before 9.12 keeps
       // its client fields (updateDoc merges), shown as they were and never asked for.
@@ -252,9 +274,9 @@ export default function DiaryScreen() {
       if (problem) { setFormError(problemText(problem)); return; }
       setSaving(true);
       try {
-        await updateDoc(doc(db, 'users', uid, 'diary', form.id), { ...entry, updatedAt: new Date().toISOString() } as any);
-        setForm(null);
-      } catch (err) { logError('diary:save', err); setFormError(failed); }
+        await sendOrSay(updateDoc(doc(db, 'users', uid, 'diary', form.id), { ...entry, updatedAt: new Date().toISOString() } as any));
+        closeIt();
+      } catch (err) { logError('diary:save', err); sayFailed(); }
       finally { setSaving(false); }
       return;
     }
@@ -276,10 +298,10 @@ export default function DiaryScreen() {
           // Under the dash name, so builds from before 9.12 still publish its hours (lib/workDiary).
           batch.set(refs[i + k], { ...entry, clientName: DIARY_BLOCK_NAME, createdAt: now, updatedAt: now });
         });
-        await batch.commit();
+        await sendOrSay(batch.commit());
         written = Math.min(plan.entries.length, i + 400);
       }
-      setForm(null);
+      closeIt();
     } catch (err) {
       logError('diary:save', err);
       // All or none: a later batch failing left the earlier ones written, and
@@ -287,36 +309,44 @@ export default function DiaryScreen() {
       for (let i = 0; i < written; i += 400) {
         const undo = writeBatch(db);
         refs.slice(i, Math.min(written, i + 400)).forEach(r => undo.delete(r));
-        await undo.commit().catch(e => logError('diary:undo', e));
+        // Not waited for: it goes out after what it takes back, whenever that is.
+        undo.commit().catch(e => logError('diary:undo', e));
       }
-      setFormError(failed);
+      sayFailed();
     } finally {
       setSaving(false);
     }
   };
 
   const remove = () => {
-    if (!form?.id || !uid) return;
+    if (!form?.id || saving || !uid) return;
+    const { closeIt, sayFailed } = thisForm();
     Alert.alert('', tt.diaryDeleteConfirm ?? 'למחוק את החסימה? אם היא חוזרת — היא תימחק בכל השבועות.', [
       { text: t.cancel, style: 'cancel' },
       {
         text: tt.diaryDelete ?? 'מחיקה', style: 'destructive', onPress: async () => {
-          try { await deleteDoc(doc(db, 'users', uid, 'diary', form.id)); setForm(null); }
-          catch (err) { logError('diary:delete', err); setFormError(failed); }
+          setSaving(true);
+          try { await sendOrSay(deleteDoc(doc(db, 'users', uid, 'diary', form.id))); closeIt(); }
+          catch (err) { logError('diary:delete', err); sayFailed(); }
+          finally { setSaving(false); }
         },
       },
     ]);
   };
 
   const skipOne = async () => {
-    if (!form?.id || !form.occurrence || !uid) return;
+    if (!form?.id || !form.occurrence || saving || !uid) return;
+    const { closeIt, sayFailed } = thisForm();
+    setSaving(true);
     try {
       // The list written whole, past dates dropped — it never reaches the cap.
-      await updateDoc(doc(db, 'users', uid, 'diary', form.id), { skip: prunedSkip(form.skip, today, form.occurrence), updatedAt: new Date().toISOString() });
-      setForm(null);
+      await sendOrSay(updateDoc(doc(db, 'users', uid, 'diary', form.id), { skip: prunedSkip(form.skip, today, form.occurrence), updatedAt: new Date().toISOString() }));
+      closeIt();
     } catch (err) {
       logError('diary:skip', err);
-      setFormError(failed);
+      sayFailed();
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -411,7 +441,7 @@ export default function DiaryScreen() {
   // on a phone that scrolled them off the top each time, and the next day was
   // a scroll back up away (review, 21.12.2026). Not again each minute as "now"
   // moves, or a reader scrolling the day is pulled back.
-  const loaded = jobsIn && entriesIn && meIn;
+  const loaded = allIn && meIn;
   const focusTop = dayFocus?.top ?? null;
   const focusBottom = dayFocus?.bottom ?? null;
   useEffect(() => {
@@ -719,8 +749,9 @@ export default function DiaryScreen() {
           <T style={{ fontSize: 12, color: C.textSub, textAlign: 'center', lineHeight: 18 }}>{tt.diaryAddHint ?? 'רק אתה רואה את החסימות. בשעות האלה לקוחות לא יוכלו להזמין אותך.'}</T>
         </View>
 
-        {loadError && (
-          <T style={{ fontSize: 13, color: C.error, textAlign: 'right' }}>{tt.diaryLoadError ?? 'לא הצלחנו לטעון את השעות החסומות. בדקו את החיבור ונסו שוב.'}</T>
+        {(jobsLoad === 'failed' || entriesLoad === 'failed') && (
+          <ListNotLoaded text={jobsLoad === 'failed' ? undefined : tt.diaryLoadError ?? 'לא הצלחנו לטעון את השעות החסומות. בדקו את החיבור ונסו שוב.'}
+            onAgain={() => setTries(n => n + 1)} />
         )}
 
         <View style={[card, { gap: 12 }]} onLayout={e => { cardY.current = e.nativeEvent.layout.y; applyFocus(); }}>
@@ -756,7 +787,7 @@ export default function DiaryScreen() {
           <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6 }}>
             {chips.length ? chips.map(c => (
               <T key={c.key} style={{ backgroundColor: c.bg, color: c.fg, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, fontSize: 12, fontWeight: '800', overflow: 'hidden' }}>{c.text}</T>
-            )) : (
+            )) : allIn && (
               <T style={{ fontSize: 13, color: C.textSub }}>{view === 'day' ? (tt.diaryNothingDay ?? 'אין עבודות ביום הזה') : (tt.diaryNothingRange ?? 'אין עבודות בתקופה הזו')}</T>
             )}
           </View>
@@ -885,14 +916,14 @@ export default function DiaryScreen() {
                   </TouchableOpacity>
                   {!!plannedLine && <T style={{ fontSize: 12, color: C.textSub, textAlign: 'center', lineHeight: 18 }}>{plannedLine}</T>}
                   {!!form.id && form.repeat !== 'once' && !!form.occurrence && (
-                    <TouchableOpacity accessibilityRole="button" onPress={skipOne} style={{ ...BTN, borderWidth: 1.5, borderColor: C.blueBorder }}>
+                    <TouchableOpacity accessibilityRole="button" disabled={saving} onPress={skipOne} style={{ ...BTN, opacity: saving ? 0.5 : 1, borderWidth: 1.5, borderColor: C.blueBorder }}>
                       <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, textAlign: 'center' }}>
                         {String(tt.diarySkipOne ?? 'לשחרר רק את {date}').replace('{date}', formatJobDate(form.occurrence))}
                       </T>
                     </TouchableOpacity>
                   )}
                   {!!form.id && (
-                    <TouchableOpacity accessibilityRole="button" onPress={remove} style={{ paddingVertical: 12, alignItems: 'center' }}>
+                    <TouchableOpacity accessibilityRole="button" disabled={saving} onPress={remove} style={{ opacity: saving ? 0.5 : 1, paddingVertical: 12, alignItems: 'center' }}>
                       <T style={{ fontSize: 14, fontWeight: '800', color: C.error, textAlign: 'center' }}>{tt.diaryDelete ?? 'מחיקה'}</T>
                     </TouchableOpacity>
                   )}

@@ -12,6 +12,7 @@ import { db } from './firebase';
 import HeaderButton from './HeaderButton';
 import { isRtlNow } from './trNow';
 import { logError } from './logError';
+import { sendOrSay } from './sendOrSay';
 import { useLanguage, useAppColors, T } from './LanguageContext';
 import { BTN } from './buttonStyles';
 import {
@@ -118,7 +119,7 @@ export default function FreeSlotSheet({ visible, onClose, uid, mine }: {
     setSaving(true);
     try {
       // Written whole: what is taken or over drops out with this save.
-      await updateDoc(doc(db, 'users', uid), { freeSlots: [...others, slot] });
+      await sendOrSay(updateDoc(doc(db, 'users', uid), { freeSlots: [...others, slot] }));
       setDraft(null);
       setError('');
     } catch (err) {
@@ -130,16 +131,20 @@ export default function FreeSlotSheet({ visible, onClose, uid, mine }: {
   };
 
   const remove = (f: FreeSlot) => {
+    if (saving) return;
     Alert.alert('', tt.freeDeleteConfirm ?? 'להסיר את המקום הפנוי מהפרסום?', [
       { text: t.cancel, style: 'cancel' },
       {
         text: tt.freeDelete ?? 'הסרה', style: 'destructive', onPress: async () => {
+          setSaving(true);
           try {
-            await updateDoc(doc(db, 'users', uid), { freeSlots: active.filter((x) => x.id !== f.id) });
+            await sendOrSay(updateDoc(doc(db, 'users', uid), { freeSlots: active.filter((x) => x.id !== f.id) }));
             if (draft?.id === f.id) setDraft(null);
           } catch (err) {
             logError('freeSlots:remove', err);
             setError(tt.freeSaveFailed ?? 'הפרסום נכשל. בדקו את החיבור ונסו שוב.');
+          } finally {
+            setSaving(false);
           }
         },
       },
@@ -156,7 +161,7 @@ export default function FreeSlotSheet({ visible, onClose, uid, mine }: {
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={tt.freeEdit ?? 'עריכה'} onPress={() => { setError(''); setDraft({ ...f }); }} hitSlop={8}>
             <T style={{ fontSize: 13, fontWeight: '800', color: FREE_TEAL_TEXT, textAlign: 'center' }}>{tt.freeEdit ?? 'עריכה'}</T>
           </TouchableOpacity>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={tt.freeDelete ?? 'הסרה'} onPress={() => remove(f)} hitSlop={8}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={tt.freeDelete ?? 'הסרה'} disabled={saving} onPress={() => remove(f)} hitSlop={8} style={{ opacity: saving ? 0.5 : 1 }}>
             <T style={{ fontSize: 13, fontWeight: '800', color: '#B91C1C', textAlign: 'center' }}>{tt.freeDelete ?? 'הסרה'}</T>
           </TouchableOpacity>
         </View>
