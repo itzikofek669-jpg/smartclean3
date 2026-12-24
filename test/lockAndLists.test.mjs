@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { loadLib, mount, parts } from './drawn.mjs';
+import { loadLib, mount, parts, screenPart } from './drawn.mjs';
 import { cut } from './miniReact.mjs';
 import { cityFromAddress } from '../.tsbuild/cityFromAddress.mjs';
 import { CITY_COORDS } from '../.tsbuild/jobUtils.mjs';
@@ -87,6 +87,59 @@ test('the admin\'s list: an expired request has its word, its colour and its fil
   assert.deepEqual(Object.keys(table('STATUS_COLORS')).sort(), Object.keys(table('STATUS_LABELS')).sort());
   assert.match(a, /\{Object\.entries\(STATUS_LABELS\)\.map\(\(\[key, label\]\) => \{/, 'the filters are those words');
   assert.match(a, /\{b\.status !== 'cancelled' && b\.status !== 'done' && b\.status !== 'expired' && \(/);
+});
+
+test('the admin\'s message to everybody is asked first, with its text and the number it goes to; a blocked account is not in it', async () => {
+  const src = cut(read('app/admin.tsx'), '  const pushTo = ', '\n      setPushSending(false);\n    }\n  };\n', 'the message to everybody');
+  const on = (over = {}) => {
+    const told = []; const sent = [];
+    const env = {
+      users: [{ uid: 'u1' }, { uid: 'u2', blocked: false }, { uid: 'u3', blocked: true }, { uid: 'u4' }],
+      pushTitle: ' עדכון ', pushBody: 'מחר אין שירות', Alert: { alert: (...a) => told.push(a) },
+      broadcast: async (...a) => { sent.push(a); return { sent: 2, skipped: 1 }; },
+      setPushSending() {}, setPushTitle: () => told.push('emptied'), setPushBody() {}, ...over,
+    };
+    return { told, sent, press: () => screenPart(src, 'handleSendPush', env)() };
+  };
+  const it = on();
+  await it.press();
+  const [title, text, buttons] = it.told[0];
+  assert.equal(title, 'לשלוח לכולם?');
+  assert.equal(text, 'עדכון\nמחר אין שירות\n\nההתראה תישלח ל-3 משתמשים, בשפה שבה נכתבה. אי אפשר לבטל אחרי השליחה.');
+  assert.deepEqual(buttons.map((b) => [b.text, b.style, typeof b.onPress]), [['ביטול', 'cancel', 'undefined'], ['שליחה', undefined, 'function']]);
+  assert.deepEqual(it.sent, [], 'nothing leaves before the answer');
+  // Accepted: once, and the answer says who it did not reach.
+  await buttons[1].onPress();
+  assert.deepEqual(it.sent, [['עדכון', 'מחר אין שירות', ['u1', 'u2', 'u4']]]);
+  assert.deepEqual(it.told.slice(1), [['נשלח', 'ההתראה נשלחה ל-2 משתמשים. למשתמש אחד אין התראות פעילות.'], 'emptied']);
+  // Reached everybody: no second sentence. Reached nobody: said, and the text stays.
+  const all = on({ broadcast: async () => ({ sent: 3, skipped: 0 }) });
+  await all.press(); await all.told[0][2][1].onPress();
+  assert.equal(all.told[1][1], 'ההתראה נשלחה ל-3 משתמשים.');
+  const none = on({ broadcast: async () => ({ sent: 0, skipped: 3 }) });
+  await none.press(); await none.told[0][2][1].onPress();
+  assert.deepEqual(none.told.slice(1), [['שגיאה', 'לאף משתמש אין התראות פעילות']]);
+  assert.match(read('app/admin.tsx'), /`שלח לכל המשתמשים \(\$\{pushTo\.length\}\)`/, 'the button and the question say one number');
+});
+
+test('the admin\'s sums say they are of the last 300 bookings once the list was cut, and "since the launch" only when it was not', () => {
+  const a = read('app/admin.tsx');
+  const labels = (bookingsCut) => screenPart(`const BOOKINGS_LIMIT = 300;\n${cut(a, '  const ofLatest = ', '\n\n', 'the labels')}`, '{ ofLatest, incomeLabel }', { bookingsCut });
+  assert.equal(labels(true).ofLatest('הזמנות בוצעו'), 'הזמנות בוצעו (מתוך 300 האחרונות)');
+  assert.equal(labels(false).ofLatest('הזמנות בוצעו'), 'הזמנות בוצעו');
+  assert.equal(labels(true).incomeLabel('הכנסה כוללת מאז השקה'), 'הכנסה מ-300 ההזמנות האחרונות');
+  assert.equal(labels(false).incomeLabel('הכנסה כוללת מאז השקה'), 'הכנסה כוללת מאז השקה');
+  // What the query returned decides, not what is left once the old copies of edited jobs are out.
+  assert.match(a, /const BOOKINGS_LIMIT = 300;/);
+  assert.match(a, /orderBy\('createdAt', 'desc'\), limit\(BOOKINGS_LIMIT\)\)/);
+  assert.match(a, /setBookingsCut\(snap\.size >= BOOKINGS_LIMIT\);/);
+  // Every sum and count of the whole list goes through them, on both tabs.
+  for (const label of ['סה״כ הזמנות', 'הזמנות שבוצעו', 'הזמנות בוטלו', 'הזמנות בוצעו']) {
+    assert.ok(a.includes(`ofLatest('${label}')`), label);
+    assert.doesNotMatch(a, new RegExp(`label="${label}"|>${label}<`), label);
+  }
+  assert.doesNotMatch(a, /label="הכנסה כוללת"|>הכנסה כוללת מאז השקה</);
+  assert.match(a, /incomeLabel\('הכנסה כוללת מאז השקה'\)[\s\S]*incomeLabel\('הכנסה כוללת'\)/);
 });
 
 test('small ones a person can see: no price, unread messages in the menu, and an ending that was not saved', () => {

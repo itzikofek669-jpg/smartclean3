@@ -337,7 +337,7 @@ test('words: seven languages, the same keys, nothing empty, no leftover braces',
   assert.deepEqual([...words.SETTLE_LANGS].sort(), ['ar', 'en', 'fr', 'he', 'hi', 'ru', 'uk']);
   const flat = (w) => {
     const out = {};
-    const args = { hours: [[1], [2], [2.5], [5]], pay: [[240], [0]], payRest: [[80]], rated: [[4]], clientPaidPart: pay.PAY_WAYS.map((x) => [x, 240, 80]), more: [[1], [2], [5]], payTo: [['Dana']], askTitle: [['Dana']], askThen: [['Dana']], askName: [['Dana']],
+    const args = { hours: [[1], [2], [2.5], [5]], minutes: [[0], [1], [2], [5]], pay: [[240], [0]], payRest: [[80]], rated: [[4]], clientPaidPart: pay.PAY_WAYS.map((x) => [x, 240, 80]), more: [[1], [2], [5]], payTo: [['Dana']], askTitle: [['Dana']], askThen: [['Dana']], askName: [['Dana']],
       askHow: [[['bit', 'paybox', 'bank'], 240], [['bit'], 240, true]], askSteps: [['bit', 'Dana', 240], ['paybox', 'Dana', 240, true]], askLine: ['bit', 'paybox', 'bank'].map((x) => [x, 240]), askDone: [['bit'], ['bank']], checkName: [['Dana']],
       ...Object.fromEntries(['askedLine', 'askedOnce', 'askedAgain', 'askedCancel'].map((k) => [k, [['bit', 270], ['paybox', 270]]])) };
     for (const [k, v] of Object.entries(w)) {
@@ -362,6 +362,14 @@ test('words: seven languages, the same keys, nothing empty, no leftover braces',
     if (process.env.SHOW) console.log(`== ${lang}\n${Object.entries(w).map(([k, v]) => `${k}: ${v}`).join('\n')}`);
   }
   assert.equal(words.settleWords('xx'), words.settleWords('he'));
+  // "{m} ago": less than a minute is one, and the word follows the number (24.12.2026).
+  const ago = {
+    he: ['דקה', 'דקה', '2 דקות', '5 דקות', '11 דקות', '21 דקות'], en: ['1 minute', '1 minute', '2 minutes', '5 minutes', '11 minutes', '21 minutes'],
+    ru: ['1 минуту', '1 минуту', '2 минуты', '5 минут', '11 минут', '21 минуту'], ar: ['دقيقة', 'دقيقة', 'دقيقتين', '5 دقائق', '11 دقيقة', '21 دقيقة'],
+    fr: ['1 minute', '1 minute', '2 minutes', '5 minutes', '11 minutes', '21 minutes'], hi: ['1 मिनट', '1 मिनट', '2 मिनट', '5 मिनट', '11 मिनट', '21 मिनट'],
+    uk: ['1 хвилину', '1 хвилину', '2 хвилини', '5 хвилин', '11 хвилин', '21 хвилину'],
+  };
+  for (const [lang, said] of Object.entries(ago)) assert.deepEqual([0, 1, 2, 5, 11, 21].map((n) => words.settleWords(lang).minutes(n)), said, lang);
   // What was copied, and what to do in the app, are said apart: the second stays when the first is no longer true.
   for (const lang of words.SETTLE_LANGS) {
     const w = words.settleWords(lang);

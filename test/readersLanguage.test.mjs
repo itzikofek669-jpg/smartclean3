@@ -34,9 +34,34 @@ test('a length in hours agrees with its number, in every language', () => {
 
 test('no screen puts a number and the bare word "hours" side by side', () => {
   const left = SCREENS.flatMap((f) => read(f).split('\n').filter((l) => /hours(Unit|Short)\b/.test(l)).map((l) => `${f}: ${l.trim()}`))
-    // The row's label; the price, which is a multiplication.
-    .filter((l) => !/hoursLabel \?\? t\.hoursUnit\}<\/T>$/.test(l) && !/₪\$\{effectivePrice\}`\} × \{hours\}/.test(l));
+    // The row's label.
+    .filter((l) => !/hoursLabel \?\? t\.hoursUnit\}<\/T>$/.test(l));
   assert.deepEqual(left, []);
+  for (const L of LANGS) assert.equal(translations[L].hoursShort, undefined, `${L}: the bare word is out of the texts too`);
+  // The price of a booking: "₪90 × 1 hour".
+  assert.match(read('app/home.tsx'), /`₪\$\{effectivePrice\}`\} × \{settleWords\(lang\)\.hours\(hours\)\}/);
+});
+
+test('one of a thing: no sentence has a number beside a word for many', () => {
+  const said = (L, k, put) => { const x = Object.entries(put).reduce((all, [n, v]) => all.replace(`{${n}}`, v), translations[L][k]); assert.doesNotMatch(x, /[{}]/, `${L} ${k}`); return x; };
+  const w = (L) => settleWords(L);
+  assert.deepEqual(LANGS.map((L) => said(L, 'endEarlyStarted', { m: w(L).minutes(0) })), [
+    'העבודה התחילה לפני דקה.', 'The job started 1 minute ago.', 'Работа началась 1 минуту назад.', 'بدأ العمل قبل دقيقة.', 'Le travail a commencé il y a 1 minute.', 'काम 1 मिनट पहले शुरू हुआ।', 'Робота почалася 1 хвилину тому.']);
+  assert.match(said('he', 'cleanerNoStretchMsg', { h: w('he').hours(1) }), /^אין ביום הזה זמן פנוי רצוף של שעה\./);
+  for (const L of LANGS) said(L, 'cleanerNoStretchMsg', { h: w(L).hours(1) });
+  // Chosen in a list: the count stands after the words, so one fits as well as many.
+  for (const L of LANGS) for (const k of ['convsSelected', 'msgsSelected', 'deleteConvsBtn']) assert.match(said(L, k, { n: '1' }), / ?: 1$| \(1\)$/, `${L} ${k}`);
+  // …and the screens put in the whole phrase, not the bare number.
+  assert.match(read('app/profile.tsx'), /endEarlyStarted \?\? '[^']*'\)\.replace\('\{m\}', w\.minutes\(mins\)\)/);
+  assert.match(read('app/home.tsx'), /cleanerNoStretchMsg \?\? '[^']*'\)\.replace\('\{h\}', settleWords\(lang\)\.hours\(hours\)\)/);
+  assert.match(read('app/messages.tsx'), /t\.msgsSelected\.replace\('\{n\}', String\(selectedMsgs\.size\)\)/);
+});
+
+test('a text that names a button names one that is there', () => {
+  for (const L of LANGS) {
+    assert.ok(translations[L].nrAvail.includes(translations[L].filterAvailLabel), `${L}: ${translations[L].nrAvail}`);
+    assert.ok(translations[L].verifyEmailSendFailed.includes(translations[L].verifyEmailResend), L);
+  }
 });
 
 test('the diary: one hour and two by its own words, from three on in the form of the number', () => {
@@ -160,6 +185,12 @@ test('the support mail is in the reader\'s language, and nobody is greeted by a 
 
 test('a failure is said in the reader\'s words, not in the system\'s English', () => {
   for (const f of SCREENS) assert.doesNotMatch(read(f), /Alert\.alert\([^;\n]*\be\??\.message \|\|/, f);
+  // Nor a code in brackets, which fell back to that English (24.12.2026): it goes to the log.
+  for (const L of LANGS) for (const [k, v] of Object.entries(translations[L])) if (typeof v === 'string') assert.ok(!v.includes('{code}'), `${L} ${k}`);
+  for (const f of SCREENS) assert.doesNotMatch(read(f), /'\{code\}'|String\(e\.code/, f);
+  for (const L of LANGS) for (const k of ['loginErrGeneric', 'regErrDefault', 'regErrProfileSave']) assert.ok(translations[L][k], `${L} ${k}`);
+  assert.match(read('app/login.tsx'), /t\.loginErrGeneric;\n[^;]*\n\s+logError\('login', e\);/);
+  assert.match(read('app/register.tsx'), /logError\('register:auth', e\);/);
 });
 
 test('the iPhone\'s permission windows: the same texts in every language but the two of the default', () => {

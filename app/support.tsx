@@ -15,7 +15,8 @@ import { collection, query, where, getDocs, onSnapshot, doc, getDoc } from 'fire
 import { db, auth } from '../lib/firebase';
 import { resolveRole } from '../lib/resolveRole';
 import { logError } from '../lib/logError';
-import { bookingAmount } from '../lib/bookingAmount';
+import { bookingAmount, countsAsDoneWork } from '../lib/bookingAmount';
+import { settleWords } from '../lib/settleWords';
 import { shapeJob } from '../lib/docShape';
 import { topInset } from '../lib/topInset';
 import { useRouter } from 'expo-router';
@@ -206,27 +207,44 @@ function getBotResponse(input: string, ctx: BotContext): BotResponse {
 // תשובות ללקוח
 // ══════════════════════════════════════════════════════════════════════════════
 /** "לקבל את הכסף בחזרה" is a refund, and the cancellation answer is the right one. */
-const REFUND = /חזרה|החזר|החזיר|זיכוי|לבטל|ביטול|ביטלתי|בוטל/;
-/** Money coming back to a client. "כסף" alone went to the booking's price. */
-const isRefundQ = (msg: string) => REFUND.test(msg) && /כסף|תשלום|שילמתי|החזר|זיכוי/.test(msg);
+const REFUND = /חזרה|החזר|החזיר|זיכוי|לבטל|ביטול|ביטלתי|בוטל|refund/;
+/** Money coming back to a client. "כסף" alone went to the booking's price. The message
+ *  comes with no final letters (normalize), so these words are written without them. */
+const isRefundQ = (msg: string) => REFUND.test(msg) && /כספ|תשלומ|שילמתי|החזר|זיכוי|refund/.test(msg);
+
+/** Who holds the money: under the two lines of the policy, wherever they are said (24.12.2026). */
+const PAID_DIRECTLY = 'התשלום מתבצע ישירות בינך לבין נותן השירות, אז החזר מתואם מולו.';
+const REFUND_TEXT = `מדיניות החזרים:\n\nביטול עד 24 שעות לפני המועד — החזר מלא\nביטול פחות מ-24 שעות — ללא החזר\n\n${PAID_DIRECTLY}`;
+
+/** Ways of asking how an account is deleted, and the answer, the same for both roles. */
+const DELETE_ACCOUNT = [
+  'למחוק חשבון', 'למחוק את החשבון', 'מוחקים חשבון', 'מוחקים את החשבון', 'מוחק חשבון', 'מוחק את החשבון', 'מוחקת חשבון', 'מוחקת את החשבון',
+  'מחיקת חשבון', 'מחיקת החשבון', 'לסגור חשבון', 'לסגור את החשבון', 'להתנתק לצמיתות',
+];
+const DELETE_ACCOUNT_TEXT = 'מחיקת חשבון:\n\nבפרופיל שלך, בתחתית הדף, יש "מחיקת חשבון". נמחקים הפרופיל, הפרטים האישיים, התמונות וחשבון הכניסה. אם יש לך הזמנה שעוד לא התקיימה, צריך לבטל אותה קודם.\n\nצריך עזרה? cleantouchapp@gmail.com';
+
+/** Asking for another day or hour. Not the bare word "שינוי": it took "שינוי שפה" too. */
+const MOVE = ['שינוי מועד', 'לשנות מועד', 'לשנות את המועד', 'משנים מועד', 'לשנות תאריך', 'לשנות את התאריך', 'שינוי תאריך', 'לשנות שעה', 'לשנות את השעה', 'שינוי שעה', 'לשנות הזמנה', 'לעדכן הזמנה'];
+
+const GREET = ['שלום', 'היי', 'הי', 'בוקר טוב', 'ערב טוב', 'צהריים', 'מה שלומך', 'מה נשמע', 'מה המצב', 'מה קורה'];
+const THANKS = ['תודה', 'מעולה', 'סבבה', 'ממש עזרת', 'יפה', 'כל הכבוד', 'אחלה', 'גדול'];
+/**
+ * A thanks and no question beside it: "תודה על העזרה", "תודה, לא צריך". Answered
+ * first, or the words around it ("עזרה", "לא צריך") would answer for it. A thanks
+ * with a question, like a greeting, waits until nothing else has an answer:
+ * "שלום, איך מבטלים?" got only "היי" (24.12.2026).
+ */
+function onlyThanks(msg: string): boolean {
+  if (!matchAny(msg, THANKS)) return false;
+  const rest = ` ${msg} `.replace(/ לא (?:רוצה|צריכה?) /g, ' ');
+  return !/ (?:ו?איכ|ו?מה|ו?כמה|ו?מתי|ו?איפה|למה|האמ|אפשר|מי|ו?רוצה|צריכה?) /.test(rest);
+}
 
 function getClientResponse(msg: string, userName: string, activeBooking: any, allBookings: any[]): BotResponse {
-
-  // ── ברכות ─────────────────────────────────────────────────────────────────
-  if (matchAny(msg, ['שלום', 'היי', 'הי', 'בוקר טוב', 'ערב טוב', 'צהריים', 'מה שלומך', 'מה נשמע', 'מה המצב'])) {
-    return {
-      text: `היי ${userName}!\nשמחים שפנית — במה נוכל לעזור לך היום?`,
-      quickReplies: ['מה הסטטוס שלי?', 'רוצה לבטל', 'כמה זה עולה?', 'פרטי נותן השירות'],
-    };
-  }
-
-  // ── תודה ──────────────────────────────────────────────────────────────────
-  if (matchAny(msg, ['תודה', 'תודה רבה', 'מעולה', 'סבבה', 'ממש עזרת', 'יפה', 'כל הכבוד', 'אחלה', 'גדול'])) {
-    return {
-      text: `בשמחה ${userName}!\n\nיש עוד משהו שנוכל לעזור בו?`,
-      quickReplies: ['כן, יש לי שאלה נוספת', 'לא, הכל בסדר', 'שאלה שלא נענתה — שלח מייל'],
-    };
-  }
+  const thanked = (): BotResponse => ({
+    text: `בשמחה ${userName}!\n\nיש עוד משהו שנוכל לעזור בו?`,
+    quickReplies: ['כן, יש לי שאלה נוספת', 'לא, הכל בסדר', 'שאלה שלא נענתה — שלח מייל'],
+  });
 
   // ── כן, יש עוד שאלות ──────────────────────────────────────────────────────
   if (matchAny(msg, ['כן יש לי שאלה', 'יש לי שאלה נוספת', 'כן יש עוד', 'יש עוד שאלה', 'כן יש לי שאלה נוספת'])) {
@@ -247,6 +265,10 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
     };
   }
 
+  // ── תודה ──────────────────────────────────────────────────────────────────
+  // After "לא, תודה" and "הכל בסדר, תודה".
+  if (onlyThanks(msg)) return thanked();
+
   // ── שלח מייל לתמיכה ──────────────────────────────────────────────────────
   if (matchAny(msg, ['שלח מייל', 'שאלה שלא נענתה', 'שלח לתמיכה', 'מייל לתמיכה', 'שאלה שלא נענתה — שלח מייל'])) {
     return {
@@ -257,7 +279,7 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
   }
 
   // ── סטטוס הזמנה ───────────────────────────────────────────────────────────
-  if (matchAny(msg, ['סטטוס', 'הזמנה שלי', 'מתי מגיע', 'מתי המנקה', 'מתי נותן השירות', 'איפה המנקה', 'איפה נותן השירות', 'מה קורה', 'עדכון', 'מגיע היום'])) {
+  if (matchAny(msg, ['סטטוס', 'הזמנה שלי', 'מתי מגיע', 'מתי המנקה', 'מתי נותן השירות', 'איפה המנקה', 'איפה נותן השירות', 'מה קורה עם', 'עדכון', 'מגיע היום'])) {
     if (!activeBooking) {
       return {
         text: 'אין לך הזמנה פעילה כרגע.\nרוצה להזמין נותן שירות חדש?',
@@ -290,8 +312,9 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
     };
   }
 
-  if (isRefundQ(msg) || matchAny(msg, ['לבטל', 'ביטול', 'לא רוצה', 'בטל הזמנה', 'cancel', 'לא צריך'])) {
+  if (isRefundQ(msg) || matchAny(msg, ['לבטל', 'ביטול', 'מבטל', 'לא רוצה', 'בטל הזמנה', 'cancel', 'לא צריך'])) {
     if (!activeBooking) {
+      if (isRefundQ(msg)) return { text: REFUND_TEXT, quickReplies: ['הזמנות שלי', 'צור קשר', 'חזור לתפריט'] };
       return {
         text: 'אין הזמנה פעילה לביטול.',
         quickReplies: ['חזור לתפריט'],
@@ -299,14 +322,14 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
     }
     const b = activeBooking;
     return {
-      text: `מדיניות ביטול A&M Clean:\n\nביטול עד 24 שעות לפני — החזר מלא\nביטול פחות מ-24 שעות — אין החזר\n\nלביטול ההזמנה עם ${b.cleanerName || 'נותן השירות'} ב-${botDate(b)}:\nכנס לפרופיל ולחץ "בטל הזמנה" בהזמנה.`,
+      text: `מדיניות ביטול A&M Clean:\n\nביטול עד 24 שעות לפני — החזר מלא\nביטול פחות מ-24 שעות — אין החזר\n\n${PAID_DIRECTLY}\n\nלביטול ההזמנה עם ${b.cleanerName || 'נותן השירות'} ב-${botDate(b)}:\nכנס לפרופיל ולחץ "בטל הזמנה" בהזמנה.`,
       quickReplies: ['הזמנות שלי', 'שמור הזמנה', 'חזור לתפריט'],
       navigateTo: '/profile',
     };
   }
 
   // ── שינוי תאריך ───────────────────────────────────────────────────────────
-  if (matchAny(msg, ['שינוי מועד', 'לשנות מועד', 'לשנות תאריך', 'שינוי תאריך', 'שינוי שעה', 'שינוי', 'לדחות', 'לשנות שעה', 'לשנות הזמנה', 'לעדכן הזמנה'])) {
+  if (matchAny(msg, [...MOVE, 'לדחות'])) {
     return {
       text: 'שינוי תאריך:\n\nהזמנה שאושרה (גם ניקיון קבוע) — כנס לפרופיל ולחץ "שינוי מועד" בהזמנה. הצד השני מאשר, ועד אז המועד לא משתנה.\nמודעה בלוח — כנס לפרופיל ולחץ "עריכת המודעה".\nהזמנה שעוד לא אושרה — בטל אותה והזמן מחדש בתאריך המועדף.\n\nהביטול חינמי עד 24 שעות לפני!',
       quickReplies: ['הזמנות שלי', 'רוצה לבטל', 'חזור לתפריט'],
@@ -319,7 +342,7 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
       const b = activeBooking;
       const perHour = b.hours ? Math.round((b.total || 0) / b.hours) : 0;
       return {
-        text: `עלות ההזמנה הנוכחית:\n\n${b.hours} שעות × ₪${perHour}/שעה\nסה"כ: ₪${b.total || 0}\nתשלום ב: ${b.payment === 'cash' ? 'מזומן' : b.payment === 'bit' ? 'Bit' : b.payment === 'paybox' ? 'PayBox' : b.payment === 'bank' ? 'העברה בנקאית' : b.payment === 'card' ? 'כרטיס אשראי' : (b.payment || '—')}\n\n₪0 דמי שירות — A&M Clean חינמי!`,
+        text: `עלות ההזמנה הנוכחית:\n\n${b.hours ? `${settleWords('he').hours(Number(b.hours))} × ₪${perHour}/שעה\n` : ''}סה"כ: ₪${b.total || 0}\nתשלום ב: ${b.payment === 'cash' ? 'מזומן' : b.payment === 'bit' ? 'Bit' : b.payment === 'paybox' ? 'PayBox' : b.payment === 'bank' ? 'העברה בנקאית' : b.payment === 'card' ? 'כרטיס אשראי' : (b.payment || '—')}\n\n₪0 דמי שירות — A&M Clean חינמי!`,
         quickReplies: ['מה הסטטוס?', 'חזור לתפריט'],
       };
     }
@@ -411,7 +434,7 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
   }
 
   // ── איך להזמין ────────────────────────────────────────────────────────────
-  if (matchAny(msg, ['איך מזמינים', 'איך להזמין', 'לחפש מנקה', 'לחפש נותן שירות', 'להזמין מנקה', 'להזמין נותן שירות', 'להזמין', 'לקבוע ניקוי'])) {
+  if (matchAny(msg, ['איך מזמינים', 'איך להזמין', 'לחפש מנקה', 'לחפש נותן שירות', 'להזמין מנקה', 'להזמין נותן שירות', 'להזמין', 'לקבוע ניקוי', 'לקבוע ניקיון'])) {
     return {
       text: 'איך להזמין נותן שירות:\n\n1 חפש נותן שירות במפה\n2 לחץ על כרטיס נותן השירות\n3 לחץ "הזמן"\n4 בחר תאריך ושעת התחלה\n5 הכנס כתובת + שיטת תשלום\n6 לחץ "אשר הזמנה"\n\nנותן השירות יקבל התראה ויאשר את ההזמנה.',
       quickReplies: ['כמה עולה?', 'חזור לתפריט'],
@@ -423,7 +446,7 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
     const count = allBookings.length;
     const done = allBookings.filter(b => b.status === 'done').length;
     return {
-      text: `ההזמנות שלך:\n\nסה"כ: ${count} הזמנות\nבוצעו: ${done}\n\nלרשימה המלאה — כנס לפרופיל`,
+      text: `ההזמנות שלך:\n\nסה"כ הזמנות: ${count}\nבוצעו: ${done}\n\nלרשימה המלאה — כנס לפרופיל`,
       quickReplies: ['הזמנות שלי', 'חזור לתפריט'],
       navigateTo: '/profile',
     };
@@ -447,11 +470,8 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
   }
 
   // ── מחיקת חשבון ──────────────────────────────────────────────────────────
-  if (matchAny(msg, ['למחוק חשבון', 'מחיקת חשבון', 'לסגור חשבון', 'להתנתק לצמיתות'])) {
-    return {
-      text: 'מחיקת חשבון:\n\nבפרופיל שלך, בתחתית הדף, יש "מחיקת חשבון". נמחקים הפרופיל, הפרטים האישיים, התמונות וחשבון הכניסה. אם יש לך הזמנה שעוד לא התקיימה, בטל/י אותה קודם.\n\nצריך עזרה? cleantouchapp@gmail.com',
-      quickReplies: ['חזור לתפריט'],
-    };
+  if (matchAny(msg, DELETE_ACCOUNT)) {
+    return { text: DELETE_ACCOUNT_TEXT, quickReplies: ['חזור לתפריט'] };
   }
 
 
@@ -587,14 +607,6 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
     };
   }
 
-  // ── החזר כספי ─────────────────────────────────────────────────────────────
-  if (matchAny(msg, ['החזר כספי', 'החזר', 'להחזיר כסף', 'מתי מקבלים החזר', 'זיכוי', 'refund'])) {
-    return {
-      text: 'מדיניות החזרים:\n\nביטול עד 24 שעות לפני המועד — החזר מלא\nביטול פחות מ-24 שעות — ללא החזר\n\nהתשלום מתבצע ישירות בינך לבין נותן השירות, אז החזר מתואם מולו. במקרה מיוחד — פנה לתמיכה.',
-      quickReplies: ['רוצה לבטל', 'צור קשר', 'חזור לתפריט'],
-    };
-  }
-
   // ── תקלה / האפליקציה לא עובדת ─────────────────────────────────────────────
   if (matchAny(msg, ['לא עובד', 'תקלה', 'באג', 'נתקע', 'קורס', 'בעיה טכנית', 'מסך לבן', 'לא נטען', 'crash', 'שגיאה'])) {
     return {
@@ -602,6 +614,18 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
       quickReplies: ['שאלה שלא נענתה — שלח מייל', 'חזור לתפריט'],
     };
   }
+
+  // ── ברכות ─────────────────────────────────────────────────────────────────
+  // Small talk with no question the rules above know. Before the guesses below:
+  // "שלום" is one letter from "משלם", and they would guess the price.
+  if (matchAny(msg, GREET)) {
+    return {
+      text: `היי ${userName}!\nשמחים שפנית — במה נוכל לעזור לך היום?`,
+      quickReplies: ['מה הסטטוס שלי?', 'רוצה לבטל', 'כמה זה עולה?', 'פרטי נותן השירות'],
+    };
+  }
+
+  if (matchAny(msg, THANKS)) return thanked();
 
   // ── ברירת מחדל משופרת — זיהוי כוונה חלקית ────────────────────────────────
 
@@ -695,25 +719,22 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
 // ══════════════════════════════════════════════════════════════════════════════
 function getCleanerResponse(msg: string, userName: string, allBookings: any[]): BotResponse {
   const pending   = allBookings.filter(b => b.status === 'pending').length;
-  const confirmed = allBookings.filter(b => b.status === 'confirmed').length;
-  const done      = allBookings.filter(b => b.status === 'done').length;
-  const totalEarned = allBookings.filter(b => b.status === 'done').reduce((s, b) => s + bookingAmount(b), 0);
-
-  // ── ברכות ────────────────────────────────────────────────────────────────
-  if (matchAny(msg, ['שלום','היי','הי','בוקר טוב','ערב טוב','מה שלומך','מה נשמע'])) {
-    return {
-      text: `היי ${userName}!\nשמחים שפנית — על מה תרצה עזרה?`,
-      quickReplies: ['ההזמנות שלי', 'כמה הרווחתי?', 'איך מקבלים תשלום?', 'עדכון זמינות', 'חזור לתפריט'],
-    };
-  }
+  // Done as her profile counts it (lib/bookingAmount countsAsDoneWork): a job of
+  // yesterday nobody closed is in her earnings there, and was missing here. Such a
+  // job is not one still ahead, so it is not among the approved as well.
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const work      = allBookings.filter(b => countsAsDoneWork(b, today));
+  const confirmed = allBookings.filter(b => b.status === 'confirmed' && !countsAsDoneWork(b, today)).length;
+  const done      = work.length;
+  const totalEarned = work.reduce((s, b) => s + bookingAmount(b), 0);
 
   // ── תודה ────────────────────────────────────────────────────────────────
-  if (matchAny(msg, ['תודה','תודה רבה','מעולה','סבבה','ממש עזרת','אחלה','כל הכבוד'])) {
-    return {
-      text: `בשמחה ${userName}!\n\nיש עוד משהו שנוכל לעזור בו?`,
-      quickReplies: ['כן, יש לי שאלה נוספת', 'לא, הכל בסדר', 'שאלה שלא נענתה — שלח מייל'],
-    };
-  }
+  const thanked = (): BotResponse => ({
+    text: `בשמחה ${userName}!\n\nיש עוד משהו שנוכל לעזור בו?`,
+    quickReplies: ['כן, יש לי שאלה נוספת', 'לא, הכל בסדר', 'שאלה שלא נענתה — שלח מייל'],
+  });
+  if (onlyThanks(msg)) return thanked();
 
   // ── הזמנות שלי ───────────────────────────────────────────────────────────
   if (matchAny(msg, ['הזמנות שלי','כמה הזמנות','ההזמנות','הזמנה חדשה','הזמנות ממתינות','בדיקת הזמנות'])) {
@@ -812,8 +833,22 @@ function getCleanerResponse(msg: string, userName: string, allBookings: any[]): 
     };
   }
 
+  // ── מחיקת חשבון ──────────────────────────────────────────────────────────
+  if (matchAny(msg, DELETE_ACCOUNT)) {
+    return { text: DELETE_ACCOUNT_TEXT, quickReplies: ['חזור לתפריט'] };
+  }
+
+  // ── שינוי מועד ───────────────────────────────────────────────────────────
+  // Not 'לדחות': from her it is turning a request down, answered above.
+  if (matchAny(msg, MOVE)) {
+    return {
+      text: 'שינוי מועד:\n\nהזמנה שאושרה (גם ניקיון קבוע) — כנס לפרופיל ולחץ "שינוי מועד" בהזמנה. הלקוח מאשר, ועד אז המועד לא משתנה.\nהזמנה שעוד לא אישרת — כדאי לתאם עם הלקוח בצ׳אט לפני האישור.',
+      quickReplies: ['ההזמנות שלי', 'הפרופיל שלי', 'חזור לתפריט'],
+    };
+  }
+
   // ── ביטול הזמנה ──────────────────────────────────────────────────────────
-  if (matchAny(msg, ['לבטל הזמנה','ביטול הזמנה','לא יכול להגיע','לסגת','לבטל'])) {
+  if (matchAny(msg, ['לבטל הזמנה','ביטול הזמנה','לא יכול להגיע','לסגת','לבטל','מבטל'])) {
     return {
       text: `ביטול הזמנה:
 
@@ -912,7 +947,7 @@ function getCleanerResponse(msg: string, userName: string, allBookings: any[]): 
   // ── לקוח ביטל ────────────────────────────────────────────────────────────
   if (matchAny(msg, ['לקוח ביטל', 'ביטל עלי', 'בוטלה הזמנה', 'לקוח לא הגיע', 'לקוח לא נמצא'])) {
     return {
-      text: 'לקוח ביטל הזמנה:\n\nביטול עד 24 שעות לפני — ללא פיצוי\nביטול פחות מ-24 שעות — פנה לתמיכה:\ncleantouchapp@gmail.com\n\nאנו בוחנים כל מקרה של ביטול מאוחר',
+      text: 'לקוח ביטל הזמנה:\n\nביטול עד 24 שעות לפני — ללא פיצוי\nביטול פחות מ-24 שעות — התשלום מוסדר ישירות מול הלקוח',
       quickReplies: ['צור קשר', 'חזור לתפריט'],
     };
   }
@@ -936,7 +971,7 @@ function getCleanerResponse(msg: string, userName: string, allBookings: any[]): 
   // ── חופשה / השבתת זמינות ──────────────────────────────────────────────────
   if (matchAny(msg, ['חופשה', 'לא זמין', 'להשבית', 'לא לקבל הזמנות', 'לעצור הזמנות', 'מחלה', 'לא עובד היום', 'הפסקה'])) {
     return {
-      text: 'לצאת לחופשה / להשבית זמינות:\n\n1 כנס לפרופיל > "ערוך פרופיל"\n2 כבה את הימים/שעות הרלוונטיים בלוח הזמינות\nאו\n3 סמן את עצמך כ"לא זמין" כדי לא להופיע ללקוחות\n\nכשתחזור — פשוט הפעל שוב את הזמינות.',
+      text: 'לצאת לחופשה / להשבית זמינות:\n\n1 כנס לפרופיל > "ערוך פרופיל"\n2 כבה את הימים/שעות הרלוונטיים בלוח הזמינות\n\nאפשר גם לסמן את עצמך כ"לא זמין": לקוחות עדיין יראו אותך, עם הסימון שאתה לא זמין עכשיו.\n\nכשתחזור — פשוט הפעל שוב את הזמינות.',
       quickReplies: ['עדכון זמינות', 'חזור לתפריט'],
     };
   }
@@ -948,6 +983,17 @@ function getCleanerResponse(msg: string, userName: string, allBookings: any[]): 
       quickReplies: ['לא מגיעות הזמנות', 'חזור לתפריט'],
     };
   }
+
+  // ── ברכות ────────────────────────────────────────────────────────────────
+  // Small talk with no question the rules above know.
+  if (matchAny(msg, GREET)) {
+    return {
+      text: `היי ${userName}!\nשמחים שפנית — על מה תרצה עזרה?`,
+      quickReplies: ['ההזמנות שלי', 'כמה הרווחתי?', 'איך מקבלים תשלום?', 'עדכון זמינות', 'חזור לתפריט'],
+    };
+  }
+
+  if (matchAny(msg, THANKS)) return thanked();
 
   // ── ברירת מחדל למנקה — הצעת הנושא הקרוב ביותר (כולל שגיאות כתיב) ──────────
   const cleanerHints: { keywords: string[]; label: string; replies: string[] }[] = [

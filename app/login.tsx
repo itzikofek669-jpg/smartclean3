@@ -10,6 +10,7 @@ import { signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/aut
 import * as SecureStore from 'expo-secure-store';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
+import { logError } from '../lib/logError';
 import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
 import { Lang } from '../lib/translations';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
@@ -146,7 +147,9 @@ export default function LoginScreen() {
         e.code === 'auth/too-many-requests'   ? t.loginErrTooMany :
         e.code === 'auth/network-request-failed' ? t.loginErrNetwork :
         e.code === 'auth/user-disabled'       ? t.loginErrDisabled :
-        t.loginErrGeneric.replace('{code}', String(e.code || e.message || 'unknown'));
+        t.loginErrGeneric;
+      // The reason goes to the log: a code in brackets, or the system's English, told nobody anything.
+      logError('login', e);
       Alert.alert(t.error, msg);
     } finally {
       setLoading(false);

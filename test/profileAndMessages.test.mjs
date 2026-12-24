@@ -20,6 +20,8 @@ import * as rooms from '../.tsbuild/rooms.mjs';
 import { signUpPlace } from '../.tsbuild/townLookup.mjs';
 import { within } from '../.tsbuild/within.mjs';
 import { cut } from './miniReact.mjs';
+import { screenPart } from './drawn.mjs';
+import translations from '../.tsbuild/translations.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const code = (src) => ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -464,14 +466,14 @@ test('an approval: the push, and one line in the client\'s chat that rings nobod
   const me = { currentUser: { uid: 'p1' } };
   const line = load('sendChatLine.ts', { 'firebase/firestore': store, './firebase': { db: {} }, './notify': { notify } });
   const { tellApproved } = load('tellApproved.ts', {
-    './firebase': { auth: me }, './logError': { logError: (w) => errors.push(w) }, './notify': { notify }, './sendChatLine': line, './trNow': { trNow: (k, v) => [k, v.date, v.time].join('|') },
+    './firebase': { auth: me }, './jobUtils': jobUtils, './logError': { logError: (w) => errors.push(w) }, './notify': { notify }, './sendChatLine': line, './trNow': { trNow: (k, v) => [k, v.date, v.time].join('|') },
   });
   const b = { id: 'b1', clientUid: 'c1', bookingDate: '2026-12-28', startTime: '10:00' };
   await tellApproved(b);
   const { docs } = d;
   const at = (p) => docs[p];
   const said = at('chats/c1_p1/messages/approved_b1');
-  assert.deepEqual([said.text, said.fromUid], ['approvedMsg|2026-12-28|10:00', 'p1']);
+  assert.deepEqual([said.text, said.fromUid], ['approvedMsg|28/12/2026|10:00', 'p1']);
   const thread = at('chats/c1_p1');
   assert.deepEqual([thread.lastMessage, thread.lastMessageAuto, thread.unreadBy, thread.participantNames], [said.text, said.createdAt, ['c1'], undefined]);
   assert.deepEqual(told, [{ event: 'booking_confirmed', bookingId: 'b1' }], 'and no "new message" beside it');
@@ -495,4 +497,19 @@ test('an approval: the push, and one line in the client\'s chat that rings nobod
   }
   assert.equal((chat.match(/tellApproved\(b\)/g) ?? []).length, 2, 'approved now, and approved by a press before');
   assert.ok((bookings.match(/tellApproved\(/g) ?? []).length >= 2);
+});
+
+test('the line an approval leaves in the chat: the date as people write it, not as it is stored', async () => {
+  for (const lang of ['he', 'en', 'ru']) {
+    const wrote = [];
+    const { tellApproved } = load('tellApproved.ts', {
+      './firebase': { auth: { currentUser: { uid: 'p' } } }, './jobUtils': jobUtils, './logError': { logError: (at, err) => assert.fail(`${at}: ${err}`) },
+      './notify': { notify() {} }, './sendChatLine': { sendChatLine: async (x) => { wrote.push(x); } },
+      './trNow': { trNow: (k, put) => Object.entries(put).reduce((t, [n, v]) => t.replace(`{${n}}`, v), translations[lang][k]) },
+    });
+    await tellApproved({ id: 'b1', clientUid: 'c', bookingDate: '2026-12-29', startTime: '10:00' });
+    assert.equal(wrote.length, 1);
+    assert.match(wrote[0].text, /29\/12\/2026 10:00/, lang);
+    assert.doesNotMatch(wrote[0].text, /\d{4}-\d{2}-\d{2}/, lang);
+  }
 });

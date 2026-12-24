@@ -106,6 +106,9 @@ const STATUS_LABELS: Record<string, string> = {
   expired:   'פג',
 };
 
+// The newest bookings this screen loads.
+const BOOKINGS_LIMIT = 300;
+
 // ─── Main screen ──────────────────────────────────────────────────────────────
 export default function AdminScreen() {
   const router = useRouter();
@@ -119,6 +122,7 @@ export default function AdminScreen() {
   // Data
   const [users,    setUsers]    = useState<any[]>([]);
   const [bookings, setBookings] = useState<any[]>([]);
+  const [bookingsCut, setBookingsCut] = useState(false);
 
   // Tools
   const [pushTitle,    setPushTitle]    = useState('');
@@ -170,10 +174,15 @@ export default function AdminScreen() {
         .catch(() => {});
     });
     const unsubBookings = onSnapshot(
-      query(collection(db, 'bookings'), orderBy('createdAt', 'desc'), limit(300)),
+      query(collection(db, 'bookings'), orderBy('createdAt', 'desc'), limit(BOOKINGS_LIMIT)),
       // Without the old copies of jobs their clients edited: an edit is not a
       // cancellation, and each one counted as a cancelled booking here.
-      snap => setBookings(snap.docs.map(d => ({ ...shapeJob(d.data()), id: d.id })).filter((b: any) => !replacedByEdit(b)))
+      snap => {
+        // Counted before the filter: "the list was cut" is about what the query
+        // returned, not about what is shown. As on the website (hooks/useAdminData).
+        setBookingsCut(snap.size >= BOOKINGS_LIMIT);
+        setBookings(snap.docs.map(d => ({ ...shapeJob(d.data()), id: d.id })).filter((b: any) => !replacedByEdit(b)));
+      }
     );
     const unsubPromo = onSnapshot(collection(db, 'promoCodes'), snap => {
       setPromoCodes(snap.docs.map(d => ({ ...d.data(), id: d.id })));
@@ -240,6 +249,12 @@ export default function AdminScreen() {
     };
   });
   const maxRevenue = Math.max(...chartData.map(d => d.revenue), 1);
+
+  // Every sum and count of bookings here is of the ones loaded. Once the list is
+  // cut they say so (24.12.2026): "since the launch" was the sum of the last 300,
+  // and went down with every new booking. The same words as the website's.
+  const ofLatest = (label: string) => (bookingsCut ? `${label} (מתוך ${BOOKINGS_LIMIT} האחרונות)` : label);
+  const incomeLabel = (label: string) => (bookingsCut ? `הכנסה מ-${BOOKINGS_LIMIT} ההזמנות האחרונות` : label);
 
   // Top 5 cleaners by rating
   const topCleaners = [...cleaners]
@@ -348,21 +363,32 @@ export default function AdminScreen() {
     ]);
   };
 
-  const handleSendPush = async () => {
+  // A blocked account is sent nothing, and is not in the number on the button.
+  const pushTo = users.filter(u => u.blocked !== true).map(u => u.uid);
+  const toUsers = (n: number) => (n === 1 ? 'למשתמש אחד' : `ל-${n} משתמשים`);
+  const handleSendPush = () => {
     if (!pushTitle.trim() || !pushBody.trim())
       return Alert.alert('שגיאה', 'מלא כותרת ותוכן');
+    // Asked first (24.12.2026): one press sent it to everybody, and there is no
+    // taking it back. The same words as the website's (src/pages/Admin.tsx).
+    Alert.alert('לשלוח לכולם?', `${pushTitle.trim()}\n${pushBody.trim()}\n\nההתראה תישלח ${toUsers(pushTo.length)}, בשפה שבה נכתבה. אי אפשר לבטל אחרי השליחה.`, [
+      { text: 'ביטול', style: 'cancel' },
+      { text: 'שליחה', onPress: sendPush },
+    ]);
+  };
+  const sendPush = async () => {
     setPushSending(true);
     try {
       // Through the notification server, which checks this is an admin and
       // looks up who has a phone registered — the tokens are no longer on the
       // profiles. The count in the alert is what the server actually rang.
-      const { sent, skipped } = await broadcast(pushTitle.trim(), pushBody.trim(), users.map(u => u.uid));
+      const { sent, skipped } = await broadcast(pushTitle.trim(), pushBody.trim(), pushTo);
       if (sent === 0) {
         return Alert.alert('שגיאה', skipped
           ? 'לאף משתמש אין התראות פעילות'
           : 'שליחת ההתראה נכשלה — בדוק חיבור ונסה שוב');
       }
-      Alert.alert('נשלח', `ההתראה נשלחה ל-${sent} משתמשים`);
+      Alert.alert('נשלח', `ההתראה נשלחה ${toUsers(sent)}.${skipped > 0 ? ` ${toUsers(skipped)} אין התראות פעילות.` : ''}`);
       setPushTitle(''); setPushBody('');
     } finally {
       setPushSending(false);
@@ -528,8 +554,8 @@ export default function AdminScreen() {
             <View style={s.statsGrid}>
               <StatCard icon="" label="הזמנות החודש"   value={thisMonthBookings.length} color={C.orange} />
               <StatCard icon="₪"  label="הכנסה החודש"    value={`₪${thisMonthRevenue.toLocaleString()}`}  color={C.blue}   />
-              <StatCard icon="" label="הזמנות בוצעו"   value={bookings.filter(b => b.status === 'done').length} color={C.green} />
-              <StatCard icon="" label="הזמנות בוטלו"   value={bookings.filter(b => b.status === 'cancelled').length} color={C.red} />
+              <StatCard icon="" label={ofLatest('הזמנות בוצעו')} value={bookings.filter(b => b.status === 'done').length} color={C.green} />
+              <StatCard icon="" label={ofLatest('הזמנות בוטלו')} value={bookings.filter(b => b.status === 'cancelled').length} color={C.red} />
             </View>
 
             {/* Who comes back — lib/retention. A pair is one client with one
@@ -546,13 +572,13 @@ export default function AdminScreen() {
                 <StatCard icon="" label="מוקדם לדעת" value={retention.tooEarly} color={C.blue} />
               </View>
               <T style={s.statLabel}>
-                לפי {bookings.length} ההזמנות האחרונות. מי שדירג 4–5 ונעלם — הכי סביר שהמשיך בפרטי.
+                לפי {bookings.length} ההזמנות האחרונות{bookingsCut ? ' (לא כל ההזמנות נטענו)' : ''}. מי שדירג 4–5 ונעלם — הכי סביר שהמשיך בפרטי.
               </T>
             </View>
 
             {/* Revenue banner */}
             <View style={s.revenueBanner}>
-              <T style={s.revenueBannerLabel}>הכנסה כוללת מאז השקה</T>
+              <T style={s.revenueBannerLabel}>{incomeLabel('הכנסה כוללת מאז השקה')}</T>
               <T style={s.revenueBannerValue}>₪{allTimeRevenue.toLocaleString()}</T>
               <View style={s.revenueBannerDivider} />
               <View style={s.revenueBannerRow}>
@@ -563,7 +589,7 @@ export default function AdminScreen() {
                 <View style={s.revenueBannerCellSep} />
                 <View style={s.revenueBannerCell}>
                   <T style={s.revenueBannerCellValue}>{bookings.filter(b => b.status === 'done').length}</T>
-                  <T style={s.revenueBannerCellLabel}>הזמנות בוצעו</T>
+                  <T style={[s.revenueBannerCellLabel, { textAlign: 'center' }]}>{ofLatest('הזמנות בוצעו')}</T>
                 </View>
                 <View style={s.revenueBannerCellSep} />
                 <View style={s.revenueBannerCell}>
@@ -873,7 +899,7 @@ export default function AdminScreen() {
                 <T style={s.bigBtnText}>
                   {pushSending
                     ? 'שולח...'
-                    : `שלח לכל המשתמשים (${users.length})`}
+                    : `שלח לכל המשתמשים (${pushTo.length})`}
                 </T>
               </TouchableOpacity>
             </View>
@@ -909,10 +935,10 @@ export default function AdminScreen() {
               <InfoRow label="נותני שירות רשומים"      value={cleaners.length.toString()} />
               <InfoRow label="לקוחות רשומים"     value={clients.length.toString()} />
               <InfoRow label="משתמשים חסומים"    value={users.filter(u => u.blocked).length.toString()} />
-              <InfoRow label="סה״כ הזמנות"       value={bookings.length.toString()} />
-              <InfoRow label="הזמנות שבוצעו"     value={bookings.filter(b => b.status === 'done').length.toString()} />
-              <InfoRow label="הזמנות בוטלו"      value={bookings.filter(b => b.status === 'cancelled').length.toString()} />
-              <InfoRow label="הכנסה כוללת"
+              <InfoRow label={ofLatest('סה״כ הזמנות')} value={bookings.length.toString()} />
+              <InfoRow label={ofLatest('הזמנות שבוצעו')} value={bookings.filter(b => b.status === 'done').length.toString()} />
+              <InfoRow label={ofLatest('הזמנות בוטלו')} value={bookings.filter(b => b.status === 'cancelled').length.toString()} />
+              <InfoRow label={incomeLabel('הכנסה כוללת')}
                 value={`₪${allTimeRevenue.toLocaleString()}`}
                 highlight
               />

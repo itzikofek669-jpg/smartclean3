@@ -3621,7 +3621,7 @@ export default function ProfileScreen() {
                 const amount = String(tt.endAmountAgreed ?? 'הסכום נשאר כפי שסוכם: ₪{x}.').replace('{x}', String(Number(b.total) || 0));
                 Alert.alert(
                   early ? (tt.endEarlyTitle ?? 'סיימת כבר?') : (tt.endConfirmTitle ?? 'לסיים את העבודה?'),
-                  early ? `${String(tt.endEarlyStarted ?? 'העבודה התחילה לפני {m} דקות.').replace('{m}', String(mins))}\n${amount}` : amount,
+                  early ? `${String(tt.endEarlyStarted ?? 'העבודה התחילה לפני {m}.').replace('{m}', w.minutes(mins))}\n${amount}` : amount,
                   [
                     { text: early ? (tt.endNotYetBtn ?? 'עוד לא') : (t.cancel ?? 'ביטול'), style: 'cancel' },
                     { text: early ? (tt.endYesBtn ?? 'כן, סיימתי') : (tt.endFinishBtn ?? 'סיום'), onPress: () => handleEndCleaning(b) },

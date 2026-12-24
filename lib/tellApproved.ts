@@ -1,4 +1,5 @@
 import { auth } from './firebase';
+import { formatJobDate } from './jobUtils';
 import { logError } from './logError';
 import { notify } from './notify';
 import { sendChatLine } from './sendChatLine';
@@ -21,7 +22,8 @@ export async function tellApproved(b: any): Promise<void> {
     // One line for an approval, however often it is told: at a fixed id.
     await sendChatLine({
       id: `approved_${b.id}`, myUid, myName: '', otherUid: b.clientUid, otherName: '',
-      text: trNow('approvedMsg', { date: b.bookingDate || '', time: b.startTime || '' }), auto: true,
+      // The date as people write it, 29/12/2026, and not as it is stored (24.12.2026).
+      text: trNow('approvedMsg', { date: formatJobDate(String(b.bookingDate || '')), time: b.startTime || '' }), auto: true,
     });
   } catch (err) { logError('tellApproved', err); }
 }
