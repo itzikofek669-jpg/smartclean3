@@ -515,25 +515,32 @@ service cloud.firestore {
       // could be left out — or removed later — and an unconfirmed account was
       // listed. So a cleaner profile from an unconfirmed token must carry the
       // false, and only a confirmed token may change the field at all.
-      function newCleanerMarkedUnverified() {
-        return request.resource.data.get('role', 'client') != 'cleaner'
-          || request.auth.token.get('email_verified', false) == true
-          || request.resource.data.get('emailVerified', null) == false;
+      //
+      // A client's as well (24.12.2026): left out, an address nobody confirmed
+      // passed for an old account and posted jobs (callerEmailConfirmed). From
+      // the day of the minimum build: one from before 1.9.2026 does not write it.
+      function newProfileMarkedUnverified() {
+        return request.auth.token.get('email_verified', false) == true
+          || request.resource.data.get('emailVerified', null) == false
+          || (request.resource.data.get('role', 'client') != 'cleaner' && beforeTheMinimumBuild());
+      }
+
+      // These rules go up with the release, before every phone has the new
+      // build, and what an old build does not write would be refused here with
+      // a message that says nothing about it (review, 23.12.2026). By 10.1.2027
+      // the minimum build is raised.
+      function beforeTheMinimumBuild() {
+        return request.time < timestamp.date(2027, 1, 10);
       }
 
       // A provider signs up with a town and a photo, or not at all (Ofek,
       // 23.12.2026). Both sign-up forms ask for them; this is for a form that
       // does not, or a photo that failed to save and was passed over. The photo
       // is in the same batch as the profile; builds before that wrote it first,
-      // which existsAfter sees as well.
-      //
-      // From 10.1.2027. These rules go up with the release, before every phone
-      // has the new build, and a build that does not ask for the address would
-      // be refused here with a message that says nothing about it (review,
-      // 23.12.2026). By then the minimum build is raised.
+      // which existsAfter sees as well. From the day of the minimum build.
       function newCleanerComplete() {
         let d = request.resource.data;
-        return request.time < timestamp.date(2027, 1, 10)
+        return beforeTheMinimumBuild()
           || d.get('role', 'client') != 'cleaner'
           || (d.get('city', '') is string && d.get('city', '').trim().size() > 0
               && existsAfter(/databases/$(database)/documents/userPhotos/$(userId)));
@@ -552,7 +559,7 @@ service cloud.firestore {
           'level', 'levelStats'
         ])
         && emailVerifiedIsHonest()
-        && newCleanerMarkedUnverified()
+        && newProfileMarkedUnverified()
         && newCleanerComplete()
         && nameSane()
         && bioSane()
@@ -969,6 +976,21 @@ service cloud.firestore {
               && d.get('urgent', false) != true && d.get('open', false) != true && d.get('repostedFrom', '') in ['', null]);
       }
 
+      // The ids other writers count on, before they come (24.12.2026): taken
+      // first by a client's own booking, the real one was refused for good.
+      // `-next` is the recurring branch's, `-s2` a visit the server books for a
+      // regular cleaning (lib/recurringSeries), `request_provider` an urgent
+      // claim's. And `-r` is the copy of a job put back on the board
+      // (lib/repostCopy): of his own, whatever its id was. Every other booking of
+      // a client has an id Firestore chose: letters and digits.
+      function idIsHisToTake() {
+        return bookingId.matches('.*-r$')
+          ? (request.resource.data.get('repostedFrom', '') is string
+             && bookingId == request.resource.data.repostedFrom + '-r'
+             && get(/databases/$(database)/documents/bookings/$(request.resource.data.repostedFrom)).data.get('clientUid', '') == uid())
+          : !bookingId.matches('.*(_.*|-next|-s[0-9]+)$');
+      }
+
       // The creator must own the booking they are creating — and a booking is
       // only ever born pending.
       //
@@ -979,31 +1001,141 @@ service cloud.firestore {
       // products writes `pending` (bookings.ts, app/home.tsx, the urgent claim),
       // and the settlement fields belong to the closing write, which has its
       // own branch and its own cap.
+      //
+      // Each branch is handed what it looks at, the request or the visit before
+      // it included: read once, and not anew for every question (see BUDGET).
       allow create: if signedIn() && callerNotBlocked()
         && publicNotesAreBounded(request.resource.data)
         && jobTextSane(request.resource.data, request.resource.data.keys())
         && jobWordsSane(request.resource.data) && (
-        request.resource.data.get('clientUid', '') == uid()
-        // `-next` ids are the recurring branch's. A client could create one
-        // first and the cleaner's real next visit was then refused.
-        && !bookingId.matches('.*-next$')
+        (request.resource.data.get('clientUid', '') == uid()
+          && callerEmailConfirmed()
+          && idIsHisToTake()
+          && clientBookingSane(request.resource.data, request.resource.data.keys()))
+
+      // A cleaner creating the booking that an urgent claim produces.
+      //
+      // The clause above requires clientUid == uid(), and this write comes from
+      // the CLEANER's session inside the claim transaction — so the urgent route
+      // was denied outright, on both products, with the app showing a generic
+      // error and the website a failed claim. Nothing caught it because the
+      // suite had no positive case for it, the same gap that let the users
+      // create rule refuse every cleaner registration.
+      //
+      // The urgent request itself is the authority: it must exist, still be
+      // open, and name the same client. Rules see the pre-transaction state, so
+      // the request is still 'open' here even though the same transaction is
+      // about to mark it taken.
+      || (signedIn() && callerIsCleaner() && callerEmailConfirmed()
+          && request.resource.data.get('origin', '') == 'urgent'
+          && request.resource.data.get('status', '') in ['pending', 'confirmed']
+          && herBookingSane(request.resource.data, request.resource.data.keys())
+          && request.resource.data.keys().hasAll(['urgentRequestId'])
+          // One booking per claim, ever: its id is the request's and hers. With
+          // any id, one claiming commit minted as many confirmed bookings as it
+          // liked in the client's account, and each one was copied the client's
+          // address and phone (audit 22.11.2026). A second create under the same
+          // id is an update, which this branch does not cover.
+          && bookingId == request.resource.data.urgentRequestId + '_' + uid()
+          && exists(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId))
+          // And by the end of this same transaction she holds it. Checking only
+          // that the request was open let any account fabricate bookings
+          // against a real open request without ever claiming it — as many as
+          // it liked, each with a chosen total, in the client's dashboard for
+          // good, since bookings cannot be deleted. getAfter sees the claim the
+          // transaction is making; a standalone create sees none.
+          && getAfter(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.get('takenByUid', '') == uid()
+          && isTheUrgentJobAsked(request.resource.data,
+               get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data))
+
+      // A cleaner creating the next visit of a recurring job she has just
+      // finished. Both products do this from the cleaner's session with the
+      // client's uid on it, and neither create branch above allowed that — so
+      // every recurring booking silently stopped after its first visit, and on
+      // the website the cleaner saw an error for a job that had ended fine.
+      // The finished parent is the authority: hers, done, same client, and
+      // actually recurring.
+      || (signedIn() && callerIsCleaner()
+          && request.resource.data.get('origin', '') != 'urgent'
+          && request.resource.data.get('status', '') == 'pending'
+          && herBookingSane(request.resource.data, request.resource.data.keys())
+          // Nor an urgent request: the next visit of a regular cleaning came
+          // from none. Pointed at a stranger's, by one person holding both the
+          // client and the provider, it was the address oracle once more —
+          // private/details took a guessed address only when it was that
+          // stranger's (24.12.2026). Builds from before 20.12.2026 copied the
+          // origin of the visit before it, so 'open' still passes.
+          && !request.resource.data.keys().hasAny(['urgentRequestId'])
+          && request.resource.data.keys().hasAll(['parentBookingId'])
+          // One next visit per finished visit, on the same terms. Nothing tied
+          // the new booking to its parent beyond who and whether: from one weekly
+          // job a cleaner created three follow-ups at 5000 each, then confirmed
+          // and billed one. The id allows exactly one, and the price and cadence
+          // are the parent's.
+          && bookingId == request.resource.data.parentBookingId + '-next'
+          && exists(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId))
+          && isTheNextVisitOf(request.resource.data,
+               get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data)));
+
+      // What a client creates: `d` the booking, `keys` what it carries.
+      function clientBookingSane(d, keys) {
         // pending only. A client-created booking may not arrive already
         // approved — approval is the cleaner's act, and a booking a client could
         // create as confirmed and then mark done was a rating citation minted
         // against any cleaner they named.
-        && request.resource.data.get('status', '') == 'pending'
-        // null is what both post forms write when no budget is given, and
-        // get() returns the stored null, not the default — so `null >= 0` was a
-        // type error and every budget-less post was denied.
-        && (request.resource.data.get('total', 0) == null
-            || request.resource.data.get('total', 0) >= 0)
-        // …nor the progress stamps: the bill is worked out from `startedAt`,
-        // which only the cleaner may write once the booking exists — and a
-        // client could simply create the booking with one already on it.
-        && !request.resource.data.keys().hasAny([
+        return d.get('status', '') == 'pending'
+          && totalIsSane(d)
+          // …nor the progress stamps: the bill is worked out from `startedAt`,
+          // which only the cleaner may write once the booking exists — and a
+          // client could simply create the booking with one already on it.
+          && !keys.hasAny(notBornWith())
+          // Not born paid: the cleaner's "mark paid" button disappears on a paid
+          // booking (security review, 7.11.2026).
+          && (!keys.hasAny(['paymentStatus'])
+              || (d.paymentStatus is string && d.paymentStatus.matches('^awaiting_[a-z]{1,20}$')))
+          // Words that go into the cleaner's push and onto her dashboard, of a sane
+          // size: a 5000-character name was accepted.
+          && (!keys.hasAny(['clientName']) || (d.clientName is string && d.clientName.size() <= 80))
+          && (!keys.hasAny(['serviceType']) || (d.serviceType is string && d.serviceType.size() <= 300))
+          && (!keys.hasAny(['addrCity']) || (d.addrCity is string && d.addrCity.size() <= 80))
+          // Named cleaner is a cleaner: a booking naming another client landed in
+          // that client's dashboard for good (bookings cannot be deleted). And one
+          // an admin has not blocked: "book again" on the website sent the job to a
+          // blocked provider, who is on no list (24.12.2026).
+          && (d.get('cleanerId', '') == ''
+              || (asksHer(d) && bookableProvider(get(/databases/$(database)/documents/users/$(d.cleanerId)).data)))
+          // An urgent booking points at the client's OWN request. Pointing at
+          // another client's let a sock-puppet cleaner test guesses of that
+          // client's address against the copy rule below.
+          && (!keys.hasAny(['urgentRequestId'])
+              || d.urgentRequestId == ''
+              || get(/databases/$(database)/documents/urgentRequests/$(d.urgentRequestId)).data.get('clientUid', '') == uid())
+          // A job on the board is readable by every signed-in account, and the
+          // split that moved the street, flat, notes and phone to private/details
+          // was enforced by the clients alone: an older build, or anyone with a
+          // console, could write them straight back onto the public document.
+          && (d.get('open', false) != true || !clientHalfOnTheBooking())
+          && clientHalfSane(d)
+          && shortText(d.get('repostedFrom', null), 200)
+          && jobPhotosAreBounded(d);
+      }
+      // null is what both post forms write when no budget is given, and
+      // get() returns the stored null, not the default — so `null >= 0` was a
+      // type error and every budget-less post was denied.
+      function totalIsSane(d) {
+        return d.get('total', 0) == null || d.get('total', 0) >= 0;
+      }
+      // What no booking is born with, whoever creates it.
+      function notBornWith() {
+        return [
           'actualTotal', 'actualHours', 'paidAt', 'finishedAt', 'cleanerRating',
           'clientPaidAt', 'clientPaidWith', 'clientPaidAmount', 'clientNoShowAt',
-          'cleanerReviewText', 'reviewedAt', 'onwayAt', 'startedAt',
+          // A text too long to pass ratingIsDue(), planted here, refused the
+          // client's rating for good (23.12.2026).
+          'cleanerReviewText', 'reviewedAt',
+          // Not under way: her presses, on a booking that stands (hers too,
+          // 24.12.2026: a claim and a next visit were born started).
+          'onwayAt', 'startedAt',
           // Nor an extension: only an existing live booking gets one, through
           // extensionWriteIsAllowed(). Born with a forged origTotal or a
           // pending request, a booking skipped every limit (review 13.11).
@@ -1020,201 +1152,83 @@ service cloud.firestore {
           // Nor what no new booking has ever carried, and nothing bounds.
           'cancelledAt', 'reviewDeadline', 'replacedBy', 'region', 'price', 'clientRating',
           'confirmedAt', 'beforePhotos', 'afterPhotos',
-          // Nor the server's word that a payment was asked for.
+          // Nor the server's word that a payment was asked for (24.12.2026).
           'payAskedBy', 'payAskedWith', 'payAskedAt', 'payAskedAmount'
-        ])
-        // Not born paid: the cleaner's "mark paid" button disappears on a paid
-        // booking (security review, 7.11.2026).
-        && (!request.resource.data.keys().hasAny(['paymentStatus'])
-            || (request.resource.data.paymentStatus is string
-                && request.resource.data.paymentStatus.matches('^awaiting_[a-z]{1,20}$')))
-        // Words that go into the cleaner's push and onto her dashboard, of a sane
-        // size: a 5000-character name was accepted.
-        && (!request.resource.data.keys().hasAny(['clientName'])
-            || (request.resource.data.clientName is string && request.resource.data.clientName.size() <= 80))
-        && (!request.resource.data.keys().hasAny(['serviceType'])
-            || (request.resource.data.serviceType is string && request.resource.data.serviceType.size() <= 300))
-        && (!request.resource.data.keys().hasAny(['addrCity'])
-            || (request.resource.data.addrCity is string && request.resource.data.addrCity.size() <= 80))
-        // Named cleaner is a cleaner: a booking naming another client landed in
-        // that client's dashboard for good (bookings cannot be deleted). And one
-        // an admin has not blocked: "book again" on the website sent the job to a
-        // blocked provider, who is on no list (24.12.2026).
-        && (request.resource.data.get('cleanerId', '') == ''
-            || (asksHer(request.resource.data)
-                && bookableProvider(get(/databases/$(database)/documents/users/$(request.resource.data.cleanerId)).data)))
-        // An urgent booking points at the client's OWN request. Pointing at
-        // another client's let a sock-puppet cleaner test guesses of that
-        // client's address against the copy rule below.
-        && (!request.resource.data.keys().hasAny(['urgentRequestId'])
-            || request.resource.data.urgentRequestId == ''
-            || get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.get('clientUid', '') == uid())
-        // A job on the board is readable by every signed-in account, and the
-        // split that moved the street, flat, notes and phone to private/details
-        // was enforced by the clients alone: an older build — or anyone with a
-        // console — could write them straight back onto the public document.
-        && (request.resource.data.get('open', false) != true || !clientHalfOnTheBooking())
-        && clientHalfSane(request.resource.data)
-        && shortText(request.resource.data.get('repostedFrom', null), 200)
-        && jobPhotosAreBounded(request.resource.data)
-
-      // A cleaner creating the booking that an urgent claim produces.
-      //
-      // The clause above requires clientUid == uid(), and this write comes from
-      // the CLEANER's session inside the claim transaction — so the urgent route
-      // was denied outright, on both products, with the app showing a generic
-      // error and the website a failed claim. Nothing caught it because the
-      // suite had no positive case for it, the same gap that let the users
-      // create rule refuse every cleaner registration.
-      //
-      // The urgent request itself is the authority: it must exist, still be
-      // open, and name the same client. Rules see the pre-transaction state, so
-      // the request is still 'open' here even though the same transaction is
-      // about to mark it taken.
-      || (signedIn() && callerIsCleaner() && callerEmailConfirmed()
-          && request.resource.data.get('cleanerId', '') == uid()
+        ];
+      }
+      // What a provider creates: the booking of an urgent claim, or the next visit.
+      function herBookingSane(d, keys) {
+        return d.get('cleanerId', '') == uid()
           // Hers from the first write: neither an urgent claim nor a repeat
           // visit belongs on the board, and a board job is world-readable.
-          && request.resource.data.get('open', false) != true
+          && d.get('open', false) != true
           && !clientHalfOnTheBooking()
-          && request.resource.data.get('origin', '') == 'urgent'
-          && request.resource.data.get('status', '') in ['pending', 'confirmed']
-          && (request.resource.data.get('total', 0) == null
-              || request.resource.data.get('total', 0) >= 0)
-          && !request.resource.data.keys().hasAny([
-            'actualTotal', 'actualHours', 'paidAt', 'finishedAt', 'cleanerRating',
-            'clientPaidAt', 'clientPaidWith', 'clientPaidAmount', 'clientNoShowAt',
-            // A text too long to pass ratingIsDue(), planted here, refused the
-            // client's rating for good (23.12.2026).
-            'cleanerReviewText', 'reviewedAt',
-            'extRequest', 'extResult', 'origHours', 'origTotal',
-            'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'seriesCancelAll', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne', 'movedFromDate', 'movedFromTime',
-            'cancelledBy', 'cancelledFrom', 'cancelledAt', 'reviewDeadline', 'replacedBy', 'region', 'price', 'clientRating',
-            // Nor under way already, nor with a payment asked for: the first two
-            // are her presses on a booking that stands, the rest the server's.
-            'onwayAt', 'startedAt', 'payAskedBy', 'payAskedWith', 'payAskedAt', 'payAskedAmount',
-            'confirmedAt', 'beforePhotos', 'afterPhotos'
-          ])
-          && request.resource.data.keys().hasAll(['urgentRequestId'])
-          // One booking per claim, ever: its id is the request's and hers. With
-          // any id, one claiming commit minted as many confirmed bookings as it
-          // liked in the client's account, and each one was copied the client's
-          // address and phone (audit 22.11.2026). A second create under the same
-          // id is an update, which this branch does not cover.
-          && bookingId == request.resource.data.urgentRequestId + '_' + uid()
-          && exists(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId))
-          && get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.get('status', '') == 'open'
+          && totalIsSane(d)
+          && !keys.hasAny(notBornWith())
+          // Not born paid (24.12.2026). Any word after "awaiting_": both products
+          // copy the one stored on the request or on the visit before, whatever
+          // an older build wrote there, and an odd one must not make an urgent
+          // request impossible to take.
+          && (!keys.hasAny(['paymentStatus'])
+              || (d.paymentStatus is string && d.paymentStatus.matches('^awaiting_.*$')));
+      }
+      // `r`: the request as it stands, before this claim.
+      function isTheUrgentJobAsked(d, r) {
+        return r.get('status', '') == 'open'
+          && r.get('clientUid', '') == d.get('clientUid', '')
           // The notes are the client's, from the request — not text of her
           // choosing. Absent is fine: builds already on phones do not copy them.
-          && (!('publicNotes' in request.resource.data)
-              || request.resource.data.publicNotes
-                 == get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.get('publicNotes', ''))
-          // And by the end of this same transaction she holds it. Checking only
-          // that the request was open let any account fabricate bookings
-          // against a real open request without ever claiming it — as many as
-          // it liked, each with a chosen total, in the client's dashboard for
-          // good, since bookings cannot be deleted. getAfter sees the claim the
-          // transaction is making; a standalone create sees none.
-          && getAfter(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.get('takenByUid', '') == uid()
-          && get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.get('clientUid', '') == request.resource.data.get('clientUid', '')
+          && (!('publicNotes' in d) || d.publicNotes == r.get('publicNotes', ''))
           // At the price the client asked for. The total was the claimer's to
           // choose, so a claim booked the client for 99999. A request written
           // without a total keeps the old leniency.
-          && (get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.get('total', null) == null
-              || request.resource.data.get('total', null)
-                 == get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.get('total', null))
+          && (r.get('total', null) == null || d.get('total', null) == r.get('total', null))
           // On the day and at the hour the client asked for: both products copy
           // them as they stand. Claimed for 2099, or for an hour nobody can
           // read, a job she then finished was never over, and its client could
           // not rate it (23.12.2026). A request without them keeps the leniency.
-          && get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.get('dateStr', '')
-             in ['', null, request.resource.data.get('bookingDate', '')]
-          && get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.get('startTime', '')
-             in ['', null, request.resource.data.get('startTime', '')]
+          && r.get('dateStr', '') in ['', null, d.get('bookingDate', '')]
+          && r.get('startTime', '') in ['', null, d.get('startTime', '')]
           // And for the hours the client asked for, as both products write
           // them (Number(req.hours) || 2). Left free, the claimer chose the rate
           // every "more time" is priced at — total over hours: half an hour on
           // a three-hour request let each extra hour cost six of the agreed
           // ones, and the client's approval of it passed (review 21.12.2026).
           // A request with no numeric hours, or 0, keeps the old leniency.
-          && (!(get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.get('hours', null) is number)
-              || get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.hours == 0
-              || request.resource.data.get('hours', null)
-                 == get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.hours))
-
-      // A cleaner creating the next visit of a recurring job she has just
-      // finished. Both products do this from the cleaner's session with the
-      // client's uid on it, and neither create branch above allowed that — so
-      // every recurring booking silently stopped after its first visit, and on
-      // the website the cleaner saw an error for a job that had ended fine.
-      // The finished parent is the authority: hers, done, same client, and
-      // actually recurring.
-      || (signedIn() && callerIsCleaner()
-          && request.resource.data.get('cleanerId', '') == uid()
-          && request.resource.data.get('open', false) != true
-          && !clientHalfOnTheBooking()
-          && request.resource.data.get('status', '') == 'pending'
-          && (request.resource.data.get('total', 0) == null
-              || request.resource.data.get('total', 0) >= 0)
-          && !request.resource.data.keys().hasAny([
-            'actualTotal', 'actualHours', 'paidAt', 'finishedAt', 'cleanerRating',
-            'clientPaidAt', 'clientPaidWith', 'clientPaidAmount', 'clientNoShowAt',
-            // A text too long to pass ratingIsDue(), planted here, refused the
-            // client's rating for good (23.12.2026).
-            'cleanerReviewText', 'reviewedAt',
-            'extRequest', 'extResult', 'origHours', 'origTotal',
-            'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'seriesCancelAll', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne', 'movedFromDate', 'movedFromTime',
-            'cancelledBy', 'cancelledFrom', 'cancelledAt', 'reviewDeadline', 'replacedBy', 'region', 'price', 'clientRating',
-            // Nor under way already, nor with a payment asked for: the first two
-            // are her presses on a booking that stands, the rest the server's.
-            'onwayAt', 'startedAt', 'payAskedBy', 'payAskedWith', 'payAskedAt', 'payAskedAmount',
-            'confirmedAt', 'beforePhotos', 'afterPhotos',
-            // Nor an urgent request: the next visit of a regular cleaning came
-            // from none. Pointed at a stranger's, by one person holding both the
-            // client and the provider, it was the address oracle once more —
-            // private/details took a guessed address only when it was that
-            // stranger's (24.12.2026). Builds from before 20.12.2026 copied the
-            // origin of the visit before it, so 'open' still passes.
-            'urgentRequestId'
-          ])
-          && request.resource.data.get('origin', '') != 'urgent'
-          && request.resource.data.keys().hasAll(['parentBookingId'])
-          && exists(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId))
-          && get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('cleanerId', '') == uid()
-          && get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('clientUid', '') == request.resource.data.get('clientUid', '')
-          && get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('status', '') == 'done'
-          && get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('recurring', 'once') != 'once'
+          && (!(r.get('hours', null) is number) || r.hours == 0 || d.get('hours', null) == r.hours);
+      }
+      // `p`: the visit she has just finished.
+      function isTheNextVisitOf(d, p) {
+        return p.get('cleanerId', '') == uid()
+          && p.get('clientUid', '') == d.get('clientUid', '')
+          && p.get('status', '') == 'done'
+          && p.get('recurring', 'once') != 'once'
+          && d.get('recurring', '') == p.get('recurring', 'once')
           // Not a visit of a series (lib/recurringSeries, 17.12.2026): its next
           // visits are booked ahead by the server when she approves it, and a
           // build from before that would add one more, waiting for approval, at
           // the hour a confirmed visit already holds.
-          && get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('seriesId', '') == ''
-          // One next visit per finished visit, on the same terms. Nothing tied
-          // the new booking to its parent beyond who and whether: from one weekly
-          // job a cleaner created three follow-ups at 5000 each, then confirmed
-          // and billed one. The id allows exactly one, and the price and cadence
-          // are the parent's.
-          && bookingId == request.resource.data.parentBookingId + '-next'
+          && p.get('seriesId', '') == ''
           // An extension the client approved was for that visit only: the next
           // one is booked at the first agreed total — `origTotal` when the
           // parent was extended, its `total` when it was not. Accepting the
           // extended total too let the extra price ride into every following
           // visit (review 13.11).
-          && request.resource.data.get('total', null)
-             == get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('origTotal',
-                  get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('total', null))
+          && d.get('total', null) == p.get('origTotal', p.get('total', null))
           // And for the hours first agreed, as both products write them
           // (termsBeforeExtension): `origHours` when the parent was extended,
           // its `hours` when it was not. Left free, they set the rate every
           // "more time" on the next visit is priced at (review 21.12.2026). A
           // parent with no numeric hours keeps the old leniency.
-          && (!(get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('origHours',
-                  get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('hours', null)) is number)
-              || request.resource.data.get('hours', null)
-                 == get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('origHours',
-                      get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('hours', null)))
-          && request.resource.data.get('recurring', '')
-             == get(/databases/$(database)/documents/bookings/$(request.resource.data.parentBookingId)).data.get('recurring', 'once')));
+          && (!(p.get('origHours', p.get('hours', null)) is number)
+              || d.get('hours', null) == p.get('origHours', p.get('hours', null)))
+          // For a day still ahead (24.12.2026): born in 2099 it could never be
+          // rated. Thirty days on and up to six more to a day she works is the
+          // farthest either product goes (lib/endJob), from today or from the
+          // finished visit's own day; two days back for clocks that differ.
+          && d.bookingDate.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$')
+          && dayWithin(d.bookingDate, 2, 45);
+      }
 
       // Who may write was already scoped here; WHAT they may write was not, and
       // that is the whole of the gap. A claimer could take an open job and set
@@ -1266,25 +1280,37 @@ service cloud.firestore {
       // job closed before that date still counted (review 14.11.2026). Only
       // the closing write sets it, in every build; "paid" writes neither.
       function finishedAtIsHonest(keys) {
-        return (!keys.hasAny(['finishedAt'])
-            || (request.resource.data.get('finishedAt', null) is string
-                && request.resource.data.get('finishedAt', '').matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,3})?Z$')
-                && request.resource.data.get('finishedAt', '') >= '2026-11-08T00:00:00.000Z'
-                && resource.data.get('finishedAt', null) == null))
+        return (!keys.hasAny(['finishedAt']) || endIsNow(request.resource.data.get('finishedAt', null)))
           && (resource.data.get('finishedAt', null) == null
-              || !keys.hasAny(['actualTotal', 'actualHours']));
+              || !keys.hasAny(['finishedAt', 'actualTotal', 'actualHours']));
+      }
+      function endIsNow(at) {
+        return at is string
+          && at.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,3})?Z$')
+          && at >= '2026-11-08T00:00:00.000Z'
+          // Nor in 2099 (24.12.2026). Two days: a phone whose clock is wrong.
+          && dayMs(at) <= nowMs() + 172800000;
       }
       function billingIsPlausible(keys) {
         return !keys.hasAny(['actualTotal', 'actualHours', 'paymentStatus', 'paidAt'])
-          || (resource.data.get('status', '') != 'cancelled'
-              && request.resource.data.get('actualTotal', 0) >= 0
-              // A job posted with no budget stores total: null, and null * 2
-              // is an error — such a job could never be closed or marked paid.
-              && ((resource.data.get('total', 0) == null
-                   && request.resource.data.get('actualTotal', 0) <= 100)
-                  || (resource.data.get('total', 0) != null
-                      && request.resource.data.get('actualTotal', 0)
-                         <= resource.data.get('total', 0) * 2 + 100)));
+          // Of a job she said yes to: not one still waiting, called off or
+          // lapsed. Neither product offers it on any of those (24.12.2026).
+          || (resource.data.get('status', '') in ['confirmed', 'onway', 'active', 'done']
+              && sumIsPlausible(resource.data.get('total', 0), request.resource.data.get('actualTotal', 0))
+              && (!keys.hasAny(['actualHours']) || hoursAreANumber(request.resource.data.get('actualHours', 0))));
+      }
+      function sumIsPlausible(agreed, sum) {
+        return sum >= 0
+          // A job posted with no budget stores total: null, and null * 2
+          // is an error — such a job could never be closed or marked paid.
+          && sum <= (agreed == null ? 100 : agreed * 2 + 100);
+      }
+      // The hours it took, for the record (24.12.2026). Not held to a day: the
+      // time since her "start" is written as it is, and a job closed two days
+      // later must still close; the screens drop what makes no sense. Asked this
+      // way round, NaN passes (a start no clock can read).
+      function hoursAreANumber(h) {
+        return h is number && !(h < 0 || h > 10000);
       }
       // A claim is four fields, in both products (cleanerActions.ts,
       // app/home.tsx). Without an allowlist the same write could rewrite the
@@ -1383,8 +1409,16 @@ service cloud.firestore {
           && request.resource.data.get('startTime', '') is string
           && request.resource.data.get('startTime', '').matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
           // A day there is, within a year: approved for 2099, or for 31 February,
-          // a job she did could never be rated (jobIsOver never came).
-          && timestamp.value(dayMs(request.resource.data.bookingDate)) <= request.time + duration.value(366, 'd');
+          // a job she did could never be rated (jobIsOver never came). And not one
+          // long gone (two days, for clocks that differ): over the moment it was
+          // approved, it asked its client to pay and to rate (24.12.2026).
+          && dayWithin(request.resource.data.bookingDate, 2, 366);
+      }
+      // A date from `back` days ago to `ahead` days from now. One there is not
+      // (31 February) is an error here, and an error is a refusal.
+      function dayWithin(s, back, ahead) {
+        let away = dayMs(s) - nowMs();
+        return away >= back * -86400000 && away <= ahead * 86400000;
       }
       // One list rather than one comparison per field: twenty-odd pairs of
       // get()s spent most of the rules' per-request expression budget, and the
@@ -1457,6 +1491,21 @@ service cloud.firestore {
           && b.get('startTime', '') is string
           && b.get('startTime', '').matches('^([01]?[0-9]|2[0-3]):[0-5][0-9]$');
       }
+      function nowMs() {
+        return request.time.toMillis();
+      }
+      // The day of this job is here, or no date can be read. On Israel's clock
+      // it opens at eight or nine the evening before (six hours, 21600000): the
+      // screens open a job just after midnight three hours ahead of it
+      // (lib/bookingSlot dayNotYet). Counted from the first of the month, so a
+      // 31 February is a day in March here and not an error: her "end" must
+      // never hang on a date only its client could write.
+      function dayHasCome(b) {
+        let s = b.get('bookingDate', '');
+        return !(s is string)
+          || !s.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+          || timestamp.date(int(s[0:4]), int(s[5:7]), 1).toMillis() + (int(s[8:10]) - 1) * 86400000 <= nowMs() + 21600000;
+      }
       function minutesOf(h) {
         return h >= 0.5 ? int(h * 60) : 120;
       }
@@ -1470,7 +1519,7 @@ service cloud.firestore {
       function pastBookedEnd(b, early) {
         let t = b.startTime.split(':');
         let zone = b.bookingDate[5:7] in ['11', '12', '01', '02'] ? 120 : 180;
-        return request.time.toMillis() + early
+        return nowMs() + early
           >= dayMs(b.bookingDate) + (int(t[0]) * 60 + int(t[1]) + bookedMinutes(b) - zone) * 60000;
       }
       // Its booked end has come, whatever the status says (ten minutes before it,
@@ -1633,25 +1682,34 @@ service cloud.firestore {
       // card on her screen may be one step behind — and a waiting one as
       // waiting. Absent is fine, as above, before the end.
       //
+      // Nor is a job done before its day has come: closed days ahead, with a sum
+      // to pay, it asked its client to rate a cleaning nobody had seen. Both
+      // products refuse it on the screen (lib/endJob dayNotYet), builds from
+      // before 23.12.2026 did not (dayHasCome, 24.12.2026).
+      //
       // And a provider an admin has blocked takes on nothing new: a request
       // waiting for her answer she may turn down or let lapse, not approve. What
       // she had approved already she still finishes, or cancels (24.12.2026).
-      function cleanerStatusChangeIsAllowed(keys) {
-        return isTheClient()
+      function cleanerStatusChangeIsAllowed(keys, his) {
+        return his
           || !keys.hasAny(['status', 'cancelledBy', 'cancelledFrom'])
-          || (request.resource.data.get('status', '') == 'cancelled'
-              ? (request.resource.data.get('cancelledBy', 'cleaner') == 'cleaner'
-                  && (!(resource.data.get('status', '') in ['confirmed', 'active', 'onway'])
-                      ? request.resource.data.get('cancelledFrom', resource.data.get('status', '')) == resource.data.get('status', '')
-                      : ((request.resource.data.get('cancelledBy', '') == 'cleaner'
-                            && request.resource.data.get('cancelledFrom', '') in ['confirmed', 'onway', 'active'])
-                          || (request.resource.data.get('cancelledFrom', 'confirmed') in ['confirmed', 'onway', 'active']
-                              && slotReads(resource.data) && !pastBookedEnd(resource.data, 600000)))))
-              : (!keys.hasAny(['cancelledBy', 'cancelledFrom'])
-                  && (resource.data.get('status', '') in ['confirmed', 'active', 'onway']
-                      ? request.resource.data.get('status', '') in ['confirmed', 'onway', 'active', 'done']
-                      : (request.resource.data.get('status', '') in ['expired', 'handled']
-                          || (request.resource.data.get('status', '') != 'done' && callerNotBlocked())))));
+          || herStepIsAllowed(keys, resource.data.get('status', ''), request.resource.data.get('status', ''));
+      }
+      function herStepIsAllowed(keys, was, to) {
+        return to == 'cancelled'
+          ? (request.resource.data.get('cancelledBy', 'cleaner') == 'cleaner'
+              && (!(was in ['confirmed', 'active', 'onway'])
+                  ? request.resource.data.get('cancelledFrom', was) == was
+                  : ((request.resource.data.get('cancelledBy', '') == 'cleaner'
+                        && request.resource.data.get('cancelledFrom', '') in ['confirmed', 'onway', 'active'])
+                      || (request.resource.data.get('cancelledFrom', 'confirmed') in ['confirmed', 'onway', 'active']
+                          && slotReads(resource.data) && !pastBookedEnd(resource.data, 600000)))))
+          : (!keys.hasAny(['cancelledBy', 'cancelledFrom'])
+              && (was in ['confirmed', 'active', 'onway']
+                  ? (to in ['confirmed', 'onway', 'active'] || (to == 'done' && dayHasCome(resource.data)))
+                  // Approved, and no other word: any other, or a map, took the
+                  // request off every list (24.12.2026).
+                  : (to in ['expired', 'handled'] || (to in ['pending', 'confirmed'] && callerNotBlocked()))));
       }
 
       // Once a provider has agreed to the job, its hours are no longer the
@@ -1660,10 +1718,18 @@ service cloud.firestore {
       // of the next recurring visit (review 13.11.2026). An approved extension
       // is the one way they move now. A request still waiting for an answer
       // (pending) stays the client's to edit.
-      function clientHoursLockedOnceAgreed(keys) {
-        return !isTheClient()
-          || !(resource.data.get('status', '') in ['confirmed', 'onway', 'active'])
-          || request.resource.data.get('hours', 0) == resource.data.get('hours', 0)
+      // The service and the rooms with them (24.12.2026): the same hole, by
+      // another door. And a job she took off the board, or an urgent one, is
+      // agreed to from the moment she holds it: she said yes to what was posted.
+      // No build of either product writes these four on a booking that stands: an
+      // edit makes a new one.
+      function clientHoursLockedOnceAgreed(keys, his) {
+        return !keys.hasAny(['hours', 'serviceType', 'serviceTypes', 'rooms'])
+          || !his
+          || !(resource.data.get('status', '') in ['confirmed', 'onway', 'active']
+               || (resource.data.get('status', '') == 'pending'
+                   && resource.data.get('origin', '') in ['open', 'urgent']
+                   && resource.data.get('cleanerId', '') != ''))
           // Writing an answer: extensionWriteIsAllowed() lets the client do that
           // only as clientAnswersExtension(), whose approval pins the hours to
           // exactly what was asked. Not called again here — a third evaluation
@@ -1676,8 +1742,8 @@ service cloud.firestore {
       // count believes these two marks (worker/notify.js countBookings). Judged as
       // on her side above: the booking as it is left, whenever they were written
       // — at its creation too. Absent is fine: old builds leave them out.
-      function clientStatusChangeIsAllowed(keys) {
-        return !isTheClient()
+      function clientStatusChangeIsAllowed(keys, his) {
+        return !his
           || !keys.hasAny(['status', 'cancelledBy', 'cancelledFrom'])
           // Not one he has rated, nor one he rates in this same write: the stars
           // stayed on her average, and the job they were for became a cancelled
@@ -1832,6 +1898,7 @@ service cloud.firestore {
       // handed what the write touches: worked out once and passed down, for asking
       // it anew in every helper cost a seventh of the budget (see BUDGET below).
       function livePartyWrite(keys) {
+        let his = isTheClient();
         // Whose it is, who does it, and whether it is on the board: only the
         // release branch below may put a booking back there. A probe reopened a
         // finished, PAID job this way — `paymentStatus`, `actualTotal` and the
@@ -1845,17 +1912,17 @@ service cloud.firestore {
           // the approval a few expressions short of the rules' per-request
           // budget (review 14.11.2026).
           // (`price` is refused to everyone, in bookingOriginUnchanged.)
-          && (!keys.hasAny(['total', 'pricePerHour']) || (isTheClient() && keys.hasAny(['extResult'])))
+          && (!keys.hasAny(['total', 'pricePerHour']) || (his && keys.hasAny(['extResult'])))
           && bookingSettlementByCleaner(keys)
           && bookingOriginUnchanged(keys)
-          && (isTheClient() || bookingClientDataUnchanged(keys))
+          && (his || bookingClientDataUnchanged(keys))
           // The day and the hour, for EITHER party: a client moved a booking
           // the provider had confirmed without asking her (review 17.12.2026).
           // A new time is asked and approved through the server
           // (reschedule_ask / reschedule_answer); the provider's own "approve
           // at another hour" stays.
           && (!keys.hasAny(['bookingDate', 'startTime']) || cleanerReschedulesOnApproval())
-          && clientHoursLockedOnceAgreed(keys)
+          && clientHoursLockedOnceAgreed(keys, his)
           && extensionWriteIsAllowed(keys)
           // The closing write is on THIS branch, not the settled one:
           // bookingIsSettled() reads the state BEFORE the write, so a cleaner
@@ -1865,8 +1932,8 @@ service cloud.firestore {
           && billingIsPlausible(keys)
           && finishedAtIsHonest(keys)
           && clientSettlesHonestly(keys)
-          && clientStatusChangeIsAllowed(keys)
-          && cleanerStatusChangeIsAllowed(keys)
+          && clientStatusChangeIsAllowed(keys, his)
+          && cleanerStatusChangeIsAllowed(keys, his)
           && cleanerIsNotDestroyingABoardJob()
           && jobEditSane(request.resource.data, keys);
       }
@@ -1884,17 +1951,20 @@ service cloud.firestore {
       // Either party may progress the job (accept / cancel / complete), an
       // unassigned open job may be claimed by any cleaner, and whoever claimed
       // one off the board may put it back. Nobody else.
-      // BUDGET: this rule runs close to the per-request expression limit (the
-      // extension writes most of all). Measured 14.11.2026: about 10–25 more
-      // simple clauses fit on the live branch before a client approving an
-      // extension is refused. Adding to it: re-run test/rules.test.mjs, whose
-      // client and cleaner sign in with verified addresses as real accounts do.
-      // Counted 24.12.2026: a rating of a job still open leaves about 140 of the
-      // 1,000, a client's whole edit of a waiting one about the same, her "end"
-      // and that approval about 170. (Creating the booking of an urgent claim
-      // leaves about 150 of its own, and a provider's whole profile about 140.)
-      // The website's test/load/repro-expression-limit.mjs prints what every
-      // update of a job leaves.
+      // BUDGET: a request has 1,000 expressions to spend, and a write that runs
+      // out is refused like any other, with no word of why. Measured 24.12.2026,
+      // what is left of them: her "end" with more time still asked for 172 (77
+      // before what a write touches was worked out once and handed on), her
+      // "end" about 260, a client's whole edit of a waiting request 249, an old
+      // build's cancellation 296, a rating of a job still open 340, that
+      // approval 350, her other steps over 430. Creating: a job put back on the
+      // board 172, a new one 215, the next visit 205, an urgent claim 272; from
+      // an account that never confirmed its address about 17 less, and at the
+      // tightest 155. A provider's whole profile (users) about 140.
+      // So: `changed()` is worked out once, a document is read once and handed
+      // to a function, and test/rules.test.mjs holds the heaviest writes to 100
+      // spare. The website's test/load/repro-expression-limit.mjs prints what
+      // every update of a job leaves.
       allow update: if isAdmin()
         // Either party progressing a live job.
         || (isParty() && !bookingIsSettled() && livePartyWrite(changed()))
@@ -2319,6 +2389,29 @@ service cloud.firestore {
           && uid() in resource.data.get('releasedBy', []);
       }
 
+      // By the end of this write the booking of her claim still stands, and is
+      // hers. Put back on the board with it, the request sent a second provider
+      // to the same door (24.12.2026). Every build cancels the booking first and
+      // lets the request go once that is saved.
+      function keepsItsBooking() {
+        let booking = /databases/$(database)/documents/bookings/$(reqId + '_' + uid());
+        return existsAfter(booking)
+          && getAfter(booking).data.get('cleanerId', '') == uid()
+          && !(getAfter(booking).data.get('status', '') in ['cancelled', 'expired']);
+      }
+      // What its owner may write. Who holds it, and who let it go, is hers and
+      // the server's; he takes it down and never puts it up again; and once it
+      // is not open its price and its hour are what she said yes to, so only the
+      // end of it, and the late word of who was told of it, still change
+      // (24.12.2026). No build writes anything else on one that stands: an edit
+      // makes a new request.
+      function ownerWritesHisPart(keys) {
+        return !keys.hasAny(['takenBy', 'takenByUid', 'takenByName', 'takenAt', 'releasedBy'])
+          && (!keys.hasAny(['status']) || request.resource.data.get('status', '') in ['cancelled', 'expired'])
+          && (resource.data.get('status', '') == 'open'
+              || keys.hasOnly(['status', 'notifiedCleaners', 'pushedCleaners']));
+      }
+
       // Open requests are a broadcast; everything else is not.
       //
       // This was `allow read: if signedIn()` with no filter on status, so every
@@ -2337,6 +2430,9 @@ service cloud.firestore {
 
       allow create: if signedIn() && callerNotBlocked()
         && request.resource.data.get('clientUid', '') == uid()
+        // Not from an address nobody confirmed: both products stop it on the
+        // screen, and around the screens it was on every board (24.12.2026).
+        && callerEmailConfirmed()
         // Born open and held by nobody, as both products write it. A request
         // created 'taken' and naming a cleaner was accepted (security test,
         // 21.12.2026): off every board from the start, and it named her as
@@ -2358,7 +2454,8 @@ service cloud.firestore {
       // the request outright.
       allow update: if isAdmin()
         // The owner edits their own request — but cannot hand it to anyone else.
-        || (urgentOwner() && urgentOwnerUnchanged() && urgentFieldsSane(request.resource.data, changed())
+        || (urgentOwner() && urgentOwnerUnchanged() && ownerWritesHisPart(changed())
+            && urgentFieldsSane(request.resource.data, changed())
             && jobPhotosAreBounded(request.resource.data)
             && publicNotesAreBounded(request.resource.data))
         // A cleaner claims a request that is genuinely open, touching only the
@@ -2401,7 +2498,8 @@ service cloud.firestore {
             // down and claim the same request again — a fresh booking, a fresh
             // copy of the client's address, as often as she liked (audit
             // 22.11.2026). Both products have written it since build 232.
-            && request.resource.data.get('releasedBy', []) == resource.data.get('releasedBy', []).concat([uid()]));
+            && request.resource.data.get('releasedBy', []) == resource.data.get('releasedBy', []).concat([uid()])
+            && !keepsItsBooking());
 
       // `cleanerId` is listed for symmetry with the schema this collection was
       // modelled on, but no urgent request has ever carried it — a claiming
@@ -2565,8 +2663,22 @@ service cloud.firestore {
       return d.keys().hasOnly(['minAndroidBuild', 'minIosBuild', 'updateUrl', 'updateUrlIos', 'updatedAt'])
         && (!('minAndroidBuild' in d) || (d.minAndroidBuild is int && d.minAndroidBuild >= 0))
         && (!('minIosBuild' in d) || (d.minIosBuild is int && d.minIosBuild >= 0))
-        && (!('updateUrl' in d) || (d.updateUrl is string && d.updateUrl.size() <= 500))
-        && (!('updateUrlIos' in d) || (d.updateUrlIos is string && d.updateUrlIos.size() <= 500));
+        && (!('updateUrl' in d) || updateLinkKnown(d.updateUrl, 'updateUrl'))
+        && (!('updateUrlIos' in d) || updateLinkKnown(d.updateUrlIos, 'updateUrlIos'));
+    }
+    // The update screen covers the whole app, and its one button opens this
+    // address: with the management password alone, every phone could be sent to a
+    // foreign file (24.12.2026). So: none, our own site, a store, or the app's own
+    // repository, where the APK is published. The app itself opens whatever is
+    // stored, so another host is added here and deployed, with no new build. The
+    // address stored before this stays as it is while the numbers beside it change.
+    function updateLinkKnown(url, field) {
+      return url == ''
+        || (resource != null && field in resource.data && url == resource.data[field])
+        || (url is string && url.size() <= 500
+            && (url.lower().matches('^https://(smartclean1-db1fb[.]web[.]app|smartclean1-db1fb[.]firebaseapp[.]com|play[.]google[.]com|apps[.]apple[.]com|testflight[.]apple[.]com)(/[^[:space:]]*)?$')
+                // Segment by segment: "/../" leads out of the repository.
+                || url.lower().matches('^https://github[.]com/itzikofek669-jpg/smartclean3(/[a-z0-9_-][a-z0-9._-]*)*/?([?][a-z0-9=&_.-]*)?$')));
     }
 
     // ── Rate limiting (written by Cloud Functions via the Admin SDK) ─────────

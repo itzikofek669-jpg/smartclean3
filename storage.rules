@@ -33,11 +33,15 @@ service firebase.storage {
     // has no email claim, and reading a missing property raises an evaluation
     // error. The clause still denies, but it denies noisily — the emulator logs
     // an exception on every such request, which buries real failures.
+    // And a confirmed address, not a claimed one: password sign-up gives anybody
+    // a token with any email on it, unconfirmed (firestore.rules isAdmin).
     function isAdmin() {
-      return signedIn() && request.auth.token.get('email', '') in [
-        'cleantouchapp@gmail.com',
-        'itzikofek669@gmail.com'
-      ];
+      return signedIn()
+        && request.auth.token.get('email_verified', false) == true
+        && request.auth.token.get('email', '') in [
+          'cleantouchapp@gmail.com',
+          'itzikofek669@gmail.com'
+        ];
     }
 
     // Profile photos. Readable by any signed-in user because cleaner discovery
