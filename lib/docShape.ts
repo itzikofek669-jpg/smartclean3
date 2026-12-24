@@ -251,7 +251,7 @@ export interface ChatThread {
   participants: string[];
   participantNames: Record<string, string>;
   lastMessage: string;
-  /** The last message's ISO time, which the lists sort by; '' when it is not text. */
+  /** The last message's ISO time, which the lists sort by; '' when it is no such time (chatTimeOf). */
   lastMessageAt: string;
   unreadBy: string[];
   deletedFor: string[];
@@ -265,6 +265,16 @@ const CHAT: Shape = {
 };
 
 /**
+ * The time a thread is sorted by. Either side can write any text there: a date
+ * in 2099, or a word, held the top of the other's list for good (24.12.2026).
+ * A day ahead is let through: a phone's clock may be wrong.
+ */
+function chatTimeOf(v: unknown, nowMs: number): string {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(v)) return '';
+  return Date.parse(v) <= nowMs + 86400000 ? v : '';
+}
+
+/**
  * A chat thread, as either participant wrote it.
  *
  * Any account may open a thread with any other (that is how a conversation
@@ -275,7 +285,7 @@ const CHAT: Shape = {
  * website, and threw in the app's lists and in the unread badge on its home
  * screen. The fields the lists read always come back, at their types.
  */
-export function shapeChat(raw: unknown): Doc & ChatThread {
+export function shapeChat(raw: unknown, nowMs: number = Date.now()): Doc & ChatThread {
   const d = apply(raw, CHAT);
   const list = (v: unknown): string[] => (Array.isArray(v) ? v : []);
   const names = isPlain(d.participantNames) ? d.participantNames : {};
@@ -284,7 +294,7 @@ export function shapeChat(raw: unknown): Doc & ChatThread {
     participants: list(d.participants),
     participantNames: Object.fromEntries(Object.entries(names).filter(([, v]) => typeof v === 'string' && !NO_NAME.includes(v))) as Record<string, string>,
     lastMessage: typeof d.lastMessage === 'string' ? d.lastMessage : '',
-    lastMessageAt: typeof d.lastMessageAt === 'string' ? d.lastMessageAt : '',
+    lastMessageAt: chatTimeOf(d.lastMessageAt, nowMs),
     unreadBy: list(d.unreadBy),
     deletedFor: list(d.deletedFor),
   };

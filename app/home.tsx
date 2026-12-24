@@ -75,7 +75,7 @@ import * as Location from 'expo-location';
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
 
 import * as SecureStore from 'expo-secure-store';
-import { collection, addDoc, documentId, getDocs, getDocFromServer, getDocsFromServer, query, where, doc, getDoc, setDoc, onSnapshot, orderBy, updateDoc, arrayUnion, arrayRemove, runTransaction, writeBatch } from 'firebase/firestore';
+import { collection, addDoc, documentId, getDocs, getDocFromServer, getDocsFromServer, query, where, doc, getDoc, setDoc, onSnapshot, updateDoc, arrayUnion, runTransaction, writeBatch } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { useScreenCovered } from '../lib/screenCover';
 import { setAnnouncedBooking, wasAnnounced } from '../lib/confirmPresence';
@@ -144,8 +144,17 @@ import { daysAround, diaryBusySlots, todayYmd, type DiaryEntry } from '../lib/wo
 import { myBookingsAround } from '../lib/bookingsAround';
 import { nextJob, dayWord } from '../lib/nextJob';
 import { modalTop } from '../lib/modalTop';
-import { ChatWaiting, hasNewFromThem } from '../lib/ChatWaiting';
+import { ChatWaiting } from '../lib/ChatWaiting';
+import { chatPreview } from '../lib/chatPreview';
+import { ChatTime, CHAT_TIME_ON_COLOR } from '../lib/ChatTime';
+import { ChatPhotoViewer } from '../lib/ChatPhotoViewer';
+import { ListNotLoaded } from '../lib/ListNotLoaded';
+import { useChatMessages } from '../lib/useChatMessages';
+import { useVoicePlayer } from '../lib/useVoicePlayer';
+import { onCloseChats } from '../lib/openChat';
+import { listWatch, type ListLoad } from '../lib/listLoad';
 import { withSlowNotice } from '../lib/slowAnswer';
+import { sendOrSay } from '../lib/sendOrSay';
 import { listAnswer } from '../lib/listAnswer';
 import { onUrgentNews, takeUrgentNews } from '../lib/urgentNews';
 import { homeAsk } from '../lib/homePlace';
@@ -178,13 +187,8 @@ import translations, { Lang } from '../lib/translations';
 import AccessibilityModal from '../lib/AccessibilityModal';
 import { TAB_BAR_CONTENT_HEIGHT } from '../lib/BottomTabBar';
 import { removeBookingFromCalendar, primeCalendarPermission } from '../lib/calendarSync';
-// expo-audio — הקלטה והשמעה של הודעות קוליות (SDK 54, מחליף את expo-av)
-import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import * as ImageManipulator from 'expo-image-manipulator';
-import * as FileSystem from 'expo-file-system/legacy';
-import { voiceNoteSource } from '../lib/voiceNotes';
 import { useHoldToRecord } from '../lib/useHoldToRecord';
-import { voiceFileName } from '../lib/voiceFile';
 import { logError } from '../lib/logError';
 import { pendingExtension, bookingAmount, jobTotal, termsBeforeExtension, windowWithAskedHours } from '../lib/bookingAmount';
 import { ExtensionAskSheet } from '../lib/JobExtensionUI';
@@ -2811,11 +2815,14 @@ function HoursWheelPicker({ value, onChange, values, compact, accent }: { value:
 }
 
 // ─── InlineBookingChat — צ'אט מוטבע במסך המתנה / אישור ─────────────────────
-function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeText, onSend, scrollRef, clientUid, accentColor, bgColor, borderColor, onSendImage, onStartRecording, onStopRecording, isRecording, recordingClock }: {
+function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeText, onSend, scrollRef, clientUid, accentColor, bgColor, borderColor, onSendImage, onStartRecording, onStopRecording, isRecording, recordingClock, load, onAgain }: {
   open: boolean;
   onToggle: () => void;
   chatId: string;
   messages: any[];
+  /** Whether they were loaded at all, and the way to ask again (lib/useChatMessages). */
+  load: ListLoad;
+  onAgain: () => void;
   text: string;
   onChangeText: (v: string) => void;
   onSend: () => void;
@@ -2834,6 +2841,9 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
   const { t, isRTL } = useLanguage();
   const unreadCount = messages.filter(m => m.fromUid !== clientUid).length;
   const stick = useStickToEnd(scrollRef, `${chatId}:${messages.length}`);
+  // A recording is played and a photo opened here too, as in every other chat (24.12.2026).
+  const { playingId, play } = useVoicePlayer(open ? chatId : '');
+  const [viewerUri, setViewerUri] = useState<string | null>(null);
 
   return (
     <View style={{ width: '100%', borderRadius: 18, borderWidth: 1.5, borderColor, overflow: 'hidden', marginBottom: 4 }}>
@@ -2865,11 +2875,15 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
             {...stick}
           >
             {!messages.some(m => m.type !== 'bit_payment') ? (
+              load === 'failed' ? <ListNotLoaded onAgain={onAgain} /> : (
               <View style={{ alignItems: 'center', paddingVertical: 16 }}>
+                {load === 'wait' ? <ActivityIndicator color={accentColor} /> : (
                 <T style={{ fontSize: 13, color: '#9CA3AF', textAlign: 'center' }}>
                   {trNow('chatEmptyHint')}
                 </T>
+                )}
               </View>
+              )
             ) : (
               messages.map((m, i) => {
                 const isMe = m.fromUid === clientUid;
@@ -2879,7 +2893,27 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
                   const uri = chatImageUri(m);
                   return (
                     <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
-                      <Image source={{ uri }} style={{ width: 150, height: 112, borderRadius: 12, borderWidth: 1, borderColor: '#E5E7EB' }} contentFit="cover" />
+                      <TouchableOpacity accessibilityRole="imagebutton" accessibilityLabel={chatPreview('📷', trLang())} onPress={() => uri && setViewerUri(uri)} activeOpacity={0.85}>
+                        <Image source={{ uri }} style={{ width: 150, height: 112, borderRadius: 12, borderWidth: 1, borderColor: '#E5E7EB' }} contentFit="cover" />
+                      </TouchableOpacity>
+                      <ChatTime at={m.createdAt} />
+                      <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
+                    </View>
+                  );
+                }
+                if (m.type === 'audio') {
+                  const isPlaying = playingId === m.id;
+                  return (
+                    <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        style={{ maxWidth: '78%', flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: isMe ? accentColor : '#F3F4F6', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8 }}
+                        onPress={() => play(m, m.id)}
+                      >
+                        <ChatPlayIcon playing={isPlaying} />
+                        <T style={{ fontSize: 13, color: isMe ? '#fff' : '#1F2937', lineHeight: 18 }}>{trNow(isPlaying ? 'voicePlaying' : 'voiceMessageLabel')}</T>
+                      </TouchableOpacity>
+                      <ChatTime at={m.createdAt} />
                       <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                     </View>
                   );
@@ -2893,13 +2927,12 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
                       paddingHorizontal: 12,
                       paddingVertical: 8,
                     }}>
-                      {isMe || m.type === 'audio' ? (
-                        <T style={{ fontSize: 13, color: isMe ? '#fff' : '#1F2937', lineHeight: 18 }}>
-                          {m.type === 'audio' ? `${trNow('voiceMessageLabel')}` : m.text}
-                        </T>
+                      {isMe ? (
+                        <T style={{ fontSize: 13, color: '#fff', lineHeight: 18 }}>{m.text}</T>
                       ) : (
                         <IncomingText chatId={chatId} messageId={m.id} text={m.text} recent={i >= messages.length - TRANSLATE_LAST} style={{ fontSize: 13, color: '#1F2937', lineHeight: 18 }} />
                       )}
+                      <ChatTime at={m.createdAt} style={isMe && CHAT_TIME_ON_COLOR} />
                     </View>
                     <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                   </View>
@@ -2944,6 +2977,8 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
           </KeyboardAvoidingView>
         </View>
       )}
+      {/* Inside the booking's own window (lib/ChatPhotoViewer). */}
+      <ChatPhotoViewer uri={viewerUri} onClose={() => setViewerUri(null)} />
     </View>
   );
 }
@@ -3159,14 +3194,24 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
 
   // ── Inline chat (waiting / success screens) ──────────────────────────────
   const [inlineChatOpen,    setInlineChatOpen]    = useState(false);
-  // With the chat they belong to, as in app/messages.
-  const [inlineChat,        setInlineChat]        = useState<{ chatId: string; list: any[] }>({ chatId: '', list: NO_MESSAGES });
   const inlineChatId = bookedDetails ? [auth.currentUser?.uid || '', bookedDetails.cleanerUid].sort().join('_') : '';
-  const inlineChatMsgs = inlineChat.chatId === inlineChatId ? inlineChat.list : NO_MESSAGES;
   const [inlineChatText,    setInlineChatText]    = useState('');
   const inlineChatScroll    = useRef<ScrollView>(null);
-  const inlineChatUnsubRef  = useRef<(() => void) | null>(null);
-  const prevInlineMsgCount  = useRef(0);
+  // On screen with the waiting and the confirmed one, once the booking went out.
+  const inlineChatOn = (showWaiting || showSuccess) && !sending && bookedDetails?.cleanerUid ? inlineChatId : '';
+  const inlineChat = useChatMessages(inlineChatOn, () => {
+    // פתח ורענן תמיד כשמגיעה הודעה חדשה (מכל צד)
+    setInlineChatOpen(true);
+    setTimeout(() => inlineChatScroll.current?.scrollToEnd({ animated: true }), 80);
+  });
+  const inlineChatMsgs = inlineChat.shownId === inlineChatId ? inlineChat.messages : NO_MESSAGES;
+  // No "new message" popup about the chat on screen, and no push (lib/chatPresence)
+  // — as in every other chat.
+  useEffect(() => {
+    if (!inlineChatOn) return;
+    setActiveChat(inlineChatOn);
+    return () => setActiveChat(null);
+  }, [inlineChatOn]);
 
   // ── חישוב שעה מינימלית (היום בלבד) ──────────────────────────────────────
   const isToday = bookingDate.toDateString() === new Date().toDateString();
@@ -3700,36 +3745,6 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     }
   };
 
-  // ── Subscribe inline chat when waiting/success ──────────────────────────
-  useEffect(() => {
-    // No chat while the booking is still going out.
-    const shouldListen = (showWaiting || showSuccess) && !sending && bookedDetails?.cleanerUid;
-    if (!shouldListen) return;
-    const clientUid = auth.currentUser?.uid || '';
-    const chatId = [clientUid, bookedDetails!.cleanerUid].sort().join('_');
-    // סמן כנקרא — הסר uid מ-unreadBy
-    updateDoc(doc(db, 'chats', chatId), { unreadBy: arrayRemove(clientUid) }).catch(() => {});
-    if (inlineChatUnsubRef.current) inlineChatUnsubRef.current();
-    const q = query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc'));
-    prevInlineMsgCount.current = 0;
-    // This chat is on screen: no "new message" popup about it, and no push
-    // (lib/chatPresence) — as in every other chat.
-    setActiveChat(chatId);
-    inlineChatUnsubRef.current = onSnapshot(q, { includeMetadataChanges: true }, snap => {
-      const msgs = snap.docs.map(d => ({ ...d.data(), id: d.id, pending: d.metadata.hasPendingWrites })) as any[];
-      setInlineChat({ chatId, list: msgs });
-      // Read while on screen: the mark above is of the opening only.
-      if (prevInlineMsgCount.current > 0 && hasNewFromThem(snap, clientUid)) updateDoc(doc(db, 'chats', chatId), { unreadBy: arrayRemove(clientUid) }).catch(() => {});
-      // פתח ורענן תמיד כשמגיעה הודעה חדשה (מכל צד)
-      if (msgs.length > prevInlineMsgCount.current) {
-        setInlineChatOpen(true);
-        setTimeout(() => inlineChatScroll.current?.scrollToEnd({ animated: true }), 80);
-      }
-      prevInlineMsgCount.current = msgs.length;
-    }, () => {});
-    return () => { if (inlineChatUnsubRef.current) inlineChatUnsubRef.current(); setActiveChat(null); };
-  }, [showWaiting, showSuccess, sending, bookedDetails?.cleanerUid]);
-
   const sendInlineChat = async () => {
     const msg = inlineChatText.trim();
     if (!msg || !bookedDetails?.cleanerUid) return;
@@ -3829,11 +3844,16 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     // form, and it then came up for whatever was booked next. The home
     // screen's own popup announces the answer from here on.
     if (unsubBookingRef.current) { unsubBookingRef.current(); unsubBookingRef.current = null; }
-    setInlineChatOpen(false); setInlineChat({ chatId: '', list: NO_MESSAGES }); setInlineChatText('');
-    prevInlineMsgCount.current = 0;
-    if (inlineChatUnsubRef.current) { inlineChatUnsubRef.current(); inlineChatUnsubRef.current = null; }
+    setInlineChatOpen(false); setInlineChatText('');
     onClose();
   };
+  // A push of another chat was tapped: this window goes first (lib/openChat). The
+  // booking itself keeps waiting, as when it is closed by hand.
+  useEffect(() => {
+    if (!visible || !(showWaiting || showSuccess)) return;
+    return onCloseChats(() => { handleClose(); return true; });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, showWaiting, showSuccess]);
 
   // ── ביטול הזמנה ממסך המתנה ──────────────────────────────────────────────
   const handleCancelPending = async () => {
@@ -3940,6 +3960,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               onToggle={() => setInlineChatOpen(v => !v)}
               chatId={inlineChatId}
               messages={inlineChatMsgs}
+              load={inlineChat.load}
+              onAgain={inlineChat.again}
               text={inlineChatText}
               onChangeText={setInlineChatText}
               onSend={sendInlineChat}
@@ -4043,6 +4065,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               onToggle={() => setInlineChatOpen(v => !v)}
               chatId={inlineChatId}
               messages={inlineChatMsgs}
+              load={inlineChat.load}
+              onAgain={inlineChat.again}
               text={inlineChatText}
               onChangeText={setInlineChatText}
               onSend={sendInlineChat}
@@ -4409,8 +4433,6 @@ function ChatModal({ cleaner, visible, onClose }: any) {
   const C = useAppColors();
   const s = createS(C);
   const insets = useSafeAreaInsets();
-  // With the chat they belong to, as in app/messages.
-  const [loaded, setLoaded] = useState<{ chatId: string; list: any[] }>({ chatId: '', list: NO_MESSAGES });
   const [text, setText] = useState('');
   // "Marked as paid", from the Bit card (lib/NoteToast).
   const [note, setNote] = useState('');
@@ -4426,18 +4448,15 @@ function ChatModal({ cleaner, visible, onClose }: any) {
   }, []);
   const scrollRef = useRef<ScrollView>(null);
   const clientUid = auth.currentUser?.uid || '';
-  const prevMsgCount = useRef(0);
-
-  // ── הקלטה קולית ──
-  const [playingId,    setPlayingId]    = useState<string | null>(null);
   const [viewerUri,    setViewerUri]    = useState<string | null>(null);
-  const soundRef = useRef<any>(null);
 
   const chatId = cleaner
     ? [clientUid, cleaner.uid || cleaner.id].sort().join('_')
     : '';
-  const messages = loaded.chatId === chatId ? loaded.list : NO_MESSAGES;
-  const bits = useBitCards(messages, setNote);
+  const { messages, load, again } = useChatMessages(visible ? chatId : '',
+    () => { setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100); });
+  const bits = useBitCards(messages, visible ? chatId : '', setNote);
+  const { playingId, play } = useVoicePlayer(visible ? chatId : '');
   const stick = useStickToEnd(scrollRef, `${chatId}:${messages.length}`);
   // The line belongs to the partner on screen: what was typed to one was still
   // there with the next. Adjusted during render, as the clock of the booking form.
@@ -4448,27 +4467,14 @@ function ChatModal({ cleaner, visible, onClose }: any) {
   useEffect(() => { chatOnScreen.current = visible ? chatId : ''; }, [chatId, visible]);
 
   useEffect(() => {
-    if (!cleaner || !chatId || !visible) return;
+    if (!chatId || !visible) return;
     setActiveChat(chatId);   // המשתמש בצ'אט הזה — לא להקפיץ פופ-אפ עליו
-    prevMsgCount.current = 0;
-    const markRead = () => { updateDoc(doc(db, 'chats', chatId), { unreadBy: arrayRemove(clientUid) }).catch(() => {}); };
-    markRead();
-    const msgsCol = collection(db, 'chats', chatId, 'messages');
-    const q = query(msgsCol, orderBy('createdAt', 'asc'));
-    const unsub = onSnapshot(q, { includeMetadataChanges: true },
-      snap => {
-        const newMsgs = snap.docs.map(d => ({ ...d.data(), id: d.id, pending: d.metadata.hasPendingWrites }));
-        // An answer that only says "it was sent" moves nothing (lib/ChatWaiting).
-        const more = newMsgs.length > prevMsgCount.current;
-        if (prevMsgCount.current > 0 && hasNewFromThem(snap, clientUid)) markRead();
-        prevMsgCount.current = newMsgs.length;
-        setLoaded({ chatId, list: newMsgs });
-        if (more) setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
-      },
-      _err => { /* permission error */ }
-    );
-    return () => { unsub(); setActiveChat(null); };
-  }, [chatId, cleaner, visible, clientUid]);
+    // A push of another chat was tapped: this one goes first (lib/openChat).
+    const off = onCloseChats(() => { onClose(); return true; });
+    // An open photo goes with its chat: it came up again over the next one.
+    return () => { off(); setActiveChat(null); setViewerUri(null); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatId, visible]);
 
   const send = async () => {
     if (!text.trim() || !chatId) return;
@@ -4581,43 +4587,6 @@ function ChatModal({ cleaner, visible, onClose }: any) {
     }
   };
 
-  const playAudio = async (src: string, msgId: string) => {
-    if (!src) return;
-    if (soundRef.current) {
-      try { soundRef.current.remove(); } catch (_) {}
-      soundRef.current = null;
-    }
-    if (playingId === msgId) { setPlayingId(null); return; }
-    try {
-      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
-      let playSrc = src;
-      if (src.startsWith('data:')) {
-        const base64 = src.substring(src.indexOf(',') + 1);
-        const path = (FileSystem.cacheDirectory || '') + voiceFileName(src, msgId);
-        await FileSystem.writeAsStringAsync(path, base64, { encoding: 'base64' as any });
-        playSrc = path;
-      }
-      const player = createAudioPlayer({ uri: playSrc });
-      soundRef.current = player;
-      setPlayingId(msgId);
-      let started = false;
-      const startPlayback = () => {
-        if (started || !player.isLoaded) return;
-        started = true;
-        try { player.volume = 1.0; player.play(); } catch (_) {}
-      };
-      player.addListener('playbackStatusUpdate', (status: any) => {
-        if (status?.isLoaded) startPlayback();
-        if (status?.didJustFinish) {
-          setPlayingId(null);
-          try { player.remove(); } catch (_) {}
-          soundRef.current = null;
-        }
-      });
-      startPlayback();
-    } catch (_) { Alert.alert(t.error, t.audioPlayError); }
-  };
-
   if (!cleaner) return null;
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
@@ -4634,18 +4603,18 @@ function ChatModal({ cleaner, visible, onClose }: any) {
         </View>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
           <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 8 }} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" {...stick}>
-            {bits.rows.length === 0 && (
-              <View style={{ alignItems: 'flex-start' }}>
-                <View style={[s.bubble, s.bubbleCleaner]}>
-                  <T style={{ color: C.white, fontSize: 14 }}>{t.greetingPrefix}{cleaner.name}{t.greetingSuffix}</T>
-                </View>
-              </View>
-            )}
+            {/* It opened on a greeting in the provider's name that she never wrote (24.12.2026). */}
+            {bits.rows.length === 0 && (load === 'failed'
+              ? <ListNotLoaded onAgain={again} />
+              : load === 'wait'
+                ? <ActivityIndicator color={C.blue} style={{ marginTop: 20 }} />
+                : <T style={{ fontSize: 13, color: C.textSub, textAlign: 'center', marginTop: 16 }}>{trNow('chatEmptyHint')}</T>)}
             {bits.rows.map((m, i) => {
               if (m.type === 'bit_payment') {
                 return (
                   <View key={m.id} style={{ alignItems: m.fromUid === clientUid ? 'flex-end' : 'flex-start' }}>
                     <BitCard m={m} job={bits.jobOf(m)} onPay={m.fromUid === clientUid ? bits.pay : undefined} />
+                    <ChatTime at={m.createdAt} />
                   </View>
                 );
               }
@@ -4661,6 +4630,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
                         contentFit="cover"
                       />
                     </TouchableOpacity>
+                    <ChatTime at={m.createdAt} />
                     <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                   </View>
                 );
@@ -4668,18 +4638,18 @@ function ChatModal({ cleaner, visible, onClose }: any) {
               if (m.type === 'audio') {
                 const isMe = m.fromUid === clientUid;
                 const isPlaying = playingId === m.id;
-                const src = voiceNoteSource(m);   // inline notes only
                 return (
                   <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
                     <TouchableOpacity
                       style={[s.audioBubble, isMe ? s.audioBubbleClient : s.audioBubbleCleaner]}
-                      onPress={() => src && playAudio(src, m.id)}
+                      onPress={() => play(m, m.id)}
                     >
                       <ChatPlayIcon playing={isPlaying} />
                       <T style={{ color: isMe ? C.textDark : C.white, fontSize: 13, marginStart: 6 }}>
                         {isPlaying ? trNow('voicePlaying') : trNow('voiceMessageLabel')}
                       </T>
                     </TouchableOpacity>
+                    <ChatTime at={m.createdAt} />
                     <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                   </View>
                 );
@@ -4690,6 +4660,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
                     {m.fromUid === clientUid
                       ? <T style={{ color: C.textDark, fontSize: 14 }}>{m.text}</T>
                       : <IncomingText chatId={chatId} messageId={m.id} text={m.text} recent={i >= bits.rows.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} />}
+                    <ChatTime at={m.createdAt} style={m.fromUid !== clientUid && CHAT_TIME_ON_COLOR} />
                   </View>
                   <ChatWaiting pending={m.fromUid === clientUid && m.pending} createdAt={m.createdAt} />
                 </View>
@@ -4712,15 +4683,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
         {bits.sheet}
         <NoteToast text={note} onGone={() => setNote('')} />
 
-        {/* מציג תמונה במסך מלא */}
-        <Modal visible={!!viewerUri} transparent animationType="fade" onRequestClose={() => setViewerUri(null)}>
-          <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', alignItems: 'center', justifyContent: 'center' }} activeOpacity={1} onPress={() => setViewerUri(null)}>
-            <HeaderButton label={trNow('closeBtn')} onPress={() => setViewerUri(null)} style={{ position: 'absolute', top: 50, end: 20, zIndex: 10 }} />
-            {viewerUri && (
-              <Image source={{ uri: viewerUri }} style={{ width: '92%', height: '75%' }} contentFit="contain" />
-            )}
-          </TouchableOpacity>
-        </Modal>
+        <ChatPhotoViewer uri={viewerUri} onClose={() => setViewerUri(null)} />
       </View>
     </Modal>
   );
@@ -5740,6 +5703,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // ── לוח עבודות פתוחות למנקה (הזמנות ללא מנקה + שידורים דחופים) ──────────────
   const [openBookings, setOpenBookings] = useState<any[]>([]);   // bookings: open==true, pending
   const [openUrgent,   setOpenUrgent]   = useState<any[]>([]);   // urgentRequests: status==open
+  // Is an empty board empty, or did one of its two lists not load (lib/listLoad)?
+  const [boardLoads,   setBoardLoads]   = useState<{ jobs: ListLoad; urgent: ListLoad }>({ jobs: 'wait', urgent: 'wait' });
+  const [boardTries,   setBoardTries]   = useState(0);
+  const boardLoad: ListLoad = [boardLoads.jobs, boardLoads.urgent].includes('failed') ? 'failed'
+    : [boardLoads.jobs, boardLoads.urgent].includes('wait') ? 'wait' : 'ready';
   const [hiddenJobIds, setHiddenJobIds] = useState<Set<string>>(new Set()); // "דחה" מקומי
   // התפקיד שכבר הקמנו עבורו את המאזינים, כדי שכתיבה למסמך המשתמש (busySlots,
   // emailVerified) לא תקים אותם מחדש בכל פעם.
@@ -7401,13 +7369,13 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     if (!reportDesc.trim()) return;
     setReportSending(true);
     try {
-      const report = await addDoc(collection(db, 'reports'), {
+      const report = await sendOrSay(addDoc(collection(db, 'reports'), {
         type: reportType,
         target: reportTarget.trim(),
         description: reportDesc.trim(),
         reportedBy: auth.currentUser?.uid || '',
         createdAt: new Date().toISOString(),
-      });
+      }));
       // The admins' phones ring; the report is saved either way (24.12.2026).
       void notify({ event: 'report_filed', reportId: report.id });
       Alert.alert('', t.reportSuccess);
@@ -8196,9 +8164,13 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   useEffect(() => {
     if (myRole !== 'cleaner') { setOpenBookings([]); setOpenUrgent([]); return; }
     const uid = auth.currentUser?.uid;
+    setBoardLoads({ jobs: 'wait', urgent: 'wait' });
+    const watchB = listWatch(jobs => setBoardLoads(l => ({ ...l, jobs })));
+    const watchU = listWatch(urgent => setBoardLoads(l => ({ ...l, urgent })));
     const unsubB = onSnapshot(
       query(collection(db, 'bookings'), where('open', '==', true), where('status', '==', 'pending')),
-      snap => setOpenBookings(
+      { includeMetadataChanges: true },
+      snap => { watchB.heard(snap); setOpenBookings(
         // The document's own id last, here and below: its client writes it, and a
         // stored `id` stood in for it — she took another job, or none (23.12.2026,
         // test/docIds.test.mjs).
@@ -8207,22 +8179,24 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           // the clock — not here, where it was judged once per snapshot.
           .filter(b => !b.cleanerId && b.clientUid !== uid)
           .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
-      ),
-      () => {},
+      ); },
+      err => { logError('home:boardJobs', err); watchB.lost(); },
     );
     const unsubU = onSnapshot(
       query(collection(db, 'urgentRequests'), where('status', '==', 'open')),
+      { includeMetadataChanges: true },
       snap => {
+        watchU.heard(snap);
         setOpenUrgent(
           snap.docs.map(d => ({ ...shapeJob(d.data() as any), id: d.id }))
             .filter(r => r.clientUid !== uid && !releasedByMe(r, uid))
             .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
         );
       },
-      () => {},
+      err => { logError('home:boardUrgent', err); watchU.lost(); },
     );
-    return () => { unsubB(); unsubU(); };
-  }, [myRole]);
+    return () => { watchB.stop(); watchU.stop(); unsubB(); unsubU(); };
+  }, [myRole, boardTries]);
 
   // עבודות מאוחדות ללוח (מסתירים "נדחו" מקומית)
   // עבודות דמה (בוטים) — רק במצב דמו, לבדיקות. נוצרות בערים אמיתיות.
@@ -8425,7 +8399,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     router.push({ pathname: '/messages', params: {
       openChatId: [me, clientUid].sort().join('_'),
       openOtherUid: clientUid,
-      // No word in place of a name: what goes here is saved in the thread, and stops the look for the real one.
+      // No word in place of a name: it stands over the chat until the real one is read.
       openOtherName: clientName || '',
     } });
   };
@@ -10188,7 +10162,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             ? <VisitorListFailed onRetry={pub.retry} onLogin={() => router.push('/login' as any)} />
             : visitor && pub.loading && pub.cleaners.length === 0
               ? <ActivityIndicator style={{ marginTop: 40 }} size="large" color={C.blue} />
-              : whenOn ? null : myRole === 'cleaner' ? (
+              : whenOn ? null : myRole === 'cleaner' && !openBookings.length && !openUrgent.length && boardLoad !== 'ready' ? (
+            // "No jobs" only on the word of the server (lib/listLoad).
+            boardLoad === 'wait' ? <ActivityIndicator style={{ marginTop: 50 }} size="large" color={C.blue} />
+              : <ListNotLoaded onAgain={() => setBoardTries(n => n + 1)} style={{ marginTop: 30 }} />
+          ) : myRole === 'cleaner' ? (
             <EmptyBoard
               {...emptyBoard}
               km={myMaxKm}

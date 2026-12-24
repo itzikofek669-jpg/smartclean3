@@ -14,7 +14,7 @@ const APP = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..')
 export const h = (type, props, ...kids) => ({ type, props: { ...props, children: kids.length > 1 ? kids : kids[0] }, key: props?.key ?? null });
 h.Fragment = 'Fragment';
 const JSX = { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, jsxFactory: 'h', jsxFragmentFactory: 'h.Fragment', esModuleInterop: true };
-export const compileTsx = (src, module) => ts.transpileModule(src, { fileName: 'x.tsx', compilerOptions: { ...JSX, module } }).outputText;
+export const compileTsx = (src, module, as = 'h') => ts.transpileModule(src, { fileName: 'x.tsx', compilerOptions: { ...JSX, jsxFactory: as, jsxFragmentFactory: `${as}.Fragment`, module } }).outputText;
 
 /** A module of native parts: each component is its own name, each function of `fns` the test's. */
 export const parts = (fns = {}) => new Proxy({ __esModule: true, ...fns }, { get: (o, k) => (k in o ? o[k] : String(k)), has: () => true });
@@ -22,7 +22,8 @@ export const parts = (fns = {}) => new Proxy({ __esModule: true, ...fns }, { get
 /** lib/<file>, with `has` for what it imports. A name that is not there fails the test. */
 export function loadLib(file, has) {
   const mod = { exports: {} };
-  new Function('require', 'module', 'exports', 'h', compileTsx(fs.readFileSync(path.join(APP, file), 'utf8'), ts.ModuleKind.CommonJS))(
+  // Not as `h`: a file may have an `h` of its own (the hours of the diary).
+  new Function('require', 'module', 'exports', 'drawnAs', compileTsx(fs.readFileSync(path.join(APP, file), 'utf8'), ts.ModuleKind.CommonJS, 'drawnAs'))(
     (m) => { assert.ok(m in has, `${file} imports ${m}`); return has[m]; }, mod, mod.exports, h,
   );
   return mod.exports;

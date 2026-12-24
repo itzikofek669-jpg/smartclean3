@@ -539,7 +539,8 @@ test('run: a booking in place of his urgent request — both or neither, and the
 
 test('both chats of the home screen say which message is still waiting', () => {
   assert.equal(home.split('<ChatWaiting pending=').length - 1 >= 2, true);
-  assert.equal((home.match(/pending: d\.metadata\.hasPendingWrites/g) ?? []).length, 2);
+  // The rows come from the one listener (lib/useChatMessages, test/chats.test.mjs).
+  assert.equal((home.match(/ = useChatMessages\(/g) ?? []).length, 2);
 });
 
 // ── What the forms say (24.12.2026) ─────────────────────────────────────────
@@ -679,7 +680,7 @@ test('her bookings page: the urgent requests by her own document as it is now, a
   assert.deepEqual(last()[1], { maxDistance: 5 });
   seen.heard.ok({ exists: () => true, data: () => ({ maxDistance: 50 }) }); draw();
   assert.deepEqual(last()[1], { maxDistance: 50 }, 'as edited here just now');
-  draw({ cleanerBksState: 'loading' });
+  draw({ cleanerBksState: 'wait' });
   assert.equal(last()[2], undefined, 'her hours are not known');
   seen.heard.no(new Error('denied')); draw();
   assert.equal(last()[1], null);

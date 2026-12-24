@@ -417,12 +417,8 @@ test('the card: "no answer in time" with "book again" and nothing else, "no answ
 
 // ── Messages ────────────────────────────────────────────────────────────────
 test('the chats say what is still waiting, keep a draft to its own person, and are read only when somebody wrote', () => {
-  for (const f of ['app/messages.tsx', 'app/profile.tsx']) {
-    const src = read(f);
-    assert.ok(src.includes('<ChatWaiting pending={'), f);
-    assert.match(src, /onSnapshot\(q, \{ includeMetadataChanges: true \}/, f);
-    assert.match(src, /hasNewFromThem\(snap, (myUid|uid)\) && AppState\.currentState === 'active'/, f);
-  }
+  // What is read, and when: the one listener of them all (lib/useChatMessages, test/chats.test.mjs).
+  for (const f of ['app/messages.tsx', 'app/profile.tsx']) assert.ok(read(f).includes('<ChatWaiting pending={'), f);
   const m = read('app/messages.tsx');
   assert.match(m, /const text\s+= draft\.to === shownId \? draft\.text : '';/);
   assert.match(m, /setDraft\(d => \(d\.to === chatId && d\.text\.trim\(\) \? d : \{ to: chatId, text: msg \}\)\);/, 'a failed one goes back to its own chat, and not over newer words');

@@ -15,7 +15,8 @@ test('a Bit payment line has no text: every chat that draws m.text draws the car
   for (const f of ['app/home.tsx', 'app/profile.tsx', 'app/messages.tsx']) {
     const src = read(f);
     const bubbles = (src.match(/<T[^\n]*>\{(m|item)\.text\}<\/T>/g) ?? []).length;
-    const cards = (src.match(/<BitCard /g) ?? []).length;
+    // The booking's own chat, on the waiting screen, leaves the card out.
+    const cards = (src.match(/<BitCard |if \(m\.type === 'bit_payment'\) return null;/g) ?? []).length;
     assert.ok(bubbles > 0, f); assert.ok(cards >= bubbles, `${f}: ${bubbles} text bubbles, ${cards} Bit cards`);
   }
 });
@@ -30,13 +31,13 @@ test('nothing writes a Bit line; each chat draws the rows its bookings leave, wi
   assert.doesNotMatch(read('lib/BitCard.tsx'), /Linking|openURL|m\.bitLink|m\.amount/);
   for (const f of ['app/home.tsx', 'app/profile.tsx', 'app/messages.tsx', 'lib/BitCard.tsx']) assert.doesNotMatch(read(f), /bitpay\.co\.il\/\?/, f);
   const chat = read('app/messages.tsx');
-  assert.match(chat, /const bits = useBitCards\(messages, setNote\);/);
+  assert.match(chat, /const bits = useBitCards\(messages, visible \? chatId : '', setNote\);/);
   assert.match(chat, /bits\.rows\.map\(/);
   // In the chat it is a button of its own for a screen reader, and a pick while messages are picked.
   assert.match(chat, /accessible=\{isMe && m\.type !== 'bit_payment'\}/);
   assert.match(chat, /<BitCard m=\{m\} job=\{bits\.jobOf\(m\)\} selecting=\{msgSelecting\} onPay=\{isMe \? bits\.pay : undefined\} \/>/);
   const home = read('app/home.tsx');
-  assert.match(home, /const bits = useBitCards\(messages, setNote\);/);
+  assert.match(home, /const bits = useBitCards\(messages, visible \? chatId : '', setNote\);/);
   assert.match(home, /\{bits\.rows\.map\(/);
   assert.match(home, /<BitCard m=\{m\} job=\{bits\.jobOf\(m\)\} onPay=\{m\.fromUid === clientUid \? bits\.pay : undefined\} \/>/);
   // Inside the chat's window: beside it, iOS would not open the sheet over it.

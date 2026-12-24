@@ -401,12 +401,12 @@ function bitChat(messages, { uid = 'c1', payer = true } = {}) {
       './firebase': { auth: { currentUser: { uid } }, db: {} }, './jobBanner': jobBanner, './logError': { logError: (w) => errors.push(w) },
       './payWays': payWays, './settleWords': { settleWords }, './trNow': { trLang: () => 'he', trNow: (k) => k }, './useNow': { useNow: () => Date.parse(`${SETTLE_FROM}T18:00:00Z`) },
     });
-    return ({ messages: list }) => {
-      const bits = useBitCards(list, (x) => notes.push(x));
+    return ({ messages: list, chat }) => {
+      const bits = useBitCards(list, chat, (x) => notes.push(x));
       rows = bits.rows.length;
       return [bits.rows.map((m) => (m.type === 'bit_payment' ? BitCard({ m, job: bits.jobOf(m), onPay: payer ? bits.pay : undefined }) : { type: 'T', props: { children: m.text }, key: m.id })), bits.sheet];
     };
-  }, { messages });
+  }, { messages, chat: 'c1_p1' });
   const news = (id, b) => {
     const { ok, no } = on[`bookings/${id}`];
     if (b instanceof Error) no(b); else ok({ exists: () => !!b, data: () => b, id });
@@ -428,6 +428,12 @@ test('the Bit card: the sheet has the live booking, "marked" is the chat\'s own 
   rig.sheet().props.onMarked(he.marked); rig.draw();
   assert.deepEqual([rig.notes, rig.sheet()], [[he.marked], undefined]);
   assert.ok(!rig.says(he.marked));
+  // A push of another chat turns the window into it, or closes it (lib/openChat).
+  for (const chat of ['c1_p2', '']) {
+    rig.set({ chat: 'c1_p1' }).press(he.pay(300));
+    assert.ok(rig.sheet());
+    assert.equal(rig.set({ chat }).sheet(), undefined, 'the sheet goes with its chat');
+  }
 });
 
 test('…and only what its booking says: nothing before it is read or approved, nor once it is called off', () => {

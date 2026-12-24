@@ -20,11 +20,16 @@ import { useNow } from './useNow';
  * card (`pay`). The sheet is the chat's own and not the card's: a booking called
  * off meanwhile takes its card away, and the sheet is what says so. Draw `sheet`
  * inside the chat's own Modal, which iOS draws it over; beside it, it would not open.
+ *
+ * `chat`: the chat on screen, '' when none (as in lib/useVoicePlayer). When it
+ * closes, or a push turns the window into another one (lib/openChat), the sheet
+ * goes with it: it is about the last one's booking.
  */
-export function useBitCards(messages: any[], onNote?: (msg: string) => void) {
+export function useBitCards(messages: any[], chat: string, onNote?: (msg: string) => void) {
   const [jobs, setJobs] = useState<ReadonlyMap<string, any>>(new Map());
   // The booking the sheet was opened on; it is given the live one.
   const [paying, setPaying] = useState<any>(null);
+  useEffect(() => () => setPaying(null), [chat]);
   const ids = bitJobIds(messages).join(',');
   useEffect(() => {
     if (!ids) return;

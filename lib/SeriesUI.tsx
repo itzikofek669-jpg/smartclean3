@@ -17,6 +17,8 @@ import { busyWindowsOn } from './cleanerTraits';
 import { hoursToMoveTo, movedHour, openingMove, rescheduleDays, withinWorkingHours, slotsExcept, type DayChoice, type MoveFrom } from './reschedulePick';
 import { canAskOneOffMove, oneOffOpenRequest, oneOffStartMs } from './rescheduleOneOff';
 import { useNow } from './useNow';
+import { SAVE_WAIT_MS } from './statusChange';
+import { within } from './within';
 import { termsBeforeExtension } from './bookingAmount';
 
 /**
@@ -366,6 +368,11 @@ export async function cancelSeriesVisits(opts: {
   const { seriesId, visits, all, keep, forCleaner, uid } = opts;
   const key = newKey();
   const blocks: string[] = [];
+  const takeBack = async () => {
+    const undo = writeBatch(db);
+    blocks.forEach(id => undo.delete(doc(db, 'users', uid!, 'diary', id)));
+    await undo.commit().catch(err => logError('series:keepUndo', err));
+  };
   if (forCleaner && keep && uid && visits.length) {
     try {
       const batch = writeBatch(db);
@@ -379,9 +386,12 @@ export async function cancelSeriesVisits(opts: {
         batch.set(ref, { ...entry, clientName: DIARY_BLOCK_NAME, createdAt: now, updatedAt: now });
         blocks.push(ref.id);
       }
-      await batch.commit();
+      await within(SAVE_WAIT_MS, batch.commit());
     } catch (err) {
       logError('series:keep', err);
+      // With no answer they may still land, over visits that were never called off:
+      // the taking back waits in the same queue, behind them (24.12.2026).
+      void takeBack();
       return false;
     }
   }
@@ -397,9 +407,8 @@ export async function cancelSeriesVisits(opts: {
   if (await calledOffBy(key, forCleaner, uid)) return true;
   if (blocks.length && uid) {
     // Not called off: the blocks would only hold her hours twice. Take them back.
-    const undo = writeBatch(db);
-    blocks.forEach(id => undo.delete(doc(db, 'users', uid, 'diary', id)));
-    await undo.commit().catch(err => logError('series:keepUndo', err));
+    // Not without end either: the answer above may be missing because the line is.
+    await within(SAVE_WAIT_MS, takeBack()).catch(() => {});
   }
   return false;
 }

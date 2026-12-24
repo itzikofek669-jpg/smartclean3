@@ -27,6 +27,8 @@ import * as addressText from '../.tsbuild/addressText.mjs';
 import * as calendarPush from '../.tsbuild/calendarPush.mjs';
 import { delivered } from './calendarPhone.mjs';
 import * as trNowMod from '../.tsbuild/trNow.mjs';
+import * as withinMod from '../.tsbuild/within.mjs';
+import { SAVE_WAIT_MS } from '../.tsbuild/statusChange.mjs';
 import translations from '../.tsbuild/translations.mjs';
 
 const { trNow, setTrLang } = trNowMod;
@@ -154,7 +156,7 @@ function card(b, forCleaner, { answers = [], busySlots = [], hers = { availabili
     './buttonStyles': load('lib/buttonStyles.ts', {}),
     './workDiary': workDiary, './recurringSeries': recurringSeries, './cleanerTraits': cleanerTraits,
     './reschedulePick': reschedulePick, './rescheduleOneOff': rescheduleOneOff, './bookingAmount': bookingAmount,
-    './useNow': { useNow: () => clock.now },
+    './useNow': { useNow: () => clock.now }, './within': withinMod, './statusChange': { SAVE_WAIT_MS },
   });
   const el = (bk) => r.createElement(ui[pick], pick === 'OneOffMove' ? { b: bk, forCleaner } : { visits: [bk], forCleaner, name: 'דנה', onClose() {}, ...props });
   const m = r.mount(el(b));

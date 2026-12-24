@@ -2255,7 +2255,7 @@ test('"after you approve" only on a booking still waiting, and no bare "?" for a
   assert.match(profile, /\{b\.status === 'pending' && <T style=\{\{ fontSize: 12, color: C\.textMid \}\}>\{t\.addressAfterApproval\}<\/T>\}/);
   const messages = readFileSync(new URL('../app/messages.tsx', import.meta.url), 'utf8');
   // An unknown name reads "משתמש" (defaultUserName), as on the website.
-  assert.match(messages, /const shownName = \(n\?: string\) => \(n && n !== '\?' \? n : \(\(t as any\)\.defaultUserName \|\| 'משתמש'\)\)/);
+  assert.match(messages, /const shownName = \(n\?: string \| null\) => \(n === undefined \? ' ' : n \|\| \(t as any\)\.defaultUserName \|\| 'משתמש'\)/);
   assert.match(messages, /<T style=\{s\.convName\}>\{shownName\(item\.otherName\)\}<\/T>/);
   assert.doesNotMatch(messages, /<T style=\{s\.convName\}>\{item\.otherName\}<\/T>/);
   const tr = readFileSync(new URL('../lib/translations.ts', import.meta.url), 'utf8');
