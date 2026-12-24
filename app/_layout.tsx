@@ -11,6 +11,7 @@ import { phoneIsMine, unlinkOver, unlinkPhone } from '../lib/phoneUnlink';
 import { auth, db } from '../lib/firebase';
 import { getActiveChat } from '../lib/chatPresence';
 import { openChatFor } from '../lib/openChat';
+import { bookingRoute } from '../lib/pushRoute';
 import { logError } from '../lib/logError';
 import { loadDemoMode } from '../lib/demoMode';
 import { fetchDetailsWhenReadable } from '../lib/bookingDetails';
@@ -256,11 +257,6 @@ export default function RootLayout() {
     if (data.type === 'new_booking') {
       // open the cleaner's bookings tab and the confirm modal for THIS booking
       router.push({ pathname: '/profile', params: { tab: data.tab || 'bookings', confirmBookingId: data.bookingId || '' } });
-    } else if (data.type === 'booking_confirmed' || data.type === 'booking_released') {
-      // `booking_released` is what a client is sent when the cleaner who took
-      // their board job hands it back. It had no case here, so tapping the
-      // notification went nowhere at all.
-      router.push('/profile');
     } else if (data.type === 'admin_review_alert' || data.type === 'admin_report') {
       // The admins' own alert (a low review, a new report): the admin screen. Not 'admin' —
       // that is a broadcast FROM the admin to everyone, and a client tapping it
@@ -275,11 +271,6 @@ export default function RootLayout() {
       askRate(String(data.bookingId), Date.now());
       if (auth.currentUser) router.dismissTo('/home');
       else router.navigate('/login' as any);
-    } else if (data.type === 'booking_no_answer' || data.type === 'booking_expired') {
-      // A request to one provider that got no answer (24.12.2026): that booking —
-      // among the active ones while its hour is ahead, in the history once it
-      // came, with the way to book again.
-      router.push({ pathname: '/profile', params: { section: data.type === 'booking_expired' ? 'history' : 'active', openBookingId: String(data.bookingId || '') } });
     } else if (data.type === 'urgent_wait' || data.type === 'urgent_end') {
       // The client's own urgent request nobody has taken (24.12.2026): the
       // waiting card, or the "when" card once its hour came. Asked of the home
@@ -289,11 +280,11 @@ export default function RootLayout() {
       if (auth.currentUser) router.dismissTo('/home');
       else router.navigate('/login' as any);
     } else if (typeof data.type === 'string' && data.type.startsWith('booking_')) {
-      // Cancelled, on the way, started: the bookings, where the card says so. These had no case, and a tap
-      // left the app on whatever screen it last showed (review 20.12.2026).
-      // booking_claimed too (a cleaner took the client's posted job): it now
-      // shows there as pending.
-      router.push('/profile');
+      // Confirmed, handed back to the board (booking_released), claimed, on the way, started,
+      // cancelled, no answer (booking_no_answer, booking_expired): that booking, in the list
+      // it is in. Some had no case here, and a tap left the app on whatever screen it last
+      // showed; the others opened the top of the profile (24.12.2026, lib/pushRoute).
+      router.push(bookingRoute(data));
     } else if (data.type === 'extension_requested' || data.type === 'extension_answered' || data.type === 'day_before') {
       // More time: asked (the client) or answered (the provider). The job's
       // card carries the question and the answer (lib/JobExtensionUI). And the

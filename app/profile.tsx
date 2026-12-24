@@ -136,6 +136,7 @@ import { tellApproved } from '../lib/tellApproved';
 import { declineAsk } from '../lib/declineAsk';
 import { ROOMS, ROOM_HOURS, ROOMS_SERVICE, roomsOf, roomsField, roomsWords, type Rooms } from '../lib/rooms';
 import { IncomingText } from '../lib/IncomingText';
+import { ChatGone, ChatText } from '../lib/ChatText';
 import { chatLine } from '../lib/chatAria';
 import { TRANSLATE_LAST } from '../lib/chatTranslate';
 import { toEnd, useStickToEnd } from '../lib/useStickToEnd';
@@ -3899,7 +3900,7 @@ export default function ProfileScreen() {
                       <View style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
                         <View style={{ backgroundColor: isMe ? C.blue : C.white, borderRadius: 16, borderBottomEndRadius: isMe ? 3 : 16, borderBottomStartRadius: isMe ? 16 : 3, paddingHorizontal: 13, paddingVertical: 9, maxWidth: '80%', elevation: 1, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } }}>
                           {isMe
-                            ? <T style={{ fontSize: 14, color: '#fff', lineHeight: 20 }} accessibilityLabel={chatLine(item, true, who)}>{item.text}</T>
+                            ? <ChatText text={item.text} style={{ fontSize: 14, color: '#fff', lineHeight: 20 }} accessibilityLabel={chatLine(item, true, who)} />
                             : <IncomingText chatId={[uid, pendingConfirmBooking.clientUid].sort().join('_')} messageId={item.id} text={item.text} recent={index >= pendingBits.rows.length - TRANSLATE_LAST} style={{ fontSize: 14, color: C.textDark, lineHeight: 20 }} spoken={(shown) => chatLine(item, false, who, shown)} />}
                           <ChatTime at={item.createdAt} style={isMe && CHAT_TIME_ON_COLOR} />
                         </View>
@@ -3910,7 +3911,7 @@ export default function ProfileScreen() {
                 />
 
                 {/* ─── שורת קלט ─── */}
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.white, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 8, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
+                {pendingChat.gone ? <ChatGone /> : <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.white, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 8, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
                   {cleanerVoice.recording && (
                     <View style={{ position: 'absolute', top: -30, start: 0, end: 0, alignItems: 'center' }}>
                       <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {cleanerVoice.clock}</T>
@@ -3944,7 +3945,7 @@ export default function ProfileScreen() {
                       <ChatIcon name="send" color={C.white} />
                     </TouchableOpacity>
                   )}
-                </View>
+                </View>}
 
                 {/* ─── כפתורים — אשר/דחה רק אם ההזמנה עדיין ממתינה; אחרת רק סגור ─── */}
                 {(() => {
@@ -4837,7 +4838,7 @@ export default function ProfileScreen() {
                 <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
                   <View style={[s.chatBubble, isMe ? s.chatBubbleMe : s.chatBubbleOther]}>
                     {isMe
-                      ? <T style={{ color: C.textDark, fontSize: 14 }} accessibilityLabel={chatLine(m, true, who)}>{m.text}</T>
+                      ? <ChatText text={m.text} style={{ color: C.textDark, fontSize: 14 }} accessibilityLabel={chatLine(m, true, who)} />
                       : <IncomingText chatId={[uid, chatClientUid].sort().join('_')} messageId={m.id} text={m.text} recent={i >= chatBits.rows.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} spoken={(shown) => chatLine(m, false, who, shown)} />}
                     <ChatTime at={m.createdAt} style={!isMe && CHAT_TIME_ON_COLOR} />
                   </View>
@@ -4847,7 +4848,7 @@ export default function ProfileScreen() {
             })}
           </ScrollView>
             <SafeAreaView edges={['bottom']} style={{ backgroundColor: C.white }}>
-              <View style={[s.chatInputRow, { alignItems: 'center', paddingVertical: 8, paddingHorizontal: 8 }]}>
+              {clientChat.gone ? <ChatGone /> : <View style={[s.chatInputRow, { alignItems: 'center', paddingVertical: 8, paddingHorizontal: 8 }]}>
                 {cleanerVoice.recording && (
                   <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
                     <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {cleanerVoice.clock}</T>
@@ -4870,7 +4871,7 @@ export default function ProfileScreen() {
                   onRecordEnd={cleanerVoice.stop}
                   recording={cleanerVoice.recording}
                 />
-              </View>
+              </View>}
             </SafeAreaView>
           </KeyboardAvoidingView>
           <ChatPhotoViewer uri={chatViewerUri} onClose={() => setChatViewerUri(null)} />

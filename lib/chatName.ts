@@ -15,6 +15,8 @@
 import { GONE_NAME } from './bookingSlot';
 
 const DEMO_ID = /^(bot[-_]|\d{1,2}$)/;
+/** A demonstration provider's: no account, and never one. */
+export const isDemoId = (uid: string): boolean => DEMO_ID.test(uid);
 
 /** `profile`: the data of users/{uid}, or null when there is no such document. */
 export function chatNameOf(uid: string, profile: unknown, stored?: unknown): string {
@@ -24,5 +26,5 @@ export function chatNameOf(uid: string, profile: unknown, stored?: unknown): str
     return text(p.name) || text(p.fullName) || text(p.displayName);
   }
   const kept = text(stored);
-  return kept === GONE_NAME || DEMO_ID.test(uid) ? kept : '';
+  return kept === GONE_NAME || isDemoId(uid) ? kept : '';
 }

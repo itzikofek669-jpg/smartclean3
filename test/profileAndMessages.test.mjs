@@ -449,10 +449,10 @@ test('a message to a screen reader: who wrote it and what it says, in seven lang
   assert.equal(chatLine({}, false, 'דנה'), 'דנה: ');
   // What the other side wrote is drawn by lib/IncomingText: the words on screen are the words said.
   const incoming = (note) => loadLib('lib/IncomingText.tsx', {
-    react: {}, 'react-native': parts(), './LanguageContext': { T: 'T', useLanguage: () => ({ t: translations.he, lang: 'he' }) }, './translateMessage': { translator: {} },
+    react: {}, 'react-native': parts(), './LanguageContext': { T: 'T', useLanguage: () => ({ t: translations.he, lang: 'he' }) }, './ChatText': { ChatText: 'ChatText' }, './translateMessage': { translator: {} },
     './chatTranslate': { wantsTranslation: () => true, useAutoTranslation: () => ({ shown: 'שלום', note, press: () => {} }) }, './translateConsent': { useTranslateConsent: () => true, setTranslateConsent: () => {} },
   }).IncomingText({ chatId: 'c', messageId: 'm', text: 'hello', recent: true, style: {}, spoken: (s) => `דנה: ${s}` });
-  for (const note of ['', 'ask']) assert.ok([...elements(incoming(note))].some((e) => e.type === 'T' && e.props.accessibilityLabel === 'דנה: שלום'), `note "${note}"`);
+  for (const note of ['', 'ask']) assert.ok([...elements(incoming(note))].some((e) => e.type === 'ChatText' && e.props.accessibilityLabel === 'דנה: שלום'), `note "${note}"`);
 });
 
 test('every bubble of every chat says who wrote it, and what can be opened in it is a button', () => {
@@ -460,7 +460,7 @@ test('every bubble of every chat says who wrote it, and what can be opened in it
     const src = read(f);
     assert.equal(src.match(/<IncomingText /g).length, chats, f);
     assert.equal(src.match(/<IncomingText [^\n]*spoken=\{\(shown\) => chatLine\(\w+, false, who, shown\)\} \/>/g)?.length, chats, `${f}: the other side's`);
-    assert.equal(src.match(/<T style=\{\{[^\n]*accessibilityLabel=\{chatLine\(\w+, (true|isMe), who\)\}>/g)?.length, chats, `${f}: one's own`);
+    assert.equal(src.match(/<ChatText [^\n]*accessibilityLabel=\{chatLine\(\w+, true, who\)\} \/>/g)?.length, chats, `${f}: one's own`);
     // A photo and a recording open by a press: a button, with the same words.
     const plays = src.match(/onPress=\{\(\) => (play|playCleanerAudio)\([^\n]*\n\s*accessibilityRole="button" accessibilityLabel=\{chatLine\(/g)?.length ?? 0;
     const opens = src.match(/<TouchableOpacity onPress=\{\(\) => (uri && set\w*ViewerUri|\{ const u = chatImageUri)[^\n]*accessibilityRole="button" accessibilityLabel=\{chatLine\(/g)?.length ?? 0;

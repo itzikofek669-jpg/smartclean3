@@ -3,6 +3,7 @@
 // it comes, the payment sheet's turn, and the one save of a rating. What the
 // banner shows is decided in lib/jobBanner (test/settle.test.mjs). The website's
 // own are in its test/flows.test.mjs.
+import { bookingRoute } from '../.tsbuild/pushRoute.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -50,7 +51,7 @@ function nav({ user = { uid: 'c1' } } = {}) {
   const went = [];
   const to = (how) => (where) => went.push([how, where]);
   const go = run(`${cut(layout, 'const navForNotification = ', '\n  };\n', 'where a push leads')} return navForNotification;`, {
-    router: { push: to('push'), dismissTo: to('dismissTo'), navigate: to('navigate') }, auth: { currentUser: user }, askRate, tellUrgentNews,
+    router: { push: to('push'), dismissTo: to('dismissTo'), navigate: to('navigate') }, auth: { currentUser: user }, askRate, tellUrgentNews, bookingRoute,
   });
   return { go, went };
 }
@@ -70,16 +71,24 @@ test('signed out: the sign-in form, with the ask kept until a client\'s home tak
   assert.equal(takeRateAsk(Date.now() + RATE_ASK_MS - 1000), 'b1');
 });
 
-test('the other booking pushes lead where they led, and ask for nothing', () => {
-  for (const data of [
-    { type: 'booking_cancelled', bookingId: 'b1' }, { type: 'booking_onway', bookingId: 'b1' }, { type: 'booking_active', bookingId: 'b1' },
-    { type: 'booking_confirmed', bookingId: 'b1' }, { type: 'booking_claimed', bookingId: 'b1' }, { type: 'booking_done' },
+// They opened the top of the profile, and the booking had to be looked for (24.12.2026).
+test('every other booking push leads to its booking, in the list it is in, and asks for nothing', () => {
+  for (const [type, section] of [
+    ['booking_cancelled', 'history'], ['booking_onway', 'active'], ['booking_active', 'active'], ['booking_confirmed', 'active'],
+    ['booking_claimed', 'active'], ['booking_released', 'active'],
   ]) {
     const { go, went } = nav();
-    go(data);
-    assert.deepEqual(went, [['push', '/profile']], data.type);
-    assert.equal(takeRateAsk(Date.now()), '', data.type);
+    go({ type, bookingId: 'b1' });
+    assert.deepEqual(went, [['push', { pathname: '/profile', params: { section, openBookingId: 'b1' } }]], type);
+    assert.equal(takeRateAsk(Date.now()), '', type);
   }
+  // With no booking in it: an urgent request that found somebody names its request alone.
+  for (const data of [{ type: 'booking_confirmed', requestId: 'r1' }, { type: 'booking_done' }]) {
+    const { go, went } = nav();
+    go(data);
+    assert.deepEqual(went, [['push', { pathname: '/profile', params: { section: 'active', openBookingId: '' } }]], data.type);
+  }
+  assert.doesNotMatch(cut(layout, 'const navForNotification = ', '\n  };\n', 'where a push leads'), /push\('\/profile'\)/);
 });
 
 test('a request nobody answered leads to that booking, and an urgent one nobody took to the home screen (24.12.2026)', () => {

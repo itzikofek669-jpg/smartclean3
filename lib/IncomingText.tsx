@@ -1,6 +1,7 @@
 import React from 'react';
 import { Alert, TouchableOpacity, View, type StyleProp, type TextStyle } from 'react-native';
 import { T, useLanguage } from './LanguageContext';
+import { ChatText } from './ChatText';
 import { useAutoTranslation, wantsTranslation } from './chatTranslate';
 import { setTranslateConsent, useTranslateConsent } from './translateConsent';
 import { translator } from './translateMessage';
@@ -17,16 +18,19 @@ import { translator } from './translateMessage';
  * `recent`: among its chat's last TRANSLATE_LAST messages, which are translated
  * on their own; an older one waits for a tap.
  */
-export function IncomingText({ chatId, messageId, text, recent, style, spoken }: {
+export function IncomingText({ chatId, messageId, text, recent, style, onHold, onTap, spoken }: {
   chatId: string; messageId: string; text: string; recent: boolean; style: StyleProp<TextStyle>;
   /** The words on screen as a screen reader says them: with who wrote them (lib/chatAria). */
   spoken?: (shown: string) => string;
+  /** Of a chat that picks messages (lib/ChatText). */
+  onHold?: () => void; onTap?: () => void;
 }) {
   const { t: tBase, lang } = useLanguage();
   const t = tBase as any;
   const agreed = useTranslateConsent(wantsTranslation(text, lang));
   const { shown, note, press } = useAutoTranslation(translator, chatId, messageId, text, lang, agreed, recent);
-  if (!note) return <T style={style} accessibilityLabel={spoken?.(shown)}>{shown}</T>;
+  const words = <ChatText text={shown} copy={text} style={style} accessibilityLabel={spoken?.(shown)} onHold={onHold} onTap={onTap} />;
+  if (!note) return words;
 
   const ask = () => Alert.alert(t.trTitle, t.trAskBody, [
     { text: t.trAskNo, style: 'cancel' },
@@ -43,7 +47,7 @@ export function IncomingText({ chatId, messageId, text, recent, style, spoken }:
   const line: StyleProp<TextStyle> = [style, { opacity: 0.85, fontSize: 11, lineHeight: 15, fontWeight: '700', marginTop: 4 }];
   return (
     <View>
-      <T style={style} accessibilityLabel={spoken?.(shown)}>{shown}</T>
+      {words}
       {note === 'waiting' || note === 'none'
         ? <T style={line}>{label}</T>
         : (

@@ -8164,3 +8164,19 @@ const SCREENS_TEXT: Record<string, Record<string, string>> = {
 for (const L of Object.keys(SCREENS_TEXT)) {
   if ((translations as any)[L]) Object.assign((translations as any)[L], SCREENS_TEXT[L]);
 }
+
+// Chats and urgent requests (24.12.2026): a chat with a deleted account, a provider's
+// empty list of conversations, a request the client corrected while it was being
+// taken, and "on my way" that was marked while the client's message did not go out.
+const CHAT_URGENT_TEXT: Record<string, Record<string, string>> = {
+  he: { chatGone: 'החשבון הזה נמחק. אי אפשר לכתוב אליו.', noConvsSubPro: 'כשלקוח יכתוב לך או יזמין ממך, השיחה תופיע כאן', urgentChangedNow: 'הלקוח שינה את הבקשה. אלה הפרטים החדשים.', onWayMarkedMsg: 'סומן שיצאת לדרך. הלקוח יראה את זה בהזמנה.' },
+  en: { chatGone: 'This account was deleted. You can no longer write to it.', noConvsSubPro: 'When a client writes to you or books you, the conversation will appear here', urgentChangedNow: 'The client changed the request. These are the new details.', onWayMarkedMsg: 'Marked as on your way. The client will see it on the booking.' },
+  ru: { chatGone: 'Этот аккаунт удалён. Написать на него уже нельзя.', noConvsSubPro: 'Когда клиент напишет вам или закажет уборку, переписка появится здесь', urgentChangedNow: 'Клиент изменил заявку. Вот новые данные.', onWayMarkedMsg: 'Отмечено, что вы в пути. Клиент увидит это в заказе.' },
+  ar: { chatGone: 'تم حذف هذا الحساب. لم يعد بالإمكان مراسلته.', noConvsSubPro: 'عندما يراسلك عميل أو يحجز لديك، ستظهر المحادثة هنا', urgentChangedNow: 'غيّر العميل الطلب. هذه هي التفاصيل الجديدة.', onWayMarkedMsg: 'تم تسجيل أنك في الطريق. سيرى العميل ذلك في الحجز.' },
+  fr: { chatGone: 'Ce compte a été supprimé. Il n’est plus possible de lui écrire.', noConvsSubPro: 'Quand un client vous écrira ou fera appel à vous, la conversation apparaîtra ici', urgentChangedNow: 'Le client a modifié la demande. Voici les nouveaux détails.', onWayMarkedMsg: 'Votre départ est noté. Le client le verra dans la réservation.' },
+  hi: { chatGone: 'यह खाता हटा दिया गया है। अब इस पर संदेश नहीं भेजा जा सकता।', noConvsSubPro: 'जब कोई ग्राहक आपको लिखेगा या बुक करेगा, बातचीत यहाँ दिखेगी', urgentChangedNow: 'ग्राहक ने अनुरोध बदल दिया है। ये नए विवरण हैं।', onWayMarkedMsg: 'रास्ते में होना दर्ज हो गया। ग्राहक इसे बुकिंग में देखेगा।' },
+  uk: { chatGone: 'Цей акаунт видалено. Написати на нього вже не можна.', noConvsSubPro: 'Коли клієнт напише вам або замовить прибирання, розмова з’явиться тут', urgentChangedNow: 'Клієнт змінив запит. Ось нові дані.', onWayMarkedMsg: 'Позначено, що ви в дорозі. Клієнт побачить це в замовленні.' },
+};
+for (const L of Object.keys(CHAT_URGENT_TEXT)) {
+  if ((translations as any)[L]) Object.assign((translations as any)[L], CHAT_URGENT_TEXT[L]);
+}

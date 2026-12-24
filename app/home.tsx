@@ -198,6 +198,7 @@ import { threadNames } from '../lib/sendChatLine';
 import { topInset } from '../lib/topInset';
 import { newestReviews, reviewDate, shapeCleaner, shapeJob, shapeChat, shapeReview, shapeDetails, shapeOwnProfile } from '../lib/docShape';
 import { IncomingText } from '../lib/IncomingText';
+import { ChatGone, ChatText } from '../lib/ChatText';
 import { chatLine } from '../lib/chatAria';
 import { TRANSLATE_LAST } from '../lib/chatTranslate';
 import { useStickToEnd } from '../lib/useStickToEnd';
@@ -2816,7 +2817,7 @@ function HoursWheelPicker({ value, onChange, values, compact, accent }: { value:
 }
 
 // ─── InlineBookingChat — צ'אט מוטבע במסך המתנה / אישור ─────────────────────
-function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeText, onSend, scrollRef, clientUid, who, accentColor, bgColor, borderColor, onSendImage, onStartRecording, onStopRecording, isRecording, recordingClock, load, onAgain }: {
+function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeText, onSend, scrollRef, clientUid, who, accentColor, bgColor, borderColor, onSendImage, onStartRecording, onStopRecording, isRecording, recordingClock, load, onAgain, gone }: {
   open: boolean;
   onToggle: () => void;
   chatId: string;
@@ -2824,6 +2825,8 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
   /** Whether they were loaded at all, and the way to ask again (lib/useChatMessages). */
   load: ListLoad;
   onAgain: () => void;
+  /** The provider's account was deleted: nobody to write to. */
+  gone?: boolean;
   text: string;
   onChangeText: (v: string) => void;
   onSend: () => void;
@@ -2931,7 +2934,7 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
                       paddingVertical: 8,
                     }}>
                       {isMe ? (
-                        <T style={{ fontSize: 13, color: '#fff', lineHeight: 18 }} accessibilityLabel={chatLine(m, true, who)}>{m.text}</T>
+                        <ChatText text={m.text} style={{ fontSize: 13, color: '#fff', lineHeight: 18 }} accessibilityLabel={chatLine(m, true, who)} />
                       ) : (
                         <IncomingText chatId={chatId} messageId={m.id} text={m.text} recent={i >= messages.length - TRANSLATE_LAST} style={{ fontSize: 13, color: '#1F2937', lineHeight: 18 }} spoken={(shown) => chatLine(m, false, who, shown)} />
                       )}
@@ -2945,7 +2948,7 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
           </ScrollView>
 
           {/* Input row */}
-          <KeyboardAvoidingView behavior="padding">
+          {gone ? <ChatGone /> : <KeyboardAvoidingView behavior="padding">
             {/* How long it has been recording, as in every other chat; it stops by
                 itself at 30 seconds. In the flow: this box cuts off what is above it. */}
             {isRecording && (
@@ -2977,7 +2980,7 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
                 recording={isRecording}
               />
             </View>
-          </KeyboardAvoidingView>
+          </KeyboardAvoidingView>}
         </View>
       )}
       {/* Inside the booking's own window (lib/ChatPhotoViewer). */}
@@ -3965,6 +3968,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               messages={inlineChatMsgs}
               load={inlineChat.load}
               onAgain={inlineChat.again}
+              gone={inlineChat.gone}
               text={inlineChatText}
               onChangeText={setInlineChatText}
               onSend={sendInlineChat}
@@ -4071,6 +4075,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               messages={inlineChatMsgs}
               load={inlineChat.load}
               onAgain={inlineChat.again}
+              gone={inlineChat.gone}
               text={inlineChatText}
               onChangeText={setInlineChatText}
               onSend={sendInlineChat}
@@ -4465,7 +4470,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
     ? [clientUid, cleaner.uid || cleaner.id].sort().join('_')
     : '';
   const who = String(cleaner?.name || trNow('providerWord'));
-  const { messages, load, again } = useChatMessages(visible ? chatId : '', who,
+  const { messages, load, again, gone } = useChatMessages(visible ? chatId : '', who,
     () => { setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100); });
   const bits = useBitCards(messages, visible ? chatId : '', setNote);
   const { playingId, play } = useVoicePlayer(visible ? chatId : '');
@@ -4671,7 +4676,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
                 <View key={m.id} style={{ alignItems: m.fromUid === clientUid ? 'flex-end' : 'flex-start' }}>
                   <View style={[s.bubble, m.fromUid === clientUid ? s.bubbleClient : s.bubbleCleaner]}>
                     {m.fromUid === clientUid
-                      ? <T style={{ color: C.textDark, fontSize: 14 }} accessibilityLabel={chatLine(m, true, who)}>{m.text}</T>
+                      ? <ChatText text={m.text} style={{ color: C.textDark, fontSize: 14 }} accessibilityLabel={chatLine(m, true, who)} />
                       : <IncomingText chatId={chatId} messageId={m.id} text={m.text} recent={i >= bits.rows.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} spoken={(shown) => chatLine(m, false, who, shown)} />}
                     <ChatTime at={m.createdAt} style={m.fromUid !== clientUid && CHAT_TIME_ON_COLOR} />
                   </View>
@@ -4681,7 +4686,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
             })}
           </ScrollView>
           <View style={{ backgroundColor: C.white, paddingBottom: kbOpen ? 6 : insets.bottom }}>
-            <View style={[s.chatRow, { paddingVertical: 8 }]}>
+            {gone ? <ChatGone /> : <View style={[s.chatRow, { paddingVertical: 8 }]}>
               {voice.recording && (
                 <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
                   <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {voice.clock}</T>
@@ -4690,7 +4695,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn} style={[s.sendBtn, !text.trim() && { opacity: 0.5 }]} onPress={send}><ChatIcon name="send" color={C.white} /></TouchableOpacity>
               <ChatField fieldStyle={s.chatField} inputStyle={{ color: C.textDark }} placeholder={t.chatPlaceholder} value={text} onChangeText={setText} placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} onSubmitEditing={send}
                 onPhoto={sendImage} onRecordStart={voice.start} onRecordEnd={voice.stop} recording={voice.recording} />
-            </View>
+            </View>}
           </View>
         </KeyboardAvoidingView>
         {bits.sheet}
