@@ -590,6 +590,13 @@ test('booking again a service she no longer offers: it is named, another is chos
   assert.match(home, /\{noPrice && !noService && \(/);
 });
 
+test('"did you finish?" names every service of the job, and not the first alone', () => {
+  const named = (b) => run(`${cut(home, 'const bookedTypes = (', ".filter(Boolean));\n", 'the services')} ${cut(home, 'const svcShown = bookedTypes(b)', ".join(' + ');", 'the words')} return svcShown;`, { b, tt: { types: { 'חלונות': '🪟 Windows' } } });
+  assert.equal(named({ serviceTypes: ['חלונות', 'ספות'], serviceType: 'חלונות + ספות' }), 'Windows + ספות');
+  assert.equal(named({ serviceType: 'חלונות + ספות' }), 'Windows + ספות');
+  assert.equal(named({}), '');
+});
+
 test('the sum of a regular cleaning is one visit\'s: in the form, and in what is said once it was sent', () => {
   const sum = (env) => screenPart(`const it = ${cut(home, "noPrice ? '—' : `₪${total}${isRecurring", "`}</T>", 'the sum').slice(0, -5)};`, 'it', { noPrice: false, total: 240, recurring: 'once', trNow: heNow, isRecurring, ...env });
   assert.deepEqual([sum({}), sum({ recurring: 'weekly' }), sum({ noPrice: true, total: 0, recurring: 'weekly' })], ['₪240', `₪240 ${tHe.serPerVisit}`, '—']);

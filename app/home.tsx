@@ -5643,7 +5643,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // ניקיון רגיל".
     const ltrMark = isRtlNow() ? '' : '‎';
     // Every service of the job, as its card names them (24.12.2026).
-    const svcShown = (Array.isArray(b.serviceTypes) && b.serviceTypes.length ? b.serviceTypes : String(b.serviceType || '').split(' + ').filter(Boolean))
+    const svcShown = bookedTypes(b)
       .map((k: string) => String(tt.types?.[k] || k).replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, '').trim()).join(' + ');
     const what = ltrMark + String(tt.endPopupJob ?? '{service} אצל {client} · {when}')
       .replace('{service}', svcShown || (tt.cleaningWord ?? 'ניקיון'))
