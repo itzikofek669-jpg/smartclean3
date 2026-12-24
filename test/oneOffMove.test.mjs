@@ -131,7 +131,7 @@ const booking = (over = {}) => ({
 const request = (over = {}) => ({ key: 'q1', by: 'client', scope: 'one', date: '2026-12-31', time: '14:00', oldDate: '2026-12-30', oldTime: '10:00', ...over });
 
 /** One card's row on one phone. `answers`: what the server says, in order. */
-function card(b, forCleaner, { answers = [], busySlots = [], hers = { availabilitySet: false }, pick = 'OneOffMove', props = {} } = {}) {
+function card(b, forCleaner, { answers = [], busySlots = [], hers = { availabilitySet: false }, pick = 'OneOffMove', props = {}, blocked = false } = {}) {
   clock.now = NOW;
   setTrLang('he');
   const sent = []; const alerts = []; const asked = [];
@@ -156,7 +156,7 @@ function card(b, forCleaner, { answers = [], busySlots = [], hers = { availabili
     './buttonStyles': load('lib/buttonStyles.ts', {}),
     './workDiary': workDiary, './recurringSeries': recurringSeries, './cleanerTraits': cleanerTraits,
     './reschedulePick': reschedulePick, './rescheduleOneOff': rescheduleOneOff, './bookingAmount': bookingAmount,
-    './useNow': { useNow: () => clock.now }, './within': withinMod, './statusChange': { SAVE_WAIT_MS },
+    './useNow': { useNow: () => clock.now }, './useBlocked': { useBlocked: () => blocked }, './within': withinMod, './statusChange': { SAVE_WAIT_MS },
   });
   const el = (bk) => r.createElement(ui[pick], pick === 'OneOffMove' ? { b: bk, forCleaner } : { visits: [bk], forCleaner, name: 'דנה', onClose() {}, ...props });
   const m = r.mount(el(b));
@@ -204,6 +204,8 @@ test('the button is on both sides’ card, and only on a booking whose time may 
       { extRequest: { hours: 1 } }, { bookingDate: '2026-12-22' },
     ];
     for (const over of none) assert.deepEqual(card(booking(over), forCleaner).tree(), [], JSON.stringify(over));
+    // An account the management blocked: the server refuses it both the asking and the answer.
+    for (const over of [{}, { reschedule: request() }]) assert.deepEqual(card(booking(over), forCleaner, { blocked: true }).tree(), [], 'blocked');
   }
 });
 

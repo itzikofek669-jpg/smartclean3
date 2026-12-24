@@ -48,6 +48,8 @@ import { isDemoId } from '../lib/chatName';
 import { ChatTime, CHAT_TIME_ON_COLOR } from '../lib/ChatTime';
 import { ChatPhotoViewer } from '../lib/ChatPhotoViewer';
 import { ListNotLoaded } from '../lib/ListNotLoaded';
+import { useBlocked } from '../lib/useBlocked';
+import { BlockedStrip } from '../lib/BlockedStrip';
 import { useChatMessages } from '../lib/useChatMessages';
 import { useVoicePlayer } from '../lib/useVoicePlayer';
 import { listWatch, type ListLoad } from '../lib/listLoad';
@@ -118,6 +120,8 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
   const C = useAppColors();
   const cs = createCS(C);
   const insets = useSafeAreaInsets();
+  // Blocked: the thread is read, and the strip stands where one writes.
+  const blocked = useBlocked();
   const scrollRef                     = useRef<ScrollView>(null);
   // The other side by name, as the header writes it.
   const who                           = String(title || (t as any).defaultUserName || 'משתמש');
@@ -627,7 +631,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
               })()}
               {pendingSeries && <SeriesApproveBox b={pendingBooking} busy={seriesBusy} />}
               <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
-                <TouchableOpacity
+                {!blocked && <TouchableOpacity
                   disabled={deciding}
                   accessibilityRole="button"
                   accessibilityLabel={t.approveBookingBtn}
@@ -635,7 +639,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
                   onPress={() => decide(true)}
                 >
                   <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{pendingSeries ? trNow('serApproveBtn') : t.approveBookingBtn}</T>
-                </TouchableOpacity>
+                </TouchableOpacity>}
                 <TouchableOpacity
                   disabled={deciding}
                   accessibilityRole="button"
@@ -771,7 +775,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
                 }
               </TouchableOpacity>
             </View>
-          ) : (
+          ) : blocked ? <BlockedStrip onOpen={onClose} /> : (
             <View style={cs.inputRow}>
               {voice.recording && (
                 <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>

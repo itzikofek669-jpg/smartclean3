@@ -17,6 +17,7 @@ import { busyWindowsOn } from './cleanerTraits';
 import { hoursToMoveTo, movedHour, openingMove, rescheduleDays, withinWorkingHours, slotsExcept, type DayChoice, type MoveFrom } from './reschedulePick';
 import { canAskOneOffMove, oneOffOpenRequest, oneOffStartMs } from './rescheduleOneOff';
 import { useNow } from './useNow';
+import { useBlocked } from './useBlocked';
 import { SAVE_WAIT_MS } from './statusChange';
 import { within } from './within';
 import { termsBeforeExtension } from './bookingAmount';
@@ -221,6 +222,8 @@ export function SeriesStrip({ first, rest, all: every, forCleaner, uid, inCard =
   const align = { textAlign: 'right' } as const;
   const name = forCleaner ? (first.clientName || trNow('clientWord')) : (first.cleanerName || trNow('providerWord'));
   const [moveSheet, setMoveSheet] = useState(false);
+  // Moving and calling off go through the server, which hears no blocked account.
+  const blocked = useBlocked();
   // Every visit of the series, the ones with cards of their own above too:
   // the buttons act on the whole series.
   const all = every?.length ? every : [first, ...rest];
@@ -266,9 +269,9 @@ export function SeriesStrip({ first, rest, all: every, forCleaner, uid, inCard =
           )}
         </>
       )}
-      {asked && <RescheduleRequest visit={asked} visits={all} forCleaner={forCleaner} name={name} />}
+      {asked && !blocked && <RescheduleRequest visit={asked} visits={all} forCleaner={forCleaner} name={name} />}
       {/* Small, side by side — not across the card (Ofek 18.12.2026). */}
-      <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8, marginTop: 2 }}>
+      {!blocked && <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8, marginTop: 2 }}>
         {!asked && (
           <TouchableOpacity
             accessibilityRole="button"
@@ -285,7 +288,7 @@ export function SeriesStrip({ first, rest, all: every, forCleaner, uid, inCard =
         >
           <T style={{ ...BTN_SM_TEXT, color: C.blue, textAlign: 'center' }}>{trNow('serCancelBtn')}</T>
         </TouchableOpacity>
-      </View>
+      </View>}
       {moveSheet && (
         <RescheduleSheet visits={all} forCleaner={forCleaner} name={name} onClose={() => setMoveSheet(false)} />
       )}
@@ -315,6 +318,7 @@ export function OneOffMove({ b, forCleaner }: { b: any; forCleaner: boolean }) {
   const C = useAppColors();
   const now = useNow();
   const [sheet, setSheet] = useState(false);
+  const blocked = useBlocked();
   const open = oneOffOpenRequest(b, now);
   const can = canAskOneOffMove(b, now);
   // The booking changed under an open sheet (the other side asked first, she is
@@ -322,6 +326,7 @@ export function OneOffMove({ b, forCleaner }: { b: any; forCleaner: boolean }) {
   // by itself the moment that request was declined.
   if (sheet && !can) setSheet(false);
   if (!open && !can) return null;
+  if (blocked) return null;
   const name = forCleaner ? (b.clientName || trNow('clientWord')) : (b.cleanerName || trNow('providerWord'));
   return (
     // The client's card opens the booking when tapped: this row takes its own

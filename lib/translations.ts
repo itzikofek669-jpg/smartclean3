@@ -8165,3 +8165,18 @@ const SCREENS_TEXT: Record<string, Record<string, string>> = {
 for (const L of Object.keys(SCREENS_TEXT)) {
   if ((translations as any)[L]) Object.assign((translations as any)[L], SCREENS_TEXT[L]);
 }
+
+// An account the management blocked (Ofek's decision 33, 24.12.2026): under
+// "החשבון חסום" (blockedTitle), and the button beside it.
+const BLOCKED_TEXT: Record<string, { blockedAdminSub: string; blockedSupportBtn: string }> = {
+  he: { blockedAdminSub: 'אי אפשר להזמין, לקחת עבודות או לשלוח הודעות. לבירור אפשר לפנות לתמיכה.', blockedSupportBtn: 'פנייה לתמיכה' },
+  en: { blockedAdminSub: 'Booking, taking jobs and sending messages are not available. Contact support to find out more.', blockedSupportBtn: 'Contact support' },
+  ru: { blockedAdminSub: 'Нельзя заказывать, брать работу и отправлять сообщения. Чтобы узнать подробности, обратитесь в поддержку.', blockedSupportBtn: 'Написать в поддержку' },
+  ar: { blockedAdminSub: 'لا يمكن الحجز أو استلام أعمال أو إرسال رسائل. للاستفسار يمكن التواصل مع الدعم.', blockedSupportBtn: 'التواصل مع الدعم' },
+  fr: { blockedAdminSub: 'Impossible de réserver, de prendre un ménage ou d’envoyer des messages. Pour en savoir plus, contactez le support.', blockedSupportBtn: 'Contacter le support' },
+  hi: { blockedAdminSub: 'बुकिंग करना, काम लेना या संदेश भेजना संभव नहीं है। जानकारी के लिए सहायता से संपर्क करें।', blockedSupportBtn: 'सहायता से संपर्क करें' },
+  uk: { blockedAdminSub: 'Не можна замовляти, брати роботу й надсилати повідомлення. Щоб дізнатися більше, зверніться до підтримки.', blockedSupportBtn: 'Написати в підтримку' },
+};
+for (const L of Object.keys(BLOCKED_TEXT)) {
+  if ((translations as any)[L]) Object.assign((translations as any)[L], BLOCKED_TEXT[L]);
+}

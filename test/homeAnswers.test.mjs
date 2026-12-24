@@ -307,9 +307,9 @@ test('a cancellation by the management is told to the client as well: live, or m
 });
 
 test('the window of a cancellation: whose it was, and what can still be done', () => {
-  const words = (b, kind, { back = false } = {}) => run(`${cut(home, 'const cancelledByAdmin = cancelledPopup?.cancelledBy', '\n  })();', 'the window\'s words')}
+  const words = (b, kind, { back = false, blocked = false } = {}) => run(`${cut(home, 'const cancelledByAdmin = cancelledPopup?.cancelledBy', '\n  })();', 'the window\'s words')}
     return { admin: cancelledByAdmin, title: cancelledAdminTitle, sub: cancelledSub, bookOther };`, {
-    cancelledPopup: b, cancelledKind: kind, cancelledBack: back, canRepost, declinedByCleaner, t: he, trNow: say,
+    cancelledPopup: b, cancelledKind: kind, cancelledBack: back, blocked, canRepost, declinedByCleaner, t: he, trNow: say,
   });
   const direct = gone('d', { origin: 'direct', cleanerName: 'שרה', cancelledBy: 'admin' });
   const a = words(direct, 'replace');
@@ -318,6 +318,8 @@ test('the window of a cancellation: whose it was, and what can still be done', (
   assert.equal(bookingOrigin(urgent), 'urgent');
   assert.deepEqual([words(urgent, 'plain').sub, words(urgent, 'plain').bookOther], ['', true]);
   assert.equal(words(urgent, 'reposted', { back: true }).bookOther, false, 'it is out again');
+  // To an account that is blocked: nothing to post or to book (24.12.2026).
+  assert.deepEqual([words(direct, 'replace', { blocked: true }).sub, words(urgent, 'plain', { blocked: true }).bookOther], ['', false]);
   const hers = words({ ...direct, cancelledBy: 'cleaner' }, 'replace');
   assert.deepEqual([hers.admin, hers.sub, hers.bookOther], [false, he.bookingCancelledPopupReplace, false]);
   // An urgent request out again: said as that, and its waiting card is a press away.

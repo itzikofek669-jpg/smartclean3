@@ -62,7 +62,7 @@ test('the client\'s card: pay and rate by the shared rules, and no cancel once i
   assert.match(c, /const now = new Date\(nowMs\);/);
   // Nor for a request he never answered: there was no cleaning (24.12.2026).
   assert.match(c, /const canPay = !forCleaner && !unanswered && payOffered\(b, now\);/);
-  assert.match(c, /const canRate = !forCleaner && !unanswered && canRateNow\(b, now\);/);
+  assert.match(c, /const canRate = !blocked && !forCleaner && !unanswered && canRateNow\(b, now\);/);
   assert.match(c, /\{canPay && cardBtn\(b\.clientPaidAt \? w\.payRest\(amountDue\(b\)\) : w\.pay\(amountDue\(b\)\), \(\) => overSheet\(\(\) => setPayTarget\(b\)\)/);
   assert.match(c, /\{canRate && cardBtn\(`\$\{t\.rateTitle\}`, \(\) => overSheet\(\(\) => setRateTarget\(b\)\)/);
   assert.match(c, /\{!unanswered && \(forCleaner \? [^:\n]+ : b\.status === 'pending' \|\| \(b\.status === 'confirmed' && !pastDay && !overForClient\)\)/);

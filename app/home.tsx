@@ -149,6 +149,8 @@ import { modalTop } from '../lib/modalTop';
 import { ChatWaiting } from '../lib/ChatWaiting';
 import { ChatTime, CHAT_TIME_ON_COLOR } from '../lib/ChatTime';
 import { ChatPhotoViewer } from '../lib/ChatPhotoViewer';
+import { useBlocked } from '../lib/useBlocked';
+import { BlockedStrip } from '../lib/BlockedStrip';
 import { ListNotLoaded } from '../lib/ListNotLoaded';
 import { useChatMessages } from '../lib/useChatMessages';
 import { useVoicePlayer } from '../lib/useVoicePlayer';
@@ -1865,6 +1867,7 @@ function Toast({ msg, visible, type = 'success' }: { msg: string; visible: boole
 function AddressAutocomplete({ value, onChange, placeholder, onFocus, error }: {
   value: string; onChange: (v: string) => void; placeholder?: string; onFocus?: () => void; error?: boolean;
 }) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const C = useAppColors();
   const s = createS(C);
   const acStyles = StyleSheet.create({
@@ -5316,6 +5319,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const s = rtlRows(createS(C), isRTL, ['searchSuggItem']);
   const ds = createDS(C);
   const [a11yOpen, setA11yOpen] = useState(false);
+  // Blocked by the management: this screen's list, map and forms are not shown (lib/useBlocked).
+  const blocked = useBlocked();
   const insets   = useSafeAreaInsets();
   const { dark: themeDark } = useTheme();
   const mapRef      = useRef<MapView>(null);
@@ -7025,10 +7030,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const cancelledAdminTitle = trNow('cancelledByMgmt', { name: cancelledPopup?.cleanerName ? ` — ${cancelledPopup.cleanerName}` : '' });
   // …and with nothing to post again (an urgent booking whose request is over),
   // the way to book somebody else is the form for another time. As on the website.
-  const bookOther = cancelledByAdmin && !!cancelledPopup && !cancelledPopup.seriesGroup && !cancelledBack && !canRepost(cancelledPopup);
+  const bookOther = !blocked && cancelledByAdmin && !!cancelledPopup && !cancelledPopup.seriesGroup && !cancelledBack && !canRepost(cancelledPopup);
   const cancelledSub = (() => {
     const tt = t as any;
     const notice = cancelledKind;
+    if (blocked) return '';
     if (cancelledByAdmin) return notice === 'repost' || notice === 'replace' ? trNow('replaceExplain') : '';
     if (notice === 'repost') return tt.bookingCancelledPopupSub ?? 'נותן השירות ביטל את ההזמנה. אפשר לפרסם אותה מחדש ונותני שירות אחרים באזור יוכלו לקחת אותה.';
     // A direct booking: it can go on the board too, at the client's press, and
@@ -8597,6 +8603,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     }, 500);
     return () => clearTimeout(tm);
   }, [confirmedPopup]);
+  // Blocked: a window that ends in what is refused (taking, approving, rating, booking) does not wait for its turn.
+  useEffect(() => {
+    if (!blocked) return;
+    setUrgentPopupReq(null); setNewBookingModal(null); setRebookOffer(null);
+    setPendingReviewBooking(null); setShowMandatoryReview(false); setRateAsked(false); setIsBlocked(false);
+  }, [blocked, urgentPopupReq, newBookingModal, rebookOffer, showMandatoryReview, rateAsked, isBlocked]);
   const { shown: shownWindow, busy: windowsBusy, onShow: windowShown } = useWindowQueue([
     // The bookings' row asked for the urgent window (urgentAsk, 23.12.2026).
     // First: the client pressed a button for it, and whatever opens by itself
@@ -9736,7 +9748,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               {/* "התפנה לי מקום" — she puts up room this week (lib/FreeSlotSheet).
                   Turquoise: the logo's colour, apart from the board's blue and
                   urgent's purple. */}
-              {myRole === 'cleaner' && (
+              {myRole === 'cleaner' && !blocked && (
                 <TouchableOpacity
                   onPress={() => setFreeSheetOpen(true)}
                   accessibilityRole="button"
@@ -9763,7 +9775,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               {/* In the slim row it may shrink, so "Фильтр (2)" or "Filtrer (2)"
                   goes to two lines on a 360-point Android rather than run into
                   the logo: each side has about 144 points (review 21.12.2026). */}
-              {(myRole === 'client' || visitor) && (
+              {(myRole === 'client' || visitor) && !blocked && (
                 <TouchableOpacity
                   onPress={() => setFilterVisible(true)}
                   style={[s.hdrBtn, activeFilterCount > 0 ? { backgroundColor: C.blue } : s.hdrBtnLight, visitor ? { flexGrow: 1, flexShrink: activeFilterCount > 0 ? 2 : 0, paddingHorizontal: 4 } : slimHead ? { flexShrink: 1, minWidth: 44, paddingHorizontal: 10 } : { flexGrow: 1, flexShrink: 0 }]}
@@ -9878,7 +9890,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           )}
 
           {/* באנר הזמנות ממתינות למנקה */}
-          {myRole === 'cleaner' && cleanerPendingCount > 0 && hasUnseenPending && (
+          {myRole === 'cleaner' && !blocked && cleanerPendingCount > 0 && hasUnseenPending && (
             // Blue, not orange (Ofek, 29.11.2026: the provider's orange cards blue;
             // this banner was missed). Its close is the small button every top bar has.
             <View style={{ backgroundColor: C.blue, borderRadius: 12, padding: 12, marginBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -9897,7 +9909,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             </View>
           )}
 
-          <View style={{ zIndex: 999, elevation: 999 }}>
+          {!blocked && <View style={{ zIndex: 999, elevation: 999 }}>
             {/* "הסבר" beside the search, as on the website: for a cleaner the
                 board's legend (instead of a box over the jobs), for a client what
                 the "when" card and the cleaner cards are. */}
@@ -9942,13 +9954,15 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 ))}
               </View>
             )}
-          </View>
+          </View>}
 
         </View>
 
       </View>
 
       <View style={[s.body, { paddingBottom: insets.bottom }]}>
+        {/* Blocked: this in place of the map, the list and what asks her to fill in her profile. */}
+        {blocked ? <BlockedStrip /> : (<>
         {/* A provider nothing places — no saved position, no town the table
             lists — is not rung for an urgent cleaning (Ofek, 22.12.2026). She
             is told so here, and the banner opens her profile, where the
@@ -10314,6 +10328,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             return visitor && whenOn && !whenLate && pubFree.pending ? <View style={{ opacity: 0.55 }}>{card}</View> : card;
           }}
         />
+        </>)}
       </View>
       {visitor && <LangFab />}
 
@@ -10323,7 +10338,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       {!visitor && (
       <PostJobModal
         key={postJobKey}
-        visible={postJobOpen}
+        visible={postJobOpen && !blocked}
         editJob={editJob}
         openJobs={waitingJobs}
         onEditJob={(id, fromForm) => { void openEditJob(id, fromForm); }}
@@ -10337,7 +10352,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
 
       <CleanerProfile
         cleaner={profile}
-        visible={!!profile}
+        visible={!!profile && !blocked}
         onClose={() => setProfile(null)}
         // A day chosen on the "when" card: the profile's "הזמן" books that time
         // too, and the profile speaks about that time — for a provider the list
@@ -10375,7 +10390,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       {!visitor && (
       <BookingModal
         cleaner={booking}
-        visible={!!booking}
+        visible={!!booking && !blocked}
         onClose={() => { setBooking(null); setPrebookData(null); setBookingPreset(null); }}
         prebookData={prebookData}
         presetSlot={bookingPreset}
@@ -10385,7 +10400,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         }}
       />
       )}
-      {!visitor && <ChatModal      cleaner={chatWith} visible={!!chatWith} onClose={() => setChatWith(null)} />}
+      {!visitor && <ChatModal      cleaner={chatWith} visible={!!chatWith && !blocked} onClose={() => setChatWith(null)} />}
       <AccessibilityModal visible={a11yOpen} onClose={() => setA11yOpen(false)} />
 
       {/* מציג תמונת מנקה במסך מלא */}
@@ -10474,7 +10489,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       {/* ── הזמנות קודמות (חזרה על הזמנה קודמת) ── */}
       {!visitor && (
       <QuickRebookModal
-        visible={quickRebookOpen}
+        visible={quickRebookOpen && !blocked}
         onClose={() => setQuickRebookOpen(false)}
         myBookings={myBookings}
         bookingsState={bookingsState}
@@ -10862,7 +10877,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               />
               <Text style={{ fontSize: 14, color: C.textDark, lineHeight: 21, textAlign: 'right' }}>{trNow(cancelledPopup.seriesGroup.some((v: any) => v.seriesCancelAll === true) ? 'serEndedGoneSub' : 'serGoneSub')}</Text>
             </View>
-            {cancelledPopup.seriesGroup.some((v: any) => new Date(`${v.bookingDate || ''}T${v.startTime || ''}`).getTime() > Date.now()) && (
+            {!blocked && cancelledPopup.seriesGroup.some((v: any) => new Date(`${v.bookingDate || ''}T${v.startTime || ''}`).getTime() > Date.now()) && (
               <TouchableOpacity
                 style={{ ...BTN, backgroundColor: reposting ? '#94A3B8' : C.blue, width: '100%' }}
                 disabled={reposting}
@@ -10965,7 +10980,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             {/* Back on the board: nothing to do, so "OK" leads; calling the
                 posting off is the quiet second choice. */}
             {/* An urgent request that is out again: its waiting card, on its turn after this window. */}
-            {cancelledUrgentOut && (
+            {cancelledUrgentOut && !blocked && (
               <TouchableOpacity style={{ ...BTN, backgroundColor: C.blue, width: '100%' }}
                 onPress={() => { closeCancelledPopup(); setUrgentAsk({ at: Date.now(), read: false }); }}>
                 <Text style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>{trNow('urgentMyRequest')}</Text>
@@ -10987,7 +11002,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 </Text>
               </TouchableOpacity>
             )}
-            {canRepost(cancelledPopup) && !(cancelledPopup && boardBack[cancelledPopup.id]) && (
+            {!blocked && canRepost(cancelledPopup) && !(cancelledPopup && boardBack[cancelledPopup.id]) && (
               <TouchableOpacity
                 style={{ ...BTN, backgroundColor: reposting ? '#94A3B8' : '#2563EB', width: '100%' }}
                 disabled={reposting}

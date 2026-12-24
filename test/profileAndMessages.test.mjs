@@ -409,7 +409,7 @@ test('the card: "no answer in time" with "book again" and nothing else, "no answ
   const c = cut(read('app/profile.tsx'), 'const renderBookingCard = ', '\n  };\n', 'the card');
   assert.match(c, /const unanswered = !!b\.cleanerId && \(b\.status === 'expired' \|\| overdue\);/);
   assert.equal(c.match(/unanswered \? trNow\('reqExpired'\) :/g).length, 2, 'on both cards');
-  assert.match(c, /\{!forCleaner && unanswered && canChatWithCleaner\(b\) && cardBtn\(trNow\('recurRebookBtn'\), \(\) => rebookFrom\(b\)/);
+  assert.match(c, /\{!forCleaner && !blocked && unanswered && canChatWithCleaner\(b\) && cardBtn\(trNow\('recurRebookBtn'\), \(\) => rebookFrom\(b\)/);
   assert.match(c, /\{toReplace && cardBtn\(replacing === b\.id \? '…' : trNow\('replaceBtn'\), \(\) => handleReplace\(b\)/);
   assert.match(c, /\{!unanswered && \(forCleaner/, 'no "cancel" on a request that is over');
   // Paid or not, on the finished ones of both sides (lib/payWays moneyState).

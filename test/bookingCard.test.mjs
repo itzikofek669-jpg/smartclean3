@@ -73,11 +73,11 @@ const job = (over = {}) => ({
   hours: 3, rooms: '3', total: 240, payment: 'bit', paymentStatus: 'pending', serviceType: 'חלונות', address: 'הרצל 5, נתניה', createdAt: '2026-12-20T10:00:00Z', ...over,
 });
 /** `forCleaner`, `compact` (the history) and the language, as the screen draws it. */
-function card(b, { forCleaner = false, compact = false, lang = 'he' } = {}) {
+function card(b, { forCleaner = false, compact = false, lang = 'he', blocked = false } = {}) {
   const tr = { ...translations.he, ...translations[lang] };
   const nothing = () => {};
   const tree = screenPart(DRAW, 'renderBookingCard', {
-    s: styles, C, t: tr, lang, isRTL: ['he', 'ar'].includes(lang), nowMs: +NOW, uid: 'p1', StatePill, statusLabel, hoursOver: statusPill.hoursOver, sidePhotosOf, T: 'T', BookingPhotos: 'BookingPhotos', ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', Image: 'Image',
+    blocked, s: styles, C, t: tr, lang, isRTL: ['he', 'ar'].includes(lang), nowMs: +NOW, uid: 'p1', StatePill, statusLabel, hoursOver: statusPill.hoursOver, sidePhotosOf, T: 'T', BookingPhotos: 'BookingPhotos', ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', Image: 'Image',
     View: 'View', TouchableOpacity: 'TouchableOpacity', Pressable: 'Pressable', setActiveBookingDetail: (x) => { card.opened = x; }, ScrollView: 'ScrollView', LOCALE_MAP: { he: 'he-IL', ru: 'ru-RU' }, SERVICE_DETAIL: {}, flashId: '', calAccess: 'off', replacing: '',
     ...bookingSlot, ...payWays, ...jobBanner, ...amounts, unansweredPast: (x) => unansweredPast(x, NOW), settleWords, awaitsMyApproval: (x, me) => bookingActions.awaitsMyApproval(x, me, NOW), canReplace: () => false,
     pastAndOver: () => false, myWays: ['bit'], myPay: null, roomsTagOf: () => '3 חדרים', trLang: () => lang, isRtlNow: () => lang === 'he', addressText: (a) => a, cityOf: (_t, c) => c || '',
@@ -368,4 +368,63 @@ test('the client’s photos stay with whoever took the job: a board job’s at o
   assert.equal(card(job(), { compact: true }).all.some((e) => e.type === 'BookingPhotos'), false);
   assert.match(profile, /<BookingPhotos key=\{pendingConfirmBooking\.id\} b=\{pendingConfirmBooking\} \/>/);
   assert.match(profile, /photos: jobPhotosOf\(req\.photos\), photoCount: jobPhotosOf\(req\.photos\)\.length,/);
+});
+
+// ── An account the management blocked (decision 33, 24.12.2026) ──────────────
+test('a blocked account: no button of the card ends in a refusal; what it still may do is there', () => {
+  const lost = (b, o) => { const [free, stopped] = [card(b, o).words, card(b, { ...o, blocked: true }).words]; assert.deepEqual(stopped.filter((w) => !free.includes(w)), []); return free.filter((w) => !stopped.includes(w)); };
+  assert.deepEqual(lost(job({ status: 'pending', startTime: '15:00' }), { forCleaner: true }), [he.approveBookingBtn]);
+  assert.deepEqual(lost(job({ status: 'done', startTime: '06:00' }), { compact: true }), [he.rateTitle]);
+  assert.deepEqual(lost(job({ status: 'expired', bookingDate: '2026-12-26' }), { compact: true }), [he.recurRebookBtn]);
+  assert.deepEqual(lost(job({ status: 'pending', cleanerId: '', cleanerName: '', open: true, bookingDate: '2027-01-05' }), {}), [he.editJobBtn]);
+  for (const forCleaner of [true, false]) assert.deepEqual(lost(job(), { forCleaner }), [], 'an approved job is finished, paid or called off as ever');
+});
+
+/** The strip's own hook and component, on a profile that answers when the test says. */
+function strip() {
+  const seen = []; const went = []; let user; let said;
+  const hook = (React) => loadLib('lib/useBlocked.ts', {
+    react: React, 'firebase/auth': { onAuthStateChanged: (_a, f) => { user = f; return () => {}; } },
+    'firebase/firestore': { doc: (_d, ...p) => p.join('/'), onSnapshot: (ref, ok) => { seen.push(ref); said = (d) => ok({ data: () => d }); return () => { said = null; seen.push('off'); }; } },
+    './firebase': { auth: {}, db: {} }, './logError': { logError() {} },
+  }).useBlocked;
+  const { BlockedStrip } = loadLib('lib/BlockedStrip.tsx', {
+    react: {}, 'react-native': parts(), 'expo-router': { router: { push: (p) => went.push(p) } }, './LanguageContext': { T: 'T' }, './buttonStyles': buttons, './trNow': { trNow: (k) => he[k] },
+  });
+  const rig = mount((React) => { const useBlocked = hook(React); return () => (useBlocked() ? BlockedStrip({}) : null); }, {}).draw();
+  return { rig, seen, went, user: (u) => { user(u); rig.draw(); }, said: (d) => { said(d); rig.draw(); } };
+}
+test('"the account is blocked": only once its own profile says so, at once, and support is a press away', () => {
+  const it = strip();
+  it.user({ uid: 'u1' });
+  assert.deepEqual([it.seen, it.rig.texts()], [['users/u1'], []], 'nothing is guessed before the answer');
+  it.said({ role: 'client', blocked: false });
+  assert.deepEqual(it.rig.texts(), []);
+  it.said({ role: 'client', blocked: true });
+  assert.deepEqual(it.rig.texts(), ['החשבון חסום', he.blockedAdminSub, 'פנייה לתמיכה']);
+  it.rig.press('פנייה לתמיכה');
+  assert.deepEqual(it.went, ['/support']);
+  it.said({ role: 'admin', blocked: true });
+  assert.deepEqual(it.rig.texts(), []);
+  it.said({ role: 'client', blocked: true });
+  it.user(null);
+  assert.deepEqual([it.seen, it.rig.texts()], [['users/u1', 'off'], []], 'signed out: the next account begins clean');
+});
+
+test('the screens of a blocked account: the strip in place of the home list and of where one writes', () => {
+  const home = read('app/home.tsx');
+  const body = home.slice(home.indexOf('{blocked ? <BlockedStrip /> : (<>'), home.indexOf('</>)}\n      </View>\n      {visitor && <LangFab />}'));
+  for (const part of ['<View style={s.mapWrap}>', '<FlatList', 'myPriceMissing', 'myPlaceUnknown']) assert.ok(body.includes(part), part);
+  assert.match(home, /\{!blocked && <View style=\{\{ zIndex: 999, elevation: 999 \}\}>/, 'the search');
+  for (const open of ['postJobOpen', '!!booking', '!!profile', '!!chatWith', 'quickRebookOpen']) assert.ok(home.includes(`visible={${open} && !blocked}`), open);
+  assert.match(profile, /<\/>\)\}\s*\{blocked && <BlockedStrip \/>\}\s*\{!bookingsOnly && \(<>/, 'over "my bookings" too');
+  assert.match(profile, /\{blocked \? <BlockedStrip onOpen=\{\(\) => setChatOpen\(false\)\} \/> : <View style=\{\[s\.chatInputRow/);
+  assert.match(read('app/messages.tsx'), /\) : blocked \? <BlockedStrip onOpen=\{onClose\} \/> : \(\s*<View style=\{cs\.inputRow\}>/);
+  // What opens by itself on the home screen, and ends in a refusal, does not wait there for its turn.
+  const calls = [];
+  const set = (n) => (v) => calls.push([n, v]);
+  const run = (blocked) => { calls.length = 0; new Function('useEffect', 'blocked', 'setUrgentPopupReq', 'setNewBookingModal', 'setRebookOffer', 'setPendingReviewBooking', 'setShowMandatoryReview', 'setRateAsked', 'setIsBlocked', 'urgentPopupReq', 'newBookingModal', 'rebookOffer', 'showMandatoryReview', 'rateAsked', 'isBlocked',
+    cut(home, 'useEffect(() => {\n    if (!blocked) return;', 'isBlocked]);', 'the windows of a blocked account'))((f) => f(), blocked, ...['urgent', 'new', 'again', 'job', 'must', 'asked', 'review'].map(set)); return calls; };
+  assert.deepEqual(run(false), []);
+  assert.deepEqual(run(true), [['urgent', null], ['new', null], ['again', null], ['job', null], ['must', false], ['asked', false], ['review', false]]);
 });
