@@ -901,7 +901,7 @@ const he = {
   vErrNameShort: "השם קצר מדי",
   vErrNameLong: "השם ארוך מדי",
   addressAfterApproval: 'הכתובת המלאה והטלפון יופיעו אחרי שתאשר/י את ההזמנה',
-  loadBookingsError: 'לא הצלחנו לטעון את ההזמנות — בדוק/י את החיבור ונסה/י שוב.',
+  loadBookingsError: 'לא הצלחנו לטעון את ההזמנות. כדאי לבדוק את החיבור ולנסות שוב.',
   prevBookingsShort: 'הזמנות קודמות',
   filterByRegion: 'סינון לפי אזור',
   searchByCity: 'חיפוש לפי עיר',

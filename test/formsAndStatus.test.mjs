@@ -472,3 +472,9 @@ test('not sent, not saved, not checked: the texts of the second round, in all se
   assert.equal(dict.he.msgNotSent, 'ההודעה לא נשלחה. אפשר לנסות שוב.');
   assert.equal(dict.he.stNoNet, 'אין חיבור לאינטרנט. לחצו שוב כשהחיבור חוזר.');
 });
+
+test('the bookings did not load: said to a man and to a woman alike, in Hebrew', async () => {
+  const { default: translations } = await import(new URL('../.tsbuild/translations.mjs', import.meta.url).href);
+  assert.doesNotMatch(translations.he.loadBookingsError, /\//);
+  assert.match(translations.he.loadBookingsError, /לנסות שוב/);
+});
