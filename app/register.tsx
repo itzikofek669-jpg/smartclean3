@@ -654,7 +654,7 @@ export default function RegisterScreen() {
       // An order a visitor started is a client's (lib/guestIntent), never a provider's.
       if (role === 'cleaner') clearIntent();
     } catch (e: any) {
-      console.error('[REGISTER AUTH ERROR]', e.code, e.message);
+      logError('register:auth', e);
       const msg =
         e.code === 'auth/email-already-in-use' ? `${t.regErrEmailInUse}\n\n${t.regErrEmailInUseHint}` :
         e.code === 'auth/invalid-email'         ? t.regErrInvalidEmail :
@@ -662,7 +662,7 @@ export default function RegisterScreen() {
         e.code === 'auth/network-request-failed' ? t.errNoInternet :
         e.code === 'auth/too-many-requests'      ? t.errTooMany :
         notSavedText(e)                          ? trNow(notSavedText(e)) :
-        t.regErrGeneric.replace('{code}', String(e.code || e.message || 'unknown'));
+        t.regErrDefault;
       holdForSignUp(false);
       Alert.alert(t.error, msg);
       setLoading(false);
@@ -851,14 +851,13 @@ export default function RegisterScreen() {
       if (byDevice) Alert.alert('', trNow('placeByDevice'), [{ text: trNow('gotItBtn'), onPress: askPermissions }], { cancelable: false });
       else askPermissions();
     } catch (e: any) {
-      console.error('[REGISTER FIRESTORE ERROR]', e.code, e.message);
       logError('register:afterAuth', e);
       // "The account was created, sign in and contact support" is only true when
       // it could not be taken back (the website says "try again" here too).
       const why = notSavedText(e);
       if (rolledBack) holdForSignUp(false);
       Alert.alert(t.error, why ? trNow(why) : rolledBack ? t.regErrDefault
-        : t.regErrProfileSave.replace('{code}', String(e.code || e.message || 'unknown')));
+        : t.regErrProfileSave);
     } finally {
       setLoading(false);
     }

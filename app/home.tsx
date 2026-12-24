@@ -4164,7 +4164,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
             {bookWindow?.allBusy && (
               <T style={{ fontSize: 12.5, color: '#DC2626', fontWeight: '700', textAlign: 'right', marginTop: 6 }}>
                 {openStretches.length
-                  ? ((t as any).cleanerNoStretchMsg ?? 'אין ביום הזה {n} שעות פנויות ברצף. אפשר לקצר את הניקיון או לבחור יום אחר.').replace('{n}', String(hours))
+                  ? ((t as any).cleanerNoStretchMsg ?? 'אין ביום הזה זמן פנוי רצוף של {h}. אפשר לקצר את הניקיון או לבחור יום אחר.').replace('{h}', settleWords(lang).hours(hours))
                   : ((t as any).cleanerDayFullMsg ?? 'כל השעות של נותן השירות ביום הזה תפוסות — בחר/י יום אחר.')}
               </T>
             )}
@@ -4366,7 +4366,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
             {/* סיכום */}
             <View style={{ backgroundColor: C.blueLight, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, gap: 6 }}>
               <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                <T style={{ fontSize: 14, color: C.textDark }}>{noPrice ? '—' : `₪${effectivePrice}`} × {hours} {(t as any).hoursShort ?? 'שעות'}</T>
+                <T style={{ fontSize: 14, color: C.textDark }}>{noPrice ? '—' : `₪${effectivePrice}`} × {settleWords(lang).hours(hours)}</T>
                 <T style={{ fontSize: 14, color: C.textDark }}>{noPrice ? '—' : `₪${total}`}</T>
               </View>
               <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', borderTopWidth: 1, borderStyle: 'dashed', borderTopColor: C.blueBorder, paddingTop: 8, marginTop: 2 }}>
@@ -10243,10 +10243,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                     </View>
                     <View style={{ flexDirection: 'row-reverse', gap: 6, marginTop: 9 }}>
                       <TouchableOpacity style={[s.jobBtn, s.jobBtnPrimary]} onPress={() => claimJob(j)}>
-                        <T style={s.jobBtnPrimaryText} numberOfLines={1}>{(t as any).claimJobBtn ?? 'קח את העבודה'}</T>
+                        <T style={s.jobBtnPrimaryText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{(t as any).claimJobBtn ?? 'קח את העבודה'}</T>
                       </TouchableOpacity>
                       <TouchableOpacity style={[s.jobBtn, s.jobBtnGhost]} onPress={() => openClientChat(j.clientUid, j.clientName)}>
-                        <T style={s.jobBtnGhostText} numberOfLines={1}>{(t as any).chatBeforeBtn ?? 'צ\'אט עם הלקוח'}</T>
+                        <T style={s.jobBtnGhostText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{(t as any).chatBeforeBtn ?? 'צ\'אט עם הלקוח'}</T>
                       </TouchableOpacity>
                       {/* An X, not the word (Ofek, 9.12.2026); the label still says "Hide". */}
                       <TouchableOpacity style={[s.jobBtn, s.jobBtnDismiss]} onPress={() => setHiddenJobIds(prev => new Set(prev).add(j._id))} accessibilityRole="button" accessibilityLabel={trNow('a11yHide')} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>

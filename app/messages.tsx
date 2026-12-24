@@ -810,7 +810,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                 <T style={{ color: '#64748B', fontWeight: '800', fontSize: 13, textAlign: 'center' }}>{t.cancel}</T>
               </TouchableOpacity>
               <T style={{ color: '#64748B', fontSize: 13, fontWeight: '600' }}>
-                {selectedMsgs.size > 0 ? `${selectedMsgs.size} ${t.msgsSelectedSuffix}` : t.tapToSelectMsg}
+                {selectedMsgs.size > 0 ? t.msgsSelected.replace('{n}', String(selectedMsgs.size)) : t.tapToSelectMsg}
               </T>
               <TouchableOpacity
                 onPress={deleteSelected}

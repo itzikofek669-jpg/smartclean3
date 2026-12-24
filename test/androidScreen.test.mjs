@@ -62,3 +62,9 @@ test('the channels ring with the phone\'s own sound: none is named, and none is 
     assert.ok(c.importance >= 6, id);
   }
 });
+
+test('the two buttons of a job on the board: a long word gets smaller, and is not cut', () => {
+  const texts = SCREENS.flatMap((f) => [...read(f).matchAll(/<T style=\{s\.jobBtn(?:Primary|Ghost)Text\}[^>]*>/g)].map((m) => m[0]));
+  assert.ok(texts.length >= 2, `${texts.length} found`);
+  for (const x of texts) assert.match(x, /numberOfLines=\{1\} adjustsFontSizeToFit minimumFontScale=\{0\.\d+\}/, x);
+});

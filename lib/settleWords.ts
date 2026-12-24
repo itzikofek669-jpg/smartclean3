@@ -23,6 +23,8 @@ export interface SettleWords {
   booked: string; onway: string; active: string; over: string; finished: string;
   today: string; tomorrow: string; yesterday: string;
   hours: (n: number) => string;
+  /** Whole minutes as they stand in "{m} ago" (1 минуту, 1 хвилину); less than one is one. */
+  minutes: (n: number) => string;
   leftBoth: string; leftPay: string; leftRate: string;
   pay: (amount: number) => string;
   payRest: (amount: number) => string;
@@ -133,6 +135,7 @@ const he: SettleWords = {
   booked: 'מאושר', onway: 'בדרך אליך', active: 'בתהליך', over: 'השעות הסתיימו', finished: 'הסתיים',
   today: 'היום', tomorrow: 'מחר', yesterday: 'אתמול',
   hours: (n) => (n === 1 ? 'שעה' : n === 2 ? 'שעתיים' : `${n} שעות`),
+  minutes: (n) => (n < 2 ? 'דקה' : `${n} דקות`),
   leftBoth: 'נשאר לשלם ולדרג', leftPay: 'נשאר לשלם', leftRate: 'נשאר לדרג',
   pay: (a) => (a > 0 ? `תשלום ${sh(a)}` : 'תשלום'),
   payRest: (a) => `השלמת תשלום ${sh(a)}`,
@@ -198,6 +201,7 @@ const en: SettleWords = {
   booked: 'Confirmed', onway: 'On the way', active: 'In progress', over: 'Time is up', finished: 'Finished',
   today: 'Today', tomorrow: 'Tomorrow', yesterday: 'Yesterday',
   hours: (n) => (n === 1 ? '1 hour' : `${n} hours`),
+  minutes: (n) => (n < 2 ? '1 minute' : `${n} minutes`),
   leftBoth: 'Left to do: pay and rate', leftPay: 'Left to do: pay', leftRate: 'Left to do: rate',
   pay: (a) => (a > 0 ? `Pay ${sh(a)}` : 'Pay'),
   payRest: (a) => `Pay the remaining ${sh(a)}`,
@@ -263,6 +267,7 @@ const ru: SettleWords = {
   booked: 'Подтверждена', onway: 'В пути к вам', active: 'Идёт уборка', over: 'Время вышло', finished: 'Завершена',
   today: 'Сегодня', tomorrow: 'Завтра', yesterday: 'Вчера',
   hours: (n) => `${n} ${slavic(n, 'час', 'часа', 'часов')}`,
+  minutes: (n) => (n < 1 ? '1 минуту' : `${n} ${slavic(n, 'минуту', 'минуты', 'минут')}`),
   leftBoth: 'Осталось оплатить и оценить', leftPay: 'Осталось оплатить', leftRate: 'Осталось оценить',
   pay: (a) => (a > 0 ? `Оплатить ${sh(a)}` : 'Оплатить'),
   payRest: (a) => `Доплатить ${sh(a)}`,
@@ -328,6 +333,7 @@ const uk: SettleWords = {
   booked: 'Підтверджено', onway: 'У дорозі до вас', active: 'Триває прибирання', over: 'Час вийшов', finished: 'Завершено',
   today: 'Сьогодні', tomorrow: 'Завтра', yesterday: 'Вчора',
   hours: (n) => `${n} ${slavic(n, 'година', 'години', 'годин')}`,
+  minutes: (n) => (n < 1 ? '1 хвилину' : `${n} ${slavic(n, 'хвилину', 'хвилини', 'хвилин')}`),
   leftBoth: 'Залишилося оплатити й оцінити', leftPay: 'Залишилося оплатити', leftRate: 'Залишилося оцінити',
   pay: (a) => (a > 0 ? `Оплатити ${sh(a)}` : 'Оплатити'),
   payRest: (a) => `Доплатити ${sh(a)}`,
@@ -393,6 +399,7 @@ const ar: SettleWords = {
   booked: 'مؤكد', onway: 'في الطريق إليك', active: 'قيد التنفيذ', over: 'انتهى الوقت', finished: 'انتهى',
   today: 'اليوم', tomorrow: 'غدًا', yesterday: 'أمس',
   hours: (n) => (n === 1 ? 'ساعة' : n === 2 ? 'ساعتان' : n > 10 && !half(n) ? `${n} ساعة` : `${n} ساعات`),
+  minutes: (n) => (n < 2 ? 'دقيقة' : n === 2 ? 'دقيقتين' : n > 10 ? `${n} دقيقة` : `${n} دقائق`),
   leftBoth: 'بقي الدفع والتقييم', leftPay: 'بقي الدفع', leftRate: 'بقي التقييم',
   pay: (a) => (a > 0 ? `الدفع ${sh(a)}` : 'الدفع'),
   payRest: (a) => `دفع المتبقي ${sh(a)}`,
@@ -458,6 +465,7 @@ const fr: SettleWords = {
   booked: 'Confirmé', onway: 'En route vers vous', active: 'En cours', over: 'Le temps est écoulé', finished: 'Terminé',
   today: 'Aujourd’hui', tomorrow: 'Demain', yesterday: 'Hier',
   hours: (n) => (n < 2 ? `${n} heure` : `${n} heures`),
+  minutes: (n) => (n < 2 ? '1 minute' : `${n} minutes`),
   leftBoth: 'Il reste à payer et à noter', leftPay: 'Il reste à payer', leftRate: 'Il reste à noter',
   pay: (a) => (a > 0 ? `Payer ${sh(a)}` : 'Payer'),
   payRest: (a) => `Payer le reste ${sh(a)}`,
@@ -523,6 +531,7 @@ const hi: SettleWords = {
   booked: 'पुष्टि हुई', onway: 'आपके पास आ रहे हैं', active: 'जारी है', over: 'समय पूरा हुआ', finished: 'पूरी हुई',
   today: 'आज', tomorrow: 'कल (आने वाला)', yesterday: 'कल (बीता)',
   hours: (n) => (n === 1 ? '1 घंटा' : `${n} घंटे`),
+  minutes: (n) => (n < 2 ? '1 मिनट' : `${n} मिनट`),
   leftBoth: 'भुगतान और रेटिंग बाकी है', leftPay: 'भुगतान बाकी है', leftRate: 'रेटिंग बाकी है',
   pay: (a) => (a > 0 ? `भुगतान ${sh(a)}` : 'भुगतान'),
   payRest: (a) => `बाकी भुगतान ${sh(a)}`,

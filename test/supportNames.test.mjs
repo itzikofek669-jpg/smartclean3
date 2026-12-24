@@ -6,6 +6,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import translations from '../.tsbuild/translations.mjs';
+import { bookingAmount, countsAsDoneWork } from '../.tsbuild/bookingAmount.mjs';
+import { settleWords } from '../.tsbuild/settleWords.mjs';
+import { botDate } from '../.tsbuild/supportBotI18n.mjs';
+import { cut } from './miniReact.mjs';
+import { screenPart } from './drawn.mjs';
 
 const plain = (x) => x.replace(/[^\p{L}\p{N}\s'’&-]/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
 const src = fs.readFileSync(new URL('../lib/supportBotI18n.ts', import.meta.url), 'utf8');
@@ -57,4 +62,76 @@ test('support: a provider hears her own jobs from her side', async () => {
       for (const l of theirs) assert.ok(!hers.includes(l), `${lang} ${status}: "${l}" in the provider's answer`);
     }
   }
+});
+
+// ── What the Hebrew assistant answers, and what it promises (24.12.2026). The
+// website's is asked the same (A-M-Clean test/supportBot.test.mjs).
+const support = fs.readFileSync(new URL('../app/support.tsx', import.meta.url), 'utf8');
+const answer = screenPart(cut(support, 'const HEB_FINALS', '// ─── Typing indicator', 'the Hebrew assistant'), 'getBotResponse', { bookingAmount, countsAsDoneWork, settleWords, botDate });
+const bot = (text, role, more = {}) => answer(text, { userName: 'יוסי', role, activeBooking: null, allBookings: [], ...more }).text;
+const ONE = { id: 'b1', status: 'confirmed', cleanerName: 'דנה', bookingDate: '2026-12-29', startTime: '10:00', hours: 3, total: 240, payment: 'bit', address: 'הרצל 5' };
+const GREETING = /שמחים שפנית/;
+const FALLBACK = /לא הצלחנו להבין|לא הצלחתי לזהות/;
+
+const DAY = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+/** A job of yesterday nobody closed (₪300), one of tomorrow (₪500), one closed (₪100). */
+const WORK = [
+  { id: 'y', status: 'confirmed', bookingDate: DAY(-1), total: 300 },
+  { id: 't', status: 'confirmed', bookingDate: DAY(1), total: 500 },
+  { id: 'd', status: 'done', bookingDate: DAY(-2), total: 100 },
+];
+
+test('a provider\'s earnings: the work her profile counts, a job of yesterday nobody closed too', () => {
+  assert.match(bot('כמה הרווחתי?', 'cleaner', { allBookings: WORK }), /₪400/);
+  assert.match(bot('ההזמנות שלי', 'cleaner', { allBookings: WORK }), /מאושרות: 1\n(?:.*\n)*?.*(?:בוצעו|הושלמו|שבוצעו): 2/);
+});
+
+test('a question beside a hello or a thanks is answered; a hello or a thanks by itself is not a question', () => {
+  for (const [ask, says] of [
+    ['איך מבטלים הזמנה?', /ביטול|לביטול/], ['שלום, איך מבטלים הזמנה?', /ביטול|לביטול/], ['היי מה המחיר', /מחיר/], ['איך מזמינים?', /איך להזמין/],
+    ['הזמנות שלי', /ההזמנות שלך/], ['הזמנות קודמות', /הזמנות/], ['שינוי מועד', /הצד השני מאשר/], ['היי, אפשר לשנות את המועד?', /הצד השני מאשר/],
+  ]) {
+    const text = bot(ask, 'client');
+    assert.match(text, says, ask);
+    assert.doesNotMatch(text, GREETING, ask);
+  }
+  assert.doesNotMatch(bot('הזמנות שלי', 'client'), /איך להזמין/);
+  assert.doesNotMatch(bot('שינוי שפה', 'client'), /שינוי תאריך/);
+  assert.match(bot('שלום, איך מבטלים הזמנה?', 'cleaner'), /ביטול הזמנה/);
+  assert.match(bot('שינוי מועד', 'cleaner'), /הלקוח מאשר/);
+  for (const role of ['client', 'cleaner']) {
+    for (const said of ['תודה', 'תודה על העזרה', 'תודה, לא צריך']) assert.match(bot(said, role), /בשמחה/, `${role}: ${said}`);
+    for (const said of ['היי', 'היי מה קורה', 'שלום, מה נשמע']) assert.match(bot(said, role), GREETING, `${role}: ${said}`);
+  }
+});
+
+test('deleting an account: both roles are told where, and by the button\'s own name', () => {
+  for (const role of ['client', 'cleaner']) for (const ask of ['איך מוחקים חשבון?', 'אני רוצה למחוק את החשבון שלי', 'מחיקת חשבון']) {
+    const text = bot(ask, role);
+    assert.match(text, /בתחתית הדף, יש "מחיקת חשבון"/, `${role}: ${ask}`);
+    assert.doesNotMatch(text, /בטל\/י/);
+  }
+});
+
+test('what is promised: she is seen while "not available", and the platform holds no money', () => {
+  assert.doesNotMatch(bot('עדכון זמינות', 'cleaner'), /רק כשאתה מסומן/);
+  const away = bot('חופשה', 'cleaner');
+  assert.doesNotMatch(away, FALLBACK);
+  assert.doesNotMatch(away, /לא להופיע/);
+  assert.match(away, /עדיין יראו אותך/);
+  assert.doesNotMatch(bot('לקוח ביטל', 'cleaner'), /פנה לתמיכה|@/);
+  const active = { activeBooking: ONE, allBookings: [ONE] };
+  for (const more of [{}, active]) for (const ask of ['החזר כספי', 'רוצה את הכסף בחזרה', 'רוצה לבטל', 'מדיניות ביטול']) {
+    const text = bot(ask, 'client', more);
+    if (more === active || ask === 'החזר כספי') assert.match(text, /החזר מלא/, ask);
+    if (/החזר מלא/.test(text)) assert.match(text, /ישירות בינך לבין נותן השירות/, ask);
+  }
+});
+
+test('the price of a booking of one hour: "שעה", not "1 שעות"', () => {
+  const price = (hours) => bot('כמה זה עולה?', 'client', { activeBooking: { ...ONE, hours }, allBookings: [] });
+  assert.match(price(1), /\nשעה × ₪240/);
+  assert.match(price(2), /\nשעתיים × ₪120/);
+  assert.match(price(3), /\n3 שעות × ₪80/);
+  assert.doesNotMatch(price(undefined), /undefined|NaN|×/);
 });

@@ -11,7 +11,7 @@
  *
  * Shared: byte-identical in the app (lib/) and the website (src/lib/).
  */
-import { bookingAmount } from './bookingAmount';
+import { bookingAmount, countsAsDoneWork } from './bookingAmount';
 import { settleWords } from './settleWords';
 
 export type BotLang = 'en' | 'ru' | 'ar' | 'fr' | 'hi' | 'uk';
@@ -225,12 +225,30 @@ const KW: Record<string, Record<BotLang, string[]>> = {
     uk: ['шкод', 'страху', 'злама', 'розбил', 'вкра', 'скарг', 'проблем', 'груб'],
   },
   account: {
-    en: ['password', 'log in', 'login', 'sign in', 'account', 'email', 'delete my'],
-    ru: ['пароль', 'войти', 'вход', 'аккаунт', 'учётн', 'почт', 'удалить'],
-    ar: ['كلمة المرور', 'تسجيل الدخول', 'حساب', 'البريد', 'حذف'],
-    fr: ['mot de passe', 'connexion', 'connecter', 'compte', 'e-mail', 'supprimer'],
-    hi: ['पासवर्ड', 'लॉगिन', 'लॉग इन', 'खाता', 'ईमेल', 'हटाना'],
-    uk: ['пароль', 'увійти', 'вхід', 'обліков', 'пошт', 'видалити'],
+    en: ['password', 'log in', 'login', 'sign in', 'account', 'email'],
+    ru: ['пароль', 'войти', 'вход', 'аккаунт', 'учётн', 'почт'],
+    ar: ['كلمة المرور', 'تسجيل الدخول', 'حساب', 'البريد'],
+    fr: ['mot de passe', 'connexion', 'connecter', 'compte', 'e-mail'],
+    hi: ['पासवर्ड', 'लॉगिन', 'लॉग इन', 'खाता', 'ईमेल'],
+    uk: ['пароль', 'увійти', 'вхід', 'обліков', 'пошт', 'акаунт'],
+  },
+  // Whole phrases: "delete my photo" is not about the account (24.12.2026).
+  deleteAccount: {
+    en: ['delete my account', 'delete account', 'delete the account', 'delete an account', 'deleting my account', 'delete my profile', 'close my account', 'remove my account'],
+    ru: ['удалить аккаунт', 'удалить мой аккаунт', 'удалить свой аккаунт', 'удалить учётн', 'удалить учетн', 'удаление аккаунт', 'удалить профиль', 'удалить мой профиль', 'закрыть аккаунт'],
+    ar: ['حذف الحساب', 'حذف حساب', 'إغلاق الحساب', 'إغلاق حساب', 'إلغاء الحساب', 'إلغاء حساب'],
+    fr: ['supprimer mon compte', 'supprimer le compte', 'supprimer un compte', 'supprimer son compte', 'suppression du compte', 'suppression de mon compte', 'supprimer mon profil', 'fermer mon compte'],
+    hi: ['खाता हटा', 'अकाउंट हटा', 'खाता डिलीट', 'अकाउंट डिलीट', 'खाता बंद', 'अकाउंट बंद'],
+    uk: ['видалити акаунт', 'видалити мій акаунт', 'видалити свій акаунт', 'видалити обліков', 'видалити мій обліков', 'видалення акаунт', 'видалити профіль', 'закрити акаунт'],
+  },
+  /** Another day or hour for a booking. Asked before "availability": "reschedule" has "schedule" in it. */
+  reschedule: {
+    en: ['reschedul', 'postpone', 'change the date', 'change the time', 'change date', 'change time', 'move my booking'],
+    ru: ['перенести', 'перенос', 'изменить время', 'изменить дату', 'поменять время', 'поменять дату', 'сменить дату'],
+    ar: ['تغيير الموعد', 'تغيير موعد', 'تأجيل', 'تغيير التاريخ', 'تغيير الوقت'],
+    fr: ['reporter', "changer l'horaire", 'changer l’horaire', 'changer la date', 'changer de date', "changer l'heure", 'changer l’heure', "changer d'heure", 'changer d’heure', 'déplacer'],
+    hi: ['समय बदल', 'तारीख बदल', 'तारीख़ बदल', 'दिन बदल'],
+    uk: ['перенести', 'перенесен', 'змінити час', 'змінити дату', 'поміняти час', 'поміняти дату'],
   },
   included: {
     en: ['included', 'materials', 'equipment', 'supplies', 'products', 'what do they bring'],
@@ -402,6 +420,22 @@ const A: Record<string, L> = {
     hi: 'रेटिंग:\n\nसफ़ाई पूरी होने पर आपसे सेवा प्रदाता को रेट करने (1–5 स्टार) और कुछ शब्द लिखने को कहा जाता है। रेटिंग से दूसरे ग्राहकों को चुनने में मदद मिलती है।',
     uk: 'Оцінки:\n\nПісля прибирання вас попросять оцінити виконавця (1–5 зірок) і залишити кілька слів. Оцінки допомагають іншим клієнтам обирати й тримають якість.',
   },
+  deleteAccount: {
+    en: 'Deleting your account:\n\nAt the bottom of your profile there is "Delete account". It deletes your profile, your personal details, your photos and your sign-in. If you have a booking that has not taken place yet, cancel it first.\n\nNeed help? cleantouchapp@gmail.com',
+    ru: 'Удаление аккаунта:\n\nВнизу страницы профиля есть «Удалить аккаунт». Удаляются профиль, личные данные, фотографии и вход. Если у вас есть заказ, который ещё не состоялся, сначала отмените его.\n\nНужна помощь? cleantouchapp@gmail.com',
+    ar: 'حذف حسابك:\n\nفي أسفل ملفك الشخصي يوجد "حذف الحساب". يُحذف ملفك وبياناتك الشخصية وصورك وتسجيل دخولك. إذا كان لديك حجز لم يتم بعد، فألغِه أولًا.\n\nتحتاج إلى مساعدة؟ cleantouchapp@gmail.com',
+    fr: "Supprimer votre compte :\n\nEn bas de votre profil se trouve « Supprimer le compte ». Votre profil, vos données personnelles, vos photos et votre accès sont supprimés. Si vous avez une réservation qui n'a pas encore eu lieu, annulez-la d'abord.\n\nBesoin d'aide ? cleantouchapp@gmail.com",
+    hi: 'अपना खाता हटाना:\n\nप्रोफ़ाइल के नीचे "खाता हटाएँ" है। इससे प्रोफ़ाइल, निजी जानकारी, फ़ोटो और लॉगिन हट जाते हैं। अगर कोई बुकिंग अभी बाकी है, तो पहले उसे रद्द करें।\n\nमदद चाहिए? cleantouchapp@gmail.com',
+    uk: 'Видалення акаунта:\n\nУнизу сторінки профілю є «Видалити акаунт». Видаляються профіль, особисті дані, фотографії та вхід. Якщо у вас є замовлення, яке ще не відбулося, спершу скасуйте його.\n\nПотрібна допомога? cleantouchapp@gmail.com',
+  },
+  reschedule: {
+    en: 'Changing the date:\n\n• A confirmed booking, a regular cleaning too — open it in your profile and tap "Change time". The other side approves, and until then nothing changes.\n• A job you posted on the board — tap "Edit listing" in your profile.\n• A booking not confirmed yet — cancel it and book again for the date you want.\n\nCancelling is free up to 24 hours before.',
+    ru: 'Перенос заказа:\n\n• Подтверждённый заказ, в том числе регулярная уборка — откройте его в профиле и нажмите «Изменить время». Другая сторона подтверждает, а до этого ничего не меняется.\n• Заказ, опубликованный на доске — в профиле нажмите «Редактировать объявление».\n• Ещё не подтверждённый заказ — отмените его и закажите снова на нужную дату.\n\nОтмена бесплатна не позднее чем за 24 часа.',
+    ar: 'تغيير الموعد:\n\n• حجز مؤكد، وكذلك التنظيف الدوري — افتحه في ملفك الشخصي واضغط "تغيير الموعد". يوافق الطرف الآخر، وحتى ذلك الحين لا يتغير شيء.\n• طلب نشرته على اللوحة — اضغط "تعديل الإعلان" في ملفك الشخصي.\n• حجز لم يتأكد بعد — ألغِه واحجز من جديد في التاريخ الذي تريده.\n\nالإلغاء مجاني حتى 24 ساعة قبل الموعد.',
+    fr: "Changer la date :\n\n• Une réservation confirmée, même un ménage régulier — ouvrez-la dans votre profil et touchez « Changer l’horaire ». L'autre partie accepte ; d'ici là, rien ne change.\n• Une demande publiée sur le tableau — touchez « Modifier l'annonce » dans votre profil.\n• Une réservation pas encore confirmée — annulez-la et réservez de nouveau à la date voulue.\n\nL'annulation est gratuite jusqu'à 24 h avant.",
+    hi: 'तारीख़ बदलना:\n\n• पुष्टि हो चुकी बुकिंग, नियमित सफ़ाई भी — प्रोफ़ाइल में उसे खोलें और "समय बदलें" दबाएँ। दूसरा पक्ष मंज़ूरी देता है, तब तक कुछ नहीं बदलता।\n• बोर्ड पर पोस्ट किया काम — प्रोफ़ाइल में "विज्ञापन संपादित करें" दबाएँ।\n• जिस बुकिंग की पुष्टि अभी नहीं हुई — उसे रद्द करें और मनचाही तारीख़ पर दोबारा बुक करें।\n\n24 घंटे पहले तक रद्द करना मुफ़्त है।',
+    uk: 'Перенесення замовлення:\n\n• Підтверджене замовлення, зокрема регулярне прибирання — відкрийте його в профілі й натисніть «Змінити час». Інша сторона підтверджує, а до того нічого не змінюється.\n• Замовлення, опубліковане на дошці — у профілі натисніть «Редагувати оголошення».\n• Ще не підтверджене замовлення — скасуйте його й замовте знову на потрібну дату.\n\nСкасування безкоштовне не пізніше ніж за 24 години.',
+  },
   safety: {
     en: 'Something went wrong?\n\nA&M Clean connects clients and independent providers; damage or a dispute is settled directly between the two sides. If you want us to know about a problem or a person — use "Report" in the menu, or contact us and we will look into it.',
     ru: 'Что-то пошло не так?\n\nA&M Clean связывает клиентов и независимых исполнителей; ущерб или спор решаются напрямую между сторонами. Чтобы сообщить нам о проблеме или человеке — используйте «Жалоба» в меню или свяжитесь с нами, и мы разберёмся.',
@@ -521,6 +555,14 @@ const A: Record<string, L> = {
     fr: "Plus de missions :\n\n• Gardez vos disponibilités et votre zone à jour\n• Ajoutez une photo et une courte présentation — les clients choisissent plus facilement un prestataire dont ils voient la photo\n• Consultez le tableau sur l'écran d'accueil et prenez les missions proches\n• Laissez les notifications activées : les demandes urgentes vont au premier qui répond\n• De bonnes notes vous font monter",
     hi: 'ज़्यादा काम:\n\n• अपनी उपलब्धता और कार्य क्षेत्र अपडेट रखें\n• फ़ोटो और छोटा परिचय जोड़ें — ग्राहक उन्हें चुनते हैं जिन्हें देख सकें\n• होम स्क्रीन पर बोर्ड देखें और पास के काम लें\n• सूचनाएँ चालू रखें: तत्काल अनुरोध पहले जवाब देने वाले को मिलते हैं\n• अच्छी रेटिंग आपको ऊपर ले जाती है',
     uk: 'Більше замовлень:\n\n• Тримайте доступність і район роботи актуальними\n• Додайте фото й короткий опис — клієнти обирають тих, кого бачать\n• Переглядайте дошку на головному екрані й беріть замовлення поруч\n• Не вимикайте сповіщення: термінові запити дістаються першому\n• Добрі оцінки піднімають вас вище',
+  },
+  rescheduleJob: {
+    en: 'Changing the date:\n\n• A confirmed job, a regular cleaning too — open it in your profile and tap "Change time". The client approves, and until then nothing changes.\n• A request you have not approved yet — better to agree on it with the client in the chat before you approve.',
+    ru: 'Перенос заказа:\n\n• Подтверждённый заказ, в том числе регулярная уборка — откройте его в профиле и нажмите «Изменить время». Клиент подтверждает, а до этого ничего не меняется.\n• Запрос, который вы ещё не подтвердили — лучше договоритесь с клиентом в чате до подтверждения.',
+    ar: 'تغيير الموعد:\n\n• عمل مؤكد، وكذلك التنظيف الدوري — افتحه في ملفك الشخصي واضغط "تغيير الموعد". يوافق العميل، وحتى ذلك الحين لا يتغير شيء.\n• طلب لم توافق عليه بعد — من الأفضل الاتفاق مع العميل في المحادثة قبل الموافقة.',
+    fr: "Changer la date :\n\n• Une mission confirmée, même un ménage régulier — ouvrez-la dans votre profil et touchez « Changer l’horaire ». Le client accepte ; d'ici là, rien ne change.\n• Une demande que vous n'avez pas encore acceptée — mieux vaut vous mettre d'accord avec le client dans la discussion avant d'accepter.",
+    hi: 'तारीख़ बदलना:\n\n• पुष्टि हो चुका काम, नियमित सफ़ाई भी — प्रोफ़ाइल में उसे खोलें और "समय बदलें" दबाएँ। ग्राहक मंज़ूरी देता है, तब तक कुछ नहीं बदलता।\n• जिस अनुरोध को आपने अभी मंज़ूर नहीं किया — बेहतर है मंज़ूरी से पहले चैट में ग्राहक से तय कर लें।',
+    uk: 'Перенесення замовлення:\n\n• Підтверджене замовлення, зокрема регулярне прибирання — відкрийте його в профілі й натисніть «Змінити час». Клієнт підтверджує, а до того нічого не змінюється.\n• Запит, який ви ще не підтвердили — краще домовтеся з клієнтом у чаті до підтвердження.',
   },
   cancelJob: {
     en: "Can't make it to a job?\n\nOpen the booking in your profile and cancel it as early as you can — a job the client posted goes back to the board for another provider. Please write to the client in the chat too.",
@@ -667,10 +709,12 @@ function replyFor(input: string, ctx: I18nBotCtx, lang: BotLang): I18nBotResp {
 
   // A tapped button is its own topic; typed text goes through the keywords.
   // Order matters: "my bookings" before "book", "get paid" before "pay",
-  // "status" before "my booking".
+  // "status" before "my booking". Deleting an account before "account" and, for
+  // "إلغاء الحساب", before "cancel"; another date before "availability" (its
+  // "schedule"), "cancel", "book" and "my bookings".
   const order = isCleaner
-    ? ['earnings', 'gettingPaid', 'commission', 'availability', 'getJobs', 'invoices', 'myBookings', 'cancel', 'rating', 'safety', 'account', 'language', 'contact', 'thanks', 'greet', 'payment', 'urgent']
-    : ['status', 'myBookings', 'cancel', 'urgent', 'price', 'provider', 'gettingPaid', 'payment', 'join', 'book', 'rating', 'included', 'safety', 'account', 'language', 'contact', 'thanks', 'greet'];
+    ? ['deleteAccount', 'reschedule', 'earnings', 'gettingPaid', 'commission', 'availability', 'getJobs', 'invoices', 'myBookings', 'cancel', 'rating', 'safety', 'account', 'language', 'contact', 'thanks', 'greet', 'payment', 'urgent']
+    : ['deleteAccount', 'reschedule', 'status', 'myBookings', 'cancel', 'urgent', 'price', 'provider', 'gettingPaid', 'payment', 'join', 'book', 'rating', 'included', 'safety', 'account', 'language', 'contact', 'thanks', 'greet'];
   const topic = quickTopic(input) ?? topicOf(msg, lang, order);
   if (topic === 'menu') return { text: t('menu', lang), quickReplies: menu };
 
@@ -693,13 +737,16 @@ function replyFor(input: string, ctx: I18nBotCtx, lang: BotLang): I18nBotResp {
         };
       }
       case 'earnings': {
-        const done = mine.filter((b) => b.status === 'done');
-        // Never below what was agreed: an old close recorded "₪1" (lib/bookingAmount).
-        const amount = (b: any) => bookingAmount(b);
         // This month on the device's calendar: toISOString is UTC, which in
         // Israel still said last month until 02:00–03:00 on the 1st.
         const nowM = new Date();
         const ym = `${nowM.getFullYear()}-${String(nowM.getMonth() + 1).padStart(2, '0')}`;
+        const today = `${ym}-${String(nowM.getDate()).padStart(2, '0')}`;
+        // Done as her profile counts it: a job of yesterday nobody closed is in her
+        // earnings there, and was missing here (24.12.2026).
+        const done = mine.filter((b) => countsAsDoneWork({ status: b.status, bookingDate: dateOf(b) }, today));
+        // Never below what was agreed: an old close recorded "₪1" (lib/bookingAmount).
+        const amount = (b: any) => bookingAmount(b);
         const month = done.filter((b) => dateOf(b).startsWith(ym));
         return {
           text: t('earnings', lang, {
@@ -721,6 +768,10 @@ function replyFor(input: string, ctx: I18nBotCtx, lang: BotLang): I18nBotResp {
         return { text: t('invoices', lang), quickReplies: q(lang, 'earnings', 'menu') };
       case 'cancel':
         return { text: t('cancelJob', lang), quickReplies: q(lang, 'myBookings', 'menu') };
+      case 'reschedule':
+        return { text: t('rescheduleJob', lang), quickReplies: q(lang, 'myBookings', 'menu') };
+      case 'deleteAccount':
+        return { text: t('deleteAccount', lang), quickReplies: q(lang, 'menu') };
       case 'rating':
         return { text: t('ratingCleaner', lang), quickReplies: q(lang, 'getJobs', 'menu') };
       case 'safety':
@@ -759,6 +810,10 @@ function replyFor(input: string, ctx: I18nBotCtx, lang: BotLang): I18nBotResp {
     }
     case 'cancel':
       return { text: t('cancel', lang), quickReplies: q(lang, 'status', 'contact', 'menu') };
+    case 'reschedule':
+      return { text: t('reschedule', lang), quickReplies: q(lang, 'myBookings', 'cancel', 'menu') };
+    case 'deleteAccount':
+      return { text: t('deleteAccount', lang), quickReplies: q(lang, 'menu') };
     case 'urgent':
       return { text: t(ctx.product === 'app' ? 'urgentApp' : 'urgent', lang), quickReplies: q(lang, 'price', 'menu') };
     case 'price': {

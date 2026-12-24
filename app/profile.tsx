@@ -2670,7 +2670,7 @@ export default function ProfileScreen() {
       void notify({ event: 'booking_confirmed', bookingId: b.id });
       // שלח גם הודעת צ'אט אוטומטית ללקוח
       const chatId = [uid, b.clientUid].sort().join('_');
-      const chatMsg = trNow('approvedMsg', { date: b.bookingDate || '', time: b.startTime || '' });
+      const chatMsg = trNow('approvedMsg', { date: formatJobDate(String(b.bookingDate || '')), time: b.startTime || '' });
       // One line for an approval: at a fixed id, and a message is never written over (rules).
       await setDoc(doc(db, 'chats', chatId, 'messages', `approved_${b.id}`), {
         text: chatMsg, from: 'cleaner', fromUid: uid,
@@ -3642,7 +3642,7 @@ export default function ProfileScreen() {
                 const amount = String(tt.endAmountAgreed ?? 'הסכום נשאר כפי שסוכם: ₪{x}.').replace('{x}', String(Number(b.total) || 0));
                 Alert.alert(
                   early ? (tt.endEarlyTitle ?? 'סיימת כבר?') : (tt.endConfirmTitle ?? 'לסיים את העבודה?'),
-                  early ? `${String(tt.endEarlyStarted ?? 'העבודה התחילה לפני {m} דקות.').replace('{m}', String(mins))}\n${amount}` : amount,
+                  early ? `${String(tt.endEarlyStarted ?? 'העבודה התחילה לפני {m}.').replace('{m}', w.minutes(mins))}\n${amount}` : amount,
                   [
                     { text: early ? (tt.endNotYetBtn ?? 'עוד לא') : (t.cancel ?? 'ביטול'), style: 'cancel' },
                     { text: early ? (tt.endYesBtn ?? 'כן, סיימתי') : (tt.endFinishBtn ?? 'סיום'), onPress: () => handleEndCleaning(b) },

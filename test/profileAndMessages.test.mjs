@@ -20,6 +20,8 @@ import * as rooms from '../.tsbuild/rooms.mjs';
 import { signUpPlace } from '../.tsbuild/townLookup.mjs';
 import { within } from '../.tsbuild/within.mjs';
 import { cut } from './miniReact.mjs';
+import { screenPart } from './drawn.mjs';
+import translations from '../.tsbuild/translations.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const code = (src) => ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -449,4 +451,21 @@ test('Android 15 breaks a line by the width React Native measured, in every lang
   const out = await cfg.mods.android.styles({ ...cfg, modResults: { resources: { style: [theme] } }, modRequest: { nextMod: async (c) => c } });
   const items = out.modResults.resources.style.find((x) => x.$.name === 'AppTheme').item.map((x) => [x.$.name, x._]);
   assert.deepEqual(items, [['colorPrimary', '#fff'], ['android:useBoundsForWidth', 'false']]);
+});
+
+test('the line an approval leaves in the chat: the date as people write it, not as it is stored', async () => {
+  const src = cut(read('app/profile.tsx'), 'const tellApproved = async (b: any) => {', '\n  };', 'the line in the chat');
+  for (const lang of ['he', 'en', 'ru']) {
+    const wrote = new Map();
+    const tell = screenPart(src, 'tellApproved', {
+      notify() {}, uid: 'p', db: {}, logError: (at, err) => assert.fail(`${at}: ${err}`), formatJobDate: jobUtils.formatJobDate,
+      doc: (_db, ...path) => path.join('/'), setDoc: async (at, x) => { wrote.set(at, x); },
+      trNow: (k, put) => Object.entries(put).reduce((t, [n, v]) => t.replace(`{${n}}`, v), translations[lang][k]),
+    });
+    await tell({ id: 'b1', clientUid: 'c', bookingDate: '2026-12-29', startTime: '10:00' });
+    const { text } = wrote.get('chats/c_p/messages/approved_b1');
+    assert.match(text, /29\/12\/2026 10:00/, lang);
+    assert.doesNotMatch(text, /\d{4}-\d{2}-\d{2}/, lang);
+    assert.equal(wrote.get('chats/c_p').lastMessage, text, 'and the list of conversations shows the same line');
+  }
 });

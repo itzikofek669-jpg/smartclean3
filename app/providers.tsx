@@ -192,10 +192,10 @@ export default function ProvidersPreview() {
               </View>
               <View style={{ flexDirection: 'row-reverse', gap: 6, marginTop: 9 }}>
                 <View style={[s.jobBtn, s.jobBtnPrimary]}>
-                  <T style={s.jobBtnPrimaryText} numberOfLines={1}>{tw.claimJobBtn ?? 'קח את העבודה'}</T>
+                  <T style={s.jobBtnPrimaryText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{tw.claimJobBtn ?? 'קח את העבודה'}</T>
                 </View>
                 <View style={[s.jobBtn, s.jobBtnGhost]}>
-                  <T style={s.jobBtnGhostText} numberOfLines={1}>{tw.chatBeforeBtn ?? 'צ\'אט עם הלקוח'}</T>
+                  <T style={s.jobBtnGhostText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{tw.chatBeforeBtn ?? 'צ\'אט עם הלקוח'}</T>
                 </View>
                 <View style={[s.jobBtn, s.jobBtnDismiss]}>
                   <MaterialIcons name="close" size={20} color={C.textSub} />
