@@ -128,7 +128,7 @@ import * as SecureStore from 'expo-secure-store';
 import { deleteMyAccount } from '../lib/deleteAccount';
 import { signOutOfDevice } from '../lib/signOutDevice';
 import { shapeJob, shapeOwnProfile } from '../lib/docShape';
-import { hoursOver, statusLabel } from '../lib/statusPill';
+import { hoursOver, saidNoShow, statusLabel } from '../lib/statusPill';
 import { StatePill } from '../lib/StatePill';
 import { topInset } from '../lib/topInset';
 import { threadNames } from '../lib/sendChatLine';
@@ -3208,7 +3208,10 @@ export default function ProfileScreen() {
     // (24.12.2026). The server writes it 'expired' a little after its hour.
     const unanswered = !!b.cleanerId && (b.status === 'expired' || overdue);
     const toReplace = !forCleaner && !compact && canReplace(b, new Date(nowMs));
-    const unclosedPastJob = pastDay && (b.status === 'confirmed' || b.status === 'onway');
+    // The client said it never took place (Ofek, 24.12.2026): "finished" is there at once, to
+    // say that it did, and not the steps of a job still ahead.
+    const noShow = saidNoShow(b);
+    const unclosedPastJob = (pastDay || noShow) && (b.status === 'confirmed' || b.status === 'onway');
     // Its day has not come: "on my way", "start", "end" and "got the money" are grey, a line says
     // when they open, and a tap says it again (Ofek, 23.12.2026).
     const notYet = forCleaner && !compact && ['confirmed', 'onway', 'active'].includes(b.status) && dayNotYet(b, new Date(nowMs));
@@ -3289,7 +3292,7 @@ export default function ProfileScreen() {
                     <T style={{ fontSize: 12, color: C.textSub, textAlign: align }}>{(t as any).withCleanerLabel ?? 'עם'} {personName || '—'}</T>
                   </View>
                 </View>
-                <StatePill status={st} words={unanswered ? trNow('reqExpired') : late ? w.over : statusLabel(st, t)} said={unanswered || late} />
+                <StatePill status={noShow ? 'noshow' : st} words={noShow ? w.didNotHappen : unanswered ? trNow('reqExpired') : late ? w.over : statusLabel(st, t)} said={unanswered || late} />
               </View>
               <T style={{ fontSize: 13, color: C.textSub, textAlign: align, writingDirection: isRTL ? 'rtl' : 'ltr' }}>
                 {b.bookingDate ? formatJobDate(String(b.bookingDate)) : '—'} {(t as any).atHour ?? 'בשעה'} {b.startTime || '--:--'}   {hours ? settleWords(lang).hours(Number(hours)) : '—'}{roomsTagOf(b) ? `   ${roomsTagOf(b)}` : ''}
@@ -3377,7 +3380,7 @@ export default function ProfileScreen() {
                 <T style={[s.detailPillText, s.recurPillText]}>{b.seriesId ? trNow('serBadge') : b.recurring === 'weekly' ? t.recurBadgeWeekly : t.recurBadgeMonthly}</T>
               </View>
             )}
-            <StatePill status={overdue ? 'expired' : b.status} words={unanswered ? trNow('reqExpired') : late ? w.over : statusLabel(overdue ? 'expired' : b.status, t)} said={unanswered || late} />
+            <StatePill status={noShow ? 'noshow' : overdue ? 'expired' : b.status} words={noShow ? w.didNotHappen : unanswered ? trNow('reqExpired') : late ? w.over : statusLabel(overdue ? 'expired' : b.status, t)} said={unanswered || late} />
           </View>
 
           {/* Progress bar — cleaner side only */}
@@ -3579,6 +3582,8 @@ export default function ProfileScreen() {
               <T style={s.saidPaidText}>{saidPaid}</T>
             </View>
           )}
+          {/* What the client's "it did not take place" means for her, and what she can do. */}
+          {forCleaner && noShow && <T style={{ fontSize: 13, color: C.textDark, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>{w.noShowNote(isDone)}</T>}
           {/* Paid: the word and the pill of the history card, as on the website (24.12.2026). */}
           {!compact && b.paymentStatus === 'paid' && (
             <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
@@ -3671,8 +3676,8 @@ export default function ProfileScreen() {
                 וההודעה ללקוח תלויים שניהם ב-confirmed. קודם זה לא קרה כי תפיסה
                 מהלוח קפצה ישר ל-confirmed; מרגע שהיא נשארת ממתינה, זה הפך למסלול
                 אמיתי שמסתיים בלי יומן ובלי שהלקוח ידע שאושר. */}
-            {forCleaner && !pastDay && b.status === 'confirmed' && cardBtn(t.onWayBtn, () => handleOnWay(b), notYet ? s.cardBtnNotYet : { backgroundColor: '#EA580C' }, notYet ? s.cardBtnNotYetText : undefined, notYet)}
-            {forCleaner && !pastDay && (b.status === 'confirmed' || b.status === 'onway') && cardBtn(`${t.startCleaningBtn}`, () => handleStartCleaning(b), notYet ? s.cardBtnNotYet : { backgroundColor: C.blue }, notYet ? s.cardBtnNotYetText : undefined, notYet)}
+            {forCleaner && !pastDay && !noShow && b.status === 'confirmed' && cardBtn(t.onWayBtn, () => handleOnWay(b), notYet ? s.cardBtnNotYet : { backgroundColor: '#EA580C' }, notYet ? s.cardBtnNotYetText : undefined, notYet)}
+            {forCleaner && !pastDay && !noShow && (b.status === 'confirmed' || b.status === 'onway') && cardBtn(`${t.startCleaningBtn}`, () => handleStartCleaning(b), notYet ? s.cardBtnNotYet : { backgroundColor: C.blue }, notYet ? s.cardBtnNotYetText : undefined, notYet)}
             {forCleaner && b.status === 'onway' && cardBtn(`${(t as any).undoOnWayBtn ?? 'ביטול "אני בדרך"'}`, () => handleUndoProgress(b), s.cardBtnQuiet, s.cardBtnQuietText)}
             {forCleaner && (isActive || unclosedPastJob) && cardBtn(
               `${t.endCleaningBtn}`,
@@ -3701,7 +3706,7 @@ export default function ProfileScreen() {
 
             {/* "Ask for payment", then "got the money". */}
             {canAsk && cardBtn(w.askBtn, () => overSheet(() => setAskTarget(b)), { backgroundColor: C.blue })}
-            {forCleaner && b.paymentStatus && b.paymentStatus !== 'paid' && ['confirmed', 'onway', 'active', 'done'].includes(b.status) && cardBtn(
+            {forCleaner && !noShow && b.paymentStatus && b.paymentStatus !== 'paid' && ['confirmed', 'onway', 'active', 'done'].includes(b.status) && cardBtn(
               gotMoneyLabel(b),
               () => (notYet ? tellDayNotYet(b, gotMoneyLabel(b)) : askGotMoney(b)),
               notYet ? s.cardBtnNotYet : s.cardBtnOutline, notYet ? s.cardBtnNotYetText : s.cardBtnOutlineText, notYet,
@@ -4156,7 +4161,7 @@ export default function ProfileScreen() {
                     {/* שם מנקה + סטטוס */}
                     <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
                       <T style={{ fontSize: 17, fontWeight: '900', color: C.textDark }}>{b.cleanerName || (b.cleanerId ? trNow('providerWord') : b.status === 'pending' && !unansweredPast(b) ? trNow('waitsProvider') : '—')}</T>
-                      <StatePill status={b.status} words={late ? settleWords(lang).over : statusLabel(b.status, t)} said={late} />
+                      <StatePill status={saidNoShow(b) ? 'noshow' : b.status} words={saidNoShow(b) ? settleWords(lang).didNotHappen : late ? settleWords(lang).over : statusLabel(b.status, t)} said={late} />
                     </View>
 
                     <View style={{ height: 1, backgroundColor: C.blueBorder }} />

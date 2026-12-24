@@ -1,4 +1,5 @@
-import { collection, doc, documentId, getDocFromServer, getDocsFromServer, query, runTransaction, where } from 'firebase/firestore';
+import { collection, deleteField, doc, documentId, getDocFromServer, getDocsFromServer, query, runTransaction, where } from 'firebase/firestore';
+import { noShowToCheck } from './bookingAmount';
 import { auth, db } from './firebase';
 import { handedBack } from './heldReleased';
 import { BookingMovedError, SAVE_WAIT_MS, changeStep, whyNotSaved } from './statusChange';
@@ -111,6 +112,16 @@ export async function changeBooking(id: string, decide: Decide, onWritten?: () =
   } finally {
     under.delete(id);
   }
+}
+
+/**
+ * The management's answer on a cleaning the client says never took place and the
+ * provider says she finished (lib/bookingAmount noShowToCheck; Ofek, 24.12.2026):
+ * the mark of the one who was wrong is taken off, and every screen and the server
+ * count it by what is left. Nothing when one of the two has gone already.
+ */
+export function settleNoShow(id: string, happened: boolean) {
+  return changeBooking(id, (live) => (noShowToCheck(live) ? { [happened ? 'clientNoShowAt' : 'finishedAt']: deleteField() } : null));
 }
 
 /** The connection fell for longer than the tries lasted: is it there after all? Then the other side is told now. */

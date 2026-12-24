@@ -744,7 +744,7 @@ function replyFor(input: string, ctx: I18nBotCtx, lang: BotLang): I18nBotResp {
         const today = `${ym}-${String(nowM.getDate()).padStart(2, '0')}`;
         // Done as her profile counts it: a job of yesterday nobody closed is in her
         // earnings there, and was missing here (24.12.2026).
-        const done = mine.filter((b) => countsAsDoneWork({ status: b.status, bookingDate: dateOf(b) }, today));
+        const done = mine.filter((b) => countsAsDoneWork({ ...b, bookingDate: dateOf(b) }, today));
         // Never below what was agreed: an old close recorded "₪1" (lib/bookingAmount).
         const amount = (b: any) => bookingAmount(b);
         const month = done.filter((b) => dateOf(b).startsWith(ym));

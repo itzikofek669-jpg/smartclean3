@@ -15,7 +15,7 @@ import { collection, query, where, getDocs, onSnapshot, doc, getDoc } from 'fire
 import { db, auth } from '../lib/firebase';
 import { resolveRole } from '../lib/resolveRole';
 import { logError } from '../lib/logError';
-import { bookingAmount, countsAsDoneWork } from '../lib/bookingAmount';
+import { bookingAmount, closedAsDone, countsAsDoneWork, didNotHappen } from '../lib/bookingAmount';
 import { settleWords } from '../lib/settleWords';
 import { shapeJob } from '../lib/docShape';
 import { topInset } from '../lib/topInset';
@@ -444,7 +444,7 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
   // ── הזמנות קודמות ─────────────────────────────────────────────────────────
   if (matchAny(msg, ['היסטוריה', 'הזמנות קודמות', 'הזמנות ישנות', 'הזמנות שלי', 'כמה הזמנות'])) {
     const count = allBookings.length;
-    const done = allBookings.filter(b => b.status === 'done').length;
+    const done = allBookings.filter(closedAsDone).length;
     return {
       text: `ההזמנות שלך:\n\nסה"כ הזמנות: ${count}\nבוצעו: ${done}\n\nלרשימה המלאה — כנס לפרופיל`,
       quickReplies: ['הזמנות שלי', 'חזור לתפריט'],
@@ -725,7 +725,7 @@ function getCleanerResponse(msg: string, userName: string, allBookings: any[]): 
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const work      = allBookings.filter(b => countsAsDoneWork(b, today));
-  const confirmed = allBookings.filter(b => b.status === 'confirmed' && !countsAsDoneWork(b, today)).length;
+  const confirmed = allBookings.filter(b => b.status === 'confirmed' && !didNotHappen(b) && !countsAsDoneWork(b, today)).length;
   const done      = work.length;
   const totalEarned = work.reduce((s, b) => s + bookingAmount(b), 0);
 

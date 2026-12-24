@@ -1,3 +1,4 @@
+import { didNotHappen } from './bookingAmount';
 import { jobOver } from './bookingSlot';
 
 /**
@@ -14,6 +15,7 @@ const COLORS: Record<string, { bg: string; text: string }> = {
   active:    { bg: '#D1FAE5', text: '#065F46' },
   done:      { bg: '#DCFCE7', text: '#166534' },
   cancelled: { bg: '#FEE2E2', text: '#991B1B' },
+  noshow:    { bg: '#E5E7EB', text: '#374151' },
 };
 
 export function statusColors(status: string): { bg: string; text: string } {
@@ -36,4 +38,12 @@ export function statusLabel(status: string, t: Record<string, any>): string {
  */
 export function hoursOver(b: any, now: Date = new Date()): boolean {
   return b?.status !== 'done' && jobOver(b, now);
+}
+
+/**
+ * The client said it never took place, and nobody finished it (Ofek, 24.12.2026): the pill
+ * says so (lib/settleWords `didNotHappen`), in grey. As on the website (src/lib/bookingCard.ts).
+ */
+export function saidNoShow(b: any): boolean {
+  return b?.status !== 'cancelled' && didNotHappen(b);
 }

@@ -189,10 +189,10 @@ import { removeBookingFromCalendar, primeCalendarPermission } from '../lib/calen
 import * as ImageManipulator from 'expo-image-manipulator';
 import { useHoldToRecord } from '../lib/useHoldToRecord';
 import { logError } from '../lib/logError';
-import { pendingExtension, bookingAmount, jobTotal, termsBeforeExtension, windowWithAskedHours } from '../lib/bookingAmount';
+import { closedAsDone, pendingExtension, bookingAmount, jobTotal, termsBeforeExtension, windowWithAskedHours } from '../lib/bookingAmount';
 import { ExtensionAskSheet } from '../lib/JobExtensionUI';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
-import { hoursOver, statusLabel } from '../lib/statusPill';
+import { hoursOver, saidNoShow, statusLabel } from '../lib/statusPill';
 import { StatePill } from '../lib/StatePill';
 import { threadNames } from '../lib/sendChatLine';
 import { topInset } from '../lib/topInset';
@@ -4974,7 +4974,7 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
                     <View style={{ flexDirection: row, flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                       <T style={{ fontSize: 16, fontWeight: '900', color: C.textDark, flexGrow: 1, flexShrink: 1, flexBasis: 100, textAlign: align }}>{b.cleanerName || t.cleanerLabel}</T>
                       <View style={{ flexDirection: row, alignItems: 'center', gap: 8 }}>
-                        <StatePill status={b.status} words={hoursOver(b, now) ? settleWords(trLang()).over : statusLabel(b.status, t)} said={hoursOver(b, now)} />
+                        <StatePill status={saidNoShow(b) ? 'noshow' : b.status} words={saidNoShow(b) ? settleWords(trLang()).didNotHappen : hoursOver(b, now) ? settleWords(trLang()).over : statusLabel(b.status, t)} said={hoursOver(b, now)} />
                         {/* "Remove from the list", in the ordinary colours: in red it said "delete" about
                             a cleaning still ahead, which stayed booked (24.12.2026). */}
                         <TouchableOpacity
@@ -8073,7 +8073,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         );
         setPendingCleanerIds(pendingIds);
         // Show rebook card for any past done booking (most recent)
-        const lastDone = bks.find((b: any) => b.status === 'done');
+        const lastDone = bks.find((b: any) => closedAsDone(b));
         if (lastDone) setRebookAlert(lastDone);
       }).catch(err => {
         logError('home:myBookings', err);

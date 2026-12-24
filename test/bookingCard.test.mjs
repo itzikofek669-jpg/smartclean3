@@ -78,7 +78,7 @@ function card(b, { forCleaner = false, compact = false, lang = 'he' } = {}) {
   const tr = { ...translations.he, ...translations[lang] };
   const nothing = () => {};
   const tree = screenPart(DRAW, 'renderBookingCard', {
-    s: styles, C, t: tr, lang, isRTL: ['he', 'ar'].includes(lang), nowMs: +NOW, uid: 'p1', StatePill, statusLabel, hoursOver: statusPill.hoursOver, sidePhotosOf, T: 'T', BookingPhotos: 'BookingPhotos', ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', Image: 'Image',
+    s: styles, C, t: tr, lang, isRTL: ['he', 'ar'].includes(lang), nowMs: +NOW, uid: 'p1', StatePill, statusLabel, hoursOver: statusPill.hoursOver, saidNoShow: statusPill.saidNoShow, sidePhotosOf, T: 'T', BookingPhotos: 'BookingPhotos', ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', Image: 'Image',
     View: 'View', TouchableOpacity: 'TouchableOpacity', Pressable: 'Pressable', setActiveBookingDetail: (x) => { card.opened = x; }, ScrollView: 'ScrollView', LOCALE_MAP: { he: 'he-IL', ru: 'ru-RU' }, SERVICE_DETAIL: {}, flashId: '', calAccess: 'off', replacing: '',
     ...bookingSlot, ...payWays, ...jobBanner, ...amounts, unansweredPast: (x) => unansweredPast(x, NOW), settleWords, awaitsMyApproval: (x, me) => bookingActions.awaitsMyApproval(x, me, NOW), canReplace: () => false,
     pastAndOver: () => false, myWays: ['bit'], myPay: null, roomsTagOf: () => '3 חדרים', trLang: () => lang, isRtlNow: () => lang === 'he', addressText: (a) => a, cityOf: (_t, c) => c || '',
@@ -132,8 +132,28 @@ test('its hours have gone by and nobody closed it: the pill says so, everywhere'
   assert.equal(statusPill.hoursOver(job({ startTime: '15:00' }), NOW), false);
   assert.equal(statusPill.hoursOver(job({ status: 'done', startTime: '06:00' }), NOW), false);
   for (const status of ['pending', 'cancelled']) assert.equal(statusPill.hoursOver(job({ status, startTime: '06:00' }), NOW), false, status);
-  assert.match(profile, /words=\{late \? settleWords\(lang\)\.over : statusLabel\(b\.status, t\)\} said=\{late\}/, 'the details window');
-  assert.match(read('app/home.tsx'), /<StatePill status=\{b\.status\} words=\{hoursOver\(b, now\) \? settleWords\(trLang\(\)\)\.over : statusLabel\(b\.status, t\)\} said=\{hoursOver\(b, now\)\} \/>/, 'the list of past bookings');
+  assert.match(profile, /words=\{saidNoShow\(b\) \? settleWords\(lang\)\.didNotHappen : late \? settleWords\(lang\)\.over : statusLabel\(b\.status, t\)\} said=\{late\}/, 'the details window');
+  assert.match(read('app/home.tsx'), /words=\{saidNoShow\(b\) \? settleWords\(trLang\(\)\)\.didNotHappen : hoursOver\(b, now\) \? settleWords\(trLang\(\)\)\.over : statusLabel\(b\.status, t\)\} said=\{hoursOver\(b, now\)\} \/>/, 'the list of past bookings');
+});
+
+// 24.12.2026: the client's "it did not take place" showed on nobody's card, and she was
+// asked to say that she got the money for it.
+test('the client said it did not take place: both cards say so; she can say that it did, and is not asked for the money', () => {
+  const marked = (over) => job({ startTime: '06:00', clientNoShowAt: '2026-12-28T08:00:00Z', ...over });
+  const w = settleWords('he');
+  for (const status of ['confirmed', 'onway', 'done']) for (const compact of [false, true]) for (const forCleaner of [false, true]) {
+    const c = card(marked({ status }), { forCleaner, compact });
+    const [pill] = c.all.filter((e) => e.type === StatePill).map((e) => e.props);
+    assert.deepEqual([pill.status, pill.words], ['noshow', 'לא התקיים'], `${status} ${compact} ${forCleaner}`);
+    assert.equal(c.says.includes(w.noShowNote(status === 'done')), forCleaner, 'the line under it is hers');
+    assert.equal(c.words.includes('got'), false, 'no "got the money"');
+    assert.deepEqual([he.onWayBtn, he.startCleaningBtn, he.endCleaningBtn].map((x) => c.words.includes(x)), [false, false, forCleaner && status !== 'done']);
+  }
+  for (const L of LANGS) assert.ok(settleWords(L).noShowNote(false).includes(translations[L].endCleaningBtn), `${L}: the button by its own name`);
+  // She closed it: the card of a finished job.
+  const closed = card(marked({ status: 'done', finishedAt: '2026-12-28T08:30:00Z' }), { forCleaner: true });
+  assert.equal(closed.all.find((e) => e.type === StatePill).props.words, 'בוצע');
+  assert.ok(contrast('#E5E7EB', '#374151') >= 6 && statusColors('noshow').bg === '#E5E7EB');
 });
 
 test('photos before and after: only pictures kept on the booking are drawn, never an address', () => {

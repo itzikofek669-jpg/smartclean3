@@ -93,18 +93,41 @@ export function bookingAmount(b: AmountFields | null | undefined): number {
 // ── The extension ────────────────────────────────────────────────────────────
 
 /**
+ * The client said this cleaning never took place, and the provider never
+ * pressed "finished" (Ofek, 24.12.2026): it is not work done, not income and no
+ * job of her level, on any screen or on the server. `finishedAt` is written by
+ * her own press alone; a job the client's phone closed by itself has none. With
+ * her press the job counts, and waits for the management (noShowToCheck).
+ */
+export function didNotHappen(b: { clientNoShowAt?: unknown; finishedAt?: unknown } | null | undefined): boolean {
+  return !!b?.clientNoShowAt && !b?.finishedAt;
+}
+
+/** He says it never took place, she says she finished it: the management looks, and takes off one of the two marks. */
+export function noShowToCheck(b: { clientNoShowAt?: unknown; finishedAt?: unknown } | null | undefined): boolean {
+  return !!b?.clientNoShowAt && !!b?.finishedAt;
+}
+
+/** Closed, and it did take place. */
+export function closedAsDone(b: { status?: unknown; clientNoShowAt?: unknown; finishedAt?: unknown } | null | undefined): boolean {
+  return b?.status === 'done' && !didNotHappen(b);
+}
+
+/**
  * A job that counts as work done, for earnings, spending and "completed" counts:
  * closed (`done`), or one still booked — confirmed, on the way, under way —
  * whose day has passed without anyone closing it. Not a request she never
- * answered (`pending`, `expired`) and not a cancelled one. Both dashboards
+ * answered (`pending`, `expired`), not a cancelled one, and not one the client
+ * says never took place (didNotHappen). Both dashboards
  * summed every booking that was not cancelled, so a ₪300 request she ignored
  * showed as ₪300 earned and one more completed job (audit 22.11.2026).
  * `today` is the device's YYYY-MM-DD.
  */
 export function countsAsDoneWork(
-  b: { status?: unknown; bookingDate?: unknown } | null | undefined,
+  b: { status?: unknown; bookingDate?: unknown; clientNoShowAt?: unknown; finishedAt?: unknown } | null | undefined,
   today: string,
 ): boolean {
+  if (didNotHappen(b)) return false;
   const st = String(b?.status ?? '');
   if (st === 'done') return true;
   const day = String(b?.bookingDate ?? '');
