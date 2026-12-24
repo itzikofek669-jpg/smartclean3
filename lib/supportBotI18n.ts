@@ -129,6 +129,15 @@ const KW: Record<string, Record<BotLang, string[]>> = {
     hi: ['उपलब्ध', 'काम के घंटे', 'काम के दिन', 'शेड्यूल'],
     uk: ['доступн', 'графік', 'робочі дні', 'години роботи', 'вихідн'],
   },
+  /** Who comes first in the clients' list. Before "availability" and "rating". */
+  listOrder: {
+    en: ['search result', 'in the results', 'top of the list', 'first in the list', 'order of the list', 'ranking'],
+    ru: ['результатах', 'в поиске', 'в начале списка', 'первым в списке', 'порядок списка'],
+    ar: ['نتائج البحث', 'في النتائج', 'أعلى القائمة', 'أول القائمة', 'ترتيب القائمة'],
+    fr: ['résultats', 'haut de la liste', 'premier de la liste', 'ordre de la liste'],
+    hi: ['खोज परिणाम', 'सूची में ऊपर', 'सूची में पहले', 'सूची का क्रम'],
+    uk: ['результатах', 'у пошуку', 'на початку списку', 'першим у списку', 'порядок списку'],
+  },
   getJobs: {
     en: ['more jobs', 'get jobs', 'more work', 'job board', 'no jobs', 'more bookings'],
     ru: ['больше заказов', 'больше работы', 'доска', 'нет заказов'],
@@ -559,13 +568,21 @@ const A: Record<string, L> = {
     hi: 'आपकी उपलब्धता:\n\nप्रोफ़ाइल में काम के दिन और घंटे सेट करें — ग्राहक देखते हैं कि आप उपलब्ध हैं या नहीं, और तत्काल अनुरोध केवल उन्हीं घंटों में आते हैं। आपको प्रोफ़ाइल पर ले जा रहा हूँ…',
     uk: 'Ваша доступність:\n\nУ профілі вкажіть робочі дні й години — клієнти бачать, чи ви вільні, а термінові запити приходять лише в ці години. Переходжу до профілю…',
   },
+  listOrder: {
+    en: 'The order of the list changes at every visit, and is equal for everyone. Clients first see who reaches them, so check your town and your travel distance, keep "Availability status" on and set your working hours.',
+    ru: 'Порядок списка меняется при каждом входе и одинаков для всех. Клиенты сначала видят тех, кто к ним приезжает, поэтому проверьте город и расстояние выезда, держите «Статус доступности» включённым и укажите часы работы.',
+    ar: 'يتغير ترتيب القائمة عند كل دخول، وهو متساوٍ للجميع. يرى العملاء أولًا من يصل إليهم، لذا تحقق من مدينتك ومسافة الوصول، وأبقِ «حالة التوفر» مفعّلة وحدد ساعات عملك.',
+    fr: "L'ordre de la liste change à chaque visite, à égalité pour tous. Les clients voient d'abord ceux qui se déplacent jusqu'à eux : vérifiez votre ville et votre distance de déplacement, laissez « Statut de disponibilité » activé et indiquez vos heures de travail.",
+    hi: 'सूची का क्रम हर बार आने पर बदलता है और सबके लिए बराबर है। ग्राहक पहले उन्हें देखते हैं जो उन तक पहुँचते हैं, इसलिए अपना शहर और पहुँचने की दूरी जाँचें, "उपलब्धता स्थिति" चालू रखें और काम के घंटे सेट करें।',
+    uk: 'Порядок списку змінюється при кожному вході й однаковий для всіх. Клієнти спершу бачать тих, хто до них приїжджає, тому перевірте місто й відстань виїзду, тримайте «Статус доступності» увімкненим і вкажіть години роботи.',
+  },
   getJobs: {
-    en: 'More jobs:\n\n• Keep your availability and service area up to date\n• Add a photo and a short bio — clients choose people they can see\n• Check the job board on the home screen and take jobs near you\n• Keep alerts on: urgent requests go to the first to answer\n• Good ratings move you up',
-    ru: 'Больше заказов:\n\n• Держите доступность и район работы актуальными\n• Добавьте фото и короткое описание — клиенты выбирают тех, кого видят\n• Смотрите доску на главном экране и берите заказы рядом\n• Не отключайте уведомления: срочные запросы достаются первому\n• Хорошие оценки поднимают вас выше',
-    ar: 'أعمال أكثر:\n\n• حدّث أوقات توفرك ومنطقة عملك باستمرار\n• أضف صورة ونبذة قصيرة — يختار العملاء من يرونه\n• تفقد لوحة الأعمال في الشاشة الرئيسية وخذ الطلبات القريبة\n• أبقِ الإشعارات مفعّلة: الطلبات العاجلة لأول من يرد\n• التقييمات الجيدة ترفعك للأعلى',
-    fr: "Plus de missions :\n\n• Gardez vos disponibilités et votre zone à jour\n• Ajoutez une photo et une courte présentation — les clients choisissent plus facilement un prestataire dont ils voient la photo\n• Consultez le tableau sur l'écran d'accueil et prenez les missions proches\n• Laissez les notifications activées : les demandes urgentes vont au premier qui répond\n• De bonnes notes vous font monter",
-    hi: 'ज़्यादा काम:\n\n• अपनी उपलब्धता और कार्य क्षेत्र अपडेट रखें\n• फ़ोटो और छोटा परिचय जोड़ें — ग्राहक उन्हें चुनते हैं जिन्हें देख सकें\n• होम स्क्रीन पर बोर्ड देखें और पास के काम लें\n• सूचनाएँ चालू रखें: तत्काल अनुरोध पहले जवाब देने वाले को मिलते हैं\n• अच्छी रेटिंग आपको ऊपर ले जाती है',
-    uk: 'Більше замовлень:\n\n• Тримайте доступність і район роботи актуальними\n• Додайте фото й короткий опис — клієнти обирають тих, кого бачать\n• Переглядайте дошку на головному екрані й беріть замовлення поруч\n• Не вимикайте сповіщення: термінові запити дістаються першому\n• Добрі оцінки піднімають вас вище',
+    en: 'More jobs:\n\n• Keep your availability and service area up to date\n• Add a photo and a short bio — clients choose people they can see\n• Check the job board on the home screen and take jobs near you\n• Keep alerts on: urgent requests go to the first to answer\n• Good ratings help clients choose you',
+    ru: 'Больше заказов:\n\n• Держите доступность и район работы актуальными\n• Добавьте фото и короткое описание — клиенты выбирают тех, кого видят\n• Смотрите доску на главном экране и берите заказы рядом\n• Не отключайте уведомления: срочные запросы достаются первому\n• Хорошие оценки помогают клиентам выбрать вас',
+    ar: 'أعمال أكثر:\n\n• حدّث أوقات توفرك ومنطقة عملك باستمرار\n• أضف صورة ونبذة قصيرة — يختار العملاء من يرونه\n• تفقد لوحة الأعمال في الشاشة الرئيسية وخذ الطلبات القريبة\n• أبقِ الإشعارات مفعّلة: الطلبات العاجلة لأول من يرد\n• التقييمات الجيدة تساعد العملاء على اختيارك',
+    fr: "Plus de missions :\n\n• Gardez vos disponibilités et votre zone à jour\n• Ajoutez une photo et une courte présentation — les clients choisissent plus facilement un prestataire dont ils voient la photo\n• Consultez le tableau sur l'écran d'accueil et prenez les missions proches\n• Laissez les notifications activées : les demandes urgentes vont au premier qui répond\n• De bonnes notes aident les clients à vous choisir",
+    hi: 'ज़्यादा काम:\n\n• अपनी उपलब्धता और कार्य क्षेत्र अपडेट रखें\n• फ़ोटो और छोटा परिचय जोड़ें — ग्राहक उन्हें चुनते हैं जिन्हें देख सकें\n• होम स्क्रीन पर बोर्ड देखें और पास के काम लें\n• सूचनाएँ चालू रखें: तत्काल अनुरोध पहले जवाब देने वाले को मिलते हैं\n• अच्छी रेटिंग से ग्राहक आपको चुनते हैं',
+    uk: 'Більше замовлень:\n\n• Тримайте доступність і район роботи актуальними\n• Додайте фото й короткий опис — клієнти обирають тих, кого бачать\n• Переглядайте дошку на головному екрані й беріть замовлення поруч\n• Не вимикайте сповіщення: термінові запити дістаються першому\n• Добрі оцінки допомагають клієнтам обрати вас',
   },
   rescheduleJob: {
     en: 'Changing the date:\n\n• A confirmed job, a regular cleaning too — open it in your profile and tap "Change time". The client approves, and until then nothing changes.\n• A request you have not approved yet — better to agree on it with the client in the chat before you approve.',
@@ -592,12 +609,12 @@ const A: Record<string, L> = {
     uk: 'Рахунки й податки:\n\nКлієнт платить вам напряму, тож звітувати про дохід — ваша відповідальність. Радимо зареєструватися як самозайнятий і вести облік доходів — заробіток видно в застосунку.',
   },
   ratingCleaner: {
-    en: 'Ratings:\n\nClients rate you (1–5 stars) after each job. Good ratings move you up the list. Arriving on time, keeping in touch in the chat and finishing what was agreed are what clients mention most.',
-    ru: 'Оценки:\n\nКлиенты оценивают вас (1–5 звёзд) после каждой работы. Хорошие оценки поднимают вас в списке. Чаще всего клиенты отмечают пунктуальность, связь в чате и выполнение договорённостей.',
-    ar: 'التقييمات:\n\nيقيّمك العملاء (من 1 إلى 5 نجوم) بعد كل عمل. التقييمات الجيدة ترفعك في القائمة. أكثر ما يذكره العملاء: الالتزام بالموعد، والتواصل في المحادثة، وإنجاز ما تم الاتفاق عليه.',
-    fr: "Les notes :\n\nLes clients vous notent (1 à 5 étoiles) après chaque mission. De bonnes notes vous font monter dans la liste. La ponctualité, le contact dans la discussion et le respect de ce qui était convenu sont ce que les clients citent le plus.",
-    hi: 'रेटिंग:\n\nहर काम के बाद ग्राहक आपको रेट करते हैं (1–5 स्टार)। अच्छी रेटिंग आपको सूची में ऊपर ले जाती है। समय पर पहुँचना, चैट में संपर्क रखना और तय काम पूरा करना — ग्राहक सबसे ज़्यादा इन्हीं का ज़िक्र करते हैं।',
-    uk: 'Оцінки:\n\nКлієнти оцінюють вас (1–5 зірок) після кожної роботи. Добрі оцінки піднімають вас у списку. Найчастіше клієнти відзначають пунктуальність, зв’язок у чаті й виконання домовленостей.',
+    en: 'Ratings:\n\nClients rate you (1–5 stars) after each job. Clients see your rating on your card. Arriving on time, keeping in touch in the chat and finishing what was agreed are what clients mention most.',
+    ru: 'Оценки:\n\nКлиенты оценивают вас (1–5 звёзд) после каждой работы. Клиенты видят ваш рейтинг в вашей карточке. Чаще всего клиенты отмечают пунктуальность, связь в чате и выполнение договорённостей.',
+    ar: 'التقييمات:\n\nيقيّمك العملاء (من 1 إلى 5 نجوم) بعد كل عمل. يرى العملاء تقييمك في بطاقتك. أكثر ما يذكره العملاء: الالتزام بالموعد، والتواصل في المحادثة، وإنجاز ما تم الاتفاق عليه.',
+    fr: "Les notes :\n\nLes clients vous notent (1 à 5 étoiles) après chaque mission. Les clients voient votre note sur votre fiche. La ponctualité, le contact dans la discussion et le respect de ce qui était convenu sont ce que les clients citent le plus.",
+    hi: 'रेटिंग:\n\nहर काम के बाद ग्राहक आपको रेट करते हैं (1–5 स्टार)। ग्राहक आपकी रेटिंग आपके कार्ड पर देखते हैं। समय पर पहुँचना, चैट में संपर्क रखना और तय काम पूरा करना — ग्राहक सबसे ज़्यादा इन्हीं का ज़िक्र करते हैं।',
+    uk: 'Оцінки:\n\nКлієнти оцінюють вас (1–5 зірок) після кожної роботи. Клієнти бачать ваш рейтинг у вашій картці. Найчастіше клієнти відзначають пунктуальність, зв’язок у чаті й виконання домовленостей.',
   },
 };
 
@@ -724,7 +741,7 @@ function replyFor(input: string, ctx: I18nBotCtx, lang: BotLang): I18nBotResp {
   // "إلغاء الحساب", before "cancel"; another date before "availability" (its
   // "schedule"), "cancel", "book" and "my bookings".
   const order = isCleaner
-    ? ['deleteAccount', 'reschedule', 'earnings', 'gettingPaid', 'commission', 'availability', 'accessibility', 'getJobs', 'invoices', 'myBookings', 'cancel', 'rating', 'safety', 'account', 'language', 'contact', 'thanks', 'greet', 'payment', 'urgent']
+    ? ['deleteAccount', 'reschedule', 'listOrder', 'earnings', 'gettingPaid', 'commission', 'availability', 'accessibility', 'getJobs', 'invoices', 'myBookings', 'cancel', 'rating', 'safety', 'account', 'language', 'contact', 'thanks', 'greet', 'payment', 'urgent']
     : ['accessibility', 'deleteAccount', 'reschedule', 'status', 'myBookings', 'cancel', 'urgent', 'price', 'provider', 'gettingPaid', 'payment', 'join', 'book', 'rating', 'included', 'safety', 'account', 'language', 'contact', 'thanks', 'greet'];
   const topic = quickTopic(input) ?? topicOf(msg, lang, order);
   if (topic === 'accessibility') return { text: a11yHelp(lang), quickReplies: menu };
@@ -774,6 +791,8 @@ function replyFor(input: string, ctx: I18nBotCtx, lang: BotLang): I18nBotResp {
         return { text: t('commission', lang), quickReplies: q(lang, 'gettingPaid', 'menu') };
       case 'availability':
         return { text: t('availability', lang), quickReplies: q(lang, 'menu'), navigateTo: '/profile' };
+      case 'listOrder':
+        return { text: t('listOrder', lang), quickReplies: q(lang, 'availability', 'menu') };
       case 'getJobs': case 'urgent':
         return { text: t('getJobs', lang), quickReplies: q(lang, 'availability', 'menu') };
       case 'invoices':

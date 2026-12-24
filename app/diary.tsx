@@ -737,7 +737,7 @@ export default function DiaryScreen() {
             <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', lineHeight: 18 }}>{levelExplain(progress.next, trLang())}</T>
           )}
           <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', lineHeight: 18 }}>
-            {tt.levelExplain ?? 'הדרגה נבנית רק מעבודות שבוצעו ודורגו דרך האפליקציה. לקוחות רואים אותה בכרטיס שלך, והיא מקדמת אותך בחיפוש לפני נותני שירות בדירוג דומה.'}
+            {tt.levelExplain ?? 'הדרגה נבנית רק מעבודות שבוצעו ודורגו דרך האפליקציה. לקוחות רואים אותה בכרטיס שלך.'}
           </T>
         </View>
 

@@ -233,16 +233,6 @@ export function suggestTowns(text: string, known: Record<string, unknown>, limit
 }
 
 /**
- * Which place a client's list is measured from (24.12.2026): the one that was
- * searched, else the filter's town, else where the reader is. The app measured
- * from the phone whatever was searched: one in Eilat looking in חיפה was given the
- * providers around Haifa by who of them is nearer to Eilat.
- */
-export function listFrom(searched: Place | null | undefined, filtered: Place | null | undefined, mine: Place | null | undefined): Place | null {
-  return searched ?? filtered ?? mine ?? null;
-}
-
-/**
  * Does this cleaner travel to `place`?
  *
  * `distanceKm` is injected rather than imported so this stays pure and

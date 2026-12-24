@@ -1,79 +1,136 @@
 /**
- * Display order for the two lists a person actually browses: the cleaners a
- * client sees, and the jobs a cleaner sees.
+ * Display order for the two lists a person actually browses: the providers a
+ * client sees, and the jobs a provider sees.
  *
- * Both used to be fully deterministic, and that is a problem the sort itself
- * creates. The nearest cleaner was #1 for a given client on every visit forever,
- * and a cleaner who joined yesterday with no ratings sat at the bottom with no
- * way to ever climb — the order decided who got work, and it never moved.
+ * PROVIDERS (decision 17, 24.12.2026): everyone changes place at every entry.
+ * Whoever reaches the client's place comes first, shuffled among themselves, and
+ * then whoever does not. Rating, level and distance are written on the card and
+ * do not decide a place: by them the same people were at the top forever, and
+ * one who joined yesterday at the bottom.
  *
- * So the ranking keeps every distinction a person can actually perceive —
- * available before unavailable, near before far, well-rated before poorly rated
- * — and rotates only *within* a group where those are equal. A client still gets
- * a sensible list; nobody is pinned to the bottom of it.
+ * An ENTRY is the page or the app being opened, or come back to after half an
+ * hour away. Moving between screens, filtering, searching, live updates and the
+ * minute clock are the same entry, and nothing moves under a finger in it: the
+ * shuffle is a pure function of the id and of one seed, and what else decides a
+ * place (her switch, whether she reaches him, where he is) stays as it was
+ * first known.
  *
- * The rotation is stable for the whole visit. It is a pure function of the id
- * and one seed drawn at startup, not a shuffle, so re-renders, filtering,
- * searching and live Firestore updates all leave the order exactly where it
- * was — cards never move under a finger mid-scroll. Reopening the app or
- * reloading the page draws a new seed and a new order.
+ * JOBS (compareJobs): urgent, today, near, and the same shuffle inside.
  *
  * Byte-identical to the other product's copy; the two products show
  * the same people the same way.
  */
 
-import { cleanerLevel, levelRank } from './retention';
+/** Away this long (the tab hidden, the app in the background) is a new entry. */
+export const ENTRY_AFTER_MS = 30 * 60_000;
+/** How long the first list waits to know where the client is. */
+export const PLACE_WAIT_MS = 2500;
+/** A provider first seen this long after the entry's first list waits at the end of her group. */
+const LATE_MS = 10_000;
 
-/** Drawn once when the product starts — an app launch, or a page load. */
-const SESSION_SEED = Math.random().toString(36).slice(2);
-
-/** Cleaners within this many km of each other count as equally near. */
+/** Jobs within this many km of each other count as equally near. */
 export const DISTANCE_BAND_KM = 5;
 
-/** Ratings within this much of each other count as equally good. */
-export const RATING_BAND = 0.5;
+type OrderPlace = { lat: number; lng: number };
+
+const newSeed = () => Math.random().toString(36).slice(2);
+let seed = newSeed();
+let entry = 1;
+let place: OrderPlace | null | undefined;
+let listedAt = 0;
+const seen = new Map<string, { off: boolean; late: boolean }>();
+const reached = new Map<string, boolean>();
+
+/** A new entry: a new order, and everything it holds is known afresh. */
+export function newEntry(): void {
+  seed = newSeed();
+  entry += 1;
+  place = undefined;
+  listedAt = 0;
+  seen.clear();
+  reached.clear();
+}
+/** Which entry this is: a list kept in a memo is made anew with it. */
+export const entryId = (): number => entry;
+
+/** Where the client is, for the order alone: undefined not known yet, null no place. */
+export const orderPlace = (): OrderPlace | null | undefined => place;
+/** The first answer stays for the entry; a more exact one later moves the map and the distances only. */
+export function fixPlace(p: OrderPlace | null): void {
+  if (place === undefined) place = p;
+}
+/** The client's own act: the location button. */
+export function movePlace(p: OrderPlace): void {
+  place = p;
+}
 
 /**
- * A stable pseudo-random rank in [0,1) for an id, fixed for this visit.
+ * Her switch as it was when she was first seen in this entry: turned off or on
+ * meanwhile, her dot and her button change at once and her place at the next
+ * entry. `late`: she arrived when the list was already being read.
+ */
+export function holdOff(id: string, off: boolean, now: number = Date.now()): { off: boolean; late: boolean } {
+  let x = seen.get(id);
+  if (!x) {
+    if (!listedAt) listedAt = now;
+    x = { off, late: now - listedAt > LATE_MS };
+    seen.set(id, x);
+  }
+  return x;
+}
+
+/** Whether she reaches that place, as first worked out: her street found a moment later does not move her. */
+export function holdReach(id: string, at: OrderPlace, reaches: () => boolean): boolean {
+  const key = `${id}|${at.lat},${at.lng}`;
+  let x = reached.get(key);
+  if (x === undefined) reached.set(key, x = reaches());
+  return x;
+}
+
+/**
+ * A stable pseudo-random rank in [0,1) for an id, fixed for this entry.
  *
- * FNV-1a: cheap, no dependency, and well spread for short strings — which
- * matters, because a weak hash would leave the same ids adjacent every time and
- * defeat the whole point. Deliberately NOT `sort(() => Math.random() - 0.5)`:
- * that is both biased (it is not a uniform shuffle) and unstable (it gives a
- * different answer for the same pair on the same pass, which no comparator may
- * do).
+ * FNV-1a with the seed first and a last mix (24.12.2026): with the id first and
+ * no mix, some ids were first a third as often as others. Deliberately NOT
+ * `sort(() => Math.random() - 0.5)`: that is both biased (it is not a uniform
+ * shuffle) and unstable (it gives a different answer for the same pair on the
+ * same pass, which no comparator may do).
  */
 export function rotationRank(id: string): number {
-  const s = `${id}:${SESSION_SEED}`;
+  const s = `${seed}:${id}`;
   let h = 2166136261;
   for (let i = 0; i < s.length; i += 1) {
     h ^= s.charCodeAt(i);
     h = Math.imul(h, 16777619);
   }
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
 }
 
-/** Which distance bucket a job/cleaner falls in. No distance sorts last. */
+/** Which distance bucket a job falls in. No distance sorts last. */
 export function distanceBand(km: number | null | undefined): number {
   if (km == null || !Number.isFinite(km)) return Number.MAX_SAFE_INTEGER;
   return Math.floor(km / DISTANCE_BAND_KM);
 }
 
-/** Which rating bucket. Higher is better, so callers compare b - a. */
-export function ratingBand(rating: number | null | undefined): number {
-  return Math.floor((Number(rating) || 0) / RATING_BAND);
-}
-
 export interface OrderableCleaner {
   id: string;
-  /** Absent counts as available — every profile predating the flag travelled. */
-  available?: boolean;
-  rating?: number;
-  /** Reviews from jobs done through the app. */
-  reviewCount?: number;
-  /** Her level, as the notify server wrote it (lib/retention cleanerLevel). */
-  level?: unknown;
-  distKm?: number | null;
+  /** Free in the very hours another provider called off on this client, near him. */
+  rescue?: boolean;
+  /** The searched text is her own name or town, not only a place she travels to. */
+  textHit?: boolean;
+  /** A day is chosen, and she never set her hours. */
+  noHours?: boolean;
+  /** Her "available" switch is off (holdOff): nobody can book from that card. */
+  off?: boolean;
+  /** She travels to where the client is. Absent, or no place known: she does. */
+  reaches?: boolean;
+  /** She came in while the list was being read (holdOff). */
+  late?: boolean;
 }
 
 export interface OrderableJob {
@@ -87,29 +144,22 @@ export interface OrderableJob {
   today?: boolean;
 }
 
+/** Whoever has it, first. */
+const first = (a: boolean, b: boolean) => Number(b) - Number(a);
+
 /**
- * Availability, then distance band, then rating band, then level, then rotation.
- *
- * Level (18.11.2026): among cleaners equally near and equally rated, gold
- * before silver before none — the level is earned only by jobs done through
- * the app (lib/retention cleanerLevel), and this is what it is worth to her.
- * It comes after rating, so it never lifts anyone over a better-rated cleaner,
- * and a newcomer still rotates with everyone else of her band.
- *
- * This exact order is what the web and the app now share. They used to disagree
- * outright — the web sorted on distance alone and the app on rating alone, so
- * the same client saw two different lists depending on which one they opened.
+ * The order of the providers, one function for both products. A provider in the
+ * middle of a job keeps her place: she can be booked for later.
  */
 export function compareCleaners(a: OrderableCleaner, b: OrderableCleaner): number {
-  const byAvailable = Number(b.available !== false) - Number(a.available !== false);
-  if (byAvailable) return byAvailable;
-  const byDistance = distanceBand(a.distKm) - distanceBand(b.distKm);
-  if (byDistance) return byDistance;
-  const byRating = ratingBand(b.rating) - ratingBand(a.rating);
-  if (byRating) return byRating;
-  const byLevel = levelRank(cleanerLevel(b)) - levelRank(cleanerLevel(a));
-  if (byLevel) return byLevel;
-  return rotationRank(a.id) - rotationRank(b.id);
+  return first(!!a.rescue, !!b.rescue)
+    || first(!!a.textHit, !!b.textHit)
+    || first(!a.noHours, !b.noHours)
+    || first(!a.off, !b.off)
+    || first(a.reaches !== false, b.reaches !== false)
+    // Paid top places go here (decision 17, later). Nothing is built.
+    || first(!a.late, !b.late)
+    || rotationRank(a.id) - rotationRank(b.id);
 }
 
 /**
@@ -165,9 +215,7 @@ export interface AvailabilityInput {
  * This existed twice and the two copies disagreed. The app subtracted the
  * cleaner's `busySlots` — a cleaner in the middle of a job showed as busy — and
  * the website read the `available` flag alone, so the same cleaner at the same
- * moment was "available" on the web and "busy" in the app. Worse, the flag also
- * feeds `compareCleaners`, whose whole contract is that both products rank the
- * same people the same way; the ordering silently diverged with it.
+ * moment was "available" on the web and "busy" in the app.
  *
  * It is the recurring shape of every bug in this codebase: a decision taken in
  * two places instead of one. So it is a pure function, shared, and tested.

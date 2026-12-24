@@ -125,7 +125,7 @@ import { askToRemind } from '../lib/dayBeforeReminder';
 import { isRecurring } from '../lib/recurringSeries';
 import { devicePosition } from '../lib/devicePosition';
 import { JobPhotosField, jobPhotosOf, pickPhotoUri } from '../lib/JobPhotos';
-import { listFrom, normText, resolvePlace, searchCleaners, servicesAsked, suggestTowns } from '../lib/search';
+import { normText, resolvePlace, searchCleaners, servesPlace, servicesAsked, suggestTowns } from '../lib/search';
 import { findTownPoint, jobPoint, townPoint } from '../lib/townPoints';
 import { MAP_HEADERS, useTownsFound } from '../lib/useTownsFound';
 import {
@@ -135,7 +135,8 @@ import {
   formatJobDate, bookingBusyWindow, windowsOverlap,
   stripEmoji, countWords, limitWords, buildFullAddress,
 } from '../lib/jobUtils';
-import { busyUntilNow, compareCleaners, compareJobs, isAvailableNow, rotationRank } from '../lib/displayOrder';
+import { busyUntilNow, compareCleaners, compareJobs, fixPlace, holdOff, holdReach, isAvailableNow, PLACE_WAIT_MS, rotationRank } from '../lib/displayOrder';
+import { useEntry } from '../lib/useEntry';
 import { isUrgentRequestLive, releasedByMe, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, hourOfTime, urgentEditContext, urgentPushPlan, urgentAlertedAfter, urgentAlertOutcome, urgentPushQuiet, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, israelNow, urgentExpiresAt, expiryOf, slotOf, urgentBackOut } from '../lib/urgentRequest';
 import { bookingHoldsHours, canRateNow, startsLater, startDateOf, requestsOverlap, type DatedRequest } from '../lib/bookingSlot';
 import { unansweredPast } from '../lib/bookingTabs';
@@ -5387,6 +5388,15 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // userCoords is the address on the profile, not where the phone is: distances
   // are measured from it, and no "I am here" dot is drawn (24.12.2026).
   const [coordsAreHome, setCoordsAreHome] = useState(false);
+  // Every entry has an order of its own (lib/displayOrder, decision 17). Another
+  // one begun with the screen up starts the list from its top; whatever window is
+  // open stays.
+  const coordsNow = useRef<{ lat: number; lng: number } | null | undefined>(undefined);
+  const { place: orderAt, found: orderFound, moved: orderMoved } = useEntry(useCallback(() => {
+    if (coordsNow.current !== undefined) fixPlace(coordsNow.current);
+    flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, []));
+  useEffect(() => { coordsNow.current = userCoords ?? (visitor ? undefined : null); }, [userCoords, visitor]);
   // דגל רינדור לסמן המיקום — חייב להתחיל true כדי שה-View ייצויר ויופיע באנדרואיד
   const [dotTracks,     setDotTracks]     = useState(true);
   const [tracksMarkers, setTracksMarkers] = useState(true); // ביצועי מפה — מפסיק לעקוב אחרי טעינת הסמנים
@@ -5466,6 +5476,16 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // Not while a gate covers the screen (lib/screenCover): home is mounted under
   // it, and the help opened above "verify your email" and was marked read.
   const screenCovered = useScreenCovered();
+  // Where the order of the list is measured from (lib/displayOrder): the first
+  // answer, for the whole entry. The first list waits a moment for it, under the
+  // loading circle; with no answer by then everyone is in one group.
+  const orderFrom = visitor ? orderAt ?? null : orderAt;
+  const orderWaits = myRole === 'client' && !visitor && orderFrom === undefined;
+  useEffect(() => {
+    if (!orderWaits || screenCovered) return;
+    const id = setTimeout(() => orderFound(null), PLACE_WAIT_MS);
+    return () => clearTimeout(id);
+  }, [orderWaits, screenCovered, orderFound]);
   const screenCoveredRef = useRef(screenCovered);
   useEffect(() => { screenCoveredRef.current = screenCovered; }, [screenCovered]);
   // Home stays mounted under the profile and other screens; the help shows only
@@ -7600,63 +7620,29 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const mapFiltered = filtered;
 
   // ── סדר התצוגה ─────────────────────────────────────────────────────────────
-  // זמינות, ואז רצועת מרחק, ואז רצועת דירוג, ואז רוטציה — ראה lib/displayOrder.
-  // נעשה כאן ולא בזמן ה-snapshot כי רק בשלב הזה ידוע מיקום הלקוח. הרוטציה היא
-  // פונקציה טהורה של המזהה ושל זרע שנקבע בעליית האפליקציה, ולכן היא יציבה בין
-  // רינדורים — הרשימה נבנית מחדש בכל רינדור וכרטיסים עדיין לא זזים תוך כדי.
+  // Everyone changes place at every entry: lib/displayOrder (decision 17). Here and
+  // not in the listener, because where the client is, is known only here. Her
+  // switch, and whether she reaches him, as first known in this entry: the list is
+  // built again at every drawing, and nothing moves under a finger.
   {
-    // With a day chosen everyone left is free then, so "available right now"
-    // says nothing; who set her hours comes before who never did (21.12.2026).
-    // From the town that was searched or filtered; from him when there is none
-    // (lib/search listFrom, 24.12.2026), as on the website.
-    const from = listFrom(searchPlace, filterPlace, userCoords);
-    const kmTo = (p: { lat: number; lng: number } | null, c: any): number | null =>
-      (p && typeof c.lat === 'number' && typeof c.lng === 'number' ? getDistanceKm(p.lat, p.lng, c.lat, c.lng) : null);
-    const withDist = filtered.map(c => ({
-      c,
-      distKm: kmTo(from, c),
-      // From himself, whatever he searched: a rescue is about his own home.
-      nearKm: kmTo(userCoords, c),
-      shownAvailable: whenOn ? true : c.available,
-      noHours: whenNoHours.has(c) ? 1 : 0,
-    }));
     // A cleaner cancelled on him and she has room in those very hours, near
-    // him (Ofek, 21.11.2026): she comes first, nearest first among them.
-    // Not with a day chosen: her room is at another time (21.12.2026).
+    // him (Ofek, 21.11.2026): she comes first. Not with a day chosen: her room
+    // is at another time (21.12.2026). From his own home, whatever he searched;
+    // nor one placed only by the middle of her region: that is no place (24.12.2026).
+    const nearHim = (c: any) => !userCoords || typeof c.lat !== 'number' || typeof c.lng !== 'number'
+      || (!isRegionGuess(c) && getDistanceKm(userCoords.lat, userCoords.lng, c.lat, c.lng) <= NEARBY_KM);
     const rescues = new Set(myRole === 'client' && cancelledWins.length && !whenOn
-      ? withDist.filter(x => (x.nearKm == null || x.nearKm <= NEARBY_KM)
-          && freeMeetsCancelled(x.c.freeActive, cancelledWins, String(x.c.id))).map(x => x.c)
+      ? filtered.filter(c => nearHim(c) && freeMeetsCancelled(c.freeActive, cancelledWins, String(c.id)))
       : []);
-    withDist.sort((x, y) => {
-      if (rescues.size) {
-        const rx = rescues.has(x.c) ? 0 : 1;
-        const ry = rescues.has(y.c) ? 0 : 1;
-        if (rx !== ry) return rx - ry;
-        if (rx === 0) return (x.nearKm ?? Number.MAX_SAFE_INTEGER) - (y.nearKm ?? Number.MAX_SAFE_INTEGER);
-      }
-      // "התפנה מקום השבוע": nearest first, then the soonest window. Not with a
-      // day chosen, where the windows are not shown (21.12.2026).
-      if (freeOnly && !whenOn) {
-        const dx = x.distKm ?? Number.MAX_SAFE_INTEGER;
-        const dy = y.distKm ?? Number.MAX_SAFE_INTEGER;
-        if (dx !== dy) return dx - dy;
-        const fx = x.c.freeActive?.[0];
-        const fy = y.c.freeActive?.[0];
-        return `${fx?.date}|${String(fx?.s).padStart(4, '0')}`.localeCompare(`${fy?.date}|${String(fy?.s).padStart(4, '0')}`);
-      }
-      // בחיפוש: מי שהעיר/השם כתובים אצלו ראשון, ורק אז מי שנוסע לשם.
-      if (searchQ) {
-        const xt = searchTextHit.has(x.c) ? 0 : 1;
-        const yt = searchTextHit.has(y.c) ? 0 : 1;
-        if (xt !== yt) return xt - yt;
-      }
-      if (x.noHours !== y.noHours) return x.noHours - y.noHours;
-      return compareCleaners(
-        { id: String(x.c.id), available: x.shownAvailable, rating: x.c.rating, reviewCount: x.c.reviews, level: (x.c as any).level, distKm: x.distKm },
-        { id: String(y.c.id), available: y.shownAvailable, rating: y.c.rating, reviewCount: y.c.reviews, level: (y.c as any).level, distKm: y.distKm },
-      );
-    });
-    filtered = withDist.map(x => x.c);
+    // All of them, and not only whom the filters left: one hidden now was still here.
+    const held = new Map(ALL_CLEANERS.map((c: any) => [c.id, holdOff(String(c.id), ('availableFlag' in c ? c.availableFlag : c.available) === false)]));
+    // A place that was searched or filtered keeps only those who reach it.
+    const anywhere = !orderFrom || !!searchPlace || !!filterQ;
+    const key = new Map(filtered.map((c: any) => [c, {
+      id: String(c.id), ...held.get(c.id), rescue: rescues.has(c), textHit: searchTextHit.has(c), noHours: whenNoHours.has(c),
+      reaches: anywhere || holdReach(String(c.id), orderFrom, () => servesPlace(asSearchable(c), orderFrom, distKm)),
+    }]));
+    filtered = [...filtered].sort((x, y) => compareCleaners(key.get(x)!, key.get(y)!));
   }
 
   // A town was typed that the table does not list, and the list came out empty:
@@ -7775,6 +7761,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       if (!me || me.role === 'cleaner') return;
       const ask = homeAsk(me, CITY_COORDS);
       const at = ask && await ownPlace({ ...ask, headers: { 'User-Agent': 'A&M CleanApp/1.0' } });
+      if (!phoneFound.current) orderFound(at ?? null);
       if (!at || auth.currentUser?.uid !== uid || phoneFound.current) return;
       setCoordsAreHome(true);
       setUserCoords(at);
@@ -7786,6 +7773,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         const coords = status === 'granted' ? await devicePosition() : null;
         if (!coords) { await fromProfile(); return; }
         phoneFound.current = true;
+        orderFound(coords);
         setCoordsAreHome(false);
         setUserCoords(coords);
         setNearbyMode(true);
@@ -7812,6 +7800,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         setCoordsAreHome(false);
         setUserCoords(coords);
       }
+      orderMoved(coords);
       setNearbyMode(true);
       mapRef.current?.animateToRegion(
         { latitude: coords.lat, longitude: coords.lng, latitudeDelta: 0.5, longitudeDelta: 0.58 },
@@ -9180,7 +9169,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         };
       });
       // סדר בסיס יציב בלבד. סדר התצוגה בפועל נקבע בסוף צינור הסינון דרך
-      // compareCleaners (lib/displayOrder), שם גם המרחק מהלקוח ידוע.
+      // compareCleaners (lib/displayOrder).
       list.sort((a, b) => String(a.name).localeCompare(String(b.name)));
       setRealCleaners(list);
       setCleanersLoaded(true);
@@ -10084,7 +10073,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         </View>
         <FlatList
           ref={flatListRef}
-          style={s.list} data={myRole === 'cleaner' ? jobBoard : filtered} keyExtractor={i => i._id || i.id}
+          style={s.list} data={myRole === 'cleaner' ? jobBoard : orderWaits ? [] : filtered} keyExtractor={i => i._id || i.id}
           // The ring on the card picked on the map lives outside `data`.
           // The visitor's cards dim while "who is free" is on its way.
           extraData={visitor ? `${pickedJobId}|${pubFree.pending}` : pickedJobId}
@@ -10162,7 +10151,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           // "no providers" (before the server takes the app's marker, 403).
           ListEmptyComponent={visitor && pub.error && pub.cleaners.length === 0
             ? <VisitorListFailed onRetry={pub.retry} onLogin={() => router.push('/login' as any)} />
-            : visitor && pub.loading && pub.cleaners.length === 0
+            : orderWaits || (visitor && pub.loading && pub.cleaners.length === 0)
               ? <ActivityIndicator style={{ marginTop: 40 }} size="large" color={C.blue} />
               : whenOn ? null : myRole === 'cleaner' && !openBookings.length && !openUrgent.length && boardLoad !== 'ready' ? (
             // "No jobs" only on the word of the server (lib/listLoad).
@@ -10447,7 +10436,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                     ['#6D28D9', (t as any).helpUrgentHead ?? 'ניקיון דחוף – להיום או מחר:', (t as any).helpUrgentBody ?? 'הבקשה נשלחת לכל נותני השירות הזמינים באזור והראשון שמאשר מתאם איתכם בצ\'אט.'],
                     [C.blue, (t as any).helpOtherHead ?? 'ניקיון בזמן אחר – לתאריך אחר:', (t as any).helpOtherBody ?? 'מפרסמים את העבודה לכל נותני השירות באזור בלי לבחור מראש ומי שמאשר אותה מתאם איתכם בצ\'אט.'],
                     ['#047857', (t as any).helpListHead ?? 'נותני השירות ברשימה –', `${(t as any).helpListBody ?? 'בכל כרטיס מופיעים מחיר לשעה, עיר, סוגי ניקיון שנותן השירות מציע ונקודה ירוקה לזמינות.'}\n${(t as any).helpListMore ?? 'אפשר לפתוח צ\'אט לתיאום ולהזמין אותו ישירות.'}`],
-                    ...(visitor ? [] : [[FREE_TEAL_TEXT, `${(t as any).freeFilterShort ?? 'פנויים השבוע'} –`, `${(t as any).freeFilterExplain ?? 'ב"סינון" מסמנים "פנויים השבוע" ורואים רק נותני שירות באזור שלך שהתפנה להם מקום השבוע, מהקרוב לרחוק. לוחצים על הכרטיס ומזמינים ישר לשעה הפנויה.'} ${(t as any).freeFilterWhenNote ?? 'זה עובד כשלא נבחר יום למעלה.'}`] as [string, string, string]]),
+                    ...(visitor ? [] : [[FREE_TEAL_TEXT, `${(t as any).freeFilterShort ?? 'פנויים השבוע'} –`, `${(t as any).freeFilterExplain ?? 'ב"סינון" מסמנים "פנויים השבוע" ורואים רק נותני שירות באזור שלך שהתפנה להם מקום השבוע. לוחצים על הכרטיס ומזמינים ישר לשעה הפנויה.'} ${(t as any).freeFilterWhenNote ?? 'זה עובד כשלא נבחר יום למעלה.'}`] as [string, string, string]]),
                     [C.textDark, (t as any).helpPayHead ?? 'תשלום –', (t as any).helpPayBody ?? 'ישירות לנותן השירות באחת הדרכים שמופיעות בכרטיס שלו.'],
                   ] as [string, string, string][]).map(([colour, head, body]) => (
                     <T key={head} style={{ fontSize: 14, color: C.textDark, lineHeight: 22, textAlign: 'center' }}>

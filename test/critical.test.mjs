@@ -9,7 +9,8 @@ const bookingActionsUrl = new URL('../.tsbuild/bookingActions.mjs', import.meta.
 const bookingSlotUrl = new URL('../.tsbuild/bookingSlot.mjs', import.meta.url).href;
 import { resolveRole } from '../.tsbuild/resolveRole.mjs';
 import { mustVerifyEmail, VERIFY_REQUIRED_FROM } from '../.tsbuild/verifyRule.mjs';
-import { isAvailableNow, busyUntilNow, compareCleaners, compareJobs } from '../.tsbuild/displayOrder.mjs';
+import * as displayOrder from '../.tsbuild/displayOrder.mjs';
+const { isAvailableNow, busyUntilNow, compareCleaners, compareJobs, holdOff, holdReach, newEntry } = displayOrder;
 import { rescheduleDays, slotsExcept, firstFree, addDays, withinWorkingHours } from '../.tsbuild/reschedulePick.mjs';
 import { forwardKeeps, seriesClashes } from '../.tsbuild/recurringSeries.mjs';
 import { trNow, setTrLang, pinDirection } from '../.tsbuild/trNow.mjs';
@@ -21,12 +22,12 @@ import { readCalendarRemoval, readCalendarRemovals, extractPushData } from '../.
 import { delivered } from './calendarPhone.mjs';
 import { isUrgentRequestLive, isUrgentRequestExpired, expiryOf, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, hourOfTime, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, urgentEditContext, urgentPushPlan, urgentAlertedAfter, urgentAlertOutcome, urgentPushQuiet, israelNow, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, urgentExpiresAt, URGENT_TTL_MS } from '../.tsbuild/urgentRequest.mjs';
 import { splitFields, reconcile, pendingMove, publicCoord, privateKeysFor } from '../.tsbuild/profileFields.mjs';
-import { getDistanceKm, spreadStacked } from '../.tsbuild/jobUtils.mjs';
+import { getCoordsForCleaner, getDistanceKm, isRegionGuess, spreadStacked } from '../.tsbuild/jobUtils.mjs';
 import { pushSilence } from '../.tsbuild/pushState.mjs';
 import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../.tsbuild/rebookList.mjs';
 import { matchJob, jobOnBoard, jobCityOf, nearestCity, filterBoard, emptyBoardReason, boardForHer } from '../.tsbuild/jobSearch.mjs';
 import { urgentForHer } from '../.tsbuild/urgentForHer.mjs';
-import { listFrom, normText, resolvePlace, textMatches, servesPlace, searchCleaners, servicesAsked } from '../.tsbuild/search.mjs';
+import { normText, resolvePlace, textMatches, servesPlace, searchCleaners, servicesAsked } from '../.tsbuild/search.mjs';
 import { CITY_NAMES, cityNamesFor } from '../.tsbuild/cityNames.mjs';
 import { workingHoursVerdict, workDaysFromAvailability, normalizeAvailability, worksAt, bookableStarts, freeStretches, busyWindowsOn, isOnShiftNow, ringsNow } from '../.tsbuild/cleanerTraits.mjs';
 import { declinedByCleaner, claimUpdate, rejectionUpdate, rejectionReleasesToBoard, awaitsMyApproval, occupiesCleanerTime, busyWindowOf, busyFieldsOf, pendingSlotMissed, isBoardJobOfferable, pendingSlotExpired, expiryUpdate } from '../.tsbuild/bookingActions.mjs';
@@ -79,9 +80,7 @@ test('an unreadable creation time fails open, never closed', () => {
 // ── Availability ───────────────────────────────────────────────────────────
 // The bug: this was computed in two places. The app subtracted the cleaner's
 // busySlots; the website read the `available` flag alone. The same cleaner at
-// the same moment was busy in one product and available in the other — and
-// `available` is the first key compareCleaners sorts on, so the shared ordering
-// drifted with it.
+// the same moment was busy in one product and available in the other.
 
 const AT = t => new Date(t);
 const slot = (from, until) => ({ from, until });
@@ -2589,25 +2588,96 @@ const EILAT = { lat: 29.5577, lng: 34.9519 };
 const HAIFA_AT = { lat: 32.794, lng: 34.9896 };
 /** The part that puts a list in order, as the screen has it; `o` replaces what it reads. */
 function inOrder(o) {
-  const lines = cut(HOME_SRC, '    const from = listFrom(', '    filtered = withDist.map(x => x.c);\n', 'the order of the list');
-  const has = { searchPlace: null, filterPlace: null, userCoords: null, whenNoHours: new Set(), whenOn: false, myRole: 'client', cancelledWins: [], freeOnly: false, searchQ: '', searchTextHit: new Set(),
-    NEARBY_KM: 30, listFrom, getDistanceKm, compareCleaners, freeMeetsCancelled: (free) => !!free, ...o };
-  return new Function(...Object.keys(has), `${ts.transpile(lines, { target: ts.ScriptTarget.ES2022 })}\nreturn filtered;`)(...Object.values(has)).map((c) => c.id);
+  const lines = cut(HOME_SRC, '    const nearHim = ', '    filtered = [...filtered].sort(', 'the order of the list');
+  const has = { searchPlace: null, filterQ: '', userCoords: null, orderFrom: null, whenNoHours: new Set(), whenOn: false, myRole: 'client', cancelledWins: [], searchTextHit: new Set(),
+    ALL_CLEANERS: o.filtered, NEARBY_KM: 30, isRegionGuess, getDistanceKm, compareCleaners, holdOff, holdReach, servesPlace, asSearchable: (c) => c,
+    distKm: (a, b) => getDistanceKm(a.lat, a.lng, b.lat, b.lng), freeMeetsCancelled: (free) => !!free, ...o };
+  return new Function(...Object.keys(has), `${ts.transpile(lines, { target: ts.ScriptTarget.ES2022 })}\nreturn [...filtered].sort((x, y) => compareCleaners(key.get(x), key.get(y)));`)(...Object.values(has)).map((c) => c.id);
 }
+/** Whether every one of `a` stands before every one of `b`, in a hundred entries. */
+const always = (o, a, b) => { for (let i = 0; i < 100; i += 1) { newEntry(); const got = inOrder(o); if (Math.max(...a.map((id) => got.indexOf(id))) > Math.min(...b.map((id) => got.indexOf(id)))) return false; } return true; };
 
-test('a list is measured from the town that was searched, else the filter\'s, else from him', () => {
+test('a client\'s list: whoever reaches him first, and the nearest is not first for being near', () => {
   const filtered = [
-    { id: 'hadera', lat: 32.434, lng: 34.9197, available: true },   // 40 km from Haifa, and nearer to Eilat
-    { id: 'haifa', lat: 32.8, lng: 34.99, available: true },
+    { id: 'haifa', lat: 32.8, lng: 34.99, maxDistance: 10, available: true, rating: 5, reviewCount: 90, level: 'gold' },
+    { id: 'hadera', lat: 32.434, lng: 34.9197, maxDistance: 50, available: true },   // 40 km from Haifa, and travels to it
+    { id: 'eilat', lat: 29.7, lng: 34.95, maxDistance: 30, available: true },
   ];
-  assert.deepEqual(inOrder({ filtered, userCoords: EILAT }), ['hadera', 'haifa']);
-  assert.deepEqual(inOrder({ filtered, userCoords: EILAT, searchQ: 'חיפה', searchPlace: HAIFA_AT }), ['haifa', 'hadera'], 'he is in Eilat and searched חיפה');
-  assert.deepEqual(inOrder({ filtered, userCoords: EILAT, filterPlace: HAIFA_AT }), ['haifa', 'hadera'], 'and in the filter');
-  assert.deepEqual(inOrder({ filtered, userCoords: EILAT, searchPlace: { lat: 32.43, lng: 34.92 }, filterPlace: HAIFA_AT }), ['hadera', 'haifa'], 'the search before the filter');
-  // Room for the cleaning that was called off: near his own home, whatever he looks at now.
-  const free = [{ ...filtered[1], freeActive: [1] }, { id: 'north of him', lat: 29.7, lng: 34.95, available: true, freeActive: [1] },
-    { id: 'beside him', lat: 29.56, lng: 34.95, available: false, freeActive: [1] }, filtered[0]];
-  assert.deepEqual(inOrder({ filtered: free, userCoords: EILAT, searchPlace: HAIFA_AT, cancelledWins: [1] }), ['beside him', 'north of him', 'haifa', 'hadera']);
+  const haifa = { filtered, orderFrom: HAIFA_AT };
+  assert.ok(always(haifa, ['haifa', 'hadera'], ['eilat']));
+  assert.ok(!always(haifa, ['haifa'], ['hadera']), 'the gold one next to him is not always the first');
+  assert.ok(!always({ filtered }, ['haifa'], ['eilat']) && !always({ filtered }, ['eilat'], ['haifa']), 'no place: one group');
+  // A place that was searched, or a town in the filter: the list holds only who reaches it.
+  assert.ok(!always({ ...haifa, searchPlace: EILAT }, ['haifa'], ['eilat']));
+  assert.ok(!always({ ...haifa, filterQ: 'אילת' }, ['haifa'], ['eilat']));
+  // Switched off: after all who can be booked, reaching him or not.
+  assert.ok(always({ ...haifa, filtered: [{ ...filtered[0], availableFlag: false, available: false }, filtered[2]] }, ['eilat'], ['haifa']));
+  // In the middle of a job: she keeps her place, she can be booked for later.
+  assert.ok(!always({ filtered: [{ ...filtered[0], availableFlag: true, available: false }, filtered[1]] }, ['hadera'], ['haifa']));
+  // A name that was typed first; with a day chosen, whoever set no hours last.
+  assert.ok(always({ ...haifa, searchTextHit: new Set([filtered[2]]) }, ['eilat'], ['haifa', 'hadera']));
+  assert.ok(always({ filtered, whenNoHours: new Set([filtered[0]]) }, ['hadera', 'eilat'], ['haifa']));
+});
+
+test('an entry of the app: its start, and coming back after half an hour; the first list waits a moment for where he is', (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000_000 });
+  const min = (n) => ctx.mock.timers.tick(n * 60_000);
+  const { hooks, flush } = miniReact();
+  let app;
+  const { useEntry } = loadLib('lib/useEntry.ts', { react: hooks, 'react-native': { AppState: { addEventListener: (_, f) => { app = f; } } }, './displayOrder': displayOrder });
+  const lines = ts.transpile(cut(HOME_SRC, '  const coordsNow = useRef<', '[userCoords, visitor]);\n', 'the entry')
+    + cut(HOME_SRC, '  const orderFrom = visitor ?', '  }, [orderWaits, screenCovered, orderFound]);\n', 'the wait for the place'), { target: ts.ScriptTarget.ES2022 });
+  const tops = [];
+  const has = { visitor: false, myRole: 'client', screenCovered: false, userCoords: null };
+  const draw = () => flush(() => new Function(...Object.keys(has), 'useRef', 'useCallback', 'useEffect', 'useEntry', 'fixPlace', 'PLACE_WAIT_MS', 'flatListRef', `${lines}\nreturn { orderFrom, orderWaits, orderFound, orderMoved };`)(
+    ...Object.values(has), hooks.useRef, hooks.useCallback, hooks.useEffect, useEntry, displayOrder.fixPlace, displayOrder.PLACE_WAIT_MS, { current: { scrollToOffset: (o) => tops.push(o.offset) } }));
+  newEntry();
+  const entry = displayOrder.entryId();
+  assert.equal(draw().orderWaits, true, 'not the wrong order first');
+  ctx.mock.timers.tick(2400);
+  assert.equal(draw().orderWaits, true);
+  ctx.mock.timers.tick(200);
+  assert.deepEqual([draw().orderWaits, draw().orderFrom], [false, null], 'no answer: one group');
+  has.userCoords = HAIFA_AT;
+  draw().orderFound(HAIFA_AT);
+  assert.equal(draw().orderFrom, null, 'an answer after that moves nobody');
+  draw().orderMoved(HAIFA_AT);
+  assert.deepEqual(draw().orderFrom, HAIFA_AT, 'the location button does');
+  // A permission window, a call of ten minutes, and the clock running with the app in front: the same entry.
+  app('inactive'); min(40); app('active');
+  app('background'); min(29); app('inactive'); app('active');
+  min(300); app('inactive'); app('active');
+  draw();
+  assert.deepEqual([displayOrder.entryId(), tops], [entry, []]);
+  has.userCoords = EILAT;
+  draw();
+  app('background'); min(31); app('active');
+  assert.deepEqual(draw().orderFrom, EILAT, 'where he is is known: no wait');
+  assert.deepEqual([displayOrder.entryId(), tops], [entry + 1, [0]], 'and the list starts from its top');
+  // A visitor, and a provider, never wait.
+  newEntry();
+  for (const o of [{ visitor: true }, { visitor: false, myRole: 'cleaner' }]) assert.equal((Object.assign(has, o), draw()).orderWaits, false);
+  // While it waits, the circle stands in the place of the list.
+  assert.match(HOME_SRC, /data=\{myRole === 'cleaner' \? jobBoard : orderWaits \? \[\] : filtered\}/);
+  assert.match(HOME_SRC, /: orderWaits \|\| \(visitor && pub\.loading && pub\.cleaners\.length === 0\)\n\s+\? <ActivityIndicator/);
+});
+
+test('room for the cleaning that was called off: near his own home, whatever he looks at now', () => {
+  const filtered = [
+    { id: 'haifa', lat: 32.8, lng: 34.99, available: true, freeActive: [1] },
+    { id: 'north of him', lat: 29.7, lng: 34.95, available: true, freeActive: [1] },
+    { id: 'beside him', lat: 29.56, lng: 34.95, available: false, freeActive: [1] },
+    { id: 'hadera', lat: 32.434, lng: 34.9197, available: true },
+  ];
+  const o = { filtered, userCoords: EILAT, cancelledWins: [1] };
+  assert.ok(always(o, ['beside him', 'north of him'], ['haifa', 'hadera']));
+  assert.ok(always({ ...o, searchPlace: HAIFA_AT }, ['beside him', 'north of him'], ['haifa', 'hadera']));
+  assert.ok(!always({ ...o, whenOn: true }, ['north of him'], ['haifa']), 'another day was chosen');
+  // Placed only by the middle of her region: that is no place, and no rescue.
+  const guess = { id: 'somewhere', ...getCoordsForCleaner({ region: 'haifa' }), available: true, freeActive: [1] };
+  assert.ok(isRegionGuess(guess));
+  assert.ok(!always({ filtered: [guess, filtered[3]], userCoords: { lat: guess.lat, lng: guess.lng }, cancelledWins: [1] }, ['somewhere'], ['hadera']));
+  assert.ok(always({ filtered: [{ ...guess, lat: guess.lat + 0.05 }, filtered[3]], userCoords: { lat: guess.lat, lng: guess.lng }, cancelledWins: [1] }, ['somewhere'], ['hadera']));
 });
 
 test('a town the table does not list is asked for when the list came out empty, once, after a pause', async () => {

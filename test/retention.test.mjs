@@ -171,15 +171,3 @@ test('the levels (Ofek, 28.11.2026; harder 23.12.2026): good reviews, average, c
   assert.deepEqual(monthLine('he', 1), ['עוד 2 חודשים באפליקציה']);
   assert.deepEqual(monthLine('en', 0), ['3 more months on the app']);
 });
-
-test('among equally near and equally rated cleaners, the level orders them — never above a better rating', async () => {
-  const { compareCleaners } = await import('../.tsbuild/displayOrder.mjs');
-  const gold = { id: 'g', rating: 4.9, reviewCount: 25, level: 'gold', distKm: 1 };
-  const plain = { id: 'p', rating: 4.9, reviewCount: 2, distKm: 1 };
-  assert.ok(compareCleaners(gold, plain) < 0);
-  assert.ok(compareCleaners(plain, gold) > 0);
-  // A better rating band still wins over a level.
-  const silverLow = { id: 's', rating: 4.5, reviewCount: 40, level: 'silver', distKm: 1 };
-  const newTop = { id: 'n', rating: 5, reviewCount: 1, distKm: 1 };
-  assert.ok(compareCleaners(newTop, silverLow) < 0);
-});

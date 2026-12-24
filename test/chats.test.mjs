@@ -597,7 +597,7 @@ function board() {
   const EmptyBoard = loadLib('lib/EmptyBoard.tsx', { react: {}, 'react-native': parts(), './buttonStyles': {}, './jobSearch': {}, './LanguageContext': { T: 'T', useAppColors: () => colors, useLanguage: () => ({ t: he }) } }).EmptyBoard;
   const rig = mount((hooks) => screenPart(`function Board() { ${state} ${listen} return <View>{${empty}}</View>; }`, 'Board', {
     ...hooks, ...d.firestore, ...signedIn, ...Object.fromEntries(['View', 'T', 'ActivityIndicator', 'ListNotLoaded', 'VisitorListFailed'].map((k) => [k, k])),
-    visitor: false, pub: { cleaners: [] }, whenOn: false, myRole: 'cleaner', t: he, s: styles(), C: colors, listWatch: listLoad.listWatch, shapeJob: (x) => x, releasedByMe: () => false, logError() {}, router: {}, trNow, emptyReasons: () => [], EmptyBoard, emptyBoard: { why: 'none', far: 0 }, myMaxKm: 30,
+    visitor: false, pub: { cleaners: [] }, orderWaits: false, whenOn: false, myRole: 'cleaner', t: he, s: styles(), C: colors, listWatch: listLoad.listWatch, shapeJob: (x) => x, releasedByMe: () => false, logError() {}, router: {}, trNow, emptyReasons: () => [], EmptyBoard, emptyBoard: { why: 'none', far: 0 }, myMaxKm: 30,
   }), {});
   return Object.assign(rig, lists(d), { d });
 }

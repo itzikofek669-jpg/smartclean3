@@ -161,8 +161,8 @@ export function repeatRate(r: PairRetention): number | null {
 // review count can be written by nobody but a client rating a finished booking
 // in the app (firestore.rules isValidRatingUpdate), so a job done privately —
 // her own diary included (lib/workDiary) — adds nothing to it. That is the
-// point: the level is what a client sees on her card, and it ranks her ahead
-// of equally rated cleaners (lib/displayOrder compareCleaners).
+// point: the level is what a client sees on her card. It does not decide her
+// place in the list (24.12.2026, lib/displayOrder).
 //
 // Four levels, harder to reach (Ofek, 28.11.2026: "15 דירוגים למנקה זהב זה
 // כלום, אני רוצה תכנית יותר מאתגרת עם פרסים בהמשך"), and harder again
