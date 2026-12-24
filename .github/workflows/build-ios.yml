@@ -27,6 +27,9 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          # Every commit: the iPhone build number counts them (scripts/ios-plist.sh).
+          fetch-depth: 0
 
       # Xcode 26, not whatever macos-latest moves to (8.12.2026). Built with
       # Xcode 27's SDK the app crashes at launch on iOS 27 — "UIScene lifecycle
@@ -69,6 +72,10 @@ jobs:
         env:
           EXPO_NO_GIT_STATUS: 1
 
+      # Right after prebuild, which writes Info.plist anew each time.
+      - name: Stamp the build number and take out the developer tool's texts
+        run: bash scripts/ios-plist.sh stamp
+
       - name: Cache CocoaPods
         uses: actions/cache@v4
         with:
@@ -109,6 +116,7 @@ jobs:
           APP=$(find build-ios/Build/Products/Release-iphonesimulator -maxdepth 1 -name "*.app" | head -1)
           echo "App: $APP"
           ls -la "$APP/main.jsbundle"
+          bash scripts/ios-plist.sh check "$APP"
 
       # A simulator slice cannot be installed on a physical iPhone — different
       # architecture — so the check above proves the project compiles and
@@ -152,6 +160,7 @@ jobs:
 
           test -f "$APP/main.jsbundle" || { echo "::error::main.jsbundle is missing — the app would have no JavaScript"; exit 1; }
           echo "OK — iOS device build (platform 2) with an embedded JS bundle"
+          bash ../scripts/ios-plist.sh check "$PWD/$APP"
 
       # The device build was verified and then discarded — only the simulator app
       # was uploaded, so nobody could retrieve the one that matters.

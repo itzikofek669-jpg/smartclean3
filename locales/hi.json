@@ -7,6 +7,10 @@
     "NSPhotoLibraryUsageDescription": "गैलरी का उपयोग प्रोफ़ाइल फ़ोटो चुनने, और बुकिंग में जोड़ने या चैट में भेजने वाली फ़ोटो चुनने के लिए किया जाता है।",
     "NSMicrophoneUsageDescription": "माइक्रोफ़ोन चैट में वॉइस संदेश रिकॉर्ड करने के लिए उपयोग किया जाता है।",
     "NSCalendarsUsageDescription": "पुष्टि की गई सफ़ाई का समय आपके कैलेंडर में जोड़ने की अनुमति देता है।",
-    "NSCalendarsFullAccessUsageDescription": "पुष्टि की गई सफ़ाई का समय आपके कैलेंडर में जोड़ने की अनुमति देता है।"
+    "NSCalendarsFullAccessUsageDescription": "पुष्टि की गई सफ़ाई का समय आपके कैलेंडर में जोड़ने की अनुमति देता है।",
+    "NSFaceIDUsageDescription": "Face ID इस डिवाइस पर सहेजे गए साइन-इन विवरण की सुरक्षा करता है।",
+    "NSMotionUsageDescription": "गतिविधि की जानकारी आपका स्थान अधिक सटीक रूप से जानने के लिए उपयोग की जाती है।",
+    "NSRemindersUsageDescription": "पुष्टि की गई सफ़ाई का समय आपके रिमाइंडर में जोड़ने की अनुमति देता है।",
+    "NSRemindersFullAccessUsageDescription": "पुष्टि की गई सफ़ाई का समय आपके रिमाइंडर में जोड़ने की अनुमति देता है।"
   }
 }

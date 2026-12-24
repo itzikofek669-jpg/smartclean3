@@ -197,7 +197,9 @@ test('the iPhone\'s permission windows: the same texts in every language but the
   const { locales } = JSON.parse(read('app.json')).expo;
   assert.deepEqual(Object.keys(locales).sort(), LANGS.filter((L) => L !== 'he' && L !== 'en').sort());
   const keys = Object.keys(JSON.parse(read('locales/ru.json')).ios).sort();
-  assert.equal(keys.length, 8);
+  // Face ID, motion and reminders too: never asked for today, but the libraries that
+  // could are in the app, and without a text of ours each came in their English.
+  assert.equal(keys.length, 12);
   for (const [L, p] of Object.entries(locales)) {
     const { ios } = JSON.parse(read(p.replace('./', '')));
     assert.deepEqual(Object.keys(ios).sort(), keys, L);

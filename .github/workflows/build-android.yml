@@ -10,6 +10,12 @@ name: Build Android APK
 on:
   workflow_dispatch:
 
+# Only what is asked for below: the code, and how the tests of this commit went.
+# Naming one takes away every other permission of the run's own token.
+permissions:
+  contents: read
+  actions: read
+
 # בונה APK עצמאי (release), לא dev client.
 #
 # הוורקפלואו הזה בנה קודם `assembleDebug` עם expo-dev-client. בנייה כזו אינה
@@ -32,6 +38,13 @@ jobs:
         with:
           node-version: '20'
           cache: 'npm'
+
+      # Before anything that takes time. This build is started by hand, and it
+      # never looked: an APK could go out from a commit whose tests had failed.
+      - name: Only from a commit whose tests passed
+        run: node scripts/tests-passed.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
@@ -68,8 +81,8 @@ jobs:
       # google-services.json מההרשאות ששמורות אצל Expo; בנייה מקומית על שרת
       # GitHub לא רואה אותן, ולכן הקובץ חייב להגיע לכאן כסוד של הריפו.
       #
-      # אם הסוד לא הוגדר, הבנייה ממשיכה בדיוק כמו קודם ומדפיסה אזהרה — כדי
-      # שהיעדר הפוש יהיה גלוי בלוג במקום להתגלות על מכשיר.
+      # אם הסוד לא הוגדר, הבנייה מ-main נעצרת כאן (24.12.2026): אזהרה בלוג אף אחד
+      # לא קרא, וה-APK שיצא נראה תקין ולא קיבל אף התראה. מענף אחר — אזהרה בלבד.
       - name: Wire FCM when the credential is available
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
@@ -84,6 +97,9 @@ jobs:
               fs.writeFileSync('app.json', JSON.stringify(j, null, 2));
               console.log('FCM wired — push notifications will work in this build');
             "
+          elif [ "$GITHUB_REF" = refs/heads/main ]; then
+            echo "::error::GOOGLE_SERVICES_JSON is not set. An APK built without it gets no push notifications. Put the secret back in the repository's settings (Secrets and variables, Actions) and build again."
+            exit 1
           else
             echo "::warning::GOOGLE_SERVICES_JSON is not set. This APK will have no FCM, so push notifications will not work in it."
           fi
@@ -177,6 +193,25 @@ jobs:
             exit 1
           fi
           echo "OK — the JS bundle is embedded"
+
+      # What the phone says the app may do, read from the APK itself: the libraries
+      # add permissions of their own, and app.json takes these away (24.12.2026) —
+      # drawing over other apps, fingerprints, and playing in the background, none
+      # of which the app does.
+      - name: Fail on a permission the app has no use for
+        run: |
+          set -eo pipefail
+          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)
+          PERMISSIONS=$("$BT/aapt2" dump permissions android/app/build/outputs/apk/release/app-release.apk)
+          echo "$PERMISSIONS"
+          if ! grep -q "'android.permission.INTERNET'" <<<"$PERMISSIONS"; then
+            echo "::error::The APK's permissions could not be read."
+            exit 1
+          fi
+          if grep -E "'android\.permission\.(SYSTEM_ALERT_WINDOW|USE_BIOMETRIC|USE_FINGERPRINT|FOREGROUND_SERVICE_MEDIA_PLAYBACK)'" <<<"$PERMISSIONS"; then
+            echo "::error::The APK asks for a permission the app has no use for (above). See android.blockedPermissions and the expo-audio options in app.json."
+            exit 1
+          fi
 
       # הטביעה שנרשמת ב-Firebase חייבת להיות זו שה-APK באמת חתום בה.
       #

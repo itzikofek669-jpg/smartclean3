@@ -7,6 +7,10 @@
     "NSPhotoLibraryUsageDescription": "Галерея використовується для вибору фото профілю та фото, які ви хочете додати до замовлення або надіслати в чаті.",
     "NSMicrophoneUsageDescription": "Мікрофон використовується для запису голосових повідомлень у чаті.",
     "NSCalendarsUsageDescription": "Дозволяє додати час підтвердженого прибирання до вашого календаря.",
-    "NSCalendarsFullAccessUsageDescription": "Дозволяє додати час підтвердженого прибирання до вашого календаря."
+    "NSCalendarsFullAccessUsageDescription": "Дозволяє додати час підтвердженого прибирання до вашого календаря.",
+    "NSFaceIDUsageDescription": "Face ID захищає дані для входу, збережені на цьому пристрої.",
+    "NSMotionUsageDescription": "Дані про рух використовуються, щоб точніше визначати ваше місцезнаходження.",
+    "NSRemindersUsageDescription": "Дозволяє додати час підтвердженого прибирання до ваших нагадувань.",
+    "NSRemindersFullAccessUsageDescription": "Дозволяє додати час підтвердженого прибирання до ваших нагадувань."
   }
 }

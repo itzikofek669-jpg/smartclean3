@@ -15,8 +15,8 @@ import TextInput from './DirTextInput';
  * (src/components/AppVersionAdmin.tsx).
  *
  * Android build numbers are 1000 + the CI run number: build 236 is 1236.
- * No iPhone field: the iOS build number is "1" on every build, so an iPhone
- * minimum would lock every iPhone out (review 13.11.2026). The gate ignores a
+ * No iPhone field: the iOS build number was "1" on every build until 24.12.2026,
+ * so an iPhone minimum would lock those out (review 13.11.2026). The gate ignores a
  * minimum more than 500 builds ahead (a typo), and saving asks first — the
  * admin's own app is behind the same gate.
  * Styles come from the admin screen, so the card matches its neighbours.

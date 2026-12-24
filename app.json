@@ -18,7 +18,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.itzik669.cleantouch",
       "config": {
-        "googleMapsApiKey": "AIzaSyDgFAy6_0c9X_lN6JV4j6fWfCyn4vCcDdA"
+        "googleMapsApiKey": "AIzaSyDgFAy6_0c9X_lN6JV4j6fWfCyn4vCcDdA",
+        "usesNonExemptEncryption": false
       },
       "infoPlist": {
         "UIBackgroundModes": [
@@ -39,7 +40,12 @@
         "googleMaps": {
           "apiKey": "AIzaSyDgFAy6_0c9X_lN6JV4j6fWfCyn4vCcDdA"
         }
-      }
+      },
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT"
+      ]
     },
     "web": {
       "output": "static",
@@ -67,11 +73,17 @@
           }
         }
       ],
-      "expo-secure-store",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": "זיהוי הפנים שומר על פרטי הכניסה שנשמרו במכשיר.\nFace ID protects the sign-in details saved on this device."
+        }
+      ],
       [
         "expo-calendar",
         {
-          "calendarPermission": "מאפשר להוסיף את מועד הניקיון המאושר ליומן שלך.\nLets the app add a confirmed cleaning to your calendar."
+          "calendarPermission": "מאפשר להוסיף את מועד הניקיון המאושר ליומן שלך.\nLets the app add a confirmed cleaning to your calendar.",
+          "remindersPermission": "מאפשר להוסיף את מועד הניקיון המאושר לתזכורות שלך.\nLets the app add a confirmed cleaning to your reminders."
         }
       ],
       "@react-native-community/datetimepicker",
@@ -79,7 +91,8 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "המיקרופון משמש להקלטת הודעות קוליות בצ'אט.\nThe microphone is used to record voice messages in the chat."
+          "microphonePermission": "המיקרופון משמש להקלטת הודעות קוליות בצ'אט.\nThe microphone is used to record voice messages in the chat.",
+          "enableBackgroundPlayback": false
         }
       ],
       [
@@ -94,7 +107,8 @@
         {
           "locationWhenInUsePermission": "המיקום משמש להצגת נותני שירות ועבודות בקרבתך, ולהתאמה ביניכם לפי מרחק.\nYour location is used to show service providers and jobs near you and to match you by distance.",
           "locationAlwaysAndWhenInUsePermission": "המיקום משמש להצגת נותני שירות ועבודות בקרבתך, ולהתאמה ביניכם לפי מרחק.\nYour location is used to show service providers and jobs near you and to match you by distance.",
-          "locationAlwaysPermission": "המיקום משמש להצגת נותני שירות ועבודות בקרבתך, ולהתאמה ביניכם לפי מרחק.\nYour location is used to show service providers and jobs near you and to match you by distance."
+          "locationAlwaysPermission": "המיקום משמש להצגת נותני שירות ועבודות בקרבתך, ולהתאמה ביניכם לפי מרחק.\nYour location is used to show service providers and jobs near you and to match you by distance.",
+          "motionUsagePermission": "זיהוי התנועה משמש לדיוק המיקום שלך.\nMotion activity is used to make your location more accurate."
         }
       ],
       "expo-asset",

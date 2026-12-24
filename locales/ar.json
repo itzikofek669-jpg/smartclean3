@@ -7,6 +7,10 @@
     "NSPhotoLibraryUsageDescription": "يُستخدم معرض الصور لاختيار صورة الملف الشخصي والصور التي ترغب في إرفاقها بالحجز أو إرسالها في الدردشة.",
     "NSMicrophoneUsageDescription": "يُستخدم الميكروفون لتسجيل رسائل صوتية في الدردشة.",
     "NSCalendarsUsageDescription": "يتيح إضافة موعد التنظيف المؤكد إلى تقويمك.",
-    "NSCalendarsFullAccessUsageDescription": "يتيح إضافة موعد التنظيف المؤكد إلى تقويمك."
+    "NSCalendarsFullAccessUsageDescription": "يتيح إضافة موعد التنظيف المؤكد إلى تقويمك.",
+    "NSFaceIDUsageDescription": "يحمي Face ID بيانات تسجيل الدخول المحفوظة على هذا الجهاز.",
+    "NSMotionUsageDescription": "تُستخدم بيانات الحركة لتحديد موقعك بدقة أكبر.",
+    "NSRemindersUsageDescription": "يتيح إضافة موعد التنظيف المؤكد إلى تذكيراتك.",
+    "NSRemindersFullAccessUsageDescription": "يتيح إضافة موعد التنظيف المؤكد إلى تذكيراتك."
   }
 }
