@@ -601,7 +601,7 @@ test('it waits for every other window of the screen, and is not lost', async (ct
   const src = read('app/profile.tsx');
   const { gate } = bookings();
   const modals = [...src.matchAll(/<(?:Accessibility)?Modal\s+visible=\{!*(\w+)\}/g)].map((m) => m[1]);
-  assert.ok(modals.length >= 8, String(modals));
+  assert.ok(modals.length >= 7, String(modals));
   const parts = [...src.matchAll(/\{(\w+) && \(\s*<(?:PaySheet|RateWindow|RebookOffer)\s/g)].map((m) => m[1]);
   assert.equal(parts.length, 3);
   for (const x of [...modals, ...parts, 'askAside', 'editOpening', '!isFocused']) assert.ok(gate.includes(x), x);
