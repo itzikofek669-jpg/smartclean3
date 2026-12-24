@@ -43,11 +43,20 @@ export type SavedAddress = {
   lng?: number;
 };
 
-/** The two SecureStore keys addresses used to live under, newest first. */
-const LEGACY_KEYS = () => [
-  `saved_addresses_${auth.currentUser?.uid ?? 'anon'}`,
-  'saved_addresses',
-];
+/** Where this account's addresses used to live on the device. */
+const legacyKey = (uid: string) => `saved_addresses_${uid}`;
+
+/**
+ * An older key still, with no owner in its name: on a shared phone, whoever
+ * signed in next was given the addresses of the one before, saved onto his own
+ * account (24.12.2026). Never read, and taken off the device.
+ */
+let ownerlessGone = false;
+async function dropOwnerless(): Promise<void> {
+  if (ownerlessGone) return;
+  ownerlessGone = true;
+  try { await SecureStore.deleteItemAsync('saved_addresses'); } catch { /* the next start of the app tries again */ }
+}
 
 /** Fill in the fields an older or flatter record is missing. */
 function normalise(raw: any, i: number): SavedAddress {
@@ -82,15 +91,11 @@ function withOnePrimary(list: SavedAddress[]): SavedAddress[] {
  * Read only — the local copies are left alone rather than deleted, in case a
  * second account on the same device has yet to migrate.
  */
-async function readLegacyLocal(): Promise<SavedAddress[]> {
-  for (const key of LEGACY_KEYS()) {
-    try {
-      const raw = await SecureStore.getItemAsync(key);
-      if (!raw) continue;
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length) return parsed.map(normalise);
-    } catch { /* a corrupt or unreadable key is not worth failing over */ }
-  }
+async function readLegacyLocal(uid: string): Promise<SavedAddress[]> {
+  try {
+    const parsed = JSON.parse((await SecureStore.getItemAsync(legacyKey(uid))) || '[]');
+    if (Array.isArray(parsed)) return parsed.map(normalise);
+  } catch { /* a corrupt or unreadable key is not worth failing over */ }
   return [];
 }
 
@@ -147,7 +152,7 @@ async function readStrict(uid: string): Promise<SavedAddress[]> {
   // Nothing structured yet. The web has been writing plain strings to
   // `addresses` for a while, and the device may still hold a list.
   const flat: string[] = Array.isArray(data?.addresses) ? data.addresses : [];
-  const merged = [...(await readLegacyLocal()), ...flat.map(normalise)];
+  const merged = [...(await readLegacyLocal(uid)), ...flat.map(normalise)];
   const deduped = withOnePrimary(
     merged.filter((a, i, all) => a.address && all.findIndex(b => b.address === a.address) === i)
           .slice(0, MAX_ADDRESSES),
@@ -160,13 +165,14 @@ async function readStrict(uid: string): Promise<SavedAddress[]> {
 export async function getSavedAddresses(): Promise<SavedAddress[]> {
   const uid = auth.currentUser?.uid;
   if (!uid) return [];
+  void dropOwnerless();
   try {
     return await readStrict(uid);
   } catch (err) {
     logError('savedAddresses:get', err);
     // Falling back to the device beats showing an empty list when the network
     // is the only thing that failed. To show only: a change reads again.
-    return withOnePrimary(await readLegacyLocal());
+    return withOnePrimary(await readLegacyLocal(uid));
   }
 }
 

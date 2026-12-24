@@ -12,7 +12,7 @@ import { changeBooking, toStatus } from '../lib/bookingChange';
 import { BookingMovedError, SAVE_WAIT_MS, notSavedText } from '../lib/statusChange';
 import { within } from '../lib/within';
 import { settingSaver } from '../lib/settingSaver';
-import { editFields, editPatch, emptied, type EditForm } from '../lib/profileEdit';
+import { clientHome, editFields, editPatch, emptied, type EditForm } from '../lib/profileEdit';
 import { openedPrices, priceEdit, pricesToSave, unpricedService } from '../lib/providerPrice';
 import { photoRoom, sidePhotosOf, withPhoto } from '../lib/jobPhotoRoom';
 import { markSent, ownSave } from '../lib/ownSave';
@@ -1231,16 +1231,13 @@ export default function ProfileScreen() {
       // Whose form this is, by that same answer and never by a guess.
       const forCleaner = d.role === 'cleaner';
       setUserRole(d.role || '');
-      townRef.current = { stored: d.city || '', shown: townShown(d.city, t.cities as any) };
+      const home = clientHome(d, CITY_COORDS);
+      const town = forCleaner ? d.city || '' : home.city;
+      townRef.current = { stored: town, shown: townShown(town, t.cities as any) };
       const form: EditForm = {
-        name: d.name || '', phone: d.phone || '', city: d.city || '',
-        street: d.street || '', floor: d.floor || '',
-        // Both spellings, as the website reads them: registration (app and site)
-        // writes apartment / isPrivateHouse, this form apt / isPrivate. Reading
-        // only the second opened a registered client's flat number blank, and
-        // saving rebuilt her address without it (audit 22.11.2026).
-        apt: d.apt || d.apartment || '',
-        isPrivate: d.isPrivate ?? d.isPrivateHouse ?? false,
+        name: d.name || '', phone: d.phone || '',
+        // Both spellings, and the address line itself (lib/profileEdit clientHome).
+        ...home, city: town,
         bio: d.bio || '', types: d.types || [], workAreas: d.workAreas || [],
         // Only the ways there are: "card", from an old sign-up, has no button here,
         // and was saved back with every change (24.12.2026).
