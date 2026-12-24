@@ -215,6 +215,9 @@ test('sign-out takes this phone\'s token off also when it could not be fetched, 
   };
   const doc = () => ({ doc: { token: T1, platform: 'android', appSeen: ago(1), webToken: 'W' } });
   assert.deepEqual(await run(doc(), {}, 'granted', T1), { webToken: 'W' });
+  // …and all the browsers of the account, should that one be missing there.
+  const all = doc(); delete all.doc.webToken; all.doc.webTokens = ['computer:W'];
+  assert.deepEqual(await run(all, {}, 'granted', T1), { webTokens: ['computer:W'] });
   assert.deepEqual(await run(doc(), { push_tok_P: T1 }, 'granted', null), { webToken: 'W' });
   assert.equal((await run(doc(), { push_tok_P: T2 }, 'granted', null)).token, T1);
   assert.equal((await run(doc(), {}, 'granted', null)).token, T1, 'not known whose: left');

@@ -149,8 +149,8 @@ export const tellCalendar = (uid: string, on: boolean): Promise<void> => inTurn(
 /**
  * Take this phone's token out of the private document and leave the rest.
  *
- * The website keeps its browser token in the same document (`webToken`, see the
- * site's src/lib/webPush.ts). Deleting the whole document on sign-out or on
+ * The website keeps its browsers' tokens in the same document (`webToken`, `webTokens`,
+ * see the site's src/lib/webPush.ts). Deleting the whole document on sign-out or on
  * "notifications off" silently cut that account's browser off too; with no
  * browser token in it the document still goes. `onlyIf`: only when the stored
  * token is this one — another phone of the same account keeps its own.
@@ -175,7 +175,7 @@ export async function clearPhoneToken(uid: string, onlyIf?: string, onlyPlatform
     const mine = (onlyIf === undefined || d?.token === onlyIf) && (onlyPlatform === undefined || d?.platform === onlyPlatform);
     const calendar = said && d?.calendar !== undefined;
     if (!mine && !calendar) return;
-    if (d?.webToken || (!mine && d?.token) || (!calendar && d?.calendar === true)) {
+    if (d?.webToken || d?.webTokens || (!mine && d?.token) || (!calendar && d?.calendar === true)) {
       tx.update(ref, { ...(mine ? { token: deleteField(), platform: deleteField(), appSeen: deleteField() } : {}), ...(calendar ? { calendar: deleteField() } : {}) });
     } else tx.delete(ref);
   });
