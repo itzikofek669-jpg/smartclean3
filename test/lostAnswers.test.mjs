@@ -16,7 +16,7 @@ import * as docShape from '../.tsbuild/docShape.mjs';
 import * as rooms from '../.tsbuild/rooms.mjs';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
 import { within } from '../.tsbuild/within.mjs';
-import { busyFieldsOf, claimUpdate, isBoardJobOfferable } from '../.tsbuild/bookingActions.mjs';
+import { busyFieldsOf, claimUpdate, isBoardJobOfferable, requestsItDeclines } from '../.tsbuild/bookingActions.mjs';
 import { isUrgentRequestLive } from '../.tsbuild/urgentRequest.mjs';
 import { cut } from './miniReact.mjs';
 import { compileTsx, loadLib, parts } from './drawn.mjs';
@@ -274,58 +274,137 @@ const handler = (file, name) => cut(read(file), `const ${name} = async`, '\n  };
 /** What a press said, in the order it said it. */
 const sayTo = (log) => ({ alert: (_t, m) => log.push(m) });
 
-test('a job taken off the board is his, also when the answer never came, and not "somebody else took it" or "you have a job at that hour"', async () => {
+test('a job taken off the board is his and approved, and the client hears of it once, also when the answer never came', async () => {
   const job = { id: 'b', status: 'pending', open: true, cleanerId: '', clientUid: 'c', clientName: 'אבי', bookingDate: ymd(new Date(Date.now() + 2 * 86400000)), startTime: '10:00', hours: 2 };
-  const src = cut(read('app/home.tsx'), 'function goneIfRefused(', '\n}\n', 'a read that was refused') + handler('app/home.tsx', 'claimJobNow');
-  const taking = (live, is, uid = 'p') => {
-    const line = { is }, d = db_({ 'bookings/b': live }, line), log = [];
-    const press = run(`${src}\n return claimJobNow;`, {
-      db: {}, auth: { currentUser: { uid, displayName: 'דנה' } }, doc: d.doc, getDoc: d.getDoc, runTransaction: d.runTransaction, within, SAVE_WAIT_MS: 25,
-      // Another provider's job is not his to read.
-      getDocFromServer: async (r) => { const x = await d.getDocFromServer(r); if (x.data()?.cleanerId && x.data().cleanerId !== uid) throw denied(); return x; },
-      // His app publishes the hours of what he holds within a second.
-      isCleanerBusy: async () => d.docs['bookings/b'].cleanerId === uid, holdsThatHour: async () => false,
-      claimUpdate, isBoardJobOfferable, claimedByMeRef: { current: new Set() }, notSavedText: statusChange.notSavedText, logError: () => {}, trNow: (k) => k,
-      Alert: sayTo(log), t: { error: 'error', alreadyBookedThenMsg: 'busy', jobTakenMsg: 'taken', urgentPastMsg: 'past', jobClaimedOk: 'his', jobClaimError: 'failed' }, openClientChat: () => log.push('chat'),
+  const taking = (live, is, looks) => {
+    const line = { is }, d = db_({ 'bookings/b': live, 'users/p': { name: 'דנה' } }, line), log = [], told = [];
+    // Another provider's job is not his to read.
+    const mine = (r, x) => { if (r.path === 'bookings/b' && x.data()?.cleanerId && x.data().cleanerId !== 'p') throw denied(); return x; };
+    const { takeBoardJob } = loadLib('lib/takeBoardJob.ts', {
+      'firebase/firestore': { ...d, getDocFromServer: async (r) => mine(r, await d.getDocFromServer(r)), runTransaction: (db, fn) => d.runTransaction(db, (tx) => fn({ ...tx, get: async (r) => mine(r, await tx.get(r)) })) },
+      './firebase': { db: {}, auth: { currentUser: { uid: 'p' } } }, './bookingActions': { claimUpdate, isBoardJobOfferable }, './ownSave': ownSave(looks), './statusChange': quick, './within': { within },
+      './tellApproved': { tellApproved: async (b) => { told.push(b.id); } },
     });
-    return { d, line, log, press: () => press(job) };
+    return { d, line, log, told, press: async () => { log.push(await takeBoardJob(job).catch((e) => statusChange.notSavedText(e) || e.message)); } };
   };
+  const now = (x) => { const b = x.d.docs['bookings/b']; return [b.cleanerId, b.status, b.open]; };
+  const his = ['p', 'confirmed', false];
   for (const is of ['ok', 'lost', 'again']) {
     const x = taking({ ...job }, is);
     await x.press();
-    assert.deepEqual([x.log, x.d.wrote.length, x.d.docs['bookings/b'].cleanerId], [['his', 'chat'], 1, 'p'], is);
+    assert.deepEqual([x.log, x.d.wrote.length, now(x), x.told], [['his'], 1, his, ['b']], is);
+    assert.equal(x.d.docs['bookings/b'].cleanerName, 'דנה');
   }
-  // No answer is said as that; pressed again it is his.
+  // No answer is said as that; pressed again it is his, and the client is told.
   for (const is of ['last', 'late']) {
     const x = taking({ ...job }, is);
     await x.press();
-    assert.deepEqual(x.log, ['stNoNet'], is);
-    if (is === 'late') await soon(60);
+    assert.deepEqual([x.log, x.told], [['stNoNet'], []], is);
+    if (is === 'late') { await soon(60); assert.deepEqual(x.told, ['b'], 'it landed: the client is told by itself'); }
     x.line.is = 'ok';
     await x.press();
-    assert.deepEqual([x.log, x.d.wrote.length], [['stNoNet', 'his', 'chat'], 1], is);
+    assert.deepEqual([x.log, x.d.wrote.length, now(x)], [['stNoNet', 'his'], 1, his], is);
+    assert.ok(x.told.length >= 1);
   }
+  // Not pressed again: it is looked for when the line is back.
+  let x = taking({ ...job }, 'last', '[20]');
+  await x.press();
+  x.line.is = 'ok'; await soon(50);
+  assert.deepEqual(x.told, ['b']);
   // It never left the phone, and another took it meanwhile; or it is free, and he takes it.
   for (const other of [true, false]) {
-    const x = taking({ ...job }, 'down');
+    x = taking({ ...job }, 'down');
     await x.press(); await x.press();
     assert.deepEqual(x.log, ['stNoNet', 'stNoNet']);
     x.line.is = 'ok';
-    if (other) x.d.docs['bookings/b'] = { ...job, open: false, cleanerId: 'q' };
+    if (other) x.d.docs['bookings/b'] = { ...job, open: false, cleanerId: 'q', status: 'confirmed' };
     await x.press();
-    assert.deepEqual(x.log.slice(2), other ? ['taken'] : ['his', 'chat']);
+    assert.deepEqual([x.log[2], x.told], other ? ['taken', []] : ['his', ['b']]);
   }
-  let x = taking({ ...job, open: false, cleanerId: 'q' }, 'ok');
+  // Another provider's, or one its client took down.
+  for (const gone of [{ open: false, cleanerId: 'q' }, { status: 'cancelled' }]) {
+    x = taking({ ...job, ...gone }, 'ok');
+    await x.press();
+    assert.deepEqual([x.log, x.d.wrote, x.told], [['taken'], [], []], JSON.stringify(gone));
+  }
+  // Held by a phone with an old build, which takes first and approves after: his yes here approves it.
+  x = taking({ ...job, open: false, cleanerId: 'p' }, 'ok');
   await x.press();
-  assert.deepEqual([x.log, x.d.wrote], [['taken'], []]);
-  // Its hour passed while the card was on the screen: that, and not "somebody else took it".
+  assert.deepEqual([x.log, x.d.docs['bookings/b'].status, x.told], [['his'], 'confirmed', ['b']]);
+  // Its hour passed while the window was open: that, and not "somebody else took it".
   x = taking({ ...job, bookingDate: ymd(new Date(Date.now() - 86400000)) }, 'ok');
   await x.press();
-  assert.deepEqual([x.log, x.d.wrote], [['past'], []]);
+  assert.deepEqual([x.log, x.d.wrote, x.told], [['JOB_PAST'], [], []]);
   // Refused with the job still free: not "taken", and not the line either.
   x = taking({ ...job }, 'refused');
   await x.press();
-  assert.deepEqual([x.log, x.d.wrote], [['failed'], []]);
+  assert.deepEqual([x.log, x.d.wrote], [['x'], []]);
+});
+
+test('"take the job" on the board: asked on the approval window first, and one yes there takes and approves it', async () => {
+  const day = ymd(new Date(Date.now() + 2 * 86400000));
+  const job = { status: 'pending', open: true, cleanerId: '', clientUid: 'c', clientName: 'אבי', bookingDate: day, startTime: '10:00', hours: 2, origin: 'open', addrCity: 'חיפה' };
+  // From the board: the profile, with the job's number, and one window for two presses in a row.
+  const went = [];
+  const claimJob = run(`${cut(read('app/home.tsx'), 'const claimJob = (job: any) => {', '\n  };\n', 'the press')} return claimJob;`, { claimingRef: { current: false }, router: { push: (x) => went.push(x) }, setTimeout: () => {} });
+  claimJob({ id: 'b' }); claimJob({ id: 'b' });
+  assert.deepEqual(went, [{ pathname: '/profile', params: { takeJobId: 'b' } }]);
+  // There: read as it is now, and nothing written.
+  const src = read('app/profile.tsx');
+  const opening = async (docs, line = { is: 'ok' }) => {
+    const d = db_(docs, line), log = [];
+    run(cut(src, 'useEffect(() => {\n    if (!askGone || !takeJobId', '}, [takeJobId, askGone]);', 'the window'), {
+      useEffect: (f) => f(), askGone: true, takeJobId: 'b', autoAcceptedRef: { current: '' }, within, SAVE_WAIT_MS: 25, uid: 'p', db: {}, doc: d.doc,
+      getDoc: async (r) => { const x = await d.getDoc(r); if (x.data()?.cleanerId && x.data().cleanerId !== 'p') throw denied(); return x; }, shapeJob: docShape.shapeJob, isBoardJobOfferable, logError: () => {},
+      setAcceptOverlay: () => {}, setActiveTab: (x) => log.push(`tab ${x}`), setPendingConfirmBooking: (b) => log.push([b.id, b.boardUnclaimed, b.addrCity]), trNow: (k) => k, Alert: sayTo(log), sayNotSaved: (e, other) => log.push(statusChange.notSavedText(e) || other),
+    });
+    await soon();
+    assert.deepEqual(d.wrote, []);
+    return log;
+  };
+  assert.deepEqual(await opening({ 'bookings/b': job }), [['b', true, 'חיפה']]);
+  assert.deepEqual(await opening({ 'bookings/b': { ...job, open: false, cleanerId: 'q' } }), ['jobTakenMsg']);
+  assert.deepEqual(await opening({ 'bookings/b': { ...job, status: 'cancelled' } }), ['jobTakenMsg']);
+  assert.deepEqual(await opening({}), ['jobTakenMsg']);
+  assert.deepEqual(await opening({ 'bookings/b': { ...job, bookingDate: ymd(new Date(Date.now() - 86400000)) } }), ['urgentPastMsg']);
+  assert.deepEqual(await opening({ 'bookings/b': { ...job, open: false, cleanerId: 'p', status: 'confirmed' } }), ['tab bookings']);
+  assert.deepEqual(await opening({ 'bookings/b': job }, { is: 'down' }), ['stNoNet']);
+  // The window says what the press does, and whom it turns down — only when there is somebody.
+  const say = (b, bookings) => {
+    return run(compileTsx(`const out = (${cut(src, 'notTakenYet(pendingConfirmBooking) && (() => {', '\n                })()', 'what it says')}); return out;`, ts.ModuleKind.ESNext), {
+      h: (_t, props, ...kids) => kids.join(''), T: 'T', C: {}, notTakenYet: (x) => !!(x.boardUnclaimed || x.urgentUnclaimed), pendingConfirmBooking: b, incomingBks: bookings, requestsItDeclines, trNow: (k, p) => (p ? `${k}: ${p.who}` : k), formatJobDate: (x) => x, t: { clientWord: 'לקוח' },
+    });
+  };
+  const ask = { id: 'a', status: 'pending', open: false, cleanerId: 'p', clientUid: 'z', clientName: 'רותי', bookingDate: day, startTime: '11:00', hours: 2, origin: 'direct' };
+  assert.deepEqual(say({ ...job, id: 'b', boardUnclaimed: true }, []), ['takeJobNote']);
+  assert.deepEqual(say({ ...job, id: 'b', boardUnclaimed: true }, [ask, { ...ask, id: 'a2', startTime: '15:00' }]), ['takeJobNote', `takeDeclines: רותי, ${day} 11:00`]);
+  assert.deepEqual(say({ ...job, id: 'urgent_b', urgentUnclaimed: true }, [ask]), [`takeDeclines: רותי, ${day} 11:00`]);
+  assert.deepEqual(say({ ...job, id: 'urgent_b', urgentUnclaimed: true }, []), []);
+  // Her yes. An hour of hers that is blocked, or held by work, stops it; a request she never answered does not.
+  const lines = cut(src, 'const notTakenYet =', ';\n', 'not taken yet') + handler('app/profile.tsx', 'approveBooking') + handler('app/profile.tsx', 'claimAndConfirmBoard');
+  const yes = async (answer, { mine = [], busySlots = [] } = {}) => {
+    const log = [], CONFIRM_SENT = new Set();
+    await run(`${lines} return approveBooking;`, {
+      uid: 'p', db: {}, doc: () => ({}), getDoc: async () => ({ data: () => ({ busySlots }) }), within, SAVE_WAIT_MS: 25, slotIsPast: () => false, incomingBks: [], CONFIRM_SENT, SHOWN_PENDING: new Set(),
+      myBookingsAround: async () => mine.map((x, i) => ({ id: `m${i}`, data: () => ({ bookingDate: day, startTime: '11:00', hours: 2, cleanerId: 'p', ...x }) })),
+      bookingBusyWindow: bookingSlot.bookingBusyWindow ?? ((b) => ({ date: b.bookingDate, s: Number(b.startTime.slice(0, 2)) * 60, e: Number(b.startTime.slice(0, 2)) * 60 + b.hours * 60 })),
+      windowsOverlap: (a, b) => a.date === b.date && a.s < b.e && b.s < a.e, windowWithAskedHours: (w) => w, occupiesCleanerTime: (x) => x.status === 'confirmed',
+      takeBoardJob: async () => { if (answer instanceof Error) throw answer; return answer; }, fetchBookingDetails: async () => ({ address: 'הרצל 5, חיפה' }), approvedToCalendar: (b) => log.push(['calendar', b.status, b.address]),
+      logError: () => {}, trNow: (k) => k, Alert: sayTo(log), sayNotSaved: (e, other) => log.push(statusChange.notSavedText(e) || other), t: { overlapConfirmMsg: 'work', alreadyBookedThenMsg: 'blocked' },
+      setActiveTab: (x) => log.push(`tab ${x}`), setPendingConfirmBooking: () => log.push('closed'), setUrgentTakenByOther: (x) => log.push(`taken ${x}`),
+    })({ ...job, id: 'b', boardUnclaimed: true });
+    await soon();
+    return [log, CONFIRM_SENT.has('b')];
+  };
+  const taken = [['tab bookings', 'closed', ['calendar', 'confirmed', 'הרצל 5, חיפה']], true];
+  assert.deepEqual(await yes('his'), taken);
+  assert.deepEqual(await yes('his', { mine: [{ status: 'pending' }] }), taken);
+  assert.deepEqual(await yes('his', { mine: [{ status: 'confirmed' }] }), [['work'], false]);
+  assert.deepEqual(await yes('his', { busySlots: [{ date: day, s: 660, e: 720, p: 1 }] }), [['blocked'], false]);
+  // Somebody was quicker: the window says so itself, and stays. No answer: it stays, to press again.
+  assert.deepEqual(await yes('taken'), [['taken true'], false]);
+  assert.deepEqual(await yes(Object.assign(new Error('x'), { code: 'unavailable' })), [['stNoNet'], false]);
+  assert.deepEqual(await yes(new Error('JOB_PAST')), [['urgentPastMsg', 'closed'], false]);
 });
 
 test('an urgent request he took is his and the client hears of it once, also when the answer never came', async () => {
@@ -394,7 +473,7 @@ test('an urgent request he took is his and the client hears of it once, also whe
 });
 
 test('her own booking of the urgent request she is approving is not another job at that hour', async () => {
-  const src = handler('app/profile.tsx', 'approveBooking');
+  const src = cut(read('app/profile.tsx'), 'const notTakenYet =', ';\n', 'not taken yet') + handler('app/profile.tsx', 'approveBooking');
   const day = ymd(new Date(Date.now() + 2 * 86400000));
   const approve = async (held) => {
     const log = [];

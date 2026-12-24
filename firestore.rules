@@ -186,6 +186,14 @@ service cloud.firestore {
             || get(/databases/$(database)/documents/users/$(uid())).data.get('blocked', false) != true);
     }
 
+    // Has neither of the two blocked the other? Kept on the pair's own thread,
+    // `chats/{the two uids, sorted, joined by _}`, as the list `blockedBy` of
+    // whoever blocked. No thread, or one without the list, is no block.
+    function pairNotBlocked(other) {
+      let pair = /databases/$(database)/documents/chats/$(uid() < other ? uid() + '_' + other : other + '_' + uid());
+      return !exists(pair) || get(pair).data.get('blockedBy', []).size() == 0;
+    }
+
     // Which top-level keys is this write touching?
     function changed() {
       return request.resource.data.diff(resource.data).affectedKeys();
@@ -792,9 +800,12 @@ service cloud.firestore {
     // when the app was last open there, without which both are rung; `calendar`,
     // whether the app keeps that phone's calendar, so the site offers no second
     // event there.
+    // `webTokens`: every browser of hers, up to five, each 'phone:<token>' or
+    // 'computer:<token>', the newest last (24.12.2026). `webToken` alone was
+    // written over by each visit, so only the last browser opened ever rang.
     function pushTokenSane() {
       let d = request.resource.data;
-      return d.keys().hasOnly(['token', 'updatedAt', 'platform', 'webToken', 'webKind', 'calendar', 'appSeen'])
+      return d.keys().hasOnly(['token', 'updatedAt', 'platform', 'webToken', 'webKind', 'webTokens', 'calendar', 'appSeen'])
         && (!('token' in d) || (d.token is string
           && d.token.size() <= 220
           && d.token.matches('^Expo(nent)?PushToken\\[[^\\]]+\\]$')))
@@ -803,6 +814,11 @@ service cloud.firestore {
           && d.webToken.size() <= 4096
           && d.webToken.matches('^[A-Za-z0-9_:-]+$')))
         && d.get('webKind', 'phone') in ['phone', 'computer']
+        && (!('webTokens' in d) || (d.webTokens is list
+          && d.webTokens.size() >= 1
+          && d.webTokens.size() <= 5
+          && d.webTokens.join(' ').size() <= 8000
+          && d.webTokens.join(' ').matches('^(phone|computer):[A-Za-z0-9_:-]+( (phone|computer):[A-Za-z0-9_:-]+)*$')))
         && d.get('calendar', false) is bool
         && d.get('appSeen', '') is string
         && d.get('appSeen', '').size() <= 40
@@ -1619,10 +1635,11 @@ service cloud.firestore {
         ]);
       }
       // The before and after photos: pictures, and one more at a time, as the app
-      // adds them (the website only shows them). Any text passed, 900 KB of it
-      // (24.12.2026). No size of its own here: builds before 24.12.2026 save the
-      // camera's picture as it came, up to all a document can hold (1 MiB). Taking
-      // one off, and one that lies there from before, stand in nobody's way.
+      // adds them and, since 24.12.2026, the website too, in the same write of one
+      // field. Any text passed, 900 KB of it (24.12.2026). No size of its own here:
+      // builds before 24.12.2026 save the camera's picture as it came, up to all a
+      // document can hold (1 MiB). Taking one off, and one that lies there from
+      // before, stand in nobody's way.
       function sidePhotosSane(key) {
         let now = request.resource.data.get(key, []);
         let before = resource.data.get(key, []);
@@ -1957,7 +1974,8 @@ service cloud.firestore {
       // before what a write touches was worked out once and handed on), her
       // "end" about 260, a client's whole edit of a waiting request 249, an old
       // build's cancellation 296, a rating of a job still open 340, that
-      // approval 350, her other steps over 430. Creating: a job put back on the
+      // approval 350, her other steps over 430, taking a job off the board 480.
+      // Creating: a job put back on the
       // board 172, a new one 215, the next visit 205, an urgent claim 272; from
       // an account that never confirmed its address about 17 less, and at the
       // tightest 155. A provider's whole profile (users) about 140.
@@ -1970,19 +1988,23 @@ service cloud.firestore {
         || (isParty() && !bookingIsSettled() && livePartyWrite(changed()))
         // Rating and settling a job that is already over.
         || (isParty() && bookingIsSettled() && settledPartyWrite(changed()))
-        // A cleaner claiming an unheld job off the board. The destination is
+        // A cleaner taking an unheld job off the board. The destination is
         // pinned: a probe claimed one straight to `done`, and another claimed a
         // job somebody else was already holding, because neither the resulting
-        // status nor the current cleanerId was checked.
+        // status nor the current cleanerId was checked. Taking it approves it
+        // (24.12.2026); `pending` is what builds up to 261 write.
+        // Not between two who blocked one another: taking opens the home's
+        // address at once, and an installed build knows nothing of blocks.
         || (isOpenJob() && callerIsCleaner() && callerEmailConfirmed() && callerNotBlocked()
             && bookingClientUnchanged() && bookingMoneyUnchanged()
             && bookingOriginUnchanged(changed())
             && resource.data.get('cleanerId', '') == ''
             && onlyClaimsTheJob()
             && request.resource.data.get('cleanerId', '') == uid()
-            && request.resource.data.get('status', '') == 'pending'
+            && request.resource.data.get('status', '') in ['pending', 'confirmed']
             && request.resource.data.get('open', false) == false
-            && heldTextSane())
+            && heldTextSane()
+            && pairNotBlocked(resource.data.get('clientUid', '')))
         // The holder putting a board job back.
         || (releasesBoardJob() && bookingClientUnchanged() && bookingMoneyUnchanged());
 

@@ -116,7 +116,7 @@ import { trNow, isRtlNow, trLang } from '../lib/trNow';
 import { serviceLinesFor } from '../lib/serviceLines';
 import { claimPhone, releasePhone } from '../lib/accountChecks';
 import { isUrgentRequestLive, isUrgentRequestExpired, releasedByMe, urgentBookingId } from '../lib/urgentRequest';
-import { rejectionUpdate, occupiesCleanerTime, awaitsMyApproval, rejectionReleasesToBoard, busyFieldsOf } from '../lib/bookingActions';
+import { rejectionUpdate, occupiesCleanerTime, awaitsMyApproval, rejectionReleasesToBoard, busyFieldsOf, isBoardJobOfferable, requestsItDeclines } from '../lib/bookingActions';
 import { cityFromAddress } from '../lib/cityFromAddress';
 import { homeAddress, homeTown } from '../lib/homeTown';
 import { bookingOrigin, replacedByEdit } from '../lib/bookingOrigin';
@@ -132,6 +132,7 @@ import { hoursOver, statusLabel } from '../lib/statusPill';
 import { StatePill } from '../lib/StatePill';
 import { topInset } from '../lib/topInset';
 import { threadNames } from '../lib/sendChatLine';
+import { takeBoardJob } from '../lib/takeBoardJob';
 import { tellApproved } from '../lib/tellApproved';
 import { declineAsk } from '../lib/declineAsk';
 import { ROOMS, ROOM_HOURS, ROOMS_SERVICE, roomsOf, roomsField, roomsWords, type Rooms } from '../lib/rooms';
@@ -407,6 +408,12 @@ const NO_PAY_DETAILS = payFormOf(null);
 // מעקב הזמנות שכבר אושרו — מונע שליחת פוש/הודעת אישור פעמיים
 const CONFIRM_SENT = new Set<string>();
 /**
+ * On the approval sheet, and nobody's yet: an urgent request, or a job off the board
+ * (Ofek, 24.12.2026). Her yes takes it and approves it together; closing the sheet
+ * leaves it where it was.
+ */
+const notTakenYet = (b: any): boolean => !!(b?.urgentUnclaimed || b?.boardUnclaimed);
+/**
  * Only a request a client sent her directly may move to another time on
  * approval (firestore.rules cleanerReschedulesOnApproval). The panel showed for
  * every pending card: on a job taken off the board the write was refused with a
@@ -415,7 +422,7 @@ const CONFIRM_SENT = new Set<string>();
  * she believed she had moved it (audit 22.11.2026).
  */
 const canSuggestTime = (b: any): boolean =>
-  !!b && !b.urgentUnclaimed && !b.urgentReq && !b.urgentRequestId && bookingOrigin(b) === 'direct';
+  !!b && !notTakenYet(b) && !b.urgentReq && !b.urgentRequestId && bookingOrigin(b) === 'direct';
 
 const SERVICE_DETAIL: Record<string, string[]> = {
   'ניקיון רגיל': [
@@ -565,7 +572,7 @@ export default function ProfileScreen() {
       } },
     ]);
   };
-  const { tab, requestId, section, acceptReqId, confirmBookingId, openBookingId, edit } = useLocalSearchParams<{ tab?: string; requestId?: string; section?: string; acceptReqId?: string; confirmBookingId?: string; openBookingId?: string; edit?: string }>();
+  const { tab, requestId, section, acceptReqId, takeJobId, confirmBookingId, openBookingId, edit } = useLocalSearchParams<{ tab?: string; requestId?: string; section?: string; acceptReqId?: string; takeJobId?: string; confirmBookingId?: string; openBookingId?: string; edit?: string }>();
   const { t, lang, setLang, flipSide, isRTL } = useLanguage();
   const C = useAppColors();
   // How many rooms the home has, beside the hours wherever a job's facts are
@@ -748,11 +755,11 @@ export default function ProfileScreen() {
   // The booking on the confirm sheet stopped waiting: the client cancelled it,
   // or it was approved or turned down on another device. Close the sheet rather
   // than leave "אשר הזמנה" on a booking that can no longer be approved — the
-  // same as the home screen's new-booking popup (12.12.2026). An urgent request
-  // not yet claimed is not in incomingBks, and stays.
+  // same as the home screen's new-booking popup (12.12.2026). A job nobody
+  // has taken yet is not in incomingBks, and stays.
   useEffect(() => {
     setPendingConfirmBooking((cur: any) => {
-      if (!cur || cur.urgentUnclaimed) return cur;
+      if (!cur || notTakenYet(cur)) return cur;
       const live = incomingBks.find((b: any) => b.id === cur.id);
       if (live && live.status && live.status !== 'pending') return null;
       // Gone from her list altogether: a board job she handed back on another
@@ -878,6 +885,32 @@ export default function ProfileScreen() {
     })();
   }, [acceptReqId, askGone]);
 
+  // "קח את העבודה" on the board opens the same sheet (Ofek, 24.12.2026): the job is
+  // read as it is now, and nothing is written until she says yes there.
+  useEffect(() => {
+    if (!askGone || !takeJobId || autoAcceptedRef.current === takeJobId) return;
+    autoAcceptedRef.current = takeJobId;
+    (async () => {
+      try {
+        const snap = await within(SAVE_WAIT_MS, getDoc(doc(db, 'bookings', takeJobId)));
+        const d: any = snap.exists() ? shapeJob(snap.data()) : null;
+        setAcceptOverlay(false);
+        // Hers by now: in her bookings, and waiting for a yes there if an old build took it.
+        if (d && d.cleanerId === uid) { setActiveTab('bookings'); return; }
+        if (!d || d.cleanerId || d.open !== true || d.status !== 'pending') { Alert.alert('', trNow('jobTakenMsg')); return; }
+        if (!isBoardJobOfferable(d)) { Alert.alert('', trNow('urgentPastMsg')); return; }
+        setPendingConfirmBooking({ ...d, id: takeJobId, boardUnclaimed: true });
+      } catch (err: any) {
+        setAcceptOverlay(false);
+        // No longer readable: another provider holds it.
+        if (err?.code === 'permission-denied') { Alert.alert('', trNow('jobTakenMsg')); return; }
+        logError('profile:takeJob', err);
+        sayNotSaved(err, trNow('jobClaimError'));
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [takeJobId, askGone]);
+
   // מודאל אישור הזמנה — מוכרז כאן (לפני האפקטים שמשתמשים בו)
   const [pendingConfirmBooking, setPendingConfirmBooking] = useState<any>(null);
   // Her hours, for the visits of a regular cleaning she is asked to approve:
@@ -886,8 +919,8 @@ export default function ProfileScreen() {
 
   // מסך טעינה שמכסה את הפרופיל כשמגיעים מפוש דחוף — עד שמסך האישור נפתח
   // אתחול מיידי מ-acceptReqId — מונע פלאש של פריים אחד לפני שה-overlay נדלק
-  const [acceptOverlay, setAcceptOverlay] = useState(!!acceptReqId);
-  useEffect(() => { if (acceptReqId) setAcceptOverlay(true); }, [acceptReqId]);
+  const [acceptOverlay, setAcceptOverlay] = useState(!!(acceptReqId || takeJobId));
+  useEffect(() => { if (acceptReqId || takeJobId) setAcceptOverlay(true); }, [acceptReqId, takeJobId]);
   useEffect(() => { if (pendingConfirmBooking) setAcceptOverlay(false); }, [pendingConfirmBooking]);
   useEffect(() => {
     if (!acceptOverlay) return;
@@ -900,6 +933,14 @@ export default function ProfileScreen() {
   useEffect(() => {
     const pcb = pendingConfirmBooking;
     setUrgentTakenByOther(false);
+    // A job off the board, the same: another provider took it, or its client took it down.
+    if (pcb?.boardUnclaimed) {
+      return onSnapshot(doc(db, 'bookings', pcb.id), (snap) => {
+        const d: any = snap.data();
+        if (!d && snap.metadata.fromCache) return;   // the phone does not know yet
+        if (d?.cleanerId !== uid && (!d || d.cleanerId || d.open !== true || d.status !== 'pending')) setUrgentTakenByOther(true);
+      }, (err) => { if (err?.code === 'permission-denied') setUrgentTakenByOther(true); });
+    }
     // מנוי לכל הזמנה דחופה שעדיין לא אושרה על ידי המנקה (יש לה urgentRequestId)
     if (!pcb?.urgentRequestId || pcb?.status === 'confirmed') return;
     // באנר "נלקחה" רק אם מנקה אחר (לא אני) תפס. אם אני תפסתי — המסך ממילא נסגר.
@@ -2527,6 +2568,24 @@ export default function ProfileScreen() {
     } catch (_) {}
   };
 
+  // שני הצדדים סגורים (הלקוח הזמין, המנקה אישר) — ליומן המכשיר של המנקה
+  // Same treatment as the client side: say why it didn't work rather than
+  // dropping every failure on the floor.
+  const approvedToCalendar = (confirmed: any) => {
+    addBookingToCalendar(confirmed, { role: 'cleaner' })
+      .then(res => {
+        if (res === 'bad-slot' || res === 'no-id') {
+          logError('profile:calendarSlot', { id: confirmed.id, bookingDate: confirmed.bookingDate, startTime: confirmed.startTime, res });
+          return;
+        }
+        // No access: the card's own "add to calendar" button says so.
+        if (res === 'denied') return;
+        const msg = calendarSyncMessage(res);
+        if (msg) Alert.alert('', msg);
+      })
+      .catch(err => logError('profile:calendarAdd', err));
+  };
+
   // ─── Status display ───────────────────────────────────────────────────────────
   // One after the other: approved in a row on a slow line, two requests for one
   // hour both looked before either wrote (lib/crossing).
@@ -2556,10 +2615,10 @@ export default function ProfileScreen() {
           const [mine, own] = await within(SAVE_WAIT_MS, Promise.all([
             // The day either side too: a job tonight can run into tomorrow morning.
             myBookingsAround(uid, tDate),
-            // An urgent request is taken right here: the board and the website
-            // refuse one over hours she blocked in her work diary (`p`), this
-            // screen looked at her bookings only (simulation, 20.12.2026).
-            b?.urgentUnclaimed ? getDoc(doc(db, 'users', uid)) : null,
+            // An urgent request, and a job off the board, is taken right here: the
+            // board and the website refuse one over hours she blocked in her work
+            // diary (`p`), this screen looked at her bookings only (simulation, 20.12.2026).
+            notTakenYet(b) ? getDoc(doc(db, 'users', uid)) : null,
           ]));
           const win = bookingBusyWindow({ bookingDate: tDate, startTime: tTime, hours: b.hours });
           // The booking this very approval makes is not another job. An urgent request
@@ -2588,6 +2647,7 @@ export default function ProfileScreen() {
     if (b?.urgentUnclaimed && b?.urgentReq) {
       return claimAndConfirmUrgent(b.urgentReq);
     }
+    if (b?.boardUnclaimed) return claimAndConfirmBoard(b);
     // נעילה — אישור (כולל פוש/הודעה) ירוץ פעם אחת בלבד לכל הזמנה
     if (CONFIRM_SENT.has(b.id)) { setPendingConfirmBooking(null); return; }
     CONFIRM_SENT.add(b.id);
@@ -2600,21 +2660,7 @@ export default function ProfileScreen() {
       if (r === 'already') void tellApproved(b);
       const confirmed = { ...b, status: 'confirmed' };
       setIncomingBks(prev => prev.map(x => x.id === b.id ? { ...x, status: 'confirmed' } : x));
-      // שני הצדדים סגורים (הלקוח הזמין, המנקה אישר) — ליומן המכשיר של המנקה
-      // Same treatment as the client side: say why it didn't work rather than
-      // dropping every failure on the floor.
-      addBookingToCalendar(confirmed, { role: 'cleaner' })
-        .then(res => {
-          if (res === 'bad-slot' || res === 'no-id') {
-            logError('profile:calendarSlot', { id: b.id, bookingDate: confirmed.bookingDate, startTime: confirmed.startTime, res });
-            return;
-          }
-          // No access: the card's own "add to calendar" button says so.
-          if (res === 'denied') return;
-          const msg = calendarSyncMessage(res);
-          if (msg) Alert.alert('', msg);
-        })
-        .catch(err => logError('profile:calendarAdd', err));
+      approvedToCalendar(confirmed);
       setPendingConfirmBooking(null);
       setShowPendingTimeChange(false);
       // אחרי אישור — חזרה לפרופיל (רשימת ההזמנות), בלי שיקפוץ מסך אישור נוסף.
@@ -2885,6 +2931,40 @@ export default function ProfileScreen() {
       logError('profile:urgentClaim', err);
       sayNotSaved(err, t.acceptRequestError);
     }
+  };
+
+  // A job off the board: taken and approved by the same press (lib/takeBoardJob).
+  const claimAndConfirmBoard = async (b: any) => {
+    if (CONFIRM_SENT.has(b.id)) { setPendingConfirmBooking(null); return; }
+    CONFIRM_SENT.add(b.id);
+    try {
+      if (await takeBoardJob(b) === 'taken') {
+        CONFIRM_SENT.delete(b.id);
+        // The sheet says so itself, in red, with only "close" on it.
+        setUrgentTakenByOther(true);
+        return;
+      }
+      SHOWN_PENDING.add(b.id);
+      // The street is hers to read only now, and belongs in the calendar with it.
+      fetchBookingDetails(b.id).catch(() => ({}))
+        .then((d) => approvedToCalendar({ ...b, ...d, cleanerId: uid, open: false, status: 'confirmed' }));
+      incomingBks.forEach((x: any) => { if (x.status === 'pending') SHOWN_PENDING.add(x.id); });
+      setActiveTab('bookings');
+      setPendingConfirmBooking(null);
+    } catch (err: any) {
+      CONFIRM_SENT.delete(b.id);
+      if (err?.message === 'JOB_PAST') { Alert.alert('', trNow('urgentPastMsg')); setPendingConfirmBooking(null); return; }
+      logError('profile:takeJob', err);
+      sayNotSaved(err, trNow('jobClaimError'));
+    }
+  };
+
+  /** Off the approval sheet with nothing done. A job opened from the board leads back to the board. */
+  const closeApproval = () => {
+    const toBoard = !!pendingConfirmBooking?.boardUnclaimed;
+    setPendingConfirmBooking(null);
+    // Once the sheet has slid away: an iPhone drops a step taken under it.
+    if (toBoard) setTimeout(() => { if (router.canGoBack()) router.back(); else router.replace('/home'); }, 500);
   };
 
   const handleCancelBooking = (b: any) => {
@@ -3660,7 +3740,7 @@ export default function ProfileScreen() {
       {acceptOverlay && !pendingConfirmBooking && (
         <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 1000, elevation: 1000, backgroundColor: C.blueDark, alignItems: 'center', justifyContent: 'center', gap: 16 }}>
           <ActivityIndicator size="large" color="#fff" />
-          <T style={{ fontSize: 16, fontWeight: '900', color: '#fff' }}>{trNow('acceptingUrgent')}</T>
+          {!!acceptReqId && <T style={{ fontSize: 16, fontWeight: '900', color: '#fff' }}>{trNow('acceptingUrgent')}</T>}
         </View>
       )}
 
@@ -3669,7 +3749,7 @@ export default function ProfileScreen() {
         visible={!!pendingConfirmBooking}
         transparent={false}
         animationType="slide"
-        onRequestClose={() => setPendingConfirmBooking(null)}
+        onRequestClose={closeApproval}
       >
         {/* Dark clock and battery on this sheet's light header: the screen's
             white ones were invisible on it (25.11.2026). */}
@@ -3687,9 +3767,9 @@ export default function ProfileScreen() {
                   back button, and approve and turn down were the only two
                   (24.12.2026). The booking keeps waiting in the list. */}
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <HeaderButton label={trNow('closeBtn')} onDark={false} onPress={() => setPendingConfirmBooking(null)} />
+                <HeaderButton label={trNow('closeBtn')} onDark={false} onPress={closeApproval} />
                 <T style={{ flex: 1, fontSize: 16, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
-                  {trNow('newBookingAwaiting')}
+                  {trNow(pendingConfirmBooking?.boardUnclaimed ? 'takeJobTitle' : 'newBookingAwaiting')}
                 </T>
                 <View style={{ width: 72 }} />
               </View>
@@ -3736,6 +3816,17 @@ export default function ProfileScreen() {
                     </T>
                   </View>
                 </View>
+
+                {/* A job off the board: what the green button does. And, for that or an urgent
+                    request: whom it turns down — somebody who asked her for the same hours (24.12.2026). */}
+                {notTakenYet(pendingConfirmBooking) && (() => {
+                  const declines = requestsItDeclines(pendingConfirmBooking, incomingBks as any[]);
+                  const lines = [
+                    pendingConfirmBooking.boardUnclaimed ? trNow('takeJobNote') : '',
+                    declines.length ? trNow('takeDeclines', { who: declines.map((x: any) => `${x.clientName || t.clientWord}, ${[formatJobDate(String(x.bookingDate || '')), x.startTime].filter(Boolean).join(' ')}`).join('; ') }) : '',
+                  ].filter(Boolean);
+                  return lines.map((line, i) => <T key={i} style={{ fontSize: 13, color: C.textDark, marginHorizontal: 16, marginTop: 8, lineHeight: 19 }}>{line}</T>);
+                })()}
 
                 {/* A regular cleaning: what approving books for her (17.12.2026). */}
                 {isRecurring(pendingConfirmBooking.recurring) && !pendingConfirmBooking.seriesId && (
@@ -3956,10 +4047,10 @@ export default function ProfileScreen() {
                       <View style={{ paddingHorizontal: 12, paddingTop: 10, paddingBottom: keyboardOpen ? 8 : insets.bottom + 10, backgroundColor: C.white, borderTopWidth: 1, borderTopColor: C.blueBorder, gap: 8 }}>
                         {urgentTakenByOther && (
                           <View style={{ backgroundColor: '#FEF2F2', borderWidth: 1.5, borderColor: '#FCA5A5', borderRadius: 12, paddingVertical: 10, alignItems: 'center' }}>
-                            <T style={{ fontSize: 14, fontWeight: '900', color: '#DC2626' }}>{trNow('urgentTakenByOther')}</T>
+                            <T style={{ fontSize: 14, fontWeight: '900', color: '#DC2626', textAlign: 'center' }}>{trNow(pendingConfirmBooking?.boardUnclaimed ? 'jobTakenMsg' : 'urgentTakenByOther')}</T>
                           </View>
                         )}
-                        <TouchableOpacity style={{ ...BTN, backgroundColor: C.blue }} onPress={() => setPendingConfirmBooking(null)}>
+                        <TouchableOpacity style={{ ...BTN, backgroundColor: C.blue }} onPress={closeApproval}>
                           <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{(t as any).understoodClose ?? 'סגור'}</T>
                         </TouchableOpacity>
                       </View>
@@ -3972,7 +4063,7 @@ export default function ProfileScreen() {
                     onPress={() => handleConfirmBooking(pendingConfirmBooking)}
                   >
                     <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>
-                      {isRecurring(pendingConfirmBooking?.recurring) && !pendingConfirmBooking?.seriesId ? trNow('serApproveBtn') : t.approveBookingBtn}
+                      {isRecurring(pendingConfirmBooking?.recurring) && !pendingConfirmBooking?.seriesId ? trNow('serApproveBtn') : pendingConfirmBooking?.boardUnclaimed ? trNow('claimJobBtn') : t.approveBookingBtn}
                     </T>
                     {/* What "approve" books: the day and hour the client ordered, whatever stands in the panel above. */}
                     <T style={{ fontSize: 12, fontWeight: '700', color: '#fff', textAlign: 'center' }}>
@@ -3980,10 +4071,10 @@ export default function ProfileScreen() {
                     </T>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    style={{ ...BTN, flex: 1, backgroundColor: '#FEE2E2', borderWidth: 1.5, borderColor: '#FCA5A5' }}
+                    style={{ ...BTN, flex: 1, ...(pendingConfirmBooking?.boardUnclaimed ? { backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue } : { backgroundColor: '#FEE2E2', borderWidth: 1.5, borderColor: '#FCA5A5' }) }}
                     onPress={() => {
-                      // דחוף שעדיין לא נתפס — סגירה מיידית בלי אישור כפול (אין מה לבטל)
-                      if (pendingConfirmBooking?.urgentUnclaimed) { setPendingConfirmBooking(null); return; }
+                      // עוד לא נלקחה — סגירה מיידית בלי אישור כפול (אין מה לבטל)
+                      if (notTakenYet(pendingConfirmBooking)) { closeApproval(); return; }
                       const ask = declineAsk(pendingConfirmBooking, t);
                       Alert.alert(
                         ask.title,
@@ -3993,7 +4084,7 @@ export default function ProfileScreen() {
                         { text: ask.yes, style: 'destructive', onPress: async () => {
                           const pcb = pendingConfirmBooking;
                           // דחוף שעדיין לא נתפס — פשוט סוגרים; הבקשה נשארת פתוחה למנקים אחרים
-                          if (pcb?.urgentUnclaimed) { setPendingConfirmBooking(null); return; }
+                          if (notTakenYet(pcb)) { setPendingConfirmBooking(null); return; }
                           try {
                             // עבודה שהלקוח פרסם ללוח חוזרת ללוח ולא נמחקת —
                             // אותה החלטה כמו בצ'אט ובאתר. ראה lib/bookingActions.
@@ -4025,7 +4116,7 @@ export default function ProfileScreen() {
                       ]);
                     }}
                   >
-                    <T style={{ fontSize: 15, fontWeight: '800', color: '#EF4444', textAlign: 'center' }}>{t.rejectBtn}</T>
+                    <T style={{ fontSize: 15, fontWeight: '800', color: pendingConfirmBooking?.boardUnclaimed ? C.blue : '#EF4444', textAlign: 'center' }}>{pendingConfirmBooking?.boardUnclaimed ? t.closeBtn : t.rejectBtn}</T>
                   </TouchableOpacity>
                 </View>
                   );

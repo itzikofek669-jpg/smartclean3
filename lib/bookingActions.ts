@@ -1,4 +1,4 @@
-import { startDateOf, endDateOf, bookingHours } from './bookingSlot';
+import { startDateOf, endDateOf, bookingHours, requestsOverlap } from './bookingSlot';
 import { bookingOrigin } from './bookingOrigin';
 
 /**
@@ -7,13 +7,15 @@ import { bookingOrigin } from './bookingOrigin';
  * Three ways a cleaner ends up with a job, and they used to end differently:
  *
  *   • A client picks a cleaner    -> booking is `pending`, the cleaner approves.
- *   • A client posts urgent work  -> the cleaner claims, then approves.
- *   • A client posts a job        -> the cleaner claimed straight to `confirmed`.
+ *   • A client posts urgent work  -> the cleaner takes it, approved at once.
+ *   • A client posts a job        -> the same (Ofek, 24.12.2026).
  *
- * The third had no approval step at all, so the screen with the client's
- * address, the chat and the two buttons never appeared for it — a cleaner could
- * find themselves committed to a job without ever seeing that screen. All three
- * now stop at `pending` and wait for the same decision.
+ * Both that she takes herself are asked about first, with everything there is to
+ * know about the job on that question; her yes is the approval. For a while a
+ * job off the board stopped at `pending` and waited for a second yes: it held
+ * her hour and the client's job while nobody had agreed to anything. Builds up
+ * to 261 still take a board job that way, so what serves a job held like that
+ * (rejectionReleasesToBoard, pendingSlotMissed, occupiesCleanerTime) stays.
  *
  * The decisions live here, with no I/O, because the callers are a 3,000-line
  * screen and a chat screen and neither can be tested. See lib/resolveRole.ts and
@@ -35,10 +37,7 @@ export interface ClaimableBooking {
 }
 
 /**
- * The write that claims an open job off the board.
- *
- * `status` stays `pending` on purpose. It used to go straight to `confirmed`,
- * which is what removed the approval step for this route.
+ * The write that takes an open job off the board: hers, and approved.
  */
 export interface ClaimWrite {
   cleanerId: string;
@@ -50,9 +49,9 @@ export interface ClaimWrite {
 }
 
 export function claimUpdate(cleanerId: string, cleanerName: string, b?: ClaimableBooking): ClaimWrite {
-  const base: ClaimWrite = { cleanerId, cleanerName, open: false, status: 'pending' };
+  const base: ClaimWrite = { cleanerId, cleanerName, open: false, status: 'confirmed' };
   // A job posted to the board is written with no busyFrom/busyUntil, and those
-  // are the only fields toSlots publishes to `busySlots`. So a cleaner holding a
+  // are the only fields toSlots publishes to `busySlots`. So a cleaner with a
   // board job still showed a green "available now" dot to every client in both
   // products, and isAvailableNow ranked them as free. The window is knowable at
   // claim time; write it then.
@@ -103,6 +102,7 @@ export function busyFieldsOf(
   return win ? { busyFrom: win.from, busyUntil: win.until } : {};
 }
 
+// only for builds up to 261 (a claimed board job left waiting).
 /**
  * A booking waiting on me whose start time has already gone by.
  *
@@ -197,6 +197,7 @@ export function declinedByCleaner(
   return b?.status === 'cancelled' && b?.cancelledBy === 'cleaner' && b?.cancelledFrom === 'pending';
 }
 
+// only for builds up to 261: nobody holds a board job unapproved any more.
 /**
  * Does rejecting this booking put it back on the board rather than end it?
  *
@@ -292,8 +293,8 @@ const COMMITTED = ['confirmed', 'active', 'onway'];
 /**
  * Does this booking hold the cleaner's time?
  *
- * Not the same question as "is it confirmed". A job the cleaner claimed off the
- * board is `pending` until they approve it — but they claimed it, it is off the
+ * Not the same question as "is it confirmed". A job a build up to 261 claimed off
+ * the board is `pending` until they approve it — but they claimed it, it is off the
  * board, and nobody else can take it, so it holds their hour just as firmly as
  * a confirmed one. Leaving it out is what let the board keep offering them
  * overlapping work, and what would have let them approve a second job at the
@@ -334,6 +335,21 @@ export function occupiesCleanerTime(b: ClaimableBooking | null | undefined): boo
     && bookingOrigin(b) !== 'direct'
     && b.open !== true
     && !!b.cleanerId;
+}
+
+/**
+ * The requests of other clients that `job`, once it is hers, turns down: sent to
+ * her, not answered, over the same hours. They do not stop her from taking it
+ * (Ofek, 24.12.2026) — she is told of them before she does, and the notification
+ * server answers them after (worker/notify.js declineClashing). One of the same
+ * client's is answered quietly, so nothing is said of it.
+ */
+export function requestsItDeclines<T extends ClaimableBooking>(job: ClaimableBooking & { dateStr?: string }, hers: T[], now: Date = new Date()): T[] {
+  const at = (b: ClaimableBooking & { dateStr?: string }) => ({ date: String(b.bookingDate || b.dateStr || ''), startTime: b.startTime, hours: b.hours });
+  const want = at(job);
+  if (!want.date) return [];
+  return hers.filter((b) => b?.status === 'pending' && b.open !== true && b.id !== job.id && !!b.clientUid && b.clientUid !== job.clientUid
+    && !occupiesCleanerTime(b) && !slotHasPassed(b, now) && requestsOverlap(want, at(b)));
 }
 
 /**

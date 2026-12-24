@@ -9,6 +9,7 @@ import { sidePhotosOf } from '../.tsbuild/jobPhotoRoom.mjs';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
 import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
 import * as bookingActions from '../.tsbuild/bookingActions.mjs';
+import * as bookingOrigin from '../.tsbuild/bookingOrigin.mjs';
 import * as payWays from '../.tsbuild/payWays.mjs';
 import * as amounts from '../.tsbuild/bookingAmount.mjs';
 import { unansweredPast } from '../.tsbuild/bookingTabs.mjs';
@@ -181,7 +182,7 @@ test('who may call a job off: the client until "on my way", the provider up to i
   assert.equal(cancel('confirmed', false, { startTime: '06:00' }), false, 'its hours are over');
   // …and what the question says: a job off the board goes back to it.
   // One she has not approved is turned down, not called off (24.12.2026).
-  const { declineAsk } = loadLib('lib/declineAsk.ts', { './bookingActions': bookingActions });
+  const { declineAsk } = loadLib('lib/declineAsk.ts', { './bookingActions': bookingActions, './bookingOrigin': bookingOrigin });
   const asked = (role, b) => {
     let seen;
     screenPart(cut(profile, 'const handleCancelBooking = (b: any) => {', '\n  };\n', 'the cancel'), 'handleCancelBooking', {
@@ -196,6 +197,9 @@ test('who may call a job off: the client until "on my way", the provider up to i
   assert.deepEqual(asked('client', board), off(he.cancelConfirmMsg));
   assert.deepEqual(asked('client', job({ status: 'pending' })), off(he.cancelConfirmMsg));
   assert.deepEqual(asked('cleaner', job({ status: 'confirmed' })), off(he.cancelConfirmMsg));
+  // One off the board that she approved goes back there too, and counts as a cancellation (24.12.2026).
+  assert.deepEqual(asked('cleaner', { ...board, status: 'confirmed' }), off(he.cancelToBoardMsg));
+  assert.deepEqual(asked('client', { ...board, status: 'confirmed' }), off(he.cancelConfirmMsg));
   assert.deepEqual(asked('cleaner', job({ status: 'pending' })), down);
   for (const L of LANGS) assert.ok(translations[L].declineAskMsg && translations[L].wordBack, L);
   // …and so do the approval window and the strip in the chat.
@@ -208,7 +212,7 @@ test("a client's post that a provider has just taken is not called off from the 
     const said = [], wrote = [];
     let go;
     screenPart(cut(profile, 'const handleCancelBooking = (b: any) => {', '\n  };\n', 'the cancel'), 'handleCancelBooking', {
-      declineAsk: loadLib('lib/declineAsk.ts', { './bookingActions': bookingActions }).declineAsk,
+      declineAsk: loadLib('lib/declineAsk.ts', { './bookingActions': bookingActions, './bookingOrigin': bookingOrigin }).declineAsk,
       Alert: { alert: (title, body, keys) => { if (keys) go = keys[1].onPress; else said.push(body); } }, t: he, userRole: 'client', trNow: (k) => k, logError() {}, sayNotSaved: (e) => said.push(e.name),
       rejectionReleasesToBoard: () => false, rejectionUpdate: () => assert.fail('hers'), toStatus: (card_, write) => (now) => { if (now.status !== card_.status) throw Object.assign(new Error(), { name: 'BookingMovedError' }); return write; },
       changeBooking: async (_id, decide) => { const w = decide(live); if (w) wrote.push(w.status); return w ? 'written' : 'already'; },
