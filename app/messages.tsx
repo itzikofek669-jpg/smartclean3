@@ -31,8 +31,9 @@ import { notify } from '../lib/notify';
 import { SeriesApproveBox, useOwnBusyWindows } from '../lib/SeriesUI';
 import { isRecurring } from '../lib/recurringSeries';
 import { fetchDetailsWhenReadable } from '../lib/bookingDetails';
-import { shapeChat } from '../lib/docShape';
+import { shapeChat, shapeJob } from '../lib/docShape';
 import { roomsOf, roomsWords } from '../lib/rooms';
+import { settleWords } from '../lib/settleWords';
 // Firebase Storage לא נדרש — תמונות ואודיו נשמרים כ-base64 ב-Firestore
 import { pickPhotoUri } from '../lib/JobPhotos';
 import * as ImageManipulator from 'expo-image-manipulator';
@@ -152,7 +153,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
       query(collection(db, 'bookings'), where('cleanerId', '==', myUid)),
       snap => {
         const mine = snap.docs
-          .map(d => ({ ...(d.data() as any), id: d.id }))
+          .map(d => ({ ...(shapeJob(d.data()) as any), id: d.id }))
           .filter(b => b.clientUid === otherUid && awaitsMyApproval(b, myUid))
           .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
         const first = mine[0] ?? null;
@@ -634,7 +635,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                   return (
                     <View style={{ gap: 2 }}>
                       <T style={{ fontSize: 13, fontWeight: '800', color: '#1C1917', textAlign: 'right' }} numberOfLines={1}>
-                        {b.clientName || '—'} · {dmy(b.bookingDate)} {b.startTime || ''} · ₪{b.total ?? '—'}
+                        {b.clientName || t.clientWord} · {dmy(b.bookingDate)} {b.startTime || ''} · ₪{b.total ?? '—'}
                       </T>
                       {offHours}
                     </View>
@@ -656,12 +657,12 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                 return (
                   <View style={{ backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: C.blueBorder, paddingHorizontal: 10, paddingVertical: 6, gap: 1 }}>
                     <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <T style={{ fontSize: 14, fontWeight: '900', color: '#1C1917' }}>{b.clientName || '—'}</T>
+                      <T style={{ fontSize: 14, fontWeight: '900', color: '#1C1917' }}>{b.clientName || t.clientWord}</T>
                       <T style={{ fontSize: 15, fontWeight: '900', color: '#1D4ED8' }}>₪{b.total ?? '—'}</T>
                     </View>
                     {!!svc && <T style={{ fontSize: 13, color: '#1C1917', textAlign: 'right' }}>{svc}</T>}
                     <T style={{ fontSize: 13, color: '#44403C', textAlign: 'right' }}>
-                      {dmy(b.bookingDate)}  {b.startTime || '--:--'}  {b.hours ?? '—'} {t.hoursUnit}{rooms ? `  ${roomsWords(trLang()).tag(rooms)}` : ''}{pay ? `  ${pay}` : ''}
+                      {dmy(b.bookingDate)}  {b.startTime || '--:--'}  {b.hours ? settleWords(trLang()).hours(Number(b.hours)) : '—'}{rooms ? `  ${roomsWords(trLang()).tag(rooms)}` : ''}{pay ? `  ${pay}` : ''}
                     </T>
                     {/* As the approval screen on the profile: the town, then that the
                         address comes after the yes (Ofek, 12.12.2026 — here it said "—"). */}

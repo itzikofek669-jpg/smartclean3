@@ -1000,7 +1000,7 @@ export default function ProfileScreen() {
     // she was talking to went to this one, and on iOS it hid this screen.
     setChatOpen(false);
     setChatClientUid(clientUid);
-    setChatClientName(pendingConfirmBooking.clientName || t.clientWord);
+    setChatClientName(pendingConfirmBooking.clientName || '');
     const q = query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc'));
     let had = 0;
     pendingChatUnsubRef.current = onSnapshot(q, { includeMetadataChanges: true }, snap => {
@@ -1121,6 +1121,7 @@ export default function ProfileScreen() {
 
   // Chat from cleaner side
   const [chatClientUid, setChatClientUid] = useState('');
+  // Her client's own name, '' when he has none: what is here is written into the shared thread.
   const [chatClientName,setChatClientName]= useState('');
   const [chatMessages,  setChatMessages]  = useState<any[]>([]);
   const [chatDraft,     setChatDraft]     = useState({ to: '', text: '' });
@@ -1731,7 +1732,8 @@ export default function ProfileScreen() {
       );
       setPhotoB64(dataUrl);
     } catch (e: any) {
-      Alert.alert(t.error, e?.message || t.saveImageError);
+      // Only the too-large error is written for the reader; any other is the system's own, in English.
+      Alert.alert(t.error, e?.name === 'AvatarTooLargeError' ? e.message : t.saveImageError);
     } finally {
       setUploading(false);
     }
@@ -2148,7 +2150,7 @@ export default function ProfileScreen() {
   const openCleanerChat = (b: any) => {
     setChatMessages([]);
     setChatClientUid(b.clientUid);
-    setChatClientName(b.clientName || t.clientWord);
+    setChatClientName(b.clientName || '');
     setChatOpen(true);
   };
 
@@ -2205,7 +2207,7 @@ export default function ProfileScreen() {
         lastMessage: msg,
         lastMessageAt: new Date().toISOString(),
         lastSenderUid: uid,
-        participantNames: { [uid]: userName, [chatClientUid]: chatClientName },
+        participantNames: { [uid]: userName, ...(chatClientName ? { [chatClientUid]: chatClientName } : {}) },
         unreadBy: arrayUnion(chatClientUid), deletedFor: [],
       }, { merge: true });
       // push notification ללקוח
@@ -2261,7 +2263,7 @@ export default function ProfileScreen() {
         lastMessage: '📷',
         lastMessageAt: new Date().toISOString(),
         lastSenderUid: uid,
-        participantNames: { [uid]: userName, [chatClientUid]: chatClientName },
+        participantNames: { [uid]: userName, ...(chatClientName ? { [chatClientUid]: chatClientName } : {}) },
         unreadBy: arrayUnion(chatClientUid), deletedFor: [],
       }, { merge: true });
       void notify({ event: 'message', chatId });   // an image or a voice note rings like text
@@ -2803,8 +2805,9 @@ export default function ProfileScreen() {
       } else {
         Alert.alert(t.error, tt.pushNoTokenMsg ?? 'לא ניתן לקבל טוקן להתראות.');
       }
-    } catch (e: any) {
-      Alert.alert(t.error, e?.message || trNow('actionFailed'));
+    } catch (err) {
+      logError('profile:pushOn', err);
+      Alert.alert(t.error, trNow('actionFailed'));
     }
     setPushToggleLoading(false);
   };
@@ -2915,7 +2918,8 @@ export default function ProfileScreen() {
           tx.update(reqRef, { status: 'taken', takenBy: uid, takenByUid: uid, takenByName: cleanerName, takenAt: new Date().toISOString() });
           tx.set(bookingRef, {
             cleanerId: uid, cleanerName,
-            clientUid: req.clientUid, clientName: req.clientName,
+            // Stored in Hebrew when he has no name: the builds already installed print it as it is (lib/docShape reads it as none).
+            clientUid: req.clientUid, clientName: req.clientName || 'לקוח',
             hours, payment: req.paymentMethod, paymentStatus: `awaiting_${req.paymentMethod}`,
             total: req.total, addrCity: req.addrCity || cityFromAddress(req.address || '', CITY_COORDS),
             origin: 'urgent',
@@ -3283,13 +3287,13 @@ export default function ProfileScreen() {
                 <View style={{ flexDirection: row, alignItems: 'center', gap: 8, flex: 1 }}>
                   <View style={{ flex: 1 }}>
                     <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, textAlign: align }}>{keys.map((k: string) => t.types[k] || k).join(', ') || '—'}</T>
-                    <T style={{ fontSize: 12, color: C.textSub, textAlign: align }}>{(t as any).withCleanerLabel ?? 'עם'} {(forCleaner ? b.clientName : b.cleanerName) || '—'}</T>
+                    <T style={{ fontSize: 12, color: C.textSub, textAlign: align }}>{(t as any).withCleanerLabel ?? 'עם'} {forCleaner || b.cleanerName || b.cleanerId ? personName : '—'}</T>
                   </View>
                 </View>
                 <View style={getStatusStyle(st)}><T style={getStatusTextStyle(st)}>{unanswered ? trNow('reqExpired') : getStatusLabel(st)}</T></View>
               </View>
               <T style={{ fontSize: 13, color: C.textSub, textAlign: align, writingDirection: isRTL ? 'rtl' : 'ltr' }}>
-                {b.bookingDate ? formatJobDate(String(b.bookingDate)) : '—'} {(t as any).atHour ?? 'בשעה'} {b.startTime || '--:--'}   {hours} {t.hoursUnit}{roomsTagOf(b) ? `   ${roomsTagOf(b)}` : ''}
+                {b.bookingDate ? formatJobDate(String(b.bookingDate)) : '—'} {(t as any).atHour ?? 'בשעה'} {b.startTime || '--:--'}   {hours ? settleWords(lang).hours(Number(hours)) : '—'}{roomsTagOf(b) ? `   ${roomsTagOf(b)}` : ''}
               </T>
               {b.address ? <T style={{ fontSize: 13, color: C.textSub, textAlign: align, writingDirection: isRTL ? 'rtl' : 'ltr' }}>{addressText(b.address, trLang())}</T> : null}
               <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, textAlign: align }}>₪{total}</T>
@@ -3351,7 +3355,7 @@ export default function ProfileScreen() {
           {/* שעות + תשלום + סטטוס */}
           <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6 }}>
             <View style={s.detailPill}>
-              <T style={s.detailPillText}>{hours} {t.hoursUnit}</T>
+              <T style={s.detailPillText}>{hours ? settleWords(lang).hours(Number(hours)) : '—'}</T>
             </View>
             {!!roomsTagOf(b) && (
               <View style={s.detailPill}>
@@ -3769,11 +3773,11 @@ export default function ProfileScreen() {
                 {/* ─── כרטיס הזמנה קומפקטי ─── */}
                 <View style={{ backgroundColor: C.blueLight, marginHorizontal: 12, marginTop: 10, borderRadius: 16, padding: 14, gap: 6, borderWidth: 1.5, borderColor: C.blueBorder }}>
                   <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <T style={{ fontSize: 15, fontWeight: '900', color: C.textDark }}>{pendingConfirmBooking.clientName}</T>
+                    <T style={{ fontSize: 15, fontWeight: '900', color: C.textDark }}>{pendingConfirmBooking.clientName || t.clientWord}</T>
                     <T style={{ fontSize: 16, fontWeight: '900', color: C.blue }}>₪{pendingConfirmBooking.total}</T>
                   </View>
                   {pendingConfirmBooking.address
-                    ? <T style={{ fontSize: 13, color: C.textDark }}>{cityOf(t, pendingConfirmBooking.address)}</T>
+                    ? <T style={{ fontSize: 13, color: C.textDark }}>{addressText(pendingConfirmBooking.address, trLang())}</T>
                     : <T style={{ fontSize: 13, color: C.textDark }}>{pendingConfirmBooking.addrCity ? `${cityOf(t, pendingConfirmBooking.addrCity)}\n` : ''}<T style={{ fontSize: 12, color: C.textMid }}>{t.addressAfterApproval}</T></T>}
                   {(pendingConfirmBooking.notes || pendingConfirmBooking.publicNotes) ? <T style={{ fontSize: 13, color: C.textDark, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>{pendingConfirmBooking.notes || pendingConfirmBooking.publicNotes}</T> : null}
                   {/* Outside the days or hours she set — a booking from a build older
@@ -3795,7 +3799,7 @@ export default function ProfileScreen() {
                   })()}
                   <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 10 }}>
                     <T style={{ fontSize: 12, color: C.textSub }}>{formatJobDate(String(pendingConfirmBooking.bookingDate || ''))}  {pendingConfirmBooking.startTime}</T>
-                    <T style={{ fontSize: 12, color: C.textSub }}>{pendingConfirmBooking.hours} {t.hoursUnit}</T>
+                    <T style={{ fontSize: 12, color: C.textSub }}>{pendingConfirmBooking.hours ? settleWords(lang).hours(Number(pendingConfirmBooking.hours)) : '—'}</T>
                     {!!roomsTagOf(pendingConfirmBooking) && <T style={{ fontSize: 12, color: C.textSub }}>{roomsTagOf(pendingConfirmBooking)}</T>}
                     <T style={{ fontSize: 12, color: C.textSub }}>
                       {pendingConfirmBooking.payment === 'bit' ? t.payBit : pendingConfirmBooking.payment === 'cash' ? t.payCash : pendingConfirmBooking.payment === 'paybox' ? t.payPaybox : pendingConfirmBooking.payment === 'bank' ? t.payBank : pendingConfirmBooking.payment === 'card' ? t.payCard : pendingConfirmBooking.payment}
@@ -4151,7 +4155,7 @@ export default function ProfileScreen() {
 
                     {/* שעות + תשלום */}
                     <View style={{ flexDirection: 'row-reverse', gap: 16, flexWrap: 'wrap' }}>
-                      <T style={{ fontSize: 15, fontWeight: '700', color: C.textDark }}>{b.hours} {t.hoursUnit}</T>
+                      <T style={{ fontSize: 15, fontWeight: '700', color: C.textDark }}>{b.hours ? settleWords(lang).hours(Number(b.hours)) : '—'}</T>
                       {!!roomsTagOf(b) && <T style={{ fontSize: 15, fontWeight: '700', color: C.textDark }}>{roomsTagOf(b)}</T>}
                       <T style={{ fontSize: 15, fontWeight: '700', color: C.textDark }}>
                         {b.payment === 'bit' ? t.payBit : b.payment === 'cash' ? t.payCash : b.payment === 'paybox' ? t.payPaybox : b.payment === 'bank' ? t.payBank : b.payment === 'card' ? t.payCard : b.payment}
@@ -4210,7 +4214,7 @@ export default function ProfileScreen() {
                 {/* כרטיס פרטים */}
                 <View style={{ backgroundColor: C.blueLight, borderRadius: 16, padding: 18, gap: 13 }}>
                   <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
-                    <T style={{ fontSize: 18, fontWeight: '900', color: C.textDark }}>{confirmedBookingView.clientName}</T>
+                    <T style={{ fontSize: 18, fontWeight: '900', color: C.textDark }}>{confirmedBookingView.clientName || t.clientWord}</T>
                   </View>
                   <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
                     <T style={{ fontSize: 16, color: C.textDark, flex: 1, lineHeight: 22 }}>{addressText(confirmedBookingView.address, trLang())}</T>
@@ -4220,7 +4224,7 @@ export default function ProfileScreen() {
                     <T style={{ fontSize: 17, fontWeight: '700', color: C.textDark }}>{confirmedBookingView.startTime}</T>
                   </View>
                   <View style={{ flexDirection: 'row-reverse', gap: 20, flexWrap: 'wrap' }}>
-                    <T style={{ fontSize: 16, fontWeight: '700', color: C.textDark }}>{confirmedBookingView.hours} {t.hoursUnit}</T>
+                    <T style={{ fontSize: 16, fontWeight: '700', color: C.textDark }}>{confirmedBookingView.hours ? settleWords(lang).hours(Number(confirmedBookingView.hours)) : '—'}</T>
                     {!!roomsTagOf(confirmedBookingView) && <T style={{ fontSize: 16, fontWeight: '700', color: C.textDark }}>{roomsTagOf(confirmedBookingView)}</T>}
                     <T style={{ fontSize: 16, fontWeight: '700', color: C.textDark }}>
                       {confirmedBookingView.payment === 'bit' ? t.payBit : confirmedBookingView.payment === 'cash' ? t.payCash : confirmedBookingView.payment === 'paybox' ? t.payPaybox : confirmedBookingView.payment === 'bank' ? t.payBank : confirmedBookingView.payment === 'card' ? t.payCard : confirmedBookingView.payment}
@@ -4564,13 +4568,13 @@ export default function ProfileScreen() {
                             {receivedAt ? <T style={{ fontSize: 10, color: '#9CA3AF' }}>{t.receivedAtLabel}{receivedAt}</T> : null}
                           </View>
                         </View>
-                        <T style={{ fontSize: 14, color: C.textDark, fontWeight: '700' }}>{req.clientName}</T>
+                        <T style={{ fontSize: 14, color: C.textDark, fontWeight: '700' }}>{req.clientName || t.clientWord}</T>
                         <T style={{ fontSize: 13, color: C.textDark }}>{(req.address ? addressText(req.address, trLang()) : '') || cityOf(t, req.addrCity)}</T>
                         {req.publicNotes ? <T style={{ fontSize: 13, color: C.textDark, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>{req.publicNotes}</T> : null}
                         {/* Wraps: a fourth fact (the rooms) no longer fits one line in every language. */}
                         <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 12 }}>
                           <T style={{ fontSize: 12, color: C.textSub }}>{urgentDayLabel(req)} {req.startTime}</T>
-                          <T style={{ fontSize: 12, color: C.textSub }}>{req.hours} {t.hoursUnit}</T>
+                          <T style={{ fontSize: 12, color: C.textSub }}>{req.hours ? settleWords(lang).hours(Number(req.hours)) : '—'}</T>
                           {!!roomsTagOf(req) && <T style={{ fontSize: 12, color: C.textSub }}>{roomsTagOf(req)}</T>}
                           <T style={{ fontSize: 12, color: C.textSub }}>₪{req.total}</T>
                         </View>
@@ -4664,7 +4668,7 @@ export default function ProfileScreen() {
                         {dayBks.map((b: any, bi: number) => (
                           <View key={bi} style={[s.scheduleBlock, { backgroundColor: b.status === 'active' ? '#D1FAE5' : b.status === 'confirmed' ? '#EDE9FE' : C.blueLight }]}>
                             <T style={{ fontSize: 8, color: C.textDark, fontWeight: '700' }}>{b.startTime || '?'}</T>
-                            <T style={{ fontSize: 7, color: C.textSub }} numberOfLines={1}>{String(b.clientName || '').split(' ')[0]}</T>
+                            <T style={{ fontSize: 7, color: C.textSub }} numberOfLines={1}>{String(b.clientName || t.clientWord).split(' ')[0]}</T>
                           </View>
                         ))}
                       </View>
@@ -4900,7 +4904,7 @@ export default function ProfileScreen() {
           <View style={{ backgroundColor: C.blue, paddingTop: insets.top }}>
             <View style={s.header}>
               <HeaderButton label={trNow('wordBack')} onPress={() => { setChatOpen(false); if (chatUnsubRef.current) chatUnsubRef.current(); }} />
-              <T style={s.headerTitle}>{chatClientName}</T>
+              <T style={s.headerTitle}>{chatClientName || t.clientWord}</T>
               <View style={{ width: 72 }} />
             </View>
           </View>
@@ -5039,7 +5043,7 @@ export default function ProfileScreen() {
                     <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark }}>{t.insuranceNameLabel}: {userName}</T>
                     <T style={{ fontSize: 13, color: C.textSub }}>{t.insurancePhoneLabel}: {userPhone || '—'}</T>
                     {bookings[0] && (
-                      <T style={{ fontSize: 13, color: C.textSub }}>{t.insuranceBookingLabel}: {bookings[0].cleanerName} • {bookings[0].bookingDate ? String(bookings[0].bookingDate).split('-').reverse().join('/') : ''}</T>
+                      <T style={{ fontSize: 13, color: C.textSub }}>{t.insuranceBookingLabel}: {bookings[0].cleanerName || t.cleanerLabel} • {bookings[0].bookingDate ? String(bookings[0].bookingDate).split('-').reverse().join('/') : ''}</T>
                     )}
                   </View>
                   <View style={{ gap: 6 }}>

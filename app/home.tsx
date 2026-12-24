@@ -1410,6 +1410,7 @@ function ReviewsModal({ cleaner, visible, onClose }: any) {
  * client. See lib/cleanerTraits.ts.
  */
 function CleanerTraitsSection({ cleaner, s, t }: any) {
+  const { lang } = useLanguage();
   const languages = normalizeLanguages(cleaner?.languages);
   // From the `availability` map the profile screen writes — the single place a
   // cleaner sets their days. A parallel `workDays` array briefly existed and was
@@ -1417,7 +1418,8 @@ function CleanerTraitsSection({ cleaner, s, t }: any) {
   // The visitor's list (lib/publicData) carries her days, not her week.
   const workDays  = cleaner?.isPublic ? (Array.isArray(cleaner.workDays) ? cleaner.workDays : []) : workDaysFromAvailability(cleaner?.availability);
   const place     = cleaner?.cleanerAddress || cleaner?.city;
-  const cityLabel = place ? cityOf(t, place) : '';
+  // A whole address line too: the town in it, and the floor, in the reader's language (24.12.2026).
+  const cityLabel = place ? addressText(cityOf(t, place), lang) : '';
   const distance  = Number(cleaner?.maxDistance) || 0;
   // Absent means mobile: cleaners predating the flag all travelled to clients.
   const isMobile  = cleaner?.isMobile;
@@ -3528,7 +3530,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       // she may no longer read the booking itself. See lib/bookingDetails.
       const bookingRef = doc(collection(db, 'bookings'));
       const booking = {
-        cleanerId: cleaner.id, cleanerName: cleaner.name,
+        cleanerId: cleaner.id, cleanerName: cleaner.storedName ?? cleaner.name,
         clientUid, clientName, hours, payment, paymentStatus, total,
         addrCity: placeForCleaner, addrPrivate,
         // Client picked this cleaner by name — no advert behind it, so no
@@ -3904,7 +3906,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               <View style={{ height: 1, backgroundColor: C.blueLight }} />
               <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
                 <T style={{ color: '#6B7280', fontSize: 13 }}>{(t as any).hoursLabel ?? t.hoursUnit}</T>
-                <T style={{ fontWeight: '800', color: '#1C1917', fontSize: 13 }}>{bookedDetails.hours} {t.hoursUnit}</T>
+                <T style={{ fontWeight: '800', color: '#1C1917', fontSize: 13 }}>{settleWords(lang).hours(bookedDetails.hours)}</T>
               </View>
               <View style={{ height: 1, backgroundColor: C.blueLight }} />
               <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
@@ -4004,7 +4006,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               <View style={{ height: 1, backgroundColor: '#D1FAE5' }} />
               <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
                 <T style={{ fontSize: 13, color: '#6B7280' }}>{(t as any).hoursLabel ?? t.hoursUnit}</T>
-                <T style={{ fontSize: 13.5, fontWeight: '800', color: '#065F46' }}>{bookedDetails.hours} {t.hoursUnit}</T>
+                <T style={{ fontSize: 13.5, fontWeight: '800', color: '#065F46' }}>{settleWords(lang).hours(bookedDetails.hours)}</T>
               </View>
               <View style={{ height: 1, backgroundColor: '#D1FAE5' }} />
               <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -4480,7 +4482,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
           lastMessage: msg,
           lastMessageAt: new Date().toISOString(),
           lastSenderUid: clientUid,
-          participantNames: { [clientUid]: 'לקוח', [otherUid]: cleaner.name },
+          participantNames: { [clientUid]: 'לקוח', [otherUid]: cleaner.storedName ?? cleaner.name },
           unreadBy: arrayUnion(otherUid), deletedFor: [],
         }, { merge: true });
       } catch (err) { logError('home:write', err); }
@@ -4489,7 +4491,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
         const clientDoc = await getDoc(doc(db, 'users', clientUid));
         const clientName = clientDoc.data()?.name || 'לקוח';
         await setDoc(doc(db, 'chats', chatId), {
-          participantNames: { [clientUid]: clientName, [otherUid]: cleaner.name },
+          participantNames: { [clientUid]: clientName, [otherUid]: cleaner.storedName ?? cleaner.name },
         }, { merge: true });
         // דרך שרת ההתראות: הוא בודק שהשולח בשיחה, כותב את הנוסח, ולא שולח למי
         // שכבר נמצא בצ'אט הזה. ראה lib/notify ו-lib/chatPresence.
@@ -5067,7 +5069,7 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
                   <View key={b.id} style={{ backgroundColor: C.white, borderRadius: 18, padding: 16, borderWidth: 1.5, borderColor: C.blueBorder, gap: 10, elevation: 2, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 6 }}>
                     {/* שורת כותרת + סטטוס + כפתור הסרה מהרשימה */}
                     <View style={{ flexDirection: row, flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                      <T style={{ fontSize: 16, fontWeight: '900', color: C.textDark, flexGrow: 1, flexShrink: 1, flexBasis: 100, textAlign: align }}>{b.cleanerName}</T>
+                      <T style={{ fontSize: 16, fontWeight: '900', color: C.textDark, flexGrow: 1, flexShrink: 1, flexBasis: 100, textAlign: align }}>{b.cleanerName || t.cleanerLabel}</T>
                       <View style={{ flexDirection: row, alignItems: 'center', gap: 8 }}>
                         <View style={{ backgroundColor: statusBg, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 }}>
                           <T style={{ fontSize: 11, fontWeight: '700', color: statusColor }}>{statusLabel}</T>
@@ -5094,7 +5096,7 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
                           language the line ran backwards — "17:00 · 22/11 📅" (audit 22.11.2026). */}
                       {isRtlNow() ? '' : '\u200E'}{formatJobDate(String(b.bookingDate || b.createdAt?.split('T')[0] || ''))}
                       {b.startTime ? ` ${(t as any).atHour ?? 'בשעה'} ${b.startTime}` : ''}
-                      {b.hours ? `   ${b.hours} ${t.hoursUnit}` : ''}
+                      {b.hours ? `   ${settleWords(trLang()).hours(Number(b.hours))}` : ''}
                     </T>
                     {/* הכתובת בתחילת השורה והמחיר בסופה, כמו באתר */}
                     <View style={{ flexDirection: row, alignItems: 'center', gap: 10 }}>
@@ -6273,7 +6275,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           // shows the name while the sheet is open.
           // החלון סגור (חזרו למסך הראשי אחרי השליחה): ההודעה מגיעה בפוש ובפופאפ
           // האישור, ופתיחה חוזרת מראה טופס חדש — לא כרטיס "נמצא".
-          setUrgentFoundName(urgentSheetOpen.current ? (d.takenByName || t.cleanerLabel || 'נותן שירות') : '');
+          // Read as the lists read it (lib/docShape): the word saved for a provider with no name is no name.
+          setUrgentFoundName(urgentSheetOpen.current ? (shapeJob(d).takenByName || t.cleanerLabel || 'נותן שירות') : '');
           setUrgentFoundUid(String(d.takenByUid || d.takenBy || ''));
           setUrgentStill(false);
           setUrgentWaiting(false);
@@ -7117,7 +7120,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // מסמך שכל מחובר יכול לקרוא. ראה lib/bookingDetails.
     const job = {
       open: true, cleanerId: '', cleanerName: '',
-      clientUid: uid, clientName: b?.clientName || '',
+      // The word for no name, as a new booking stores it: the builds already installed print it as it is.
+      clientUid: uid, clientName: b?.clientName || 'לקוח',
       serviceTypes: types, serviceType: types.join(' + '),
       // As first agreed, not as extended on the day (lib/bookingAmount).
       bookingDate: String(b?.bookingDate || ''), startTime: String(b?.startTime || ''), hours: Number(termsBeforeExtension(b).hours) || 2,
@@ -7945,7 +7949,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             if (kind === 'same' || (kind === 'cache' && snap.empty)) return;
             const fromServer = kind !== 'cache';
             if (fromServer) heard = true;
-            const all = snap.docs.map(d => ({ ...(d.data() as any), id: d.id }));
+            const all = snap.docs.map(d => ({ ...(shapeJob(d.data()) as any), id: d.id }));
             const released = kind === 'news' ? heldGone(held, all) : [];
             held = heldJobs(all);
             released.forEach(id => {
@@ -8359,7 +8363,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     router.push({ pathname: '/messages', params: {
       openChatId: [me, clientUid].sort().join('_'),
       openOtherUid: clientUid,
-      openOtherName: clientName || ((t as any).clientWord ?? 'לקוח'),
+      // No word in place of a name: what goes here is saved in the thread, and stops the look for the real one.
+      openOtherName: clientName || '',
     } });
   };
   const claimingRef = useRef(false);
@@ -9055,8 +9060,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         const coords = getCoordsForCleaner(data);
         return {
           id: d.id,
-          name:       data.name        || 'נותן שירות',
-          initials:   (data.name || 'מ').split(' ').map((w: string) => w[0]).join('').slice(0, 2),
+          name:       data.name        || trNow('cleanerLabel'),
+          // What a booking and a thread keep for her: with no name, the Hebrew word every
+          // reader takes for none (lib/docShape), never the label of this screen's language.
+          storedName: data.name        || 'נותן שירות',
+          initials:   (data.name || trNow('cleanerLabel')).split(' ').map((w: string) => w[0]).join('').slice(0, 2),
           city:       data.city        || '',
           // כמו באתר: השדה region אם קיים, אחרת אזור אמיתי מתוך workAreas.
           // קודם נלקח האיבר הראשון של workAreas ואם הוא היה שם עיר הוא הפך
@@ -10084,7 +10092,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                       {!!statusWord && <View style={s.nextJobStatus}><T style={s.nextJobStatusText}>{statusWord}</T></View>}
                     </View>
                     {/* The rooms after the hours, as on her other views of a booking (21.12.2026). */}
-                    <T style={s.nextJobWhen}>{isRtlNow() ? '' : '\u200E'}{dayLabel} · {n.startTime}{n.hours ? ` · ${n.hours} ${(t as any).hoursUnit ?? 'שעות'}` : ''}{roomsOf(n.rooms) ? ` · ${roomsWords(lang).tag(roomsOf(n.rooms)!)}` : ''}</T>
+                    <T style={s.nextJobWhen}>{isRtlNow() ? '' : '\u200E'}{dayLabel} · {n.startTime}{n.hours ? ` · ${settleWords(lang).hours(Number(n.hours))}` : ''}{roomsOf(n.rooms) ? ` · ${roomsWords(lang).tag(roomsOf(n.rooms)!)}` : ''}</T>
                     <T style={s.nextJobWhat} numberOfLines={2}>{[svcName, place, n.clientName].filter(Boolean).join(' · ')}</T>
                     <T style={s.nextJobOpen}>{(t as any).nextJobOpen ?? 'לפרטי ההזמנה ←'}</T>
                   </TouchableOpacity>
@@ -10194,7 +10202,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                     <View style={{ marginTop: 7, gap: 5 }}>
                       <View style={s.jobFactRow}>
                         {!!dateStr && <View style={s.jobFact}><T style={s.jobFactText}>{'\u200E'}{formatJobDate(dateStr).replace(/\/\d{4}$/, '')}{timeStr ? ` · ${timeStr}` : ''}</T></View>}
-                        {!!j.hours && <View style={s.jobFact}><T style={s.jobFactText}>{j.hours} {(t as any).hoursUnit ?? 'שעות'}</T></View>}
+                        {!!j.hours && <View style={s.jobFact}><T style={s.jobFactText}>{settleWords(lang).hours(Number(j.hours))}</T></View>}
                         {/* How many rooms, when the client said (21.12.2026). */}
                         {!!roomsOf(j.rooms) && <View style={s.jobFact}><T style={s.jobFactText}>{roomsWords(lang).tag(roomsOf(j.rooms)!)}</T></View>}
                         {/* A regular cleaning: taking it means every visit (17.12.2026). */}
@@ -10620,7 +10628,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               return (
                 <>
                   <T style={{ fontSize: 15, color: C.textDark, lineHeight: 24, textAlign: 'right', marginBottom: pics.length || urgentPopupReq.publicNotes ? 10 : 18 }}>
-                    {formatJobDate(String(urgentPopupReq.dateStr || ''))} {urgentPopupReq.startTime || ''}{svc ? `${'\n'}${svc}` : ''}{'\n'}{(urgentPopupReq.address ? addressText(urgentPopupReq.address, trLang()) : '') || cityOf(t, urgentPopupReq.addrCity)}{'\n'}{roomsOf(urgentPopupReq.rooms) ? `${roomsWords(lang).tag(roomsOf(urgentPopupReq.rooms)!)} · ` : ''}{urgentPopupReq.hours || ''} {t.hoursUnit} · ₪{urgentPopupReq.total || ''}
+                    {formatJobDate(String(urgentPopupReq.dateStr || ''))} {urgentPopupReq.startTime || ''}{svc ? `${'\n'}${svc}` : ''}{'\n'}{(urgentPopupReq.address ? addressText(urgentPopupReq.address, trLang()) : '') || cityOf(t, urgentPopupReq.addrCity)}{'\n'}{roomsOf(urgentPopupReq.rooms) ? `${roomsWords(lang).tag(roomsOf(urgentPopupReq.rooms)!)} · ` : ''}{urgentPopupReq.hours ? `${settleWords(lang).hours(Number(urgentPopupReq.hours))} · ` : ''}₪{urgentPopupReq.total || ''}
                   </T>
                   {/* What the client wrote with the request — it may decide whether she takes it. */}
                   {!!urgentPopupReq.publicNotes && (
@@ -10677,7 +10685,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                   {!!svc && <T style={{ fontSize: 14, color: C.textDark, textAlign: 'right' }}>{svc}</T>}
                   {(!!b.bookingDate || !!b.startTime) && <T style={{ fontSize: 14, color: C.textDark, textAlign: 'right' }}>{b.bookingDate ? formatJobDate(String(b.bookingDate)) : ''}{b.startTime ? ` · ${b.startTime}` : ''}</T>}
                   {/* Rooms before the hours, when the client said (21.12.2026): "3 חדרים · 3 שעות". */}
-                  {!!b.hours && <T style={{ fontSize: 14, color: C.textDark, textAlign: 'right' }}>{roomsOf(b.rooms) ? `${roomsWords(lang).tag(roomsOf(b.rooms)!)} · ` : ''}{b.hours} {t.hoursUnit || 'שעות'}</T>}
+                  {!!b.hours && <T style={{ fontSize: 14, color: C.textDark, textAlign: 'right' }}>{roomsOf(b.rooms) ? `${roomsWords(lang).tag(roomsOf(b.rooms)!)} · ` : ''}{settleWords(lang).hours(Number(b.hours))}</T>}
                   {!!(b.address || b.addrCity) && <T style={{ fontSize: 14, color: C.textDark, textAlign: 'right' }}>{(b.address ? addressText(b.address, trLang()) : '') || cityOf(t, b.addrCity)}</T>}
                   {!!pay && <T style={{ fontSize: 14, color: C.textDark, textAlign: 'right' }}>{pay}</T>}
                   {amount != null && <T style={{ fontSize: 15, fontWeight: '900', color: C.blue, textAlign: 'right' }}>₪{amount}</T>}
@@ -10752,7 +10760,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               <View style={{ backgroundColor: '#F0FDF4', borderRadius: 16, padding: 16, width: '100%', gap: 10, borderWidth: 1, borderColor: '#A7F3D0' }}>
                 <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
                   <Text style={{ fontSize: 13, color: '#6B7280' }}>{t.cleanerLabel || 'נותן שירות'}</Text>
-                  <Text style={{ fontSize: 13, fontWeight: '800', color: '#065F46' }}>{confirmedPopup.cleanerName}</Text>
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: '#065F46' }}>{confirmedPopup.cleanerName || t.cleanerLabel}</Text>
                 </View>
                 {confirmedPopup.bookingDate ? (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
@@ -10763,7 +10771,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 {confirmedPopup.hours ? (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
                     <Text style={{ fontSize: 13, color: '#6B7280' }}>{t.hoursLabel || 'שעות'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#065F46' }}>{confirmedPopup.hours} {t.hoursUnit}</Text>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#065F46' }}>{settleWords(lang).hours(Number(confirmedPopup.hours))}</Text>
                   </View>
                 ) : null}
               </View>
@@ -10886,7 +10894,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 {!!cancelledPopup.hours && (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
                     <Text style={{ fontSize: 13, color: C.textSub }}>{t.hoursLabel || 'שעות'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: C.textDark }}>{cancelledPopup.hours} {t.hoursUnit}</Text>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: C.textDark }}>{settleWords(lang).hours(Number(cancelledPopup.hours))}</Text>
                   </View>
                 )}
                 {!!cancelledPopup.address && (
@@ -11055,7 +11063,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 {urgentFoundUid !== '' && (
                   <TouchableOpacity
                     style={{ ...BTN, backgroundColor: C.white, paddingHorizontal: 30, borderWidth: 1.5, borderColor: C.green }}
-                    onPress={() => { const uid2 = urgentFoundUid, name2 = urgentFoundName; setUrgentOpen(false); setUrgentFoundName(''); setUrgentFoundUid(''); setUrgentRequestId(null); setUrgentAddress(''); setUrgentServiceTypes([]); setUrgentRooms(undefined); setUrgentServiceDropOpen(false); setUrgentPhotos([]); setUrgentNotes(''); setTimeout(() => openClientChat(uid2, name2), 400); }}
+                    onPress={() => { const uid2 = urgentFoundUid, name2 = urgentFoundName === t.cleanerLabel ? '' : urgentFoundName; setUrgentOpen(false); setUrgentFoundName(''); setUrgentFoundUid(''); setUrgentRequestId(null); setUrgentAddress(''); setUrgentServiceTypes([]); setUrgentRooms(undefined); setUrgentServiceDropOpen(false); setUrgentPhotos([]); setUrgentNotes(''); setTimeout(() => openClientChat(uid2, name2), 400); }}
                   >
                     <T style={{ fontSize: 15, fontWeight: '800', color: '#065F46', textAlign: 'center' }}>{t.chatBtn}</T>
                   </TouchableOpacity>

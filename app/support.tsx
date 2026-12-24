@@ -16,6 +16,7 @@ import { db, auth } from '../lib/firebase';
 import { resolveRole } from '../lib/resolveRole';
 import { logError } from '../lib/logError';
 import { bookingAmount } from '../lib/bookingAmount';
+import { shapeJob } from '../lib/docShape';
 import { useRouter } from 'expo-router';
 import { useLanguage, T, rtlRows } from '../lib/LanguageContext';
 import { TAB_BAR_CONTENT_HEIGHT } from '../lib/BottomTabBar';
@@ -225,7 +226,7 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
   // ── תודה ──────────────────────────────────────────────────────────────────
   if (matchAny(msg, ['תודה', 'תודה רבה', 'מעולה', 'סבבה', 'ממש עזרת', 'יפה', 'כל הכבוד', 'אחלה', 'גדול'])) {
     return {
-      text: `בשמחה ${userName}!\n\nיש עוד משהו שנוכל לעזור?`,
+      text: `בשמחה ${userName}!\n\nיש עוד משהו שנוכל לעזור בו?`,
       quickReplies: ['כן, יש לי שאלה נוספת', 'לא, הכל בסדר', 'שאלה שלא נענתה — שלח מייל'],
     };
   }
@@ -326,7 +327,7 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
       };
     }
     return {
-      text: 'מחירי השירות:\n\nכל נותן שירות קובע את המחיר שלו לשעה.\nטווח מחירים: ₪55–₪120/שעה\n\nניתן לראות את המחיר של כל נותן שירות ישירות בכרטיס שלו במסך הראשי.\n\n₪0 דמי שירות — אתה משלם רק לנותן השירות!',
+      text: 'מחירי השירות:\n\nכל נותן שירות קובע את המחיר שלו לשעה.\n\nניתן לראות את המחיר של כל נותן שירות ישירות בכרטיס שלו במסך הראשי.\n\n₪0 דמי שירות — אתה משלם רק לנותן השירות!',
       quickReplies: ['איך להזמין?', 'חזור לתפריט'],
     };
   }
@@ -415,7 +416,7 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
   // ── איך להזמין ────────────────────────────────────────────────────────────
   if (matchAny(msg, ['איך מזמינים', 'איך להזמין', 'לחפש מנקה', 'לחפש נותן שירות', 'להזמין מנקה', 'להזמין נותן שירות', 'להזמין', 'לקבוע ניקוי'])) {
     return {
-      text: 'איך להזמין נותן שירות:\n\n1 חפש נותן שירות במפה\n2 לחץ על כרטיס נותן השירות\n3 לחץ "הזמן"\n4 בחר תאריך ושעת התחלה\n5 הכנס כתובת + שיטת תשלום\n6 לחץ "אשר הזמנה"\n\nתקבל אישור מיידי!',
+      text: 'איך להזמין נותן שירות:\n\n1 חפש נותן שירות במפה\n2 לחץ על כרטיס נותן השירות\n3 לחץ "הזמן"\n4 בחר תאריך ושעת התחלה\n5 הכנס כתובת + שיטת תשלום\n6 לחץ "אשר הזמנה"\n\nנותן השירות יקבל התראה ויאשר את ההזמנה.',
       quickReplies: ['כמה עולה?', 'חזור לתפריט'],
     };
   }
@@ -425,7 +426,7 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
     const count = allBookings.length;
     const done = allBookings.filter(b => b.status === 'done').length;
     return {
-      text: `הזמנות שלך:\n\nסה"כ: ${count} הזמנות\nבוצעו: ${done}\n\nלרשימה המלאה — כנס לפרופיל`,
+      text: `ההזמנות שלך:\n\nסה"כ: ${count} הזמנות\nבוצעו: ${done}\n\nלרשימה המלאה — כנס לפרופיל`,
       quickReplies: ['הזמנות שלי', 'חזור לתפריט'],
       navigateTo: '/profile',
     };
@@ -442,7 +443,7 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
   // ── שינוי פרטים ───────────────────────────────────────────────────────────
   if (matchAny(msg, ['לשנות פרטים', 'עדכון פרטים', 'שם', 'טלפון שלי', 'כתובת אימייל', 'לעדכן'])) {
     return {
-      text: 'לשינוי פרטים אישיים:\n\nכנס לפרופיל שלך ולחץ על הפרטים לעדכון.\nניתן לשנות שם, טלפון והגדרות.',
+      text: 'לשינוי פרטים אישיים:\n\nכנס לפרופיל שלך ולחץ "ערוך פרופיל".\nניתן לשנות שם, טלפון והגדרות.',
       quickReplies: ['הפרופיל שלי', 'חזור לתפריט'],
       navigateTo: '/profile',
     };
@@ -518,7 +519,7 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
   // ── מפה / מיקום ───────────────────────────────────────────────────────────
   if (matchAny(msg, ['מפה', 'מיקום', 'gps', 'לאתר מנקה', 'לאתר נותן שירות', 'ליד הבית', 'קרוב אלי', 'מנקה קרוב', 'נותן שירות קרוב'])) {
     return {
-      text: 'מציאת נותן שירות לפי מיקום:\n\n1 פתח את מסך הבית\n2 לחץ על אייקון המפה\n3 ה-GPS ימצא נותני שירות בסביבתך\n4 לחץ על הסיכה לפרטי נותן השירות\n\nאו חפש לפי עיר / אזור בשורת החיפוש!',
+      text: 'מציאת נותן שירות לפי מיקום:\n\n1 פתח את מסך הבית\n2 לחץ על כפתור המיקום שעל המפה\n3 ה-GPS ימצא נותני שירות בסביבתך\n4 לחץ על הסיכה לפרטי נותן השירות\n\nאו חפש לפי עיר / אזור בשורת החיפוש!',
       quickReplies: ['איך להזמין?', 'חזור לתפריט'],
     };
   }
@@ -536,7 +537,7 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
   // ── התראות ────────────────────────────────────────────────────────────────
   if (matchAny(msg, ['התראה', 'push', 'הודעה', 'לא קיבלתי', 'לא הגיעה הודעה', 'נוטיפיקציה', 'notifications'])) {
     return {
-      text: 'התראות:\n\nלהפעלת התראות:\n1 הגדרות הטלפון > אפליקציות\n2 בחר A&M Clean\n3 הפעל "הודעות"\n\nסוגי התראות:\nאישור הזמנה\nנותן שירות בדרך\nסיום ניקוי\nבקשת דירוג',
+      text: 'התראות:\n\nלהפעלת התראות:\n1 הגדרות הטלפון > אפליקציות\n2 בחר A&M Clean\n3 הפעל "התראות"\n\nסוגי התראות:\nאישור הזמנה\nנותן שירות בדרך\nסיום ניקוי\nבקשת דירוג',
       quickReplies: ['מה הסטטוס שלי?', 'חזור לתפריט'],
     };
   }
@@ -560,7 +561,7 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
   // ── הזמנה חוזרת ──────────────────────────────────────────────────────────
   if (matchAny(msg, ['הזמנה חוזרת', 'כל שבוע', 'כל חודש', 'קבועה', 'תדירות', 'להזמין קבוע', 'weekly', 'monthly'])) {
     return {
-      text: 'הזמנה חוזרת:\n\nניתן לקבוע ניקוי קבוע:\nשבועי — כל שבוע באותו יום\nחודשי — פעם בחודש\n\nאיך:\n1 הזמן כרגיל\n2 בחלון ההזמנה, בתיבה "פעם אחת או ניקיון קבוע?", בחר "כל שבוע" או "כל חודש"\n3 שלח — נותן השירות מאשר פעם אחת, וכל הביקורים נקבעים',
+      text: 'הזמנה חוזרת:\n\nניתן לקבוע ניקיון קבוע:\nשבועי — כל שבוע באותו יום\nחודשי — פעם בחודש\n\nאיך:\n1 הזמן כרגיל\n2 בחלון ההזמנה, בתיבה "פעם אחת או ניקיון קבוע?", בחר "כל שבוע" או "כל חודש"\n3 שלח — נותן השירות מאשר פעם אחת, וכל הביקורים נקבעים',
       quickReplies: ['איך להזמין?', 'חזור לתפריט'],
     };
   }
@@ -712,7 +713,7 @@ function getCleanerResponse(msg: string, userName: string, allBookings: any[]): 
   // ── תודה ────────────────────────────────────────────────────────────────
   if (matchAny(msg, ['תודה','תודה רבה','מעולה','סבבה','ממש עזרת','אחלה','כל הכבוד'])) {
     return {
-      text: `בשמחה ${userName}!\n\nיש עוד משהו שנוכל לעזור?`,
+      text: `בשמחה ${userName}!\n\nיש עוד משהו שנוכל לעזור בו?`,
       quickReplies: ['כן, יש לי שאלה נוספת', 'לא, הכל בסדר', 'שאלה שלא נענתה — שלח מייל'],
     };
   }
@@ -742,7 +743,7 @@ function getCleanerResponse(msg: string, userName: string, allBookings: any[]): 
   // ── הכנסות ───────────────────────────────────────────────────────────────
   if (matchAny(msg, ['כמה הרווחתי','הכנסות','הרוויח','כסף','תשלום שקיבלתי','סה"כ','כמה קיבלתי'])) {
     return {
-      text: `הכנסות שלך, ${userName}:\n\nניקויים שהושלמו: ${done}\nסה"כ הכנסות: ₪${totalEarned}\n\nA&M Clean לא גובה עמלה — 100% הולך אליך!`,
+      text: `ההכנסות שלך, ${userName}:\n\nניקיונות שהושלמו: ${done}\nסה"כ הכנסות: ₪${totalEarned}\n\nA&M Clean לא גובה עמלה — 100% הולך אליך!`,
       quickReplies: ['ההזמנות שלי', 'איך מקבלים תשלום?', 'חזור לתפריט'],
     };
   }
@@ -750,7 +751,14 @@ function getCleanerResponse(msg: string, userName: string, allBookings: any[]): 
   // ── עדכון זמינות ─────────────────────────────────────────────────────────
   if (matchAny(msg, ['עדכון זמינות','לעדכן זמינות','זמינות','ימי עבודה','שעות עבודה','לשנות זמינות','להגדיר ימים'])) {
     return {
-      text: `עדכון זמינות:\n\n1 כנס לפרופיל שלך\n2 לחץ על "ימי עבודה"\n3 בחר את הימים והשעות שבהם אתה זמין\n4 לחץ שמור\n\nלקוחות יוכלו להזמין אותך רק בשעות שהגדרת!`,
+      text: `עדכון זמינות:
+
+1 כנס לפרופיל שלך
+2 לחץ "ערוך פרופיל" וגלול אל "ימי ושעות עבודה"
+3 בחר את הימים והשעות שבהם אתה זמין
+4 לחץ שמור
+
+לקוחות יוכלו להזמין אותך רק בשעות שהגדרת!`,
       quickReplies: ['הפרופיל שלי', 'חזור לתפריט'],
       navigateTo: '/profile',
     };
@@ -777,7 +785,13 @@ function getCleanerResponse(msg: string, userName: string, allBookings: any[]): 
   // ── התחלת ניקוי ──────────────────────────────────────────────────────────
   if (matchAny(msg, ['להתחיל ניקוי','התחלת ניקוי','התחלת','להתחיל','כפתור התחלה','איך מתחילים','הגעתי ללקוח','להתחיל עבודה'])) {
     return {
-      text: `התחלת ניקוי:\n\n1 לחץ "אני בדרך" כשאתה יוצא לכיוון הלקוח\n2 הגע ללקוח — לחץ "התחל ניקיון"\n3 בסיום — לחץ "סיים ניקיון"\n\nהלקוח יקבל התראה בכל שלב`,
+      text: `התחלת ניקוי:
+
+1 לחץ "אני בדרך" כשאתה יוצא לכיוון הלקוח
+2 הגעת ללקוח — לחץ "התחל ניקיון"
+3 בסיום — לחץ "סיים ניקיון"
+
+הלקוח יקבל התראה בכל שלב`,
       quickReplies: ['הפרופיל שלי', 'חזור לתפריט'],
       navigateTo: '/profile',
     };
@@ -804,7 +818,14 @@ function getCleanerResponse(msg: string, userName: string, allBookings: any[]): 
   // ── ביטול הזמנה ──────────────────────────────────────────────────────────
   if (matchAny(msg, ['לבטל הזמנה','ביטול הזמנה','לא יכול להגיע','לסגת','לבטל'])) {
     return {
-      text: `ביטול הזמנה:\n\n1 כנס לפרופיל > "פעילות"\n2 בחר את ההזמנה\n3 לחץ "בטל הזמנה"\n\nביטולים רבים עלולים להשפיע על הדירוג שלך.\nמומלץ לעדכן זמינות כדי למנוע מצב זה.`,
+      text: `ביטול הזמנה:
+
+1 כנס לפרופיל > "פעילות"
+2 בחר את ההזמנה
+3 לחץ "בטל הזמנה"
+
+ביטולים רבים עלולים להשפיע על הדרגה שלך.
+מומלץ לעדכן זמינות כדי למנוע מצב זה.`,
       quickReplies: ['עדכון זמינות', 'הפרופיל שלי', 'חזור לתפריט'],
     };
   }
@@ -821,7 +842,13 @@ function getCleanerResponse(msg: string, userName: string, allBookings: any[]): 
   // ── עמלה ─────────────────────────────────────────────────────────────────
   if (matchAny(msg, ['עמלה','דמי שירות','כמה לוקחים','אחוז','חינם','בחינם','ללא עמלה'])) {
     return {
-      text: `עמלת A&M Clean: 0%!\n\nאתה שומר 100% מהתשלום מהלקוח\nאין דמי רישום\nאין דמי חודשי\n\nPlatform חינמי לחלוטין לנותני שירות!`,
+      text: `עמלת A&M Clean: 0%!
+
+אתה שומר 100% מהתשלום מהלקוח
+אין דמי רישום
+אין תשלום חודשי
+
+הפלטפורמה חינמית לחלוטין לנותני שירות!`,
       quickReplies: ['איך מקבלים תשלום?', 'חזור לתפריט'],
     };
   }
@@ -880,7 +907,7 @@ function getCleanerResponse(msg: string, userName: string, allBookings: any[]): 
   // ── לא מגיעות הזמנות ─────────────────────────────────────────────────────
   if (matchAny(msg, ['לא מגיעות הזמנות', 'אין הזמנות', 'לא מוצאים אותי', 'ללקוחות', 'כמה מנקים', 'כמה נותני שירות'])) {
     return {
-      text: 'לא מגיעות הזמנות? טיפים:\n\nודא שאתה מסומן "זמין"\nהוסף תמונת פרופיל\nבדוק שהמחיר שלך מתאים לאזור\nהרחב את ימי הזמינות שלך\nהרחב את האזורים שאתה עובד בהם',
+      text: 'לא מגיעות הזמנות? טיפים:\n\nודא שאתה מסומן "זמין"\nהוסף תמונת פרופיל\nבדוק שהמחיר שלך מתאים לאזור\nהרחב את ימי הזמינות שלך\nהגדל את מרחק ההגעה שלך',
       quickReplies: ['עדכון זמינות', 'עדכון מחיר', 'פרופיל ותמונה', 'חזור לתפריט'],
     };
   }
@@ -1004,6 +1031,8 @@ export default function SupportScreen() {
   const { t, highContrast, flipSide, isRTL, lang } = useLanguage();
   // Every language but Hebrew talks to the shared assistant (lib/supportBotI18n).
   const botLang = isBotLang(lang) ? lang : null;
+  // Nobody's name: the Hebrew assistant says "אורח", the shared one leaves the name out.
+  const noName = botLang ? '' : 'אורח';
   const insets = useSafeAreaInsets();
   const C = highContrast ? {
     bg:        '#FFFFFF', botBg:  '#F0F0F0', userBg: '#0040CC',
@@ -1027,7 +1056,7 @@ export default function SupportScreen() {
   const [input,     setInput]     = useState('');
   const [typing,    setTyping]    = useState(false);
   const [context,   setContext]   = useState<BotContext>({
-    userName:      'אורח',
+    userName:      noName,
     // אורח — אין תפקיד לחכות לו, והוא נענה כמו קודם. מחושב כאן ולא ב-effect:
     // setState סינכרוני בתוך effect הוא בדיוק מה שכללי הקומפיילר אוסרים.
     role:          auth.currentUser ? null : 'client',
@@ -1060,12 +1089,12 @@ export default function SupportScreen() {
       // בתוך try עם catch ריק — כלומר מסמך חסר או קריאה שנכשלה השאירו מנקה
       // מסומנת כלקוחה. שש שורות אחר כך זה בוחר את שדה השאילתה, וההערה שם
       // מתעדת בדיוק מה זה עולה: אפס הזמנות לכל מנקה ששאלה על העבודות שלה.
-      let userName = 'אורח';
+      let userName = noName;
       let role: 'client' | 'cleaner' | null = null;
       try {
         const uSnap = await getDoc(doc(db, 'users', uid));
         const data = uSnap.exists() ? uSnap.data() : null;
-        userName = data?.name || 'אורח';
+        userName = data?.name || noName;
         role = resolveRole({ exists: uSnap.exists(), data });
       } catch (err) {
         logError('support:readUser', err);
@@ -1093,7 +1122,7 @@ export default function SupportScreen() {
         // 22.11.2026). The website's bot reads every booking too.
         const q = query(collection(db, 'bookings'), where(bookingField, '==', uid));
         const snap = await getDocs(q);
-        const every = snap.docs.map(d => ({ ...(d.data() as any), id: d.id }));
+        const every = snap.docs.map(d => ({ ...(shapeJob(d.data()) as any), id: d.id }));
         allBookings = [...every]
           .sort((a: any, b: any) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
         if (role === 'client') {
@@ -1192,8 +1221,8 @@ export default function SupportScreen() {
         if (resp.action === 'sendEmail') {
           const isCleaner = ctx.role === 'cleaner';
           const emailAddr = 'cleantouchapp@gmail.com';
-          const subject = encodeURIComponent(`A&M Clean — support request (${isCleaner ? 'provider' : 'client'}, ${botLang})`);
-          const body = encodeURIComponent(`${ctx.userName || ''}\n\n`);
+          const subject = encodeURIComponent(`${t.supportEmailSubject} (${isCleaner ? t.cleanerLabel : t.clientLabel})`);
+          const body = encodeURIComponent(`${t.supportEmailGreeting},\n\n${ctx.userName ? `${ctx.userName}\n\n` : ''}`);
           setTimeout(() => openMail(emailAddr, subject, body), 1200);
         }
         if (resp.navigateTo) {

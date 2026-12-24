@@ -3,6 +3,7 @@
     "name": "A&M Clean",
     "locales": {
       "ru": "./locales/ru.json",
+      "ar": "./locales/ar.json",
       "fr": "./locales/fr.json",
       "hi": "./locales/hi.json",
       "uk": "./locales/uk.json"

@@ -539,7 +539,7 @@ export default function AdminScreen() {
                 חוזרים מול נעלמים{retentionRate !== null ? ` — ${retentionRate}% חוזרים` : ''}
               </T>
               <View style={s.statsGrid}>
-                <StatCard icon="" label="זוגות לקוח–מנקה שחזרו" value={retention.repeat} color={C.green} />
+                <StatCard icon="" label="זוגות לקוח–נותן שירות שחזרו" value={retention.repeat} color={C.green} />
                 <StatCard icon="" label={`ניקיון אחד ונעלמו (${GONE_AFTER_DAYS}+ יום)`} value={retention.gone} color={C.red} />
                 <StatCard icon="" label="מתוכם דירגו 4–5 כוכבים" value={retention.goneHappy} color={C.orange} />
                 <StatCard icon="" label="מוקדם לדעת" value={retention.tooEarly} color={C.blue} />
@@ -879,7 +879,7 @@ export default function AdminScreen() {
 
             {/* Demo cleaners */}
             <View style={s.card}>
-              <T style={s.cardTitle}>מנקי דמו במכשיר הזה</T>
+              <T style={s.cardTitle}>נותני שירות לדוגמה במכשיר הזה</T>
               <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                 <T style={[s.fieldLabel, { flex: 1, marginTop: 0 }]}>
                   הצג 200 נותני שירות מומצאים ברשימה ובמפה
@@ -903,7 +903,7 @@ export default function AdminScreen() {
 
             {/* App summary */}
             <View style={s.card}>
-              <T style={s.cardTitle}>סיכום כולל האפליקציה</T>
+              <T style={s.cardTitle}>סיכום כולל של האפליקציה</T>
               <InfoRow label="סה״כ משתמשים"     value={users.length.toString()} />
               <InfoRow label="נותני שירות רשומים"      value={cleaners.length.toString()} />
               <InfoRow label="לקוחות רשומים"     value={clients.length.toString()} />

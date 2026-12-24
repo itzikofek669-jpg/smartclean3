@@ -12,6 +12,7 @@
  * Shared: byte-identical in the app (lib/) and the website (src/lib/).
  */
 import { bookingAmount } from './bookingAmount';
+import { settleWords } from './settleWords';
 
 export type BotLang = 'en' | 'ru' | 'ar' | 'fr' | 'hi' | 'uk';
 export const BOT_LANGS: BotLang[] = ['en', 'ru', 'ar', 'fr', 'hi', 'uk'];
@@ -46,6 +47,7 @@ const STATUS: Record<string, L> = {
   active:    { en: 'The cleaning is in progress', ru: 'Уборка идёт сейчас', ar: 'التنظيف جارٍ الآن', fr: 'Le ménage est en cours', hi: 'सफ़ाई चल रही है', uk: 'Прибирання триває' },
   done:      { en: 'The cleaning is done', ru: 'Уборка завершена', ar: 'انتهى التنظيف', fr: 'Le ménage est terminé', hi: 'सफ़ाई पूरी हुई', uk: 'Прибирання завершено' },
   cancelled: { en: 'The booking was cancelled', ru: 'Заказ отменён', ar: 'تم إلغاء الحجز', fr: 'La réservation a été annulée', hi: 'बुकिंग रद्द हुई', uk: 'Замовлення скасовано' },
+  expired:   { en: 'The booking expired', ru: 'Срок заказа истёк', ar: 'انتهت صلاحية الحجز', fr: 'La réservation a expiré', hi: 'बुकिंग की समय सीमा समाप्त हुई', uk: 'Термін замовлення минув' },
 };
 
 /**
@@ -60,13 +62,13 @@ const STATUS_PROVIDER: Record<string, L> = {
 /** Quick-reply buttons. A tap sends the label back, and is recognised by it. */
 const QR: Record<string, L> = {
   status:       { en: "What's my status?", ru: 'Какой у меня статус?', ar: 'ما حالة حجزي؟', fr: 'Où en est ma réservation ?', hi: 'मेरी स्थिति क्या है?', uk: 'Який у мене статус?' },
-  cancel:       { en: 'I want to cancel', ru: 'Хочу отменить', ar: 'أريد الإلغاء', fr: 'Je veux annuler', hi: 'मैं रद्द करना चाहता हूँ', uk: 'Хочу скасувати' },
+  cancel:       { en: 'I want to cancel', ru: 'Хочу отменить', ar: 'أريد الإلغاء', fr: 'Je veux annuler', hi: 'मुझे बुकिंग रद्द करनी है', uk: 'Хочу скасувати' },
   price:        { en: 'How much does it cost?', ru: 'Сколько это стоит?', ar: 'كم التكلفة؟', fr: 'Combien ça coûte ?', hi: 'इसकी कीमत कितनी है?', uk: 'Скільки це коштує?' },
   provider:     { en: 'Provider details', ru: 'Данные исполнителя', ar: 'تفاصيل مقدم الخدمة', fr: 'Infos du prestataire', hi: 'सेवा प्रदाता का विवरण', uk: 'Дані виконавця' },
   urgent:       { en: 'Urgent cleaning', ru: 'Срочная уборка', ar: 'تنظيف عاجل', fr: 'Ménage urgent', hi: 'तत्काल सफ़ाई', uk: 'Термінове прибирання' },
   book:         { en: 'How do I book?', ru: 'Как заказать?', ar: 'كيف أحجز؟', fr: 'Comment réserver ?', hi: 'बुकिंग कैसे करें?', uk: 'Як замовити?' },
   payment:      { en: 'How do I pay?', ru: 'Как оплатить?', ar: 'كيف أدفع؟', fr: 'Comment payer ?', hi: 'भुगतान कैसे करें?', uk: 'Як оплатити?' },
-  myBookings:   { en: 'My bookings', ru: 'Мои заказы', ar: 'حجوزاتي', fr: 'Mes réservations', hi: 'मेरी बुकिंग्स', uk: 'Мої замовлення' },
+  myBookings:   { en: 'My bookings', ru: 'Мои заказы', ar: 'حجوزاتي', fr: 'Mes réservations', hi: 'मेरी बुकिंग', uk: 'Мої замовлення' },
   earnings:     { en: 'How much did I earn?', ru: 'Сколько я заработал(а)?', ar: 'كم ربحت؟', fr: "Combien j'ai gagné ?", hi: 'मैंने कितना कमाया?', uk: 'Скільки я заробив(ла)?' },
   gettingPaid:  { en: 'How do I get paid?', ru: 'Как я получаю оплату?', ar: 'كيف أستلم أجري؟', fr: 'Comment suis-je payé(e) ?', hi: 'मुझे भुगतान कैसे मिलता है?', uk: 'Як я отримую оплату?' },
   availability: { en: 'Update my availability', ru: 'Обновить доступность', ar: 'تحديث أوقات التوفر', fr: 'Mettre à jour mes disponibilités', hi: 'उपलब्धता अपडेट करें', uk: 'Оновити доступність' },
@@ -272,7 +274,7 @@ const A: Record<string, L> = {
     ru: 'Здравствуйте, {name}!\nЯ помощник поддержки A&M Clean. Чем можем помочь?',
     ar: 'مرحبًا {name}!\nأنا مساعد الدعم في A&M Clean. كيف يمكننا مساعدتك اليوم؟',
     fr: 'Bonjour {name} !\nJe suis l\'assistant du support A&M Clean. Comment pouvons-nous vous aider ?',
-    hi: 'नमस्ते {name}!\nमैं A&M Clean का सहायता सहायक हूँ। आज हम आपकी कैसे मदद करें?',
+    hi: 'नमस्ते {name}!\nमैं A&M Clean का डिजिटल सहायक हूँ। आज हम आपकी कैसे मदद करें?',
     uk: 'Вітаю, {name}!\nЯ помічник підтримки A&M Clean. Чим можемо допомогти?',
   },
   welcomeCleaner: {
@@ -280,7 +282,7 @@ const A: Record<string, L> = {
     ru: 'Здравствуйте, {name}!\nЯ помощник поддержки A&M Clean. С чем помочь?',
     ar: 'مرحبًا {name}!\nأنا مساعد الدعم في A&M Clean. بماذا أساعدك؟',
     fr: 'Bonjour {name} !\nJe suis l\'assistant du support A&M Clean. Sur quoi puis-je vous aider ?',
-    hi: 'नमस्ते {name}!\nमैं A&M Clean का सहायता सहायक हूँ। किसमें मदद चाहिए?',
+    hi: 'नमस्ते {name}!\nमैं A&M Clean का डिजिटल सहायक हूँ। किसमें मदद चाहिए?',
     uk: 'Вітаю, {name}!\nЯ помічник підтримки A&M Clean. З чим допомогти?',
   },
   greet: {
@@ -296,7 +298,7 @@ const A: Record<string, L> = {
     ru: 'Пожалуйста, {name}! Можем помочь с чем-то ещё?',
     ar: 'على الرحب والسعة يا {name}! هل يمكننا المساعدة في شيء آخر؟',
     fr: 'Avec plaisir, {name} ! Autre chose pour vous aider ?',
-    hi: 'आपका स्वागत है, {name}! क्या कुछ और मदद चाहिए?',
+    hi: 'कोई बात नहीं, {name}! क्या कुछ और मदद चाहिए?',
     uk: 'Будь ласка, {name}! Можемо допомогти з чимось іще?',
   },
   noActive: {
@@ -319,8 +321,8 @@ const A: Record<string, L> = {
     en: 'Cancelling a booking:\n\nOpen the booking in your profile and tap "Cancel booking".\n\n• More than 24 hours before — free\n• Less than 24 hours before — please agree it with the provider in the chat\n\nPayment goes directly between you and the provider, so any refund is arranged with them.',
     ru: 'Отмена заказа:\n\nОткройте заказ в профиле и нажмите «Отменить».\n\n• Более чем за 24 часа — бесплатно\n• Менее чем за 24 часа — согласуйте с исполнителем в чате\n\nОплата идёт напрямую между вами и исполнителем, поэтому возврат согласуется с ним.',
     ar: 'إلغاء حجز:\n\nافتح الحجز في ملفك الشخصي واضغط "إلغاء الحجز".\n\n• قبل أكثر من 24 ساعة — مجانًا\n• قبل أقل من 24 ساعة — يرجى الاتفاق مع مقدم الخدمة في المحادثة\n\nالدفع يتم مباشرة بينك وبين مقدم الخدمة، لذا يتم ترتيب أي استرداد معه.',
-    fr: "Annuler une réservation :\n\nOuvrez la réservation dans votre profil et touchez « Annuler la réservation ».\n\n• Plus de 24 h avant — gratuit\n• Moins de 24 h avant — merci de vous mettre d'accord avec le prestataire dans la discussion\n\nLe paiement se fait directement entre vous et le prestataire : un éventuel remboursement se règle avec lui.",
-    hi: 'बुकिंग रद्द करना:\n\nप्रोफ़ाइल में बुकिंग खोलें और "बुकिंग रद्द करें" दबाएँ।\n\n• 24 घंटे से पहले — मुफ़्त\n• 24 घंटे से कम पहले — कृपया चैट में सेवा प्रदाता से तय करें\n\nभुगतान सीधे आपके और सेवा प्रदाता के बीच होता है, इसलिए रिफंड उन्हीं से तय होता है।',
+    fr: "Annuler une réservation :\n\nOuvrez la réservation dans votre profil et touchez « Annuler ».\n\n• Plus de 24 h avant — gratuit\n• Moins de 24 h avant — merci de vous mettre d'accord avec le prestataire dans la discussion\n\nLe paiement se fait directement entre vous et le prestataire : un éventuel remboursement se règle avec lui.",
+    hi: 'बुकिंग रद्द करना:\n\nप्रोफ़ाइल में बुकिंग खोलें और "बुकिंग रद्द करें" दबाएँ।\n\n• 24 घंटे पहले तक — मुफ़्त\n• 24 घंटे से कम पहले — कृपया चैट में सेवा प्रदाता से तय करें\n\nभुगतान सीधे आपके और सेवा प्रदाता के बीच होता है, इसलिए रिफंड उन्हीं से तय होता है।',
     uk: 'Скасування замовлення:\n\nВідкрийте замовлення в профілі й натисніть «Скасувати замовлення».\n\n• Більш ніж за 24 години — безкоштовно\n• Менш ніж за 24 години — домовтеся з виконавцем у чаті\n\nОплата йде напряму між вами й виконавцем, тож повернення узгоджується з ним.',
   },
   price: {
@@ -339,11 +341,10 @@ const A: Record<string, L> = {
     hi: 'आपकी मौजूदा बुकिंग: ₪{total}{hours}।',
     uk: 'Ваше поточне замовлення: ₪{total}{hours}.',
   },
-  hoursPart: { en: ' ({h} hours)', ru: ' ({h} ч)', ar: ' ({h} ساعات)', fr: ' ({h} h)', hi: ' ({h} घंटे)', uk: ' ({h} год)' },
   provider: {
     en: 'Your provider: {provider}\n\nYou can chat with them from the booking card — the phone and full address are shared once the booking is confirmed.',
     ru: 'Ваш исполнитель: {provider}\n\nНаписать ему можно с карточки заказа — телефон и полный адрес открываются после подтверждения заказа.',
-    ar: 'مقدم الخدمة لديك: {provider}\n\nيمكنك محادثته من بطاقة الحجز — يتم مشاركة الهاتف والعنوان الكامل بعد تأكيد الحجز.',
+    ar: 'مقدم الخدمة لديك: {provider}\n\nيمكنك محادثته من بطاقة الحجز — يظهر الهاتف والعنوان الكامل بعد تأكيد الحجز.',
     fr: "Votre prestataire : {provider}\n\nVous pouvez lui écrire depuis la fiche de réservation — le téléphone et l'adresse complète sont partagés une fois la réservation confirmée.",
     hi: 'आपके सेवा प्रदाता: {provider}\n\nबुकिंग कार्ड से उनसे चैट कर सकते हैं — फ़ोन और पूरा पता बुकिंग की पुष्टि के बाद साझा होता है।',
     uk: 'Ваш виконавець: {provider}\n\nНаписати йому можна з картки замовлення — телефон і повна адреса відкриваються після підтвердження.',
@@ -365,28 +366,28 @@ const A: Record<string, L> = {
     uk: 'Оплата:\n\nВи платите виконавцю напряму після прибирання — готівкою, Bit, PayBox чи переказом, як указано в його картці. Через застосунок нічого не списується.',
   },
   book: {
-    en: 'Booking a cleaning:\n\n1 On the home screen pick a provider (by rating, price or distance)\n2 Tap "Book now"\n3 Choose the service, hours and date\n4 Confirm the address and send\n\nThe provider confirms, and you get a notification.',
+    en: 'Booking a cleaning:\n\n1 On the home screen pick a provider (by rating, price or distance)\n2 Tap "Book"\n3 Choose the service, hours and date\n4 Confirm the address and send\n\nThe provider confirms, and you get a notification.',
     ru: 'Как заказать уборку:\n\n1 На главном экране выберите исполнителя (по рейтингу, цене или расстоянию)\n2 Нажмите «Заказать»\n3 Выберите услугу, часы и дату\n4 Подтвердите адрес и отправьте\n\nИсполнитель подтвердит заказ, и вы получите уведомление.',
-    ar: 'حجز تنظيف:\n\n1 في الشاشة الرئيسية اختر مقدم خدمة (حسب التقييم أو السعر أو المسافة)\n2 اضغط "احجز الآن"\n3 اختر الخدمة والساعات والتاريخ\n4 أكد العنوان وأرسل\n\nيؤكد مقدم الخدمة الحجز وتصلك إشعار.',
+    ar: 'حجز تنظيف:\n\n1 في الشاشة الرئيسية اختر مقدم خدمة (حسب التقييم أو السعر أو المسافة)\n2 اضغط "احجز الآن"\n3 اختر الخدمة والساعات والتاريخ\n4 أكد العنوان وأرسل\n\nيؤكد مقدم الخدمة الحجز ويصلك إشعار.',
     fr: "Réserver un ménage :\n\n1 Sur l'écran d'accueil, choisissez un prestataire (note, prix ou distance)\n2 Touchez « Réserver »\n3 Choisissez le service, les heures et la date\n4 Confirmez l'adresse et envoyez\n\nLe prestataire confirme et vous recevez une notification.",
-    hi: 'सफ़ाई बुक करना:\n\n1 होम स्क्रीन पर सेवा प्रदाता चुनें (रेटिंग, कीमत या दूरी से)\n2 "अभी बुक करें" दबाएँ\n3 सेवा, घंटे और तारीख चुनें\n4 पता पुष्टि करें और भेजें\n\nसेवा प्रदाता पुष्टि करेगा और आपको सूचना मिलेगी।',
+    hi: 'सफ़ाई बुक करना:\n\n1 होम स्क्रीन पर सेवा प्रदाता चुनें (रेटिंग, कीमत या दूरी से)\n2 "अभी बुक करें" दबाएँ\n3 सेवा, घंटे और तारीख चुनें\n4 पते की पुष्टि करें और भेजें\n\nसेवा प्रदाता पुष्टि करेगा और आपको सूचना मिलेगी।',
     uk: 'Як замовити прибирання:\n\n1 На головному екрані оберіть виконавця (за рейтингом, ціною чи відстанню)\n2 Натисніть «Замовити»\n3 Оберіть послугу, години й дату\n4 Підтвердьте адресу й надішліть\n\nВиконавець підтвердить замовлення, і ви отримаєте сповіщення.',
   },
   // The website: its header still has the "Urgent Cleaning" button.
   urgent: {
-    en: 'Urgent cleaning:\n\nNeed it today or tomorrow? On the home screen tap "Urgent Cleaning", choose the service, the time and the hourly price you will pay. Every available provider who serves your area gets the request — the first to take it arranges the details with you in the chat.',
-    ru: 'Срочная уборка:\n\nНужно сегодня или завтра? На главном экране нажмите «Срочная уборка», выберите услугу, время и цену за час, которую вы заплатите. Запрос получат все свободные исполнители, которые выезжают в ваш район — первый, кто примет, согласует детали с вами в чате.',
-    ar: 'تنظيف عاجل:\n\nتحتاجه اليوم أو غدًا؟ في الشاشة الرئيسية اضغط "تنظيف عاجل"، واختر الخدمة والوقت والسعر للساعة الذي ستدفعه. يصل الطلب لكل مقدمي الخدمة المتاحين الذين يصلون إلى منطقتك — أول من يقبله يرتب التفاصيل معك في المحادثة.',
-    fr: "Ménage urgent :\n\nBesoin pour aujourd'hui ou demain ? Sur l'écran d'accueil, touchez « Ménage urgent », choisissez le service, l'heure et le prix à l'heure que vous paierez. Tous les prestataires disponibles qui se déplacent dans votre secteur reçoivent la demande — le premier qui l'accepte règle les détails avec vous dans la discussion.",
-    hi: 'तत्काल सफ़ाई:\n\nआज या कल चाहिए? होम स्क्रीन पर "तत्काल सफ़ाई" दबाएँ, सेवा, समय और प्रति घंटा कीमत चुनें, जो आप चुकाएंगे। आपके इलाके तक आने वाले हर उपलब्ध प्रदाता को अनुरोध मिलता है — जो पहले लेता है, वह चैट में आपसे विवरण तय करता है।',
-    uk: 'Термінове прибирання:\n\nПотрібно сьогодні чи завтра? На головному екрані натисніть «Термінове прибирання», оберіть послугу, час і ціну за годину, яку ви заплатите. Запит отримають усі вільні виконавці, які виїжджають у ваш район — перший, хто прийме, узгодить деталі з вами в чаті.',
+    en: 'Urgent cleaning:\n\nNeed it today or tomorrow? On the home screen, under "When do you need a cleaning?", choose today or tomorrow, a start time and how many hours. Then tap "Urgent cleaning: one request to all" and fill in the service, the hourly price you will pay and the address. Every available provider who serves your area gets the request — the first to take it arranges the details with you in the chat.\n\nFor a later day choose "Another date": the job is posted to all providers in your area.',
+    ru: 'Срочная уборка:\n\nНужно сегодня или завтра? На главном экране в блоке «Когда нужна уборка?» выберите сегодня или завтра, время начала и сколько часов. Затем нажмите «Срочная уборка: один запрос всем» и укажите услугу, цену за час, которую вы заплатите, и адрес. Запрос получат все свободные исполнители, которые выезжают в ваш район — первый, кто примет, согласует детали с вами в чате.\n\nНа другой день выберите «Другая дата»: заказ будет опубликован для всех исполнителей рядом.',
+    ar: 'تنظيف عاجل:\n\nتحتاجه اليوم أو غدًا؟ في الشاشة الرئيسية، في "متى تحتاج التنظيف؟"، اختر اليوم أو غدًا ووقت البدء وعدد الساعات. ثم اضغط "تنظيف عاجل: طلب واحد للجميع" واملأ الخدمة والسعر للساعة الذي ستدفعه والعنوان. يصل الطلب لكل مقدمي الخدمة المتاحين الذين يصلون إلى منطقتك — أول من يقبله يرتب التفاصيل معك في المحادثة.\n\nليوم لاحق اختر "تاريخ آخر": يُنشر العمل لجميع مقدمي الخدمة في منطقتك.',
+    fr: "Ménage urgent :\n\nBesoin pour aujourd'hui ou demain ? Sur l'écran d'accueil, dans « Quand avez-vous besoin d’un ménage ? », choisissez aujourd'hui ou demain, l'heure de début et le nombre d'heures. Touchez ensuite « Ménage urgent : une demande à tous » et indiquez le service, le prix à l'heure que vous paierez et l'adresse. Tous les prestataires disponibles qui se déplacent dans votre secteur reçoivent la demande — le premier qui l'accepte règle les détails avec vous dans la discussion.\n\nPour un jour plus lointain, choisissez « Autre date » : la mission est publiée pour tous les prestataires du secteur.",
+    hi: 'तत्काल सफ़ाई:\n\nआज या कल चाहिए? होम स्क्रीन पर "सफ़ाई कब चाहिए?" में आज या कल, शुरू का समय और कितने घंटे चुनें। फिर "तत्काल सफ़ाई: सबको एक अनुरोध" दबाएँ और सेवा, पता और प्रति घंटा कीमत भरें, जो आप चुकाएंगे। आपके इलाके तक आने वाले हर उपलब्ध प्रदाता को अनुरोध मिलता है — जो पहले लेता है, वह चैट में आपसे विवरण तय करता है।\n\nबाद के दिन के लिए "दूसरी तारीख" चुनें: काम आपके इलाके के सभी सेवा प्रदाताओं के लिए पोस्ट होता है।',
+    uk: 'Термінове прибирання:\n\nПотрібно сьогодні чи завтра? На головному екрані в блоці «Коли потрібне прибирання?» оберіть сьогодні чи завтра, час початку й скільки годин. Потім натисніть «Термінове прибирання: один запит усім» і вкажіть послугу, ціну за годину, яку ви заплатите, та адресу. Запит отримають усі вільні виконавці, які виїжджають у ваш район — перший, хто прийме, узгодить деталі з вами в чаті.\n\nНа інший день оберіть «Інша дата»: роботу буде опубліковано для всіх виконавців поруч.',
   },
   // The app: the two header buttons became the "when" card (21.12.2026), so the
   // answer names the card and its row, as they read on the screen. Only the app
   // asks for it (ctx.product); the website has no such card in this build.
   urgentApp: {
     en: 'Urgent cleaning:\n\nNeed it today or tomorrow? On the home screen, under "When do you need a cleaning?", choose today or tomorrow, a start time and how many hours. Then tap "Urgent cleaning: one request to all" and fill in the service, the hourly price you will pay and the address. Every available provider who serves your area gets the request — the first to take it arranges the details with you in the chat.\n\nFor a later day choose "Another date": the job is posted to all providers in your area.',
-    ru: 'Срочная уборка:\n\nНужно сегодня или завтра? На главном экране в блоке «Когда нужна уборка?» выберите сегодня или завтра, время начала и сколько часов. Затем нажмите «Срочная уборка: один запрос всем» и укажите услугу, цену за час, которую вы заплатите, и адрес. Запрос получат все свободные исполнители, которые выезжают в ваш район — первый, кто примет, согласует детали с вами в чате.\n\nНа другой день выберите «Другая дата»: работа будет опубликована для всех исполнителей рядом.',
+    ru: 'Срочная уборка:\n\nНужно сегодня или завтра? На главном экране в блоке «Когда нужна уборка?» выберите сегодня или завтра, время начала и сколько часов. Затем нажмите «Срочная уборка: один запрос всем» и укажите услугу, цену за час, которую вы заплатите, и адрес. Запрос получат все свободные исполнители, которые выезжают в ваш район — первый, кто примет, согласует детали с вами в чате.\n\nНа другой день выберите «Другая дата»: заказ будет опубликован для всех исполнителей рядом.',
     ar: 'تنظيف عاجل:\n\nتحتاجه اليوم أو غدًا؟ في الشاشة الرئيسية، في "متى تحتاج التنظيف؟"، اختر اليوم أو غدًا ووقت البدء وعدد الساعات. ثم اضغط "تنظيف عاجل: طلب واحد للجميع" واملأ الخدمة والسعر للساعة الذي ستدفعه والعنوان. يصل الطلب لكل مقدمي الخدمة المتاحين الذين يصلون إلى منطقتك — أول من يقبله يرتب التفاصيل معك في المحادثة.\n\nليوم لاحق اختر "تاريخ آخر": يُنشر العمل لجميع مقدمي الخدمة في منطقتك.',
     fr: "Ménage urgent :\n\nBesoin pour aujourd'hui ou demain ? Sur l'écran d'accueil, dans « Quand avez-vous besoin d’un ménage ? », choisissez aujourd'hui ou demain, l'heure de début et le nombre d'heures. Touchez ensuite « Ménage urgent : une demande à tous » et indiquez le service, le prix à l'heure que vous paierez et l'adresse. Tous les prestataires disponibles qui se déplacent dans votre secteur reçoivent la demande — le premier qui l'accepte règle les détails avec vous dans la discussion.\n\nPour un jour plus lointain, choisissez « Autre date » : la mission est publiée pour tous les prestataires du secteur.",
     hi: 'तत्काल सफ़ाई:\n\nआज या कल चाहिए? होम स्क्रीन पर "सफ़ाई कब चाहिए?" में आज या कल, शुरू का समय और कितने घंटे चुनें। फिर "तत्काल सफ़ाई: सबको एक अनुरोध" दबाएँ और सेवा, पता और प्रति घंटा कीमत भरें, जो आप चुकाएंगे। आपके इलाके तक आने वाले हर उपलब्ध प्रदाता को अनुरोध मिलता है — जो पहले लेता है, वह चैट में आपसे विवरण तय करता है।\n\nबाद के दिन के लिए "दूसरी तारीख" चुनें: काम आपके इलाके के सभी सेवा प्रदाताओं के लिए पोस्ट होता है।',
@@ -404,16 +405,16 @@ const A: Record<string, L> = {
     en: 'Something went wrong?\n\nA&M Clean connects clients and independent providers; damage or a dispute is settled directly between the two sides. If you want us to know about a problem or a person — use "Report" in the menu, or contact us and we will look into it.',
     ru: 'Что-то пошло не так?\n\nA&M Clean связывает клиентов и независимых исполнителей; ущерб или спор решаются напрямую между сторонами. Чтобы сообщить нам о проблеме или человеке — используйте «Жалоба» в меню или свяжитесь с нами, и мы разберёмся.',
     ar: 'حدث خطأ ما؟\n\nتربط A&M Clean بين العملاء ومقدمي خدمة مستقلين؛ يُحلّ الضرر أو الخلاف مباشرة بين الطرفين. إذا أردت إبلاغنا بمشكلة أو بشخص — استخدم "إبلاغ" في القائمة، أو تواصل معنا وسنتابع الأمر.',
-    fr: "Un souci ?\n\nA&M Clean met en relation clients et prestataires indépendants ; un dommage ou un litige se règle directement entre les deux. Pour nous signaler un problème ou une personne, utilisez « Signaler » dans le menu, ou contactez-nous et nous examinerons.",
+    fr: "Un souci ?\n\nA&M Clean met en relation clients et prestataires indépendants ; un dommage ou un litige se règle directement entre les deux. Pour nous signaler un problème ou une personne, utilisez « Signaler » dans le menu, ou contactez-nous et nous examinerons la situation.",
     hi: 'कुछ गलत हुआ?\n\nA&M Clean ग्राहकों और स्वतंत्र सेवा प्रदाताओं को जोड़ता है; नुकसान या विवाद दोनों पक्षों के बीच सीधे सुलझाया जाता है। किसी समस्या या व्यक्ति की सूचना देने के लिए मेनू में "रिपोर्ट" का उपयोग करें, या हमसे संपर्क करें।',
     uk: 'Щось пішло не так?\n\nA&M Clean поєднує клієнтів і незалежних виконавців; шкода чи суперечка вирішуються напряму між сторонами. Щоб повідомити нам про проблему чи людину — скористайтеся «Поскаржитися» в меню або зв’яжіться з нами, і ми розберемося.',
   },
   account: {
     en: 'Your account:\n\nForgot your password? On the sign-in screen tap "Forgot password" and we will e-mail you a reset link. Your name, phone and address can be changed in your profile under "Edit profile".',
-    ru: 'Ваш аккаунт:\n\nЗабыли пароль? На экране входа нажмите «Забыли пароль», и мы пришлём ссылку для сброса. Имя, телефон и адрес меняются в профиле — «Редактировать профиль».',
+    ru: 'Ваш аккаунт:\n\nЗабыли пароль? На экране входа нажмите «Забыли пароль?», и мы пришлём ссылку для сброса. Имя, телефон и адрес меняются в профиле — «Редактировать профиль».',
     ar: 'حسابك:\n\nنسيت كلمة المرور؟ في شاشة تسجيل الدخول اضغط "نسيت كلمة المرور" وسنرسل لك رابطًا لإعادة تعيينها. يمكن تغيير الاسم والهاتف والعنوان في ملفك الشخصي عبر "تعديل الملف الشخصي".',
     fr: "Votre compte :\n\nMot de passe oublié ? Sur l'écran de connexion, touchez « Mot de passe oublié » et nous vous enverrons un lien. Nom, téléphone et adresse se modifient dans votre profil, « Modifier le profil ».",
-    hi: 'आपका खाता:\n\nपासवर्ड भूल गए? साइन-इन स्क्रीन पर "पासवर्ड भूल गए" दबाएँ, हम रीसेट लिंक ईमेल करेंगे। नाम, फ़ोन और पता प्रोफ़ाइल में "प्रोफ़ाइल संपादित करें" से बदलें।',
+    hi: 'आपका खाता:\n\nपासवर्ड भूल गए? लॉगिन स्क्रीन पर "पासवर्ड भूल गए" दबाएँ, हम रीसेट लिंक ईमेल करेंगे। नाम, फ़ोन और पता प्रोफ़ाइल में "प्रोफ़ाइल संपादित करें" से बदलें।',
     uk: 'Ваш обліковий запис:\n\nЗабули пароль? На екрані входу натисніть «Забули пароль», і ми надішлемо посилання. Ім’я, телефон і адреса змінюються в профілі — «Редагувати профіль».',
   },
   included: {
@@ -425,11 +426,11 @@ const A: Record<string, L> = {
     uk: 'Що входить:\n\nДля кожної послуги вказано, що до неї входить — натисніть «Докладніше» біля послуги. Виконавець у профілі зазначає, чи приносить власні засоби й інвентар.',
   },
   join: {
-    en: 'Working with us:\n\nSign out, tap "New Registration" and choose "Service provider". Fill in your services, prices, area and working hours — clients will find you, and the job board shows work near you.',
+    en: 'Working with us:\n\nLog out, tap "New Registration" and choose "Service provider". Fill in your services, prices, area and working hours — clients will find you, and the job board shows work near you.',
     ru: 'Работа с нами:\n\nВыйдите из аккаунта, нажмите «Новая регистрация» и выберите «Исполнитель». Укажите услуги, цены, район и часы работы — клиенты найдут вас, а на доске появятся заказы рядом.',
     ar: 'العمل معنا:\n\nسجّل الخروج، اضغط "تسجيل جديد" واختر "مقدم خدمة". املأ خدماتك وأسعارك ومنطقتك وساعات عملك — سيجدك العملاء، وتعرض لوحة الأعمال الطلبات القريبة منك.',
     fr: "Travailler avec nous :\n\nDéconnectez-vous, touchez « Nouvelle inscription » et choisissez « Prestataire ». Indiquez vos services, tarifs, zone et horaires — les clients vous trouveront, et le tableau affiche les missions près de chez vous.",
-    hi: 'हमारे साथ काम:\n\nसाइन आउट करें, "नया पंजीकरण" दबाएँ और "सेवा प्रदाता" चुनें। अपनी सेवाएँ, कीमतें, क्षेत्र और काम के घंटे भरें — ग्राहक आपको ढूँढेंगे और बोर्ड पर पास के काम दिखेंगे।',
+    hi: 'हमारे साथ काम:\n\nलॉगआउट करें, "नया रजिस्ट्रेशन" दबाएँ और "सेवा प्रदाता" चुनें। अपनी सेवाएँ, कीमतें, क्षेत्र और काम के घंटे भरें — ग्राहक आपको ढूँढेंगे और बोर्ड पर पास के काम दिखेंगे।',
     uk: 'Робота з нами:\n\nВийдіть з облікового запису, натисніть «Реєстрація» й оберіть «Виконавець». Вкажіть послуги, ціни, район і години роботи — клієнти знайдуть вас, а на дошці з’являться замовлення поруч.',
   },
   language: {
@@ -463,7 +464,7 @@ const A: Record<string, L> = {
     en: 'You have no bookings yet.', ru: 'У вас пока нет заказов.', ar: 'لا توجد لديك حجوزات بعد.', fr: "Vous n'avez pas encore de réservations.", hi: 'अभी आपकी कोई बुकिंग नहीं है।', uk: 'У вас поки немає замовлень.',
   },
   myBookingsHead: {
-    en: 'Your latest bookings:', ru: 'Ваши последние заказы:', ar: 'آخر حجوزاتك:', fr: 'Vos dernières réservations :', hi: 'आपकी हाल की बुकिंग्स:', uk: 'Ваші останні замовлення:',
+    en: 'Your latest bookings:', ru: 'Ваши последние заказы:', ar: 'آخر حجوزاتك:', fr: 'Vos dernières réservations :', hi: 'आपकी हाल की बुकिंग:', uk: 'Ваші останні замовлення:',
   },
   myBookingsMore: {
     en: 'All of them are in your profile.', ru: 'Все заказы — в вашем профиле.', ar: 'جميعها في ملفك الشخصي.', fr: 'Toutes sont dans votre profil.', hi: 'सभी आपकी प्रोफ़ाइल में हैं।', uk: 'Усі замовлення — у вашому профілі.',
@@ -516,7 +517,7 @@ const A: Record<string, L> = {
     en: 'More jobs:\n\n• Keep your availability and service area up to date\n• Add a photo and a short bio — clients choose people they can see\n• Check the job board on the home screen and take jobs near you\n• Keep alerts on: urgent requests go to the first to answer\n• Good ratings move you up',
     ru: 'Больше заказов:\n\n• Держите доступность и район работы актуальными\n• Добавьте фото и короткое описание — клиенты выбирают тех, кого видят\n• Смотрите доску на главном экране и берите заказы рядом\n• Не отключайте уведомления: срочные запросы достаются первому\n• Хорошие оценки поднимают вас выше',
     ar: 'أعمال أكثر:\n\n• حدّث أوقات توفرك ومنطقة عملك باستمرار\n• أضف صورة ونبذة قصيرة — يختار العملاء من يرونه\n• تفقد لوحة الأعمال في الشاشة الرئيسية وخذ الطلبات القريبة\n• أبقِ الإشعارات مفعّلة: الطلبات العاجلة لأول من يرد\n• التقييمات الجيدة ترفعك للأعلى',
-    fr: "Plus de missions :\n\n• Gardez vos disponibilités et votre zone à jour\n• Ajoutez une photo et une courte présentation — les clients choisissent qui ils voient\n• Consultez le tableau sur l'écran d'accueil et prenez les missions proches\n• Laissez les notifications activées : les demandes urgentes vont au premier qui répond\n• De bonnes notes vous font monter",
+    fr: "Plus de missions :\n\n• Gardez vos disponibilités et votre zone à jour\n• Ajoutez une photo et une courte présentation — les clients choisissent plus facilement un prestataire dont ils voient la photo\n• Consultez le tableau sur l'écran d'accueil et prenez les missions proches\n• Laissez les notifications activées : les demandes urgentes vont au premier qui répond\n• De bonnes notes vous font monter",
     hi: 'ज़्यादा काम:\n\n• अपनी उपलब्धता और कार्य क्षेत्र अपडेट रखें\n• फ़ोटो और छोटा परिचय जोड़ें — ग्राहक उन्हें चुनते हैं जिन्हें देख सकें\n• होम स्क्रीन पर बोर्ड देखें और पास के काम लें\n• सूचनाएँ चालू रखें: तत्काल अनुरोध पहले जवाब देने वाले को मिलते हैं\n• अच्छी रेटिंग आपको ऊपर ले जाती है',
     uk: 'Більше замовлень:\n\n• Тримайте доступність і район роботи актуальними\n• Додайте фото й короткий опис — клієнти обирають тих, кого бачать\n• Переглядайте дошку на головному екрані й беріть замовлення поруч\n• Не вимикайте сповіщення: термінові запити дістаються першому\n• Добрі оцінки піднімають вас вище',
   },
@@ -553,7 +554,9 @@ function fill(s: string, vars: Record<string, string | number> = {}): string {
   for (const [k, v] of Object.entries(vars)) out = out.split(`{${k}}`).join(String(v));
   return out;
 }
-const t = (key: string, lang: BotLang, vars?: Record<string, string | number>) => fill(A[key][lang], vars);
+/** With no name, the greeting without one: "Hi !" and "Здравствуйте, !" stood there for every visitor (24.12.2026). */
+const t = (key: string, lang: BotLang, vars?: Record<string, string | number>) =>
+  fill(vars?.name === '' ? A[key][lang].replace(/,?(?: يا)? \{name\}/, '') : A[key][lang], vars);
 const q = (lang: BotLang, ...keys: string[]) => keys.map((k) => QR[k][lang]);
 
 function norm(s: string): string {
@@ -759,13 +762,14 @@ function replyFor(input: string, ctx: I18nBotCtx, lang: BotLang): I18nBotResp {
       return { text: t(ctx.product === 'app' ? 'urgentApp' : 'urgent', lang), quickReplies: q(lang, 'price', 'menu') };
     case 'price': {
       const active = b && Number(b.total) > 0
-        ? `\n\n${t('priceActive', lang, { total: Number(b.total), hours: b.hours ? t('hoursPart', lang, { h: b.hours }) : '' })}`
+        ? `\n\n${t('priceActive', lang, { total: Number(b.total), hours: b.hours ? ` (${settleWords(lang).hours(Number(b.hours))})` : '' })}`
         : '';
       return { text: t('price', lang) + active, quickReplies: q(lang, 'payment', 'book', 'menu') };
     }
     case 'provider':
-      if (!b || !b.cleanerName) return { text: t('noProvider', lang), quickReplies: q(lang, 'book', 'menu') };
-      return { text: t('provider', lang, { provider: b.cleanerName }), quickReplies: q(lang, 'status', 'menu') };
+      // One with no name is a provider still.
+      if (!b || !(b.cleanerName || b.cleanerId)) return { text: t('noProvider', lang), quickReplies: q(lang, 'book', 'menu') };
+      return { text: t('provider', lang, { provider: b.cleanerName || '—' }), quickReplies: q(lang, 'status', 'menu') };
     case 'gettingPaid': case 'payment':
       return { text: t('payment', lang), quickReplies: q(lang, 'price', 'menu') };
     case 'join':

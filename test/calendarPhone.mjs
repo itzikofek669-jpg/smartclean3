@@ -18,6 +18,7 @@ import ts from 'typescript';
 import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
 import * as calendarPush from '../.tsbuild/calendarPush.mjs';
 import { listAnswer } from '../.tsbuild/listAnswer.mjs';
+import { shapeJob } from '../.tsbuild/docShape.mjs';
 import translations from '../.tsbuild/translations.mjs';
 import { cut } from './miniReact.mjs';
 
@@ -154,7 +155,7 @@ export function start(p, uid, { src = 'lib/calendarSync.ts', layout = 'app/_layo
     const end = /return \(\) => \{ offGranted\(\);[^\n]*unsubCleaner\?\.\(\); \};/.exec(code)[0];
     const js = ts.transpileModule(cut(code, 'let unsubClient: (() => void) | undefined;', end, 'the bookings'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
     const env = {
-      auth, db: {}, SecureStore: p.store, logError, trNow: say, listAnswer, ...lib,
+      auth, db: {}, SecureStore: p.store, logError, trNow: say, listAnswer, shapeJob, ...lib,
       readCancelSeen: () => [], addCancelSeen: (x) => x ?? [], cancelSeenKey: (u) => `seen_${u}`, missedCancels: () => ({ tell: [], seen: [], more: 0 }),
       Alert: { alert() {} }, alertQueue: () => ({ add() {}, clear() {} }), formatCancelDate: (x) => x,
       AppState: { addEventListener: () => ({ remove() {} }) }, neverSent: async () => [], dropUnsent() {},

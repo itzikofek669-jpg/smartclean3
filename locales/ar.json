@@ -1,0 +1,12 @@
+{
+  "ios": {
+    "NSLocationWhenInUseUsageDescription": "يُستخدم موقعك لعرض مقدمي الخدمة والأعمال القريبة منك وللمطابقة بينكم حسب المسافة.",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "يُستخدم موقعك لعرض مقدمي الخدمة والأعمال القريبة منك وللمطابقة بينكم حسب المسافة.",
+    "NSLocationAlwaysUsageDescription": "يُستخدم موقعك لعرض مقدمي الخدمة والأعمال القريبة منك وللمطابقة بينكم حسب المسافة.",
+    "NSCameraUsageDescription": "تُستخدم الكاميرا لالتقاط صورة الملف الشخصي والصور التي ترغب في إرفاقها بالحجز.",
+    "NSPhotoLibraryUsageDescription": "يُستخدم معرض الصور لاختيار صورة الملف الشخصي والصور التي ترغب في إرفاقها بالحجز أو إرسالها في الدردشة.",
+    "NSMicrophoneUsageDescription": "يُستخدم الميكروفون لتسجيل رسائل صوتية في الدردشة.",
+    "NSCalendarsUsageDescription": "يتيح إضافة موعد التنظيف المؤكد إلى تقويمك.",
+    "NSCalendarsFullAccessUsageDescription": "يتيح إضافة موعد التنظيف المؤكد إلى تقويمك."
+  }
+}

@@ -12,7 +12,7 @@ import { getActiveChat } from '../lib/chatPresence';
 import { logError } from '../lib/logError';
 import { loadDemoMode } from '../lib/demoMode';
 import { fetchDetailsWhenReadable } from '../lib/bookingDetails';
-import { shapeChat } from '../lib/docShape';
+import { shapeChat, shapeJob } from '../lib/docShape';
 import { addBookingToCalendar, removeBookingFromCalendar, calendarSyncMessage, hasWarnedCalendar, markCalendarWarned, onCalendarGranted, onCalendarKept, tidyCalendar } from '../lib/calendarSync';
 // Imported for its side effect as well as the helper: the background task is
 // defined at module scope there, and a cold start triggered by a push must find
@@ -697,7 +697,7 @@ export default function RootLayout() {
           snap.docs.forEach(d => {
             // The document's own id last: a stored `id` must not stand in for it (23.12.2026,
             // test/docIds.test.mjs).
-            const b = { ...(d.data() as any), id: d.id };
+            const b = { ...(shapeJob(d.data()) as any), id: d.id };
             lastDocs[role].push(b);
             if (kind === 'cache') return;
             work.push(sync(b, role, first));

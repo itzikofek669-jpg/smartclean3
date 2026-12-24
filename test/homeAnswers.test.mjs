@@ -10,6 +10,7 @@ import path from 'node:path';
 import url from 'node:url';
 import ts from 'typescript';
 import { listAnswer } from '../.tsbuild/listAnswer.mjs';
+import { shapeJob } from '../.tsbuild/docShape.mjs';
 import { withSlowNotice } from '../.tsbuild/slowAnswer.mjs';
 import { noRoleState } from '../.tsbuild/noRole.mjs';
 import { heldIds, heldJobs, heldGone, isBackOnBoard } from '../.tsbuild/heldReleased.mjs';
@@ -124,7 +125,7 @@ function global_({ kept = {}, hold = false, unsent = [] } = {}) {
   const auth = { currentUser: { uid: 'p1' } };
   const timers = [];
   const leave = run(cut(layout, 'let unsubClient: (() => void) | undefined;', 'return () => { offGranted(); backInFront.remove(); unsubAuth(); unsubClient?.(); unsubCleaner?.(); };', 'the bookings'), {
-    auth, db: {}, SecureStore: phone, logError: (w, e) => log.errors.push([w, String(e?.message ?? e)]), trNow: say, listAnswer, ...missed,
+    auth, db: {}, SecureStore: phone, logError: (w, e) => log.errors.push([w, String(e?.message ?? e)]), trNow: say, listAnswer, shapeJob, ...missed,
     Alert: { alert: (title, body, buttons, options) => { log.alerts.push([title, body]); log.win = { press: buttons[0].onPress, lost: options.onDismiss }; if (!hold) buttons[0].onPress(); } }, formatCancelDate: (x) => x,
     alertQueue: (show) => alertQueue(show, 5),
     AppState: { addEventListener: () => ({ remove: () => {} }) }, neverSent: async () => unsent, dropUnsent: async (id) => { log.dropped.push(id); },

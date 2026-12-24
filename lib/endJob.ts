@@ -167,7 +167,7 @@ async function afterEnd(b: any, who: EndJobCleaner | (() => Promise<EndJobCleane
         cleanerId: me.uid,
         cleanerName: me.name || b.cleanerName || '',
         clientUid: b.clientUid,
-        clientName: b.clientName || '',
+        clientName: b.clientName || 'לקוח',   // stored so for no name; docShape reads it as none
         hours: terms.hours ?? b.hours ?? 0,
         payment: b.payment || 'cash',
         paymentStatus: `awaiting_${b.payment || 'cash'}`,

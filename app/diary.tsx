@@ -42,7 +42,7 @@ import {
 } from '../lib/workDiary';
 import { levelProgress, levelName as levelNameIn, levelNeedsText, levelExplain } from '../lib/retention';
 import { activeFreeSlots } from '../lib/freeSlots';
-import { shapeOwnProfile } from '../lib/docShape';
+import { shapeJob, shapeOwnProfile } from '../lib/docShape';
 import { roomsOf, roomsWords } from '../lib/rooms';
 import { FREE_TEAL, FREE_TEAL_BG, FREE_TEAL_TEXT } from '../lib/FreeSlotSheet';
 import { BTN } from '../lib/buttonStyles';
@@ -146,7 +146,7 @@ export default function DiaryScreen() {
         snap => { setLoadError(false); setEntries(snap.docs.map(d => ({ ...(d.data() as any), id: d.id }))); setEntriesIn(true); },
         err => { logError('diary:entries', err); setLoadError(true); setEntriesIn(true); }),
       onSnapshot(query(collection(db, 'bookings'), where('cleanerId', '==', uid)),
-        snap => { setAppJobs(snap.docs.map(d => ({ ...(d.data() as any), id: d.id }))); setJobsIn(true); },
+        snap => { setAppJobs(snap.docs.map(d => ({ ...(shapeJob(d.data()) as any), id: d.id }))); setJobsIn(true); },
         err => { logError('diary:bookings', err); setJobsIn(true); }),
       // Her own document, as the home screen reads it (lib/docShape
       // shapeOwnProfile, 23.12.2026): the public half, as any other profile.
@@ -472,7 +472,7 @@ export default function DiaryScreen() {
             // A block by its own line, or "name · line" from before 9.12 (lib/workDiary).
             const title = it.kind === 'private' ? (it.title || (tt.diaryPrivateTitle ?? 'עבודה פרטית'))
               : it.kind === 'free' ? (tt.diaryFreeTag ?? 'פנוי · פורסם')
-              : `${it.title || '—'}${it.place ? ` · ${cityOf(t, it.place)}` : ''}`;
+              : `${it.title || t.clientWord}${it.place ? ` · ${cityOf(t, it.place)}` : ''}`;
             // What a block is for, on as many lines as it has room for, up to three.
             const titleLines = it.kind === 'private' && tall ? Math.max(1, Math.min(3, Math.floor((h - 12 - 36 * k) / (19 * k)))) : 1;
             const rooms = it.kind === 'app' ? roomsById.get(it.id) : null;
@@ -569,7 +569,7 @@ export default function DiaryScreen() {
                     const { lane, lanes: n } = lanes[i];
                     // A block by its own line (21.12.2026), "חסום" when it has none.
                     const label = it.kind === 'private' ? (it.title || (tt.diaryBlockLabel ?? 'חסום')) : it.kind === 'free' ? (tt.diaryWeekFree ?? 'פנוי')
-                      : it.status === 'pending' ? (tt.diaryToApprove ?? 'לאישור') : (it.title || '—');
+                      : it.status === 'pending' ? (tt.diaryToApprove ?? 'לאישור') : (it.title || t.clientWord);
                     return (
                       <View key={it.kind + it.id} pointerEvents="none" style={{
                         position: 'absolute', top: top(s) + 1, height: Math.max(14, top(shown) - top(s) - 2),

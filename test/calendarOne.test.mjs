@@ -797,6 +797,13 @@ test('put in from the website in a language where it names the service otherwise
     ['खिड़की सफाई — יצחק', 'חלונות'],
     ['ניקוי רגיל + Windows — יצחק', 'ניקוי רגיל + חלונות'],
     ['Организация гардероба — יצחק', 'סידורי בגדים וארונות'],
+    // The app's own names of before 24.12.2026, and today's.
+    ['Clothes & Wardrobe — יצחק', 'סידורי בגדים וארונות'],
+    ['Склад и чердак + Окна — יצחק', 'מחסן ועליית גג + חלונות'],
+    ['Кладовая и чердак + Окна — יצחק', 'מחסן ועליית גג + חלונות'],
+    ['Nettoyage bureaux — יצחק', 'ניקיון משרדים'],
+    ['खिड़कियां + फर्श — יצחק', 'חלונות + ריצוף'],
+    ['Мийка авто — יצחק', 'שטיפת רכב'],
   ]) {
     const [was, now] = [series({ serviceType })[2], moved(series({ serviceType }))[2]];
     const p = phone();
@@ -809,10 +816,53 @@ test('put in from the website in a language where it names the service otherwise
     assert.equal(p.events.size, 1, title);
     assert.deepEqual([...p.events.values()].map((e) => e.start), [time(now).start]);
   }
-  // Each of the names is one of a service there is.
+});
+
+test('a service whose name was changed: every name it had, here or on the website, is still known beside today\'s', async () => {
   const code = fs.readFileSync(new URL('../lib/calendarSync.ts', import.meta.url), 'utf8');
-  const names = new Function(`${cut(code, 'const PLAIN =', '\n};', 'the names').replace(/: Record<string, Record<string, string>>/, '')}; return SITE_NAMES;`)();
-  for (const [L, list] of Object.entries(names)) for (const k of Object.keys(list)) assert.ok(k in translations[L].types, `${L} ${k}`);
+  const names = new Function(`${cut(code, 'const OLD_NAMES', '\n};', 'the names').replace(/: Record<string, Record<string, string\[\]>>/, '')}; return OLD_NAMES;`)();
+  assert.deepEqual(Object.keys(names).sort(), Object.keys(translations).filter((L) => L !== 'he').sort());
+  for (const [L, list] of Object.entries(names)) for (const [k, old] of Object.entries(list)) {
+    // One of a service there is.
+    assert.ok(k in translations[L].types, `${L} ${k}`);
+    for (const name of [translations[L].types[k], ...old]) {
+      const [was, now] = [series({ serviceType: k })[2], moved(series({ serviceType: k }))[2]];
+      const p = phone();
+      p.put(web(was, { title: `${name} — יצחק` }));
+      // The same service at somebody else's, and another service of his: not this cleaning's.
+      const others = [p.put(web(was, { title: `${name} — דנה` })), p.put(web(was, { title: `${name}! — יצחק` }))];
+      await start(p, 'P', o).listen().hear([now]);
+      for (const id of others) assert.ok(p.events.delete(id), `${L} ${name}`);
+      assert.deepEqual([...p.events.values()].map((e) => e.start), [time(now).start], `${L} ${name}`);
+    }
+  }
+});
+
+test('somebody who gave no name: the word kept for that is no name, and the events that carry it are known', async () => {
+  for (const [uid, word, field] of [['P', 'לקוח', 'clientName'], ['C', 'נותן שירות', 'cleanerName']]) for (const kept of [word, '']) {
+    const [was, now] = [series({ [field]: kept })[2], moved(series({ [field]: kept }))[2]];
+    const bare = TITLE.split(' — ')[0];
+    // A new one is written without it.
+    const p = phone();
+    await start(p, uid, o).listen().hear([was]);
+    assert.deepEqual(p.seen(), [line(was, bare)]);
+    // One of an earlier installation carries it, and goes along.
+    for (const title of [`${bare} — ${word}`, bare]) {
+      const q = phone();
+      q.put(web(was, { title }));
+      await start(q, uid, o).listen().hear([now]);
+      assert.equal(q.events.size, 1, title);
+      assert.deepEqual([...q.events.values()].map((e) => e.start), [time(now).start], title);
+    }
+  }
+});
+
+test('its owner wrote on it, and the service has another name since: still this cleaning\'s, by its title', async () => {
+  const [was, now] = [series({ serviceType: 'שטיפת רכב' })[2], moved(series({ serviceType: 'שטיפת רכב' }))[2]];
+  const p = phone();
+  const [id] = from259(p, 'P', [was], { 'h1-s3': { title: 'Мийка авто — יצחק', notes: 'код 1234', start: time(was).start + 1800e3, end: time(was).end + 1800e3 } });
+  await start(p, 'P', o).listen().hear([now]);
+  assert.deepEqual([...p.events.values()].map((e) => [e.id, e.start, e.notes]), [[id, time(now).start, 'код 1234']]);
 });
 
 test('the server says which hour it left: another hour of that day is not its own, whatever stands there', async () => {

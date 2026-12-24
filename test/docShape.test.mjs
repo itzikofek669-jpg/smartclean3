@@ -453,7 +453,7 @@ test('reviews: newest first, and one with no readable date, or a date ahead, goe
 // It reads it through the same shape as the home screen now.
 test('the work diary reads her own profile through the shape, as the home screen does', () => {
   const diary = read('app/diary.tsx');
-  assert.match(diary, /import \{ shapeOwnProfile \} from '\.\.\/lib\/docShape';/);
+  assert.match(diary, /import \{ shapeJob, shapeOwnProfile \} from '\.\.\/lib\/docShape';/);
   const from = diary.indexOf("onSnapshot(doc(db, 'users', uid), snap => {");
   assert.ok(from > 0);
   const end = diary.indexOf("}, err => { logError('diary:me', err); setMeIn(true); }),", from);

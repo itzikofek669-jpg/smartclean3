@@ -15,7 +15,7 @@ export function boardJobOf(b: Row, details: Row, uid: string, now: Date = new Da
   const terms = termsBeforeExtension(b);
   return {
     open: true, cleanerId: '', cleanerName: '',
-    clientUid: uid, clientName: b.clientName || '',
+    clientUid: uid, clientName: b.clientName || 'לקוח',   // stored so for no name; lib/docShape reads it as none
     serviceTypes: types, serviceType: types.join(' + '),
     bookingDate: String(b.bookingDate || ''), startTime: String(b.startTime || ''), hours: Number(terms.hours) || 2,
     ...roomsField(roomsOf(b.rooms), types),

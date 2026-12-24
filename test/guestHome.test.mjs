@@ -542,7 +542,7 @@ const NEW_KEYS = [
 const REUSED_KEYS = [
   'tryAgainBtn', 'notNowBtn', 'wordBack', 'wordMenu', 'a11yOpenMenu', 'loginBtn', 'registerLink', 'drawerLanguage',
   'privacyLink', 'termsLink', 'boardHelpBtn', 'searchPlaceholder', 'nextJobLabel', 'nextJobOpen', 'jobBoardTitle',
-  'claimJobBtn', 'chatBeforeBtn', 'urgentBadge', 'totalShort', 'hoursUnit', 'aptBuildingLabel', 'privateHouseLabel',
+  'claimJobBtn', 'chatBeforeBtn', 'urgentBadge', 'totalShort', 'aptBuildingLabel', 'privateHouseLabel',
   'kmUnit', 'cleanerNotFound', 'activeStatus', 'accessibilityTitle', 'perHourShort', 'urgentToday', 'filterBtn',
 ];
 const LANGS = ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk'];

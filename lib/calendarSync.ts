@@ -37,42 +37,71 @@ import { stripEmoji } from './jobUtils';
  * ("ניקיון כללי + חלונות"), and the event went into everyone's calendar that
  * way (15.12.2026). Unknown names stay as stored.
  */
-function serviceTitle(raw: string, lang: string = trLang(), site = false): string {
-  const types = { ...(translations as any)[lang]?.types, ...(site ? SITE_NAMES[lang] : {}) } as Record<string, string>;
+function serviceTitle(raw: string): string {
+  const types = ((translations as any)[trLang()]?.types ?? {}) as Record<string, string>;
   return raw.split(' + ').map((k) => stripEmoji(types[k] ?? k) || k).join(' + ');
 }
 
 /**
- * The services the website calls by another name than the app does, by language
- * (compared 24.12.2026; none in Hebrew). An event put in from there before it
- * named its booking is known by its title, and in Arabic an office cleaning's
- * was not. "ניקוי רגיל" has no name of its own there and stays in Hebrew.
+ * The names a service went by until 24.12.2026, in this app and on the website,
+ * where it is called otherwise today or was called otherwise in the other of the
+ * two. An event written before it named its booking is known by its title, and
+ * those stay in people's calendars as they were written: a name that is changed
+ * in the dictionary goes on here, beside the older ones.
  */
-const PLAIN = { 'ניקוי רגיל': 'ניקוי רגיל' };
-const SITE_NAMES: Record<string, Record<string, string>> = {
-  en: { ...PLAIN, 'סידורי בגדים וארונות': 'Wardrobe Organization' },
-  ru: { ...PLAIN, 'סידורי בגדים וארונות': 'Организация гардероба' },
-  uk: PLAIN,
-  fr: { ...PLAIN, 'סידורי בגדים וארונות': 'Organisation de garde-robe' },
+const OLD_NAMES: Record<string, Record<string, string[]>> = {
+  en: {
+    'סידורי בגדים וארונות': ['Clothes & Wardrobe', 'Wardrobe Organization'],
+  },
+  ru: {
+    'מחסן ועליית גג': ['Склад и чердак'], 'סידורי בגדים וארונות': ['Одежда и гардероб', 'Организация гардероба'],
+  },
   ar: {
-    ...PLAIN, 'חלונות': 'النوافذ', 'ריצוף': 'الأرضيات', 'מרפסות': 'الشرفات', 'גינון': 'البستنة', 'שטיפת רכב': 'غسيل السيارة',
-    'ניקיון משרדים': 'تنظيف المكاتب', 'ניקיון אחרי אירוע': 'تنظيف ما بعد الفعاليات', 'מחסן ועליית גג': 'المستودع والعلية',
-    'סידורי בגדים וארונות': 'ترتيب الملابس والخزائن',
+    'חלונות': ['نوافذ', 'النوافذ'], 'ריצוף': ['أرضيات', 'الأرضيات'], 'מרפסות': ['شرفات', 'الشرفات'], 'גינון': ['بستنة', 'البستنة'],
+    'שטיפת רכב': ['غسيل سيارة', 'غسيل السيارة'], 'ניקיון משרדים': ['تنظيف مكاتب', 'تنظيف المكاتب'], 'ניקיון אחרי אירוע': ['بعد الحفلات', 'تنظيف ما بعد الفعاليات'],
+    'מחסן ועליית גג': ['مخزن وعلية', 'المستودع والعلية'], 'סידורי בגדים וארונות': ['ملابس وخزانة', 'ترتيب الملابس والخزائن'],
+  },
+  fr: {
+    'ניקיון משרדים': ['Nettoyage bureaux'], 'מחסן ועליית גג': ['Cave & grenier'], 'סידורי בגדים וארונות': ['Vêtements & armoire', 'Organisation de garde-robe'],
   },
   hi: {
-    ...PLAIN, 'חלונות': 'खिड़की सफाई', 'ריצוף': 'फर्श सफाई', 'שוטף': 'नियमित सफाई', 'לאחר שיפוץ': 'नवीनीकरण के बाद', 'מרפסות': 'बालकनी सफाई',
-    'ניקיון אחרי אירוע': 'इवेंट के बाद सफाई', 'מחסן ועליית גג': 'गोदाम और अटारी', 'סידורי בגדים וארונות': 'कपड़े और अलमारी व्यवस्था',
+    'ניקוי לפסח': ['पेसाच सफाई'], 'חלונות': ['खिड़कियां', 'खिड़की सफाई'], 'ריצוף': ['फर्श', 'फर्श सफाई'], 'שוטף': ['नियमित', 'नियमित सफाई'],
+    'לאחר שיפוץ': ['नवीनीकरण बाद', 'नवीनीकरण के बाद'], 'מרפסות': ['बालकनी', 'बालकनी सफाई'], 'ניקיון אחרי אירוע': ['इवेंट बाद', 'इवेंट के बाद सफाई'],
+    'מחסן ועליית גג': ['गोदाम & अटारी', 'गोदाम और अटारी'], 'סידורי בגדים וארונות': ['कपड़े & अलमारी', 'कपड़े और अलमारी व्यवस्था'],
+  },
+  uk: {
+    'שוטף': ['Підтримуюче прибирання'], 'שטיפת רכב': ['Мийка авто'], 'סידורי בגדים וארונות': ['Розкладання одягу й шаф'],
   },
 };
 
 type Role = 'client' | 'cleaner';
 
-/** The event's title: what is cleaned, and the other side's name. `site`: as the website says it. */
-function titleOf(b: CalendarBooking, role: Role, lang: string = trLang(), site = false): string {
-  const other = role === 'cleaner' ? b.clientName : b.cleanerName;
-  const what = b.serviceType ? serviceTitle(b.serviceType, lang, site)
-    : lang === trLang() ? trNow('cleaningDefault') : String((translations as any)[lang]?.cleaningDefault ?? '');
-  return `${what}${other ? ` — ${other}` : ''}`;
+/** What a booking keeps for the other side when they gave no name (lib/docShape): it read "— לקוח" in the titles of before 24.12.2026. By who reads. */
+const NO_NAME: Record<Role, string> = { cleaner: 'לקוח', client: 'נותן שירות' };
+function otherOf(b: CalendarBooking, role: Role): string {
+  const name = role === 'cleaner' ? b.clientName : b.cleanerName;
+  return name && name !== NO_NAME[role] ? name : '';
+}
+
+/** The event's title: what is cleaned, and the other side's name. */
+function titleOf(b: CalendarBooking, role: Role): string {
+  const other = otherOf(b, role);
+  return `${b.serviceType ? serviceTitle(b.serviceType) : trNow('cleaningDefault')}${other ? ` — ${other}` : ''}`;
+}
+
+/** Is this a title of this cleaning's, in any language and by any name its services have gone by, here or on the website? */
+function titled(title: string, b: CalendarBooking, role: Role): boolean {
+  const text = plain(title);
+  const other = otherOf(b, role);
+  return (other ? [other] : ['', NO_NAME[role]]).some((who) => {
+    const end = who ? ` — ${plain(who)}` : '';
+    if (!text.endsWith(end)) return false;
+    const said = text.slice(0, text.length - end.length).split(' + ');
+    const kinds = b.serviceType ? b.serviceType.split(' + ') : null;
+    return Object.entries(translations as Record<string, any>).some(([L, words]) => (kinds
+      ? said.length === kinds.length && kinds.every((k, i) => [k, words.types?.[k] ?? k, ...(OLD_NAMES[L]?.[k] ?? [])].some((n) => plain(n) === said[i]))
+      : said.length === 1 && said[0] === plain(words.cleaningDefault)));
+  });
 }
 
 /**
@@ -303,10 +332,8 @@ interface Spot { id: string; uid: string; key: string; start: number; end: numbe
 type Slot = { start: number; end: number };
 const stands = (e: Slot, c: Slot) => e.start === c.start && e.end === c.end;
 
-const same = (a: unknown, b: unknown) => {
-  const plain = (x: unknown) => stripEmoji(String(x ?? '')).replace(/[\u200E\u200F]/g, '').replace(/\s+/g, ' ').trim();
-  return plain(a) === plain(b);
-};
+const plain = (x: unknown) => stripEmoji(String(x ?? '')).replace(/[\u200E\u200F]/g, '').replace(/\s+/g, ' ').trim();
+const same = (a: unknown, b: unknown) => plain(a) === plain(b);
 
 /** The slots a moved cleaning is known to have left: the server's note on it, and what this run saw. */
 const left = new Map<string, number[]>();
@@ -344,7 +371,7 @@ async function isItsOwn(e: Evt, c: Spot, mark: Mark | null): Promise<boolean> {
   // What a move by an earlier build left on an iPhone: an update blanks what it is not given.
   if (Platform.OS === 'ios' && !e.title && !e.notes) return true;
   // Its owner wrote other notes on it.
-  if (!e.ours) return !!c.b && (same(e.title, titleOf(c.b, c.role)) || (there && !!c.b.address && same(e.location, c.b.address)));
+  if (!e.ours) return !!c.b && (titled(e.title, c.b, c.role) || (there && !!c.b.address && same(e.location, c.b.address)));
   if (there || !mark || slotsLeft(c.b, c.key).includes(e.start)) return true;
   // Ours, and where nobody put it: dragged there by hand — unless this cleaning's
   // still stands where it was written, under another number.
@@ -867,12 +894,11 @@ async function bringIn(
 
 /**
  * Does it read as this cleaning's event does, title and place? In every
- * language: the website may have been read in another one than the app, and has
- * its own names for some services. `like`: the event this phone has for it, whose
- * words may be older than the booking's.
+ * language: the website may have been read in another one than the app. `like`:
+ * the event this phone has for it, whose words may be older than the booking's.
  */
 const readsAs = (e: Evt, c: Spot, like: { title?: string; location?: string } | null): boolean =>
-  [like?.title, ...Object.keys(translations).flatMap((L) => (c.b ? [titleOf(c.b, c.role, L), titleOf(c.b, c.role, L, true)] : []))].some((x) => !!x && same(e.title, x))
+  ((!!like?.title && same(e.title, like.title)) || (!!c.b && titled(e.title, c.b, c.role)))
   && [like?.location, c.b?.address].some((x) => x !== undefined && same(e.location, x));
 
 /**

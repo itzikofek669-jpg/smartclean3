@@ -10,6 +10,7 @@ import { useLanguage, T, useAppColors } from '../lib/LanguageContext';
 import { useTheme } from '../lib/ThemeContext';
 import { FREE_TEAL } from '../lib/FreeSlotSheet';
 import { roomsWords, type Rooms } from '../lib/rooms';
+import { settleWords } from '../lib/settleWords';
 import { israelNow } from '../lib/urgentRequest';
 import { CITY_COORDS } from '../lib/jobUtils';
 import { MAP_STYLE_LIGHT, MAP_STYLE_DARK } from '../lib/mapStyle';
@@ -147,7 +148,7 @@ export default function ProvidersPreview() {
               <T style={s.nextJobLabel}>{tw.nextJobLabel ?? 'העבודה הבאה שלך'}</T>
               <View style={s.nextJobStatus}><T style={s.nextJobStatusText}>{tw.activeStatus ?? 'בתהליך'}</T></View>
             </View>
-            <T style={s.nextJobWhen}>{`${isRtlNow() ? '' : '\u200E'}${t.urgentToday} · 19:30 · 3 ${tw.hoursUnit ?? 'שעות'}`}</T>
+            <T style={s.nextJobWhen}>{`${isRtlNow() ? '' : '\u200E'}${t.urgentToday} · 19:30 · ${settleWords(lang).hours(3)}`}</T>
             <T style={s.nextJobWhat} numberOfLines={2}>{[svc('ניקיון רגיל'), town, nameAt(0)].join(' · ')}</T>
             <T style={s.nextJobOpen}>{tw.nextJobOpen ?? 'לפרטי ההזמנה ←'}</T>
           </View>
@@ -175,7 +176,7 @@ export default function ProvidersPreview() {
               <View style={{ marginTop: 7, gap: 5 }}>
                 <View style={s.jobFactRow}>
                   <View style={s.jobFact}><T style={s.jobFactText}>{'\u200E'}{ddmm(j.plus)} · {j.time}</T></View>
-                  <View style={s.jobFact}><T style={s.jobFactText}>{j.hours} {tw.hoursUnit ?? 'שעות'}</T></View>
+                  <View style={s.jobFact}><T style={s.jobFactText}>{settleWords(lang).hours(j.hours)}</T></View>
                   <View style={s.jobFact}><T style={s.jobFactText}>{roomsWords(lang).tag(j.rooms)}</T></View>
                   {!j.urgent && (
                     <View style={s.jobFact}><T style={s.jobFactText}>{j.apt ? (tw.aptBuildingLabel ?? 'דירה') : (tw.privateHouseLabel ?? 'בית פרטי')}</T></View>

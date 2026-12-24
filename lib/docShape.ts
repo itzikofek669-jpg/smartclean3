@@ -173,9 +173,21 @@ const JOB: Shape = {
   maps: ['reschedule', 'extRequest', 'extResult'],
 };
 
+/**
+ * What both products store in Hebrew where a name was missing or could not be
+ * read. Read as no name, and each screen says its own word for one: a Russian
+ * card said "לקוח" (24.12.2026). It is still stored so — installed builds print
+ * the field as it is. '' and not a dropped field: some of these are written back.
+ */
+const NO_NAME: readonly unknown[] = ['לקוח', 'נותן שירות'];
+function unnamed(d: Doc, ...keys: string[]) {
+  for (const k of keys) if (NO_NAME.includes(d[k])) d[k] = '';
+}
+
 /** A booking or an urgent request, as written by the other party. */
 export function shapeJob<T extends object>(raw: T): T {
   const d = apply(raw, JOB);
+  unnamed(d, 'clientName', 'cleanerName', 'takenByName');
   // seriesSkip: a list of numbers.
   if (d.seriesSkip != null) {
     if (Array.isArray(d.seriesSkip)) d.seriesSkip = d.seriesSkip.filter((x) => typeof x === 'number');
@@ -264,7 +276,7 @@ export function shapeChat(raw: unknown): Doc & ChatThread {
   return {
     ...d,
     participants: list(d.participants),
-    participantNames: Object.fromEntries(Object.entries(names).filter(([, v]) => typeof v === 'string')) as Record<string, string>,
+    participantNames: Object.fromEntries(Object.entries(names).filter(([, v]) => typeof v === 'string' && !NO_NAME.includes(v))) as Record<string, string>,
     lastMessage: typeof d.lastMessage === 'string' ? d.lastMessage : '',
     lastMessageAt: typeof d.lastMessageAt === 'string' ? d.lastMessageAt : '',
     unreadBy: list(d.unreadBy),
@@ -297,6 +309,7 @@ function starsOf(v: unknown): number | undefined {
  */
 export function shapeReview<T extends object>(raw: T): T {
   const d = apply(raw, REVIEW);
+  unnamed(d, 'authorName', 'name', 'clientName');
   const score = starsOf(d.stars) ?? starsOf(d.rating);
   if (score === undefined) {
     delete d.stars;
