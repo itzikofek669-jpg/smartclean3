@@ -46,6 +46,11 @@ export type NotifyEvent =
   | { event: 'admin_block'; uid: string; cancelBookings?: boolean }
   // A report was sent from the menu: the admins are told one is waiting.
   | { event: 'report_filed'; reportId: string }
+  // A photo of an ID was sent (rings the admins), and an admin approved it or turned
+  // it down (rings the provider; 24.12.2026). The server reads which from the
+  // profile. `submittedAt`: the photo that was looked at, so that it rings once.
+  | { event: 'id_submitted' }
+  | { event: 'id_reviewed'; cleanerId: string; submittedAt: string }
   // Visits of a regular cleaning called off, some or all (lib/recurringSeries):
   // the server cancels them, frees her hours unless she keeps them, and rings
   // the other side once. `key` makes a retry the same request.

@@ -15,6 +15,8 @@ import url from 'node:url';
 import ts from 'typescript';
 import * as adminBlock from '../.tsbuild/adminBlock.mjs';
 import { within } from '../.tsbuild/within.mjs';
+import { cut } from './miniReact.mjs';
+import { mount, parts, screenPart } from './drawn.mjs';
 
 const APP = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
 const SITE = process.env.SITE_REPO ?? path.resolve(APP, '..', 'A-M-Clean');
@@ -35,13 +37,21 @@ function loadAdminActions({ refuse = false, hang = false, rows = {}, answer = { 
         if (refuse) throw new Error('permission-denied');
         log.push(['write', ref, data]);
       },
+      deleteField: () => 'gone', getDoc: async (ref) => ({ data: () => rows[ref] }),
+      writeBatch: () => {
+        const w = [];
+        return {
+          update: (ref, data) => { w.push(['write', ref, data]); }, delete: (ref) => { w.push(['delete', ref]); },
+          commit: async () => { if (hang) await new Promise(() => {}); if (refuse) throw new Error('permission-denied'); log.push(...w); },
+        };
+      },
       getDocsFromServer: async (q) => {
         log.push(['read', q.c, q.w]);
         if (refuse) throw Object.assign(new Error('offline'), { code: 'unavailable' });
         return { docs: (rows[q.w[0][0]] ?? []).map((b) => ({ id: b.id, data: () => b })) };
       },
     },
-    './firebase': { db: {} },
+    './firebase': { db: {} }, './privateProfile': { idPhotoRef: (uid) => `users/${uid}/private/idPhoto` },
     './notify': { notify: (e) => { log.push(['notify', e]); return answer === 'throws' ? Promise.reject(new Error('offline')) : Promise.resolve(answer); } },
     './adminBlock': adminBlock, './bookingSlot': { israelWall: () => ({ date: '2026-12-24', time: '10:00' }) },
     './statusChange': { SAVE_WAIT_MS: 30 }, './within': { within },
@@ -75,6 +85,46 @@ test('the report is best effort: a server that cannot be reached does not fail t
     await new Promise((r) => setTimeout(r, 20));
     assert.deepEqual(unhandled, []);
   } finally { process.off('unhandledRejection', onUnhandled); }
+});
+
+test('an ID photo on the admin\'s phone: looked at, then approved or turned down as on the website, and the server is told', async () => {
+  const AT = '2026-12-20T10:00:00.000Z'; const URL_ = 'data:image/jpeg;base64,AA'; const PHOTO = 'users/dana/private/idPhoto';
+  const told = ['notify', { event: 'id_reviewed', cleanerId: 'dana', submittedAt: AT }];
+  const yes = loadAdminActions(); await yes.reviewIdentity('dana', true, AT);
+  assert.deepEqual(yes.log, [['write', 'users/dana', { identityVerified: true }], told]);
+  const no = loadAdminActions(); await no.reviewIdentity('dana', false, AT);
+  assert.deepEqual(no.log, [['write', 'users/dana', { identityVerified: false, idSubmittedAt: 'gone' }], ['delete', PHOTO], told]);
+  const refused = loadAdminActions({ refuse: true });
+  await assert.rejects(() => refused.reviewIdentity('dana', true, AT), /permission-denied/);
+  await assert.rejects(() => loadAdminActions({ hang: true }).reviewIdentity('dana', true, AT), /no answer/);
+  assert.deepEqual(refused.log, []);
+  assert.equal(await loadAdminActions({ rows: { [PHOTO]: { dataUrl: URL_ } } }).fetchIdPhoto('dana'), URL_);
+  for (const dataUrl of ['https://evil.example/a.jpg', { a: 1 }, undefined]) assert.equal(await loadAdminActions({ rows: { [PHOTO]: { dataUrl } } }).fetchIdPhoto('dana'), null);
+
+  // Her card in the list.
+  const admin = read('app/admin.tsx');
+  const card = (user, photo, more = {}) => mount((hooks) => screenPart(cut(admin, 'function UserCard(', '\n}\n', 'the card'), 'UserCard', {
+    ...hooks, ...parts({ useAdminColors: () => ({ C: {}, s: {} }), useLanguage: () => ({ isRTL: true }), BOOKINGS_LIMIT: 300, fetchIdPhoto: async () => photo }),
+    View: 'View', T: 'T', TouchableOpacity: 'TouchableOpacity', Image: 'Image',
+  }), { user: { uid: 'dana', name: 'דנה', ...user }, isCleaner: true, onReviewId: (ok) => answers.push(ok), ...more });
+  const answers = [];
+  const w = card({ idSubmittedAt: AT }, URL_).draw();
+  assert.ok(w.says('ממתין לאימות')); assert.ok(w.button('אשר').props.disabled, 'not before it was looked at');
+  w.press('הצג תעודה'); await new Promise((r) => setTimeout(r, 5)); w.draw();
+  assert.equal(w.all().find((e) => e.type === 'Image').props.source.uri, URL_);
+  w.press('אשר'); w.press('דחה'); assert.deepEqual(answers, [true, false]);
+  const none = card({ idSubmittedAt: AT }, null).draw(); none.press('הצג תעודה'); await new Promise((r) => setTimeout(r, 5)); none.draw();
+  assert.ok(none.says('לא נמצאה תמונה')); assert.ok(none.button('אשר').props.disabled);
+  const done = card({ idSubmittedAt: AT, identityVerified: true }).draw();
+  assert.ok(done.says('מאומת')); assert.ok(!done.button('אשר'));
+  assert.ok(!card({}).draw().says('ממתין לאימות'));
+  // Whom the server knew again, blocked before (decision 34): said on the card, to the admin alone.
+  for (const cameBack of [true, false]) for (const isCleaner of [true, false]) assert.equal(card({}, null, { cameBack, isCleaner }).draw().says('נחסם בעבר'), cameBack);
+  assert.match(admin, /query\(collection\(db, 'adminNotes'\), where\('cameBack', '>', ''\)\),\s*snap => setCameBack\(new Set\(snap\.docs\.map\(d => d\.id\)\)\)/);
+  assert.equal(admin.split('cameBack={cameBack.has(c.uid)}').length, 3, 'providers and clients');
+  // The provider's side: the server is told once the photo is saved, and a tap on the answer opens the profile.
+  assert.match(read('app/profile.tsx'), /batch\.set\(idPhotoRef\(uid\)[\s\S]{0,260}await sendOrSay\(batch\.commit\(\)\);[^;]*void notify\(\{ event: 'id_submitted' \}\);/);
+  assert.match(read('app/_layout.tsx'), /data\.type === 'id_reviewed'\) \{[^}]*router\.push\('\/profile'\);/);
 });
 
 test('before a block: the cleanings ahead, on both sides, each once, asked of the server', async () => {
@@ -186,7 +236,7 @@ test('could not count, could not block, could not cancel: each is said, and can 
 
 test('the admin screen blocks through the window, and nothing on it writes the flag past it', () => {
   const admin = read('app/admin.tsx');
-  assert.match(admin, /import \{ setUserBlocked \} from '\.\.\/lib\/adminActions';/);
+  assert.match(admin, /import \{[^}]* setUserBlocked \} from '\.\.\/lib\/adminActions';/);
   const from = admin.indexOf('const handleBlock = ');
   const block = admin.slice(from, admin.indexOf('const handleDeleteUser', from));
   assert.match(block, /if \(!currentlyBlocked\) \{ setBlocking\(\{ uid, name \}\); return; \}/);

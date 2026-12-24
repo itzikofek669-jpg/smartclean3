@@ -256,10 +256,11 @@ export default function RootLayout() {
     if (data.type === 'new_booking') {
       // open the cleaner's bookings tab and the confirm modal for THIS booking
       router.push({ pathname: '/profile', params: { tab: data.tab || 'bookings', confirmBookingId: data.bookingId || '' } });
-    } else if (data.type === 'booking_confirmed' || data.type === 'booking_released') {
+    } else if (data.type === 'booking_confirmed' || data.type === 'booking_released' || data.type === 'id_reviewed') {
       // `booking_released` is what a client is sent when the cleaner who took
       // their board job hands it back. It had no case here, so tapping the
-      // notification went nowhere at all.
+      // notification went nowhere at all. `id_reviewed`: the provider's ID was
+      // approved, or can be sent again there (24.12.2026).
       router.push('/profile');
     } else if (data.type === 'admin_review_alert' || data.type === 'admin_report') {
       // The admins' own alert (a low review, a new report): the admin screen. Not 'admin' —

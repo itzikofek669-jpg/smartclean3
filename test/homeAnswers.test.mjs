@@ -307,9 +307,9 @@ test('a cancellation by the management is told to the client as well: live, or m
 });
 
 test('the window of a cancellation: whose it was, and what can still be done', () => {
-  const words = (b, kind, { back = false } = {}) => run(`${cut(home, 'const cancelledByAdmin = cancelledPopup?.cancelledBy', '\n  })();', 'the window\'s words')}
+  const words = (b, kind, { back = false, blocked = false } = {}) => run(`${cut(home, 'const cancelledByAdmin = cancelledPopup?.cancelledBy', '\n  })();', 'the window\'s words')}
     return { admin: cancelledByAdmin, title: cancelledAdminTitle, sub: cancelledSub, bookOther };`, {
-    cancelledPopup: b, cancelledKind: kind, cancelledBack: back, canRepost, declinedByCleaner, t: he, trNow: say,
+    cancelledPopup: b, cancelledKind: kind, cancelledBack: back, blocked, canRepost, declinedByCleaner, t: he, trNow: say,
   });
   const direct = gone('d', { origin: 'direct', cleanerName: 'שרה', cancelledBy: 'admin' });
   const a = words(direct, 'replace');
@@ -318,6 +318,8 @@ test('the window of a cancellation: whose it was, and what can still be done', (
   assert.equal(bookingOrigin(urgent), 'urgent');
   assert.deepEqual([words(urgent, 'plain').sub, words(urgent, 'plain').bookOther], ['', true]);
   assert.equal(words(urgent, 'reposted', { back: true }).bookOther, false, 'it is out again');
+  // To an account that is blocked: nothing to post or to book (24.12.2026).
+  assert.deepEqual([words(direct, 'replace', { blocked: true }).sub, words(urgent, 'plain', { blocked: true }).bookOther], ['', false]);
   const hers = words({ ...direct, cancelledBy: 'cleaner' }, 'replace');
   assert.deepEqual([hers.admin, hers.sub, hers.bookOther], [false, he.bookingCancelledPopupReplace, false]);
   // An urgent request out again: said as that, and its waiting card is a press away.
@@ -418,6 +420,26 @@ test('read: one more is added to the list that is there; a save with no answer s
 });
 
 // ── The booking form and the chat, as they are written ──────────────────────
+
+test('nobody is written to who is not there: a sample provider answers with the sentence, and no reply is made up', async () => {
+  const messages = read('app/messages.tsx');
+  const { isDemoId } = await import('../.tsbuild/chatName.mjs');
+  assert.deepEqual(['bot_0', 'bot-12', '7', 'aB3dEfGhIjKlMnOpQrStUvWxYz12', '', undefined].map(isDemoId), [true, true, true, false, false, false]);
+  // Home: every way into a chat goes through one function.
+  const log = { said: [], opened: [] };
+  const openChat = run(`${cut(home, '  const openChat = ', '\n  };\n', 'the way into a chat')} return openChat;`, { isDemoId, t: he, Alert: { alert: (_t, m) => log.said.push(m) }, setChatWith: (c) => log.opened.push(c.id) });
+  openChat({ id: 'bot_3' }); openChat({ id: 'aB3dEfGhIjKlMnOpQrStUvWxYz12' });
+  assert.deepEqual(log, { said: [he.errBotChat], opened: ['aB3dEfGhIjKlMnOpQrStUvWxYz12'] });
+  const opens = [...home.matchAll(/setChatWith\(?(\w*)/g)].map((m) => m[1]);
+  assert.deepEqual(opens.filter((x) => x !== 'null').sort(), ['', 'c'], 'the state itself, and inside openChat');
+  assert.doesNotMatch(home, /isAutoReply: true/);
+  // The conversations screen, over an old thread with one: all three ways to send ask first.
+  assert.match(messages, /if \(!text\.trim\(\) \|\| !chatId \|\| isSample\(\)\) return;/);
+  assert.match(messages, /const sendImage = async \(\) => \{\n    if \(isSample\(\)\) return;/);
+  assert.match(messages, /const sendVoice = async \(audioBase64: string\) => \{\n    if \(!chatId \|\| isSample\(\)\) return;/);
+  const sample = (otherUid) => { const said = []; return [run(`${cut(messages, '  const isSample = ', '\n  };\n', 'is it a sample')} return isSample();`, { isDemoId, otherUid, t: he, Alert: { alert: (_t, m) => said.push(m) } }), said]; };
+  assert.deepEqual([sample('bot_3'), sample('aB3dEfGhIjKlMnOpQrStUvWxYz12')], [[true, [he.errBotChat]], [false, []]]);
+});
 
 test('a booking that has not left the phone does not say "sent"', () => {
   const book = home.slice(home.indexOf('const handleBook = async () => {'), home.indexOf('const handleBook = async () => {') + 30000);

@@ -312,28 +312,17 @@ test('a report\'s kind is looked up in a list with no prototype', () => {
   assert.match(src, /\{REPORT_TYPE_LABEL\[r\.type \|\| ''\] \|\| r\.type \|\| 'דיווח'\}/);
 });
 
-test('the admin screen reads reports through the shape, and the app writes a claim as text', () => {
+test('the admin screen reads reports through the shape, and the app has no insurance form', () => {
   const adm = read('app/admin.tsx');
   // Shaped, and under the document's own id.
   assert.match(adm, /snap => setReports\(snap\.docs\.map\(d => \(\{ \.\.\.shapeReport\(d\.data\(\)\), id: d\.id \}\)\)\)/);
   assert.doesNotMatch(adm, /setReports\(snap\.docs\.map\(d => \(\{ id: d\.id, \.\.\.d\.data\(\) \}\)\)\)/);
-  // The app has no screen that reads insurance claims (the website's admin
-  // does, through shapeClaim); it only writes them — every printed field as
-  // text, which the rules now require (firestore.rules, insuranceRequests).
+  // The insurance form that no button opened is gone (24.12.2026). What was sent
+  // through it before is read on the website (its admin's insurance tab).
   for (const f of ['app/admin.tsx', 'app/home.tsx', 'app/profile.tsx', 'app/messages.tsx']) {
-    assert.doesNotMatch(read(f), /(onSnapshot|getDocs)\([^;]*'insuranceRequests'/, f);
+    assert.doesNotMatch(read(f), /insurance/i, f);
   }
-  const profile = read('app/profile.tsx');
-  const from = profile.indexOf("await sendOrSay(addDoc(collection(db, 'insuranceRequests'), {");
-  assert.ok(from > 0);
-  const claim = profile.slice(from, profile.indexOf('});', from));
-  assert.match(claim, /clientName: String\(userName \?\? ''\),/);
-  assert.match(claim, /clientPhone: String\(userPhone \?\? ''\),/);
-  assert.match(claim, /message: insuranceMsg\.trim\(\),/);
-  assert.match(claim, /bookingDate: String\(lastBooking\?\.bookingDate \|\| ''\),/);
-  assert.match(claim, /cleanerName: String\(lastBooking\?\.cleanerName \|\| ''\),/);
-  assert.match(claim, /createdAt: new Date\(\)\.toISOString\(\),/);
-  // …and both report forms: text the user typed, and an ISO time.
+  // Both report forms: text the user typed, and an ISO time.
   for (const f of ['app/profile.tsx', 'app/home.tsx']) {
     const src = read(f);
     const at = src.indexOf("await sendOrSay(addDoc(collection(db, 'reports'), {");
@@ -615,4 +604,12 @@ test('a service saved under an old name is read under today\'s, once, with its p
   assert.deepEqual(shapeCleaner({ types: ['constructor', 'פוליש'] }).types, ['constructor', 'פוליש']);
   // Her own form reads her profile the same way.
   assert.deepEqual(shapeOwnProfile({ types: ['ניקוי רגיל'], servicePricing: { 'ניקוי רגיל': 60 } }, {}).types, ['ניקיון רגיל']);
+});
+
+test('her stars and their count kept as text are numbers, and what is no number is none', () => {
+  // Written by hand in the console: `.toFixed` of a text threw the admin's screen, and her page.
+  const c = shapeCleaner({ rating: '4.8', reviewCount: '12', reviewsCount: ' 3 ', price: '120' });
+  assert.deepEqual(c, { rating: 4.8, reviewCount: 12, reviewsCount: 3, price: '120' }, 'a price kept as text stays as it is');
+  for (const bad of ['abc', '', '  ', 'Infinity', MAP]) assert.deepEqual(shapeCleaner({ rating: bad, reviewCount: bad, reviewsCount: bad }), {}, JSON.stringify(bad));
+  assert.deepEqual(shapeCleaner({ rating: 5, reviewCount: 0 }), { rating: 5, reviewCount: 0 });
 });

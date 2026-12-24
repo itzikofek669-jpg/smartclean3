@@ -1807,7 +1807,7 @@ test('the client is told a cancelled booking was posted again only when it was',
   // …and counts once it is cancelled: a copy the client took down settles the
   // old booking on every device (review, 16.12.2026).
   assert.ok(home.includes(".filter(x => !(x?.autoReposted && x?.status !== 'cancelled')).map(x => x?.repostedFrom)"));
-  assert.ok(home.includes("{canRepost(cancelledPopup) && !(cancelledPopup && boardBack[cancelledPopup.id]) && ("));
+  assert.ok(home.includes("{!blocked && canRepost(cancelledPopup) && !(cancelledPopup && boardBack[cancelledPopup.id]) && ("));
   // Posted again: a box of its own, "OK" leads, "cancel posting" is the quiet
   // second choice — for a board copy still open or an urgent request out again —
   // and nothing in the window is red (Ofek, 16.12.2026).

@@ -44,9 +44,12 @@ import { pickPhotoUri } from '../lib/JobPhotos';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { useHoldToRecord } from '../lib/useHoldToRecord';
 import { ChatWaiting } from '../lib/ChatWaiting';
+import { isDemoId } from '../lib/chatName';
 import { ChatTime, CHAT_TIME_ON_COLOR } from '../lib/ChatTime';
 import { ChatPhotoViewer } from '../lib/ChatPhotoViewer';
 import { ListNotLoaded } from '../lib/ListNotLoaded';
+import { useBlocked } from '../lib/useBlocked';
+import { BlockedStrip } from '../lib/BlockedStrip';
 import { useChatMessages } from '../lib/useChatMessages';
 import { useVoicePlayer } from '../lib/useVoicePlayer';
 import { listWatch, type ListLoad } from '../lib/listLoad';
@@ -117,6 +120,8 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
   const C = useAppColors();
   const cs = createCS(C);
   const insets = useSafeAreaInsets();
+  // Blocked: the thread is read, and the strip stands where one writes.
+  const blocked = useBlocked();
   const scrollRef                     = useRef<ScrollView>(null);
   // The other side by name, as the header writes it.
   const who                           = String(title || (t as any).defaultUserName || 'משתמש');
@@ -303,8 +308,15 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
     if (!visible) { setMsgSelecting(false); setSelectedMsgs(new Set()); }
   }, [visible]);
 
+  /** An old conversation with a sample provider: there is nobody to send it to, and she is told. */
+  const isSample = () => {
+    if (!isDemoId(otherUid)) return false;
+    Alert.alert('', (t as any).errBotChat);
+    return true;
+  };
+
   const send = async () => {
-    if (!text.trim() || !chatId) return;
+    if (!text.trim() || !chatId || isSample()) return;
     const msg = text.trim();
     setText('');
     // One time for the message and the thread, taken before any wait: taken
@@ -344,6 +356,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
   };
 
   const sendImage = async () => {
+    if (isSample()) return;
     // Camera or gallery (lib/JobPhotos pickPhotoUri).
     const srcUri = await pickPhotoUri(t);
     if (!srcUri) return;
@@ -404,7 +417,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
   // Press and hold to record, let go to send (lib/useHoldToRecord). Throws only
   // when the note itself was not saved.
   const sendVoice = async (audioBase64: string) => {
-    if (!chatId) return;
+    if (!chatId || isSample()) return;
     await addDoc(collection(db, 'chats', chatId, 'messages'), {
       type: 'audio',
       audioBase64,
@@ -618,7 +631,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
               })()}
               {pendingSeries && <SeriesApproveBox b={pendingBooking} busy={seriesBusy} />}
               <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
-                <TouchableOpacity
+                {!blocked && <TouchableOpacity
                   disabled={deciding}
                   accessibilityRole="button"
                   accessibilityLabel={t.approveBookingBtn}
@@ -626,7 +639,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
                   onPress={() => decide(true)}
                 >
                   <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{pendingSeries ? trNow('serApproveBtn') : t.approveBookingBtn}</T>
-                </TouchableOpacity>
+                </TouchableOpacity>}
                 <TouchableOpacity
                   disabled={deciding}
                   accessibilityRole="button"
@@ -762,7 +775,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
                 }
               </TouchableOpacity>
             </View>
-          ) : (
+          ) : blocked ? <BlockedStrip onOpen={onClose} /> : (
             <View style={cs.inputRow}>
               {voice.recording && (
                 <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>

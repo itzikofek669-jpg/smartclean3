@@ -230,6 +230,14 @@ const CLEANER: Shape = {
 /** A provider's profile, as written by the provider. */
 export function shapeCleaner<T extends object>(raw: T): T {
   const d = apply(raw, CLEANER);
+  // Her stars and their count, which every screen prints as numbers: kept as text
+  // ("4.8", written by hand in the console), `.toFixed` threw the whole screen
+  // (24.12.2026). Only these: a price kept as text is read as it is.
+  for (const k of ['rating', 'reviewCount', 'reviewsCount']) {
+    if (typeof d[k] !== 'string') continue;
+    const n = d[k].trim() ? Number(d[k]) : NaN;
+    if (Number.isFinite(n)) d[k] = n; else delete d[k];
+  }
   // `reviews` is a count on most documents and a list on some old ones.
   if (d.reviews != null && typeof d.reviews !== 'number' && !Array.isArray(d.reviews)) delete d.reviews;
   // Prices per service: numbers, or the short numeric strings older builds wrote.

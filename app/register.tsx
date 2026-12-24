@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   View,  TouchableOpacity, StyleSheet,
-  StatusBar, Platform,
+  StatusBar, Platform, Linking,
   Alert, ScrollView, Modal, ActivityIndicator, Animated, Keyboard,
  Image as RNImage } from 'react-native';
 import { PlainText as Text, TEXT_FACE } from '../lib/PlainText';
@@ -42,6 +42,7 @@ import { within } from '../lib/within';
 import { homeAddress } from '../lib/homeTown';
 import { CITY_COORDS } from '../lib/jobUtils';
 import { cityFromAddress } from '../lib/cityFromAddress';
+import { offerText, suggestAddresses } from '../lib/addressSuggest';
 import { signUpPlace } from '../lib/townLookup';
 import { pricesToSave, unpricedService } from '../lib/providerPrice';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
@@ -312,6 +313,7 @@ export default function RegisterScreen() {
   const [city,           setCity]           = useState('');
   const [addrSuggestions, setAddrSuggestions] = useState<string[]>([]);
   const addrTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const addrAsk = useRef<AbortController | null>(null);
   // כתובת לקוח — בית פרטי או בניין דירות (בבניין חובה קומה + מספר דירה)
   const [isPrivateHouse, setIsPrivateHouse] = useState(false);
   const [clientFloor,    setClientFloor]    = useState('');
@@ -319,28 +321,12 @@ export default function RegisterScreen() {
 
   const fetchAddrSuggestions = (text: string) => {
     if (addrTimer.current) clearTimeout(addrTimer.current);
+    addrAsk.current?.abort();
     if (text.length < 2) { setAddrSuggestions([]); return; }
+    const ask = addrAsk.current = new AbortController();
     addrTimer.current = setTimeout(async () => {
-      try {
-        // 100 characters at most — no address is longer, and a pasted paragraph went to Nominatim whole.
-        const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(text.trim().slice(0, 100))}&format=json&countrycodes=il&limit=6&addressdetails=1&accept-language=he`;
-        const res = await fetch(url, { headers: { 'User-Agent': 'AMCleanApp/1.0' } });
-        const json = await res.json();
-        if (json && json.length > 0) {
-          const results = json.map((p: any) => {
-            const addr    = p.address || {};
-            const road    = addr.road || addr.pedestrian || '';
-            const houseNo = addr.house_number || '';
-            const city    = addr.city || addr.town || addr.village || addr.municipality || '';
-            const street  = road ? (houseNo ? `${road} ${houseNo}` : road) : p.display_name.split(',')[0];
-            return street && city ? `${street}, ${city}` : p.display_name.split(',').slice(0, 2).join(', ');
-          });
-          // Once each: several OSM entries read the same once shortened ("הרצל 10, תל־אביב–יפו" three times).
-          setAddrSuggestions(results.filter((r: string, i: number) => results.indexOf(r) === i));
-        } else {
-          setAddrSuggestions([]);
-        }
-      } catch (_) {}
+      const found = await suggestAddresses(text, ask.signal);
+      if (!ask.signal.aborted) setAddrSuggestions(found.map(offerText));
     }, 350);
   };
 
@@ -985,7 +971,7 @@ export default function RegisterScreen() {
                       <TouchableOpacity
                         key={i}
                         style={[s.addrSugRow, i < addrSuggestions.length - 1 && s.addrSugBorder]}
-                        onPress={() => { setCity(withTypedHouseNumber(city, sug)); setAddrSuggestions([]); }}
+                        onPress={() => { addrAsk.current?.abort(); setCity(withTypedHouseNumber(city, sug)); setAddrSuggestions([]); }}
                       >
                         <Text style={s.addrSugText}>{sug}</Text>
                       </TouchableOpacity>
@@ -1322,7 +1308,8 @@ export default function RegisterScreen() {
             />
             <Checkbox
               checked={privacyOk} onPress={() => setPrivacyOk(v => !v)}
-              label={t.privacyConsent}
+              label={t.privacyConsent} linkLabel={(t as any).privacyLink}
+              onLinkPress={() => { Linking.openURL(`https://smartclean1-db1fb.web.app/privacy?lang=${lang}`).catch(() => {}); }}
               error={missPriv}
             />
           </View>

@@ -246,6 +246,15 @@ test('the boxes at the end of the sign-up are boxes, ticked or not, and the term
   }
 });
 
+test('the privacy policy that is agreed to opens from its own line, in the language of the form', () => {
+  const reg = read('app/register.tsx');
+  const line = cut(reg, 'checked={privacyOk}', '/>', 'the privacy line');
+  assert.match(line, /label=\{t\.privacyConsent\} linkLabel=\{\(t as any\)\.privacyLink\}/);
+  const opened = [];
+  screenPart('', `(${cut(line, 'onLinkPress={', '\n', 'the link').replace('onLinkPress={', '').replace(/\}$/, '')})`, { lang: 'ru', Linking: { openURL: async (u) => { opened.push(u); } } })();
+  assert.deepEqual(opened, ['https://smartclean1-db1fb.web.app/privacy?lang=ru']);
+});
+
 test('every choice in the sign-up and in the profile\'s form says whether it is chosen', () => {
   const [pill] = drawn('TogglePill', { label: 'עברית', active: true, onPress() {} });
   assert.deepEqual([pill.props.accessibilityRole, pill.props.accessibilityState], ['button', { selected: true }]);

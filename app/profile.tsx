@@ -87,6 +87,8 @@ import { TAB_BAR_CONTENT_HEIGHT } from '../lib/BottomTabBar';
 import { addBookingToCalendar, removeBookingFromCalendar, calendarSyncMessage, useCalendarAccess, enableCalendarSync } from '../lib/calendarSync';
 import { logError } from '../lib/logError';
 import { notify } from '../lib/notify';
+import { useBlocked } from '../lib/useBlocked';
+import { BlockedStrip } from '../lib/BlockedStrip';
 import { OneOffMove, SeriesApproveBox, SeriesStrip, collapseSeries, useOwnBusyWindows } from '../lib/SeriesUI';
 import { BlockedHoursLine } from '../lib/BlockedHoursLine';
 import { isRecurring } from '../lib/recurringSeries';
@@ -346,12 +348,6 @@ function createS(c: AppColors) {
     segBtnText:   { fontSize: 14, fontWeight: '700', color: c.textSub, textAlign: 'center' },
     segBtnTextOn: { color: c.blue },
 
-    // Insurance card
-    insuranceCard:        { backgroundColor: '#EFF6FF', borderRadius: 14, padding: 16, borderWidth: 1.5, borderColor: '#BFDBFE', alignItems: 'center' },
-    insuranceCardTitle:   { fontSize: 15, fontWeight: '800', color: '#1E3A8A', marginBottom: 4, textAlign: 'center' },
-    insuranceCardSub:     { fontSize: 13, color: '#3B82F6', marginBottom: 14, lineHeight: 20, textAlign: 'center' },
-    insuranceBtnLarge:    { ...BTN, backgroundColor: '#2563EB', width: '100%' },
-    insuranceBtnLargeText:{ fontSize: 15, fontWeight: '800', color: '#FFFFFF', textAlign: 'center' },
     areaBtnActive:    { backgroundColor: c.blue, borderColor: c.blue },
     areaBtnTextActive:{ color: c.white },
     langBtnActive:    { backgroundColor: c.blue, borderColor: c.blue },
@@ -567,6 +563,8 @@ export default function ProfileScreen() {
   };
   const { tab, requestId, section, acceptReqId, confirmBookingId, openBookingId, edit } = useLocalSearchParams<{ tab?: string; requestId?: string; section?: string; acceptReqId?: string; confirmBookingId?: string; openBookingId?: string; edit?: string }>();
   const { t, lang, setLang, flipSide, isRTL } = useLanguage();
+  // Blocked by the management: nothing that will be refused is offered here (lib/useBlocked).
+  const blocked = useBlocked();
   const C = useAppColors();
   // How many rooms the home has, beside the hours wherever a job's facts are
   // shown (lib/rooms, 21.12.2026). Empty for a job without it.
@@ -1122,12 +1120,6 @@ export default function ProfileScreen() {
   const [reportDesc,    setReportDesc]    = useState('');
   const [reportSending, setReportSending] = useState(false);
 
-  // Insurance
-  const [insuranceOpen,    setInsuranceOpen]    = useState(false);
-  const [insuranceMsg,     setInsuranceMsg]     = useState('');
-  const [insuranceSending, setInsuranceSending] = useState(false);
-  const [insuranceSent,    setInsuranceSent]    = useState(false);
-
   // The support address, the one the terms give for reports (1.5, 15.5) —
   // not a private one: every report opened the user's mail app addressed to
   // the owner's own inbox (review 20.12.2026).
@@ -1165,34 +1157,6 @@ export default function ProfileScreen() {
       Alert.alert(t.error, t.reportSendError);
     } finally {
       setReportSending(false);
-    }
-  };
-
-  const handleInsuranceSubmit = async () => {
-    if (!insuranceMsg.trim()) return;
-    setInsuranceSending(true);
-    try {
-      const lastBooking = bookings[0];
-      // As text (23.12.2026): the rules take a claim only with text where the
-      // admin screen prints text (firestore.rules, insuranceRequests). A phone
-      // an older profile holds as a number, or a provider's name written as
-      // one on the booking, would have had the whole claim refused.
-      await sendOrSay(addDoc(collection(db, 'insuranceRequests'), {
-        clientUid: uid,
-        clientName: String(userName ?? ''),
-        clientPhone: String(userPhone ?? ''),
-        message: insuranceMsg.trim(),
-        bookingId: lastBooking?.id || '',
-        bookingDate: String(lastBooking?.bookingDate || ''),
-        cleanerName: String(lastBooking?.cleanerName || ''),
-        createdAt: new Date().toISOString(),
-        status: 'pending',
-      }));
-      setInsuranceSent(true);
-    } catch (_) {
-      Alert.alert(t.error, t.insuranceRequestError);
-    } finally {
-      setInsuranceSending(false);
     }
   };
 
@@ -2065,6 +2029,8 @@ export default function ProfileScreen() {
       batch.set(idPhotoRef(uid), { dataUrl: `data:image/jpeg;base64,${out.base64}`, submittedAt: now });
       batch.set(doc(db, 'users', uid), { idSubmittedAt: now }, { merge: true });
       await sendOrSay(batch.commit());
+      // The admins are told that one waits (24.12.2026).
+      void notify({ event: 'id_submitted' });
       setIdSubmitted(true);
       Alert.alert('', (t as any).idVerifySubmitted ?? 'התמונה נשלחה לבדיקה. התג יופיע בפרופיל אחרי אישור.');
     } catch (err) {
@@ -3016,7 +2982,7 @@ export default function ProfileScreen() {
   // the chat by then. It waits for every other window of the screen, and for the screen
   // itself, as they wait for it (askGone; lib/useGone).
   const askMay = useGone(!isFocused || askAside || editOpening || editOpen || chatOpen || a11yOpen || photoViewerOpen
-    || insuranceOpen || reportOpen || !!chatViewerUri || !!pendingConfirmBooking
+    || reportOpen || !!chatViewerUri || !!pendingConfirmBooking
     || !!activeBookingDetail || !!payTarget || !!rateTarget || !!rebookOffer);
 
   // מגיעים מהתפריט הצדדי: ישר ללשוניות, לא לראש הפרופיל. פעם אחת, כי מעבר בין
@@ -3127,7 +3093,7 @@ export default function ProfileScreen() {
     // there is nothing to cancel, to pay or to rate — only to book again
     // (24.12.2026). The server writes it 'expired' a little after its hour.
     const unanswered = !!b.cleanerId && (b.status === 'expired' || overdue);
-    const toReplace = !forCleaner && !compact && canReplace(b, new Date(nowMs));
+    const toReplace = !blocked && !forCleaner && !compact && canReplace(b, new Date(nowMs));
     const unclosedPastJob = pastDay && (b.status === 'confirmed' || b.status === 'onway');
     // Its day has not come: "on my way", "start", "end" and "got the money" are grey, a line says
     // when they open, and a tap says it again (Ofek, 23.12.2026).
@@ -3138,7 +3104,7 @@ export default function ProfileScreen() {
     const now = new Date(nowMs);
     const w = settleWords(lang);
     const canPay = !forCleaner && !unanswered && payOffered(b, now);
-    const canRate = !forCleaner && !unanswered && canRateNow(b, now);
+    const canRate = !blocked && !forCleaner && !unanswered && canRateNow(b, now);
     // A finished job says to both whether it was paid (lib/payWays moneyState), and
     // the provider can take a mark back that was pressed by mistake.
     const money = compact ? moneyState(b) : null;
@@ -3572,18 +3538,18 @@ export default function ProfileScreen() {
             {/* A request to one provider: somebody else for the same hour while he has
                 not answered, and "book again" once its hour went by unanswered. */}
             {toReplace && cardBtn(replacing === b.id ? '…' : trNow('replaceBtn'), () => handleReplace(b), { backgroundColor: C.blue })}
-            {!forCleaner && unanswered && canChatWithCleaner(b) && cardBtn(trNow('recurRebookBtn'), () => rebookFrom(b), { backgroundColor: C.blue })}
+            {!forCleaner && !blocked && unanswered && canChatWithCleaner(b) && cardBtn(trNow('recurRebookBtn'), () => rebookFrom(b), { backgroundColor: C.blue })}
 
             {/* Edit — the client's own job on the board, while nobody has taken it.
                 Opens "ניקיון בזמן שלך" with its details (home.tsx, editJobId). */}
-            {!forCleaner && b.open === true && !b.cleanerId && b.status === 'pending' && !overdue && cardBtn(
+            {!forCleaner && !blocked && b.open === true && !b.cleanerId && b.status === 'pending' && !overdue && cardBtn(
               `${(t as any).editJobBtn ?? 'עריכת המודעה'}`,
               () => router.replace({ pathname: '/home', params: { editJobId: b.id } }),
               s.cardBtnOutline, s.cardBtnOutlineText,
             )}
 
             {/* ─── הזמנה שממתינה להחלטה שלי — קודם מאשרים ─── */}
-            {forCleaner && awaitsMyApproval(b, uid) && cardBtn(t.approveBookingBtn, () => setPendingConfirmBooking(b), { backgroundColor: '#16A34A' })}
+            {forCleaner && !blocked && awaitsMyApproval(b, uid) && cardBtn(t.approveBookingBtn, () => setPendingConfirmBooking(b), { backgroundColor: '#16A34A' })}
 
             {/* Cleaner action buttons — רק אחרי אישור.
                 "בדרך" ו"התחל ניקיון" כתבו onway/active ישירות מ-pending, כלומר
@@ -3967,7 +3933,7 @@ export default function ProfileScreen() {
                   }
                   return (
                 <View style={{ flexDirection: 'row-reverse', gap: 10, paddingHorizontal: 12, paddingTop: 10, paddingBottom: keyboardOpen ? 8 : insets.bottom + 10, backgroundColor: C.white, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
-                  <TouchableOpacity
+                  {!blocked && <TouchableOpacity
                     style={{ ...BTN, flex: 1, backgroundColor: '#16A34A' }}
                     onPress={() => handleConfirmBooking(pendingConfirmBooking)}
                   >
@@ -3978,7 +3944,7 @@ export default function ProfileScreen() {
                     <T style={{ fontSize: 12, fontWeight: '700', color: '#fff', textAlign: 'center' }}>
                       {formatJobDate(String(pendingConfirmBooking?.bookingDate || ''))}  {pendingConfirmBooking?.startTime}
                     </T>
-                  </TouchableOpacity>
+                  </TouchableOpacity>}
                   <TouchableOpacity
                     style={{ ...BTN, flex: 1, backgroundColor: '#FEE2E2', borderWidth: 1.5, borderColor: '#FCA5A5' }}
                     onPress={() => {
@@ -4162,6 +4128,9 @@ export default function ProfileScreen() {
               <T style={s.editProfileBtnText}>{t.editProfileTitle}</T>
             </TouchableOpacity>
           </View>
+          </>)}
+          {blocked && <BlockedStrip />}
+          {!bookingsOnly && (<>
 
           {/* Stats */}
           {/* מימין לשמאל, כמו באתר: "הזמנות" ראשון מימין. */}
@@ -4412,7 +4381,7 @@ export default function ProfileScreen() {
 
               {/* 1. בקשות דחופות — רק אם יש. Only under "פעילות": under
                   "היסטוריה" they read as part of the past (21.12.2026). The board keeps them. */}
-              {bookingsTab === 'active' && urgentForMe.length > 0 && (
+              {bookingsTab === 'active' && urgentForMe.length > 0 && !blocked && (
                 <>
                   <T style={[s.sectionTitle, { color: '#4C1D95', textAlign: 'center' }]}>{t.urgentTabLabel} ({urgentForMe.length})</T>
                   {urgentForMe.map((req: any) => {
@@ -4847,7 +4816,7 @@ export default function ProfileScreen() {
             })}
           </ScrollView>
             <SafeAreaView edges={['bottom']} style={{ backgroundColor: C.white }}>
-              <View style={[s.chatInputRow, { alignItems: 'center', paddingVertical: 8, paddingHorizontal: 8 }]}>
+              {blocked ? <BlockedStrip onOpen={() => setChatOpen(false)} /> : <View style={[s.chatInputRow, { alignItems: 'center', paddingVertical: 8, paddingHorizontal: 8 }]}>
                 {cleanerVoice.recording && (
                   <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
                     <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {cleanerVoice.clock}</T>
@@ -4870,7 +4839,7 @@ export default function ProfileScreen() {
                   onRecordEnd={cleanerVoice.stop}
                   recording={cleanerVoice.recording}
                 />
-              </View>
+              </View>}
             </SafeAreaView>
           </KeyboardAvoidingView>
           <ChatPhotoViewer uri={chatViewerUri} onClose={() => setChatViewerUri(null)} />
@@ -4898,66 +4867,6 @@ export default function ProfileScreen() {
             </View>
           )}
         </View>
-      </Modal>
-
-      {/* Insurance Modal */}
-      <Modal visible={insuranceOpen} transparent animationType="slide" onRequestClose={() => setInsuranceOpen(false)}>
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
-            <View style={{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, padding: 24, gap: 16 }}>
-              <View style={{ alignItems: 'center' }}>
-                <T style={{ fontSize: 20, fontWeight: '900', color: '#1E3A8A', marginBottom: 4 }}>{t.insuranceFormTitle}</T>
-              </View>
-              {insuranceSent ? (
-                <View style={{ alignItems: 'center', paddingVertical: 24, gap: 12 }}>
-                  <T style={{ fontSize: 16, fontWeight: '700', color: C.green, textAlign: 'center' }}>{t.insuranceSentMsg}</T>
-                  <TouchableOpacity style={[s.insuranceBtnLarge, { marginTop: 8 }]} onPress={() => setInsuranceOpen(false)}>
-                    <T style={s.insuranceBtnLargeText}>{t.closeBtn}</T>
-                  </TouchableOpacity>
-                </View>
-              ) : (
-                <>
-                  <View style={{ gap: 6 }}>
-                    <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark }}>{t.insuranceNameLabel}: {userName}</T>
-                    <T style={{ fontSize: 13, color: C.textSub }}>{t.insurancePhoneLabel}: {userPhone || '—'}</T>
-                    {bookings[0] && (
-                      <T style={{ fontSize: 13, color: C.textSub }}>{t.insuranceBookingLabel}: {bookings[0].cleanerName || t.cleanerLabel} • {bookings[0].bookingDate ? String(bookings[0].bookingDate).split('-').reverse().join('/') : ''}</T>
-                    )}
-                  </View>
-                  <View style={{ gap: 6 }}>
-                    <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark }}>{t.insuranceMsgLabel}</T>
-                    <TextInput
-                      style={{ backgroundColor: C.bg, borderRadius: 12, padding: 13, fontSize: 14, color: C.textDark, borderWidth: 1, borderColor: C.blueBorder, textAlign: 'right', minHeight: 90, textAlignVertical: 'top' }}
-                      value={insuranceMsg}
-                      maxLength={4000}
-                      onChangeText={setInsuranceMsg}
-                      accessibilityLabel={t.insuranceMsgLabel}
-                      placeholder={t.insuranceMsgPlaceholder}
-                      placeholderTextColor={C.textSub}
-                      multiline
-                    />
-                  </View>
-                  <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
-                    <TouchableOpacity
-                      style={{ ...BTN, flex: 1, backgroundColor: C.grayBg, borderWidth: 1, borderColor: C.grayBorder }}
-                      onPress={() => setInsuranceOpen(false)}
-                    >
-                      <T style={{ fontWeight: '700', color: C.textSub, textAlign: 'center' }}>{t.cancel}</T>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[{ ...BTN, flex: 2 }, s.insuranceBtnLarge, (!insuranceMsg.trim() || insuranceSending) && { opacity: 0.5 }]}
-                      onPress={handleInsuranceSubmit}
-                      disabled={!insuranceMsg.trim() || insuranceSending}
-                    >
-                      <T style={s.insuranceBtnLargeText}>{insuranceSending ? t.insuranceSending : t.insuranceSubmitBtn}</T>
-                    </TouchableOpacity>
-                  </View>
-                  <View style={{ height: insets.bottom }} />
-                </>
-              )}
-            </View>
-          </View>
-        </KeyboardAvoidingView>
       </Modal>
 
       {/* ── מודל עריכת פרופיל מנקה ── */}

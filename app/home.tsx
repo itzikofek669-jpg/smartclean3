@@ -88,6 +88,8 @@ import { BitCard, useBitCards } from '../lib/BitCard';
 import { useAvatar } from '../lib/useAvatar';
 import { fetchPortfolio } from '../lib/portfolio';
 import { demoCleanersEnabled } from '../lib/demoMode';
+import { isDemoId } from '../lib/chatName';
+import { suggestAddresses } from '../lib/addressSuggest';
 import { confirmLangChange } from '../lib/confirmLang';
 import { endJob } from '../lib/endJob';
 import { cityNamesFor } from '../lib/cityNames';
@@ -147,6 +149,8 @@ import { modalTop } from '../lib/modalTop';
 import { ChatWaiting } from '../lib/ChatWaiting';
 import { ChatTime, CHAT_TIME_ON_COLOR } from '../lib/ChatTime';
 import { ChatPhotoViewer } from '../lib/ChatPhotoViewer';
+import { useBlocked } from '../lib/useBlocked';
+import { BlockedStrip } from '../lib/BlockedStrip';
 import { ListNotLoaded } from '../lib/ListNotLoaded';
 import { useChatMessages } from '../lib/useChatMessages';
 import { useVoicePlayer } from '../lib/useVoicePlayer';
@@ -203,7 +207,7 @@ import { TRANSLATE_LAST } from '../lib/chatTranslate';
 import { useStickToEnd } from '../lib/useStickToEnd';
 import { ROOMS, ROOM_HOURS, FORM_HOURS, formHours, formRooms, roomsApply, roomsField, roomsOf, roomsWords, type Rooms } from '../lib/rooms';
 import { rememberRooms, useHomeRooms } from '../lib/homeRooms';
-import { awaitingState, payWaysOf } from '../lib/payWays';
+import { awaitingState, payWaysOf, payWordKey } from '../lib/payWays';
 
 /** A town in the screen's language, by its one name (lib/townName) — own keys only, so typed text such as
  *  "__proto__" can't come back as an object and crash the render (review 26.11.2026). */
@@ -1863,6 +1867,7 @@ function Toast({ msg, visible, type = 'success' }: { msg: string; visible: boole
 function AddressAutocomplete({ value, onChange, placeholder, onFocus, error }: {
   value: string; onChange: (v: string) => void; placeholder?: string; onFocus?: () => void; error?: boolean;
 }) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const C = useAppColors();
   const s = createS(C);
   const acStyles = StyleSheet.create({
@@ -1874,33 +1879,18 @@ function AddressAutocomplete({ value, onChange, placeholder, onFocus, error }: {
   const [suggestions, setSuggestions] = useState<{ id: string; main: string; secondary: string }[]>([]);
   const [showSugg,    setShowSugg]    = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const askRef = useRef<AbortController | null>(null);
 
   const fetchSuggestions = (text: string) => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
+    askRef.current?.abort();
     if (text.length < 2) { setSuggestions([]); setShowSugg(false); return; }
+    const ask = askRef.current = new AbortController();
     debounceRef.current = setTimeout(async () => {
-      try {
-        // 100 characters at most — no address is longer, and a pasted paragraph went to Nominatim whole.
-        const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(text.trim().slice(0, 100))}&format=json&countrycodes=il&limit=6&addressdetails=1&accept-language=he`;
-        const res = await fetch(url, {
-          headers: { 'User-Agent': 'A&M CleanApp/1.0' },
-        });
-        const json = await res.json();
-        if (json && json.length > 0) {
-          setSuggestions(json.map((p: any, i: number) => {
-            const addr = p.address || {};
-            const road    = addr.road || addr.pedestrian || '';
-            const houseNo = addr.house_number || '';
-            const city    = addr.city || addr.town || addr.village || addr.municipality || '';
-            const main    = road ? (houseNo ? `${road} ${houseNo}` : road) : p.display_name.split(',')[0];
-            const secondary = city || p.display_name.split(',').slice(1, 3).join(',').trim();
-            return { id: String(i), main, secondary };
-          }));
-          setShowSugg(true);
-        } else {
-          setSuggestions([]); setShowSugg(false);
-        }
-      } catch { setSuggestions([]); setShowSugg(false); }
+      const found = await suggestAddresses(text, ask.signal);
+      if (ask.signal.aborted) return;
+      setSuggestions(found.map((o, i) => ({ id: String(i), ...o })));
+      setShowSugg(found.length > 0);
     }, 500);
   };
 
@@ -1912,6 +1902,7 @@ function AddressAutocomplete({ value, onChange, placeholder, onFocus, error }: {
   const select = (item: { main: string; secondary: string }) => {
     const full = item.secondary ? `${item.main}, ${item.secondary}` : item.main;
     onChange(full);
+    askRef.current?.abort();
     setSuggestions([]); setShowSugg(false);
   };
 
@@ -1925,7 +1916,8 @@ function AddressAutocomplete({ value, onChange, placeholder, onFocus, error }: {
         value={value}
         onChangeText={handleChange}
         onFocus={onFocus}
-        onBlur={() => setTimeout(() => { setSuggestions([]); setShowSugg(false); }, 200)}
+        // An answer still on its way does not open the list again once she has left it.
+        onBlur={() => setTimeout(() => { askRef.current?.abort(); setSuggestions([]); setShowSugg(false); }, 200)}
       />
       {showSugg && suggestions.length > 0 && (
         <View style={acStyles.dropdown}>
@@ -4498,19 +4490,6 @@ function ChatModal({ cleaner, visible, onClose }: any) {
         text: msg, from: 'client', fromUid: clientUid,
         createdAt: new Date().toISOString(),
       });
-      // Auto-reply — only for demo cleaners (numeric id '1'–'90'), real cleaners reply manually
-      const isDemoCleaner = /^\d{1,2}$/.test(String(otherUid));
-      if (isDemoCleaner) {
-        const autoReplyText = 'תודה ששלחת הודעה, אחזור אלייך בהקדם האפשרי';
-        setTimeout(async () => {
-          try {
-            await addDoc(collection(db, 'chats', chatId, 'messages'), {
-              text: autoReplyText, from: 'cleaner', fromUid: otherUid,
-              createdAt: new Date().toISOString(), isAutoReply: true,
-            });
-          } catch (err) { logError('home:write', err); }
-        }, 1500);
-      }
       // כתיבת metadata + unreadBy למנקה
       try {
         await setDoc(doc(db, 'chats', chatId), {
@@ -5340,6 +5319,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const s = rtlRows(createS(C), isRTL, ['searchSuggItem']);
   const ds = createDS(C);
   const [a11yOpen, setA11yOpen] = useState(false);
+  // Blocked by the management: this screen's list, map and forms are not shown (lib/useBlocked).
+  const blocked = useBlocked();
   const insets   = useSafeAreaInsets();
   const { dark: themeDark } = useTheme();
   const mapRef      = useRef<MapView>(null);
@@ -5399,6 +5380,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // (lib/freeSlots cancelledOnClient) — whoever has room in them comes first.
   const [cancelledWins, setCancelledWins] = useState<CancelledWindow[]>([]);
   const [chatWith,   setChatWith]   = useState<any>(null);
+  // Every way into a chat from here. A sample provider has no account: a message
+  // to one was saved, and nobody was there to read it (24.12.2026).
+  const openChat = (c: any) => {
+    if (isDemoId(c?.uid || c?.id)) { Alert.alert('', (t as any).errBotChat); return; }
+    setChatWith(c);
+  };
   const [drawer,     setDrawer]     = useState(false);
   const [userCoords,    setUserCoords]    = useState<{ lat: number; lng: number } | null>(null);
   // userCoords is the address on the profile, not where the phone is: distances
@@ -7043,10 +7030,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const cancelledAdminTitle = trNow('cancelledByMgmt', { name: cancelledPopup?.cleanerName ? ` — ${cancelledPopup.cleanerName}` : '' });
   // …and with nothing to post again (an urgent booking whose request is over),
   // the way to book somebody else is the form for another time. As on the website.
-  const bookOther = cancelledByAdmin && !!cancelledPopup && !cancelledPopup.seriesGroup && !cancelledBack && !canRepost(cancelledPopup);
+  const bookOther = !blocked && cancelledByAdmin && !!cancelledPopup && !cancelledPopup.seriesGroup && !cancelledBack && !canRepost(cancelledPopup);
   const cancelledSub = (() => {
     const tt = t as any;
     const notice = cancelledKind;
+    if (blocked) return '';
     if (cancelledByAdmin) return notice === 'repost' || notice === 'replace' ? trNow('replaceExplain') : '';
     if (notice === 'repost') return tt.bookingCancelledPopupSub ?? 'נותן השירות ביטל את ההזמנה. אפשר לפרסם אותה מחדש ונותני שירות אחרים באזור יוכלו לקחת אותה.';
     // A direct booking: it can go on the board too, at the client's press, and
@@ -8615,6 +8603,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     }, 500);
     return () => clearTimeout(tm);
   }, [confirmedPopup]);
+  // Blocked: a window that ends in what is refused (taking, approving, rating, booking) does not wait for its turn.
+  useEffect(() => {
+    if (!blocked) return;
+    setUrgentPopupReq(null); setNewBookingModal(null); setRebookOffer(null);
+    setPendingReviewBooking(null); setShowMandatoryReview(false); setRateAsked(false); setIsBlocked(false);
+  }, [blocked, urgentPopupReq, newBookingModal, rebookOffer, showMandatoryReview, rateAsked, isBlocked]);
   const { shown: shownWindow, busy: windowsBusy, onShow: windowShown } = useWindowQueue([
     // The bookings' row asked for the urgent window (urgentAsk, 23.12.2026).
     // First: the client pressed a button for it, and whatever opens by itself
@@ -9398,7 +9392,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       case 'chat': {
         const c = find(step.cleanerId);
         if (!c) { Alert.alert('', t.cleanerNotFound); return; }
-        if (step.act === 'chat') { setChatWith(c); return; }
+        if (step.act === 'chat') { openChat(c); return; }
         setPrebookData(null); setBookingPreset(null); setBooking(c);
         return;
       }
@@ -9754,7 +9748,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               {/* "התפנה לי מקום" — she puts up room this week (lib/FreeSlotSheet).
                   Turquoise: the logo's colour, apart from the board's blue and
                   urgent's purple. */}
-              {myRole === 'cleaner' && (
+              {myRole === 'cleaner' && !blocked && (
                 <TouchableOpacity
                   onPress={() => setFreeSheetOpen(true)}
                   accessibilityRole="button"
@@ -9781,7 +9775,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               {/* In the slim row it may shrink, so "Фильтр (2)" or "Filtrer (2)"
                   goes to two lines on a 360-point Android rather than run into
                   the logo: each side has about 144 points (review 21.12.2026). */}
-              {(myRole === 'client' || visitor) && (
+              {(myRole === 'client' || visitor) && !blocked && (
                 <TouchableOpacity
                   onPress={() => setFilterVisible(true)}
                   style={[s.hdrBtn, activeFilterCount > 0 ? { backgroundColor: C.blue } : s.hdrBtnLight, visitor ? { flexGrow: 1, flexShrink: activeFilterCount > 0 ? 2 : 0, paddingHorizontal: 4 } : slimHead ? { flexShrink: 1, minWidth: 44, paddingHorizontal: 10 } : { flexGrow: 1, flexShrink: 0 }]}
@@ -9896,7 +9890,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           )}
 
           {/* באנר הזמנות ממתינות למנקה */}
-          {myRole === 'cleaner' && cleanerPendingCount > 0 && hasUnseenPending && (
+          {myRole === 'cleaner' && !blocked && cleanerPendingCount > 0 && hasUnseenPending && (
             // Blue, not orange (Ofek, 29.11.2026: the provider's orange cards blue;
             // this banner was missed). Its close is the small button every top bar has.
             <View style={{ backgroundColor: C.blue, borderRadius: 12, padding: 12, marginBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -9915,7 +9909,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             </View>
           )}
 
-          <View style={{ zIndex: 999, elevation: 999 }}>
+          {!blocked && <View style={{ zIndex: 999, elevation: 999 }}>
             {/* "הסבר" beside the search, as on the website: for a cleaner the
                 board's legend (instead of a box over the jobs), for a client what
                 the "when" card and the cleaner cards are. */}
@@ -9960,13 +9954,15 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 ))}
               </View>
             )}
-          </View>
+          </View>}
 
         </View>
 
       </View>
 
       <View style={[s.body, { paddingBottom: insets.bottom }]}>
+        {/* Blocked: this in place of the map, the list and what asks her to fill in her profile. */}
+        {blocked ? <BlockedStrip /> : (<>
         {/* A provider nothing places — no saved position, no town the table
             lists — is not rung for an urgent cleaning (Ofek, 22.12.2026). She
             is told so here, and the banner opens her profile, where the
@@ -10320,7 +10316,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             const card = (
             <CleanerCard
               cleaner={c} isSel={selected === c.id} onSelect={handleSelectCleaner}
-              onProfile={(c: any) => { setProfileReviews(false); setProfile(c); }} onReviews={visitor ? (cl: any) => { setProfileReviews(false); setProfile(cl); } : openProfileReviews} onBook={visitor ? visitorBook : onBookCard} onChat={visitor ? visitorChat : setChatWith}
+              onProfile={(c: any) => { setProfileReviews(false); setProfile(c); }} onReviews={visitor ? (cl: any) => { setProfileReviews(false); setProfile(cl); } : openProfileReviews} onBook={visitor ? visitorBook : onBookCard} onChat={visitor ? visitorChat : openChat}
               atChosenTime={whenOn}
               isPending={pendingCleanerIds.has(c.id)}
               onShowOnMap={handleShowOnMap} onEnlarge={setEnlargedPhoto}
@@ -10332,6 +10328,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             return visitor && whenOn && !whenLate && pubFree.pending ? <View style={{ opacity: 0.55 }}>{card}</View> : card;
           }}
         />
+        </>)}
       </View>
       {visitor && <LangFab />}
 
@@ -10341,7 +10338,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       {!visitor && (
       <PostJobModal
         key={postJobKey}
-        visible={postJobOpen}
+        visible={postJobOpen && !blocked}
         editJob={editJob}
         openJobs={waitingJobs}
         onEditJob={(id, fromForm) => { void openEditJob(id, fromForm); }}
@@ -10355,14 +10352,14 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
 
       <CleanerProfile
         cleaner={profile}
-        visible={!!profile}
+        visible={!!profile && !blocked}
         onClose={() => setProfile(null)}
         // A day chosen on the "when" card: the profile's "הזמן" books that time
         // too, and the profile speaks about that time — for a provider the list
         // shows free then, which is where a profile opens from.
         onBook={visitor ? visitorBook : profileAtChosen ? bookAtChosen : setBooking}
         atChosenTime={profileAtChosen}
-        onChat={visitor ? visitorChat : setChatWith}
+        onChat={visitor ? visitorChat : openChat}
         initialShowReviews={profileReviews}
         visitor={visitor}
         // The visitor's ask over the profile, inside its Modal (iOS shows no
@@ -10393,7 +10390,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       {!visitor && (
       <BookingModal
         cleaner={booking}
-        visible={!!booking}
+        visible={!!booking && !blocked}
         onClose={() => { setBooking(null); setPrebookData(null); setBookingPreset(null); }}
         prebookData={prebookData}
         presetSlot={bookingPreset}
@@ -10403,7 +10400,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         }}
       />
       )}
-      {!visitor && <ChatModal      cleaner={chatWith} visible={!!chatWith} onClose={() => setChatWith(null)} />}
+      {!visitor && <ChatModal      cleaner={chatWith} visible={!!chatWith && !blocked} onClose={() => setChatWith(null)} />}
       <AccessibilityModal visible={a11yOpen} onClose={() => setA11yOpen(false)} />
 
       {/* מציג תמונת מנקה במסך מלא */}
@@ -10492,7 +10489,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       {/* ── הזמנות קודמות (חזרה על הזמנה קודמת) ── */}
       {!visitor && (
       <QuickRebookModal
-        visible={quickRebookOpen}
+        visible={quickRebookOpen && !blocked}
         onClose={() => setQuickRebookOpen(false)}
         myBookings={myBookings}
         bookingsState={bookingsState}
@@ -10737,8 +10734,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               const b = newBookingModal;
               const svcKeys2: string[] = b.serviceTypes || (b.serviceType ? String(b.serviceType).split(' + ') : []);
               const svc = svcKeys2.map((st: string) => t.types[st] || st).filter(Boolean).join(', ');
-              const payMap: Record<string, string> = { cash: t.payCash || 'מזומן', bit: t.payBit || 'Bit', paybox: (t as any).payPaybox || 'Paybox', bank: t.payBank || 'העברה בנקאית', card: t.payCard || 'כרטיס', kochavit: (t as any).payKochavit || 'כוכבית' };
-              const pay = payMap[b.payment] || b.payment || '';
+              const payKey = payWordKey(b.payment);
+              const pay = payKey ? (t as any)[payKey] : b.payment === 'kochavit' ? ((t as any).payKochavit || 'כוכבית') : String(b.payment || '');
               const amount = b.total ?? (b.pricePerHour && b.hours ? jobTotal(b.pricePerHour, b.hours) : null);
               return (
                 <View style={{ marginBottom: 18, gap: 5 }}>
@@ -10880,7 +10877,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               />
               <Text style={{ fontSize: 14, color: C.textDark, lineHeight: 21, textAlign: 'right' }}>{trNow(cancelledPopup.seriesGroup.some((v: any) => v.seriesCancelAll === true) ? 'serEndedGoneSub' : 'serGoneSub')}</Text>
             </View>
-            {cancelledPopup.seriesGroup.some((v: any) => new Date(`${v.bookingDate || ''}T${v.startTime || ''}`).getTime() > Date.now()) && (
+            {!blocked && cancelledPopup.seriesGroup.some((v: any) => new Date(`${v.bookingDate || ''}T${v.startTime || ''}`).getTime() > Date.now()) && (
               <TouchableOpacity
                 style={{ ...BTN, backgroundColor: reposting ? '#94A3B8' : C.blue, width: '100%' }}
                 disabled={reposting}
@@ -10983,7 +10980,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             {/* Back on the board: nothing to do, so "OK" leads; calling the
                 posting off is the quiet second choice. */}
             {/* An urgent request that is out again: its waiting card, on its turn after this window. */}
-            {cancelledUrgentOut && (
+            {cancelledUrgentOut && !blocked && (
               <TouchableOpacity style={{ ...BTN, backgroundColor: C.blue, width: '100%' }}
                 onPress={() => { closeCancelledPopup(); setUrgentAsk({ at: Date.now(), read: false }); }}>
                 <Text style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>{trNow('urgentMyRequest')}</Text>
@@ -11005,7 +11002,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 </Text>
               </TouchableOpacity>
             )}
-            {canRepost(cancelledPopup) && !(cancelledPopup && boardBack[cancelledPopup.id]) && (
+            {!blocked && canRepost(cancelledPopup) && !(cancelledPopup && boardBack[cancelledPopup.id]) && (
               <TouchableOpacity
                 style={{ ...BTN, backgroundColor: reposting ? '#94A3B8' : '#2563EB', width: '100%' }}
                 disabled={reposting}

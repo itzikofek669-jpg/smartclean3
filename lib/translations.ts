@@ -6598,6 +6598,7 @@ const AUDIT_2211: Record<string, Record<string, string>> = {
   "bookingRejectedPopupPlain": {"fr": "Le prestataire a refusé la réservation. Vous pouvez réserver un autre prestataire."},
   "bookingRejectedPopupReplace": {"fr": "Le prestataire a refusé la réservation. Vous pouvez la publier pour les autres prestataires près de chez vous, au même horaire. De votre adresse, le tableau n’affiche que la ville — l’adresse complète n’est donnée qu’à celui qui prend la mission."},
   "bookingRejectedPopupReposted": {"fr": "Le prestataire a refusé la réservation. La demande a été republiée, et d’autres prestataires près de chez vous peuvent la prendre."},
+  "errBotChat": {"he": "אי אפשר לשלוח הודעה לנותן השירות לדוגמה — זהו פרופיל להצגה בלבד.", "en": "You cannot message a sample service provider — this profile is for display only.", "ru": "Нельзя написать демонстрационному профилю — он только для показа.", "ar": "لا يمكن مراسلة مقدم خدمة تجريبي — هذا الملف للعرض فقط.", "fr": "Impossible d’écrire à un profil de démonstration — il est là pour l’exemple.", "hi": "नमूना सेवा प्रदाता को संदेश नहीं भेज सकते — यह केवल प्रदर्शन के लिए है।", "uk": "Не можна написати демонстраційному профілю — він лише для показу."},
   "botBookMsg": {"he": "זהו נותן שירות לדוגמה — אי אפשר להזמין אותו.", "en": "This is a sample service provider — it can’t be booked.", "ru": "Это пример исполнителя — его нельзя заказать.", "ar": "هذا مقدم خدمة تجريبي — لا يمكن حجزه.", "fr": "Ceci est un prestataire d’exemple — il ne peut pas être réservé.", "hi": "यह एक नमूना सेवा प्रदाता है — इसे बुक नहीं किया जा सकता।", "uk": "Це приклад виконавця — його не можна замовити."},
   "cancelRefundPolicy": {"en": "Cancel up to 24h before — full refund. After that — no refund."},
   "cleanersWord": {"ru": "", "fr": "prestataire(s)", "hi": "सेवा प्रदाता", "en": "", "uk": "", "ar": ""},
@@ -8163,4 +8164,19 @@ const SCREENS_TEXT: Record<string, Record<string, string>> = {
 };
 for (const L of Object.keys(SCREENS_TEXT)) {
   if ((translations as any)[L]) Object.assign((translations as any)[L], SCREENS_TEXT[L]);
+}
+
+// An account the management blocked (Ofek's decision 33, 24.12.2026): under
+// "החשבון חסום" (blockedTitle), and the button beside it.
+const BLOCKED_TEXT: Record<string, { blockedAdminSub: string; blockedSupportBtn: string }> = {
+  he: { blockedAdminSub: 'אי אפשר להזמין, לקחת עבודות או לשלוח הודעות. לבירור אפשר לפנות לתמיכה.', blockedSupportBtn: 'פנייה לתמיכה' },
+  en: { blockedAdminSub: 'Booking, taking jobs and sending messages are not available. Contact support to find out more.', blockedSupportBtn: 'Contact support' },
+  ru: { blockedAdminSub: 'Нельзя заказывать, брать работу и отправлять сообщения. Чтобы узнать подробности, обратитесь в поддержку.', blockedSupportBtn: 'Написать в поддержку' },
+  ar: { blockedAdminSub: 'لا يمكن الحجز أو استلام أعمال أو إرسال رسائل. للاستفسار يمكن التواصل مع الدعم.', blockedSupportBtn: 'التواصل مع الدعم' },
+  fr: { blockedAdminSub: 'Impossible de réserver, de prendre un ménage ou d’envoyer des messages. Pour en savoir plus, contactez le support.', blockedSupportBtn: 'Contacter le support' },
+  hi: { blockedAdminSub: 'बुकिंग करना, काम लेना या संदेश भेजना संभव नहीं है। जानकारी के लिए सहायता से संपर्क करें।', blockedSupportBtn: 'सहायता से संपर्क करें' },
+  uk: { blockedAdminSub: 'Не можна замовляти, брати роботу й надсилати повідомлення. Щоб дізнатися більше, зверніться до підтримки.', blockedSupportBtn: 'Написати в підтримку' },
+};
+for (const L of Object.keys(BLOCKED_TEXT)) {
+  if ((translations as any)[L]) Object.assign((translations as any)[L], BLOCKED_TEXT[L]);
 }

@@ -5,11 +5,11 @@ import { signOutOfDevice } from '../lib/signOutDevice';
 import {
   View, ScrollView, TouchableOpacity, TextInput,
   Alert, StyleSheet, StatusBar, ActivityIndicator,
-  Animated, Switch, Linking,
+  Animated, Switch, Linking, Image,
 } from 'react-native';
 import {
   collection, onSnapshot, query, orderBy, limit,
-  updateDoc, doc, getDocs, where, addDoc, deleteDoc, writeBatch,
+  updateDoc, doc, getDocs, where, deleteDoc, writeBatch,
 } from 'firebase/firestore';
 
 import * as SecureStore from 'expo-secure-store';
@@ -22,8 +22,10 @@ import { demoModeStored, setDemoMode } from '../lib/demoMode';
 import { releaseUrgentRequest } from '../lib/urgentRelease';
 import { fetchPrivateProfile } from '../lib/privateProfile';
 import { broadcast, notify } from '../lib/notify';
-import { setUserBlocked } from '../lib/adminActions';
+import { fetchIdPhoto, reviewIdentity, setUserBlocked } from '../lib/adminActions';
 import { AdminBlockAsk } from '../lib/AdminBlockAsk';
+import { adminFinds } from '../lib/adminBlock';
+import { payWordKey } from '../lib/payWays';
 import { changeBooking } from '../lib/bookingChange';
 import { BookingMovedError, notSavedText } from '../lib/statusChange';
 import { cityFromAddress } from '../lib/cityFromAddress';
@@ -114,7 +116,7 @@ export default function AdminScreen() {
   const router = useRouter();
   const { highContrast, flipSide, isRTL } = useLanguage();
   const C = highContrast ? HC_ADMIN : C_DEFAULT;
-  const s = rtlRows(createS(C), isRTL, ['header', 'statsGrid', 'statCard', 'revenueBannerRow', 'dashHeader', 'dashLiveBadge', 'chart', 'topRow', 'recentRow', 'userCard', 'bookingCard', 'promoRow', 'infoRow']);
+  const s = rtlRows(createS(C), isRTL, ['header', 'statsGrid', 'statCard', 'revenueBannerRow', 'dashHeader', 'dashLiveBadge', 'chart', 'topRow', 'recentRow', 'userCard', 'bookingCard', 'infoRow']);
   const insets = useSafeAreaInsets();
   const [tab, setTab]         = useState(0);
   const [loading, setLoading] = useState(true);
@@ -123,15 +125,12 @@ export default function AdminScreen() {
   const [users,    setUsers]    = useState<any[]>([]);
   const [bookings, setBookings] = useState<any[]>([]);
   const [bookingsCut, setBookingsCut] = useState(false);
+  const [cameBack, setCameBack] = useState<ReadonlySet<string>>(new Set());
 
   // Tools
   const [pushTitle,    setPushTitle]    = useState('');
   const [pushBody,     setPushBody]     = useState('');
   const [pushSending,  setPushSending]  = useState(false);
-  const [promoCode,    setPromoCode]    = useState('');
-  const [promoDiscount,setPromoDiscount]= useState('');
-  const [promoCodes,   setPromoCodes]   = useState<any[]>([]);
-  const [promoAdding,  setPromoAdding]  = useState(false);
 
   // Search
   const [cleanerSearch, setCleanerSearch] = useState('');
@@ -184,9 +183,6 @@ export default function AdminScreen() {
         setBookings(snap.docs.map(d => ({ ...shapeJob(d.data()), id: d.id })).filter((b: any) => !replacedByEdit(b)));
       }
     );
-    const unsubPromo = onSnapshot(collection(db, 'promoCodes'), snap => {
-      setPromoCodes(snap.docs.map(d => ({ ...d.data(), id: d.id })));
-    });
     const unsubReports = onSnapshot(
       query(collection(db, 'reports'), orderBy('createdAt', 'desc')),
       // Any account files a report, and this screen prints it: every printed
@@ -196,7 +192,13 @@ export default function AdminScreen() {
       // on a report that is not there, leaving this one on the list for good.
       snap => setReports(snap.docs.map(d => ({ ...shapeReport(d.data()), id: d.id })))
     );
-    return () => { unsubUsers(); unsubBookings(); unsubPromo(); unsubReports(); };
+    // Whom the server knew again: blocked before, deleted, and signed up again (decision 34). As on the website.
+    const unsubCameBack = onSnapshot(
+      query(collection(db, 'adminNotes'), where('cameBack', '>', '')),
+      snap => setCameBack(new Set(snap.docs.map(d => d.id))),
+      err => logError('admin/cameBack', err),
+    );
+    return () => { unsubUsers(); unsubBookings(); unsubReports(); unsubCameBack(); };
   }, []);
 
   // ── Derived data ────────────────────────────────────────────────────────────
@@ -292,6 +294,18 @@ export default function AdminScreen() {
       { text: 'ביטול', style: 'cancel' },
       { text: 'לשחרר', onPress: async () => {
         try { await setUserBlocked(uid, false); } catch (e) { actionFailed(e); }
+      }},
+    ]);
+  };
+
+  // An ID photo that waits: approved, or turned down so that another can be sent.
+  // As on the website's admin page; it could be done only there (24.12.2026).
+  const handleReviewId = (u: any, approve: boolean) => {
+    const name = u.name || 'נותן השירות';
+    Alert.alert(approve ? 'אישור תעודה' : 'דחיית תעודה', approve ? `לאשר את הזהות של ${name}?` : `לדחות את התמונה של ${name}? אפשר יהיה להעלות תמונה חדשה.`, [
+      { text: 'ביטול', style: 'cancel' },
+      { text: approve ? 'לאשר' : 'לדחות', onPress: async () => {
+        try { await reviewIdentity(u.uid, approve, String(u.idSubmittedAt ?? '')); } catch (e) { actionFailed(e); }
       }},
     ]);
   };
@@ -397,36 +411,6 @@ export default function AdminScreen() {
     }
   };
 
-  const handleAddPromo = async () => {
-    if (!promoCode.trim() || !promoDiscount.trim())
-      return Alert.alert('שגיאה', 'מלא קוד ואחוז הנחה');
-    const disc = parseInt(promoDiscount);
-    if (isNaN(disc) || disc < 1 || disc > 100)
-      return Alert.alert('שגיאה', 'הנחה חייבת להיות בין 1 ל-100');
-    setPromoAdding(true);
-    try {
-      await addDoc(collection(db, 'promoCodes'), {
-        code: promoCode.toUpperCase().trim(),
-        discount: disc,
-        createdAt: new Date().toISOString(),
-        active: true,
-      });
-      setPromoCode(''); setPromoDiscount('');
-    } finally {
-      setPromoAdding(false);
-    }
-  };
-
-  const handleDeletePromo = (id: string, code: string) => {
-    Alert.alert('מחיקת קוד', `למחוק את הקוד "${code}"?`, [
-      { text: 'ביטול', style: 'cancel' },
-      { text: 'מחק', style: 'destructive', onPress: async () => {
-        try { await deleteDoc(doc(db, 'promoCodes', id)); }
-        catch (e) { logError('admin:promo', e); Alert.alert('שגיאה', 'הפעולה נכשלה — בדוק את החיבור ונסה שוב'); }
-      }},
-    ]);
-  };
-
   const handleResolveReport = async (id: string) => {
     try { await updateDoc(doc(db, 'reports', id), { resolved: true }); }
     catch (e) { logError('admin:report', e); Alert.alert('שגיאה', 'הפעולה נכשלה — בדוק את החיבור ונסה שוב'); }
@@ -464,21 +448,18 @@ export default function AdminScreen() {
     ]);
   };
 
+  /** How a booking is paid, by its name; a word this list does not know, as it is stored. */
+  const payWord = (stored: unknown) => {
+    const key = payWordKey(stored);
+    return key ? trNow(key) : String(stored || '');
+  };
+
   // ── Filtered lists ──────────────────────────────────────────────────────────
-  // String(): an older document's phone or name can be a number, which has no includes().
-  const has = (v: unknown, q: string) => v != null && String(v).includes(q);
-  const filteredCleaners = cleaners.filter(c =>
-    !cleanerSearch || has(c.name, cleanerSearch) || has(c.city, cleanerSearch) || has(c.email, cleanerSearch)
-  );
-  const filteredClients = clients.filter(c =>
-    !clientSearch || has(c.name, clientSearch) || has(c.email, clientSearch) || has(c.phone, clientSearch)
-  );
-  const filteredBookings = bookings.filter(b =>
-    !bookingSearch ||
-    has(b.clientName, bookingSearch) ||
-    has(b.cleanerName, bookingSearch) ||
-    has(b.address, bookingSearch)
-  );
+  const filteredCleaners = cleaners.filter(c => adminFinds(cleanerSearch, [c.name, c.city, c.email], c.phone));
+  const filteredClients = clients.filter(c => adminFinds(clientSearch, [c.name, c.email], c.phone));
+  // By the town: the street is in the private half of a booking, and stays there.
+  // `address` is an old booking's, which carries it still.
+  const filteredBookings = bookings.filter(b => adminFinds(bookingSearch, [b.clientName, b.cleanerName, b.addrCity, b.address]));
 
   // ── Loading ──────────────────────────────────────────────────────────────────
   if (loading) return (
@@ -670,7 +651,7 @@ export default function AdminScreen() {
               style={s.searchInput}
               value={cleanerSearch}
               onChangeText={setCleanerSearch}
-              placeholder="חפש לפי שם, עיר, אימייל..."
+              placeholder="חפש לפי שם, עיר, אימייל, טלפון..."
               placeholderTextColor={C.sub}
             />
             <T style={s.listMeta}>
@@ -703,9 +684,12 @@ export default function AdminScreen() {
                   key={c.uid}
                   user={c}
                   isCleaner
+                  cameBack={cameBack.has(c.uid)}
                   onBlock={() => handleBlock(c.uid, c.name || 'נותן שירות', !!c.blocked)}
                   onDelete={() => handleDeleteUser(c.uid, c.name || 'נותן שירות', 'cleaner')}
+                  onReviewId={(ok) => handleReviewId(c, ok)}
                   extraBookings={bookings.filter(b => (b.cleanerId || b.cleanerUid) === c.uid).length}
+                  bookingsCut={bookingsCut}
                 />
               ))}
           </View>
@@ -728,9 +712,11 @@ export default function AdminScreen() {
                 <UserCard
                   key={c.uid}
                   user={c}
+                  cameBack={cameBack.has(c.uid)}
                   onBlock={() => handleBlock(c.uid, c.name || 'לקוח', !!c.blocked)}
                   onDelete={() => handleDeleteUser(c.uid, c.name || 'לקוח', 'client')}
                   extraBookings={bookings.filter(b => b.clientUid === c.uid).length}
+                  bookingsCut={bookingsCut}
                 />
               ))}
           </View>
@@ -743,7 +729,7 @@ export default function AdminScreen() {
               style={s.searchInput}
               value={bookingSearch}
               onChangeText={setBookingSearch}
-              placeholder="חפש לפי לקוח, נותן שירות, כתובת..."
+              placeholder="חפש לפי לקוח, נותן שירות, עיר..."
               placeholderTextColor={C.sub}
             />
             {/* Booking status filter pills */}
@@ -781,7 +767,7 @@ export default function AdminScreen() {
                     </T>
                     <T style={s.bookingSub}>{(b.address ? addressText(b.address, trLang()) : '') || b.addrCity}</T>
                     <T style={s.bookingAmount}>
-                      ₪{bookingAmount(b)} · {b.hours} שע׳ · {b.payment || b.paymentMethod || ''}
+                      ₪{bookingAmount(b)} · {b.hours} שע׳ · {payWord(b.payment || b.paymentMethod)}
                     </T>
                   </View>
                   {b.status !== 'cancelled' && b.status !== 'done' && b.status !== 'expired' && (
@@ -974,7 +960,7 @@ export default function AdminScreen() {
 function useAdminColors() {
   const { highContrast, isRTL } = useLanguage();
   const C = highContrast ? HC_ADMIN : C_DEFAULT;
-  const s = rtlRows(createS(C), isRTL, ['header', 'statsGrid', 'statCard', 'revenueBannerRow', 'dashHeader', 'dashLiveBadge', 'chart', 'topRow', 'recentRow', 'userCard', 'bookingCard', 'promoRow', 'infoRow']);
+  const s = rtlRows(createS(C), isRTL, ['header', 'statsGrid', 'statCard', 'revenueBannerRow', 'dashHeader', 'dashLiveBadge', 'chart', 'topRow', 'recentRow', 'userCard', 'bookingCard', 'infoRow']);
   return { C, s };
 }
 
@@ -1017,11 +1003,25 @@ function StatCard({ icon, label, value, color }: {
   );
 }
 
-function UserCard({ user, isCleaner, onBlock, onDelete, extraBookings }: {
-  user: any; isCleaner?: boolean; onBlock?: () => void; onDelete?: () => void; extraBookings?: number;
+function UserCard({ user, isCleaner, cameBack, onBlock, onDelete, onReviewId, extraBookings, bookingsCut }: {
+  user: any; isCleaner?: boolean; cameBack?: boolean; onBlock?: () => void; onDelete?: () => void; onReviewId?: (approve: boolean) => void; extraBookings?: number; bookingsCut?: boolean;
 }) {
   const { C, s } = useAdminColors();
   const { isRTL } = useLanguage();
+  // The photo is fetched when asked for, each time afresh, and "אשר" waits for it:
+  // an ID nobody has looked at is never approved. As on the website.
+  const idPending = !!user.idSubmittedAt && user.identityVerified !== true;
+  const [idShown, setIdShown] = useState<'' | 'loading' | 'missing' | 'shown'>('');
+  const [idPhoto, setIdPhoto] = useState('');
+  const toggleId = async () => {
+    setIdPhoto('');
+    if (idShown) { setIdShown(''); return; }
+    setIdShown('loading');
+    // Where a photo sent by an older build is kept, when it has no document of its own.
+    const url = await fetchIdPhoto(user.uid).catch(() => null) || user.idPhotoB64 || '';
+    setIdPhoto(url);
+    setIdShown(url ? 'shown' : 'missing');
+  };
   return (
     <View style={[s.userCard, user.blocked && { borderColor: C.red, borderWidth: 1.5 }]}>
       <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', gap: 12, flex: 1 }}>
@@ -1038,6 +1038,17 @@ function UserCard({ user, isCleaner, onBlock, onDelete, extraBookings }: {
                 <T style={s.blockedBadgeText}>חסום</T>
               </View>
             )}
+            {/* The phone or e-mail of an account that was blocked and deleted. */}
+            {cameBack && (
+              <View style={s.blockedBadge}>
+                <T style={s.blockedBadgeText}>נחסם בעבר</T>
+              </View>
+            )}
+            {isCleaner && (user.identityVerified === true || idPending) && (
+              <View style={[s.blockedBadge, { backgroundColor: idPending ? C.orangeBg : C.greenBg }]}>
+                <T style={[s.blockedBadgeText, { color: C.text }]}>{idPending ? 'ממתין לאימות' : 'מאומת'}</T>
+              </View>
+            )}
           </View>
           <T style={s.userSub}>{user.email}</T>
           {user.phone ? <T style={s.userSub}>{user.phone}</T> : null}
@@ -1051,7 +1062,25 @@ function UserCard({ user, isCleaner, onBlock, onDelete, extraBookings }: {
             <T style={[s.userSub, { color: '#DC2626', fontWeight: '800' }]}>{user.lowReviewCount} ביקורות נמוכות</T>
           )}
           {extraBookings !== undefined && (
-            <T style={s.userSub}>{extraBookings} הזמנות</T>
+            <T style={s.userSub}>{extraBookings} הזמנות{bookingsCut ? ` מתוך ${BOOKINGS_LIMIT} האחרונות` : ''}</T>
+          )}
+          {idPending && onReviewId && (
+            <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+              <TouchableOpacity style={[s.blockBtn, s.idBtn]} accessibilityRole="button" onPress={toggleId}>
+                <T style={[s.blockBtnText, { color: C.blue }]}>{idShown ? 'הסתר תעודה' : 'הצג תעודה'}</T>
+              </TouchableOpacity>
+              <TouchableOpacity style={[s.blockBtn, s.unblockBtn, !idPhoto && { opacity: 0.4 }]} accessibilityRole="button" accessibilityState={{ disabled: !idPhoto }} disabled={!idPhoto} onPress={() => onReviewId(true)}>
+                <T style={[s.blockBtnText, s.unblockBtnText]}>אשר</T>
+              </TouchableOpacity>
+              <TouchableOpacity style={s.blockBtn} accessibilityRole="button" onPress={() => onReviewId(false)}>
+                <T style={s.blockBtnText}>דחה</T>
+              </TouchableOpacity>
+            </View>
+          )}
+          {idPending && idShown === 'loading' && <T style={s.userSub}>טוען…</T>}
+          {idPending && idShown === 'missing' && <T style={s.userSub}>לא נמצאה תמונה</T>}
+          {idPending && !!idPhoto && (
+            <Image source={{ uri: idPhoto }} accessibilityLabel="תעודה מזהה" resizeMode="contain" style={{ width: '100%', height: 220, marginTop: 8, borderRadius: 8 }} />
           )}
         </View>
       </View>
@@ -1196,6 +1225,7 @@ function createS(c: typeof C_DEFAULT) { return StyleSheet.create({
   blockedBadgeText: { fontSize: 11, fontWeight: '700', color: c.red },
   blockBtn:         { ...BTN_SM, backgroundColor: c.redBg, paddingHorizontal: 12, borderWidth: 1.5, borderColor: c.red },
   blockBtnText:     { fontSize: 13, fontWeight: '800', color: c.red, textAlign: 'center' },
+  idBtn:            { backgroundColor: c.blueLight, borderColor: c.blue },
   unblockBtn:       { backgroundColor: c.greenBg, borderColor: c.green },
   unblockBtnText:   { color: c.green },
   deleteBtn:        { ...BTN_SM, backgroundColor: c.red, paddingHorizontal: 12 },
@@ -1215,10 +1245,6 @@ function createS(c: typeof C_DEFAULT) { return StyleSheet.create({
   input:            { backgroundColor: c.bg, borderRadius: 10, borderWidth: 1.5, borderColor: c.border, paddingHorizontal: 14, paddingVertical: 12, fontSize: 14, color: c.text, marginBottom: 12, textAlign: 'right' },
   bigBtn:           { ...BTN, backgroundColor: c.blue, marginTop: 4 },
   bigBtnText:       { color: '#fff', fontWeight: '800', fontSize: 15 },
-  promoRow:         { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: c.border },
-  promoChip:        { backgroundColor: c.blueLight, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 5, borderWidth: 1.5, borderColor: c.blue },
-  promoChipText:    { fontSize: 13, fontWeight: '900', color: c.blue, letterSpacing: 1 },
-  promoDiscount:    { flex: 1, fontSize: 13, color: c.sub },
 
   // Info rows
   infoRow:          { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: c.border },

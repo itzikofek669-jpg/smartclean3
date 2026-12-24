@@ -827,14 +827,13 @@ test('free hours: said once, the button off until it is saved', async (ctx) => {
   rig.leave();
 });
 
-test('a report, an insurance claim, the profile photo and the identity photo: each says that it waits, and ends as ever', async (ctx) => {
+test('a report, the profile photo and the identity photo: each says that it waits, and ends as ever', async (ctx) => {
   ctx.mock.timers.enable({ apis: ['setTimeout'] });
   const [home, profile] = [read('app/home.tsx'), read('app/profile.tsx')];
   const until = '\n  };';
   const cases = [
     [home, 'const handleSendReport = async () => {', 'handleSendReport', [], 'setReportSending'],
     [profile, 'const handleSendReport = async () => {', 'handleSendReport', [], 'setReportSending'],
-    [profile, 'const handleInsuranceSubmit = async () => {', 'handleInsuranceSubmit', [], 'setInsuranceSending'],
     [profile, 'const saveAvatar = async (', 'saveAvatar', ['file:x'], 'setUploading'],
     [profile, 'const saveIdPhoto = async (', 'saveIdPhoto', ['file:x'], 'setIdSending'],
   ];
@@ -846,7 +845,7 @@ test('a report, an insurance claim, the profile photo and the identity photo: ea
     const lines = cut(src, from, until, name);
     const setters = Object.fromEntries((lines.match(/\bset(?!Doc\b)[A-Z]\w*/g) ?? []).map((k) => [k, k === flag ? (x) => busy.push(x) : () => {}]));
     const run = screenPart(lines, name, {
-      ...setters, ...d.firestore, ...signedIn, ...sendOrSay(Alert), Alert, t: he, lang: 'he', uid: 'me', reportDesc: 'x', reportType: 'bug', reportTarget: '', insuranceMsg: 'x', bookings: [], userName: '', userPhone: '', idSending: false, LOCALE_MAP: {}, ADMIN_EMAIL: '',
+      ...setters, ...d.firestore, ...signedIn, ...sendOrSay(Alert), Alert, t: he, lang: 'he', uid: 'me', reportDesc: 'x', reportType: 'bug', reportTarget: '', bookings: [], userName: '', userPhone: '', idSending: false, LOCALE_MAP: {}, ADMIN_EMAIL: '',
       notify: async () => {}, logError: assert.fail, Linking: { openURL: async () => {} }, savePhotoDoc: async () => { await d.line; }, idPhotoRef: () => 'id', ImageManipulator: { manipulateAsync: async () => ({ base64: 'AA' }), SaveFormat: {} },
     });
     const go = d.hold();

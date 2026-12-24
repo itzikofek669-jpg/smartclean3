@@ -89,6 +89,7 @@
     "lib/alertQueue.ts",
     "lib/statusPill.ts",
     "lib/bitLine.ts",
-    "lib/chatAria.ts"
+    "lib/chatAria.ts",
+    "lib/addressSuggest.ts"
   ]
 }

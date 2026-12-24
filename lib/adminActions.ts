@@ -1,5 +1,6 @@
-import { collection, doc, getDocsFromServer, query, updateDoc, where } from 'firebase/firestore';
+import { collection, deleteField, doc, getDoc, getDocsFromServer, query, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { db } from './firebase';
+import { idPhotoRef } from './privateProfile';
 import { notify } from './notify';
 import { COMING_STATUSES, comingBookings } from './adminBlock';
 import { israelWall } from './bookingSlot';
@@ -24,6 +25,29 @@ import { within } from './within';
  */
 export async function setUserBlocked(uid: string, blocked: boolean): Promise<void> {
   await within(SAVE_WAIT_MS, updateDoc(doc(db, 'users', uid), { blocked }));
+}
+
+/**
+ * Approve or turn down a provider's ID photo, as on the website: the badge is the
+ * admin's to give, and turning one down clears it so that a new one can be sent.
+ * The server tells the provider which; `submittedAt`: the photo that was looked at.
+ */
+export async function reviewIdentity(uid: string, approve: boolean, submittedAt: string): Promise<void> {
+  const batch = writeBatch(db);
+  if (approve) {
+    batch.update(doc(db, 'users', uid), { identityVerified: true });
+  } else {
+    batch.update(doc(db, 'users', uid), { identityVerified: false, idSubmittedAt: deleteField() });
+    batch.delete(idPhotoRef(uid));
+  }
+  await within(SAVE_WAIT_MS, batch.commit());
+  void notify({ event: 'id_reviewed', cleanerId: uid, submittedAt }).catch(() => {});
+}
+
+/** The ID photo, fetched only when an admin asks to see it. */
+export async function fetchIdPhoto(uid: string): Promise<string | null> {
+  const url = (await within(SAVE_WAIT_MS, getDoc(idPhotoRef(uid)))).data()?.dataUrl;
+  return typeof url === 'string' && url.startsWith('data:image/') ? url : null;
 }
 
 /** Tell the server of a block that calls nothing off: only the visitors' list changes. Best effort. */

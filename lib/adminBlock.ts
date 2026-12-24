@@ -22,3 +22,25 @@ export function comingBookings<B extends { id?: string; status?: unknown; bookin
     return true;
   });
 }
+
+/**
+ * Whether a row of the admin's lists answers what was typed in the search box
+ * (24.12.2026). Spaces around it and capital letters do not matter. A phone goes
+ * by its digits, however either was written, and only for a typed number of three
+ * digits or more: no digits at all are "in" every phone, and a search by name
+ * listed everybody.
+ */
+export function adminFinds(typed: string, words: readonly unknown[], phone?: unknown): boolean {
+  const q = typed.trim().toLowerCase();
+  if (!q) return true;
+  // String(): an older document's phone or name can be a number.
+  if (words.some((w) => w != null && String(w).toLowerCase().includes(q))) return true;
+  if (!/^[\d\s()+.-]+$/.test(q)) return false;
+  const digits = phoneDigits(q);
+  return digits.length >= 3 && phoneDigits(phone).includes(digits);
+}
+function phoneDigits(v: unknown): string {
+  const s = String(v ?? '').trim();
+  const d = s.replace(/\D/g, '');
+  return s.startsWith('+') || d.length > 10 ? d.replace(/^(00)?9720?/, '0') : d;
+}

@@ -544,7 +544,7 @@ function bookings(at = {}) {
     on, h, liveJob, AskPaySheet: 'AskPaySheet', incomingBks: [job()], uid: 'p1', userName: 'דנה', myWays: ['bank'], myPay: { bankAccount: '' }, setNote: (x) => log.notes.push(x),
     clientPhoneOf: async () => '', openCleanerChat: (b) => { log.chat.push(b.id); on.setChatOpen(true); },
     openEditProfile: async (toPay) => { assert.equal(toPay, true); log.forms++; on.setEditOpen(true); },
-    isFocused: true, ...Object.fromEntries(['editOpening', 'a11yOpen', 'photoViewerOpen', 'insuranceOpen', 'reportOpen', 'chatViewerUri', 'activeBookingDetail', 'payTarget', 'rateTarget', 'rebookOffer'].map((k) => [k, false])), ...at,
+    isFocused: true, ...Object.fromEntries(['editOpening', 'a11yOpen', 'photoViewerOpen', 'reportOpen', 'chatViewerUri', 'activeBookingDetail', 'payTarget', 'rateTarget', 'rebookOffer'].map((k) => [k, false])), ...at,
   };
   const rig = mount((hooks) => {
     const { useGone, MODAL_GONE_MS } = loadLib('lib/useGone.ts', { react: { __esModule: true, ...hooks } });
@@ -601,7 +601,7 @@ test('it waits for every other window of the screen, and is not lost', async (ct
   const src = read('app/profile.tsx');
   const { gate } = bookings();
   const modals = [...src.matchAll(/<(?:Accessibility)?Modal\s+visible=\{!*(\w+)\}/g)].map((m) => m[1]);
-  assert.ok(modals.length >= 8, String(modals));
+  assert.ok(modals.length >= 7, String(modals));
   const parts = [...src.matchAll(/\{(\w+) && \(\s*<(?:PaySheet|RateWindow|RebookOffer)\s/g)].map((m) => m[1]);
   assert.equal(parts.length, 3);
   for (const x of [...modals, ...parts, 'askAside', 'editOpening', '!isFocused']) assert.ok(gate.includes(x), x);
