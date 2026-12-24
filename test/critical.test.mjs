@@ -27,7 +27,7 @@ import { pushSilence } from '../.tsbuild/pushState.mjs';
 import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../.tsbuild/rebookList.mjs';
 import { matchJob, jobOnBoard, jobCityOf, nearestCity, filterBoard, emptyBoardReason, boardForHer } from '../.tsbuild/jobSearch.mjs';
 import { urgentForHer } from '../.tsbuild/urgentForHer.mjs';
-import { normText, resolvePlace, textMatches, servesPlace, searchCleaners, servicesAsked } from '../.tsbuild/search.mjs';
+import { normText, resolvePlace, searchHints, textMatches, servesPlace, searchCleaners, servicesAsked } from '../.tsbuild/search.mjs';
 import { CITY_NAMES, cityNamesFor } from '../.tsbuild/cityNames.mjs';
 import { workingHoursVerdict, workDaysFromAvailability, normalizeAvailability, worksAt, bookableStarts, freeStretches, busyWindowsOn, isOnShiftNow, ringsNow } from '../.tsbuild/cleanerTraits.mjs';
 import { declinedByCleaner, claimUpdate, rejectionUpdate, rejectionReleasesToBoard, awaitsMyApproval, occupiesCleanerTime, busyWindowOf, busyFieldsOf, pendingSlotMissed, isBoardJobOfferable, pendingSlotExpired, expiryUpdate } from '../.tsbuild/bookingActions.mjs';
@@ -2685,7 +2685,7 @@ test('a town the table does not list is asked for when the list came out empty, 
   const run = (o) => {
     const { hooks, flush } = miniReact();
     const asked = [], waits = [], moved = [];
-    const has = { myRole: 'client', whenLate: false, filtered: [], ALL_CLEANERS: [{}], searchPlace: null, nameHit: false, searchQ: '', filterPlace: null, filterQ: '', MAP_HEADERS: { 'User-Agent': 'x' }, ...o };
+    const has = { myRole: 'client', whenLate: false, filtered: [], ALL_CLEANERS: [{}], searchPlace: null, nameHit: false, notPlace: '', searchQ: '', filterPlace: null, filterQ: '', MAP_HEADERS: { 'User-Agent': 'x' }, ...o };
     const screen = () => new Function(...Object.keys(has), 'useEffect', 'findTownPoint', 'setTownsIn', 'mapRef', 'setTimeout', 'clearTimeout', lines)(
       ...Object.values(has), hooks.useEffect, async (name, headers) => { asked.push([name, headers]); return o.found ?? null; }, (f) => { has.townsIn = f(0); },
       { current: { animateToRegion: (r) => moved.push(r.latitude) } }, (f, ms) => { waits.push([f, ms]); return waits.length - 1; }, (i) => { waits[i] = null; });
@@ -2703,14 +2703,14 @@ test('a town the table does not list is asked for when the list came out empty, 
   await on.pause();
   assert.deepEqual(on.asked.map((x) => x[0]), ['מושב כרמיה']);
   assert.deepEqual([on.has.townsIn, on.moved], [undefined, []], 'not found: the empty list and its reasons stay');
-  for (const [why, o] of [['somebody is on the list', { filtered: [{}] }], ['a town that is known', { searchPlace: HAIFA_AT }], ['a provider by that name', { nameHit: true }],
+  for (const [why, o] of [['somebody is on the list', { filtered: [{}] }], ['a town that is known', { searchPlace: HAIFA_AT }], ['a provider by that name', { nameHit: true }], ['a service that was picked', { notPlace: 'כרמיה' }],
     ['the providers are not here yet', { ALL_CLEANERS: [] }], ['her own board', { myRole: 'cleaner' }]]) {
     const no = run({ searchQ: 'כרמיה', ...o });
     no.draw(); await no.pause();
     assert.deepEqual(no.asked, [], why);
   }
   // Used where the table's town is, in the search and in the filter; never over a provider's name.
-  assert.match(HOME_SRC, /const searchPlace = searchPlaceOf\(searchQ, lang, cityNameOf, !nameHit\) \?\? \(nameHit \? null : townPoint\(searchQ\)\);/);
+  assert.match(HOME_SRC, /const searchPlace = searchQ === notPlace \? null : searchPlaceOf\(searchQ, lang, cityNameOf, !nameHit\) \?\? \(nameHit \? null : townPoint\(searchQ\)\);/);
   assert.match(HOME_SRC, /const filterPlace = filterQ \? resolvePlace\(filterQ, CITY_COORDS, cityNameOf, true\) \?\? townPoint\(filterQ\) : null;\s+if \(filterQ\) filtered = searchCleaners\(filtered, filterQ, filterPlace,/);
 });
 
@@ -2826,4 +2826,61 @@ test('a photo that was not reached is asked for again; one that is not there is 
   assert.equal(asked, 2, 'and the answer is kept');
   answer = () => ({ exists: () => false });
   assert.deepEqual([await fetchAvatar('k2'), await fetchAvatar('k2'), asked], ['', '', 3]);
+});
+
+test('the lines under the search box: towns, providers and services, each kind with its place kept', () => {
+  const known = Object.fromEntries(['חיפה', 'חולון', 'חדרה', 'חריש', 'חצור', 'חורפיש', 'חספין', 'עומר'].map((c) => [c, HAIFA_AT]));
+  const has = (text, o) => searchHints(text, { known, ...o }).map((h) => `${h.kind} ${h.label}`);
+  const names = ['נחמה', 'חנה', 'רחל', 'חיים', 'חגית'], services = ['ניקיון רגיל', 'חלונות', 'ניקוי חלונות', 'חדר מדרגות', 'מחסן'];
+  // One letter and seven towns: there is still room for a person and for a service.
+  const all = has('ח', { names, services });
+  assert.deepEqual(all.slice(2), ['name חנה', 'name חיים', 'name חגית', 'service חלונות', 'service ניקוי חלונות', 'service חדר מדרגות'], 'who starts with it first, in the order they were given');
+  assert.equal(all.length, 8);
+  assert.ok(all.slice(0, 2).every((x) => x.startsWith('town ')));
+  assert.equal(has('ח', {}).length, 6, 'towns alone: six');
+  assert.deepEqual(has('ח', { services }).filter((x) => x.startsWith('name')), [], 'nobody is named unless names were given');
+  // The names come as they were given, whoever that puts first.
+  assert.deepEqual(has('חגית', { names: ['חגית ב', 'חגית א'] }), ['name חגית ב', 'name חגית א']);
+  // In the screen's language, found by either name.
+  const en = { known, services, serviceName: (x) => ({ חלונות: 'Windows' })[x] ?? '', townName: (c) => ({ חיפה: 'Haifa' })[c] ?? c };
+  assert.deepEqual(searchHints('wind', en), [{ kind: 'service', key: 'חלונות', label: 'Windows' }]);
+  assert.deepEqual(searchHints('haif', en), [{ kind: 'town', key: 'חיפה', label: 'Haifa' }]);
+  // A town of a provider that the table does not hold; the same label once.
+  assert.deepEqual(has('כרמ', { unlisted: ['כרמיה', 'כרמיה'] }), ['town כרמיה']);
+  // The very text typed, alone, is not offered; a name that is also a town is asked which.
+  assert.deepEqual(has('חגית', { names }), []);
+  assert.deepEqual(has('עומר', { names: ['עומר'] }), ['town עומר', 'name עומר']);
+  // A person called איילת is not every town spelled nearly so.
+  assert.deepEqual(has('איילת', { names: ['אילת כהן', 'איילת לוי'] }), ['name איילת לוי']);
+  assert.deepEqual(has('  ', { names, services }), []);
+});
+
+test('the search box: a client is offered providers in the shuffled order of the entry, a provider nobody; what was picked as a person is no town', () => {
+  const lines = ts.transpile(cut(HOME_SRC, '    const shuffled = myRole', '    setSearchSugg(combined);\n', 'the lines under the box'), { target: ts.ScriptTarget.ES2022 });
+  const people = Array.from({ length: 9 }, (_, i) => ({ id: `p${i}`, name: `חן ${i}`, city: i ? 'חיפה' : 'מושב חן', types: ['חלונות'] }));
+  const offered = (text, o = {}) => {
+    let got;
+    const has = { text, myRole: 'client', ALL_CLEANERS: people, rotationRank: displayOrder.rotationRank, searchHints, CITY_COORDS: { חיפה: HAIFA_AT, חדרה: EILAT }, townShown: (c) => c, ALL_SERVICE_TYPES: [{ key: 'חלונות' }, { key: 'ניקיון רגיל' }],
+      cityOf: (_, c) => c, t: { types: { 'ניקיון רגיל': 'Regular' } }, setSearchSugg: (x) => { got = x; }, ...o };
+    new Function(...Object.keys(has), lines)(...Object.values(has));
+    return got.map((x) => `${x.kind} ${x.label}`);
+  };
+  const firsts = new Set();
+  for (let i = 0; i < 60; i += 1) { newEntry(); const got = offered('חן'); assert.equal(got.length, 4); assert.equal(got[0], 'town מושב חן'); firsts.add(got[1]); }
+  assert.ok(firsts.size >= 7, `only ${firsts.size} of nine were ever first`);
+  assert.deepEqual(offered('חן', { myRole: 'cleaner', ALL_CLEANERS: [{ id: 'me', name: 'חן', city: 'חיפה' }] }), [], 'nor herself');
+  assert.deepEqual(offered('regu', { myRole: 'cleaner', ALL_CLEANERS: [] }), ['service Regular']);
+  assert.deepEqual(offered('ח').map((x) => x.split(' ')[0]), ['town', 'town', 'town', 'name', 'name', 'name', 'service']);
+  assert.match(HOME_SRC, /setSearch\(item\.label\); setNotPlace\(item\.kind === 'town' \? '' : item\.label\);/);
+});
+
+test('an address typed whole is its town, and a street alone is no place', () => {
+  const at = { חיפה: HAIFA_AT, 'תל אביב': HAIFA_AT };
+  assert.equal(resolvePlace('הרצל 5, חיפה', at)?.city, 'חיפה');
+  assert.equal(resolvePlace('דיזנגוף 100 תל אביב', at)?.city, 'תל אביב');
+  assert.equal(resolvePlace('הרצל 5', at), null);
+  assert.equal(resolvePlace('הרצל חיפה', at), null, 'neither a comma nor a number: it may be a person');
+  assert.equal(resolvePlace('הרצל 5, חיפה', at, undefined, false), null, 'when it is a provider\'s name');
+  // The text only somewhere inside a town's name names no town: חנה is a person (24.12.2026).
+  assert.equal(resolvePlace('חנה', { 'פרדס חנה-כרכור': HAIFA_AT }), null);
 });

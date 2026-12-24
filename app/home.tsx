@@ -125,7 +125,7 @@ import { askToRemind } from '../lib/dayBeforeReminder';
 import { isRecurring } from '../lib/recurringSeries';
 import { devicePosition } from '../lib/devicePosition';
 import { JobPhotosField, jobPhotosOf, pickPhotoUri } from '../lib/JobPhotos';
-import { normText, resolvePlace, searchCleaners, servesPlace, servicesAsked, suggestTowns } from '../lib/search';
+import { normText, resolvePlace, searchCleaners, searchHints, servesPlace, servicesAsked, suggestTowns, type SearchHint } from '../lib/search';
 import { findTownPoint, jobPoint, townPoint } from '../lib/townPoints';
 import { MAP_HEADERS, useTownsFound } from '../lib/useTownsFound';
 import {
@@ -5361,7 +5361,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   useEffect(() => { focusCityRef.current = focusCity; }, [focusCity]);
   const [region,     setRegion]     = useState('all');
   const [search,     setSearch]     = useState('');
-  const [searchSugg, setSearchSugg] = useState<{label:string; kind:'city'|'name'|'type'}[]>([]);
+  const [searchSugg, setSearchSugg] = useState<SearchHint[]>([]);
+  // Picked under the box as a person or a service: it is no town, whatever town is called so.
+  const [notPlace, setNotPlace] = useState('');
   const [showSearchSugg, setShowSearchSugg] = useState(false);
   const [selected,   setSelected]   = useState<string | null>(null);
   // The job a cleaner picked on the map; its card is ringed and scrolled to.
@@ -5450,7 +5452,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const [showFilterCitySugg, setShowFilterCitySugg] = useState(false);
   // התמקדות במפה כשבוחרים עיר בסינון
   useEffect(() => { if (filterCity.trim()) focusCityRef.current(filterCity.trim()); }, [filterCity]);
-  // The towns to offer while one is typed, in the search and in the filter: by
+  // The towns to offer while one is typed in the filter: by
   // any of a town's names and spellings, each once (lib/search suggestTowns),
   // then a provider's own town the table does not hold. In the screen's language
   // (Ofek, 7.11.2026: it stayed Hebrew after the language changed); both read a
@@ -7450,24 +7452,21 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // ── Search autocomplete ────────────────────────────────────────────────────
   const handleSearchChange = (text: string) => {
     setSearch(text);
+    setNotPlace('');
     if (text.length < 1) { setSearchSugg([]); setShowSearchSugg(false); return; }
-    const sq = text.toLowerCase();
-    // הצעות ערים — מתוך כל ערי הארץ (CITY_COORDS) + ערים של מנקים, תחילית קודמת (townsTyped).
-    const nq = normText(text);
-    const cities = townsTyped(text).map(label => ({ label, kind: 'city' as const }));
-    const names   = ALL_CLEANERS
-      .filter(c => String(c.name || '').toLowerCase().includes(sq))
-      .slice(0, 3)
-      .map(c => ({ label: String(c.name), kind: 'name' as const }));
-    // The service in the screen's language, found by either name: it was
-    // offered in Hebrew whatever the language (Ofek, 7.11.2026).
-    const svcShown = (tp: string) => String((t.types as any)?.[tp] || tp);
-    // A provider's list holds only herself, so her board offers every service by name.
-    const types   = Array.from(new Set([...ALL_CLEANERS.flatMap(c => Array.isArray(c.types) ? c.types : []), ...(myRole === 'cleaner' ? ALL_SERVICE_TYPES.map(x => x.key) : [])]))
-      .filter(tp => String(tp).toLowerCase().includes(sq) || normText(svcShown(String(tp))).includes(nq))
-      .slice(0, 3)
-      .map(tp => ({ label: svcShown(String(tp)), kind: 'type' as const }));
-    const combined = [...cities, ...names, ...types].slice(0, 8);
+    // One function for both products (lib/search searchHints, decision 7): towns,
+    // providers, services. The providers in the shuffled order of the entry
+    // (lib/displayOrder), so nobody is always the first of three; on a provider's
+    // own board, nobody. Her list holds only herself, so she is offered every service.
+    const shuffled = myRole === 'cleaner' ? [] : [...ALL_CLEANERS].sort((a: any, b: any) => rotationRank(String(a.id)) - rotationRank(String(b.id)));
+    const combined = searchHints(text, {
+      known: CITY_COORDS,
+      unlisted: ALL_CLEANERS.map((c: any) => townShown(c.city)).filter((c: string) => !!c && !CITY_COORDS[c]),
+      names: shuffled.map((c: any) => String(c.name || '')),
+      services: myRole === 'cleaner' ? ALL_SERVICE_TYPES.map(x => x.key) : ALL_CLEANERS.flatMap((c: any) => (Array.isArray(c.types) ? c.types.map(String) : [])),
+      townName: (c) => cityOf(t, c),
+      serviceName: (x) => String((t.types as any)?.[x] || ''),
+    });
     setSearchSugg(combined);
     setShowSearchSugg(combined.length > 0);
   };
@@ -7504,7 +7503,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   });
   const nameHit = !!searchQ && ALL_CLEANERS.some(c => String(c.name || '').toLowerCase().includes(searchQ.toLowerCase()));
   // A town the table does not list, once it was asked for (below, by townsAsked).
-  const searchPlace = searchPlaceOf(searchQ, lang, cityNameOf, !nameHit) ?? (nameHit ? null : townPoint(searchQ));
+  const searchPlace = searchQ === notPlace ? null : searchPlaceOf(searchQ, lang, cityNameOf, !nameHit) ?? (nameHit ? null : townPoint(searchQ));
   // מי מהנשארים אומר/ת את הטקסט בעצמו/ה — הם ראשונים במיון.
   const searchTextHit = new Set<any>();
   if (searchQ) {
@@ -7649,7 +7648,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // where it is, is asked for after a pause, once (lib/townPoints, 24.12.2026).
   // Until it is found, or when it is not, the empty list and its reasons stay.
   const townsAsked = myRole !== 'cleaner' && !whenLate && filtered.length === 0 && ALL_CLEANERS.length > 0
-    ? [searchPlace || nameHit ? '' : searchQ, filterPlace ? '' : filterQ].filter(Boolean).join('\n') : '';
+    ? [searchPlace || nameHit || searchQ === notPlace ? '' : searchQ, filterPlace ? '' : filterQ].filter(Boolean).join('\n') : '';
   useEffect(() => {
     if (!townsAsked) return;
     let on = true;
@@ -9925,7 +9924,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                   <TouchableOpacity
                     key={idx}
                     style={[s.searchSuggItem, idx < searchSugg.length - 1 && { borderBottomWidth: 1, borderBottomColor: C.grayBorder }]}
-                    onPress={() => { setSearch(item.label); setShowSearchSugg(false); Keyboard.dismiss(); if (item.kind === 'city') focusCityRef.current(item.label); }}
+                    onPress={() => { setSearch(item.label); setNotPlace(item.kind === 'town' ? '' : item.label); setShowSearchSugg(false); Keyboard.dismiss(); if (item.kind === 'town') focusCityRef.current(item.label); }}
                   >
                     <T style={s.searchSuggText}>{item.label}</T>
                   </TouchableOpacity>
