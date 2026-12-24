@@ -2,6 +2,7 @@ import { trNow } from '../lib/trNow';
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon } from '../lib/ChatIcon';
 import { botDate, botReplyI18n, botWelcomeI18n, isBotLang, pickRelevantBooking } from '../lib/supportBotI18n';
+import { A11Y_WORDS, a11yHelp } from '../lib/accessibilityStatement';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, StyleSheet, StatusBar,
@@ -195,7 +196,10 @@ function getBotResponse(input: string, ctx: BotContext): BotResponse {
   }
 
   // ── ניתוב לפי תפקיד ───────────────────────────────────────────────────────
-  const resp = isCleaner
+  // הנגישות (החלטה 31) לפני "בעיה" ומילות התפריט, לשני התפקידים.
+  const resp = matchAny(msg, A11Y_WORDS)
+    ? { text: a11yHelp('he'), quickReplies: ['חזור לתפריט'] } as BotResponse
+    : isCleaner
     ? getCleanerResponse(msg, userName, allBookings)
     : getClientResponse(msg, userName, activeBooking, allBookings);
 

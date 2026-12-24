@@ -70,6 +70,8 @@ export const SHARED = [
   { name: 'townPoints',     app: 'lib/townPoints.ts',     web: 'src/lib/townPoints.ts' },
   // The colours of words that were too pale (24.12.2026).
   { name: 'textColors',     app: 'lib/textColors.ts',     web: 'src/lib/textColors.ts' },
+  // Whom to write to about accessibility (decision 31).
+  { name: 'accessibilityStatement', app: 'lib/accessibilityStatement.ts', web: 'src/lib/accessibilityStatement.ts' },
   { name: 'jobSearch',      app: 'lib/jobSearch.ts',      web: 'src/lib/jobSearch.ts' },
   { name: 'search',         app: 'lib/search.ts',         web: 'src/lib/search.ts' },
   { name: 'terms',          app: 'lib/terms.ts',          web: 'src/lib/terms.ts' },

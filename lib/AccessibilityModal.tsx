@@ -1,12 +1,14 @@
 import React from 'react';
 import {
-  Modal, View, Text, TouchableOpacity,
+  Linking, Modal, View, Text, TouchableOpacity,
   StyleSheet, ScrollView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLanguage, TextScale, HC, T } from './LanguageContext';
 import { BTN, BTN_SM } from './buttonStyles';
 import { TEXT } from './textColors';
+import { A11Y_EMAIL, ACCESSIBILITY } from './accessibilityStatement';
+import { trLang } from './trNow';
 
 interface Props {
   visible: boolean;
@@ -24,6 +26,8 @@ export default function AccessibilityModal({ visible, onClose }: Props) {
   const sub   = highContrast ? HC.sub     : TEXT.grey;
   const blue  = highContrast ? HC.blue    : '#2563EB';
   const border= highContrast ? HC.border  : '#E2EAF3';
+
+  const contact = ACCESSIBILITY[trLang()] ?? ACCESSIBILITY.he;
 
   // גודל גופן דינמי
   const fs = (base: number) => Math.round(base * textScale);
@@ -119,6 +123,22 @@ export default function AccessibilityModal({ visible, onClose }: Props) {
             </View>
           </View>
 
+          {/* Whom to write to, and the statement on the website, in the app's
+              language (decision 31). The address stands alone, selectable: a phone
+              with no mail app opens nothing. */}
+          <T style={[ms.contact, { color: txt, fontSize: 13 }]}>{contact.contact}: {contact.name}</T>
+          <T
+            selectable
+            accessibilityRole="link"
+            onPress={() => { void Linking.openURL(`mailto:${A11Y_EMAIL}`).catch(() => {}); }}
+            style={[ms.contact, ms.link, { color: blue, fontSize: 14, writingDirection: 'ltr' }]}
+          >
+            {A11Y_EMAIL}
+          </T>
+          <TouchableOpacity accessibilityRole="link" onPress={() => { void Linking.openURL(`https://smartclean1-db1fb.web.app/accessibility?lang=${trLang()}`).catch(() => {}); }}>
+            <T style={[ms.contact, ms.link, { color: blue, fontSize: 14 }]}>{contact.title}</T>
+          </TouchableOpacity>
+
         </ScrollView>
 
         <TouchableOpacity
@@ -150,6 +170,8 @@ const ms = StyleSheet.create({
   scaleBtns:    { flexDirection: 'row', gap: 6 },
   scaleBtn:     { ...BTN_SM, width: 48, paddingHorizontal: 0, borderWidth: 1.5 },
   scaleBtnText: { fontWeight: '800', textAlign: 'center' },
+  contact:      { textAlign: 'center' },
+  link:         { fontWeight: '700', textDecorationLine: 'underline', paddingVertical: 8 },
   closeBtn:     { ...BTN, marginTop: 8, borderWidth: 2 },
   closeBtnText: { fontSize: 15, fontWeight: '800', textAlign: 'center' },
 });

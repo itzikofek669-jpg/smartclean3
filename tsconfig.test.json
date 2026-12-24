@@ -39,6 +39,7 @@
     "lib/cityNames.ts",
     "lib/jobSearch.ts",
     "lib/textColors.ts",
+    "lib/accessibilityStatement.ts",
     "lib/search.ts",
     "lib/pushState.ts",
     "lib/rebookList.ts",

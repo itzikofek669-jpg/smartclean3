@@ -13,6 +13,7 @@
  */
 import { bookingAmount, countsAsDoneWork } from './bookingAmount';
 import { settleWords } from './settleWords';
+import { a11yHelp } from './accessibilityStatement';
 
 export type BotLang = 'en' | 'ru' | 'ar' | 'fr' | 'hi' | 'uk';
 export const BOT_LANGS: BotLang[] = ['en', 'ru', 'ar', 'fr', 'hi', 'uk'];
@@ -231,6 +232,16 @@ const KW: Record<string, Record<BotLang, string[]>> = {
     fr: ['mot de passe', 'connexion', 'connecter', 'compte', 'e-mail'],
     hi: ['पासवर्ड', 'लॉगिन', 'लॉग इन', 'खाता', 'ईमेल'],
     uk: ['пароль', 'увійти', 'вхід', 'обліков', 'пошт', 'акаунт'],
+  },
+  // A client's first of all, before "problem". A provider's after her own
+  // availability: in Russian and Ukrainian the two are one word (24.12.2026).
+  accessibility: {
+    en: ['accessib', 'screen reader'],
+    ru: ['доступност', 'незряч', 'чтения с экрана'],
+    ar: ['إمكانية الوصول', 'قارئ الشاشة'],
+    fr: ['accessibilité', "lecteur d'écran", 'lecteur d’écran'],
+    hi: ['सुलभता', 'स्क्रीन रीडर'],
+    uk: ['доступніст', 'доступност', 'незряч', 'читання з екрана'],
   },
   // Whole phrases: "delete my photo" is not about the account (24.12.2026).
   deleteAccount: {
@@ -713,9 +724,10 @@ function replyFor(input: string, ctx: I18nBotCtx, lang: BotLang): I18nBotResp {
   // "إلغاء الحساب", before "cancel"; another date before "availability" (its
   // "schedule"), "cancel", "book" and "my bookings".
   const order = isCleaner
-    ? ['deleteAccount', 'reschedule', 'earnings', 'gettingPaid', 'commission', 'availability', 'getJobs', 'invoices', 'myBookings', 'cancel', 'rating', 'safety', 'account', 'language', 'contact', 'thanks', 'greet', 'payment', 'urgent']
-    : ['deleteAccount', 'reschedule', 'status', 'myBookings', 'cancel', 'urgent', 'price', 'provider', 'gettingPaid', 'payment', 'join', 'book', 'rating', 'included', 'safety', 'account', 'language', 'contact', 'thanks', 'greet'];
+    ? ['deleteAccount', 'reschedule', 'earnings', 'gettingPaid', 'commission', 'availability', 'accessibility', 'getJobs', 'invoices', 'myBookings', 'cancel', 'rating', 'safety', 'account', 'language', 'contact', 'thanks', 'greet', 'payment', 'urgent']
+    : ['accessibility', 'deleteAccount', 'reschedule', 'status', 'myBookings', 'cancel', 'urgent', 'price', 'provider', 'gettingPaid', 'payment', 'join', 'book', 'rating', 'included', 'safety', 'account', 'language', 'contact', 'thanks', 'greet'];
   const topic = quickTopic(input) ?? topicOf(msg, lang, order);
+  if (topic === 'accessibility') return { text: a11yHelp(lang), quickReplies: menu };
   if (topic === 'menu') return { text: t('menu', lang), quickReplies: menu };
 
   if (isCleaner) {

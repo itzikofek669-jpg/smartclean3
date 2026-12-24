@@ -95,6 +95,7 @@ const SHARED_PAIRS = [
   // Both job boards search through it; they had drifted into matching
   // neither client names nor jobs whose documents name no town.
   ['lib/textColors.ts', 'src/lib/textColors.ts'],
+  ['lib/accessibilityStatement.ts', 'src/lib/accessibilityStatement.ts'],
   ['lib/jobSearch.ts',     'src/lib/jobSearch.ts'],
   // The client's cleaner search. The site showed everyone for a town and the
   // app showed no one; one rule now, in one file.
