@@ -3006,6 +3006,9 @@ export default function ProfileScreen() {
             const released = (write as any).open === true;
             const step = toStatus(b, write);
             const r = await changeBooking(b.id, (live) => {
+              // His card said nobody had taken it, and a provider has: it is not called
+              // off behind their back, as on the home screen (removeOwnOpenJob, 24.12.2026).
+              if (userRole === 'client' && b.open === true && !b.cleanerId && live?.cleanerId && live.status !== 'cancelled') throw new Error('JOB_TAKEN');
               // The client's own booking, approved while the question was open: still theirs to call off.
               if (userRole === 'client' && b.status === 'pending' && live?.status === 'confirmed') return write;
               return step(live);
@@ -3038,7 +3041,8 @@ export default function ProfileScreen() {
             // ({date, s, e, from, until}). השעה משתחררת אצל המנקה כשהרשימה שלה
             // מתעדכנת, ובביטול של לקוח גם השרת משחרר אותה מיד (booking_cancelled).
             // נמצא בבדיקת העומס, 14.11.2026.
-          } catch (err) {
+          } catch (err: any) {
+            if (err?.message === 'JOB_TAKEN') { Alert.alert('', (t as any).jobEditTakenMsg); return; }
             logError('profile:cancel', err);
             sayNotSaved(err);
           }

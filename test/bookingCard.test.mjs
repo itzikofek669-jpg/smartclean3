@@ -156,6 +156,27 @@ test('who may call a job off: the client until "on my way", the provider up to i
   assert.deepEqual([asked('cleaner', board), asked('client', board), asked('cleaner', job({ status: 'pending' }))], [he.releaseToBoardMsg, he.cancelConfirmMsg, he.cancelConfirmMsg]);
 });
 
+test("a client's post that a provider has just taken is not called off from the list", async () => {
+  const press = async (b, live) => {
+    const said = [], wrote = [];
+    let go;
+    screenPart(cut(profile, 'const handleCancelBooking = (b: any) => {', '\n  };\n', 'the cancel'), 'handleCancelBooking', {
+      Alert: { alert: (title, body, keys) => { if (keys) go = keys[1].onPress; else said.push(body); } }, t: he, userRole: 'client', trNow: (k) => k, logError() {}, sayNotSaved: (e) => said.push(e.name),
+      rejectionReleasesToBoard: () => false, rejectionUpdate: () => assert.fail('hers'), toStatus: (card_, write) => (now) => { if (now.status !== card_.status) throw Object.assign(new Error(), { name: 'BookingMovedError' }); return write; },
+      changeBooking: async (_id, decide) => { const w = decide(live); if (w) wrote.push(w.status); return w ? 'written' : 'already'; },
+      releaseUrgentRequest: async () => {}, notify() {}, setBookings() {}, setIncomingBks() {}, removeBookingFromCalendar: async () => {},
+    })(b);
+    await go();
+    return [said, wrote];
+  };
+  const post = job({ status: 'pending', open: true, cleanerId: '' });
+  for (const status of ['pending', 'confirmed']) assert.deepEqual(await press(post, { ...post, open: false, cleanerId: 'p9', status }), [[he.jobEditTakenMsg], []], status);
+  assert.deepEqual(await press(post, post), [[], ['cancelled']]);
+  // A request to one provider, approved while the question was open: still his to call off.
+  const ask = job({ status: 'pending' });
+  assert.deepEqual(await press(ask, { ...ask, status: 'confirmed' }), [[], ['cancelled']]);
+});
+
 test('a job on the board that nobody took names nobody', () => {
   const open = job({ status: 'pending', open: true, cleanerId: '', cleanerName: '', startTime: '15:00' });
   assert.deepEqual(card(open).says.slice(0, 2), ['?', '—']);
