@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import url from 'node:url';
-import { ALLOW, allowed, compareRepos, textDiffs } from '../scripts/shared-texts.mjs';
+import { ALLOW, allowed, compareRepos, dictionary, LANGS, textDiffs } from '../scripts/shared-texts.mjs';
 
 // A key both products show says the same in both, in the seven languages
 // (24.12.2026). The website sits beside this repo on the owner's machine; it is
@@ -28,4 +28,17 @@ test('the comparison: a key only one product shows is not compared, one inside a
     siteWords: words, appWords: new Set(['both', 'cities']),
   });
   assert.deepEqual(diffs.map((d) => `${d.key} ${d.lang}`), ['cities.חיפה he', 'both fr']);
+});
+
+test('taking back "I started" is not worded as a cancellation, in any language', async () => {
+  // On her own job the button said "ביטול" alone, the word that calls a booking off (24.12.2026).
+  const all = await dictionary(path.join(APP, 'lib'));
+  for (const L of LANGS) {
+    const t = all[L], plain = (s) => String(s).toLowerCase(), cancel = plain(t.cancel);
+    for (const k of ['undoShortBtn', 'undoProgressBtn']) {
+      assert.ok(t[k], `${L} ${k}`);
+      assert.ok(!plain(t[k]).includes(cancel) && !cancel.includes(plain(t[k])), `${L} ${k}: "${t[k]}" beside "${t.cancel}"`);
+      assert.doesNotMatch(plain(t[k]), /ביטול|לבטל|cancel|undo|отмен|annul|скасув|रद्द|إلغاء/, `${L} ${k}`);
+    }
+  }
 });

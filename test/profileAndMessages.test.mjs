@@ -20,6 +20,10 @@ import * as rooms from '../.tsbuild/rooms.mjs';
 import { signUpPlace } from '../.tsbuild/townLookup.mjs';
 import { within } from '../.tsbuild/within.mjs';
 import { cut } from './miniReact.mjs';
+import { elements, loadLib, parts, screenPart } from './drawn.mjs';
+import { chatAria, chatLine, chatNews } from '../.tsbuild/chatAria.mjs';
+import { setTrLang } from '../.tsbuild/trNow.mjs';
+import translations from '../.tsbuild/translations.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const code = (src) => ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -409,6 +413,89 @@ test('the chats say what is still waiting, keep a draft to its own person, and a
   assert.match(m, /setDraft\(d => \(d\.to === chatId && d\.text\.trim\(\) \? d : \{ to: chatId, text: msg \}\)\);/, 'a failed one goes back to its own chat, and not over newer words');
   assert.equal(read('app/profile.tsx').match(/recordingAudio\} \{cleanerVoice\.clock\}/g).length, 2);
   assert.match(m, /recordingAudio\} \{voice\.clock\}/);
+});
+
+// Side and colour alone said who wrote; a screen reader read bare words, and a photo not at all (24.12.2026).
+test('a message to a screen reader: who wrote it, what it says, and when, in seven languages', () => {
+  const at = new Date(2026, 11, 28, 9, 5).toISOString();
+  try {
+    for (const L of ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk']) {
+      setTrLang(L);
+      const you = translations[L].a11yYou;
+      assert.ok(you, L);
+      assert.equal(chatAria({ text: 'שלום', createdAt: at }, true, 'דנה'), `${you}: שלום, 09:05`, L);
+      assert.equal(chatAria({ text: 'שלום', createdAt: at }, false, 'דנה', 'hello'), 'דנה: hello, 09:05', `${L}: as it is translated on screen`);
+      for (const type of ['image', 'audio', 'bit_payment']) {
+        const line = chatLine({ type }, false, 'דנה');
+        assert.ok(line.length > 'דנה: '.length && !/undefined|📷|🎤/.test(line), `${L} ${type}: ${line}`);
+      }
+      assert.equal(new Set(['image', 'audio', 'bit_payment'].map((type) => chatLine({ type }, false, 'x'))).size, 3, L);
+    }
+  } finally { setTrLang('he'); }
+  for (const createdAt of [undefined, null, 'x', 5, {}]) assert.equal(chatAria({ text: 'א', createdAt }, false, 'דנה'), 'דנה: א', String(createdAt));
+  assert.equal(chatAria({}, false, 'דנה'), 'דנה: ');
+  // What the other side wrote is drawn by lib/IncomingText: the words on screen are the words said.
+  const incoming = (note) => loadLib('lib/IncomingText.tsx', {
+    react: {}, 'react-native': parts(), './LanguageContext': { T: 'T', useLanguage: () => ({ t: translations.he, lang: 'he' }) }, './translateMessage': { translator: {} },
+    './chatTranslate': { wantsTranslation: () => true, useAutoTranslation: () => ({ shown: 'שלום', note, press: () => {} }) }, './translateConsent': { useTranslateConsent: () => true, setTranslateConsent: () => {} },
+  }).IncomingText({ chatId: 'c', messageId: 'm', text: 'hello', recent: true, style: {}, spoken: (s) => `דנה: ${s}` });
+  for (const note of ['', 'ask']) assert.ok([...elements(incoming(note))].some((e) => e.type === 'T' && e.props.accessibilityLabel === 'דנה: שלום'), `note "${note}"`);
+});
+
+test('every bubble of every chat says who wrote it, and what can be opened in it is a button', () => {
+  for (const [f, chats] of [['app/messages.tsx', 1], ['app/profile.tsx', 2], ['app/home.tsx', 2]]) {
+    const src = read(f);
+    assert.equal(src.match(/<IncomingText /g).length, chats, f);
+    assert.equal(src.match(/<IncomingText [^\n]*spoken=\{\(shown\) => chat(Aria|Line)\(\w+, false, who, shown\)\} \/>/g)?.length, chats, `${f}: the other side's`);
+    assert.equal(src.match(/<T style=\{\{[^\n]*accessibilityLabel=\{chat(Aria|Line)\(\w+, (true|isMe), who\)\}>/g)?.length, chats, `${f}: one's own`);
+    // A photo and a recording open by a press: a button, with the same words.
+    const plays = src.match(/onPress=\{\(\) => (playAudio|playCleanerAudio|src && playAudio)\([^\n]*\n\s*accessibilityRole="button" accessibilityLabel=\{chat(Aria|Line)\(/g)?.length ?? 0;
+    const opens = src.match(/<TouchableOpacity onPress=\{\(\) => (uri && set\w*ViewerUri|\{ const u = chatImageUri)[^\n]*accessibilityRole="button" accessibilityLabel=\{chat(Aria|Line)\(/g)?.length ?? 0;
+    assert.deepEqual([plays, opens], f === 'app/home.tsx' ? [1, 1] : [chats, chats], f);
+  }
+  // Inside the booking window a photo does not open: a picture with its words.
+  assert.match(read('app/home.tsx'), /<Image accessible accessibilityRole="image" accessibilityLabel=\{chatAria\(m, isMe, who\)\}/);
+});
+
+test('a message that comes while the chat is open is said once; the thread as it stood is not', () => {
+  const m = (id, fromUid, text, over) => ({ id, fromUid, text, ...over });
+  const news = chatNews('me');
+  const thread = [m('1', 'her', 'א'), m('2', 'me', 'ב')];
+  assert.equal(news(thread, 'דנה'), '', 'as it opened');
+  assert.equal(news(thread, 'דנה'), '', 'the same again, as when a write gets its answer');
+  assert.equal(news([...thread, m('3', 'me', 'ג')], 'דנה'), '', "one's own");
+  assert.equal(news([...thread, m('3', 'me', 'ג'), m('4', 'her', 'ד'), m('5', 'her', 'ה')], 'דנה'), 'דנה: ה', 'the newest of two');
+  assert.equal(news([...thread, m('4', 'her', 'ד')], 'דנה'), '', 'one was deleted');
+  const empty = chatNews('me');
+  assert.equal(empty([], 'דנה'), '');
+  assert.equal(empty([m('1', 'her', 'א')], 'דנה'), 'דנה: א', 'the first one ever');
+  // The listeners themselves, all five chats, with the app in front and behind.
+  let n = 0;
+  for (const f of ['app/messages.tsx', 'app/profile.tsx', 'app/home.tsx']) {
+    const src = read(f);
+    for (let i = src.indexOf('const news = chatNews('); i > 0; i = src.indexOf('const news = chatNews(', i + 1)) {
+      const lines = cut(src.slice(i - 1), 'const news = chatNews(', 'announceForAccessibility(words);\n', `${f}: the listener`);
+      const aloud = [];
+      const nothing = () => {};
+      const app = { currentState: 'active' };
+      let hear;
+      screenPart(`const run = () => {\n${lines}\n}); };`, 'run', {
+        chatNews, AppState: app, AccessibilityInfo: { announceForAccessibility: (w) => aloud.push(w) }, onSnapshot: (_q, _o, fn) => { hear = fn; return nothing; }, q: {}, query: nothing, collection: nothing, db: {}, orderBy: nothing, msgsCol: {},
+        myUid: 'me', uid: 'me', clientUid: 'me', chatId: 'c', whoRef: { current: 'דנה' }, cleaner: { name: 'דנה' }, bookedDetails: { name: 'דנה' }, chatClientName: 'דנה', pendingConfirmBooking: { clientName: 'דנה' }, t: {}, trNow: (k) => k,
+        setLoaded: nothing, setChatMessages: nothing, setPendingChat: nothing, setInlineChat: nothing, setMessages: nothing, inlineChatUnsubRef: {}, chatUnsubRef: {}, pendingChatUnsubRef: {}, had: 0,
+      })();
+      const answer = (list) => hear({ docs: list.map(({ id, ...d }) => ({ id, data: () => d, metadata: { hasPendingWrites: false } })) });
+      answer(thread);
+      assert.deepEqual(aloud, [], f);
+      answer([...thread, m('3', 'her', 'אני בדרך')]);
+      assert.deepEqual(aloud, ['דנה: אני בדרך'], f);
+      app.currentState = 'background';
+      answer([...thread, m('3', 'her', 'אני בדרך'), m('4', 'her', 'ד')]);
+      assert.equal(aloud.length, 1, `${f}: nobody is looking`);
+      n += 1;
+    }
+  }
+  assert.equal(n, 5);
 });
 
 // ── Sign-up ─────────────────────────────────────────────────────────────────

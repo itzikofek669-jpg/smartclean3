@@ -104,9 +104,11 @@ export function fetchAvatar(uid: string): Promise<string> {
   const hit = cache.get(uid);
   if (hit) return hit;
 
-  const pending = getDoc(doc(db, PHOTOS, uid))
+  const pending: Promise<string> = getDoc(doc(db, PHOTOS, uid))
     .then((snap) => (snap.exists() ? String((snap.data() as any)?.dataUrl || '') : ''))
-    .catch(() => '');
+    // Not reached, and not "has no photo": asked again the next time it is drawn. One
+    // moment without a connection left her initials until the app was closed (24.12.2026).
+    .catch(() => { if (cache.get(uid) === pending) cache.delete(uid); return ''; });
   cache.set(uid, pending);
   return pending;
 }

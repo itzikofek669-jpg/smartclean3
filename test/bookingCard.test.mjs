@@ -46,11 +46,12 @@ test('the state of a booking: one word and one pair of colours, in seven languag
   assert.deepEqual([statusLabel('handled', translations.he), statusColors('handled')], ['handled', statusColors('pending')], 'one it does not know');
 });
 
+const light = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((n, x, i) => n + x * [0.2126, 0.7152, 0.0722][i], 0);
+const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
 test('…which can be read: at least 6 to 1', () => {
-  const light = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((n, x, i) => n + x * [0.2126, 0.7152, 0.0722][i], 0);
   for (const st of Object.keys(PILLS)) {
     const { bg, text } = statusColors(st);
-    assert.ok((light(bg) + 0.05) / (light(text) + 0.05) >= 6, st);
+    assert.ok(contrast(bg, text) >= 6, st);
   }
 });
 
@@ -75,7 +76,7 @@ function card(b, { forCleaner = false, compact = false, lang = 'he' } = {}) {
   const nothing = () => {};
   const tree = screenPart(DRAW, 'renderBookingCard', {
     s: styles, C, t: tr, lang, isRTL: ['he', 'ar'].includes(lang), nowMs: +NOW, uid: 'p1', StatePill, statusLabel, T: 'T', ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', Image: 'Image',
-    View: 'View', TouchableOpacity: 'TouchableOpacity', ScrollView: 'ScrollView', LOCALE_MAP: { he: 'he-IL', ru: 'ru-RU' }, SERVICE_DETAIL: {}, flashId: '', calAccess: 'off', replacing: '',
+    View: 'View', TouchableOpacity: 'TouchableOpacity', Pressable: 'Pressable', setActiveBookingDetail: (x) => { card.opened = x; }, ScrollView: 'ScrollView', LOCALE_MAP: { he: 'he-IL', ru: 'ru-RU' }, SERVICE_DETAIL: {}, flashId: '', calAccess: 'off', replacing: '',
     ...bookingSlot, ...payWays, ...jobBanner, ...amounts, unansweredPast: (x) => unansweredPast(x, NOW), settleWords, awaitsMyApproval: (x, me) => bookingActions.awaitsMyApproval(x, me, NOW), canReplace: () => false,
     pastAndOver: () => false, myWays: ['bit'], myPay: null, roomsTagOf: () => '3 חדרים', trLang: () => lang, isRtlNow: () => lang === 'he', addressText: (a) => a, cityOf: (_t, c) => c || '',
     trNow: (k) => tr[k] ?? k, formatDate: () => '20/12/2026', formatTime: (x) => x, calcDuration: () => '3:00', formatJobDate: () => '28/12/2026', dateOnly: (d) => new Date(d),
@@ -155,13 +156,49 @@ test('who may call a job off: the client until "on my way", the provider up to i
   assert.deepEqual([asked('cleaner', board), asked('client', board), asked('cleaner', job({ status: 'pending' }))], [he.releaseToBoardMsg, he.cancelConfirmMsg, he.cancelConfirmMsg]);
 });
 
-test('a job on the board that nobody took names nobody', () => {
+test('a job on the board that nobody took says that it waits for one, and later names nobody', () => {
   const open = job({ status: 'pending', open: true, cleanerId: '', cleanerName: '', startTime: '15:00' });
-  assert.deepEqual(card(open).says.slice(0, 2), ['?', '—']);
+  // An empty circle and words, as on the website: "?" and "—" said nothing (24.12.2026).
+  assert.deepEqual(card(open).says.slice(0, 2), ['', he.waitsProvider]);
+  for (const L of LANGS) assert.ok(translations[L].waitsProvider, L);
+  for (const over of [{ status: 'cancelled' }, { status: 'expired' }, { startTime: '06:00' }]) assert.equal(card({ ...open, ...over }).says[1], '—', JSON.stringify(over));
   assert.ok(card(open, { compact: true }).says.includes(`${he.withCleanerLabel} —`));
   const nameless = card(job({ cleanerName: '' })).says;
   assert.deepEqual(nameless.slice(0, 2), [he.providerWord[0], he.providerWord], 'one who gave no name');
-  assert.ok(profile.includes("{b.cleanerName || (b.cleanerId ? trNow('providerWord') : '—')}"), 'the details window');
+  assert.ok(profile.includes("{b.cleanerName || (b.cleanerId ? trNow('providerWord') : b.status === 'pending' && !unansweredPast(b) ? trNow('waitsProvider') : '—')}"), 'the details window');
+});
+
+// The price was the colour of the state's edge: a waiting job's was #B5D4F4 on white,
+// 1.5 to 1, and its circle's white letter was on the same pale blue (24.12.2026).
+test('the price can be read in every state, and the letter in a waiting job\'s circle', () => {
+  const flat = (e) => Object.assign({}, ...[e.props.style].flat(9).filter(Boolean));
+  for (const status of Object.keys(PILLS)) for (const forCleaner of [false, true]) {
+    const { all } = card(job({ status, startTime: '15:00' }), { forCleaner });
+    const price = all.find((e) => e.type === 'T' && wordsOf(e) === '₪240');
+    assert.ok(contrast(flat(price).color, '#FFFFFF') >= 4.5, `${status}: the price, ${flat(price).color}`);
+    // The circle: the parent of the first words on the card.
+    const circle = all.find((e) => e.type === 'View' && e.props.children?.type === 'T' && flat(e.props.children).color === styles.bookingAvatarText.color && wordsOf(e).length === 1);
+    if (status === 'pending') assert.ok(contrast(flat(circle).backgroundColor, styles.bookingAvatarText.color) >= 4.5, `the letter on ${flat(circle).backgroundColor}`);
+  }
+});
+
+// The whole card was one button to VoiceOver: "cancel", "call" and the chat inside it
+// could not be reached (24.12.2026). The wrapper is none, and its first line opens the details.
+test('a screen reader opens the details from the card\'s first line, and reaches the buttons under it', () => {
+  const b = job({ startTime: '15:00' });
+  const { all } = card(b);
+  const head = all.filter((e) => e.type === 'Pressable');
+  assert.equal(head.length, 1);
+  assert.deepEqual([head[0].props.accessible, head[0].props.accessibilityRole, head[0].props.accessibilityLabel], [true, 'button', `${he.bookingDetailsTitle}: דנה, ₪240`]);
+  assert.ok(![...elements(head[0].props.children)].some((e) => e.props.onPress), 'no button is inside it');
+  card.opened = null; head[0].props.onPress();
+  assert.equal(card.opened, b);
+  const open = card(job({ status: 'pending', cleanerId: '', cleanerName: '', startTime: '15:00' })).all.find((e) => e.type === 'Pressable');
+  assert.equal(open.props.accessibilityLabel, `${he.bookingDetailsTitle}: ${he.waitsProvider}, ₪240`);
+  // The provider's card opens nothing: a line of words, and no button.
+  const hers = card(b, { forCleaner: true }).all.find((e) => e.type === 'Pressable').props;
+  assert.deepEqual([hers.disabled, hers.accessible, hers.accessibilityRole], [true, false, undefined]);
+  assert.match(profile, /<TouchableOpacity accessible=\{false\} onPress=\{\(\) => setActiveBookingDetail\(b\)\}/, 'its wrapper');
 });
 
 test('the lines of the card: from the reading start, and in the website\'s order and sizes', () => {

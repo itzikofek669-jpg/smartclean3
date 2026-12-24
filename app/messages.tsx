@@ -5,7 +5,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity, 
   Modal, StatusBar, ActivityIndicator, Alert,
-  ScrollView, KeyboardAvoidingView, BackHandler, Keyboard, Platform, AppState,
+  ScrollView, KeyboardAvoidingView, BackHandler, Keyboard, Platform, AppState, AccessibilityInfo,
 } from 'react-native';
 import TextInput from '../lib/DirTextInput';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -49,6 +49,7 @@ import { chatImageUri } from '../lib/photos';
 import { voiceFileName } from '../lib/voiceFile';
 import { Image } from 'expo-image';
 import { chatPreview } from '../lib/chatPreview';
+import { chatAria, chatNews } from '../lib/chatAria';
 import { IncomingText } from '../lib/IncomingText';
 import { TRANSLATE_LAST } from '../lib/chatTranslate';
 import { useStickToEnd } from '../lib/useStickToEnd';
@@ -121,6 +122,10 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
   const [draft, setDraft]             = useState({ to: '', text: '' });
   const text                          = draft.to === shownId ? draft.text : '';
   const setText                       = (typed: string) => setDraft({ to: shownId, text: typed });
+  // The other side by name, as the header writes it; the listener below reads it as it is then.
+  const who                           = String(otherName || (t as any).defaultUserName || 'משתמש');
+  const whoRef                        = useRef(who);
+  useEffect(() => { whoRef.current = who; }, [who]);
   // "Marked as paid", from the Bit card (lib/NoteToast).
   const [note, setNote] = useState('');
   const [selectedMsgs, setSelectedMsgs] = useState<Set<string>>(new Set());
@@ -295,10 +300,15 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
     }
     const q = query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc'));
     let had = 0;
+    const news = chatNews(myUid ?? '');
     const unsub = onSnapshot(q, { includeMetadataChanges: true }, snap => {
       // The document's own id last: the other side writes the message, and two with
       // one stored `id` broke the keyed list (23.12.2026, test/docIds.test.mjs).
-      setLoaded({ chatId, list: snap.docs.map(d => ({ ...d.data(), id: d.id, pending: d.metadata.hasPendingWrites })) });
+      const list = snap.docs.map(d => ({ ...d.data(), id: d.id, pending: d.metadata.hasPendingWrites }));
+      setLoaded({ chatId, list });
+      // A message that has just come, to whoever uses a screen reader (lib/chatAria).
+      const words = news(list, whoRef.current);
+      if (words && AppState.currentState === 'active') AccessibilityInfo.announceForAccessibility(words);
       // Read only with the app in front: Android keeps this listener running
       // in the background, and a message that came then lost its unread mark
       // and its badge (audit 22.11.2026). And only for a message of theirs: an
@@ -597,7 +607,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
         ) : (
           <View style={[cs.header, flipSide && { flexDirection: 'row-reverse' }]}>
             <HeaderButton label={trNow('wordBack')} accessibilityLabel={t.a11yBack} onPress={onClose} />
-            <T style={cs.headerTitle}>{t.chatWithPrefix}{otherName || (t as any).defaultUserName || 'משתמש'}</T>
+            <T style={cs.headerTitle}>{t.chatWithPrefix}{who}</T>
             <View style={{ width: 72 }} />
           </View>
         )}
@@ -764,8 +774,10 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                       
                     </View>
                   )}
+                  {/* Who wrote it is said with it, on the inner part: one's own row reads it, and
+                      with it the "waiting to be sent" under it (lib/chatAria, 24.12.2026). */}
                   {m.type === 'image' ? (
-                    <TouchableOpacity onPress={() => { const u = chatImageUri(m); if (u) setViewerUri(u); }} activeOpacity={0.85}>
+                    <TouchableOpacity onPress={() => { const u = chatImageUri(m); if (u) setViewerUri(u); }} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={chatAria(m, isMe, who)}>
                       <Image
                         source={{ uri: chatImageUri(m) }}
                         style={{ width: 200, height: 150, borderRadius: 12, borderWidth: 1, borderColor: C.blueBorder }}
@@ -780,6 +792,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                         { flexDirection: 'row-reverse', alignItems: 'center', gap: 8, paddingVertical: 10 },
                       ]}
                       onPress={() => playAudio(m.audioBase64, m.audioUrl, m.id)}
+                      accessibilityRole="button" accessibilityLabel={chatAria(m, isMe, who, playingId === m.id ? t.voicePlaying : undefined)}
                     >
                       <ChatPlayIcon playing={playingId === m.id} />
                       <T style={{ color: isMe ? C.textDark : C.white, fontSize: 13 }}>
@@ -791,9 +804,9 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                   ) : (
                     <View style={[cs.bubble, isMe ? cs.bubbleMe : cs.bubbleOther]}>
                       {isMe ? (
-                        <T style={{ color: C.textDark, fontSize: 14 }}>{m.text}</T>
+                        <T style={{ color: C.textDark, fontSize: 14 }} accessibilityLabel={chatAria(m, true, who)}>{m.text}</T>
                       ) : (
-                        <IncomingText chatId={shownId} messageId={m.id} text={m.text} recent={i >= messages.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} />
+                        <IncomingText chatId={shownId} messageId={m.id} text={m.text} recent={i >= messages.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} spoken={(shown) => chatAria(m, false, who, shown)} />
                       )}
                     </View>
                   )}

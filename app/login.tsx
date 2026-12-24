@@ -182,6 +182,7 @@ export default function LoginScreen() {
             <T style={s.label}>{t.emailLabel}</T>
             <TextInput
               style={s.input}
+              accessibilityLabel={t.emailLabel}
               placeholder="your@email.com"
               value={email}
               onChangeText={setEmail}
@@ -201,6 +202,7 @@ export default function LoginScreen() {
             <View style={{ position: 'relative', justifyContent: 'center' }}>
               <TextInput
                 style={[s.input, { paddingStart: 84 }]}
+                accessibilityLabel={t.passwordLabel}
                 placeholder={t.passwordHint}
                 value={password}
                 onChangeText={setPassword}
@@ -257,7 +259,7 @@ export default function LoginScreen() {
       </KeyboardAvoidingView>
 
       {/* Language picker modal */}
-      <Modal visible={showLangMenu} transparent animationType="fade">
+      <Modal visible={showLangMenu} transparent animationType="fade" onRequestClose={() => setShowLangMenu(false)}>
         <TouchableOpacity style={s.langOverlay} activeOpacity={1} onPress={() => setShowLangMenu(false)}>
           <View style={s.langMenu}>
             <T style={s.langMenuTitle}>{t.drawerLanguage}</T>

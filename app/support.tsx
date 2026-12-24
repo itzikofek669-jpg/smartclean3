@@ -1382,6 +1382,7 @@ export default function SupportScreen() {
             style={s.textInput}
             value={input}
             onChangeText={setInput}
+            accessibilityLabel={t.supportAskPlaceholder}
             placeholder={t.supportAskPlaceholder}
             placeholderTextColor={C.sub}
             onSubmitEditing={() => handleSend(input)}
