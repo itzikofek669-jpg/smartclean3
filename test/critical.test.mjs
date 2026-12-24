@@ -2247,6 +2247,18 @@ test('the app declares nothing it does not do: playing in the background, drawin
   rmSync(at, { recursive: true });
 });
 
+test('git takes in no key and no settings file with one, wherever it is put', () => {
+  const names = ['.env', '.env.local', '.env.production', '.env.production.local', 'am.keystore', 'am.jks', 'AuthKey_X.p8', 'push.p12', 'server.key', 'server.pem', 'keystore.properties', 'google-services.json', 'GoogleService-Info.plist', 'smartclean1-db1fb-firebase-adminsdk-x1.json', '.dev.vars', '.dev.vars.production'];
+  const paths = names.flatMap((n) => [n, `worker/${n}`, `scripts/deep/${n}`]);
+  const git = (...a) => spawnSync('git', a, { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' });
+  // --no-index: by the lists alone, whatever is tracked already.
+  assert.deepEqual(git('check-ignore', '--no-index', ...paths).stdout.trim().split('\n'), paths);
+  // The two with no key in them are the site's own, and stay.
+  assert.equal(git('check-ignore', '--no-index', '.env.example', '.env.emulator', 'app.json', 'package.json').stdout, '');
+  // And nothing that is in the repository today is on the list.
+  assert.equal(git('ls-files', '-ci', '--exclude-standard').stdout, '');
+});
+
 test('an iPhone build carries its own number, and nothing of the developer tool', (t) => {
   const ios = appFile('.github/workflows/build-ios.yml');
   const mac = appFile('scripts/ios-device-build.sh');
