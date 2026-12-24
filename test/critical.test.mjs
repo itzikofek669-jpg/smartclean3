@@ -1200,6 +1200,13 @@ test('town and service match in the viewer\'s language as well as Hebrew', () =>
   };
   assert.equal(matchJob(job, 'haifa', lookups), 'place');
   assert.equal(matchJob(job, 'office', lookups), 'service');
+  // An urgent request of two services carries them as one line.
+  const two = { addrCity: 'חיפה', serviceType: 'ניקיון רגיל + ניקיון משרדים' };
+  assert.equal(matchJob(two, 'office', lookups), 'service');
+  assert.equal(matchJob(two, 'משרדים'), 'service');
+  // And its card on the board names them one by one, each in the screen's language.
+  const keys = new Function('j', `return ${/const svcKeys: string\[\] = (j\.serviceTypes[^;]+);/.exec(readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8'))[1]}`);
+  assert.deepEqual([keys(two), keys(job), keys({ ...two, serviceTypes: [] }), keys({})], [['ניקיון רגיל', 'ניקיון משרדים'], ['ניקיון משרדים'], ['ניקיון רגיל', 'ניקיון משרדים'], []]);
   assert.equal(matchJob(job, 'משרדים', lookups), 'service');
   assert.equal(matchJob(job, 'ירושלים', lookups), 'none');
 });

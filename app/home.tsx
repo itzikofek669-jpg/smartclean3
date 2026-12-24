@@ -10151,7 +10151,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           )}
           renderItem={myRole === 'cleaner'
             ? ({ item: j }: any) => {
-                const svcKeys: string[] = j.serviceTypes || (j.serviceType ? [j.serviceType] : []);
+                // An urgent request of two services carries them joined: one by one, or they showed in Hebrew (24.12.2026).
+                const svcKeys: string[] = j.serviceTypes?.length ? j.serviceTypes : String(j.serviceType || '').split(' + ').filter(Boolean);
                 const svc = svcKeys.map(k => String(t.types[k] || k).replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu, '').trim()).filter(Boolean).join(' + ');
                 const dateStr = j.bookingDate || j.dateStr || '';
                 const timeStr = j.startTime || '';

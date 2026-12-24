@@ -103,7 +103,8 @@ export function matchJob(job: SearchableJob, query: string, lookups: JobSearchLo
 
   const services = Array.isArray(job.serviceTypes) && job.serviceTypes.length
     ? job.serviceTypes
-    : (job.serviceType ? [job.serviceType] : []);
+    // An urgent request carries its services joined, "A + B" — no service's name (24.12.2026).
+    : String(job.serviceType || '').split(' + ').map((s) => s.trim()).filter(Boolean);
   const text = [client, cityHe, cityTr,
     ...services.map((s) => normText(s)),
     ...services.map((s) => normText(lookups.serviceName?.(s))),
