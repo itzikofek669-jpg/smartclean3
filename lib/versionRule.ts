@@ -32,10 +32,10 @@ export function outdatedBuild(
   nativeBuild: string | number | null | undefined,
 ): boolean {
   if (!cfg) return false;
-  // Android only for now. The iOS build number (CFBundleVersion) is "1" on
-  // every build — app.json sets none and CI stamps none — so any iPhone
-  // minimum above 1 would lock out every iPhone, for good. When CI stamps one,
-  // read cfg.minIosBuild here.
+  // Android only for now. The iOS build number (CFBundleVersion) was "1" on
+  // every build until 24.12.2026; now it is 1000 + the number of commits
+  // (scripts/ios-plist.sh). While an iPhone with an older build is still in use,
+  // any minimum would lock it out for good; after that, read cfg.minIosBuild here.
   if (platform !== 'android') return false;
   const min = cfg.minAndroidBuild;
   if (typeof min !== 'number' || !Number.isFinite(min) || min <= 0) return false;

@@ -601,3 +601,18 @@ test('a report shows who filed it, and "deleted" is never a guess', () => {
   for (const none of [undefined, null, []]) assert.equal(reporterOf({ reportedBy: 'u1' }, none), null, 'the users are not here yet');
   assert.equal(reporterOf({}, users), null); assert.equal(reporterOf({ reportedBy: MAP }, users), null);
 });
+
+test('a service saved under an old name is read under today\'s, once, with its price', () => {
+  // The first builds stored the ordinary cleaning under two other names, and she was in no search for it (24.12.2026).
+  const d = shapeCleaner({ types: ['ניקוי כללי', 'חלונות', 'ניקיון רגיל', 'ניקוי רגיל'], services: ['ניקוי רגיל'], servicePricing: { 'ניקוי כללי': 70, 'חלונות': '80' } });
+  assert.deepEqual(d.types, ['ניקיון רגיל', 'חלונות']);
+  assert.deepEqual(d.services, ['ניקיון רגיל']);
+  assert.deepEqual(d.servicePricing, { 'ניקיון רגיל': 70, 'חלונות': '80' });
+  // A price already under today's name is the newer one, whichever is written first.
+  assert.deepEqual(shapeCleaner({ servicePricing: { 'ניקוי רגיל': 70, 'ניקיון רגיל': 90 } }).servicePricing, { 'ניקיון רגיל': 90 });
+  assert.deepEqual(shapeCleaner({ servicePricing: { 'ניקיון רגיל': 90, 'ניקוי רגיל': 70 } }).servicePricing, { 'ניקיון רגיל': 90 });
+  // Words that are no service of ours stay as they are, those of an object's own among them.
+  assert.deepEqual(shapeCleaner({ types: ['constructor', 'פוליש'] }).types, ['constructor', 'פוליש']);
+  // Her own form reads her profile the same way.
+  assert.deepEqual(shapeOwnProfile({ types: ['ניקוי רגיל'], servicePricing: { 'ניקוי רגיל': 60 } }, {}).types, ['ניקיון רגיל']);
+});

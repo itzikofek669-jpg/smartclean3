@@ -32,6 +32,7 @@
  */
 
 import { townNamed } from './cityNames';
+import { pricesNow, serviceNow } from './cleanerTraits';
 
 type Doc = Record<string, unknown>;
 
@@ -233,9 +234,11 @@ export function shapeCleaner<T extends object>(raw: T): T {
   if (d.reviews != null && typeof d.reviews !== 'number' && !Array.isArray(d.reviews)) delete d.reviews;
   // Prices per service: numbers, or the short numeric strings older builds wrote.
   if (isPlain(d.servicePricing)) {
-    d.servicePricing = Object.fromEntries(Object.entries(d.servicePricing)
-      .filter(([, x]) => (typeof x === 'number' && Number.isFinite(x)) || (typeof x === 'string' && x.length <= 20)));
+    d.servicePricing = pricesNow(Object.fromEntries(Object.entries(d.servicePricing)
+      .filter(([, x]) => (typeof x === 'number' && Number.isFinite(x)) || (typeof x === 'string' && x.length <= 20))));
   }
+  // Each service once, by today's name for it.
+  for (const k of ['types', 'services']) if (Array.isArray(d[k])) d[k] = [...new Set((d[k] as string[]).map(serviceNow))];
   for (const k of ['busySlots', 'pendingSlots']) {
     if (d[k] == null) continue;
     const w = windows(d[k]);

@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import ts from 'typescript';
 import { cut, miniReact } from './miniReact.mjs';
 import { loadLib } from './drawn.mjs';
@@ -2128,7 +2130,8 @@ test('an outdated build is asked to update; anything unreadable never locks anyo
   assert.equal(outdatedBuild(cfg, 'android', '1206'), true);
   assert.equal(outdatedBuild(cfg, 'android', '1236'), false, 'the minimum itself is fine');
   assert.equal(outdatedBuild(cfg, 'android', '1240'), false);
-  // iPhone: CFBundleVersion is "1" on every build, so no iPhone minimum is read yet.
+  // iPhone: CFBundleVersion was "1" on every build until 24.12.2026 (scripts/ios-plist.sh),
+  // so no iPhone minimum is read yet.
   assert.equal(outdatedBuild(cfg, 'ios', '1'), false);
   assert.equal(outdatedBuild(cfg, 'ios', '39'), false);
   // A typo far ahead of any real build (12360 for 1236) locks nobody out.
@@ -2146,6 +2149,188 @@ test('an outdated build is asked to update; anything unreadable never locks anyo
   assert.equal(updateLinkFor({ updateUrl: 'javascript:alert(1)' }, 'android'), '');
   assert.equal(updateLinkFor({ updateUrl: 'http://example.com' }, 'android'), '');
   assert.equal(updateLinkFor({ updateUrl: 'https://example.com/x.apk' }, 'ios'), 'https://example.com/x.apk', 'falls back to the shared link');
+});
+
+// ── What goes out, 24.12.2026 ──────────────────────────────────────────────
+const appFile = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+/** The commands of one step of a workflow, as bash is given them. */
+const stepOf = (yml, name) => {
+  const step = appFile(`.github/workflows/${yml}`).split(/^ {6}- /m).find((s) => s.startsWith(`name: ${name}\n`));
+  assert.ok(step, `${yml}: ${name}`);
+  return step.split(/^ {8}run: \|\n/m)[1].split(/^ {0,8}\S/m)[0].replace(/^ {10}/gm, '');
+};
+/** Runs it as GitHub does, in a folder of its own. */
+const bash = (script, cwd, env) => {
+  const r = spawnSync('bash', ['-e', '-c', script], { cwd, encoding: 'utf8', env: { ...process.env, ...env } });
+  return { status: r.status, said: r.stdout + r.stderr };
+};
+/** A made-up program, first on the path. */
+const program = (dir, name, lines) => { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, name), `#!/bin/sh\n${lines}\n`, { mode: 0o755 }); };
+
+test('an APK is built only from a commit whose tests passed', () => {
+  const at = mkdtempSync(join(tmpdir(), 'passed-'));
+  // One answer of GitHub to a line; the last one goes on answering.
+  program(at, 'gh', `echo "$@" >> "${at}/asked"
+line=$(head -1 "${at}/says")
+[ $(wc -l < "${at}/says") -gt 1 ] && tail -n +2 "${at}/says" > "${at}/rest" && mv "${at}/rest" "${at}/says"
+[ "$line" = "no answer" ] && exit 1
+echo "$line"`);
+  const build = (...says) => {
+    writeFileSync(join(at, 'says'), `${says.join('\n')}\n`);
+    const r = spawnSync(process.execPath, [new URL('../scripts/tests-passed.mjs', import.meta.url).pathname], { encoding: 'utf8', env: { ...process.env, PATH: `${at}:${process.env.PATH}`, GITHUB_SHA: 'abcdef1234', GITHUB_REPOSITORY: 'a/b', TESTS_PASSED_EVERY_MS: '5' } });
+    return [r.status, r.stdout + r.stderr];
+  };
+  const run = (status, conclusion = '') => JSON.stringify([{ status, conclusion, url: 'https://x.test/1' }]);
+  const is = (got, status, said, name) => { assert.equal(got[0], status, `${name}: ${got[1]}`); assert.match(got[1], said, name); };
+  is(build(run('completed', 'success')), 0, /passed/, 'green');
+  assert.match(readFileSync(join(at, 'asked'), 'utf8'), /--repo a\/b --workflow test\.yml --commit abcdef1234 /, 'this commit\'s own');
+  is(build(run('completed', 'failure')), 1, /::error::.*ended in "failure"/, 'failed');
+  is(build(run('completed', 'cancelled')), 1, /::error::.*"cancelled"/, 'cancelled');
+  is(build('[]', run('queued'), run('in_progress'), run('completed', 'success')), 0, /still running[^]*passed/, 'waited for');
+  is(build(run('in_progress'), run('completed', 'failure')), 1, /::error::/, 'waited for, and failed');
+  is(build('[]'), 1, /::error::No tests ran/, 'never started');
+  is(build('no answer'), 1, /::error::GitHub did not say/, 'no answer');
+  rmSync(at, { recursive: true });
+  // Asked before anything is installed, with the right to ask: one named takes the others away.
+  const yml = appFile('.github/workflows/build-android.yml');
+  const ask = yml.indexOf('run: node scripts/tests-passed.mjs\n        env:\n          GH_TOKEN: ${{ github.token }}');
+  assert.ok(ask > 0 && ask < yml.indexOf('run: npm ci'));
+  assert.match(yml, /^permissions:\n  contents: read\n  actions: read\n\n/m);
+});
+
+test('without the push key no APK is built from main: it looked whole and never rang', () => {
+  const step = stepOf('build-android.yml', 'Wire FCM when the credential is available');
+  const at = mkdtempSync(join(tmpdir(), 'fcm-'));
+  writeFileSync(join(at, 'app.json'), '{"expo":{}}');
+  const main = bash(step, at, { GOOGLE_SERVICES_JSON: '', GITHUB_REF: 'refs/heads/main' });
+  assert.equal(main.status, 1);
+  assert.match(main.said, /::error::GOOGLE_SERVICES_JSON/);
+  const branch = bash(step, at, { GOOGLE_SERVICES_JSON: '', GITHUB_REF: 'refs/heads/try' });
+  assert.equal(branch.status, 0);
+  assert.match(branch.said, /::warning::GOOGLE_SERVICES_JSON/);
+  assert.equal(readFileSync(join(at, 'app.json'), 'utf8'), '{"expo":{}}');
+  assert.equal(bash(step, at, { GOOGLE_SERVICES_JSON: '{"made":"up"}', GITHUB_REF: 'refs/heads/main' }).status, 0);
+  assert.equal(JSON.parse(readFileSync(join(at, 'app.json'), 'utf8')).expo.android.googleServicesFile, './google-services.json');
+  rmSync(at, { recursive: true });
+});
+
+test('the app declares nothing it does not do: playing in the background, drawing over others, fingerprints', () => {
+  const { expo } = JSON.parse(appFile('app.json'));
+  const options = (name) => expo.plugins.find((p) => Array.isArray(p) && p[0] === name)?.[1] ?? {};
+  // The library's own default is to declare it, and Apple refuses an app that says it plays there and does not.
+  assert.equal(options('expo-audio').enableBackgroundPlayback, false);
+  for (const f of ['app/profile.tsx', 'app/messages.tsx', 'app/home.tsx', 'lib/useHoldToRecord.ts']) assert.doesNotMatch(appFile(f), /shouldPlayInBackground: true|staysActiveInBackground: true/, f);
+  const three = ['SYSTEM_ALERT_WINDOW', 'USE_BIOMETRIC', 'USE_FINGERPRINT'];
+  for (const p of three) assert.ok(expo.android.blockedPermissions?.includes(`android.permission.${p}`), p);
+  assert.equal(JSON.parse(appFile('package.json')).dependencies['expo-local-authentication'], undefined, 'used nowhere');
+  assert.ok(!('node_modules/expo-local-authentication' in JSON.parse(appFile('package-lock.json')).packages));
+  // Asked by nobody today, but the code that could ask is in the libraries: our words, in both languages of the default.
+  for (const [plugin, key] of [['expo-secure-store', 'faceIDPermission'], ['expo-location', 'motionUsagePermission'], ['expo-calendar', 'remindersPermission']]) {
+    assert.match(options(plugin)[key] ?? '', /^[\u0590-\u05FF][^\n]+\n(?!Allow )[A-Z][^\n]+$/, key);
+  }
+  assert.equal(expo.ios.config.usesNonExemptEncryption, false);
+
+  // And the APK is asked, not only the file it is made from.
+  const step = stepOf('build-android.yml', 'Fail on a permission the app has no use for');
+  const at = mkdtempSync(join(tmpdir(), 'aapt-'));
+  const apk = (...names) => {
+    program(join(at, 'build-tools/36.0.0'), 'aapt2', names.map((n) => `echo "uses-permission: name='android.permission.${n}'"`).join('\n') || 'exit 0');
+    return bash(step, at, { ANDROID_SDK_ROOT: at });
+  };
+  assert.equal(apk('INTERNET', 'RECORD_AUDIO', 'POST_NOTIFICATIONS').status, 0);
+  for (const p of [...three, 'FOREGROUND_SERVICE_MEDIA_PLAYBACK']) {
+    const r = apk('INTERNET', p);
+    assert.equal(r.status, 1, p);
+    assert.match(r.said, /::error::The APK asks/, p);
+  }
+  assert.match(apk().said, /::error::The APK's permissions could not be read/, 'nothing read is not "nothing asked"');
+  rmSync(at, { recursive: true });
+});
+
+test('git takes in no key and no settings file with one, wherever it is put', () => {
+  const names = ['.env', '.env.local', '.env.production', '.env.production.local', 'am.keystore', 'am.jks', 'AuthKey_X.p8', 'push.p12', 'server.key', 'server.pem', 'keystore.properties', 'google-services.json', 'GoogleService-Info.plist', 'smartclean1-db1fb-firebase-adminsdk-x1.json', '.dev.vars', '.dev.vars.production'];
+  const paths = names.flatMap((n) => [n, `worker/${n}`, `scripts/deep/${n}`]);
+  const git = (...a) => spawnSync('git', a, { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' });
+  // --no-index: by the lists alone, whatever is tracked already.
+  assert.deepEqual(git('check-ignore', '--no-index', ...paths).stdout.trim().split('\n'), paths);
+  // The two with no key in them are the site's own, and stay.
+  assert.equal(git('check-ignore', '--no-index', '.env.example', '.env.emulator', 'app.json', 'package.json').stdout, '');
+  // And nothing that is in the repository today is on the list.
+  assert.equal(git('ls-files', '-ci', '--exclude-standard').stdout, '');
+});
+
+test('a pattern of files with braces: each library has the version it asks for', async (t) => {
+  // One version was forced on all of them, for a fault since repaired: "a.{ts,tsx}" threw (24.12.2026).
+  assert.equal(JSON.parse(appFile('package.json')).overrides, undefined);
+  const { packages } = JSON.parse(appFile('package-lock.json'));
+  // As node looks for it: in its own folder first, and then in each one above.
+  const found = (from, name) => {
+    for (let at = from; ; at = at.slice(0, Math.max(0, at.lastIndexOf('node_modules/') - 1))) {
+      const p = packages[`${at ? `${at}/` : ''}node_modules/${name}`];
+      if (p || !at) return p;
+    }
+  };
+  const asks = Object.entries(packages).filter(([, p]) => p.dependencies?.['brace-expansion']);
+  assert.ok(asks.length >= 2, `${asks.length} of them`);
+  for (const [name, p] of asks) {
+    const asked = /^\^(\d+)\.(\d+)\.(\d+)$/.exec(p.dependencies['brace-expansion']);
+    const got = found(name, 'brace-expansion').version.split('.').map(Number);
+    assert.ok(asked && got[0] === +asked[1] && (got[1] > +asked[2] || (got[1] === +asked[2] && got[2] >= +asked[3])), `${name} asks for ${p.dependencies['brace-expansion']} and gets ${got.join('.')}`);
+  }
+  // And as installed: only when it was, since the lock file changed.
+  const here = new URL('../node_modules/glob/', import.meta.url);
+  const { createRequire } = await import('node:module');
+  const its = createRequire(new URL('package.json', here));
+  const minimatch = its('minimatch');
+  const at = its.resolve('minimatch');
+  const installed = JSON.parse(readFileSync(createRequire(at).resolve('brace-expansion').replace(/(node_modules\/brace-expansion\/).*$/, '$1package.json'), 'utf8')).version;
+  if (installed !== found('node_modules/glob/node_modules/minimatch', 'brace-expansion').version) return t.skip(`brace-expansion ${installed} is still installed: npm ci`);
+  assert.equal(minimatch.minimatch('a.ts', 'a.{ts,tsx}'), true);
+});
+
+test('an iPhone build carries its own number, and nothing of the developer tool', (t) => {
+  const ios = appFile('.github/workflows/build-ios.yml');
+  const mac = appFile('scripts/ios-device-build.sh');
+  // Every commit is fetched, or the count is 1; stamped after prebuild, which writes the file anew; and each .app is asked.
+  assert.match(ios, /uses: actions\/checkout@v4\n        with:\n(?: +#.*\n)*          fetch-depth: 0\n/);
+  assert.match(ios, /expo prebuild --platform ios[^]*ios-plist\.sh stamp[^]*pod install[^]*ios-plist\.sh check "\$APP"[^]*ios-plist\.sh check "\$PWD\/\$APP"/);
+  assert.match(mac, /expo prebuild --platform ios[^\n]*\n(?:#.*\n)*bash scripts\/ios-plist\.sh stamp\n[^]*pod install[^]*\nbash scripts\/ios-plist\.sh check "\$APP"\n/);
+  if (!existsSync('/usr/libexec/PlistBuddy')) return t.skip('PlistBuddy is on a Mac only');
+
+  const at = mkdtempSync(join(tmpdir(), 'plist-'));
+  const plist = join(at, 'ios/AMClean/Info.plist');
+  mkdirSync(join(at, 'scripts'));
+  mkdirSync(join(at, 'ios/AMClean'), { recursive: true });
+  copyFileSync(new URL('../scripts/ios-plist.sh', import.meta.url), join(at, 'scripts/ios-plist.sh'));
+  const commits = (n) => {
+    rmSync(join(at, '.git'), { recursive: true, force: true });
+    const git = (args, input) => assert.equal(spawnSync('git', args, { cwd: at, input }).status, 0, args[0]);
+    git(['init', '-q', '-b', 'main']);
+    git(['fast-import', '--quiet'], Array.from({ length: n }, (_, i) => `commit refs/heads/main\ncommitter t <t@t.test> ${1700000000 + i} +0000\ndata 1\nx\n`).join(''));
+  };
+  const made = (keys) => writeFileSync(plist, `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>CFBundleVersion</key><string>1</string>${keys}</dict></plist>`);
+  const sh = (...a) => { const r = spawnSync('bash', ['scripts/ios-plist.sh', ...a], { cwd: at, encoding: 'utf8' }); return [r.status, r.stdout + r.stderr]; };
+  const is = (got, status, said, name) => { assert.equal(got[0], status, `${name}: ${got[1]}`); assert.match(got[1], said, name); };
+  const modes = (...m) => `<key>UIBackgroundModes</key><array>${m.map((x) => `<string>${x}</string>`).join('')}</array>`;
+  const tool = '<key>NSLocalNetworkUsageDescription</key><string>Expo Dev Launcher uses the local network</string><key>NSBonjourServices</key><array><string>_expo._tcp</string></array>';
+
+  commits(437);
+  made(tool + modes('remote-notification', 'fetch'));
+  is(sh('check', 'ios/AMClean'), 1, /build number is 1 and not 1437/, 'as every build was');
+  is(sh('stamp'), 0, /build number 1437/, 'stamped');
+  is(sh('check', 'ios/AMClean'), 0, /build number 1437/, 'what was built');
+  assert.doesNotMatch(readFileSync(plist, 'utf8'), /Expo Dev|_expo/);
+  assert.match(readFileSync(plist, 'utf8'), /remote-notification/);
+  made(modes('remote-notification', 'audio'));
+  is(sh('stamp'), 1, /UIBackgroundModes has 'audio'/, 'plays in the background');
+  made('<key>NSFaceIDUsageDescription</key><string>Allow $(PRODUCT_NAME) to use Face ID</string>');
+  is(sh('stamp'), 1, /own English/, 'a library\'s own text');
+  commits(1);
+  made('');
+  is(sh('stamp'), 1, /does not have the whole history/, 'only the last commit fetched');
+  rmSync(at, { recursive: true });
 });
 
 // A card with a free slot folds her services to two (Ofek, 21.11.2026). What

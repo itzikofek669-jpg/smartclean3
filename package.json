@@ -35,7 +35,6 @@
     "expo-image-picker": "~57.0.14",
     "expo-linear-gradient": "~57.0.1",
     "expo-linking": "~57.0.8",
-    "expo-local-authentication": "~57.0.2",
     "expo-location": "~57.0.14",
     "expo-navigation-bar": "~57.0.2",
     "expo-notifications": "~57.0.15",
@@ -75,8 +74,5 @@
     "fsevents@2.3.3": true,
     "protobufjs@7.6.6": true,
     "unrs-resolver@1.12.2": true
-  },
-  "overrides": {
-    "brace-expansion": "2.1.4"
   }
 }

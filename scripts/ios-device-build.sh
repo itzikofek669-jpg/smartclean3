@@ -62,6 +62,8 @@ export NO_PUSH
 # AppDelegate.swift — so hand edits to those do not survive, by design.
 echo "→ Regenerating the native project from app.json…"
 EXPO_NO_GIT_STATUS=1 npx expo prebuild --platform ios --no-install >/dev/null
+# The build number, and the developer tool's texts taken out (see the script).
+bash scripts/ios-plist.sh stamp
 
 if [ "${NO_PUSH:-0}" = "1" ]; then
   # A free Apple ID cannot sign an app that asks for push. Removing the
@@ -106,6 +108,8 @@ PLATFORM=$(otool -l "$BIN" | awk '/LC_BUILD_VERSION/{f=1} f&&/platform/{print $2
 
 # An app without its bundle launches to a white screen. Assert, do not mention.
 [ -f "$APP/main.jsbundle" ] || { echo "main.jsbundle is missing — this app would have no JavaScript."; exit 1; }
+
+bash scripts/ios-plist.sh check "$APP"
 
 echo
 echo "Built: $APP"
