@@ -37,6 +37,26 @@ export function normalizeLanguages(value: unknown): LanguageCode[] {
 }
 
 /**
+ * The ordinary cleaning by the names the first builds stored it under. No list of
+ * services has them since, so a provider saved so was found by no search for a
+ * service, and her price for it by no screen (24.12.2026). `serviceNow`: today's
+ * name; any other word comes back as it is.
+ */
+const OLD_SERVICES: ReadonlyMap<string, string> = new Map([
+  ['ניקוי רגיל', 'ניקיון רגיל'],
+  ['ניקוי כללי', 'ניקיון רגיל'],
+]);
+export function serviceNow(name: string): string {
+  return OLD_SERVICES.get(name) ?? name;
+}
+/** Prices by service, under today's names: one already there stands before an old one. */
+export function pricesNow<T>(prices: Record<string, T>): Record<string, T> {
+  return Object.fromEntries(Object.entries(prices)
+    .filter(([k]) => serviceNow(k) === k || !(serviceNow(k) in prices))
+    .map(([k, v]) => [serviceNow(k), v]));
+}
+
+/**
  * Keep only real weekday numbers, sorted Sunday-first and de-duplicated.
  * Accepts numeric strings too — Firestore documents written by older builds
  * (and by hand in the console) are not consistently typed.
