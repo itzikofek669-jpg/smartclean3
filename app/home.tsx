@@ -3123,10 +3123,23 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
         if (primary) setAddrEditMode(fillFromSaved(primary));
         else setAddrEditMode(true);
       }
-
-      SecureStore.getItemAsync('last_payment_method').then(p => { if (p) setPayment(p); }).catch(() => {});
     }).catch(() => {});
   }, [prebookData]);
+  // On the way to pay of the booking being repeated, else the last one chosen — each
+  // only if this provider takes it, else the first of hers, as on the website
+  // (24.12.2026). The last one opened with nobody's button lit, and "book" was refused.
+  const cleanerId = cleaner?.uid || cleaner?.id;
+  useEffect(() => {
+    if (!visible) return;
+    let on = true;
+    const takes: string[] = Array.isArray(cleaner?.payment) ? cleaner.payment : [];
+    SecureStore.getItemAsync('last_payment_method').catch(() => null).then((last) => {
+      if (on) setPayment([prebookData?.payment, last].find((w) => !!w && takes.includes(w)) ?? takes[0] ?? 'cash');
+    });
+    return () => { on = false; };
+    // As it opens, for whom it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, cleanerId, prebookData]);
   const [bookingDate,   setBookingDate]   = useState<Date>(new Date());
   const [showDatePicker,setShowDatePicker]= useState(false);
   const [startHour,     setStartHour]     = useState(9);
