@@ -9,6 +9,37 @@
 export const COMING_STATUSES = ['pending', 'confirmed', 'onway'] as const;
 
 /**
+ * What came of an admin's deletion of an account (worker/notify.js admin_delete):
+ *   'wiped'    all of it is gone;
+ *   'closing'  closed, and what was ahead called off: the details go at the next
+ *              quarter-hour runs, after the messages to the other side;
+ *   'working'  a cleaning of theirs is going on, 'admin' it is an admin's: refused;
+ *   'failed'   no answer that it was done. Safe to ask again.
+ */
+export type Deleted = { state: 'wiped' | 'closing' | 'working' | 'admin' | 'failed'; cancelled: number };
+
+export function deletedOf(r: { ok?: boolean; status?: number; why?: string; cancelled?: number; wiped?: boolean } | null): Deleted {
+  if (r?.ok && typeof r.cancelled === 'number') return { state: r.wiped === true ? 'wiped' : 'closing', cancelled: r.cancelled };
+  return { state: r?.status === 409 && (r.why === 'working' || r.why === 'admin') ? r.why : 'failed', cancelled: 0 };
+}
+
+/** The question before it, with how many cleanings are still ahead, and the answer after it. */
+export function deleteAskText(name: string, n: number): string {
+  return n === 0 ? `למחוק את ${name}? הפרטים האישיים יימחקו, ואי אפשר יהיה להיכנס לחשבון. אי אפשר לבטל.`
+    : n === 1 ? `ל-${name} יש ניקיון קרוב אחד. הוא יבוטל, והצד השני יקבל הודעה. למחוק? אי אפשר לבטל.`
+    : `ל-${name} יש ${n} ניקיונות קרובים. הם יבוטלו, והצד השני יקבל הודעה. למחוק? אי אפשר לבטל.`;
+}
+
+export function deletedText({ state, cancelled }: Deleted): string {
+  if (state === 'wiped') return 'החשבון נמחק.';
+  if (state === 'working') return 'יש עכשיו ניקיון שמתקיים. אפשר למחוק אחרי שיסתיים.';
+  if (state === 'admin') return 'אי אפשר למחוק חשבון ניהול.';
+  if (state === 'failed') return 'המחיקה לא הושלמה. אפשר ללחוץ שוב.';
+  const off = cancelled === 0 ? '' : cancelled === 1 ? ', וניקיון אחד בוטל' : `, ו-${cancelled} ניקיונות בוטלו`;
+  return `החשבון נסגר${off}. הפרטים האישיים יימחקו תוך חצי שעה.`;
+}
+
+/**
  * The bookings of today or later that a block would call off: the same the
  * server cancels (worker/notify.js admin_block). By the day and not the hour, and
  * each booking once, whichever query brought it.

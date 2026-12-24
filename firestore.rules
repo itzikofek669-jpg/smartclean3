@@ -792,9 +792,12 @@ service cloud.firestore {
     // when the app was last open there, without which both are rung; `calendar`,
     // whether the app keeps that phone's calendar, so the site offers no second
     // event there.
+    // `webTokens`: every browser of hers, up to five, each 'phone:<token>' or
+    // 'computer:<token>', the newest last (24.12.2026). `webToken` alone was
+    // written over by each visit, so only the last browser opened ever rang.
     function pushTokenSane() {
       let d = request.resource.data;
-      return d.keys().hasOnly(['token', 'updatedAt', 'platform', 'webToken', 'webKind', 'calendar', 'appSeen'])
+      return d.keys().hasOnly(['token', 'updatedAt', 'platform', 'webToken', 'webKind', 'webTokens', 'calendar', 'appSeen'])
         && (!('token' in d) || (d.token is string
           && d.token.size() <= 220
           && d.token.matches('^Expo(nent)?PushToken\\[[^\\]]+\\]$')))
@@ -803,6 +806,11 @@ service cloud.firestore {
           && d.webToken.size() <= 4096
           && d.webToken.matches('^[A-Za-z0-9_:-]+$')))
         && d.get('webKind', 'phone') in ['phone', 'computer']
+        && (!('webTokens' in d) || (d.webTokens is list
+          && d.webTokens.size() >= 1
+          && d.webTokens.size() <= 5
+          && d.webTokens.join(' ').size() <= 8000
+          && d.webTokens.join(' ').matches('^(phone|computer):[A-Za-z0-9_:-]+( (phone|computer):[A-Za-z0-9_:-]+)*$')))
         && d.get('calendar', false) is bool
         && d.get('appSeen', '') is string
         && d.get('appSeen', '').size() <= 40
@@ -1619,10 +1627,11 @@ service cloud.firestore {
         ]);
       }
       // The before and after photos: pictures, and one more at a time, as the app
-      // adds them (the website only shows them). Any text passed, 900 KB of it
-      // (24.12.2026). No size of its own here: builds before 24.12.2026 save the
-      // camera's picture as it came, up to all a document can hold (1 MiB). Taking
-      // one off, and one that lies there from before, stand in nobody's way.
+      // adds them and, since 24.12.2026, the website too, in the same write of one
+      // field. Any text passed, 900 KB of it (24.12.2026). No size of its own here:
+      // builds before 24.12.2026 save the camera's picture as it came, up to all a
+      // document can hold (1 MiB). Taking one off, and one that lies there from
+      // before, stand in nobody's way.
       function sidePhotosSane(key) {
         let now = request.resource.data.get(key, []);
         let before = resource.data.get(key, []);

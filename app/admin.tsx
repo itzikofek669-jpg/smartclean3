@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import {
   collection, onSnapshot, query, orderBy, limit,
-  updateDoc, doc, getDocs, where, addDoc, deleteDoc, writeBatch,
+  updateDoc, doc, addDoc, deleteDoc,
 } from 'firebase/firestore';
 
 import * as SecureStore from 'expo-secure-store';
@@ -24,6 +24,7 @@ import { fetchPrivateProfile } from '../lib/privateProfile';
 import { broadcast, notify } from '../lib/notify';
 import { setUserBlocked } from '../lib/adminActions';
 import { AdminBlockAsk } from '../lib/AdminBlockAsk';
+import { AdminDeleteAsk } from '../lib/AdminDeleteAsk';
 import { changeBooking } from '../lib/bookingChange';
 import { BookingMovedError, notSavedText } from '../lib/statusChange';
 import { cityFromAddress } from '../lib/cityFromAddress';
@@ -294,42 +295,10 @@ export default function AdminScreen() {
     ]);
   };
 
-  const handleDeleteUser = (uid: string, name: string, role: string) => {
-    const roleLabel = role === 'cleaner' ? 'נותן השירות' : 'הלקוח';
-    Alert.alert(
-      `מחיקת ${roleLabel}`,
-      `למחוק לצמיתות את ${name || roleLabel}?\n\nהפעולה אינה הפיכה — הפרופיל והפרטים האישיים יוסרו, והחשבון ייחסם מלהזמין, לקחת עבודות או לפתוח פרופיל חדש.`,
-      [
-        { text: 'ביטול', style: 'cancel' },
-        { text: 'מחק', style: 'destructive', onPress: async () => {
-          try {
-            // One write: the profile, its private half and ID photo, and a ban.
-            // Deleting the profile alone left the sign-in account able to write
-            // a fresh, unblocked one — the rules read a missing profile as "not
-            // blocked" — and left the bank details and ID photo behind.
-            // Their phone's index entry too, and the photos, gallery and push
-            // token: left behind, the number read as "already registered" to
-            // everyone for good, the photo stayed readable, and the phone kept
-            // ringing (review 20.12.2026). The account's own deletion
-            // (worker/notify.js deleteAccount) removes the same.
-            const phones = await getDocs(query(collection(db, 'phoneIndex'), where('uid', '==', uid))).catch(() => null);
-            const batch = writeBatch(db);
-            phones?.docs.forEach(d => batch.delete(d.ref));
-            batch.delete(doc(db, 'userPhotos', uid));
-            batch.delete(doc(db, 'userPortfolios', uid));
-            batch.delete(doc(db, 'pushTokens', uid));
-            batch.delete(doc(db, 'users', uid));
-            batch.delete(doc(db, 'users', uid, 'private', 'profile'));
-            batch.delete(doc(db, 'users', uid, 'private', 'idPhoto'));
-            batch.set(doc(db, 'bans', uid), { bannedAt: new Date().toISOString(), name: name || '', role: role || '' });
-            await batch.commit();
-          } catch (e) {
-            Alert.alert('שגיאה', 'מחיקה נכשלה — נסה שוב');
-          }
-        }},
-      ]
-    );
-  };
+  // …and so does a deletion, which the server does whole (lib/AdminDeleteAsk): the
+  // phone wrote it all itself, and left the cleanings ahead standing, the sign-in
+  // account open and the name on every booking (24.12.2026).
+  const [deleting, setDeleting] = useState<{ uid: string; name: string } | null>(null);
 
   const handleCancelBooking = (bookingId: string) => {
     Alert.alert('ביטול הזמנה', 'האם לבטל הזמנה זו?', [
@@ -702,7 +671,7 @@ export default function AdminScreen() {
                   user={c}
                   isCleaner
                   onBlock={() => handleBlock(c.uid, c.name || 'נותן שירות', !!c.blocked)}
-                  onDelete={() => handleDeleteUser(c.uid, c.name || 'נותן שירות', 'cleaner')}
+                  onDelete={() => setDeleting({ uid: c.uid, name: c.name || 'נותן שירות' })}
                   extraBookings={bookings.filter(b => (b.cleanerId || b.cleanerUid) === c.uid).length}
                 />
               ))}
@@ -727,7 +696,7 @@ export default function AdminScreen() {
                   key={c.uid}
                   user={c}
                   onBlock={() => handleBlock(c.uid, c.name || 'לקוח', !!c.blocked)}
-                  onDelete={() => handleDeleteUser(c.uid, c.name || 'לקוח', 'client')}
+                  onDelete={() => setDeleting({ uid: c.uid, name: c.name || 'לקוח' })}
                   extraBookings={bookings.filter(b => b.clientUid === c.uid).length}
                 />
               ))}
@@ -958,6 +927,7 @@ export default function AdminScreen() {
           onFailed={actionFailed}
         />
       )}
+      {deleting && <AdminDeleteAsk uid={deleting.uid} name={deleting.name} C={C} onClose={() => setDeleting(null)} />}
     </SafeAreaView>
   );
 }

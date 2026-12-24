@@ -90,6 +90,14 @@ test('home before the role is known: a circle for a while, then which of the two
   assert.equal(noRoleState(true, { exists: false, fromCache: true }), 'noNet', 'the phone has no copy: that is no answer');
   assert.equal(noRoleState(true, { exists: false, fromCache: false }), 'noProfile');
   assert.equal(noRoleState(true, { exists: true, fromCache: false }), 'noNet', 'a profile with no role: not "no profile"');
+  // Closed by the management: only once the server said that a ban is there.
+  assert.equal(noRoleState(true, { exists: false, fromCache: false, banned: true }), 'closed');
+  assert.equal(noRoleState(true, { exists: false, fromCache: false, banned: false }), 'noProfile');
+  assert.equal(noRoleState(true, { exists: true, fromCache: false, banned: true }), 'noNet');
+  assert.equal(noRoleState(false, { exists: false, fromCache: false, banned: true }), 'wait');
+  const home = fs.readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
+  assert.match(home, /if \(answer\.exists \|\| answer\.fromCache\) setRoleAnswer\(answer\);\s*(?:\/\/[^\n]*\s*)?else void getDocFromServer\(doc\(db, 'bans', uid\)\)\.then\(b => b\.exists\(\), \(\) => false\)/);
+  assert.match(home, /why === 'closed' \? 'loginErrDisabled'/);
   for (const k of ['profileMissing', 'noProfile', 'bookNoNet']) for (const [L, w] of Object.entries(translations)) assert.ok(w[k], `${k} in ${L}`);
 });
 

@@ -44,6 +44,9 @@ export type NotifyEvent =
   // `cancelBookings` it also calls off that account's coming cleanings and
   // tells each other side; the answer says how many (24.12.2026).
   | { event: 'admin_block'; uid: string; cancelBookings?: boolean }
+  // An admin deletes an account, or lets one that was deleted sign up again
+  // (24.12.2026): the server does all of it. `wiped`: nothing is left to do.
+  | { event: 'admin_delete' | 'admin_unban'; uid: string }
   // A report was sent from the menu: the admins are told one is waiting.
   | { event: 'report_filed'; reportId: string }
   // Visits of a regular cleaning called off, some or all (lib/recurringSeries):
@@ -66,7 +69,7 @@ export type NotifyEvent =
  * were skipped. Never throws: whatever happened already happened, whether or
  * not a phone buzzes about it.
  */
-export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: number; ok?: boolean; status?: number; why?: string; note?: string; quiet?: boolean; offHours?: boolean; asked?: number; reached?: string[]; cancelled?: number }> {
+export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: number; ok?: boolean; status?: number; why?: string; note?: string; quiet?: boolean; offHours?: boolean; asked?: number; reached?: string[]; cancelled?: number; wiped?: boolean }> {
   // `ok`: the server took the request — for an event that does something
   // (series_cancel), whether it was done.
   const none = { sent: 0, skipped: 0, ok: false };
@@ -122,6 +125,7 @@ export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: n
       ...(typeof body?.note === 'string' ? { note: body.note } : {}),
       ...(typeof body?.asked === 'number' ? { asked: body.asked } : {}),
       ...(typeof body?.cancelled === 'number' ? { cancelled: body.cancelled } : {}),
+      ...(body?.wiped === true ? { wiped: true } : {}),
       ...(Array.isArray(body?.reached) ? { reached: body.reached.filter((u: unknown): u is string => typeof u === 'string') } : {}),
     };
   } catch (err) {

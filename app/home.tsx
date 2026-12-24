@@ -5576,7 +5576,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const [myPriceMissing, setMyPriceMissing] = useState(false);
   // What the user document answered while there is no role, and the four seconds
   // it is given (lib/noRole). `roleTry` asks again.
-  const [roleAnswer, setRoleAnswer] = useState<{ exists: boolean; fromCache: boolean } | null>(null);
+  const [roleAnswer, setRoleAnswer] = useState<{ exists: boolean; fromCache: boolean; banned?: boolean } | null>(null);
   const [roleWaited, setRoleWaited] = useState(false);
   const [roleTry, setRoleTry] = useState(0);
   const [leaving, setLeaving] = useState(false);
@@ -7873,7 +7873,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // מסמך שעדיין לא קיים אינו "לקוח" — הוא תשובה שטרם הגיעה. עכשיו מחכים לו,
     // והתפקיד נקבע כשהוא באמת נכתב.
     const unsubUserDoc = onSnapshot(doc(db, 'users', uid), snap => {
-      if (!roleSetupRef.current) setRoleAnswer({ exists: snap.exists(), fromCache: snap.metadata.fromCache });
+      if (!roleSetupRef.current) {
+        const answer = { exists: snap.exists(), fromCache: snap.metadata.fromCache };
+        if (answer.exists || answer.fromCache) setRoleAnswer(answer);
+        // None: closed by the management, or never finished (lib/noRole).
+        else void getDocFromServer(doc(db, 'bans', uid)).then(b => b.exists(), () => false).then(banned => { if (!roleSetupRef.current) setRoleAnswer({ ...answer, banned }); });
+      }
       if (snap.exists()) {
         const raw = snap.data();
         // Email, phone, addresses and bank details still on the readable-by-all
@@ -9314,14 +9319,16 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         {why === 'wait' || leaving ? <ActivityIndicator size="large" color="#10B981" /> : (
           <View style={{ width: '100%', maxWidth: 360, paddingHorizontal: 24, gap: 12, alignItems: 'center' }}>
             <T accessibilityLiveRegion="polite" style={{ fontSize: 16, lineHeight: 24, color: C.textDark, textAlign: 'center', marginBottom: 6 }}>
-              {trNow(why === 'noProfile' ? 'noProfile' : 'profileMissing')}
+              {trNow(why === 'closed' ? 'loginErrDisabled' : why === 'noProfile' ? 'noProfile' : 'profileMissing')}
               {why === 'noProfile' ? `\n\n${trNow('noProfileFinish')}` : ''}
             </T>
-            <TouchableOpacity accessibilityRole="button" style={{ ...BTN, alignSelf: 'stretch', backgroundColor: C.blue }}
-              onPress={() => { setRoleWaited(false); setRoleAnswer(null); setRoleTry(n => n + 1); }}>
-              <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>{t.tryAgainBtn}</T>
-            </TouchableOpacity>
-            {why === 'noProfile' && (
+            {why !== 'closed' && (
+              <TouchableOpacity accessibilityRole="button" style={{ ...BTN, alignSelf: 'stretch', backgroundColor: C.blue }}
+                onPress={() => { setRoleWaited(false); setRoleAnswer(null); setRoleTry(n => n + 1); }}>
+                <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>{t.tryAgainBtn}</T>
+              </TouchableOpacity>
+            )}
+            {(why === 'noProfile' || why === 'closed') && (
               <TouchableOpacity accessibilityRole="button" style={outline} onPress={() => router.push('/support')}>
                 <T style={{ fontSize: 15, fontWeight: '800', color: C.blue, textAlign: 'center' }}>{t.drawerSupport}</T>
               </TouchableOpacity>
