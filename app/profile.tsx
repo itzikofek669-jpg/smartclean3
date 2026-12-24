@@ -699,6 +699,8 @@ export default function ProfileScreen() {
   const handleAddAddr = async () => {
     const trimmed = newAddrInput.trim();
     if (!trimmed || trimmed.length < 5) return Alert.alert(t.error, t.addressTooShort);
+    // A street needs its house number, as on the website and in the forms (24.12.2026).
+    if (!/\d/.test(trimmed)) return Alert.alert(t.error, t.addressNoNumber);
     if (savedAddrs.length >= 5) return Alert.alert('', t.maxAddressesReached);
     const exists = savedAddrs.find(a => a.address === trimmed);
     if (exists) { setNewAddrInput(''); return; }
@@ -1128,11 +1130,6 @@ export default function ProfileScreen() {
   const [insuranceSending, setInsuranceSending] = useState(false);
   const [insuranceSent,    setInsuranceSent]    = useState(false);
 
-  // The support address, the one the terms give for reports (1.5, 15.5) —
-  // not a private one: every report opened the user's mail app addressed to
-  // the owner's own inbox (review 20.12.2026).
-  const ADMIN_EMAIL = 'cleantouchapp@gmail.com';
-
   const handleSendReport = async () => {
     if (!reportDesc.trim()) return;
     setReportSending(true);
@@ -1148,14 +1145,6 @@ export default function ProfileScreen() {
       }));
       // The admins are told that one is waiting (24.12.2026).
       void notify({ event: 'report_filed', reportId: sent.id });
-
-      // שליחת אימייל לאדמין
-      const typeLabel = reportType === 'bug' ? 'באג' : reportType === 'cleaner' ? 'דיווח על נותן שירות' : 'דיווח על לקוח';
-      const subject = encodeURIComponent(`דיווח חדש — ${typeLabel}`);
-      const body = encodeURIComponent(
-        `סוג: ${typeLabel}\nיעד: ${reportTarget.trim() || 'לא צוין'}\nתיאור: ${reportDesc.trim()}\n\nמשתמש: ${uid}\nתאריך: ${new Date().toLocaleString(LOCALE_MAP[lang] || 'he-IL')}`
-      );
-      Linking.openURL(`mailto:${ADMIN_EMAIL}?subject=${subject}&body=${body}`).catch(() => {});
 
       Alert.alert('', t.reportSuccess);
       setReportOpen(false);

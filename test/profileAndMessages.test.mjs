@@ -583,3 +583,20 @@ test('the line an approval leaves in the chat: the date as people write it, not 
     assert.doesNotMatch(wrote[0].text, /\d{4}-\d{2}-\d{2}/, lang);
   }
 });
+
+test('an address with no house number is not saved from the profile, and a report opens no mail program', async () => {
+  const src = read('app/profile.tsx');
+  const add = async (typed) => {
+    const log = [];
+    const js = ts.transpileModule(cut(src, 'const handleAddAddr = async () => {', '\n  };\n', 'adding an address'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+    await new Function('newAddrInput', 'Alert', 't', 'savedAddrs', 'setNewAddrInput', 'upsertAddress', 'addrNotSaved', 'loadAddrs', `${js}\nreturn handleAddAddr();`)(
+      typed, { alert: (_t, m) => { log.push(m); } }, translations.he, [], () => {}, async (a) => { log.push(['saved', a]); return true; }, () => {}, async () => {},
+    );
+    return log;
+  };
+  assert.deepEqual(await add('הרצל חיפה'), [translations.he.addressNoNumber]);
+  assert.deepEqual(await add('הרצל 5, חיפה'), [['saved', 'הרצל 5, חיפה']]);
+  const report = cut(src, 'const handleSendReport = async () => {', '\n  };\n', 'the report');
+  assert.match(report, /report_filed/);
+  assert.doesNotMatch(report, /mailto|openURL/);
+});
