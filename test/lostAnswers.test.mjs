@@ -331,6 +331,8 @@ test('a job taken off the board is his, also when the answer never came, and not
 test('an urgent request he took is his and the client hears of it once, also when the answer never came', async () => {
   const src = handler('app/profile.tsx', 'claimAndConfirmUrgent');
   const req = { id: 'r', status: 'open', clientUid: 'c', clientName: 'אבי', total: 200, hours: 2, dateStr: ymd(new Date(Date.now() + 86400000)), startTime: '10:00', paymentMethod: 'cash', expiresAt: new Date(Date.now() + 3600000).toISOString() };
+  let next = async () => null;
+  const asked = [];
   const claiming = (live, is, looks) => {
     const line = { is }, d = db_({ 'urgentRequests/r': live, 'users/p': { name: 'דנה' } }, line), told = [], log = [], nothing = () => {};
     // A request another provider holds is not hers to read.
@@ -339,7 +341,8 @@ test('an urgent request he took is his and the client hears of it once, also whe
       CONFIRM_SENT: new Set(), SHOWN_PENDING: new Set(), setPendingConfirmBooking: () => log.push('closed'), db: {}, uid: 'p', doc: d.doc, getDoc: d.getDoc,
       getDocFromServer: async (r) => mine(r, await d.getDocFromServer(r)), runTransaction: (db, fn) => d.runTransaction(db, (tx) => fn({ ...tx, get: async (r) => mine(r, await tx.get(r)) })),
       urgentBookingId: (r, u) => `${r}_${u}`, urgentHoursOf: () => 2, cityFromAddress: () => '', CITY_COORDS: {}, ...ownSave(looks), logError: nothing,
-      sayNotSaved: (e, other) => log.push(statusChange.notSavedText(e) || other),
+      sayNotSaved: (e, other) => log.push(statusChange.notSavedText(e) || other), within, trNow: (k) => k,
+      editedInto: async (...a) => { asked.push(a); if (!next) throw new Error('no line'); return next(...a); }, handleAcceptUrgent: async (x) => { log.push(`opened ${x.id} ${x.startTime}`); },
       roomsField: rooms.roomsField, roomsOf: rooms.roomsOf, serviceListOf: () => [], busyFieldsOf, jobPhotosOf, notify: async (e) => { told.push(e.event); },
       Alert: sayTo(log), isUrgentRequestLive, t: { urgentAlreadyTaken: 'taken', urgentPastMsg: 'past', acceptRequestError: 'error' }, incomingBks: [], setActiveTab: nothing,
     });
@@ -387,10 +390,38 @@ test('an urgent request he took is his and the client hears of it once, also whe
   x = claiming({ ...req, dateStr: ymd(new Date(Date.now() - 86400000)) }, 'ok');
   await x.press(); await x.press();
   assert.deepEqual([x.log, hers(x)], [['past', 'closed', 'past', 'closed'], [[], undefined, 0]]);
+  // Its client has just edited it: the same sheet, on the one that took its place, and said to be so.
+  const edited = { ...req, status: 'cancelled' };
+  asked.length = 0;
+  next = async () => ({ id: 'r2', data: () => ({ ...req, startTime: '13:00', editChain: ['r'] }) });
+  x = claiming({ ...edited }, 'ok');
+  await x.press();
+  assert.deepEqual([x.log, asked, hers(x)], [['opened r2 13:00', 'urgentChangedNow'], [['r', 'c']], [[], undefined, 0]]);
+  // None in its place, or no answer to that: as before.
+  for (const none of [async () => null, undefined]) {
+    next = none;
+    x = claiming({ ...edited }, 'ok');
+    await x.press();
+    assert.deepEqual(x.log, ['taken', 'closed']);
+  }
+  next = async () => null;
   // Refused while it is still open: a real refusal, and not "taken".
   x = claiming({ ...req }, 'refused');
   await x.press();
   assert.deepEqual([x.log, hers(x)], [['error'], [[], undefined, 0]]);
+});
+
+test('what took the place of an edited request: of the same client only, wherever theirs is known', async () => {
+  const find = (docs, ...a) => run(`${handler('app/profile.tsx', 'editedInto')}\n return editedInto;`, {
+    db: {}, collection: (_d, c) => c, where: (...w) => w, query: (c, w) => [c, w],
+    getDocs: async (q) => { assert.deepEqual(q, ['urgentRequests', ['status', '==', 'open']]); return { docs: docs.map(([id, d]) => ({ id, data: () => d })) }; },
+  })(...a).then((d) => d?.id ?? null);
+  const all = [['a', { clientUid: 'x', editChain: ['r'] }], ['b', { clientUid: 'c' }], ['c', { clientUid: 'c', editChain: 'r' }], ['d', { clientUid: 'c', editChain: ['q', 'r'] }]];
+  assert.equal(await find(all, 'r', 'c'), 'd', 'any account can name his request in its own');
+  assert.equal(await find(all.slice(0, 3), 'r', 'c'), null);
+  // From an alert, on a request that cannot be read any more: whose it was is not known.
+  assert.equal(await find(all, 'r'), 'a');
+  assert.match(read('app/profile.tsx'), /const next = await editedInto\(acceptReqId as string\);/);
 });
 
 // 24.12.2026: "the client was told" stood there with the client's alerts off, or the server silent.

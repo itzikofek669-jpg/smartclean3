@@ -828,6 +828,19 @@ export default function ProfileScreen() {
     [urgentRequests, myPlaces, cleanerBksState, incomingBks, townsFound],
   );
 
+  // A request its client has edited is withdrawn, and a corrected one, listing it in
+  // `editChain`, takes its place: that one, while it waits. The open requests are few
+  // (each lives two hours) and this is the query every board already runs, so it needs
+  // no index of its own. `clientUid`: the chain is written on the client's own device,
+  // so only a request of the same client is taken for it, wherever theirs is known.
+  const editedInto = async (id: string, clientUid?: string) => {
+    const open = await getDocs(query(collection(db, 'urgentRequests'), where('status', '==', 'open')));
+    return open.docs.find(d => {
+      const { editChain, clientUid: by } = d.data() as any;
+      return Array.isArray(editChain) && editChain.includes(id) && (!clientUid || by === clientUid);
+    }) ?? null;
+  };
+
   // פתיחת פרטי בקשה דחופה כשמגיעים מפוש — בדיקה ישירה של סטטוס הבקשה
   useEffect(() => {
     if (!askGone || !acceptReqId || autoAcceptedRef.current === acceptReqId) return;
@@ -842,13 +855,7 @@ export default function ProfileScreen() {
         try { snap = await getDoc(doc(db, 'urgentRequests', acceptReqId as string)); } catch (_) { snap = null; }
         if (!snap?.exists() || snap.data()?.status !== 'open') {
           try {
-            // The open requests are few (each lives two hours) and this is the
-            // query every board already runs, so it needs no index of its own.
-            const open = await getDocs(query(collection(db, 'urgentRequests'), where('status', '==', 'open')));
-            const next = open.docs.find(d => {
-              const chain = (d.data() as any)?.editChain;
-              return Array.isArray(chain) && chain.includes(acceptReqId);
-            });
+            const next = await editedInto(acceptReqId as string);
             if (next) snap = next;
           } catch (err) { logError('profile:urgentEdited', err); }
         }
@@ -2874,6 +2881,15 @@ export default function ProfileScreen() {
       } catch (txErr: any) {
         if (txErr?.message === 'TAKEN' || txErr?.message === 'JOB_PAST') {
           CONFIRM_SENT.delete(req.id);
+          // Its client has just edited it: the same sheet, with the new details. It
+          // read "somebody else took it", and it was still free (24.12.2026).
+          const next = txErr.message === 'TAKEN' && req.clientUid
+            ? await within(4000, editedInto(req.id, req.clientUid)).catch(() => null) : null;
+          if (next) {
+            void handleAcceptUrgent({ ...next.data(), id: next.id });
+            Alert.alert('', trNow('urgentChangedNow'));
+            return;
+          }
           Alert.alert('', txErr.message === 'TAKEN' ? t.urgentAlreadyTaken : (t as any).urgentPastMsg);
           setPendingConfirmBooking(null);
           return;
