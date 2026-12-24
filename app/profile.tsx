@@ -555,7 +555,7 @@ export default function ProfileScreen() {
       } },
     ]);
   };
-  const { tab, requestId, section, acceptReqId, confirmBookingId, openBookingId } = useLocalSearchParams<{ tab?: string; requestId?: string; section?: string; acceptReqId?: string; confirmBookingId?: string; openBookingId?: string }>();
+  const { tab, requestId, section, acceptReqId, confirmBookingId, openBookingId, edit } = useLocalSearchParams<{ tab?: string; requestId?: string; section?: string; acceptReqId?: string; confirmBookingId?: string; openBookingId?: string; edit?: string }>();
   const { t, lang, setLang, flipSide, isRTL } = useLanguage();
   const C = useAppColors();
   // How many rooms the home has, beside the hours wherever a job's facts are
@@ -1103,6 +1103,17 @@ export default function ProfileScreen() {
   // Opened from "add details": the form stands on the payment buttons.
   const editToPayRef = useRef(false);
   const showEditPay = () => editScrollRef.current?.scrollTo({ y: Math.max(0, editPayY.current - 12), animated: false });
+  // Opened from an empty board (`edit: 'range'`, 24.12.2026): the form stands on
+  // how far they travel. Once, and not over another window.
+  const editToRangeRef = useRef(false);
+  const editAsked = useRef(false);
+  useEffect(() => {
+    if (edit !== 'range' || !askGone || editAsked.current) return;
+    editAsked.current = true;
+    editToRangeRef.current = true;
+    void openEditProfile();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [edit, askGone]);
   const [referralCode,       setReferralCode]       = useState('');
   // Her saved payment details; null until her own profile was read — a card must
   // not ask her for details she has given (nothing is guessed, 23.12.2026).
@@ -5206,7 +5217,15 @@ export default function ProfileScreen() {
               </View>
 
               {/* ניסיון + מרחק הגעה מקסימלי — כמו בהרשמה */}
-              <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
+              <View
+                style={{ flexDirection: 'row-reverse', gap: 10 }}
+                onLayout={(e) => {
+                  if (!editToRangeRef.current) return;
+                  editToRangeRef.current = false;
+                  const y = Math.max(0, e.nativeEvent.layout.y - 12);
+                  setTimeout(() => editScrollRef.current?.scrollTo({ y, animated: false }), 60);
+                }}
+              >
                 <View style={{ flex: 1 }}>
                   <T style={ep.label}>{t.experienceLabel}</T>
                   <TextInput style={ep.input} value={editExperience} onChangeText={setEditExperience} placeholder={t.experiencePlaceholder} keyboardType="number-pad" placeholderTextColor={C.textSub} textAlign="center" />

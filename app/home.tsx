@@ -117,7 +117,8 @@ import {
 } from '../lib/cleanerTraits';
 import { urgentReach, type ReachProfile } from '../lib/urgentReach';
 import { lookUpStreet, lookUpTown, ownPlace } from '../lib/townLookup';
-import { filterBoard, nearestCity } from '../lib/jobSearch';
+import { emptyBoardReason, filterBoard, nearestCity } from '../lib/jobSearch';
+import { EmptyBoard } from '../lib/EmptyBoard';
 import { notify } from '../lib/notify';
 import { SeriesPreview, SeriesDateChips, seriesHeadline } from '../lib/SeriesUI';
 import { askToRemind } from '../lib/dayBeforeReminder';
@@ -8261,7 +8262,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // The day, off the minute clock: "today" on the board moves at midnight
   // without waiting for something else on the board to change.
   const boardDay = todayYmd(new Date(nowMs));
-  const jobBoard = React.useMemo(() => {
+  const { jobBoard, emptyBoard } = React.useMemo(() => {
     const withDist = (j: any) => {
       // עבודה מלפני addrCity לא מציינת שום מקום במסמך הציבורי — רק קואורדינטות.
       // העיר הקרובה משמשת במקומה, כדי שאפשר יהיה לחפש אותה ושהכרטיס יגיד איפה
@@ -8315,10 +8316,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       id: String(j._id), distKm: j._distKm, demo: !!j._bot,
       urgent: j._kind === 'urgent', today: (j.bookingDate || j.dateStr) === boardDay,
     });
-    return searched.sort((a, b) => compareJobs(
+    searched.sort((a, b) => compareJobs(
       order(a),
       order(b),
     ));
+    return { jobBoard: searched, emptyBoard: emptyBoardReason(jobs, search) };
   }, [openUrgent, openBookings, botJobs, hiddenJobIds, myCleanerCoords, myMaxKm, cleanerBusy, search, t, boardDay, nowMs]);
 
   // Her next job, on the minute clock: one that ends drops off by itself.
@@ -10131,10 +10133,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             : visitor && pub.loading && pub.cleaners.length === 0
               ? <ActivityIndicator style={{ marginTop: 40 }} size="large" color={C.blue} />
               : whenOn ? null : myRole === 'cleaner' ? (
-            <View style={{ alignItems: 'center', marginTop: 50, paddingHorizontal: 24 }}>
-              <T style={[s.empty, { marginBottom: 6 }]}>{(t as any).noJobsTitle ?? 'אין עבודות זמינות כרגע'}</T>
-              <T style={{ fontSize: 13, color: C.textSub, textAlign: 'center' }}>{(t as any).noJobsSub ?? 'ברגע שלקוח יפרסם ניקיון — הוא יופיע כאן'}</T>
-            </View>
+            <EmptyBoard
+              {...emptyBoard}
+              km={myMaxKm}
+              onClear={() => { setSearch(''); setSearchSugg([]); setShowSearchSugg(false); }}
+              onRange={() => router.push({ pathname: '/profile', params: { edit: 'range' } })}
+            />
           ) : (
             <View style={{ alignItems: 'center', marginTop: 40, paddingHorizontal: 16 }}>
               <T style={[s.empty, { marginBottom: 12 }]}>{t.noCleaners}</T>

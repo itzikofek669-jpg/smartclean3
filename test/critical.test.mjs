@@ -21,7 +21,7 @@ import { splitFields, reconcile, pendingMove, publicCoord, privateKeysFor } from
 import { spreadStacked } from '../.tsbuild/jobUtils.mjs';
 import { pushSilence } from '../.tsbuild/pushState.mjs';
 import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../.tsbuild/rebookList.mjs';
-import { matchJob, jobOnBoard, jobCityOf, nearestCity, filterBoard } from '../.tsbuild/jobSearch.mjs';
+import { matchJob, jobOnBoard, jobCityOf, nearestCity, filterBoard, emptyBoardReason } from '../.tsbuild/jobSearch.mjs';
 import { normText, resolvePlace, textMatches, servesPlace, searchCleaners, servicesAsked } from '../.tsbuild/search.mjs';
 import { CITY_NAMES, cityNamesFor } from '../.tsbuild/cityNames.mjs';
 import { workingHoursVerdict, workDaysFromAvailability, normalizeAvailability, worksAt, bookableStarts, freeStretches, busyWindowsOn, isOnShiftNow, ringsNow } from '../.tsbuild/cleanerTraits.mjs';
@@ -1312,6 +1312,10 @@ test('filterBoard searches first and applies the radius after', () => {
   assert.deepEqual(ids('שגיא'), ['far']);                      // so does a client
   assert.deepEqual(ids('תל אביב'), ['legacy']);                // found by its derived town
   assert.deepEqual(ids('זזזז'), []);
+  // Why there is nothing on it, from the same list; a demo card is not work.
+  assert.deepEqual(emptyBoardReason(jobs, ' זזזז '), { why: 'search', far: 3 });
+  assert.deepEqual(emptyBoardReason([jobs[1], jobs[3]], ' '), { why: 'far', far: 1 });
+  assert.deepEqual(emptyBoardReason([jobs[3]], ''), { why: 'none', far: 0 });
 });
 
 // ── The clock in a direct booking ────────────────────────────────────────────

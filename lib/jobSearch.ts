@@ -186,3 +186,14 @@ export function filterBoard<T extends BoardJob>(
     return jobOnBoard(match, j._distKm ?? null, maxKm);
   });
 }
+
+/**
+ * Why a board shows nothing (24.12.2026). "No jobs right now" stood there also
+ * when only the search matched none, and when every job was further than she
+ * goes. `jobs`: the board before the search and the radius; `far`: how many
+ * real ones there are, all of them out of range when nothing is searched for.
+ */
+export function emptyBoardReason(jobs: BoardJob[], query: string): { why: 'search' | 'far' | 'none'; far: number } {
+  const far = jobs.filter((j) => !j._bot).length;
+  return { why: normText(query) ? 'search' : far ? 'far' : 'none', far };
+}

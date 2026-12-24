@@ -24,8 +24,8 @@ import * as profileFields from '../.tsbuild/profileFields.mjs';
 import * as within from '../.tsbuild/within.mjs';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
 import translations from '../.tsbuild/translations.mjs';
-import { cut } from './miniReact.mjs';
-import { loadLib } from './drawn.mjs';
+import { cut, miniReact } from './miniReact.mjs';
+import { loadLib, mount, parts } from './drawn.mjs';
 
 const APP = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(APP, p), 'utf8');
@@ -531,4 +531,44 @@ test('run: a booking in place of his urgent request — both or neither, and the
 test('both chats of the home screen say which message is still waiting', () => {
   assert.equal(home.split('<ChatWaiting pending=').length - 1 >= 2, true);
   assert.equal((home.match(/pending: d\.metadata\.hasPendingWrites/g) ?? []).length, 2);
+});
+
+// ── The provider's board with nothing on it ─────────────────────────────────
+test('an empty board says why, and its button does something about it', () => {
+  const buttons = loadLib('lib/buttonStyles.ts', {});
+  const board = (props, lang = 'he') => {
+    const { EmptyBoard } = loadLib('lib/EmptyBoard.tsx', { react: {}, 'react-native': parts(), './buttonStyles': buttons, './jobSearch': {}, './LanguageContext': { T: 'T', useAppColors: () => ({}), useLanguage: () => ({ t: translations[lang] }) } });
+    const did = [];
+    const it = mount(() => EmptyBoard, { far: 0, km: 10, onClear: () => did.push('clear'), onRange: () => did.push('range'), ...props });
+    return { it, did };
+  };
+  const none = board({ why: 'none' });
+  assert.deepEqual(none.it.texts(), [he.noJobsTitle, he.noJobsSub]);
+  const lost = board({ why: 'search', far: 4 });
+  assert.deepEqual(lost.it.texts(), ['אין עבודות שמתאימות לחיפוש', 'ניקוי החיפוש']);
+  lost.it.press('ניקוי החיפוש');
+  assert.deepEqual(lost.did, ['clear']);
+  const far = board({ why: 'far', far: 2 });
+  assert.deepEqual(far.it.texts(), ['עבודות מעבר לטווח ההגעה שלך (10\u00a0ק"מ): 2', 'שינוי טווח ההגעה']);
+  far.it.press('שינוי טווח ההגעה');
+  assert.deepEqual(far.did, ['range']);
+  for (const lang of Object.keys(translations)) {
+    const line = board({ why: 'far', far: 7, km: 25 }, lang).it.texts()[0];
+    assert.ok(line.includes('25') && line.endsWith('7'), `${lang}: ${line}`);
+  }
+  assert.match(home, /onRange=\{\(\) => router\.push\(\{ pathname: '\/profile', params: \{ edit: 'range' \} \}\)\}/);
+});
+
+test('…and the edit form opens on the range once, after the window that is on the screen', () => {
+  const effect = cut(read('app/profile.tsx'), '  const editToRangeRef = useRef(false);', '}, [edit, askGone]);', 'the opening from the board');
+  const R = miniReact();
+  const opened = [];
+  const draw = (edit, askGone) => R.flush(() => run(`${effect}\nreturn editToRangeRef.current;`, { ...R.hooks, edit, askGone, openEditProfile: async (...a) => { opened.push(a); } }));
+  draw(undefined, true);
+  draw('range', false);
+  assert.deepEqual(opened, []);
+  draw('range', true);
+  draw('range', false);
+  draw('range', true);
+  assert.deepEqual(opened, [[]], 'once, and not on the payment buttons');
 });

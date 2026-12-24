@@ -6000,6 +6000,11 @@ const ADDED: Record<string, Record<string, string>> = {
     hi: 'जब तक किसी सेवा प्रदाता ने विज्ञापन नहीं लिया है, उसे संपादित किया जा सकता है।',
     uk: 'Оголошення можна змінити, доки його не взяв жоден виконавець.',
   },
+  // An empty board says why (lib/jobSearch emptyBoardReason, 24.12.2026).
+  boardNoMatch: { he: 'אין עבודות שמתאימות לחיפוש', en: 'No jobs match your search', ru: 'По вашему поиску заказов нет', ar: 'لا توجد مهام تطابق بحثك', fr: 'Aucune mission ne correspond à votre recherche', hi: 'आपकी खोज से मेल खाता कोई काम नहीं है', uk: 'За вашим пошуком замовлень немає' },
+  boardClearSearch: { he: 'ניקוי החיפוש', en: 'Clear search', ru: 'Очистить поиск', ar: 'مسح البحث', fr: 'Effacer la recherche', hi: 'खोज साफ़ करें', uk: 'Очистити пошук' },
+  boardFar: { he: 'עבודות מעבר לטווח ההגעה שלך ({km}\u00a0ק"מ): {n}', en: 'Jobs beyond your travel distance ({km}\u00a0km): {n}', ru: 'Заказы дальше вашего расстояния ({km}\u00a0км): {n}', ar: 'مهام خارج مسافة تنقلك ({km}\u00a0كم): {n}', fr: 'Missions au-delà de votre distance ({km}\u00a0km) : {n}', hi: 'आपकी यात्रा दूरी ({km}\u00a0किमी) से बाहर के काम: {n}', uk: 'Замовлення далі за вашу відстань ({km}\u00a0км): {n}' },
+  boardFarBtn: { he: 'שינוי טווח ההגעה', en: 'Change travel distance', ru: 'Изменить расстояние', ar: 'تغيير مسافة التنقل', fr: 'Modifier la distance', hi: 'यात्रा दूरी बदलें', uk: 'Змінити відстань' },
   urgentAlertSent: { he: 'התראה נשלחה לנותני שירות: {n}', en: 'Alert sent to service providers: {n}', ru: 'Уведомление отправлено исполнителям: {n}', ar: 'تم إرسال تنبيه إلى مقدمي الخدمة: {n}', fr: 'Alerte envoyée aux prestataires : {n}', hi: 'सेवा प्रदाताओं को अलर्ट भेजा गया: {n}', uk: 'Сповіщення надіслано виконавцям: {n}' },
   urgentAlertEdited: {
     he: 'הבקשה עודכנה. מי שכבר קיבל התראה רואה את השינוי, בלי התראה נוספת.',
