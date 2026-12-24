@@ -4,6 +4,7 @@ import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { auth, db } from './firebase';
 import { clearPhoneToken, tokenPutHere } from './pushTokenStore';
+import { leftOn, unlinkPhone } from './phoneUnlink';
 import { logError } from './logError';
 import { translator } from './translateMessage';
 import { forgetDayBefore } from './dayBeforeReminder';
@@ -54,7 +55,13 @@ export async function signOutOfDevice(): Promise<void> {
       const mine = token || await tokenPutHere(uid);
       const clear = mine === null && perm.status !== 'granted' ? clearPhoneToken(uid, undefined, Platform.OS)
         : clearPhoneToken(uid, mine ?? '');
-      await within(clear, 4000).catch(err => logError('signOutOfDevice:private', err));
+      const gone = await within(clear, 4000).then(() => true, err => { logError('signOutOfDevice:private', err); return false; });
+      // No connection: once signed out nobody here may write there, so the phone
+      // itself lets go of its address (lib/phoneUnlink). Not when it put none there.
+      if (!gone && mine !== '') {
+        await leftOn(uid);
+        await within(unlinkPhone(), 4000);
+      }
     } catch (err) {
       logError('signOutOfDevice', err);
     }

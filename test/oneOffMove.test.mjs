@@ -476,6 +476,7 @@ function phone({ optedOut = false, permission = 'granted' } = {}) {
     './addressText': addressText, './trNow': trNowMod,
     './logError': { logError: (where, err) => errors.push(err) },
     './pushTokenStore': { clearPhoneToken: async () => {}, keepPhoneToken: async () => {}, tokenPutHere: async () => '' },
+    './phoneUnlink': { leftOn: async () => {}, unlinkPhone: async () => {}, phoneIsMine: async () => {} },
     './translateMessage': { translator: { forget: async () => {} } },
   };
   const lib = load('lib/dayBeforeReminder.ts', mods);

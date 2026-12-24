@@ -204,6 +204,7 @@ test('sign-out takes this phone\'s token off also when it could not be fetched, 
       'expo-constants': { __esModule: true, default: { expoConfig: { slug: 'x' } } },
       './firebase': { auth: { currentUser: { uid: 'P' } }, db: {} },
       './pushTokenStore': p.lib, './logError': { logError: (w, e) => assert.fail(`${w} ${e}`) },
+      './phoneUnlink': { leftOn: async () => assert.fail('taken off, so nothing is left'), unlinkPhone: async () => {} },
       './translateMessage': { translator: { forget: async () => {} } }, './dayBeforeReminder': { forgetDayBefore: async () => {} },
       'react-native': { Platform: { OS: 'android' } },
     };
@@ -222,6 +223,92 @@ test('sign-out takes this phone\'s token off also when it could not be fetched, 
   assert.equal((await run(doc(), { push_tok_P: 'none' }, 'denied', null)).token, T1);
   assert.equal((await run(doc(), { push_tok_P: 'unsure' }, 'denied', T2)).token, T1);
   assert.deepEqual(await run(doc(), { push_tok_P: 'unsure' }, 'denied', T1), { webToken: 'W' });
+});
+
+// ── Signed out with no connection (24.12.2026) ──────────────────────────────
+/** lib/phoneUnlink and lib/signOutDevice on a phone: `p.did` is what was done to it, in order. */
+function unlinking(kept = {}) {
+  const p = { kept, did: [], errors: [], told: [], online: false, slow: null, answer: { ok: true } };
+  const timer = globalThis.setTimeout;
+  const deps = {
+    'expo-secure-store': { getItemAsync: async (k) => p.kept[k] ?? null, setItemAsync: async (k, v) => { p.kept[k] = v; }, deleteItemAsync: async (k) => { delete p.kept[k]; } },
+    'expo-notifications': {
+      getPermissionsAsync: async () => ({ status: 'granted' }),
+      getExpoPushTokenAsync: async () => { throw new Error('offline'); },
+      setAutoServerRegistrationEnabledAsync: async (on) => { p.did.push(`auto ${on}`); },
+      unregisterForNotificationsAsync: async () => { p.did.push('unregister'); await p.slow; if (p.refuses) throw new Error('SERVICE_NOT_AVAILABLE'); },
+    },
+    './logError': { logError: (w) => p.errors.push(w) },
+    './notify': { notify: async (e) => { p.told.push(e); return p.answer; } },
+    './within': { within: async (ms, w) => { assert.equal(ms, 20_000); return w; } },
+    'firebase/auth': { signOut: async () => { p.did.push(`signed out, kept: ${p.kept.push_unlink ?? ''}`); } },
+    'firebase/firestore': { doc: () => 'ref', runTransaction: async () => {} },
+    'expo-constants': { __esModule: true, default: { expoConfig: { slug: 'x' } } },
+    './firebase': { auth: { currentUser: { uid: 'P' } }, db: {} },
+    './pushTokenStore': { tokenPutHere: async () => p.mine ?? T1, clearPhoneToken: () => (p.online ? Promise.resolve() : new Promise(() => {})) },
+    './translateMessage': { translator: { forget: async () => {} } }, './dayBeforeReminder': { forgetDayBefore: async () => {} },
+    'react-native': { Platform: { OS: 'android' } },
+  };
+  const at = (f) => { const mod = { exports: {} }; new Function('exports', 'require', 'module', 'setTimeout', js(read(f)))(mod.exports, (n) => deps[n] ?? assert.fail(n), mod, (g, ms) => timer(g, ms >= 4000 ? 20 : ms)); return mod.exports; };
+  deps['./phoneUnlink'] = p.lib = at('lib/phoneUnlink.ts');
+  p.signOut = () => at('lib/signOutDevice.ts').signOutOfDevice();
+  p.mark = () => JSON.parse(p.kept.push_unlink ?? 'null');
+  return p;
+}
+
+test('signed out with no connection: the phone lets go of its address, Expo\'s own registration first, and it is remembered', async () => {
+  const p = unlinking();
+  await p.signOut();
+  assert.deepEqual(p.did, ['auto false', 'unregister', 'signed out, kept: {"who":["P"],"off":true}']);
+  // With a connection, or with no address of this phone there: as it always was.
+  for (const more of [{ online: true }, { mine: '' }]) {
+    const q = Object.assign(unlinking(), more);
+    await q.signOut();
+    assert.deepEqual([q.did, q.mark()], [['signed out, kept: '], null], JSON.stringify(more));
+  }
+});
+
+test('…tried again at the next start until it has, and never when nothing was left', async () => {
+  const p = Object.assign(unlinking(), { refuses: true });
+  await p.signOut();
+  assert.deepEqual(p.mark(), { who: ['P'], off: false });
+  p.did.length = 0;
+  await p.lib.unlinkPhone();
+  p.refuses = false;
+  await Promise.all([p.lib.unlinkPhone(), p.lib.unlinkPhone()]);
+  await p.lib.unlinkPhone();
+  assert.deepEqual(p.did, ['auto false', 'unregister', 'auto false', 'unregister'], 'one at a time, and once it is done no more');
+  const none = unlinking();
+  await none.lib.unlinkPhone();
+  assert.deepEqual(none.did, []);
+});
+
+test('a sign-in waits for one that is still under way, and tells the server whose the phone was', async () => {
+  let done;
+  const p = unlinking({ push_unlink: JSON.stringify({ who: ['A', 'B'], off: false }) });
+  p.slow = new Promise((r) => { done = r; });
+  const work = p.lib.unlinkPhone();
+  let over = false;
+  const wait = p.lib.unlinkOver().then(() => { over = true; });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(over, false);
+  done(); await work; await wait;
+  // Not heard: said again at the next start. Heard: over.
+  p.answer = { ok: false };
+  await p.lib.phoneIsMine('B');
+  assert.deepEqual([p.told, p.mark().who], [[{ event: 'phone_moved', from: ['A'] }], ['A', 'B']]);
+  p.answer = { ok: true };
+  await p.lib.phoneIsMine('B');
+  await p.lib.phoneIsMine('B');
+  assert.deepEqual([p.told.length, p.mark()], [2, null]);
+  // The same account again: nothing to tell.
+  const own = unlinking({ push_unlink: JSON.stringify({ who: ['P'], off: true }) });
+  await own.lib.phoneIsMine('P');
+  assert.deepEqual([own.told, own.mark()], [[], null]);
+  const layout = read('app/_layout.tsx');
+  assert.match(layout, /=== 'android'\) return;\n {2}await unlinkOver\(\);\n {2}try \{/);
+  assert.equal(layout.match(/\.then\(\(\) => \{ void phoneIsMine\(uid\); \}\)/g).length, 2);
+  assert.match(layout, /pushRegisteredFor\.current = null;\n\s*void unlinkPhone\(\);/);
 });
 
 test('wired: every way into registration keeps the token through keepPhoneToken, and a refusal is told', () => {

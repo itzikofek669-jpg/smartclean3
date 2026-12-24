@@ -56,7 +56,10 @@ export type NotifyEvent =
   // She sent a payment request from her Bit or PayBox, or a reminder of a transfer,
   // and told the client (24.12.2026): the server notes it on the booking
   // (lib/payWays askedNow) and rings nobody. Safe to repeat.
-  | { event: 'pay_asked'; bookingId: string; way: 'bit' | 'paybox' | 'bank' };
+  | { event: 'pay_asked'; bookingId: string; way: 'bit' | 'paybox' | 'bank' }
+  // This phone rings for whoever is signed in, no longer for these, who signed out
+  // of it with no connection (lib/phoneUnlink). Rings nobody.
+  | { event: 'phone_moved'; from: string[] };
 
 /**
  * Report an event. Resolves to how many phones rang and how many recipients

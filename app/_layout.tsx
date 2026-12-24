@@ -7,6 +7,7 @@ import * as SecureStore from 'expo-secure-store';
 import Constants from 'expo-constants';
 import { doc, getDoc, collection, query, where, onSnapshot, runTransaction } from 'firebase/firestore';
 import { keepPhoneToken, cannotRing, tellCalendar } from '../lib/pushTokenStore';
+import { phoneIsMine, unlinkOver, unlinkPhone } from '../lib/phoneUnlink';
 import { auth, db } from '../lib/firebase';
 import { getActiveChat } from '../lib/chatPresence';
 import { logError } from '../lib/logError';
@@ -96,6 +97,7 @@ async function registerPushToken(uid: string, waitedForProfile = false, quiet = 
   // both platforms meant an iPhone running Expo Go could never register, and
   // the "turn on" button in the profile reported a bare "no token" error.
   if (Constants.appOwnership === 'expo' && Platform.OS === 'android') return;
+  await unlinkOver();
   try {
     // The user's own decision comes first, before the OS permission is even
     // consulted. Turning notifications off in the profile screen only cleared
@@ -140,7 +142,7 @@ async function registerPushToken(uid: string, waitedForProfile = false, quiet = 
       if (!projectId) return;
       const offToken = (await Notifications.getExpoPushTokenAsync({ projectId }))?.data;
       if (!offToken) return;
-      await keepPhoneToken(uid, offToken).catch(err => logError('layout:pushTokenOff', err));
+      await keepPhoneToken(uid, offToken).then(() => { void phoneIsMine(uid); }).catch(err => logError('layout:pushTokenOff', err));
       return;
     }
     const { status: existing } = await Notifications.getPermissionsAsync();
@@ -191,7 +193,7 @@ async function registerPushToken(uid: string, waitedForProfile = false, quiet = 
     // above: until the rules that open `pushTokens` are deployed this write is
     // refused, and inside the transaction it took the profile write down with
     // it, so the device stopped registering at all.
-    if (wrote) await keepPhoneToken(uid, token).catch(err => logError('layout:pushTokenPrivate', err));
+    if (wrote) await keepPhoneToken(uid, token).then(() => { void phoneIsMine(uid); }).catch(err => logError('layout:pushTokenPrivate', err));
 
     // Only once a token exists: the background task has nothing to receive
     // before the server can address this device. Registering it here also means
@@ -338,6 +340,7 @@ export default function RootLayout() {
       if (state !== 'active') return;
       void tellUntold(true); // an approval the server did not hear of (lib/notify)
       const uid = auth.currentUser?.uid;
+      if (!uid && readyRef.current) void unlinkPhone();
       if (!uid || pushRegisteredFor.current !== uid) return;
       void phoneIsSilent(uid); // at once: whoever has just switched the alerts off may not come back in ten minutes
       if (Date.now() - pushRefreshedAt.current < 10 * 60 * 1000) return;
@@ -373,6 +376,7 @@ export default function RootLayout() {
         }
       } else {
         pushRegisteredFor.current = null;
+        void unlinkPhone(); // signed out of with no connection (lib/phoneUnlink)
       }
     });
     return unsubAuth;
