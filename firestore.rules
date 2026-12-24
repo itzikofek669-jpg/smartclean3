@@ -1166,7 +1166,7 @@ service cloud.firestore {
           // she had approved and cancelled (24.12.2026).
           'cancelledBy', 'cancelledFrom',
           // Nor what no new booking has ever carried, and nothing bounds.
-          'cancelledAt', 'reviewDeadline', 'replacedBy', 'region', 'price', 'clientRating',
+          'cancelledAt', 'reviewDeadline', 'reviewRemovedAt', 'replacedBy', 'region', 'price', 'clientRating',
           'confirmedAt', 'beforePhotos', 'afterPhotos',
           // Nor the server's word that a payment was asked for (24.12.2026).
           'payAskedBy', 'payAskedWith', 'payAskedAt', 'payAskedAmount'
@@ -1388,7 +1388,7 @@ service cloud.firestore {
           // 24.12.2026): it moves the client's banner to a sum and an account.
           'urgentRequestId', 'urgent', 'repostedFrom', 'source', 'region', 'payment', 'recurring', 'recurringDates', 'price',
           'confirmedAt', 'beforePhotos', 'afterPhotos',
-          'payAskedBy', 'payAskedWith', 'payAskedAt', 'payAskedAmount',
+          'payAskedBy', 'payAskedWith', 'payAskedAt', 'payAskedAmount', 'reviewRemovedAt',
           'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'seriesCancelAll', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne', 'movedFromDate', 'movedFromTime']);
       }
       // A finished or cancelled booking is a record, not a live job. Only the

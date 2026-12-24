@@ -11,6 +11,7 @@ import { shapeDetails } from '../.tsbuild/docShape.mjs';
 import * as detailsMove from '../.tsbuild/detailsMove.mjs';
 import * as bookingActions from '../.tsbuild/bookingActions.mjs';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
+import { onePerEnding } from '../.tsbuild/recurringSeries.mjs';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
@@ -76,8 +77,12 @@ test('the lists: an expired request is no booking, and the percentage is of what
   const rows = [{ status: 'done' }, { status: 'expired' }, { status: 'cancelled', cancelledBy: 'client' }, { status: 'cancelled', cancelledBy: 'admin' }, { status: 'cancelled', cancelledBy: 'cleaner' }];
   const count = /<T style=\{s\.statVal\}>\{(\(isCleaner \? incomingBks : bookings\)[^\n]*?)\}<\/T>/.exec(p)[1];
   assert.equal(new Function('isCleaner', 'incomingBks', 'bookings', `return ${count};`)(true, rows, []), 1);
-  const rate = cut(p, '  const cancelRate      = ', ';\n', 'the percentage').replace(/\(b: any\)/, 'b');
-  assert.equal(new Function('incomingBks', 'cancelledBks', `${rate} return cancelRate;`)(rows, rows.slice(2)), 20);
+  const rate = cut(p, '  const askedOfHer      = ', '* 100) : 0;\n', 'the percentage').replace(' as any[]', '').replace(/\(b: any\)/, 'b');
+  const said = (list) => new Function('incomingBks', 'onePerEnding', `${rate} return cancelRate;`)(list, onePerEnding);
+  assert.equal(said(rows), 20);
+  // A weekly job she ended, nine visits ahead: one of five, and not nine of thirteen.
+  const ended = Array.from({ length: 9 }, () => ({ status: 'cancelled', cancelledBy: 'cleaner', seriesId: 's', seriesCancel: 'k', seriesCancelAll: true }));
+  assert.equal(said([...rows.slice(0, 4), ...ended]), 20);
 });
 
 test('the admin\'s list: an expired request has its word, its colour and its filter, and no cancel button', () => {

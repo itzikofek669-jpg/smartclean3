@@ -89,7 +89,7 @@ import { logError } from '../lib/logError';
 import { notify } from '../lib/notify';
 import { OneOffMove, SeriesApproveBox, SeriesStrip, collapseSeries, useOwnBusyWindows } from '../lib/SeriesUI';
 import { BlockedHoursLine } from '../lib/BlockedHoursLine';
-import { isRecurring } from '../lib/recurringSeries';
+import { isRecurring, onePerEnding } from '../lib/recurringSeries';
 import { endJob } from '../lib/endJob';
 import { bookingAmount, countsAsDoneWork, windowWithAskedHours } from '../lib/bookingAmount';
 import { ExtensionStrip } from '../lib/JobExtensionUI';
@@ -2531,9 +2531,10 @@ export default function ProfileScreen() {
   const thisMonthBks    = incomingBks.filter(b => inMonthOf(b, nowDate.getFullYear(), nowDate.getMonth()));
   const thisMonthEarned = thisMonthBks.filter(isWork).reduce((sum, b) => sum + bookingAmount(b), 0);
   const completedBks    = incomingBks.filter(isWork);
-  const cancelledBks    = incomingBks.filter(b => b.status === 'cancelled');
   // Those she called off herself, not the client or the management (24.12.2026).
-  const cancelRate      = incomingBks.length > 0 ? Math.round((cancelledBks.filter((b: any) => b.cancelledBy === 'cleaner').length / incomingBks.length) * 100) : 0;
+  // A regular cleaning she ended is one of them, and not one for each visit (lib/recurringSeries).
+  const askedOfHer      = onePerEnding(incomingBks as any[]);
+  const cancelRate      = askedOfHer.length > 0 ? Math.round((askedOfHer.filter((b: any) => b.status === 'cancelled' && b.cancelledBy === 'cleaner').length / askedOfHer.length) * 100) : 0;
   const allTimeEarned   = incomingBks.filter(isWork).reduce((sum, b) => sum + bookingAmount(b), 0);
   const clientFreq: Record<string, number> = {};
   incomingBks.forEach(b => { if (b.clientUid) clientFreq[b.clientUid] = (clientFreq[b.clientUid] || 0) + 1; });
