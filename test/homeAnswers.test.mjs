@@ -572,3 +572,36 @@ test('…and the edit form opens on the range once, after the window that is on 
   draw('range', true);
   assert.deepEqual(opened, [[]], 'once, and not on the payment buttons');
 });
+
+test('her bookings page: the urgent requests by her own document as it is now, and a length in hours', () => {
+  const src = read('app/profile.tsx');
+  const block = cut(src, '  const [myPlaces, setMyPlaces] = useState', '\n  );\n', 'the urgent requests that suit her');
+  const R = miniReact();
+  const seen = { heard: null, off: 0, asked: [] };
+  const draw = (o = {}) => R.flush(() => run(`${block}\nreturn urgentForMe;`, {
+    ...R.hooks, React: { useMemo: (f) => f() }, db: {}, doc: (_db, ...p) => p.join('/'), logError() {}, uid: 'u1', userRole: 'cleaner', urgentRequests: ['r'], cleanerBksState: 'ready', incomingBks: ['b'],
+    onSnapshot: (at, ok, no) => { seen.heard = { at, ok, no }; return () => { seen.off += 1; }; },
+    urgentForHer: (...a) => { seen.asked.push(a); return a; }, ...o,
+  }));
+  const last = () => seen.asked.at(-1);
+  draw();
+  assert.equal(seen.heard.at, 'users/u1');
+  assert.deepEqual(last(), [['r'], undefined, ['b']], 'not arrived');
+  seen.heard.ok({ exists: () => true, data: () => ({ maxDistance: 5 }) }); draw();
+  assert.deepEqual(last()[1], { maxDistance: 5 });
+  seen.heard.ok({ exists: () => true, data: () => ({ maxDistance: 50 }) }); draw();
+  assert.deepEqual(last()[1], { maxDistance: 50 }, 'as edited here just now');
+  draw({ cleanerBksState: 'loading' });
+  assert.equal(last()[2], undefined, 'her hours are not known');
+  seen.heard.no(new Error('denied')); draw();
+  assert.equal(last()[1], null);
+  // A client's list is his own, and nobody asks for his document.
+  seen.heard = null;
+  draw({ userRole: 'client' });
+  assert.deepEqual([seen.heard, seen.off], [null, 1]);
+  assert.match(src, /bookingsTab === 'active' && urgentForMe\.length > 0 &&/);
+  assert.match(src, /urgentTabLabel\} \(\{urgentForMe\.length\}\)<\/T>\s*\{urgentForMe\.map\(/);
+  assert.match(src, /\{durationText\(expiresIn\)\}/);
+  const say = run(`${cut(src, 'function durationText(', '\n}\n', 'the length')}\nreturn durationText;`.replace(/: (number|string)/g, ''), { trNow: (k, v) => JSON.stringify([k, v]) });
+  assert.deepEqual([45, 60, 203].map(say).map((x) => JSON.parse(x)), [['durMin', { m: 45 }], ['durHour', { h: 1 }], ['durHourMin', { h: 3, mm: '23' }]]);
+});

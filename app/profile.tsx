@@ -70,6 +70,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
 import { bookingTabs, unansweredPast } from '../lib/bookingTabs';
+import { urgentForHer, type HerPlaces } from '../lib/urgentForHer';
 import { underWayNow, notOverYet, dayNotYet, pressedEarly, stampEarly, canRateNow, jobOver } from '../lib/bookingSlot';
 import { formatJobDate } from '../lib/jobUtils';
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
@@ -508,7 +509,9 @@ function formatTime(iso: string, lang = 'he') {
 
 function calcDuration(startIso: string, endIso: string): string {
   const diffMs = new Date(endIso).getTime() - new Date(startIso).getTime();
-  const totalMins = Math.round(diffMs / 60000);
+  return durationText(Math.round(diffMs / 60000));
+}
+function durationText(totalMins: number): string {
   const h = Math.floor(totalMins / 60);
   const m = totalMins % 60;
   if (h === 0) return trNow('durMin', { m });
@@ -799,6 +802,20 @@ export default function ProfileScreen() {
 
   // Urgent requests
   const [urgentRequests, setUrgentRequests] = useState<any[]>([]);
+  // נותנת שירות: מה שהלוח מציע לה, ולא יותר (24.12.2026) — בטווח שלה ולא בשעה
+  // תפוסה. המסמך שלה חי: מרחק או כתובת שנערכו כאן חלים מיד. עד שהגיע — כלום.
+  const [myPlaces, setMyPlaces] = useState<HerPlaces | null | undefined>(undefined);
+  useEffect(() => {
+    setMyPlaces(undefined);
+    if (!uid || userRole !== 'cleaner') return;
+    return onSnapshot(doc(db, 'users', uid),
+      snap => { if (snap.exists()) setMyPlaces(snap.data()); },
+      err => { logError('profile:myPlaces', err); setMyPlaces(null); });
+  }, [uid, userRole]);
+  const urgentForMe = React.useMemo(
+    () => urgentForHer(urgentRequests, myPlaces, cleanerBksState === 'loading' ? undefined : incomingBks),
+    [urgentRequests, myPlaces, cleanerBksState, incomingBks],
+  );
 
   // פתיחת פרטי בקשה דחופה כשמגיעים מפוש — בדיקה ישירה של סטטוס הבקשה
   useEffect(() => {
@@ -4518,10 +4535,10 @@ export default function ProfileScreen() {
 
               {/* 1. בקשות דחופות — רק אם יש. Only under "פעילות": under
                   "היסטוריה" they read as part of the past (21.12.2026). The board keeps them. */}
-              {bookingsTab === 'active' && urgentRequests.length > 0 && (
+              {bookingsTab === 'active' && urgentForMe.length > 0 && (
                 <>
-                  <T style={[s.sectionTitle, { color: '#4C1D95', textAlign: 'center' }]}>{t.urgentTabLabel} ({urgentRequests.length})</T>
-                  {urgentRequests.map((req: any) => {
+                  <T style={[s.sectionTitle, { color: '#4C1D95', textAlign: 'center' }]}>{t.urgentTabLabel} ({urgentForMe.length})</T>
+                  {urgentForMe.map((req: any) => {
                     // The day, worked out from the request's date. It printed the
                     // word stored when the request was sent, so one sent at 23:30
                     // for "tomorrow" still read "tomorrow" after midnight.
@@ -4544,12 +4561,13 @@ export default function ProfileScreen() {
                         <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
                           <T style={{ fontSize: 16, fontWeight: '900', color: '#4C1D95' }}>{t.urgentCardTitle}</T>
                           <View style={{ alignItems: 'flex-end', gap: 2 }}>
-                            <T style={{ fontSize: 11, color: '#6D28D9', fontWeight: '700' }}>{trNow('durMin', { m: expiresIn })}</T>
+                            <T style={{ fontSize: 11, color: '#6D28D9', fontWeight: '700' }}>{durationText(expiresIn)}</T>
                             {receivedAt ? <T style={{ fontSize: 10, color: '#9CA3AF' }}>{t.receivedAtLabel}{receivedAt}</T> : null}
                           </View>
                         </View>
                         <T style={{ fontSize: 14, color: C.textDark, fontWeight: '700' }}>{req.clientName || t.clientWord}</T>
-                        <T style={{ fontSize: 13, color: C.textDark }}>{(req.address ? addressText(req.address, trLang()) : '') || cityOf(t, req.addrCity)}</T>
+                        {/* …and how far, as on the board's card. */}
+                        <T style={{ fontSize: 13, color: C.textDark }}>{[(req.address ? addressText(req.address, trLang()) : '') || cityOf(t, req.addrCity), typeof req._distKm === 'number' ? `${req._distKm < 1 ? '\u2066<1\u2069' : Math.round(req._distKm)}\u00a0${trNow('kmUnit')}` : ''].filter(Boolean).join(isRtlNow() ? ' · ' : '\u200e · ')}</T>
                         {req.publicNotes ? <T style={{ fontSize: 13, color: C.textDark, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>{req.publicNotes}</T> : null}
                         {/* Wraps: a fourth fact (the rooms) no longer fits one line in every language. */}
                         <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 12 }}>

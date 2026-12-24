@@ -21,7 +21,8 @@ import { splitFields, reconcile, pendingMove, publicCoord, privateKeysFor } from
 import { spreadStacked } from '../.tsbuild/jobUtils.mjs';
 import { pushSilence } from '../.tsbuild/pushState.mjs';
 import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../.tsbuild/rebookList.mjs';
-import { matchJob, jobOnBoard, jobCityOf, nearestCity, filterBoard, emptyBoardReason } from '../.tsbuild/jobSearch.mjs';
+import { matchJob, jobOnBoard, jobCityOf, nearestCity, filterBoard, emptyBoardReason, boardForHer } from '../.tsbuild/jobSearch.mjs';
+import { urgentForHer } from '../.tsbuild/urgentForHer.mjs';
 import { normText, resolvePlace, textMatches, servesPlace, searchCleaners, servicesAsked } from '../.tsbuild/search.mjs';
 import { CITY_NAMES, cityNamesFor } from '../.tsbuild/cityNames.mjs';
 import { workingHoursVerdict, workDaysFromAvailability, normalizeAvailability, worksAt, bookableStarts, freeStretches, busyWindowsOn, isOnShiftNow, ringsNow } from '../.tsbuild/cleanerTraits.mjs';
@@ -1316,6 +1317,35 @@ test('filterBoard searches first and applies the radius after', () => {
   assert.deepEqual(emptyBoardReason(jobs, ' זזזז '), { why: 'search', far: 3 });
   assert.deepEqual(emptyBoardReason([jobs[1], jobs[3]], ' '), { why: 'far', far: 1 });
   assert.deepEqual(emptyBoardReason([jobs[3]], ''), { why: 'none', far: 0 });
+  assert.deepEqual(boardForHer(jobs, 30, (j) => j._id === 'legacy').map((j) => j._id), ['near', 'bot']);
+});
+
+// Her bookings page listed every open urgent request in the country (24.12.2026).
+test('the urgent requests on her bookings page: those the board would offer her', () => {
+  const at = { dateStr: '2026-12-30', startTime: '10:00', hours: 3 };
+  const reqs = [
+    { id: 'near', ...at, startTime: '16:00', lat: 32.08, lng: 34.8 },
+    { id: 'far', ...at, startTime: '16:00', lat: 32.79, lng: 34.99 },
+    { id: 'clash', ...at, lat: 32.08, lng: 34.8 },
+    { id: 'diary', ...at, startTime: '20:00', lat: 32.08, lng: 34.8 },
+    { id: 'nowhere', ...at, startTime: '16:00' },
+  ];
+  const her = { lat: 32.08, lng: 34.78, busySlots: [{ p: 1, date: '2026-12-30', s: 1260, e: 1320 }, { date: '2026-12-30', s: 960, e: 1080 }] };
+  const mine = [
+    { id: 'b1', status: 'confirmed', bookingDate: '2026-12-30', startTime: '08:00', hours: 3 },
+    // A request that waits for her answer does not hide work from her.
+    { id: 'b2', status: 'pending', origin: 'direct', bookingDate: '2026-12-30', startTime: '16:00', hours: 3 },
+  ];
+  const shown = (h, m = mine) => urgentForHer(reqs, h, m).map((r) => r.id);
+  assert.deepEqual(shown(her), ['near', 'nowhere']);
+  assert.equal(Math.round(urgentForHer(reqs, her, mine)[0]._distKm), 2);
+  assert.equal(urgentForHer(reqs, her, mine)[1]._distKm, null);
+  assert.deepEqual(shown({ ...her, maxDistance: 120 }), ['near', 'far', 'nowhere']);
+  assert.deepEqual(shown({ ...her, maxDistance: '1' }), ['nowhere']);
+  assert.deepEqual(shown(her, []), ['near', 'clash', 'nowhere']);
+  // Not known yet: nothing, and no range is guessed. Not readable: all, as before.
+  assert.deepEqual([shown(undefined), urgentForHer(reqs, her, undefined)], [[], []]);
+  assert.deepEqual(shown(null), reqs.map((r) => r.id));
 });
 
 // ── The clock in a direct booking ────────────────────────────────────────────
