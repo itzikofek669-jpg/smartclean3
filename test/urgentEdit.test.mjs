@@ -12,6 +12,7 @@ import ts from 'typescript';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
 import * as urgentRequest from '../.tsbuild/urgentRequest.mjs';
 import * as rooms from '../.tsbuild/rooms.mjs';
+import { jobTotal } from '../.tsbuild/bookingAmount.mjs';
 import { withSlowNotice } from '../.tsbuild/slowAnswer.mjs';
 import { within } from '../.tsbuild/within.mjs';
 import { cityFromAddress } from '../.tsbuild/cityFromAddress.mjs';
@@ -124,7 +125,7 @@ function screen(docs, { looks = '[]', on } = {}) {
     h, ...Object.fromEntries(tags.map((x) => [x, x])), ...R.hooks, useFocusEffect: (cb) => R.hooks.useEffect(cb, [cb]), React: { useMemo: (f) => f() },
     ...S.api, ...urgentRequest, ...rooms, urgentPushQuiet: () => false, ...ownSaveLib(looks), withSlowNotice, within, SAVE_WAIT_MS: WAIT, notSavedText: statusChange.notSavedText,
     db: {}, auth: { currentUser: { uid: 'c' } }, urgentDetailsRef: (id) => S.api.doc({}, 'urgentRequests', id, 'private', 'details'),
-    bookingHoldsHours, requestsOverlap, daysAround, ymdOf: ymd, cityFromAddress, CITY_COORDS, countWords, limitWords, stripEmoji,
+    bookingHoldsHours, requestsOverlap, daysAround, jobTotal, ymdOf: ymd, cityFromAddress, CITY_COORDS, countWords, limitWords, stripEmoji,
     logError: (w) => log.errors.push(w), t: { ...he, types: {} }, trNow: (k) => he[k], trLang: () => 'he', Alert: { alert: (_t, m) => log.said.push(m) },
     setTimeout: (fn, ms) => { const id = setTimeout(fn, Math.min(ms, 2 ** 31 - 1)); id.unref?.(); return id; }, clearTimeout,
     visitor: false, myRole: 'client', nowMs: Date.now(), homeRooms: null, coordsAreHome: true, userCoords: null, insets: { top: 0, bottom: 0 }, Platform: { OS: 'android' }, modalTop: () => ({}),

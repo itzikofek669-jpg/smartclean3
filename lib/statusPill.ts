@@ -1,3 +1,5 @@
+import { jobOver } from './bookingSlot';
+
 /**
  * The state pill of a booking: its word and its two colours (drawn by StatePill.tsx).
  * One table for the booking card (app/profile.tsx) and for the list of past bookings on
@@ -25,4 +27,13 @@ export function statusLabel(status: string, t: Record<string, any>): string {
     done: 'doneStatus', cancelled: 'cancelledStatus', expired: 'statusExpired',
   } as Record<string, string>)[status];
   return (key && t[key]) || status;
+}
+
+/**
+ * Its booked hours have gone by and nobody pressed "done": the pill says so (lib/settleWords
+ * `over`, the words of the home screen's band), and not "approved" or "in progress" for days
+ * (24.12.2026). As on the website (src/lib/bookingCard.ts).
+ */
+export function hoursOver(b: any, now: Date = new Date()): boolean {
+  return b?.status !== 'done' && jobOver(b, now);
 }

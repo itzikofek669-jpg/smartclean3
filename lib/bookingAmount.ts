@@ -52,6 +52,16 @@ function num(v: unknown): number {
 }
 
 /**
+ * What so many hours at this price come to, in whole shekels: what a form shows
+ * and what it writes. ₪79.9 for three hours was shown, and stored, as
+ * ₪239.70000000000002 (24.12.2026).
+ */
+export function jobTotal(rate: number | null | undefined, hours: number): number {
+  const n = Math.round(num(rate) * num(hours));
+  return Number.isFinite(n) ? n : 0;
+}
+
+/**
  * What was agreed for the job: its total, or the hourly price × the hours when
  * no total was stored. 0 when neither can be read (a job posted with no budget).
  */
@@ -60,7 +70,7 @@ export function agreedTotal(b: AmountFields | null | undefined): number {
   if (total > 0) return total;
   const hours = num(b?.hours);
   const rate = num(b?.pricePerHour);
-  if (hours > 0 && rate > 0) return Math.round(rate * hours);
+  if (hours > 0 && rate > 0) return jobTotal(rate, hours);
   return 0;
 }
 

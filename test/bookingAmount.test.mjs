@@ -11,7 +11,13 @@ import {
   agreedTotal, bookingAmount, pendingExtension, lastExtensionAnswer, sameExtension,
   extensionRoom, extensionOptions, canAskForExtension, extensionTotal, extensionRequestOf,
   extensionApproval, extensionDecline, termsBeforeExtension, EXTENSION_MAX_HOURS, countsAsDoneWork,
-  windowWithAskedHours } from '../.tsbuild/bookingAmount.mjs';
+  windowWithAskedHours, jobTotal } from '../.tsbuild/bookingAmount.mjs';
+
+// 24.12.2026: ₪79.9 for three hours was shown, and written, as ₪239.70000000000002.
+test('what a form shows and writes: whole shekels', () => {
+  assert.deepEqual([jobTotal(79.9, 3), jobTotal(75, 2.5), jobTotal(80, 3), jobTotal(33.3, 1)], [240, 188, 240, 33]);
+  assert.deepEqual([jobTotal(0, 3), jobTotal(null, 3), jobTotal(undefined, 3), jobTotal('x', 3), jobTotal(80, NaN)], [0, 0, 0, 0, 0]);
+});
 
 // ── The amount: "earned ₪1, 0 hours" ────────────────────────────────────────
 

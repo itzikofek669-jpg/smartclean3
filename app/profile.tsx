@@ -6,14 +6,14 @@ import { within } from '../lib/within';
 import { settingSaver } from '../lib/settingSaver';
 import { editFields, editPatch, type EditForm } from '../lib/profileEdit';
 import { openedPrices, priceEdit, pricesToSave, unpricedService } from '../lib/providerPrice';
-import { photoRoom, withPhoto } from '../lib/jobPhotoRoom';
+import { photoRoom, sidePhotosOf, withPhoto } from '../lib/jobPhotoRoom';
 import { markSent, ownSave } from '../lib/ownSave';
 import { canReplace, replaceRequest } from '../lib/replaceRequest';
 import { heldGone, heldJobs, isBackOnBoard, type HeldJob } from '../lib/heldReleased';
 import { SIDE_FIT, pickJobPhoto } from '../lib/JobPhotos';
 import { townShown } from '../lib/townName';
 import { takeTurn } from '../lib/crossing';
-import { BitCard } from '../lib/BitCard';
+import { BitCard, useBitCards } from '../lib/BitCard';
 import { MyReviews } from '../lib/MyReviews';
 import { addressText } from '../lib/addressText';
 import { navigationQuery, wazeUrl, googleMapsUrl } from '../lib/navigate';
@@ -122,10 +122,12 @@ import * as SecureStore from 'expo-secure-store';
 import { deleteMyAccount } from '../lib/deleteAccount';
 import { signOutOfDevice } from '../lib/signOutDevice';
 import { shapeJob, shapeOwnProfile } from '../lib/docShape';
-import { statusLabel } from '../lib/statusPill';
+import { hoursOver, statusLabel } from '../lib/statusPill';
 import { StatePill } from '../lib/StatePill';
 import { topInset } from '../lib/topInset';
 import { threadNames } from '../lib/sendChatLine';
+import { tellApproved } from '../lib/tellApproved';
+import { declineAsk } from '../lib/declineAsk';
 import { ROOMS, ROOM_HOURS, ROOMS_SERVICE, roomsOf, roomsField, roomsWords, type Rooms } from '../lib/rooms';
 import { IncomingText } from '../lib/IncomingText';
 import { TRANSLATE_LAST } from '../lib/chatTranslate';
@@ -974,6 +976,7 @@ export default function ProfileScreen() {
   const [showTimePicker,       setShowTimePicker]        = useState(false);
   const pendingChatScrollRef   = useRef<FlatList>(null);
   const pendingChatUnsubRef    = useRef<(() => void) | null>(null);
+  const pendingBits = useBitCards(pendingChatMsgs);
   const pendingStick = useStickToEnd(pendingChatScrollRef, `${pendingConfirmBooking?.clientUid ?? ''}:${pendingChatMsgs.length}`);
 
   useEffect(() => {
@@ -1118,6 +1121,7 @@ export default function ProfileScreen() {
   const setChatInput = (text: string) => setChatDraft({ to: chatClientUid, text });
   const [chatOpen,      setChatOpen]      = useState(false);
   const chatScrollRef = useRef<ScrollView>(null);
+  const chatBits = useBitCards(chatMessages);
   const chatStick = useStickToEnd(chatScrollRef, `${chatClientUid}:${chatMessages.length}`);
   const chatUnsubRef  = useRef<(() => void) | null>(null);
   // Voice recording (cleaner chat)
@@ -2663,37 +2667,6 @@ export default function ProfileScreen() {
     }
   };
 
-  // Once an approval was saved: a push, and a line in the chat.
-  const tellApproved = async (b: any) => {
-    try {
-      // השרת קורא את ההזמנה אחרי העדכון, כך שהתאריך והשעה שבהתראה הם אלה שנשמרו.
-      void notify({ event: 'booking_confirmed', bookingId: b.id });
-      // שלח גם הודעת צ'אט אוטומטית ללקוח
-      const chatId = [uid, b.clientUid].sort().join('_');
-      const chatMsg = trNow('approvedMsg', { date: b.bookingDate || '', time: b.startTime || '' });
-      // One line for an approval: at a fixed id, and a message is never written over (rules).
-      await setDoc(doc(db, 'chats', chatId, 'messages', `approved_${b.id}`), {
-        text: chatMsg, from: 'cleaner', fromUid: uid,
-        createdAt: new Date().toISOString(),
-      });
-      const autoAt = new Date().toISOString();
-      await setDoc(doc(db, 'chats', chatId), {
-        participants: [uid, b.clientUid],
-        lastMessage: chatMsg, lastMessageAt: autoAt,
-        lastSenderUid: uid,
-        unreadBy: [b.clientUid],
-        // Nobody typed this. The client is already being shown a booking-
-        // confirmed dialog for the very same event, so a "new message"
-        // alert on top of it is the same news twice. The message still
-        // lands in the chat to read; it just does not interrupt.
-        // The message's own time, not `true`: nothing ever set it back, so
-        // after one approval no later message in that chat popped up
-        // (review 20.12.2026). _layout skips only the message it stamps.
-        lastMessageAuto: autoAt,
-      }, { merge: true });
-    } catch (err) { logError('profile:write', err); }
-  };
-
   // ─── Toggle Push Notifications ───────────────────────────────────────────────
   // Reflect the OS calendar permission whenever this screen comes into view —
   // the user may have changed it in system settings since last time.
@@ -2944,14 +2917,15 @@ export default function ProfileScreen() {
   };
 
   const handleCancelBooking = (b: any) => {
+    // The words for each case, as in the approval window and on the website (lib/declineAsk).
+    const ask = declineAsk(b, t, userRole === 'cleaner');
     Alert.alert(
-      t.cancelConfirmTitle,
-      // A job she took off the board goes back to it, as the approval window and the website say.
-      userRole === 'cleaner' && rejectionReleasesToBoard(b) ? t.releaseToBoardMsg : t.cancelConfirmMsg,
+      ask.title,
+      ask.text,
       [
-      { text: t.cancelKeepBooking, style: 'cancel' },
+      { text: ask.keep, style: 'cancel' },
       {
-        text: t.cancelConfirmBtn,
+        text: ask.yes,
         style: 'destructive',
         onPress: async () => {
           // בלי תפקיד ידוע אין מה לכתוב. userRole מאותחל ל-'' ונטען מהמסמך,
@@ -3201,6 +3175,11 @@ export default function ProfileScreen() {
     );
     // Nor is a job called off once its hours are over: until midnight it could be.
     const overForClient = !forCleaner && jobOver(b, now);
+    // Over and never closed: the pill says that its hours have gone by.
+    const late = hoursOver(b, now);
+    // Only pictures kept on the booking, never an address the other side wrote (lib/jobPhotoRoom).
+    const before = sidePhotosOf(b, 'beforePhotos');
+    const after = sidePhotosOf(b, 'afterPhotos');
     // What the client said, until she says the money is here: then it is as it was.
     // Hers also when more time was added after it — how much was marked and what is
     // left; his own button asks him for the rest.
@@ -3253,7 +3232,7 @@ export default function ProfileScreen() {
                     <T style={{ fontSize: 12, color: C.textSub, textAlign: align }}>{(t as any).withCleanerLabel ?? 'עם'} {personName || '—'}</T>
                   </View>
                 </View>
-                <StatePill status={st} words={unanswered ? trNow('reqExpired') : statusLabel(st, t)} said={unanswered} />
+                <StatePill status={st} words={unanswered ? trNow('reqExpired') : late ? w.over : statusLabel(st, t)} said={unanswered || late} />
               </View>
               <T style={{ fontSize: 13, color: C.textSub, textAlign: align, writingDirection: isRTL ? 'rtl' : 'ltr' }}>
                 {b.bookingDate ? formatJobDate(String(b.bookingDate)) : '—'} {(t as any).atHour ?? 'בשעה'} {b.startTime || '--:--'}   {hours ? settleWords(lang).hours(Number(hours)) : '—'}{roomsTagOf(b) ? `   ${roomsTagOf(b)}` : ''}
@@ -3335,7 +3314,7 @@ export default function ProfileScreen() {
                 <T style={[s.detailPillText, s.recurPillText]}>{b.seriesId ? trNow('serBadge') : b.recurring === 'weekly' ? t.recurBadgeWeekly : t.recurBadgeMonthly}</T>
               </View>
             )}
-            <StatePill status={overdue ? 'expired' : b.status} words={unanswered ? trNow('reqExpired') : statusLabel(overdue ? 'expired' : b.status, t)} said={unanswered} />
+            <StatePill status={overdue ? 'expired' : b.status} words={unanswered ? trNow('reqExpired') : late ? w.over : statusLabel(overdue ? 'expired' : b.status, t)} said={unanswered || late} />
           </View>
 
           {/* Progress bar — cleaner side only */}
@@ -3487,7 +3466,7 @@ export default function ProfileScreen() {
           )}
 
           {/* Before / After photos — לקוח בלי תמונות לא צריך כותרת ריקה */}
-          {isDone && (forCleaner || b.beforePhotos?.length > 0 || b.afterPhotos?.length > 0) && (
+          {isDone && (forCleaner || before.length > 0 || after.length > 0) && (
             <View>
               <T style={{ fontSize: 11, fontWeight: '700', color: C.textSub, marginBottom: 6, textAlign: 'right' }}>{t.photosTitle}</T>
               {forCleaner && (
@@ -3500,27 +3479,27 @@ export default function ProfileScreen() {
                   </TouchableOpacity>
                 </View>
               )}
-              {!forCleaner && ((b.beforePhotos?.length > 0) || (b.afterPhotos?.length > 0)) && (
+              {!forCleaner && (
                 <TouchableOpacity style={s.photoBtn} onPress={() => {
-                  const all = [...(b.beforePhotos || []), ...(b.afterPhotos || [])];
+                  const all = [...before, ...after];
                   overSheet(() => { setPhotoViewerUris(all); setPhotoViewerIdx(0); setPhotoViewerOpen(true); });
                 }}>
-                  <T style={s.photoBtnText}>{t.viewPhotos} ({(b.beforePhotos?.length || 0) + (b.afterPhotos?.length || 0)})</T>
+                  <T style={s.photoBtnText}>{t.viewPhotos} ({before.length + after.length})</T>
                 </TouchableOpacity>
               )}
-              {b.beforePhotos?.length > 0 && (
+              {before.length > 0 && (
                 <ScrollView horizontal style={{ marginTop: 8 }} showsHorizontalScrollIndicator={false}>
-                  {b.beforePhotos.map((uri: string, i: number) => (
-                    <TouchableOpacity key={i} onPress={() => overSheet(() => { setPhotoViewerUris(b.beforePhotos); setPhotoViewerIdx(i); setPhotoViewerOpen(true); })}>
+                  {before.map((uri: string, i: number) => (
+                    <TouchableOpacity key={i} onPress={() => overSheet(() => { setPhotoViewerUris(before); setPhotoViewerIdx(i); setPhotoViewerOpen(true); })}>
                       <Image source={{ uri }} style={{ width: 56, height: 56, borderRadius: 8, marginEnd: 6 }} contentFit="cover" />
                     </TouchableOpacity>
                   ))}
                 </ScrollView>
               )}
-              {b.afterPhotos?.length > 0 && (
+              {after.length > 0 && (
                 <ScrollView horizontal style={{ marginTop: 6 }} showsHorizontalScrollIndicator={false}>
-                  {b.afterPhotos.map((uri: string, i: number) => (
-                    <TouchableOpacity key={i} onPress={() => overSheet(() => { setPhotoViewerUris(b.afterPhotos); setPhotoViewerIdx(i); setPhotoViewerOpen(true); })}>
+                  {after.map((uri: string, i: number) => (
+                    <TouchableOpacity key={i} onPress={() => overSheet(() => { setPhotoViewerUris(after); setPhotoViewerIdx(i); setPhotoViewerOpen(true); })}>
                       <Image source={{ uri }} style={{ width: 56, height: 56, borderRadius: 8, marginEnd: 6, borderWidth: 2, borderColor: '#7C3AED' }} contentFit="cover" />
                     </TouchableOpacity>
                   ))}
@@ -3876,7 +3855,7 @@ export default function ProfileScreen() {
                 <T style={{ fontSize: 12, fontWeight: '800', color: C.textSub, paddingHorizontal: 16, marginTop: 10, marginBottom: 2 }}>{t.chatWithClient}</T>
                 <FlatList
                   ref={pendingChatScrollRef}
-                  data={pendingChatMsgs}
+                  data={pendingBits.rows}
                   keyExtractor={m => m.id}
                   style={{ flex: 1, paddingHorizontal: 12 }}
                   contentContainerStyle={{ paddingVertical: 6, gap: 8 }}
@@ -3925,7 +3904,7 @@ export default function ProfileScreen() {
                     }
                     // תשלום בביט — בלי טקסט משלה, ולכן הופיעה כאן בועה ריקה
                     if (item.type === 'bit_payment') {
-                      return <View style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}><BitCard m={item} mine={isMe} /></View>;
+                      return <View style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}><BitCard m={item} job={pendingBits.jobOf(item)} /></View>;
                     }
                     // טקסט
                     return (
@@ -3933,7 +3912,7 @@ export default function ProfileScreen() {
                         <View style={{ backgroundColor: isMe ? C.blue : C.white, borderRadius: 16, borderBottomEndRadius: isMe ? 3 : 16, borderBottomStartRadius: isMe ? 16 : 3, paddingHorizontal: 13, paddingVertical: 9, maxWidth: '80%', elevation: 1, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } }}>
                           {isMe
                             ? <T style={{ fontSize: 14, color: '#fff', lineHeight: 20 }}>{item.text}</T>
-                            : <IncomingText chatId={[uid, pendingConfirmBooking.clientUid].sort().join('_')} messageId={item.id} text={item.text} recent={index >= pendingChatMsgs.length - TRANSLATE_LAST} style={{ fontSize: 14, color: C.textDark, lineHeight: 20 }} />}
+                            : <IncomingText chatId={[uid, pendingConfirmBooking.clientUid].sort().join('_')} messageId={item.id} text={item.text} recent={index >= pendingBits.rows.length - TRANSLATE_LAST} style={{ fontSize: 14, color: C.textDark, lineHeight: 20 }} />}
                           <T style={{ fontSize: 10, color: isMe ? 'rgba(255,255,255,0.6)' : C.textSub, marginTop: 2 }}>{timeLabel}</T>
                         </View>
                         <ChatWaiting pending={isMe && item.pending} createdAt={item.createdAt} />
@@ -4017,14 +3996,13 @@ export default function ProfileScreen() {
                     onPress={() => {
                       // דחוף שעדיין לא נתפס — סגירה מיידית בלי אישור כפול (אין מה לבטל)
                       if (pendingConfirmBooking?.urgentUnclaimed) { setPendingConfirmBooking(null); return; }
+                      const ask = declineAsk(pendingConfirmBooking, t);
                       Alert.alert(
-                        t.cancelConfirmTitle,
-                        rejectionReleasesToBoard(pendingConfirmBooking)
-                          ? ((t as any).releaseToBoardMsg ?? 'העבודה תחזור ללוח ונותני שירות אחרים יוכלו לקחת אותה.')
-                          : t.cancelConfirmMsg,
+                        ask.title,
+                        ask.text,
                         [
-                        { text: t.cancelKeepBooking, style: 'cancel' },
-                        { text: t.cancelConfirmBtn, style: 'destructive', onPress: async () => {
+                        { text: ask.keep, style: 'cancel' },
+                        { text: ask.yes, style: 'destructive', onPress: async () => {
                           const pcb = pendingConfirmBooking;
                           // דחוף שעדיין לא נתפס — פשוט סוגרים; הבקשה נשארת פתוחה למנקים אחרים
                           if (pcb?.urgentUnclaimed) { setPendingConfirmBooking(null); return; }
@@ -4088,6 +4066,7 @@ export default function ProfileScreen() {
             {activeBookingDetail && (() => {
               const b = activeBookingDetail;
               const canCancel = ['pending','confirmed'].includes(b.status) && !jobOver(b, new Date(nowMs));
+              const late = hoursOver(b, new Date(nowMs));
               return (
                 <>
                   {/* כרטיס פרטים */}
@@ -4096,7 +4075,7 @@ export default function ProfileScreen() {
                     {/* שם מנקה + סטטוס */}
                     <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
                       <T style={{ fontSize: 17, fontWeight: '900', color: C.textDark }}>{b.cleanerName || (b.cleanerId ? trNow('providerWord') : '—')}</T>
-                      <StatePill status={b.status} words={statusLabel(b.status, t)} />
+                      <StatePill status={b.status} words={late ? settleWords(lang).over : statusLabel(b.status, t)} said={late} />
                     </View>
 
                     <View style={{ height: 1, backgroundColor: C.blueBorder }} />
@@ -4870,7 +4849,7 @@ export default function ProfileScreen() {
           </View>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
           <ScrollView ref={chatScrollRef} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 8 }} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" {...chatStick}>
-            {chatMessages.map((m, i) => {
+            {chatBits.rows.map((m, i) => {
               const isMe = m.fromUid === uid;
               if (m.type === 'audio') {
                 const isPlaying = chatPlayingId === m.id;
@@ -4905,14 +4884,14 @@ export default function ProfileScreen() {
                 );
               }
               if (m.type === 'bit_payment') {
-                return <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}><BitCard m={m} mine={isMe} /></View>;
+                return <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}><BitCard m={m} job={chatBits.jobOf(m)} /></View>;
               }
               return (
                 <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
                   <View style={[s.chatBubble, isMe ? s.chatBubbleMe : s.chatBubbleOther]}>
                     {isMe
                       ? <T style={{ color: C.textDark, fontSize: 14 }}>{m.text}</T>
-                      : <IncomingText chatId={[uid, chatClientUid].sort().join('_')} messageId={m.id} text={m.text} recent={i >= chatMessages.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} />}
+                      : <IncomingText chatId={[uid, chatClientUid].sort().join('_')} messageId={m.id} text={m.text} recent={i >= chatBits.rows.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} />}
                   </View>
                   <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                 </View>

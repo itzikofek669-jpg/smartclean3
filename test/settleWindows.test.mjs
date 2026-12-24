@@ -9,6 +9,7 @@ import { SETTLE_FROM } from '../.tsbuild/jobBanner.mjs';
 import * as jobBanner from '../.tsbuild/jobBanner.mjs';
 import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
 import * as payWays from '../.tsbuild/payWays.mjs';
+import * as bitLine from '../.tsbuild/bitLine.mjs';
 import * as docShape from '../.tsbuild/docShape.mjs';
 import * as within from '../.tsbuild/within.mjs';
 import { settleWords } from '../.tsbuild/settleWords.mjs';
@@ -389,25 +390,61 @@ test('the frame: a screen reader has a way out, by the escape gesture and by a n
 
 // ── The Bit card in the chat ────────────────────────────────────────────────
 
+/** One chat's Bit lines, as a screen draws them. `rig.news(id, b)`: what the server says of a booking; `b` an error: refused. */
+function bitChat(messages, { uid = 'c1', payer = true } = {}) {
+  const notes = []; const errors = []; const on = {}; let rows = 0;
+  const rig = mount((hooks) => {
+    const { BitCard, useBitCards } = loadLib('lib/BitCard.tsx', {
+      react: { __esModule: true, default: {}, useMemo: (f) => f(), ...hooks }, 'react-native': parts({ StyleSheet: { create: (x) => x } }),
+      'firebase/firestore': { doc: (_db, ...p) => p.join('/'), onSnapshot: (ref, ok, no) => { on[ref] = { ok, no }; return () => { delete on[ref]; }; } },
+      './LanguageContext': language, './PaySheet': { PaySheet: 'PaySheet' }, './bitLine': bitLine, './buttonStyles': buttons, './docShape': docShape,
+      './firebase': { auth: { currentUser: { uid } }, db: {} }, './jobBanner': jobBanner, './logError': { logError: (w) => errors.push(w) },
+      './payWays': payWays, './settleWords': { settleWords }, './trNow': { trLang: () => 'he', trNow: (k) => k }, './useNow': { useNow: () => Date.parse(`${SETTLE_FROM}T18:00:00Z`) },
+    });
+    return ({ messages: list }) => {
+      const bits = useBitCards(list, (x) => notes.push(x));
+      rows = bits.rows.length;
+      return [bits.rows.map((m) => (m.type === 'bit_payment' ? BitCard({ m, job: bits.jobOf(m), onPay: payer ? bits.pay : undefined }) : { type: 'T', props: { children: m.text }, key: m.id })), bits.sheet];
+    };
+  }, { messages });
+  const news = (id, b) => {
+    const { ok, no } = on[`bookings/${id}`];
+    if (b instanceof Error) no(b); else ok({ exists: () => !!b, data: () => b, id });
+    return rig.draw();
+  };
+  return Object.assign(rig, { notes, errors, on, news, rows: () => rows, sheet: () => rig.all().find((e) => e.type === 'PaySheet') });
+}
+const bitMsg = (over = {}) => ({ id: 'm1', type: 'bit_payment', amount: 240, bookingId: 'b1', fromUid: 'c1', ...over });
+
 test('the Bit card: the sheet has the live booking, "marked" is the chat\'s own line, and the card looks as on the website', () => {
-  const notes = [];
-  let news;
-  const rig = mount((hooks) => loadLib('lib/BitCard.tsx', {
-    react: { __esModule: true, default: {}, ...hooks }, 'react-native': parts({ StyleSheet: { create: (x) => x } }),
-    'firebase/firestore': { doc: (_db, ...p) => p.join('/'), onSnapshot: (_ref, ok) => { news = (b) => ok({ exists: () => !!b, data: () => b, id: 'b1' }); return () => {}; } },
-    './LanguageContext': language, './PaySheet': { PaySheet: 'PaySheet' }, './buttonStyles': buttons, './docShape': docShape,
-    './firebase': { auth: { currentUser: { uid: 'c1' } }, db: {} }, './jobBanner': jobBanner, './logError': { logError: assert.fail },
-    './payWays': payWays, './settleWords': { settleWords }, './trNow': { trLang: () => 'he', trNow: (k) => k }, './useNow': { useNow: () => Date.parse(`${SETTLE_FROM}T18:00:00Z`) },
-  }).BitCard, { m: { amount: 240, bookingId: 'b1' }, mine: true, onNote: (x) => notes.push(x) });
-  const sheet = () => rig.all().find((e) => e.type === 'PaySheet');
-  news(job()); rig.draw();
+  const rig = bitChat([bitMsg()]);
+  rig.news('b1', job());
   assert.ok(rig.says('payBit'));
   assert.equal(rig.button(he.pay(240)).props.style.backgroundColor, '#185FA5');
   rig.press(he.pay(240));
-  assert.equal(sheet().props.b.total, 240);
-  news(job({ total: 300 })); rig.draw();
-  assert.equal(sheet().props.b.total, 300);
-  sheet().props.onMarked(he.marked); rig.draw();
-  assert.deepEqual([notes, sheet()], [[he.marked], undefined]);
+  assert.equal(rig.sheet().props.b.total, 240);
+  rig.news('b1', job({ total: 300 }));
+  assert.equal(rig.sheet().props.b.total, 300);
+  rig.sheet().props.onMarked(he.marked); rig.draw();
+  assert.deepEqual([rig.notes, rig.sheet()], [[he.marked], undefined]);
   assert.ok(!rig.says(he.marked));
+});
+
+test('…and only what its booking says: nothing before it is read or approved, nor once it is called off', () => {
+  const rig = bitChat([{ id: 't', text: 'שלום' }, bitMsg()]);
+  assert.deepEqual([rig.texts(), rig.rows()], [['שלום'], 1], 'not read yet, and no empty bubble');
+  assert.deepEqual(rig.news('b1', job({ status: 'pending' })).texts(), ['שלום'], 'waits for her');
+  assert.deepEqual(rig.news('b1', job({ status: 'confirmed', bookingDate: '2099-01-01', total: 320 })).texts(), ['שלום', 'payBit', '₪320'], 'approved: what was agreed, and no button before the day');
+  rig.news('b1', job());
+  rig.press(he.pay(240));
+  rig.news('b1', job({ status: 'cancelled' }));
+  assert.deepEqual([rig.texts(), rig.sheet().props.b.status], [['שלום'], 'cancelled'], 'the card goes; an open sheet is told');
+  // Hers: the amount and no button. A booking the rules close to her is no fault.
+  const hers = bitChat([bitMsg()], { uid: 'p1', payer: false });
+  assert.deepEqual(hers.news('b1', job()).texts(), ['payBit', '₪240']);
+  hers.news('b1', Object.assign(new Error('x'), { code: 'permission-denied' }));
+  assert.deepEqual([hers.texts(), hers.errors], [[], []]);
+  hers.news('b1', Object.assign(new Error('x'), { code: 'unavailable' }));
+  assert.deepEqual(hers.errors, ['bitCard:booking']);
+  assert.deepEqual(Object.keys(bitChat([bitMsg(), bitMsg({ id: 'm2' }), bitMsg({ id: 'm3', bookingId: 'b/2' })]).on), ['bookings/b1'], 'one read a booking');
 });

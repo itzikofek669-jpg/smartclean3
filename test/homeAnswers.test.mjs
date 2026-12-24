@@ -20,12 +20,15 @@ import { alertQueue } from '../.tsbuild/alertQueue.mjs';
 import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
 import { bookingOrigin, canRepost } from '../.tsbuild/bookingOrigin.mjs';
 import { declinedByCleaner } from '../.tsbuild/bookingActions.mjs';
+import { isRecurring } from '../.tsbuild/recurringSeries.mjs';
+import { jobTotal } from '../.tsbuild/bookingAmount.mjs';
+import { stripEmoji } from '../.tsbuild/jobUtils.mjs';
 import * as profileFields from '../.tsbuild/profileFields.mjs';
 import * as within from '../.tsbuild/within.mjs';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
 import translations from '../.tsbuild/translations.mjs';
 import { cut } from './miniReact.mjs';
-import { loadLib } from './drawn.mjs';
+import { elements, loadLib, screenPart, wordsOf } from './drawn.mjs';
 
 const APP = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(APP, p), 'utf8');
@@ -436,7 +439,7 @@ function sending({ wait = 15, insteadOf = [], reqs = {}, line = () => {}, starts
   const ref = (v) => ({ current: v });
   const env = {
     cleaner: { id: 'p1', name: 'שרה' }, startHour: 10, bookingDate: new Date(2027, 0, 5), LOCALE_MAP: {}, lang: 'he', hours: 3, total: 240, address: 'הרצל 5, חריש', placeForCleaner: 'חריש',
-    payment: 'cash', addrPrivate: true, addrStreet: 'הרצל 5', addrFloor: '', addrApt: '', addrCity: 'חריש', recurring: 'none', serviceTypes: ['a'], rooms: 3, effectivePrice: 80, t: he, BIT_URL: '',
+    payment: 'cash', addrPrivate: true, addrStreet: 'הרצל 5', addrFloor: '', addrApt: '', addrCity: 'חריש', recurring: 'none', serviceTypes: ['a'], rooms: 3, effectivePrice: 80, t: he, isRecurring,
     insteadOf, trNow: (k) => k, localDateStr: '2027-01-05', selectedDateTime: new Date(Date.now() + startsIn), whyNotSaved: statusChange.whyNotSaved, notSavedText: statusChange.notSavedText,
     goneIfRefused: run(`${cut(home, 'function goneIfRefused(', '\n}\n', 'not there')} return goneIfRefused;`, {}), removeUrgentRequest: async (id) => { log.removed.push(id); },
     setTimeout: (fn, ms) => setTimeout(fn, ms === 5000 ? 5 : ms),
@@ -531,4 +534,83 @@ test('run: a booking in place of his urgent request — both or neither, and the
 test('both chats of the home screen say which message is still waiting', () => {
   assert.equal(home.split('<ChatWaiting pending=').length - 1 >= 2, true);
   assert.equal((home.match(/pending: d\.metadata\.hasPendingWrites/g) ?? []).length, 2);
+});
+
+// ── What the forms say (24.12.2026) ─────────────────────────────────────────
+const tHe = translations.he;
+const heNow = (k, v = {}) => Object.entries(v).reduce((x, [n, y]) => x.replaceAll(`{${n}}`, String(y)), tHe[k] ?? k);
+/** One piece of a window: `{<condition> && (…)}` in the source, drawn on `env`. */
+const piece = (from, to, env) => {
+  const src = cut(home, from, to, from);
+  const tree = screenPart(`const it = (${src});`, 'it', { View: 'View', T: 'T', C: {}, s: {}, t: tHe, trNow: heNow, stripEmoji, jobTotal, isRecurring, ...env });
+  return [...elements(tree)].filter((e) => e.type === 'T').map(wordsOf);
+};
+
+test('the form of a job for the board says what it comes to, and that a regular one is by the visit', () => {
+  const foot = (env) => piece('budget > 0 && (\n            <View', '\n            </View>\n          )', { jobRecurring: 'once', ...env });
+  assert.deepEqual(foot({ budget: 80, hours: 3 }), [tHe.estimatedTotal, '₪240']);
+  assert.equal(foot({ budget: 79.9, hours: 3 })[1], '₪240', 'whole shekels');
+  assert.equal(foot({ budget: 80, hours: 3, jobRecurring: 'weekly' })[1], `₪240 ${tHe.serPerVisit}`);
+  assert.deepEqual(foot({ budget: 0, hours: 3 }), [], 'no price chosen yet');
+  // Above the button that publishes, and what is written is the same number.
+  const form = home.slice(home.indexOf('function PostJobModal('));
+  assert.ok(form.indexOf('t.estimatedTotal') < form.indexOf('onPress={pressPublish}'));
+  assert.match(form, /total: jobTotal\(budget, hours\),/);
+  assert.doesNotMatch(home, /total: (?:budget|urgentHours) \*|= effectivePrice \* hours|urgentHours \* urgentMaxPrice/);
+});
+
+test('booking again a service she no longer offers: it is named, another is chosen, and no price is blamed on her', () => {
+  const types = cut(home, 'const bookedTypes = (', ': []);\n', 'the two rules');
+  const { bookedTypes, firstType } = run(`${types} return { bookedTypes, firstType };`, {});
+  assert.deepEqual(bookedTypes({ serviceTypes: ['חלונות'], serviceType: 'x' }), ['חלונות']);
+  assert.deepEqual(bookedTypes({ serviceType: 'חלונות + ניקיון רגיל' }), ['חלונות', 'ניקיון רגיל'], 'an older one has the line alone');
+  assert.deepEqual([bookedTypes({}), bookedTypes(null)], [[], []]);
+  assert.deepEqual([firstType(['חלונות', 'ניקיון רגיל']), firstType(['חלונות', 'ספות']), firstType([])], [['ניקיון רגיל'], ['חלונות'], []]);
+  // What the form opens with: whatever is still offered, or as a new booking opens.
+  const opens = (prebookData, offered) => {
+    const chosen = [];
+    run(`${cut(home, 'useEffect(() => {\n    if (!prebookData) return;', '[prebookData, cleaner?.types]);', 'the choice')}`, {
+      useEffect: (go) => go(), prebookData, cleaner: { types: offered }, bookedTypes, firstType, setServiceTypes: (x) => chosen.push(x), setPickedHours: () => {},
+    });
+    return chosen[0];
+  };
+  assert.deepEqual(opens({ serviceType: 'חלונות + ספות' }, ['ספות', 'ניקיון רגיל']), ['ספות']);
+  assert.deepEqual(opens({ serviceType: 'חלונות' }, ['ספות', 'ניקיון רגיל']), ['ניקיון רגיל']);
+  assert.match(home, /const goneSince = prebookData && Array\.isArray\(cleaner\?\.types\) \? bookedTypes\(prebookData\)\.filter\(tp => !cleaner\.types\.includes\(tp\)\) : \[\];/);
+  assert.deepEqual(piece('goneSince.length > 0 && (', '\n                )', { goneSince: ['חלונות', 'ספות'] }), [heNow('rebookServiceChanged', { svc: ['חלונות', 'ספות'].map((x) => stripEmoji(tHe.types[x] || x)).join(' + ') })]);
+  assert.deepEqual(piece('goneSince.length > 0 && (', '\n                )', { goneSince: [] }), []);
+  assert.deepEqual(piece("noService && <T style={{ fontSize: 13", '</T>', { noService: true }), [tHe.pickServiceHint]);
+  // A press with none chosen says that, and one with no price says that.
+  const says = (noService, noPrice) => {
+    const said = [];
+    run(cut(home, "if (noService) return Alert.alert(", "trNow('noPriceCantBook'));", 'the two refusals'), { noService, noPrice, Alert: { alert: (_t, m) => said.push(m) }, trNow: (k) => k });
+    return said[0];
+  };
+  assert.deepEqual([says(true, true), says(false, true), says(false, false)], ['pickServiceHint', 'noPriceCantBook', undefined]);
+  assert.match(home, /\{noPrice && !noService && \(/);
+});
+
+test('"did you finish?" names every service of the job, and not the first alone', () => {
+  const named = (b) => run(`${cut(home, 'const bookedTypes = (', ".filter(Boolean));\n", 'the services')} ${cut(home, 'const svcShown = bookedTypes(b)', ".join(' + ');", 'the words')} return svcShown;`, { b, tt: { types: { 'חלונות': '🪟 Windows' } } });
+  assert.equal(named({ serviceTypes: ['חלונות', 'ספות'], serviceType: 'חלונות + ספות' }), 'Windows + ספות');
+  assert.equal(named({ serviceType: 'חלונות + ספות' }), 'Windows + ספות');
+  assert.equal(named({}), '');
+});
+
+test('the sum of a regular cleaning is one visit\'s: in the form, and in what is said once it was sent', () => {
+  const sum = (env) => screenPart(`const it = ${cut(home, "noPrice ? '—' : `₪${total}${isRecurring", "`}</T>", 'the sum').slice(0, -5)};`, 'it', { noPrice: false, total: 240, recurring: 'once', trNow: heNow, isRecurring, ...env });
+  assert.deepEqual([sum({}), sum({ recurring: 'weekly' }), sum({ noPrice: true, total: 0, recurring: 'weekly' })], ['₪240', `₪240 ${tHe.serPerVisit}`, '—']);
+  assert.equal(home.split("₪{bookedDetails.total}{bookedDetails.perVisit ? ` ${trNow('serPerVisit')}` : ''}</T>").length, 3, 'both windows after the send');
+  assert.match(home, /setBookedDetails\(\{[^}]*perVisit: isRecurring\(recurring\) \}\);/);
+  for (const L of Object.keys(translations)) assert.ok(translations[L].serPerVisit, L);
+});
+
+test('her average and the number of her reviews, as the website shows them', () => {
+  const shown = run(`${cut(home, 'const shownRating = (', ';\n', 'the average')} return shownRating;`, {});
+  assert.deepEqual([4.666666666666667, 5, 4.95, 0, null, undefined, '4.5'].map((rating) => shown({ rating })), ['4.7', '5', '5', '—', '—', '—', '4.5']);
+  assert.doesNotMatch(home, />\{cleaner\.rating\}</);
+  assert.equal(home.split('{shownRating(cleaner)}</T>').length, 3, 'the profile and the window of reviews');
+  // The count is the profile's own: those loaded are the last ones only, and those with no words are not among them.
+  assert.equal(home.split('{cleaner.reviews || loadedReviews.length}').length, 3);
+  assert.doesNotMatch(home, /loadedReviews\.length > 0 \? loadedReviews\.length : cleaner\.reviews/);
 });

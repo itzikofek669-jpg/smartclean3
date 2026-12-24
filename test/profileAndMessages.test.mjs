@@ -450,3 +450,49 @@ test('Android 15 breaks a line by the width React Native measured, in every lang
   const items = out.modResults.resources.style.find((x) => x.$.name === 'AppTheme').item.map((x) => [x.$.name, x._]);
   assert.deepEqual(items, [['colorPrimary', '#fff'], ['android:useBoundsForWidth', 'false']]);
 });
+
+// ── An approval ─────────────────────────────────────────────────────────────
+// 24.12.2026: approved in the chat, the client got a push and nothing in the chat;
+// approved on the card, a line. Both now, from everywhere, as on the website.
+test('an approval: the push, and one line in the client\'s chat that rings nobody', async () => {
+  const d = database();
+  const told = [];
+  const errors = [];
+  let refuse = false;
+  const store = { ...d.store, arrayUnion: (x) => [x], runTransaction: async (...a) => { if (refuse) throw new Error('refused'); return d.store.runTransaction(...a); } };
+  const notify = async (e) => { told.push(e); };
+  const me = { currentUser: { uid: 'p1' } };
+  const line = load('sendChatLine.ts', { 'firebase/firestore': store, './firebase': { db: {} }, './notify': { notify } });
+  const { tellApproved } = load('tellApproved.ts', {
+    './firebase': { auth: me }, './logError': { logError: (w) => errors.push(w) }, './notify': { notify }, './sendChatLine': line, './trNow': { trNow: (k, v) => [k, v.date, v.time].join('|') },
+  });
+  const b = { id: 'b1', clientUid: 'c1', bookingDate: '2026-12-28', startTime: '10:00' };
+  await tellApproved(b);
+  const { docs } = d;
+  const at = (p) => docs[p];
+  const said = at('chats/c1_p1/messages/approved_b1');
+  assert.deepEqual([said.text, said.fromUid], ['approvedMsg|2026-12-28|10:00', 'p1']);
+  const thread = at('chats/c1_p1');
+  assert.deepEqual([thread.lastMessage, thread.lastMessageAuto, thread.unreadBy, thread.participantNames], [said.text, said.createdAt, ['c1'], undefined]);
+  assert.deepEqual(told, [{ event: 'booking_confirmed', bookingId: 'b1' }], 'and no "new message" beside it');
+  // Told again (a press whose answer never came): the same line, not a second one.
+  await tellApproved(b);
+  assert.equal(Object.keys(docs).filter((p) => p.includes('/messages/')).length, 1);
+  // Whatever becomes of it, she is not told that the approval failed.
+  refuse = true;
+  await tellApproved({ ...b, id: 'b2' });
+  assert.deepEqual([errors, told.at(-1)], [['tellApproved'], { event: 'booking_confirmed', bookingId: 'b2' }]);
+  refuse = false;
+  await tellApproved({ id: 'b3' });
+  await tellApproved(null);
+  assert.equal(told.filter((e) => e.bookingId === 'b3').length, 1, 'no client on it: the push alone');
+  assert.equal(Object.keys(docs).filter((p) => p.includes('/messages/')).length, 1);
+  // Every approval goes through it, and none sends its own.
+  const [bookings, chat] = [read('app/profile.tsx'), read('app/messages.tsx')];
+  for (const src of [bookings, chat]) {
+    assert.match(src, /import \{ tellApproved \} from '\.\.\/lib\/tellApproved';/);
+    assert.doesNotMatch(src, /booking_confirmed/);
+  }
+  assert.equal((chat.match(/tellApproved\(b\)/g) ?? []).length, 2, 'approved now, and approved by a press before');
+  assert.ok((bookings.match(/tellApproved\(/g) ?? []).length >= 2);
+});
