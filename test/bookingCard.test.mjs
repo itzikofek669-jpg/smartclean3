@@ -1,6 +1,7 @@
 // The booking card says the same and looks the same in the app and on the website
 // (24.12.2026): the words are the app's, the colours the website's (.status-pill in
 // its global.css).
+import { TEXT } from '../.tsbuild/textColors.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -60,7 +61,7 @@ test('…which can be read: at least 6 to 1', () => {
 // ── The card itself, drawn from the screen's own lines ──────────────────────
 const NOW = new Date('2026-12-28T09:00:00Z');   // 11:00 in Israel
 const { StatePill } = loadLib('lib/StatePill.tsx', { react: {}, 'react-native': parts(), './LanguageContext': { T: 'T' }, './statusPill': statusPill });
-const C = screenPart(cut(read('lib/LanguageContext.tsx'), 'const NORMAL_COLORS: AppColors = {', '};\n', 'the colours'), 'NORMAL_COLORS', {});
+const C = screenPart(cut(read('lib/LanguageContext.tsx'), 'const NORMAL_COLORS: AppColors = {', '};\n', 'the colours'), 'NORMAL_COLORS', { TEXT });
 const styles = screenPart([
   cut(profile, 'function createS(c: AppColors) {', '\n}\n', 'the styles'),
   cut(read('lib/LanguageContext.tsx'), 'function rtlRows<', '\n}\n', 'the rows'),
@@ -164,11 +165,11 @@ test('the chips: hours, rooms, payment, regular, and the state last, white and r
 test('a request that waits for her answer: "approve" in one green and "turn down" in a red outline, on the card, in the window and in the chat', () => {
   const c = card(job({ status: 'pending', startTime: '15:00' }), { forCleaner: true });
   assert.deepEqual(c.words, [he.chatWithClient, he.approveBookingBtn, he.rejectBtn]);
-  assert.equal(c.buttons[1].style.backgroundColor, '#16A34A');
+  assert.equal(c.buttons[1].style.backgroundColor, '#047857');
   assert.equal(c.buttons[2].style.borderColor, '#DC2626');
   for (const f of ['app/profile.tsx', 'app/messages.tsx']) {
-    const greens = [...read(f).matchAll(/backgroundColor: (?:deciding \? '#9CA3AF' : )?'(#\w+)' \}\}\s*onPress=\{\(\) => (?:decide\(true\)|handleConfirmBooking\()/g)].map((m) => m[1]);
-    assert.deepEqual(greens, ['#16A34A'], f);
+    const greens = [...read(f).matchAll(/backgroundColor: (?:deciding \? '#9CA3AF' : )?(C\.greenText|TEXT\.green) \}\}\s*onPress=\{\(\) => (?:decide\(true\)|handleConfirmBooking\()/g)].map((m) => m[1]);
+    assert.equal(greens.length, 1, f);
   }
   for (const L of LANGS) assert.ok(translations[L].rejectBtn, L);
 });

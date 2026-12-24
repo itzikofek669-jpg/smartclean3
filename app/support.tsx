@@ -23,6 +23,7 @@ import { useRouter } from 'expo-router';
 import { useLanguage, T, rtlRows } from '../lib/LanguageContext';
 import { TAB_BAR_CONTENT_HEIGHT } from '../lib/BottomTabBar';
 import { BTN_SM } from '../lib/buttonStyles';
+import { TEXT } from '../lib/textColors';
 
 // ─── Palette ──────────────────────────────────────────────────────────────────
 const C_DEFAULT = {
@@ -33,7 +34,7 @@ const C_DEFAULT = {
   blueDark:  '#1E3A8A',
   blueLight: '#EFF6FF',
   text:      '#1A1A2E',
-  sub:       '#6B7280',
+  sub:       TEXT.grey,
   border:    '#E5E7EB',
   white:     '#FFFFFF',
   green:     '#10B981',

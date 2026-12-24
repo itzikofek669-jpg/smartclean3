@@ -204,6 +204,7 @@ import { useStickToEnd } from '../lib/useStickToEnd';
 import { ROOMS, ROOM_HOURS, FORM_HOURS, formHours, formRooms, roomsApply, roomsField, roomsOf, roomsWords, type Rooms } from '../lib/rooms';
 import { rememberRooms, useHomeRooms } from '../lib/homeRooms';
 import { awaitingState, payWaysOf } from '../lib/payWays';
+import { TEXT } from '../lib/textColors';
 
 /** A town in the screen's language, by its one name (lib/townName) — own keys only, so typed text such as
  *  "__proto__" can't come back as an object and crash the render (review 26.11.2026). */
@@ -224,24 +225,6 @@ function townTyped(line: string): { head: string; tail: string } {
 
 const W = Dimensions.get('window').width;
 const H = Dimensions.get('window').height;
-
-// Default palette (used as fallback in module-level contexts)
-const C_DEFAULT = {
-  blue:       '#185FA5',
-  blueDark:   '#0D4F96',
-  blueLight:  '#E6F1FB',
-  bluePale:   '#E8F2FC',
-  blueBorder: '#B5D4F4',
-  textDark:   '#042C53',
-  textMid:    '#378ADD',
-  textSub:    '#6B9DC2',
-  gold:       '#F59E0B',
-  green:      '#10B981',
-  greenBg:    '#D1FAE5',
-  white:      '#FFFFFF',
-  grayBg:     '#F1F5F9',
-  grayBorder: '#E2EAF3',
-};
 
 const REGION_DEFAULTS: Record<string, { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number }> = {
   all:    { latitude: 31.8,  longitude: 34.9,  latitudeDelta: 4.0, longitudeDelta: 4.0 },
@@ -1680,7 +1663,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
                 </View>
               ) : (
                 <View style={[s.phonePill, { backgroundColor: '#F1F5F9', borderColor: '#CBD5E1' }]}>
-                  <T style={[s.phonePillText, { color: '#94A3B8' }]}>{t.phoneHiddenLabel}</T>
+                  <T style={[s.phonePillText, { color: TEXT.grey }]}>{t.phoneHiddenLabel}</T>
                 </View>
               )}
             </View>
@@ -1839,7 +1822,7 @@ function Toast({ msg, visible, type = 'success' }: { msg: string; visible: boole
     }
   }, [visible]);
 
-  const bg = type === 'error' ? '#EF4444' : type === 'info' ? '#2563EB' : '#10B981';
+  const bg = type === 'error' ? '#EF4444' : type === 'info' ? '#2563EB' : TEXT.green;
 
   return (
     <Animated.View
@@ -2007,7 +1990,7 @@ function CalendarPicker({ visible, value, onChange, onClose, minDate }: {
             <View style={{ flexDirection: 'row-reverse', marginBottom:6 }}>
               {((t as any).dayNamesShort as string[]).map((d, i) => (
                 <View key={i} style={{ flex:1, alignItems:'center' }}>
-                  <T style={{ fontSize:12, fontWeight:'700', color:'#94A3B8' }}>{d}</T>
+                  <T style={{ fontSize:12, fontWeight:'700', color: TEXT.grey }}>{d}</T>
                 </View>
               ))}
             </View>
@@ -2041,7 +2024,7 @@ function CalendarPicker({ visible, value, onChange, onClose, minDate }: {
             {/* Close */}
             <TouchableOpacity onPress={onClose}
               style={{ ...BTN, marginTop:14, backgroundColor:'#F1F5F9' }}>
-              <T style={{ color:'#64748B', fontWeight:'700', textAlign: 'center' }}>{t.closeBtn}</T>
+              <T style={{ color: TEXT.grey, fontWeight:'700', textAlign: 'center' }}>{t.closeBtn}</T>
             </TouchableOpacity>
         </View>
       </View>
@@ -2737,7 +2720,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
               </T>
             </View>
           )}
-          <TouchableOpacity disabled={busy || photoBusy} onPress={pressPublish} style={{ ...BTN, backgroundColor: !busy && !photoBusy ? C.green : C.grayBorder }}>
+          <TouchableOpacity disabled={busy || photoBusy} onPress={pressPublish} style={{ ...BTN, backgroundColor: !busy && !photoBusy ? C.greenText : C.grayBorder }}>
             <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{busy ? '…' : editJob?.id ? `${(t as any).saveChangesBtn ?? 'שמור שינויים'}` : `${(t as any).postJobBtn ?? 'פרסם עבודה'}`}</T>
           </TouchableOpacity>
         </View>
@@ -2881,7 +2864,7 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
               load === 'failed' ? <ListNotLoaded onAgain={onAgain} /> : (
               <View style={{ alignItems: 'center', paddingVertical: 16 }}>
                 {load === 'wait' ? <ActivityIndicator color={accentColor} /> : (
-                <T style={{ fontSize: 13, color: '#9CA3AF', textAlign: 'center' }}>
+                <T style={{ fontSize: 13, color: TEXT.grey, textAlign: 'center' }}>
                   {trNow('chatEmptyHint')}
                 </T>
                 )}
@@ -2967,7 +2950,7 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
                 placeholder={t.chatInputPh}
                 value={text}
                 onChangeText={onChangeText}
-                placeholderTextColor="#9CA3AF"
+                placeholderTextColor={TEXT.grey}
                 textAlign={isRtlNow() ? 'right' : 'left'}
                 onSubmitEditing={onSend}
                 returnKeyType="send"
@@ -3993,7 +3976,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               disabled={cancellingBooking || !!sending}
               accessibilityState={{ disabled: cancellingBooking || !!sending }}
             >
-              <T style={{ fontSize: 15, fontWeight: '800', color: cancellingBooking || sending ? '#64748B' : '#DC2626', textAlign: 'center' }}>
+              <T style={{ fontSize: 15, fontWeight: '800', color: cancellingBooking || sending ? TEXT.grey : '#DC2626', textAlign: 'center' }}>
                 {cancellingBooking ? t.cancellingText : t.cancelBookingBtn}
               </T>
             </TouchableOpacity>
@@ -4048,7 +4031,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               <View style={{ height: 1, backgroundColor: '#D1FAE5' }} />
               <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
                 <T style={{ fontSize: 13, color: '#6B7280' }}>{t.totalLabel}</T>
-                <T style={{ fontSize: 17, fontWeight: '900', color: '#059669' }}>₪{bookedDetails.total}{bookedDetails.perVisit ? ` ${trNow('serPerVisit')}` : ''}</T>
+                <T style={{ fontSize: 17, fontWeight: '900', color: TEXT.green }}>₪{bookedDetails.total}{bookedDetails.perVisit ? ` ${trNow('serPerVisit')}` : ''}</T>
               </View>
             </View>
 
@@ -4946,7 +4929,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
                 <T style={{ fontSize: fs(12), fontWeight: '800', color: '#fff', textAlign: 'center' }} numberOfLines={1}>{(t as any).bookLaterBtn ?? 'הזמנה למועד אחר'}</T>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).closeBtn ?? 'סגור'} onPress={() => setBusyNote(false)} hitSlop={8} style={{ paddingHorizontal: 2 }}>
-                <T style={{ fontSize: fs(13), color: '#7A93B3', textAlign: 'center' }}>✕</T>
+                <T style={{ fontSize: fs(13), color: TEXT.lightBlue, textAlign: 'center' }}>✕</T>
               </TouchableOpacity>
             </View>
           )}
@@ -9429,7 +9412,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   });
   // `rest`: the chip's own colour while not chosen — purple for today and
   // tomorrow (an urgent request), blue for another date (the board).
-  const whenChipText = (on: boolean, off: boolean, rest: string) => ({ fontSize: 16, fontWeight: '800' as const, color: on ? '#fff' : off ? '#64748B' : rest, textAlign: 'center' as const, alignSelf: 'stretch' as const });
+  const whenChipText = (on: boolean, off: boolean, rest: string) => ({ fontSize: 16, fontWeight: '800' as const, color: on ? '#fff' : off ? TEXT.grey : rest, textAlign: 'center' as const, alignSelf: 'stretch' as const });
   const whenIsTodayChip = whenOn && whenUrgent && whenPick?.ymd === whenTodayYmd;
   const whenIsTomorrowChip = whenOn && whenUrgent && whenPick?.ymd === whenTomorrowYmd;
   const whenHourValues = whenRange ? Array.from({ length: whenRange.hi - whenRange.lo + 1 }, (_, i) => whenRange.lo + i) : [whenHour];
@@ -9859,7 +9842,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           {/* באנר הזמנה חדשה — מופיע רק כשמגיעה הזמנה בזמן שהמנקה מחובר */}
           {myRole === 'cleaner' && newBookingFlash && (
             <TouchableOpacity
-              style={{ backgroundColor: '#059669', borderRadius: 14, padding: 14, marginBottom: 8, flexDirection: 'row-reverse', alignItems: 'center', gap: 10, elevation: 6, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } }}
+              style={{ backgroundColor: TEXT.green, borderRadius: 14, padding: 14, marginBottom: 8, flexDirection: 'row-reverse', alignItems: 'center', gap: 10, elevation: 6, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } }}
               onPress={() => { setNewBookingFlash(false); router.push({ pathname: '/profile', params: { tab: 'bookings', confirmBookingId: newBookingId } }); }}
               activeOpacity={0.88}
             >
@@ -10710,7 +10693,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             })()}
             <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
               <TouchableOpacity
-                style={{ ...BTN, flex: 1, backgroundColor: '#10B981' }}
+                style={{ ...BTN, flex: 1, backgroundColor: C.greenText }}
                 onPress={() => { const id = urgentPopupReq?.id; setUrgentPopupReq(null); if (id) router.push({ pathname: '/profile', params: { tab: 'urgent', acceptReqId: id } }); }}
               >
                 <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{trNow('enterChatApprove')}</T>
@@ -10755,7 +10738,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             })()}
             <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
               <TouchableOpacity
-                style={{ ...BTN, flex: 1, backgroundColor: '#10B981' }}
+                style={{ ...BTN, flex: 1, backgroundColor: C.greenText }}
                 onPress={() => { const id = newBookingModal?.id; setNewBookingModal(null); markPendingSeen(); if (id) router.push({ pathname: '/profile', params: { tab: 'bookings', confirmBookingId: id } }); }}
               >
                 <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{`${trNow('enterChatApprove')}`}</T>
@@ -10857,7 +10840,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               style={{ paddingVertical: 10, width: '100%', alignItems: 'center' }}
               onPress={() => setConfirmedPopup(null)}
             >
-              <Text style={{ fontSize: 14, color: '#9CA3AF', fontWeight: '600' }}>{t.closeBtn || 'סגור'}</Text>
+              <Text style={{ fontSize: 14, color: TEXT.grey, fontWeight: '600' }}>{t.closeBtn || 'סגור'}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -11029,7 +11012,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 style={{ paddingVertical: 10, width: '100%', alignItems: 'center' }}
                 onPress={closeCancelledPopup}
               >
-                <Text style={{ fontSize: 14, color: '#9CA3AF', fontWeight: '600' }}>{t.closeBtn || 'סגור'}</Text>
+                <Text style={{ fontSize: 14, color: TEXT.grey, fontWeight: '600' }}>{t.closeBtn || 'סגור'}</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -11131,7 +11114,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                   </TouchableOpacity>
                 )}
                 <TouchableOpacity
-                  style={{ ...BTN, backgroundColor: C.green, paddingHorizontal: 36, marginTop: 6 }}
+                  style={{ ...BTN, backgroundColor: C.greenText, paddingHorizontal: 36, marginTop: 6 }}
                   onPress={() => { setUrgentOpen(false); setUrgentFoundName(''); setUrgentRequestId(null); setUrgentAddress(''); setUrgentServiceTypes([]); setUrgentRooms(undefined); setUrgentServiceDropOpen(false); setUrgentPhotos([]); setUrgentNotes(''); }}
                 >
                   <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>{t.closeBtn}</T>
@@ -11477,7 +11460,7 @@ function createS(c: AppColors) {
   jobFactText:      { fontSize: 12.5, fontWeight: '600', color: c.blue, lineHeight: 16 },
   jobNote:          { fontSize: 13, color: c.textSub, textAlign: 'right', lineHeight: 19 },
   jobBtn:           { ...BTN_SM, flex: 1, paddingHorizontal: 6 },
-  jobBtnPrimary:    { backgroundColor: c.green },
+  jobBtnPrimary:    { backgroundColor: c.greenText },
   jobBtnPrimaryText:{ color: '#fff', fontWeight: '800', fontSize: 13, textAlign: 'center' },
   jobBtnGhost:      { backgroundColor: c.white, borderWidth: 1.5, borderColor: c.blueBorder },
   jobBtnGhostText:  { color: c.blue, fontWeight: '800', fontSize: 13, textAlign: 'center' },
@@ -11517,7 +11500,7 @@ function createS(c: AppColors) {
   // As wide as the button, not as the word: in a box of the word's own width
   // "הזמן" was shrunk on one Samsung (lib/PlainText.tsx).
   actionBtnText:     { alignSelf: 'stretch', fontSize: 13, fontWeight: '800', color: c.blue, textAlign: 'center' },
-  actionBtnPrimary:  { ...BTN_SM, flex: 1, backgroundColor: c.green, paddingHorizontal: 4 },
+  actionBtnPrimary:  { ...BTN_SM, flex: 1, backgroundColor: c.greenText, paddingHorizontal: 4 },
   actionBtnPrimaryText: { alignSelf: 'stretch', fontSize: 13, fontWeight: '800', color: c.white, textAlign: 'center' },
   // Every header button: one size and shape (Ofek, 30.11.2026). minHeight, not
   // height: a label that needs two lines (a narrow screen, Russian) grows its
@@ -11589,11 +11572,11 @@ function createS(c: AppColors) {
   footerChat:   { ...BTN, flex: 1, backgroundColor: c.blueLight, borderWidth: 1, borderColor: c.blueBorder },
   footerChatText: { fontSize: 15, fontWeight: '800', color: c.blue, textAlign: 'center' },
   // Green, like "take the job": the one action each screen is there for.
-  footerBook:   { ...BTN, flex: 2, backgroundColor: c.green },
+  footerBook:   { ...BTN, flex: 2, backgroundColor: c.greenText },
   footerBookText: { fontSize: 15, fontWeight: '800', color: c.white, textAlign: 'center' },
   availBadge:   { backgroundColor: c.greenBg, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6 },
   availBadgeOff:{ backgroundColor: 'rgba(255,255,255,0.15)' },
-  availBadgeText: { fontSize: 12, fontWeight: '700', color: c.green },
+  availBadgeText: { fontSize: 12, fontWeight: '700', color: c.greenText },
   ratingBigCard: { backgroundColor: c.white, borderRadius: 16, padding: 20, alignItems: 'center', gap: 8, borderWidth: 1, borderColor: c.blueBorder },
   ratingBigNum:  { fontSize: 48, fontWeight: '900', color: c.textDark },
   ratingBigCount:{ fontSize: 13, color: c.textSub },

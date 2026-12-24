@@ -349,7 +349,7 @@ function createS(c: AppColors) {
     // Insurance card
     insuranceCard:        { backgroundColor: '#EFF6FF', borderRadius: 14, padding: 16, borderWidth: 1.5, borderColor: '#BFDBFE', alignItems: 'center' },
     insuranceCardTitle:   { fontSize: 15, fontWeight: '800', color: '#1E3A8A', marginBottom: 4, textAlign: 'center' },
-    insuranceCardSub:     { fontSize: 13, color: '#3B82F6', marginBottom: 14, lineHeight: 20, textAlign: 'center' },
+    insuranceCardSub:     { fontSize: 13, color: '#1D4ED8', marginBottom: 14, lineHeight: 20, textAlign: 'center' },
     insuranceBtnLarge:    { ...BTN, backgroundColor: '#2563EB', width: '100%' },
     insuranceBtnLargeText:{ fontSize: 15, fontWeight: '800', color: '#FFFFFF', textAlign: 'center' },
     areaBtnActive:    { backgroundColor: c.blue, borderColor: c.blue },
@@ -3444,7 +3444,7 @@ export default function ProfileScreen() {
               {b.startedAt && b.finishedAt && !stampEarly(b, b.startedAt) && (
                 <View style={[s.timeChip, { backgroundColor: C.greenBg }]}>
                   <T style={s.timeChipLabel}>{t.durationLabel}</T>
-                  <T style={[s.timeChipVal, { color: C.green }]}>{calcDuration(b.startedAt, b.finishedAt)}</T>
+                  <T style={[s.timeChipVal, { color: C.greenText }]}>{calcDuration(b.startedAt, b.finishedAt)}</T>
                 </View>
               )}
             </View>
@@ -3583,7 +3583,7 @@ export default function ProfileScreen() {
             )}
 
             {/* ─── הזמנה שממתינה להחלטה שלי — קודם מאשרים ─── */}
-            {forCleaner && awaitsMyApproval(b, uid) && cardBtn(t.approveBookingBtn, () => setPendingConfirmBooking(b), { backgroundColor: '#16A34A' })}
+            {forCleaner && awaitsMyApproval(b, uid) && cardBtn(t.approveBookingBtn, () => setPendingConfirmBooking(b), { backgroundColor: C.greenText })}
 
             {/* Cleaner action buttons — רק אחרי אישור.
                 "בדרך" ו"התחל ניקיון" כתבו onway/active ישירות מ-pending, כלומר
@@ -3613,7 +3613,7 @@ export default function ProfileScreen() {
                   ],
                 );
               },
-              notYet ? s.cardBtnNotYet : { backgroundColor: C.green }, notYet ? s.cardBtnNotYetText : undefined, notYet,
+              notYet ? s.cardBtnNotYet : { backgroundColor: C.greenText }, notYet ? s.cardBtnNotYetText : undefined, notYet,
             )}
             {/* The short label, as on the site: the long one takes two lines at this size.
                 "Not started", and not "cancel", which reads as calling the job off (24.12.2026). */}
@@ -3968,7 +3968,7 @@ export default function ProfileScreen() {
                   return (
                 <View style={{ flexDirection: 'row-reverse', gap: 10, paddingHorizontal: 12, paddingTop: 10, paddingBottom: keyboardOpen ? 8 : insets.bottom + 10, backgroundColor: C.white, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
                   <TouchableOpacity
-                    style={{ ...BTN, flex: 1, backgroundColor: '#16A34A' }}
+                    style={{ ...BTN, flex: 1, backgroundColor: C.greenText }}
                     onPress={() => handleConfirmBooking(pendingConfirmBooking)}
                   >
                     <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>
@@ -4343,7 +4343,7 @@ export default function ProfileScreen() {
               <View style={{ backgroundColor: hasPushToken ? '#ECFDF5' : '#FEF2F2', borderRadius: 16, borderWidth: 1.5, borderColor: hasPushToken ? '#6EE7B7' : '#FCA5A5', padding: 14, marginBottom: 16 }}>
                 <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                   <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark }}>{t.notifSectionTitle}</T>
-                  <T style={{ fontSize: 13, fontWeight: '800', color: hasPushToken ? '#059669' : '#DC2626' }}>{hasPushToken ? t.notifStatusOn : t.notifStatusOff}</T>
+                  <T style={{ fontSize: 13, fontWeight: '800', color: hasPushToken ? C.greenText : '#DC2626' }}>{hasPushToken ? t.notifStatusOn : t.notifStatusOff}</T>
                 </View>
                 <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', marginBottom: 4 }}>{t.notifHint}</T>
                 {/* Off still lets a cancelled booking through (30.11.2026). */}
@@ -4351,7 +4351,7 @@ export default function ProfileScreen() {
                 {/* Two buttons, on and off (Ofek, 29.11.2026): the one in force is
                     filled, the other is the one to press. */}
                 <SegPair
-                  first={{ label: (t as any).notifOnBtn ?? 'הפעלה', on: hasPushToken === true, color: '#10B981' }}
+                  first={{ label: (t as any).notifOnBtn ?? 'הפעלה', on: hasPushToken === true, color: C.greenText }}
                   second={{ label: (t as any).notifOffBtn ?? 'כיבוי', on: hasPushToken === false, color: '#EF4444' }}
                   busy={pushToggleLoading}
                   onPress={(first) => { if (first !== hasPushToken) handleTogglePush(); }}
@@ -4362,11 +4362,11 @@ export default function ProfileScreen() {
                   <View style={{ height: 1, backgroundColor: hasPushToken ? '#A7F3D0' : '#FECACA', marginVertical: 12 }} />
                   <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                     <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, flexShrink: 1, textAlign: 'right' }}>{(t as any).offHoursTitle}</T>
-                    <T style={{ fontSize: 13, fontWeight: '800', color: pushOffHours ? '#059669' : '#475569' }}>{pushOffHours ? (t as any).offHoursOn : (t as any).offHoursOff}</T>
+                    <T style={{ fontSize: 13, fontWeight: '800', color: pushOffHours ? C.greenText : '#475569' }}>{pushOffHours ? (t as any).offHoursOn : (t as any).offHoursOff}</T>
                   </View>
                   <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', marginBottom: 12, lineHeight: 18 }}>{(t as any).offHoursHint}</T>
                   <SegPair
-                    first={{ label: (t as any).offHoursAllow ?? 'אישור', on: pushOffHours === true, color: '#10B981' }}
+                    first={{ label: (t as any).offHoursAllow ?? 'אישור', on: pushOffHours === true, color: C.greenText }}
                     second={{ label: (t as any).offHoursDeny ?? 'ביטול', on: pushOffHours === false, color: '#475569' }}
                     busy={offHoursSaving}
                     onPress={(first) => setOffHours(first)}
@@ -4381,7 +4381,7 @@ export default function ProfileScreen() {
                 <View style={{ height: 1, backgroundColor: hasPushToken ? '#A7F3D0' : '#FECACA', marginVertical: 12 }} />
                 <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                   <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark }}>{(t as any).calSectionTitle ?? 'סנכרון עם היומן'}</T>
-                  <T style={{ fontSize: 13, fontWeight: '800', color: calGranted ? '#059669' : '#DC2626' }}>
+                  <T style={{ fontSize: 13, fontWeight: '800', color: calGranted ? C.greenText : '#DC2626' }}>
                     {calGranted ? ((t as any).notifStatusOn ?? 'מופעל') : ((t as any).notifStatusOff ?? 'כבוי')}
                   </T>
                 </View>
@@ -4392,7 +4392,7 @@ export default function ProfileScreen() {
                   <TouchableOpacity
                     onPress={handleEnableCalendar}
                     disabled={calToggleLoading}
-                    style={{ ...BTN, backgroundColor: '#10B981', opacity: calToggleLoading ? 0.6 : 1 }}
+                    style={{ ...BTN, backgroundColor: C.greenText, opacity: calToggleLoading ? 0.6 : 1 }}
                   >
                     {calToggleLoading
                       ? <ActivityIndicator size="small" color="#fff" />
@@ -4439,7 +4439,7 @@ export default function ProfileScreen() {
                           <T style={{ fontSize: 16, fontWeight: '900', color: '#4C1D95' }}>{t.urgentCardTitle}</T>
                           <View style={{ alignItems: 'flex-end', gap: 2 }}>
                             <T style={{ fontSize: 11, color: '#6D28D9', fontWeight: '700' }}>{durationText(expiresIn)}</T>
-                            {receivedAt ? <T style={{ fontSize: 10, color: '#9CA3AF' }}>{t.receivedAtLabel}{receivedAt}</T> : null}
+                            {receivedAt ? <T style={{ fontSize: 10, color: '#475569' }}>{t.receivedAtLabel}{receivedAt}</T> : null}
                           </View>
                         </View>
                         <T style={{ fontSize: 14, color: C.textDark, fontWeight: '700' }}>{req.clientName || t.clientWord}</T>
@@ -4457,7 +4457,7 @@ export default function ProfileScreen() {
                           {req.paymentMethod === 'cash' ? t.payCash : req.paymentMethod === 'bit' ? t.payBit : req.paymentMethod === 'paybox' ? t.payPaybox : req.paymentMethod === 'bank' ? t.payBank : req.paymentMethod === 'card' ? t.payCard : req.paymentMethod}
                         </T>
                         <TouchableOpacity
-                          style={{ ...BTN, backgroundColor: '#10B981', marginTop: 4 }}
+                          style={{ ...BTN, backgroundColor: C.greenText, marginTop: 4 }}
                           onPress={() => handleAcceptUrgent(req)}
                         >
                           <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{t.urgentAcceptBtn}</T>
@@ -4910,7 +4910,7 @@ export default function ProfileScreen() {
               </View>
               {insuranceSent ? (
                 <View style={{ alignItems: 'center', paddingVertical: 24, gap: 12 }}>
-                  <T style={{ fontSize: 16, fontWeight: '700', color: C.green, textAlign: 'center' }}>{t.insuranceSentMsg}</T>
+                  <T style={{ fontSize: 16, fontWeight: '700', color: C.greenText, textAlign: 'center' }}>{t.insuranceSentMsg}</T>
                   <TouchableOpacity style={[s.insuranceBtnLarge, { marginTop: 8 }]} onPress={() => setInsuranceOpen(false)}>
                     <T style={s.insuranceBtnLargeText}>{t.closeBtn}</T>
                   </TouchableOpacity>
@@ -5517,11 +5517,11 @@ function TranslateSetting() {
     <View style={{ backgroundColor: C.white, borderRadius: 16, borderWidth: 1.5, borderColor: C.grayBorder, padding: 14, marginBottom: 16 }}>
       <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
         <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, flexShrink: 1, textAlign: 'right' }}>{t.trTitle}</T>
-        <T style={{ fontSize: 13, fontWeight: '800', color: agreed ? '#059669' : '#475569' }}>{agreed ? t.notifStatusOn : t.notifStatusOff}</T>
+        <T style={{ fontSize: 13, fontWeight: '800', color: agreed ? C.greenText : '#475569' }}>{agreed ? t.notifStatusOn : t.notifStatusOff}</T>
       </View>
       <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', marginBottom: 12, lineHeight: 18 }}>{t.trHint}</T>
       <SegPair
-        first={{ label: t.notifOnBtn, on: agreed, color: '#10B981' }}
+        first={{ label: t.notifOnBtn, on: agreed, color: C.greenText }}
         second={{ label: t.notifOffBtn, on: !agreed, color: '#475569' }}
         busy={false}
         onPress={choose}

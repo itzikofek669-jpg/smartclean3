@@ -68,6 +68,8 @@ export const SHARED = [
   { name: 'townName',       app: 'lib/townName.ts',       web: 'src/lib/townName.ts' },
   // …and where one is that the towns table does not list.
   { name: 'townPoints',     app: 'lib/townPoints.ts',     web: 'src/lib/townPoints.ts' },
+  // The colours of words that were too pale (24.12.2026).
+  { name: 'textColors',     app: 'lib/textColors.ts',     web: 'src/lib/textColors.ts' },
   { name: 'jobSearch',      app: 'lib/jobSearch.ts',      web: 'src/lib/jobSearch.ts' },
   { name: 'search',         app: 'lib/search.ts',         web: 'src/lib/search.ts' },
   { name: 'terms',          app: 'lib/terms.ts',          web: 'src/lib/terms.ts' },

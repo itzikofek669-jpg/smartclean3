@@ -103,7 +103,7 @@ test('the "when" card is a filled blue card with white chips', () => {
   assert.ok(!/C\.(textDark|textSub|blueBorder|grayBorder|grayBg|blue)\b/.test(card), 'no palette colour on the blue');
   const chips = between('const whenChipStyle = ', 'const whenIsTodayChip');
   assert.match(chips, /backgroundColor: on \? '#7C3AED' : off \? 'rgba\(255,255,255,0\.55\)' : '#FFFFFF'/);
-  assert.match(chips, /color: on \? '#fff' : off \? '#64748B' : rest/);
+  assert.match(chips, /color: on \? '#fff' : off \? TEXT\.grey : rest/);
   assert.ok(!/C\./.test(chips), 'fixed colours only');
   assert.match(card, /whenChipText\(whenIsTodayChip, !whenTodayUrgentOpen, '#7C3AED'\)/, 'today purple');
   assert.match(card, /whenChipText\(whenIsTomorrowChip, false, '#7C3AED'\)/, 'tomorrow purple');

@@ -6,6 +6,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLanguage, TextScale, HC, T } from './LanguageContext';
 import { BTN, BTN_SM } from './buttonStyles';
+import { TEXT } from './textColors';
 
 interface Props {
   visible: boolean;
@@ -20,7 +21,7 @@ export default function AccessibilityModal({ visible, onClose }: Props) {
   const bg    = highContrast ? HC.card    : '#FFFFFF';
   const bgRow = highContrast ? HC.bg      : '#F8FAFC';
   const txt   = highContrast ? HC.text    : '#1E3A5F';
-  const sub   = highContrast ? HC.sub     : '#64748B';
+  const sub   = highContrast ? HC.sub     : TEXT.grey;
   const blue  = highContrast ? HC.blue    : '#2563EB';
   const border= highContrast ? HC.border  : '#E2EAF3';
 

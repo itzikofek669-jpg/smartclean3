@@ -18,6 +18,7 @@ import { MAP_STYLE_LIGHT, MAP_STYLE_DARK } from '../lib/mapStyle';
 import { trNow, trLang, isRtlNow } from '../lib/trNow';
 import { BTN } from '../lib/buttonStyles';
 import { createS, JobMapMarker, cityShown } from './home';
+import { TEXT } from '../lib/textColors';
 
 // "נותן שירות?" on the visitor's home (Ofek, 22.12.2026, as on the website's
 // /providers): a sample of the providers' own home — the board of cleanings
@@ -214,7 +215,7 @@ export default function ProvidersPreview() {
         <View accessibilityViewIsModal style={{ width: '100%', maxWidth: 560, maxHeight: winH - insets.top - BADGE_ROOM - insets.bottom - 16, backgroundColor: '#FFFFFF', borderRadius: 24, overflow: 'hidden' }}>
           <ScrollView contentContainerStyle={{ paddingTop: 24, paddingHorizontal: 20, paddingBottom: 20 }}>
             <T accessibilityRole="header" style={{ fontSize: 22, fontWeight: '900', color: '#264A6E', textAlign: 'center' }}>{tw.provJoinTitle ?? 'הרשמה כנותן שירות'}</T>
-            <T style={{ fontSize: 15, fontWeight: '700', color: '#5B8DB8', textAlign: 'center', marginTop: 6, marginBottom: 16 }}>{tw.provJoinSub ?? 'למה כדאי להירשם'}</T>
+            <T style={{ fontSize: 15, fontWeight: '700', color: TEXT.lightBlue, textAlign: 'center', marginTop: 6, marginBottom: 16 }}>{tw.provJoinSub ?? 'למה כדאי להירשם'}</T>
             <View style={{ gap: 14, marginBottom: 16 }}>
               {why.map(w => (
                 <View key={w.icon} style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 14 }}>

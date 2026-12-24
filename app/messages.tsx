@@ -64,6 +64,7 @@ import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
 import { ChatField } from '../lib/ChatField';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
+import { TEXT } from '../lib/textColors';
 
 
 function createCS(c: AppColors) {
@@ -104,7 +105,7 @@ function createS(c: AppColors) {
     // ה-✕ שמסתיר שיחה. שקט, כי כל שאר השורה פותחת אותה — הוא לא אמור
     // להתחרות בשם ובשורה האחרונה. כמו באתר (.conv-del).
     convDel:     { ...BTN_SM, minWidth: 56, backgroundColor: '#F3F6FA' },
-    convDelText: { color: '#7C93AB', fontSize: 13, fontWeight: '800' },
+    convDelText: { color: TEXT.lightBlue, fontSize: 13, fontWeight: '800' },
   });
 }
 
@@ -622,7 +623,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
                   disabled={deciding}
                   accessibilityRole="button"
                   accessibilityLabel={t.approveBookingBtn}
-                  style={{ ...BTN, flex: 1, backgroundColor: deciding ? '#9CA3AF' : '#16A34A' }}
+                  style={{ ...BTN, flex: 1, backgroundColor: deciding ? '#9CA3AF' : TEXT.green }}
                   onPress={() => decide(true)}
                 >
                   <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{pendingSeries ? trNow('serApproveBtn') : t.approveBookingBtn}</T>
@@ -745,9 +746,9 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
           {msgSelecting ? (
             <View style={[cs.inputRow, { justifyContent: 'space-between', backgroundColor: '#FEF2F2', borderColor: '#FCA5A5' }]}>
               <TouchableOpacity onPress={cancelSelection} style={{ ...BTN_SM, paddingHorizontal: 16, backgroundColor: '#fff', borderWidth: 1, borderColor: '#FCA5A5' }}>
-                <T style={{ color: '#64748B', fontWeight: '800', fontSize: 13, textAlign: 'center' }}>{t.cancel}</T>
+                <T style={{ color: TEXT.grey, fontWeight: '800', fontSize: 13, textAlign: 'center' }}>{t.cancel}</T>
               </TouchableOpacity>
-              <T style={{ color: '#64748B', fontSize: 13, fontWeight: '600' }}>
+              <T style={{ color: TEXT.grey, fontSize: 13, fontWeight: '600' }}>
                 {selectedMsgs.size > 0 ? t.msgsSelected.replace('{n}', String(selectedMsgs.size)) : t.tapToSelectMsg}
               </T>
               <TouchableOpacity
@@ -1042,7 +1043,7 @@ export default function MessagesScreen() {
                   {selectedConvs.size === conversations.length ? t.deselectAll : t.selectAll}
                 </T>
               </TouchableOpacity>
-              <T style={{ color: '#64748B', fontSize: 12 }}>{t.longPressSelect}</T>
+              <T style={{ color: TEXT.grey, fontSize: 12 }}>{t.longPressSelect}</T>
             </View>
           )}
 

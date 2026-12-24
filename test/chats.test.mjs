@@ -9,6 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { TEXT } from '../.tsbuild/textColors.mjs';
 import * as listLoad from '../.tsbuild/listLoad.mjs';
 import { bubbleTime } from '../.tsbuild/bubbleTime.mjs';
 import { chatNameOf } from '../.tsbuild/chatName.mjs';
@@ -361,6 +362,7 @@ function bookingChat(props) {
   const src = cut(home, 'function InlineBookingChat({', '\n}\n', 'the chat of the booking');
   const plays = [];
   const rig = mount((hooks) => screenPart(src, 'InlineBookingChat', {
+    TEXT,
     ...hooks, ...Object.fromEntries(['T', 'View', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ListNotLoaded', 'ChatPhotoViewer'].map((k) => [k, k])),
     useLanguage: () => ({ t: he, isRTL: true }), useStickToEnd: () => ({}), useVoicePlayer: (id) => ({ playingId: plays.at(-1) ?? null, play: (m, k) => plays.push(k), id }),
     trNow, trLang: () => 'he', isRtlNow: () => true, chatLine, chatImageUri: (m) => m.imageBase64, CHAT_BTN: {}, CHAT_FIELD_RADIUS: 1, CHAT_TIME_ON_COLOR: {}, TRANSLATE_LAST: 5,

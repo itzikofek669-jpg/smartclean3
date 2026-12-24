@@ -33,7 +33,7 @@ export function ChatWaiting({ pending, createdAt, style }: { pending: boolean; c
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const waits = useWaitsToSend(pending === true, typeof createdAt === 'string' ? createdAt : undefined);
   if (!waits) return null;
-  return <T style={[{ fontSize: 11, lineHeight: 16, fontWeight: '700', color: '#64748B', marginTop: 2 }, style]}>{trNow('chatWaiting')}</T>;
+  return <T style={[{ fontSize: 11, lineHeight: 16, fontWeight: '700', color: '#475569', marginTop: 2 }, style]}>{trNow('chatWaiting')}</T>;
 }
 
 type ChatSnap = { docChanges: () => { type: string; doc: { data: () => any } }[] };
