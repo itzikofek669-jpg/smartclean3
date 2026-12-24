@@ -153,6 +153,10 @@ export function toStatus(b: Row, write: Row): Decide {
       return write;
     }
     const step = changeStep(live, b.status, String(write.status));
+    // Approved, but for another hour: the client said yes to the one she offered a
+    // moment before (24.12.2026). Not to be told of as approved at the first one.
+    if (step === 'done' && write.status === 'confirmed' && b.bookingDate
+      && (live?.bookingDate !== b.bookingDate || live?.startTime !== b.startTime)) throw new BookingMovedError('moved');
     if (step === 'done') return null;
     if (step === 'moved' || (live?.cleanerId ?? '') !== (b.cleanerId ?? '')) throw new BookingMovedError(live?.status);
     return write;

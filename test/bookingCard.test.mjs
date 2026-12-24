@@ -80,7 +80,7 @@ function card(b, { forCleaner = false, compact = false, lang = 'he' } = {}) {
   const tree = screenPart(DRAW, 'renderBookingCard', {
     s: styles, C, t: tr, lang, isRTL: ['he', 'ar'].includes(lang), nowMs: +NOW, uid: 'p1', StatePill, statusLabel, hoursOver: statusPill.hoursOver, saidNoShow: statusPill.saidNoShow, sidePhotosOf, T: 'T', BookingPhotos: 'BookingPhotos', ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', Image: 'Image',
     View: 'View', TouchableOpacity: 'TouchableOpacity', Pressable: 'Pressable', setActiveBookingDetail: (x) => { card.opened = x; }, ScrollView: 'ScrollView', LOCALE_MAP: { he: 'he-IL', ru: 'ru-RU' }, SERVICE_DETAIL: {}, flashId: '', calAccess: 'off', replacing: '',
-    ...bookingSlot, ...payWays, ...jobBanner, ...amounts, unansweredPast: (x) => unansweredPast(x, NOW), settleWords, awaitsMyApproval: (x, me) => bookingActions.awaitsMyApproval(x, me, NOW), canReplace: () => false,
+    ...bookingSlot, ...payWays, ...jobBanner, ...amounts, unansweredPast: (x) => unansweredPast(x, NOW), settleWords, awaitsMyApproval: (x, me) => bookingActions.awaitsMyApproval(x, me, NOW), canReplace: (x) => x.replaceable === true,
     pastAndOver: () => false, myWays: ['bit'], myPay: null, roomsTagOf: () => '3 חדרים', trLang: () => lang, isRtlNow: () => lang === 'he', addressText: (a) => a, cityOf: (_t, c) => c || '',
     trNow: (k) => tr[k] ?? k, formatDate: () => '20/12/2026', formatTime: (x) => x, calcDuration: () => '3:00', formatJobDate: () => '28/12/2026', dateOnly: (d) => new Date(d),
     navigationQuery: () => '', serviceLinesFor: () => [], canChatWithCleaner: () => true, gotMoneyLabel: () => 'got', jobDayText: () => '', overSheet: nothing,
@@ -154,6 +154,11 @@ test('the client said it did not take place: both cards say so; she can say that
   const closed = card(marked({ status: 'done', finishedAt: '2026-12-28T08:30:00Z' }), { forCleaner: true });
   assert.equal(closed.all.find((e) => e.type === StatePill).props.words, 'בוצע');
   assert.ok(contrast('#E5E7EB', '#374151') >= 6 && statusColors('noshow').bg === '#E5E7EB');
+});
+
+test('"has not answered yet" is not said under another hour that was offered', () => {
+  const ask = (reschedule) => card(job({ status: 'pending', replaceable: true, bookingDate: '2026-12-31', startTime: '10:00', reschedule })).says.includes(he.reqNoAnswer);
+  assert.deepEqual([ask(undefined), ask({ key: 'q', by: 'cleaner' }), ask({ key: 'q', by: 'client' })], [true, false, true]);
 });
 
 test('photos before and after: only pictures kept on the booking are drawn, never an address', () => {

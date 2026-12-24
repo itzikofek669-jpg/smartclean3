@@ -27,7 +27,6 @@ import { MyReviews } from '../lib/MyReviews';
 import { addressText } from '../lib/addressText';
 import { navigationQuery, wazeUrl, googleMapsUrl } from '../lib/navigate';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import DateTimePicker from '@react-native-community/datetimepicker';
 import {
   View, Text, StyleSheet, ScrollView, FlatList, TouchableOpacity,
   StatusBar, ActivityIndicator, Alert, Modal, Share, Linking,
@@ -119,7 +118,7 @@ import { isUrgentRequestLive, isUrgentRequestExpired, releasedByMe, urgentBookin
 import { rejectionUpdate, occupiesCleanerTime, awaitsMyApproval, rejectionReleasesToBoard, busyFieldsOf, isBoardJobOfferable, requestsItDeclines } from '../lib/bookingActions';
 import { cityFromAddress } from '../lib/cityFromAddress';
 import { homeAddress, homeTown } from '../lib/homeTown';
-import { bookingOrigin, replacedByEdit } from '../lib/bookingOrigin';
+import { replacedByEdit } from '../lib/bookingOrigin';
 import { bookingBusyWindow, windowsOverlap, CITY_COORDS } from '../lib/jobUtils';
 import { providerPlace, PLACE_SAY } from '../lib/phonePlace';
 import { releaseUrgentRequest } from '../lib/urgentRelease';
@@ -413,17 +412,6 @@ const CONFIRM_SENT = new Set<string>();
  * leaves it where it was.
  */
 const notTakenYet = (b: any): boolean => !!(b?.urgentUnclaimed || b?.boardUnclaimed);
-/**
- * Only a request a client sent her directly may move to another time on
- * approval (firestore.rules cleanerReschedulesOnApproval). The panel showed for
- * every pending card: on a job taken off the board the write was refused with a
- * raw permission error, and on an urgent request not yet claimed the claim went
- * through at the request's own hour — overlapping a job she already had, while
- * she believed she had moved it (audit 22.11.2026).
- */
-const canSuggestTime = (b: any): boolean =>
-  !!b && !notTakenYet(b) && !b.urgentReq && !b.urgentRequestId && bookingOrigin(b) === 'direct';
-
 const SERVICE_DETAIL: Record<string, string[]> = {
   'ניקיון רגיל': [
     'שטיפת רצפות וניגוב בכל חדרי הבית',
@@ -984,16 +972,11 @@ export default function ProfileScreen() {
   const pendingTo = String(pendingConfirmBooking?.clientUid ?? '');
   const pendingChatInput = pendingDraft.to === pendingTo ? pendingDraft.text : '';
   const setPendingChatInput = (text: string) => setPendingDraft({ to: pendingTo, text });
-  const [showPendingTimeChange,setShowPendingTimeChange] = useState(false);
-
-  const [pendingPickerDate,    setPendingPickerDate]     = useState(new Date());
-  const [showDatePicker,       setShowDatePicker]        = useState(false);
-  const [showTimePicker,       setShowTimePicker]        = useState(false);
   const pendingBits = useBitCards(pendingChatMsgs, pendingChatId);
   const pendingStick = useStickToEnd(pendingChatScrollRef, `${pendingConfirmBooking?.clientUid ?? ''}:${pendingChatMsgs.length}`);
 
   useEffect(() => {
-    if (!pendingConfirmBooking) { setShowPendingTimeChange(false); return; }
+    if (!pendingConfirmBooking) return;
     const clientUid = pendingConfirmBooking.clientUid;
     if (!uid || !clientUid) return;
     // point the shared image/voice senders at this client so the modal's
@@ -1035,26 +1018,6 @@ export default function ProfileScreen() {
       if (!overrideText) setPendingDraft(d => (d.to === clientUid && d.text.trim() ? d : { to: clientUid, text: msg }));
       Alert.alert('', trNow(notSavedText(err) || 'msgNotSent'));
     }
-  };
-
-  // The panel only writes to the client: approving is always for the day and
-  // hour the client ordered, which the button names (24.12.2026). It opens on
-  // them — it stood on the minute this screen was opened, and a provider who
-  // changed the hour alone proposed today.
-  const openTimeChange = () => {
-    if (showPendingTimeChange) { setShowPendingTimeChange(false); return; }
-    const booked = new Date(`${pendingConfirmBooking?.bookingDate}T${pendingConfirmBooking?.startTime}`);
-    setPendingPickerDate(isNaN(booked.getTime()) ? new Date() : booked);
-    setShowDatePicker(false); setShowTimePicker(false);
-    setShowPendingTimeChange(true);
-  };
-  const suggestTimeChange = async () => {
-    if (pendingPickerDate.getTime() <= Date.now()) { Alert.alert('', t.pastTimeError); return; }
-    const datePart = pendingPickerDate.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\u200F/g, '');
-    const timePart = pendingPickerDate.toLocaleTimeString(LOCALE_MAP[lang] || 'he-IL', { hour: '2-digit', minute: '2-digit' });
-    const msg = trNow('timeProposalMsg', { date: datePart, time: timePart });
-    setShowPendingTimeChange(false);
-    await sendPendingChat(msg);
   };
 
   // Edit profile modal
@@ -2663,7 +2626,6 @@ export default function ProfileScreen() {
       setIncomingBks(prev => prev.map(x => x.id === b.id ? { ...x, status: 'confirmed' } : x));
       approvedToCalendar(confirmed);
       setPendingConfirmBooking(null);
-      setShowPendingTimeChange(false);
       // אחרי אישור — חזרה לפרופיל (רשימת ההזמנות), בלי שיקפוץ מסך אישור נוסף.
       // מסמנים את כל ההזמנות הממתינות הנוכחיות כ"הוצגו" — אפשר לאשר אותן מרשימת ההזמנות.
       incomingBks.forEach((x: any) => { if (x.status === 'pending') SHOWN_PENDING.add(x.id); });
@@ -3633,7 +3595,8 @@ export default function ProfileScreen() {
           {/* A booking that is no visit of a series: "שינוי מועד", or the request waiting on it (23.12.2026). */}
           {!compact && <OneOffMove b={b} forCleaner={forCleaner} />}
 
-          {toReplace && (
+          {/* Not under another hour she has offered: that is an answer. */}
+          {toReplace && b.reschedule?.by !== 'cleaner' && (
             <T style={{ fontSize: 13, fontWeight: '700', color: C.textSub, textAlign: 'right' }}>{trNow('reqNoAnswer')}</T>
           )}
 
@@ -3841,95 +3804,12 @@ export default function ProfileScreen() {
                   </View>
                 )}
 
-                {/* ─── כפתור שינוי שעה ─── רק בהזמנה ישירה (canSuggestTime) */}
-                {canSuggestTime(pendingConfirmBooking) && (
-                <TouchableOpacity
-                  style={{ ...BTN, flexDirection: 'row-reverse', gap: 8, marginHorizontal: 12, marginTop: 10, backgroundColor: C.blue, paddingHorizontal: 18, alignSelf: 'flex-end', elevation: 3, shadowColor: C.blueDark, shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 3 } }}
-                  onPress={openTimeChange}
-                  activeOpacity={0.82}
-                >
-                  <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{t.suggestTimeBtn}</T>
-                </TouchableOpacity>
-                )}
-
-                {/* ─── פאנל שינוי שעה ─── */}
-                {showPendingTimeChange && canSuggestTime(pendingConfirmBooking) && (
-                  <View style={{ marginHorizontal: 12, marginTop: 6, backgroundColor: C.white, borderRadius: 16, padding: 14, gap: 12, borderWidth: 1.5, borderColor: C.blueBorder }}>
-                    <T style={{ fontSize: 13, fontWeight: '800', color: C.textDark, textAlign: 'center' }}>{t.altTimeForClient}</T>
-
-                    {/* בחירת תאריך */}
-                    <View style={{ gap: 4 }}>
-                      <T style={{ fontSize: 12, fontWeight: '700', color: C.textSub }}>{t.dateShort}</T>
-                      <TouchableOpacity
-                        style={{ backgroundColor: C.bg, borderRadius: 10, borderWidth: 1.5, borderColor: C.blueBorder, paddingHorizontal: 14, paddingVertical: 12, alignItems: 'center' }}
-                        onPress={() => { setShowTimePicker(false); setShowDatePicker(true); }}
-                      >
-                        <T style={{ fontSize: 15, fontWeight: '700', color: C.blue, textAlign: 'center' }}>
-                          {pendingPickerDate.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\u200F/g, '')}
-                        </T>
-                      </TouchableOpacity>
-                    </View>
-
-                    {/* לוח שנה */}
-                    {showDatePicker && (
-                      <DateTimePicker
-                        value={pendingPickerDate}
-                        mode="date"
-                        display={Platform.OS === 'ios' ? 'inline' : 'calendar'}
-                        minimumDate={new Date()}
-                        onChange={(_, date) => {
-                          if (date) {
-                            setPendingPickerDate(prev => {
-                              const d = new Date(date);
-                              d.setHours(prev.getHours(), prev.getMinutes());
-                              return d;
-                            });
-                          }
-                          if (Platform.OS === 'android') setShowDatePicker(false);
-                        }}
-                      />
-                    )}
-
-                    {/* בחירת שעה */}
-                    <View style={{ gap: 4 }}>
-                      <T style={{ fontSize: 12, fontWeight: '700', color: C.textSub }}>{t.timeShort}</T>
-                      <TouchableOpacity
-                        style={{ backgroundColor: C.bg, borderRadius: 10, borderWidth: 1.5, borderColor: C.blueBorder, paddingHorizontal: 14, paddingVertical: 12, alignItems: 'center' }}
-                        onPress={() => { setShowDatePicker(false); setShowTimePicker(true); }}
-                      >
-                        <T style={{ fontSize: 15, fontWeight: '700', color: C.blue, textAlign: 'center' }}>
-                          {pendingPickerDate.toLocaleTimeString(LOCALE_MAP[lang] || 'he-IL', { hour: '2-digit', minute: '2-digit' })}
-                        </T>
-                      </TouchableOpacity>
-                    </View>
-
-                    {/* גלגלת שעה */}
-                    {showTimePicker && (
-                      <DateTimePicker
-                        value={pendingPickerDate}
-                        mode="time"
-                        display={Platform.OS === 'ios' ? 'spinner' : 'spinner'}
-                        is24Hour
-                        onChange={(_, date) => {
-                          if (date) {
-                            setPendingPickerDate(prev => {
-                              const d = new Date(prev);
-                              d.setHours(date.getHours(), date.getMinutes());
-                              return d;
-                            });
-                          }
-                          if (Platform.OS === 'android') setShowTimePicker(false);
-                        }}
-                      />
-                    )}
-
-                    {/* כפתור שליחה */}
-                    <TouchableOpacity
-                      style={{ ...BTN, backgroundColor: C.blue, flexDirection: 'row', gap: 8 }}
-                      onPress={suggestTimeChange}
-                    >
-                      <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{t.sendProposalToClient}</T>
-                    </TouchableOpacity>
+                {/* Another hour for it, and the offer that waits: the same row as on her card. In
+                    here, for its sheet to open over this one (24.12.2026). Off the list, where the
+                    offer she has just sent arrives. */}
+                {!notTakenYet(pendingConfirmBooking) && (
+                  <View style={{ marginHorizontal: 12, marginTop: 10 }}>
+                    <OneOffMove b={incomingBks.find((x: any) => x.id === pendingConfirmBooking.id) ?? pendingConfirmBooking} forCleaner />
                   </View>
                 )}
                 </>)}
