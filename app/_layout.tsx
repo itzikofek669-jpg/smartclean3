@@ -12,6 +12,7 @@ import { auth, db } from '../lib/firebase';
 import { getActiveChat } from '../lib/chatPresence';
 import { openChatFor } from '../lib/openChat';
 import { bookingRoute } from '../lib/pushRoute';
+import { iconBadge, iconBadgeAgain, unreadChats } from '../lib/iconBadge';
 import { logError } from '../lib/logError';
 import { loadDemoMode } from '../lib/demoMode';
 import { fetchDetailsWhenReadable } from '../lib/bookingDetails';
@@ -793,6 +794,7 @@ export default function RootLayout() {
         if (kind === 'same' || kind === 'cache') return;
         // Every field at its type (lib/docShape): any account can plant a thread.
         const docs = snap.docs.map(d => ({ ...shapeChat(d.data()), id: d.id }));
+        void iconBadge(unreadChats(docs, uid));
         if (!inited) {
           docs.forEach((c: any) => { stamps[c.id] = c.lastMessageAt || ''; });
           inited = true;
@@ -829,7 +831,10 @@ export default function RootLayout() {
         });
       }, () => {});
     });
-    return () => { if (chatUnsub) chatUnsub(); unsubAuth(); };
+    // An alert that came meanwhile put its own number on the icon, and what it told of
+    // may have been read on the website since: then no answer comes here to set it right.
+    const front = AppState.addEventListener('change', st => { if (st === 'active') setTimeout(() => { void iconBadgeAgain(); }, 5000); });
+    return () => { front.remove(); if (chatUnsub) chatUnsub(); unsubAuth(); };
   }, []);
 
   // ── מאזיני התראות — רק פעם אחת, נפרד מה-auth effect ────────────────────

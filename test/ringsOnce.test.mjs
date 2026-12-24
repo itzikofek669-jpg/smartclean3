@@ -200,13 +200,13 @@ test('sign-out takes this phone\'s token off also when it could not be fetched, 
     const deps = {
       'firebase/auth': { signOut: async () => {} },
       'firebase/firestore': { doc: () => 'ref', runTransaction: async (_d, f) => f({ get: async () => ({ exists: () => false }), update: () => {} }) },
-      'expo-notifications': { getPermissionsAsync: async () => ({ status }), getExpoPushTokenAsync: async () => { if (!fetched) throw new Error('offline'); return { data: fetched }; } },
+      'expo-notifications': { getPermissionsAsync: async () => ({ status }), getExpoPushTokenAsync: async () => { if (!fetched) throw new Error('offline'); return { data: fetched }; }, dismissAllNotificationsAsync: async () => {} },
       'expo-constants': { __esModule: true, default: { expoConfig: { slug: 'x' } } },
       './firebase': { auth: { currentUser: { uid: 'P' } }, db: {} },
       './pushTokenStore': p.lib, './logError': { logError: (w, e) => assert.fail(`${w} ${e}`) },
       './phoneUnlink': { leftOn: async () => assert.fail('taken off, so nothing is left'), unlinkPhone: async () => {} },
       './translateMessage': { translator: { forget: async () => {} } }, './dayBeforeReminder': { forgetDayBefore: async () => {} },
-      'react-native': { Platform: { OS: 'android' } },
+      './iconBadge': { iconBadge: async () => {} }, 'react-native': { Platform: { OS: 'android' } },
     };
     const mod = { exports: {} };
     new Function('exports', 'require', 'module', js(read('lib/signOutDevice.ts')))(mod.exports, (n) => deps[n] ?? assert.fail(n), mod);
@@ -239,6 +239,7 @@ function unlinking(kept = {}) {
       getPermissionsAsync: async () => ({ status: 'granted' }),
       getExpoPushTokenAsync: async () => { throw new Error('offline'); },
       setAutoServerRegistrationEnabledAsync: async (on) => { p.did.push(`auto ${on}`); },
+      dismissAllNotificationsAsync: () => { p.did.push('off the screen'); if (p.noDismiss) throw new Error('not on this phone'); return p.stuck ?? Promise.resolve(); },
       unregisterForNotificationsAsync: async () => { p.did.push('unregister'); await p.slow; if (p.refuses) throw new Error('SERVICE_NOT_AVAILABLE'); },
     },
     './logError': { logError: (w) => p.errors.push(w) },
@@ -250,7 +251,7 @@ function unlinking(kept = {}) {
     './firebase': { auth: { currentUser: { uid: 'P' } }, db: {} },
     './pushTokenStore': { tokenPutHere: async () => p.mine ?? T1, clearPhoneToken: () => (p.online ? Promise.resolve() : new Promise(() => {})) },
     './translateMessage': { translator: { forget: async () => {} } }, './dayBeforeReminder': { forgetDayBefore: async () => {} },
-    'react-native': { Platform: { OS: 'android' } },
+    './iconBadge': { iconBadge: async (n) => { p.did.push(`icon ${n}`); } }, 'react-native': { Platform: { OS: 'android' } },
   };
   const at = (f) => { const mod = { exports: {} }; new Function('exports', 'require', 'module', 'setTimeout', js(read(f)))(mod.exports, (n) => deps[n] ?? assert.fail(n), mod, (g, ms) => timer(g, ms >= 4000 ? 20 : ms)); return mod.exports; };
   deps['./phoneUnlink'] = p.lib = at('lib/phoneUnlink.ts');
@@ -262,13 +263,75 @@ function unlinking(kept = {}) {
 test('signed out with no connection: the phone lets go of its address, Expo\'s own registration first, and it is remembered', async () => {
   const p = unlinking();
   await p.signOut();
-  assert.deepEqual(p.did, ['auto false', 'unregister', 'signed out, kept: {"who":["P"],"off":true}']);
+  assert.deepEqual(p.did, ['auto false', 'unregister', 'icon 0', 'off the screen', 'signed out, kept: {"who":["P"],"off":true}']);
   // With a connection, or with no address of this phone there: as it always was.
   for (const more of [{ online: true }, { mine: '' }]) {
     const q = Object.assign(unlinking(), more);
     await q.signOut();
-    assert.deepEqual([q.did, q.mark()], [['signed out, kept: '], null], JSON.stringify(more));
+    assert.deepEqual([q.did, q.mark()], [['icon 0', 'off the screen', 'signed out, kept: '], null], JSON.stringify(more));
   }
+});
+
+// 24.12.2026: a chat's words and a client's name stayed on the screen of the phone.
+test('what rang for the account goes off the screen before it signs out, and nothing about that keeps it from signing out', async () => {
+  for (const [more, errors] of [[{}, []], [{ noDismiss: true }, ['signOutOfDevice:shown']], [{ stuck: new Promise(() => {}) }, ['signOutOfDevice:shown']]]) {
+    const p = Object.assign(unlinking(), { online: true }, more);
+    await p.signOut();
+    assert.deepEqual([p.did, p.errors], [['icon 0', 'off the screen', 'signed out, kept: '], errors]);
+  }
+});
+
+// ── The number on an iPhone's icon (24.12.2026) ─────────────────────────────
+// The builds before this one write `appSeen` as well, and never take the number off:
+// the server sends one only where it ends in "+00:00" (worker/notify.js tokensOf).
+test('an iPhone says in what form it writes when it was open that it takes the number off its icon', async () => {
+  for (const [os, end] of [['ios', /T[\d:.]+\+00:00$/], ['android', /T[\d:.]+Z$/]]) {
+    const cloud = {};
+    const p = phone(cloud, { os });
+    await p.lib.keepPhoneToken('P', T1);
+    assert.match(cloud.doc.appSeen, end, os);
+    assert.ok(cloud.doc.appSeen.length <= 40 && Math.abs(Date.now() - Date.parse(cloud.doc.appSeen)) < 5000);
+    p.writes.length = 0;
+    await p.lib.keepPhoneToken('P', T1);
+    assert.deepEqual(p.writes, [], 'said lately');
+  }
+  const cal = {};
+  await phone(cal, { os: 'ios' }).lib.tellCalendar('P', true);
+  assert.match(cal.doc.appSeen, /\+00:00$/);
+});
+
+test('the number on the icon: unread chats, an iPhone only, and written only when it says something else', async () => {
+  const did = [];
+  let on = 0, down = false;
+  const icon = (OS) => {
+    const mod = { exports: {} };
+    const deps = { 'react-native': { Platform: { OS } }, './logError': { logError: (w) => did.push(w) }, 'expo-notifications': {
+      getBadgeCountAsync: async () => { if (down) throw new Error('x'); return on; }, setBadgeCountAsync: async (n) => { did.push(n); on = n; return true; } } };
+    new Function('exports', 'require', 'module', js(read('lib/iconBadge.ts')))(mod.exports, (n) => deps[n] ?? assert.fail(n), mod);
+    return mod.exports;
+  };
+  const p = icon('ios');
+  const c = (unreadBy, deletedFor = []) => ({ unreadBy, deletedFor });
+  assert.equal(p.unreadChats([c(['me']), c(['me', 'x']), c(['x']), c([]), c(['me'], ['me']), c(['me'], ['x'])], 'me'), 3);
+  // Nothing known yet: what the last alert put there stays.
+  on = 4; await p.iconBadgeAgain(); assert.deepEqual(did, []);
+  await p.iconBadge(2); await p.iconBadge(2); await p.iconBadgeAgain();
+  assert.deepEqual(did, [2]);
+  // An alert that came in between, and what it told of was read elsewhere.
+  on = 3; await p.iconBadgeAgain(); await p.iconBadge(0); await p.iconBadge(0);
+  assert.deepEqual(did, [2, 2, 0]);
+  down = true; await p.iconBadge(1); down = false;
+  assert.deepEqual(did, [2, 2, 0, 'iconBadge'], 'nothing thrown at whoever asked');
+  // On Android a 0 takes every alert of the app off the screen.
+  did.length = 0; on = 5;
+  const a = icon('android');
+  await a.iconBadge(0); await a.iconBadge(3); await a.iconBadgeAgain();
+  assert.deepEqual(did, []);
+  // No other place sets it; the chats' listener tells it on every answer of the server, the first one too.
+  for (const f of ['app/_layout.tsx', 'app/home.tsx', 'app/profile.tsx', 'app/messages.tsx', 'app/admin.tsx', 'lib/signOutDevice.ts']) assert.doesNotMatch(read(f), /BadgeCountAsync/, f);
+  const layout = read('app/_layout.tsx');
+  const heard = layout.slice(layout.indexOf("if (kind === 'same' || kind === 'cache') return;"));
+  assert.ok(heard.indexOf('void iconBadge(unreadChats(docs, uid));') > 0 && heard.indexOf('void iconBadge(unreadChats(docs, uid));') < heard.indexOf('if (!inited)'));
 });
 
 test('…tried again at the next start until it has, and never when nothing was left', async () => {

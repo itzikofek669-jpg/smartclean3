@@ -8,6 +8,7 @@ import { leftOn, unlinkPhone } from './phoneUnlink';
 import { logError } from './logError';
 import { translator } from './translateMessage';
 import { forgetDayBefore } from './dayBeforeReminder';
+import { iconBadge } from './iconBadge';
 import { Platform } from 'react-native';
 
 const within = <T,>(p: Promise<T>, ms: number): Promise<T> =>
@@ -71,5 +72,10 @@ export async function signOutOfDevice(): Promise<void> {
   // Its reminders too: "cleaning tomorrow", with this person's home address,
   // would ring for whoever signs in next (23.12.2026). Signing in sets them again.
   await within(forgetDayBefore(), 4000).catch(err => logError('signOutOfDevice:reminders', err));
+  // What is on the screen already: a chat's words, a name, and the number on the icon.
+  // They stayed there for whoever holds the phone next (24.12.2026). Inside a function:
+  // a build where the call itself throws must sign out all the same.
+  await within((async () => { await Promise.all([iconBadge(0), Notifications.dismissAllNotificationsAsync()]); })(), 4000)
+    .catch(err => logError('signOutOfDevice:shown', err));
   await signOut(auth);
 }

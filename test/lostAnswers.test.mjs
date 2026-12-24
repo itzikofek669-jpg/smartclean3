@@ -480,7 +480,7 @@ test('what the server did not hear of is kept on the phone and sent again, and d
   const list = () => JSON.parse(kept.untold_approvals ?? '[]').map((x) => [x.uid, x.id]);
   const later = async () => { for (let i = 0; i < 60; i++) await null; };
   globalThis.fetch = async (_u, o) => { const e = JSON.parse(o.body); sent.push(e.bookingId ?? e.requestId); return answer(); };
-  globalThis.setTimeout = (fn, ms) => { if (ms === 2500) fn(); else if (ms === 25000) limits.push(fn); else waits.push([ms, fn]); return 1; };
+  globalThis.setTimeout = (fn, ms) => { if (ms === 2500) fn(); else if (ms === 25000 || ms === 10000) limits.push(fn); else waits.push([ms, fn]); return 1; };
   const ok = (status) => () => ({ ok: status < 400, status, json: async () => ({ sent: 1 }) });
   try {
     let n = open();
@@ -534,6 +534,38 @@ test('what the server did not hear of is kept on the phone and sent again, and d
     assert.deepEqual([(await hung).ok, bodies.length], [false, 1]);
     await later();
     assert.deepEqual(both(), [['booking_cancelled', 'b4']]);
+    // An answer whose words never come: its number said it was done, and that is what is told.
+    bodies.length = 0;
+    const silent = (status) => async (_u, o) => { bodies.push(JSON.parse(o.body)); return { ok: status < 400, status, json: () => new Promise(() => {}) }; };
+    for (const [status, said] of [[200, true], [409, false]]) {
+      globalThis.fetch = silent(status);
+      let got;
+      void n.notify({ event: 'reschedule_ask', bookingId: 'b5' }).then((r) => { got = r; }); await later();
+      limits.at(-1)(); await later();
+      assert.equal(got?.ok, said, String(status));
+    }
+    assert.equal(bodies.length, 2, 'and not asked a second time');
+    // An admin's words: whom one request had no room for get them in the next, and are counted once.
+    const rounds = [];
+    const room = (n) => async (_u, o) => {
+      const to = JSON.parse(o.body).recipients; rounds.push(to);
+      const left = to.slice(n);
+      return { ok: true, status: 200, json: async () => ({ sent: Math.min(n, to.length) - (rounds.length === 1 ? 1 : 0), skipped: left.length + (rounds.length === 1 ? 1 : 0), ...(left.length ? { left } : {}) }) };
+    };
+    globalThis.fetch = room(2);
+    assert.deepEqual(await n.broadcast('t', 'b', ['a', 'b', 'c', 'd', 'e']), { sent: 4, skipped: 1 });
+    assert.deepEqual(rounds, [['a', 'b', 'c', 'd', 'e'], ['c', 'd', 'e'], ['e']]);
+    // The next one was not answered: they were not told, and are said to be skipped. A server that names the same ones for ever is asked once.
+    rounds.length = 0;
+    globalThis.fetch = async (u, o) => { if (rounds.length) throw new TypeError('Network request failed'); return room(2)(u, o); };
+    assert.deepEqual(await n.broadcast('t', 'b', ['a', 'b', 'c']), { sent: 1, skipped: 2 });
+    rounds.length = 0;
+    globalThis.fetch = room(0);
+    assert.equal((await n.broadcast('t', 'b', ['a', 'b'])).skipped >= 2, true);
+    assert.equal(rounds.length, 1);
+    // One the server was told of before says so.
+    globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ sent: 0, duplicate: true }) });
+    assert.equal((await n.notify({ event: 'onway', bookingId: 'b6' })).duplicate, true);
   } finally { [globalThis.fetch, globalThis.setTimeout] = real; }
   const layout = read('app/_layout.tsx');
   assert.equal(layout.match(/void tellUntold\(true\)/g).length, 2, 'on coming back to the app, and on sign-in or start');
