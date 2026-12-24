@@ -2,11 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import ts from 'typescript';
+import { cut, miniReact } from './miniReact.mjs';
 const bookingActionsUrl = new URL('../.tsbuild/bookingActions.mjs', import.meta.url).href;
 const bookingSlotUrl = new URL('../.tsbuild/bookingSlot.mjs', import.meta.url).href;
 import { resolveRole } from '../.tsbuild/resolveRole.mjs';
 import { mustVerifyEmail, VERIFY_REQUIRED_FROM } from '../.tsbuild/verifyRule.mjs';
-import { isAvailableNow, busyUntilNow, compareJobs } from '../.tsbuild/displayOrder.mjs';
+import { isAvailableNow, busyUntilNow, compareCleaners, compareJobs } from '../.tsbuild/displayOrder.mjs';
 import { rescheduleDays, slotsExcept, firstFree, addDays, withinWorkingHours } from '../.tsbuild/reschedulePick.mjs';
 import { forwardKeeps, seriesClashes } from '../.tsbuild/recurringSeries.mjs';
 import { trNow, setTrLang, pinDirection } from '../.tsbuild/trNow.mjs';
@@ -18,11 +20,11 @@ import { readCalendarRemoval, readCalendarRemovals, extractPushData } from '../.
 import { delivered } from './calendarPhone.mjs';
 import { isUrgentRequestLive, isUrgentRequestExpired, expiryOf, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, hourOfTime, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, urgentEditContext, urgentPushPlan, urgentAlertedAfter, urgentAlertOutcome, urgentPushQuiet, israelNow, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, urgentExpiresAt, URGENT_TTL_MS } from '../.tsbuild/urgentRequest.mjs';
 import { splitFields, reconcile, pendingMove, publicCoord, privateKeysFor } from '../.tsbuild/profileFields.mjs';
-import { spreadStacked } from '../.tsbuild/jobUtils.mjs';
+import { getDistanceKm, spreadStacked } from '../.tsbuild/jobUtils.mjs';
 import { pushSilence } from '../.tsbuild/pushState.mjs';
 import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../.tsbuild/rebookList.mjs';
 import { matchJob, jobOnBoard, jobCityOf, nearestCity, filterBoard } from '../.tsbuild/jobSearch.mjs';
-import { normText, resolvePlace, textMatches, servesPlace, searchCleaners, servicesAsked } from '../.tsbuild/search.mjs';
+import { listFrom, normText, resolvePlace, textMatches, servesPlace, searchCleaners, servicesAsked } from '../.tsbuild/search.mjs';
 import { CITY_NAMES, cityNamesFor } from '../.tsbuild/cityNames.mjs';
 import { workingHoursVerdict, workDaysFromAvailability, normalizeAvailability, worksAt, bookableStarts, freeStretches, busyWindowsOn, isOnShiftNow, ringsNow } from '../.tsbuild/cleanerTraits.mjs';
 import { declinedByCleaner, claimUpdate, rejectionUpdate, rejectionReleasesToBoard, awaitsMyApproval, occupiesCleanerTime, busyWindowOf, busyFieldsOf, pendingSlotMissed, isBoardJobOfferable, pendingSlotExpired, expiryUpdate } from '../.tsbuild/bookingActions.mjs';
@@ -2537,4 +2539,91 @@ test('the reschedule sheet has its words in all seven languages', () => {
       assert.ok(trNow('rsTheyAsked', { name: 'Dana', when: '24/12' }).includes('24/12'), L);
     }
   } finally { setTrLang('he'); }
+});
+
+// ── A client's list and map, the screen's own lines (24.12.2026) ─────────────
+const HOME_SRC = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
+const EILAT = { lat: 29.5577, lng: 34.9519 };
+const HAIFA_AT = { lat: 32.794, lng: 34.9896 };
+/** The part that puts a list in order, as the screen has it; `o` replaces what it reads. */
+function inOrder(o) {
+  const lines = cut(HOME_SRC, '    const from = listFrom(', '    filtered = withDist.map(x => x.c);\n', 'the order of the list');
+  const has = { searchPlace: null, filterPlace: null, userCoords: null, whenNoHours: new Set(), whenOn: false, myRole: 'client', cancelledWins: [], freeOnly: false, searchQ: '', searchTextHit: new Set(),
+    NEARBY_KM: 30, listFrom, getDistanceKm, compareCleaners, freeMeetsCancelled: (free) => !!free, ...o };
+  return new Function(...Object.keys(has), `${ts.transpile(lines, { target: ts.ScriptTarget.ES2022 })}\nreturn filtered;`)(...Object.values(has)).map((c) => c.id);
+}
+
+test('a list is measured from the town that was searched, else the filter\'s, else from him', () => {
+  const filtered = [
+    { id: 'hadera', lat: 32.434, lng: 34.9197, available: true },   // 40 km from Haifa, and nearer to Eilat
+    { id: 'haifa', lat: 32.8, lng: 34.99, available: true },
+  ];
+  assert.deepEqual(inOrder({ filtered, userCoords: EILAT }), ['hadera', 'haifa']);
+  assert.deepEqual(inOrder({ filtered, userCoords: EILAT, searchQ: 'חיפה', searchPlace: HAIFA_AT }), ['haifa', 'hadera'], 'he is in Eilat and searched חיפה');
+  assert.deepEqual(inOrder({ filtered, userCoords: EILAT, filterPlace: HAIFA_AT }), ['haifa', 'hadera'], 'and in the filter');
+  assert.deepEqual(inOrder({ filtered, userCoords: EILAT, searchPlace: { lat: 32.43, lng: 34.92 }, filterPlace: HAIFA_AT }), ['hadera', 'haifa'], 'the search before the filter');
+  // Room for the cleaning that was called off: near his own home, whatever he looks at now.
+  const free = [{ ...filtered[1], freeActive: [1] }, { id: 'north of him', lat: 29.7, lng: 34.95, available: true, freeActive: [1] },
+    { id: 'beside him', lat: 29.56, lng: 34.95, available: false, freeActive: [1] }, filtered[0]];
+  assert.deepEqual(inOrder({ filtered: free, userCoords: EILAT, searchPlace: HAIFA_AT, cancelledWins: [1] }), ['beside him', 'north of him', 'haifa', 'hadera']);
+});
+
+test('a town the table does not list is asked for when the list came out empty, once, after a pause', async () => {
+  const lines = ts.transpile(cut(HOME_SRC, '  const townsAsked = ', '  }, [townsAsked]);\n', 'the look for a town'), { target: ts.ScriptTarget.ES2022 });
+  const run = (o) => {
+    const { hooks, flush } = miniReact();
+    const asked = [], waits = [], moved = [];
+    const has = { myRole: 'client', whenLate: false, filtered: [], ALL_CLEANERS: [{}], searchPlace: null, nameHit: false, searchQ: '', filterPlace: null, filterQ: '', MAP_HEADERS: { 'User-Agent': 'x' }, ...o };
+    const screen = () => new Function(...Object.keys(has), 'useEffect', 'findTownPoint', 'setTownsIn', 'mapRef', 'setTimeout', 'clearTimeout', lines)(
+      ...Object.values(has), hooks.useEffect, async (name, headers) => { asked.push([name, headers]); return o.found ?? null; }, (f) => { has.townsIn = f(0); },
+      { current: { animateToRegion: (r) => moved.push(r.latitude) } }, (f, ms) => { waits.push([f, ms]); return waits.length - 1; }, (i) => { waits[i] = null; });
+    return { has, asked, moved, waits, draw: () => flush(screen), pause: async () => { for (const w of waits.splice(0)) w?.[0](); await new Promise((r) => setImmediate(r)); } };
+  };
+  const it = run({ searchQ: 'מושב כרמיה', found: { lat: 31.6, lng: 34.54 } });
+  it.draw();
+  assert.deepEqual(it.asked, [], 'not on the keystroke');
+  await it.pause();
+  assert.deepEqual(it.asked, [['מושב כרמיה', { 'User-Agent': 'x' }]]);
+  assert.deepEqual([it.has.townsIn, it.moved], [1, [31.6]], 'the list is made anew, and the map goes there');
+  // Typed on before the pause was over: the first is not asked for.
+  const on = run({ searchQ: 'מושב כר' });
+  on.draw(); on.has.searchQ = 'מושב כרמיה'; on.draw();
+  await on.pause();
+  assert.deepEqual(on.asked.map((x) => x[0]), ['מושב כרמיה']);
+  assert.deepEqual([on.has.townsIn, on.moved], [undefined, []], 'not found: the empty list and its reasons stay');
+  for (const [why, o] of [['somebody is on the list', { filtered: [{}] }], ['a town that is known', { searchPlace: HAIFA_AT }], ['a provider by that name', { nameHit: true }],
+    ['the providers are not here yet', { ALL_CLEANERS: [] }], ['her own board', { myRole: 'cleaner' }]]) {
+    const no = run({ searchQ: 'כרמיה', ...o });
+    no.draw(); await no.pause();
+    assert.deepEqual(no.asked, [], why);
+  }
+  // Used where the table's town is, in the search and in the filter; never over a provider's name.
+  assert.match(HOME_SRC, /const searchPlace = searchPlaceOf\(searchQ, lang, cityNameOf, !nameHit\) \?\? \(nameHit \? null : townPoint\(searchQ\)\);/);
+  assert.match(HOME_SRC, /const filterPlace = filterQ \? resolvePlace\(filterQ, CITY_COORDS, cityNameOf, true\) \?\? townPoint\(filterQ\) : null;\s+if \(filterQ\) filtered = searchCleaners\(filtered, filterQ, filterPlace,/);
+});
+
+test('the job board is measured, and its pins stand, by the town that was found', () => {
+  const board = cut(HOME_SRC, '  const unlistedTowns = ', '  const pickJob = ', 'the board');
+  assert.match(board, /findTownPoint\(town, MAP_HEADERS\)\.then\(at => \{ if \(at && on\) setTownsIn\(n => n \+ 1\); \}\);/);
+  assert.match(board, /const placeOf = React\.useMemo\(\(\) => \{ void townsIn; return \(j: any\) => jobPoint\(j, getJobCoords\); \}, \[townsIn\]\);/);
+  assert.match(board, /const c = placeOf\(j\);[^\n]*\n\s+if \(!c\) return \{ \.\.\.j, _distKm: null, _city \};/);
+  assert.match(board, /boardDay, nowMs, placeOf\]\);/, 'made anew when a town is found');
+  assert.equal(HOME_SRC.match(/spreadStacked\(jobBoard(?:Ref\.current)?, placeOf\)/g)?.length, 2, 'the pins, and the way to one');
+});
+
+test('providers of one town get a pin each, for everybody, and the map goes to the pin', () => {
+  const lines = ts.transpile(cut(HOME_SRC, '  const pins: any[] = ', '  }, [selected, realCleaners, visitor, pub.cleaners]);\n', 'the pins'), { target: ts.ScriptTarget.ES2022 });
+  const town = ['a', 'b', 'c'].map((id) => ({ id, ...HAIFA_AT }));
+  for (const [visitor, myRole] of [[false, 'client'], [true, null]]) {
+    const { hooks, flush } = miniReact();
+    const went = [];
+    const has = { mapFiltered: [...town, { id: 'nowhere' }], myRole, visitor, selected: 'b', spreadStacked, useRef: hooks.useRef, useEffect: hooks.useEffect,
+      mapRef: { current: { animateToRegion: (r) => went.push([r.latitude, r.longitude]) } }, pub: { cleaners: visitor ? town : [] }, CLEANERS: [], realCleaners: visitor ? [] : town };
+    const pins = flush(() => new Function(...Object.keys(has), `${lines}\nreturn pins;`)(...Object.values(has)));
+    assert.deepEqual(pins.map((p) => p.id), ['a', 'b', 'c']);
+    assert.equal(new Set(pins.map((p) => `${p.lat},${p.lng}`)).size, 3, visitor ? 'a visitor' : 'signed in');
+    assert.deepEqual(went, [[pins[1].lat, pins[1].lng]], 'to her pin, not to the middle of the town');
+    assert.deepEqual([town[1].lat, town[1].lng], [HAIFA_AT.lat, HAIFA_AT.lng], 'and she stays where she is');
+  }
+  assert.match(HOME_SRC, /return pins\.filter\(\(c: any\) =>/, 'the map draws these');
 });

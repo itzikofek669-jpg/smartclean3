@@ -4,7 +4,7 @@ import { changeBooking, toStatus } from '../lib/bookingChange';
 import { BookingMovedError, SAVE_WAIT_MS, notSavedText } from '../lib/statusChange';
 import { within } from '../lib/within';
 import { settingSaver } from '../lib/settingSaver';
-import { editFields, editPatch, type EditForm } from '../lib/profileEdit';
+import { editFields, editPatch, emptied, type EditForm } from '../lib/profileEdit';
 import { openedPrices, priceEdit, pricesToSave, unpricedService } from '../lib/providerPrice';
 import { photoRoom, sidePhotosOf, withPhoto } from '../lib/jobPhotoRoom';
 import { markSent, ownSave } from '../lib/ownSave';
@@ -100,7 +100,7 @@ import { shouldOfferRebook } from '../lib/retention';
 import { PayDetailsFields } from '../lib/PayDetailsFields';
 import { changedPayFields, linkProblem, payFormOf, storedPayField, type PayForm } from '../lib/payForm';
 import { askOffered, payOffered } from '../lib/jobBanner';
-import { amountDue, amountMarked, askWaysOf, detailsMissing, gotAmount, gotMark, gotUndone, mayUndoGot, moneyState, paidWith, payDone, payWaysOf, type PayWay } from '../lib/payWays';
+import { amountDue, amountMarked, askWaysOf, detailsMissing, gotAmount, gotMark, gotUndone, mayUndoGot, moneyState, paidWith, payDone, payWaysOf, PAY_WAYS, type PayWay } from '../lib/payWays';
 import { settleWords } from '../lib/settleWords';
 import { urgentWaitOf, urgentWaitTitle, askUrgentWait } from '../lib/urgentWait';
 import { withBookingDetails, migrateOpenJobDetails, healJobTown, fetchBookingDetails, backfillClientPhone, needsPhoneBackfill, urgentDetailsRef } from '../lib/bookingDetails';
@@ -1238,7 +1238,10 @@ export default function ProfileScreen() {
         // saving rebuilt her address without it (audit 22.11.2026).
         apt: d.apt || d.apartment || '',
         isPrivate: d.isPrivate ?? d.isPrivateHouse ?? false,
-        bio: d.bio || '', types: d.types || [], payment: d.payment || [], workAreas: d.workAreas || [],
+        bio: d.bio || '', types: d.types || [], workAreas: d.workAreas || [],
+        // Only the ways there are: "card", from an old sign-up, has no button here,
+        // and was saved back with every change (24.12.2026).
+        payment: PAY_WAYS.filter(w => (d.payment || []).includes(w)),
         languages: normalizeLanguages(d.languages),
         bringSupplies: d.bringSupplies !== false, isMobile: d.isMobile !== false,
         age: d.age ? String(d.age) : '', citizenship: d.citizenship || '',
@@ -1297,6 +1300,9 @@ export default function ProfileScreen() {
       isCleaner ? validateDistance(editMaxDistance) : null,
     );
     if (err) return Alert.alert(t.error, err);
+    // Nor left with no service, or no way to be paid, by a form that had one.
+    if (isCleaner && emptied(opened.types, editTypes)) return Alert.alert(t.error, t.regErrTypes);
+    if (isCleaner && emptied(opened.fields.payment, editPayment)) return Alert.alert(t.error, t.regErrPayment);
     // Her prices, when she changed them or her services: not left with none, and
     // each a real one, named by its service. Untouched they do not stop the
     // save, nor are they written — an old profile priced at 0, or an old rate

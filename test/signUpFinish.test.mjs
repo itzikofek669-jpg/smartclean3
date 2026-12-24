@@ -114,6 +114,14 @@ test('another service is added: the price of the one she does already stays (rev
   assert.deepEqual(empty.alerts, [['t.error', `priceMissingFor${JSON.stringify({ service: REG })}`]]);
 });
 
+test('the form is not saved with every service, or every way to be paid, taken off', async () => {
+  assert.deepEqual(await saveForm(HERS, { types: [] }), { wrote: null, alerts: [['t.error', 't.regErrTypes']] });
+  assert.deepEqual(await saveForm(HERS, { payment: [] }), { wrote: null, alerts: [['t.error', 't.regErrPayment']] });
+  // One that opened with neither still saves another field.
+  const none = await saveForm({ ...HERS, types: [], payment: [], servicePricing: {} }, { bio: 'חדש' });
+  assert.deepEqual(none.wrote, { bio: 'חדש' });
+});
+
 const VILLAGE = { city: 'מושב כרמיה', cleanerAddress: 'משק 12, מושב כרמיה', lat: 31.6, lng: 34.54, price: 80, servicePricing: { [REG]: 80 } };
 test('a house number put right in a village the maps do not know keeps her place', async () => {
   const { wrote, alerts } = await saveForm(VILLAGE, { cleanerAddress: 'משק 14, מושב כרמיה' }, { maps: { features: [] } });
@@ -352,4 +360,18 @@ test('while a sign-up is on its way the layout, the pushes and the email window 
   assert.match(read('app/home.tsx'), /why === 'noProfile' \? `\\n\\n\$\{trNow\('noProfileFinish'\)\}` : ''/);
   // The verified flag alone never makes a profile.
   assert.doesNotMatch(read('lib/EmailVerifyGate.tsx') + read('app/home.tsx'), /setDoc\(doc\(db, 'users', [a-z.]+\), \{ emailVerified: true \}/);
+});
+
+// ── A password mail that did not go out ─────────────────────────────────────
+test('a password mail that was refused says why, and "not found" only for an address that is not there', async () => {
+  const src = read('app/login.tsx');
+  const press = cut(src, 'onPress={async () => {\n            if (!email.trim())', '\n          }}', 'the reset').replace('onPress={', 'const reset = ').replace(/\}$/, ';');
+  for (const [code, says] of [['auth/too-many-requests', 't.loginErrTooMany'], ['auth/network-request-failed', 't.loginErrNetwork'], ['auth/user-not-found', 't.emailNotFound'], ['auth/invalid-email', 't.loginErrInvalidEmail'], ['auth/internal-error', 't.resetNotSent'], [undefined, 't.resetNotSent']]) {
+    const { alerts, Alert } = said();
+    await screenFn(press, 'reset', { Alert, t: words, email: 'a@b.co', lang: 'he', auth: {}, sendPasswordResetEmail: async () => { throw Object.assign(new Error('no'), { code }); } })();
+    assert.deepEqual(alerts, [['t.error', says]], code);
+  }
+  const { alerts, Alert } = said();
+  await screenFn(press, 'reset', { Alert, t: words, email: ' a@b.co ', lang: 'he', auth: {}, sendPasswordResetEmail: async (_a, to) => { assert.equal(to, 'a@b.co'); } })();
+  assert.deepEqual(alerts, [['t.resetSentTitle', 't.resetSentMsg']]);
 });

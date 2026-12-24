@@ -69,24 +69,32 @@ export async function lookUpTown(name: string, headers?: Record<string, string>,
   return (await askTown(name, headers, ms)).at;
 }
 
-/** The same. `answered`: both services answered, so a null is a town neither knows. */
-async function askTown(name: string, headers?: Record<string, string>, ms = 4000): Promise<{ at: Place | null; answered: boolean }> {
+/**
+ * The same. `answered`: both services answered, so a null is a town neither knows.
+ *
+ * `named`: is this the name that was asked for? Without it, as for a sign-up, a
+ * profile and an urgent request, the first settlement of the answer is taken.
+ * With it (lib/townPoints) one that is called something else is passed over.
+ */
+export async function askTown(name: string, headers?: Record<string, string>, ms = 4000, named?: (name: string) => boolean): Promise<{ at: Place | null; answered: boolean }> {
   // No town's name is longer; a pasted paragraph is not sent out whole.
   const q = cut(String(name ?? '').trim());
   if (q.length < 2) return { at: null, answered: true };
   const first = await getJson(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lang=default&limit=8&lat=31.8&lon=34.9`, ms, headers);
   const photon = first.body as
-    { features?: { properties?: { countrycode?: string; osm_key?: string; osm_value?: string }; geometry?: { coordinates?: unknown[] } }[] } | null;
+    { features?: { properties?: { countrycode?: string; osm_key?: string; osm_value?: string; name?: unknown }; geometry?: { coordinates?: unknown[] } }[] } | null;
   for (const f of Array.isArray(photon?.features) ? photon.features : []) {
     if ((f?.properties?.countrycode ?? 'IL') !== 'IL') continue;
     if (f?.properties?.osm_key !== 'place' || !SETTLEMENTS.includes(String(f.properties.osm_value))) continue;
+    if (named && !named(String(f.properties.name ?? ''))) continue;
     const at = { lat: Number(f?.geometry?.coordinates?.[1]), lng: Number(f?.geometry?.coordinates?.[0]) };
     if (inIsrael(at)) return { at, answered: true };
   }
   const second = await getJson(`https://nominatim.openstreetmap.org/search?format=jsonv2&accept-language=he&countrycodes=il&limit=3&q=${encodeURIComponent(q)}`, ms, headers);
-  for (const r of Array.isArray(second.body) ? second.body as { lat?: unknown; lon?: unknown; addresstype?: unknown }[] : []) {
+  for (const r of Array.isArray(second.body) ? second.body as { lat?: unknown; lon?: unknown; addresstype?: unknown; name?: unknown }[] : []) {
     // `addresstype`: a town listed as its boundary ("קדימה - צורן") still says village.
     if (!SETTLEMENTS.includes(String(r?.addresstype))) continue;
+    if (named && !named(String(r?.name ?? ''))) continue;
     const at = { lat: Number(r?.lat), lng: Number(r?.lon) };
     if (inIsrael(at)) return { at, answered: true };
   }

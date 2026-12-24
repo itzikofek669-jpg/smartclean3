@@ -660,7 +660,7 @@ export default function RegisterScreen() {
         e.code === 'auth/invalid-email'         ? t.regErrInvalidEmail :
         e.code === 'auth/weak-password'         ? t.regErrWeakPassword :
         e.code === 'auth/network-request-failed' ? t.errNoInternet :
-        e.code === 'auth/too-many-requests'      ? t.errTooMany :
+        e.code === 'auth/too-many-requests'      ? t.loginErrTooMany :
         notSavedText(e)                          ? trNow(notSavedText(e)) :
         t.regErrDefault;
       holdForSignUp(false);

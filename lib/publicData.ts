@@ -18,6 +18,7 @@
 import { getCoordsForCleaner } from './jobUtils';
 import { townNamed } from './cityNames';
 import { shownPrice } from './providerPrice';
+import { payWaysOf } from './payWays';
 
 /** The live notification server — the same address lib/notify.ts uses. */
 export const PROD_NOTIFY_URL = 'https://am-clean-notify.amclean.workers.dev';
@@ -209,7 +210,7 @@ export function toAppCleaner(raw: unknown): AppCleaner | null {
     maxDistance: maxKm > 0 ? maxKm : undefined,
     languages: strList(p.langs),
     bringSupplies: typeof p.supplies === 'boolean' ? p.supplies : null,
-    payment: strList(p.pay),
+    payment: payWaysOf(p.pay, null),
     hasPhoto: false,
     photoB64: null,
     showPhone: false,

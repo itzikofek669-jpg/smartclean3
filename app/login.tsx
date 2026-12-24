@@ -240,8 +240,14 @@ export default function LoginScreen() {
               await sendPasswordResetEmail(auth, email.trim());
               Alert.alert(t.resetSentTitle, t.resetSentMsg);
             } catch (e: any) {
-              // "Email not found" only when it is: a dropped connection said it too.
-              Alert.alert(t.error, e?.code === 'auth/network-request-failed' ? t.loginErrNetwork : e?.code === 'auth/invalid-email' ? t.loginErrInvalidEmail : t.emailNotFound);
+              // "Email not found" only when it is: too many tries said it too
+              // (24.12.2026). As on the website.
+              Alert.alert(t.error,
+                e?.code === 'auth/user-not-found' ? t.emailNotFound :
+                e?.code === 'auth/invalid-email' ? t.loginErrInvalidEmail :
+                e?.code === 'auth/too-many-requests' ? t.loginErrTooMany :
+                e?.code === 'auth/network-request-failed' ? t.loginErrNetwork :
+                (t as any).resetNotSent);
             }
           }} style={{ alignItems: 'flex-end', paddingVertical: 6, marginBottom: 4 }}>
             <T style={{ color: C.blue, fontSize: 13, fontWeight: '600', textAlign: 'center' }}>{t.forgotPasswordBtn}</T>

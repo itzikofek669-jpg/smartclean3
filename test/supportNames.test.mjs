@@ -118,7 +118,7 @@ test('what is promised: she is seen while "not available", and the platform hold
   const away = bot('חופשה', 'cleaner');
   assert.doesNotMatch(away, FALLBACK);
   assert.doesNotMatch(away, /לא להופיע/);
-  assert.match(away, /עדיין יראו אותך/);
+  assert.match(away, /רואים אתכם ברשימה/);
   assert.doesNotMatch(bot('לקוח ביטל', 'cleaner'), /פנה לתמיכה|@/);
   const active = { activeBooking: ONE, allBookings: [ONE] };
   for (const more of [{}, active]) for (const ask of ['החזר כספי', 'רוצה את הכסף בחזרה', 'רוצה לבטל', 'מדיניות ביטול']) {
@@ -134,4 +134,14 @@ test('the price of a booking of one hour: "שעה", not "1 שעות"', () => {
   assert.match(price(2), /\nשעתיים × ₪120/);
   assert.match(price(3), /\n3 שעות × ₪80/);
   assert.doesNotMatch(price(undefined), /undefined|NaN|×/);
+});
+
+// Switched off, she is still on the list, dimmed: nobody books her from it, and
+// "so as not to appear to clients" was not so (24.12.2026).
+test('support: a vacation goes in the diary, by its button\'s own name, and the switch is told as it is', () => {
+  const text = fs.readFileSync(new URL('../app/support.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(text, /כדי לא להופיע ללקוחות/);
+  const answer = text.match(/text: '(לצאת לחופשה[^\n]*)',/)[1];
+  for (const button of [translations.he.diaryTitle, translations.he.diaryAddBlockBtn]) assert.ok(answer.includes(`"${button}"`), button);
+  assert.match(answer, /רואים אתכם ברשימה, אבל אי אפשר להזמין אתכם ממנה/);
 });

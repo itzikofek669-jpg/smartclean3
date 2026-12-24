@@ -725,7 +725,6 @@ const he = {
   clientAddressLabel: 'כתובת מגורים (רחוב, מספר, עיר)',
   regErrPhone: 'יש להזין מספר טלפון נייד תקין (לדוגמה: 0501234567)',
   errNoInternet: 'אין חיבור לאינטרנט',
-  errTooMany: 'יותר מדי ניסיונות, נסה שוב מאוחר יותר',
   rememberMeText: 'זכור אותי — כניסה מהירה בפעם הבאה',
   forgotPasswordBtn: 'שכחתי סיסמה',
   deleteBtn: 'מחק',
@@ -1048,7 +1047,7 @@ const en: typeof he = {
   locationLockNoAddress: 'No address was found on your profile. Add one there and the account opens — or allow location in settings.',
   // ── Location gate (cleaners) ──────────────────────────────────────────
   locationLockTitle: 'Location access required',
-  locationLockBody: 'Service providers and clients are matched by distance, so a service provider account cannot work without access to your location. The account stays locked until you turn the permission on.',
+  locationLockBody: 'Service providers and clients are matched by distance, so a service provider account needs an address on the profile or access to your location. Until then the account stays locked.',
   locationLockRecheck: 'I turned it on — check again',
   locationLockOpenSettings: 'Open settings',
   // ── Email verification (registration) ─────────────────────────────────
@@ -1521,7 +1520,6 @@ const en: typeof he = {
   clientAddressLabel: 'Home address (street, number, city)',
   regErrPhone: 'Please enter a valid mobile number (e.g. 0501234567)',
   errNoInternet: 'No internet connection',
-  errTooMany: 'Too many attempts, try again later',
   rememberMeText: 'Remember me — quick login next time',
   forgotPasswordBtn: 'Forgot password',
   deleteBtn: 'Delete',
@@ -1844,7 +1842,7 @@ const ru: typeof he = {
   locationLockNoAddress: 'В вашем профиле нет адреса. Добавьте его — и аккаунт откроется, либо разрешите геолокацию в настройках.',
   // ── Location gate (cleaners) ──────────────────────────────────────────
   locationLockTitle: 'Требуется доступ к геолокации',
-  locationLockBody: 'Исполнители и клиенты подбираются по расстоянию, поэтому аккаунт исполнителя не может работать без доступа к вашей геолокации. Аккаунт останется заблокированным, пока вы не включите разрешение.',
+  locationLockBody: 'Исполнители и клиенты подбираются по расстоянию, поэтому аккаунту исполнителя нужен адрес в профиле или доступ к геолокации. До тех пор аккаунт останется заблокированным.',
   locationLockRecheck: 'Включено — проверить снова',
   locationLockOpenSettings: 'Открыть настройки',
   // ── Email verification (registration) ─────────────────────────────────
@@ -2316,7 +2314,6 @@ const ru: typeof he = {
   clientAddressLabel: 'Домашний адрес (улица, номер, город)',
   regErrPhone: 'Введите корректный номер мобильного (напр. 0501234567)',
   errNoInternet: 'Нет подключения к интернету',
-  errTooMany: 'Слишком много попыток, повторите позже',
   rememberMeText: 'Запомнить меня — быстрый вход в следующий раз',
   forgotPasswordBtn: 'Забыли пароль?',
   deleteBtn: 'Удалить',
@@ -2639,7 +2636,7 @@ const ar: typeof he = {
   locationLockNoAddress: 'لا يوجد عنوان في ملفك الشخصي. أضف عنواناً وسيُفتح الحساب — أو اسمح بالموقع من الإعدادات.',
   // ── Location gate (cleaners) ──────────────────────────────────────────
   locationLockTitle: 'مطلوب إذن الوصول إلى الموقع',
-  locationLockBody: 'تتم المطابقة بين مقدمي الخدمة والعملاء حسب المسافة، ولذلك لا يمكن لحساب مقدم الخدمة أن يعمل دون الوصول إلى موقعك. سيبقى الحساب مقفلاً حتى تُفعّل الإذن.',
+  locationLockBody: 'تتم المطابقة بين مقدمي الخدمة والعملاء حسب المسافة، ولذلك يحتاج حساب مقدم الخدمة إلى عنوان في الملف الشخصي أو إلى إذن الوصول إلى الموقع. وحتى ذلك الحين سيبقى الحساب مقفلاً.',
   locationLockRecheck: 'فعّلته — تحقّق مرة أخرى',
   locationLockOpenSettings: 'فتح الإعدادات',
   // ── Email verification (registration) ─────────────────────────────────
@@ -3111,7 +3108,6 @@ const ar: typeof he = {
   clientAddressLabel: 'عنوان السكن (شارع، رقم، مدينة)',
   regErrPhone: 'يرجى إدخال رقم جوال صحيح (مثال: 0501234567)',
   errNoInternet: 'لا يوجد اتصال بالإنترنت',
-  errTooMany: 'محاولات كثيرة جداً، حاول لاحقاً',
   rememberMeText: 'تذكرني — دخول سريع في المرة القادمة',
   forgotPasswordBtn: 'نسيت كلمة المرور',
   deleteBtn: 'حذف',
@@ -3434,7 +3430,7 @@ const fr: typeof he = {
   locationLockNoAddress: 'Aucune adresse dans votre profil. Ajoutez-en une et le compte s’ouvre — ou autorisez la localisation dans les réglages.',
   // ── Location gate (cleaners) ──────────────────────────────────────────
   locationLockTitle: 'Autorisation de localisation requise',
-  locationLockBody: 'Les prestataires et les clients sont mis en relation selon la distance : un compte prestataire ne peut donc pas fonctionner sans accès à votre position. Le compte reste verrouillé tant que l’autorisation n’est pas activée.',
+  locationLockBody: 'Les prestataires et les clients sont mis en relation selon la distance : un compte prestataire a donc besoin d’une adresse dans le profil ou de l’accès à la localisation. D’ici là, le compte reste verrouillé.',
   locationLockRecheck: 'C’est activé — vérifier à nouveau',
   locationLockOpenSettings: 'Ouvrir les réglages',
   // ── Email verification (registration) ─────────────────────────────────
@@ -3846,7 +3842,6 @@ const fr: typeof he = {
   clientAddressLabel: 'Adresse du domicile (rue, numéro, ville)',
   regErrPhone: 'Entrez un numéro de mobile valide (ex. 0501234567)',
   errNoInternet: 'Pas de connexion Internet',
-  errTooMany: 'Trop de tentatives, réessayez plus tard',
   rememberMeText: 'Se souvenir de moi — connexion rapide la prochaine fois',
   forgotPasswordBtn: 'Mot de passe oublié',
   deleteBtn: 'Supprimer',
@@ -4169,7 +4164,7 @@ const hi: typeof he = {
   locationLockNoAddress: 'आपकी प्रोफ़ाइल में कोई पता नहीं मिला। पता जोड़ें और खाता खुल जाएगा — या सेटिंग्स में स्थान की अनुमति दें।',
   // ── Location gate (cleaners) ──────────────────────────────────────────
   locationLockTitle: 'स्थान की अनुमति आवश्यक है',
-  locationLockBody: 'सेवा प्रदाता और ग्राहक दूरी के आधार पर जोड़े जाते हैं, इसलिए सेवा प्रदाता खाता आपके स्थान तक पहुँच के बिना काम नहीं कर सकता। जब तक आप अनुमति चालू नहीं करते, खाता लॉक रहेगा।',
+  locationLockBody: 'सेवा प्रदाता और ग्राहक दूरी के आधार पर जोड़े जाते हैं, इसलिए सेवा प्रदाता खाते के लिए प्रोफ़ाइल में पता या स्थान की अनुमति ज़रूरी है। तब तक खाता लॉक रहेगा।',
   locationLockRecheck: 'मैंने चालू कर दिया — फिर से जाँचें',
   locationLockOpenSettings: 'सेटिंग्स खोलें',
   // ── Email verification (registration) ─────────────────────────────────
@@ -4581,7 +4576,6 @@ const hi: typeof he = {
   clientAddressLabel: 'घर का पता (गली, नंबर, शहर)',
   regErrPhone: 'कृपया मान्य मोबाइल नंबर दर्ज करें (उदा. 0501234567)',
   errNoInternet: 'इंटरनेट कनेक्शन नहीं है',
-  errTooMany: 'बहुत अधिक प्रयास, बाद में पुनः प्रयास करें',
   rememberMeText: 'मुझे याद रखें — अगली बार त्वरित लॉगिन',
   forgotPasswordBtn: 'पासवर्ड भूल गए',
   deleteBtn: 'हटाएं',
@@ -5896,7 +5890,7 @@ const ADDED: Record<string, Record<string, string>> = {
   pickServicePh: { he: 'בחר/י סוג ניקיון', en: 'Choose a service', ru: 'Выберите услугу', ar: 'اختر نوع الخدمة', fr: 'Choisir un service', hi: 'सफ़ाई का प्रकार चुनें', uk: 'Оберіть послугу' },
   availabilityStatus: { he: 'סטטוס זמינות', en: 'Availability status', ru: 'Статус доступности', ar: 'حالة التوفر', fr: 'Statut de disponibilité', hi: 'उपलब्धता स्थिति', uk: 'Статус доступності' },
   availableToClients: { he: 'אתה מופיע ללקוחות כזמין', en: 'You appear to clients as available', ru: 'Клиенты видят, что вы доступны', ar: 'أنت ظاهر للعملاء كمتاح', fr: 'Vous apparaissez comme disponible aux clients', hi: 'आप ग्राहकों को उपलब्ध दिख रहे हैं', uk: 'Клієнти бачать, що ви доступні' },
-  hiddenFromClients: { he: 'אתה מוסתר מהחיפוש', en: 'You are hidden from search', ru: 'Вы скрыты из поиска', ar: 'أنت مخفي عن البحث', fr: 'Vous êtes masqué de la recherche', hi: 'आप खोज से छिपे हुए हैं', uk: 'Вас приховано з пошуку' },
+  hiddenFromClients: { he: 'מסומן כלא זמין: רואים אותך ברשימה, אבל אי אפשר להזמין אותך ממנה', en: 'Marked unavailable: clients see you in the list but cannot book you from it', ru: 'Вы отмечены как «недоступно»: клиенты видят вас в списке, но заказать из него не могут', ar: 'أنت ظاهر كغير متاح: يراك العملاء في القائمة، لكن لا يمكنهم الحجز لديك منها', fr: 'Statut indisponible : les clients vous voient dans la liste, mais ne peuvent pas vous y réserver', hi: 'आप अनुपलब्ध दिख रहे हैं: ग्राहक आपको सूची में देखते हैं, पर वहाँ से बुक नहीं कर सकते', uk: 'Вас позначено як «недоступно»: клієнти бачать вас у списку, але замовити з нього не можуть' },
   editJobBtn: { he: 'עריכת המודעה', en: 'Edit listing', ru: 'Редактировать объявление', ar: 'تعديل الإعلان', fr: "Modifier l'annonce", hi: 'विज्ञापन संपादित करें', uk: 'Редагувати оголошення' },
   editShortBtn: { he: 'עריכה', en: 'Edit', ru: 'Изменить', ar: 'تعديل', fr: 'Modifier', hi: 'संपादित करें', uk: 'Змінити' },
   editJobTitle: { he: 'עריכת מודעה', en: 'Edit listing', ru: 'Редактирование объявления', ar: 'تعديل الإعلان', fr: "Modifier l'annonce", hi: 'विज्ञापन संपादन', uk: 'Редагування оголошення' },
@@ -6361,7 +6355,7 @@ const UK_APP: Record<string, string> = {
 
   locationLockNoAddress: 'У вашому профілі немає адреси. Додайте її — і акаунт відкриється, або дозвольте геолокацію в налаштуваннях.',
   locationLockTitle: 'Потрібен доступ до геолокації',
-  locationLockBody: 'Виконавців і клієнтів підбирають за відстанню, тому акаунт виконавця не може працювати без доступу до вашої геолокації. Акаунт залишатиметься заблокованим, доки ви не ввімкнете дозвіл.',
+  locationLockBody: 'Виконавців і клієнтів підбирають за відстанню, тому акаунту виконавця потрібна адреса в профілі або доступ до геолокації. До того часу акаунт залишатиметься заблокованим.',
   locationLockRecheck: 'Увімкнено — перевірити ще раз',
   locationLockOpenSettings: 'Відкрити налаштування',
   verifyEmailTitle: 'Підтвердьте адресу ел. пошти',
@@ -6599,7 +6593,6 @@ const AUDIT_2211: Record<string, Record<string, string>> = {
   "directBookingNote": {"ar": "يمكن للعملاء حجزك مباشرة أيضًا — سيصلك إشعار ومحادثة ونافذة تأكيد"},
   "foundCleaners": {"fr": "Résultats :", "hi": "परिणाम:", "ru": "Найдено исполнителей:", "en": "Service providers found:", "uk": "Знайдено виконавців:", "ar": "النتائج:"},
   "gotItBtn": {"hi": "ठीक है"},
-  "hiddenFromClients": {"fr": "Vous n’apparaissez pas dans la recherche"},
   "idVerifyUpload": {"fr": "Envoyer une pièce d’identité"},
   "loadBookingsError": {"uk": "Не вдалося завантажити замовлення — перевірте з'єднання і спробуйте ще раз."},
   "noPrevBookings": {"uk": "Зараз немає замовлень, які можна повторити"},
@@ -7582,6 +7575,40 @@ const REVIEWS_TEXT: Record<string, Record<string, string>> = {
   uk: { noReviewsYet: 'Відгуків поки немає', reviewsNoText: 'Оцінка без письмового відгуку', myReviewsTitle: 'Мій рейтинг і відгуки', myReviewsCount: 'Відгуки: {n}', myReviewsShow: 'Переглянути', myReviewsNone: 'Відгуків поки немає. Після завершеного прибирання клієнт може поставити оцінку, і відгук з’явиться тут.', reviewsLoading: 'Завантаження відгуків…', reviewsFailed: 'Не вдалося завантажити відгуки', a11yOpenReviews: 'Рейтинг {rating}, відгуки: {n}. Натисніть, щоб відкрити відгуки' },
 };
 for (const L of Object.keys(REVIEWS_TEXT)) if ((translations as any)[L]) Object.assign((translations as any)[L], REVIEWS_TEXT[L]);
+
+// ── Accounts (24.12.2026): a password mail that did not go out, and a provider
+// with no service to book. The website's words.
+const ACCOUNT_TEXT: Record<string, Record<string, string>> = {
+  he: {
+    resetNotSent: "המייל לא נשלח. נסו שוב.",
+    noServiceCantBook: "אי אפשר להזמין עדיין: נותן השירות עוד לא בחר סוגי שירות.",
+  },
+  en: {
+    resetNotSent: "The email was not sent. Try again.",
+    noServiceCantBook: "Booking is not possible yet: the provider has not chosen any services.",
+  },
+  ru: {
+    resetNotSent: "Письмо не отправлено. Попробуйте ещё раз.",
+    noServiceCantBook: "Заказать пока нельзя: исполнитель ещё не выбрал услуги.",
+  },
+  ar: {
+    resetNotSent: "لم يتم إرسال البريد الإلكتروني. حاول مرة أخرى.",
+    noServiceCantBook: "لا يمكن الحجز بعد: مقدّم الخدمة لم يحدّد خدماته.",
+  },
+  fr: {
+    resetNotSent: "L’e-mail n’a pas été envoyé. Réessayez.",
+    noServiceCantBook: "Réservation impossible pour l’instant : le prestataire n’a pas encore choisi ses services.",
+  },
+  hi: {
+    resetNotSent: "ईमेल नहीं भेजा गया। फिर कोशिश करें।",
+    noServiceCantBook: "अभी बुक नहीं कर सकते: सेवा प्रदाता ने अभी सेवाएँ नहीं चुनी हैं।",
+  },
+  uk: {
+    resetNotSent: "Лист не надіслано. Спробуйте ще раз.",
+    noServiceCantBook: "Замовити поки не можна: виконавець ще не вибрав послуги.",
+  },
+};
+for (const L of Object.keys(ACCOUNT_TEXT)) if ((translations as any)[L]) Object.assign((translations as any)[L], ACCOUNT_TEXT[L]);
 
 // ── A star of the rating window, to a screen reader (lib/RateWindow, 24.12.2026;
 // it said "1/5" in every language). The website's words.
