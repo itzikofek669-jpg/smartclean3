@@ -94,6 +94,7 @@ function kindLook(C: AppColors, it: DiaryItem) {
 
 // − and + pinned left to right in every language, like the app's other steppers.
 function Stepper({ C, value, onMinus, onPlus, compact }: { C: AppColors; value: string; onMinus: () => void; onPlus: () => void; compact?: boolean }) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const pad = compact ? 10 : 14;
   return (
     <View style={{ flex: compact ? 1 : undefined, flexDirection: 'row', direction: 'ltr', alignItems: 'center', borderWidth: 1, borderColor: C.blueBorder, borderRadius: 12, overflow: 'hidden', backgroundColor: C.white }}>
