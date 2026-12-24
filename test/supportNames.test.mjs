@@ -58,3 +58,13 @@ test('support: a provider hears her own jobs from her side', async () => {
     }
   }
 });
+
+// Switched off, she is still on the list, dimmed: nobody books her from it, and
+// "so as not to appear to clients" was not so (24.12.2026).
+test('support: a vacation goes in the diary, by its button\'s own name, and the switch is told as it is', () => {
+  const text = fs.readFileSync(new URL('../app/support.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(text, /כדי לא להופיע ללקוחות/);
+  const answer = text.match(/text: '(לצאת לחופשה[^\n]*)',/)[1];
+  for (const button of [translations.he.diaryTitle, translations.he.diaryAddBlockBtn]) assert.ok(answer.includes(`"${button}"`), button);
+  assert.match(answer, /רואים אתכם ברשימה, אבל אי אפשר להזמין אתכם ממנה/);
+});

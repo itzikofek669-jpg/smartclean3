@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import url from 'node:url';
-import { ALLOW, allowed, compareRepos, textDiffs } from '../scripts/shared-texts.mjs';
+import { ALLOW, LANGS, allowed, compareRepos, dictionary, textDiffs } from '../scripts/shared-texts.mjs';
 
 // A key both products show says the same in both, in the seven languages
 // (24.12.2026). The website sits beside this repo on the owner's machine; it is
@@ -28,4 +28,17 @@ test('the comparison: a key only one product shows is not compared, one inside a
     siteWords: words, appWords: new Set(['both', 'cities']),
   });
   assert.deepEqual(diffs.map((d) => `${d.key} ${d.lang}`), ['cities.חיפה he', 'both fr']);
+});
+
+/** What the lock and the "available" line say, in each language: the word for an address, and "hidden", which nobody is. */
+const ADDRESS = { he: 'כתובת', en: 'address', ru: 'адрес', ar: 'عنوان', fr: 'adresse', hi: 'पता', uk: 'адрес' };
+const HIDDEN = { he: 'מוסתר', en: 'hidden', ru: 'скрыт', ar: 'مخفي', fr: 'n’apparaissez pas', hi: 'छिपे', uk: 'приховано' };
+test('the lock names both ways out, and "not available" does not say she is hidden, in every language', async () => {
+  const d = await dictionary(path.join(APP, 'lib'));
+  for (const lang of LANGS) {
+    for (const k of ['locationLockNoAddress', 'locationLockBody']) assert.ok(d[lang][k].includes(ADDRESS[lang]), `${lang} ${k}: ${d[lang][k]}`);
+    // She stays in the list, dimmed, and nobody books her from it (24.12.2026).
+    assert.ok(!d[lang].hiddenFromClients.includes(HIDDEN[lang]), `${lang}: ${d[lang].hiddenFromClients}`);
+  }
+  assert.equal(new Set(LANGS.map((l) => d[l].hiddenFromClients)).size, LANGS.length, 'one language wears another\u2019s text');
 });
