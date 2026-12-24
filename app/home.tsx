@@ -89,6 +89,7 @@ import { useAvatar } from '../lib/useAvatar';
 import { fetchPortfolio } from '../lib/portfolio';
 import { demoCleanersEnabled } from '../lib/demoMode';
 import { isDemoId } from '../lib/chatName';
+import { suggestAddresses } from '../lib/addressSuggest';
 import { confirmLangChange } from '../lib/confirmLang';
 import { endJob } from '../lib/endJob';
 import { cityNamesFor } from '../lib/cityNames';
@@ -1875,33 +1876,18 @@ function AddressAutocomplete({ value, onChange, placeholder, onFocus, error }: {
   const [suggestions, setSuggestions] = useState<{ id: string; main: string; secondary: string }[]>([]);
   const [showSugg,    setShowSugg]    = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const askRef = useRef<AbortController | null>(null);
 
   const fetchSuggestions = (text: string) => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
+    askRef.current?.abort();
     if (text.length < 2) { setSuggestions([]); setShowSugg(false); return; }
+    const ask = askRef.current = new AbortController();
     debounceRef.current = setTimeout(async () => {
-      try {
-        // 100 characters at most — no address is longer, and a pasted paragraph went to Nominatim whole.
-        const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(text.trim().slice(0, 100))}&format=json&countrycodes=il&limit=6&addressdetails=1&accept-language=he`;
-        const res = await fetch(url, {
-          headers: { 'User-Agent': 'A&M CleanApp/1.0' },
-        });
-        const json = await res.json();
-        if (json && json.length > 0) {
-          setSuggestions(json.map((p: any, i: number) => {
-            const addr = p.address || {};
-            const road    = addr.road || addr.pedestrian || '';
-            const houseNo = addr.house_number || '';
-            const city    = addr.city || addr.town || addr.village || addr.municipality || '';
-            const main    = road ? (houseNo ? `${road} ${houseNo}` : road) : p.display_name.split(',')[0];
-            const secondary = city || p.display_name.split(',').slice(1, 3).join(',').trim();
-            return { id: String(i), main, secondary };
-          }));
-          setShowSugg(true);
-        } else {
-          setSuggestions([]); setShowSugg(false);
-        }
-      } catch { setSuggestions([]); setShowSugg(false); }
+      const found = await suggestAddresses(text, ask.signal);
+      if (ask.signal.aborted) return;
+      setSuggestions(found.map((o, i) => ({ id: String(i), ...o })));
+      setShowSugg(found.length > 0);
     }, 500);
   };
 
@@ -1913,6 +1899,7 @@ function AddressAutocomplete({ value, onChange, placeholder, onFocus, error }: {
   const select = (item: { main: string; secondary: string }) => {
     const full = item.secondary ? `${item.main}, ${item.secondary}` : item.main;
     onChange(full);
+    askRef.current?.abort();
     setSuggestions([]); setShowSugg(false);
   };
 
@@ -1926,7 +1913,8 @@ function AddressAutocomplete({ value, onChange, placeholder, onFocus, error }: {
         value={value}
         onChangeText={handleChange}
         onFocus={onFocus}
-        onBlur={() => setTimeout(() => { setSuggestions([]); setShowSugg(false); }, 200)}
+        // An answer still on its way does not open the list again once she has left it.
+        onBlur={() => setTimeout(() => { askRef.current?.abort(); setSuggestions([]); setShowSugg(false); }, 200)}
       />
       {showSugg && suggestions.length > 0 && (
         <View style={acStyles.dropdown}>

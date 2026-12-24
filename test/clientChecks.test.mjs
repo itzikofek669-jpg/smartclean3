@@ -11,14 +11,17 @@
 //     (lib/bookingSlot extensionBlockedAt).
 //  5. Your own profile, both halves, as text where text is shown
 //     (lib/docShape shapeOwnProfile).
+//  6. The addresses offered while one is typed (lib/addressSuggest, 24.12.2026).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { repostCopyId, repostSlot } from '../.tsbuild/bookingOrigin.mjs';
 import {
   sameDayOverlap, requestsOverlap, extensionRunsInto, approvedWindows, extensionBlockedAt,
 } from '../.tsbuild/bookingSlot.mjs';
 import { bookingBusyWindow, windowsOverlap } from '../.tsbuild/jobUtils.mjs';
 import { shapeOwnProfile } from '../.tsbuild/docShape.mjs';
+import { NOMINATIM_REST_MS, SUGGEST_LIMIT_MS, offerText, suggestAddresses } from '../.tsbuild/addressSuggest.mjs';
 
 // ── 1. post again ────────────────────────────────────────────────────────────
 
@@ -270,4 +273,65 @@ test('shapeOwnProfile: the private half wins where both hold a key, as before', 
   assert.equal(d.street, 'הרצל');
   assert.deepEqual(shapeOwnProfile(null, null), {});
   assert.deepEqual(shapeOwnProfile('x', 3), {});
+});
+
+// ── 6. the addresses offered while one is typed ─────────────────────────────
+
+/** Asks with these answers: null — down; 'never' — takes the connection and says nothing. */
+async function offers(t, typed, { photon, nominatim }, during = () => {}) {
+  t.mock.timers.reset(); t.mock.timers.enable({ apis: ['setTimeout'] });
+  const real = globalThis.fetch; const asked = []; const stop = new AbortController();
+  globalThis.fetch = (url, { signal }) => {
+    const u = new URL(url); asked.push(u);
+    const a = u.hostname === 'photon.komoot.io' ? photon : nominatim;
+    if (signal.aborted) return Promise.reject(new Error('aborted'));
+    if (a === 'never') return new Promise((_ok, bad) => signal.addEventListener('abort', () => bad(new Error('aborted'))));
+    return a === null ? Promise.reject(new Error('down')) : Promise.resolve({ ok: true, json: async () => a });
+  };
+  try {
+    let got; suggestAddresses(typed, stop.signal).then((x) => { got = x; });
+    let waited = 0;
+    for (; got === undefined && waited < 20000; waited += 100) {
+      for (let i = 0; i < 20; i++) await null;
+      during({ waited, asked, stop });
+      if (got === undefined) t.mock.timers.tick(100);
+    }
+    return { got: got.map(offerText), hosts: asked.map((u) => u.hostname), asked, waited };
+  } finally { globalThis.fetch = real; }
+}
+const street = (o) => ({ properties: { countrycode: 'IL', street: 'הרצל', city: 'חיפה', ...o }, geometry: { coordinates: [35, 32] } });
+
+test('a street typed asks Photon; Nominatim only when it failed or found nothing, and the typing has rested', async (t) => {
+  const both = { photon: { features: [street({ housenumber: '10' }), street({ housenumber: '10' }), street({ countrycode: 'FR', city: 'Paris' }), { properties: { countrycode: 'IL', name: 'חיפה', city: 'חיפה' } }] }, nominatim: [{ address: { road: 'לא נשאל', city: 'x' }, display_name: 'x' }] };
+  const a = await offers(t, ' הרצל 10 ', both);
+  assert.deepEqual([a.got, a.hosts, a.waited], [['הרצל 10, חיפה', 'חיפה'], ['photon.komoot.io'], 100], 'once each, nothing abroad, and at once');
+  assert.equal(a.asked[0].searchParams.get('q'), 'הרצל 10');
+  const nominatim = [
+    { address: { road: 'רקפת', house_number: '27', town: 'חריש' }, display_name: 'x' }, { address: { road: 'רקפת', house_number: '27', town: 'חריש' }, display_name: 'y' },
+    { address: {}, display_name: 'מצפה, הגליל, ישראל' },
+  ];
+  for (const photon of [{ features: [] }, null, {}, { features: [street({ countrycode: 'FR' })] }]) {
+    const b = await offers(t, 'רקפת 27', { photon, nominatim }, ({ waited, asked }) => { if (waited < NOMINATIM_REST_MS) assert.equal(asked.length, 1, `not yet, after ${waited}`); });
+    assert.deepEqual([b.got, b.hosts], [['רקפת 27, חריש', 'מצפה, הגליל'], ['photon.komoot.io', 'nominatim.openstreetmap.org']]);
+    assert.equal(b.asked[1].searchParams.get('countrycodes'), 'il');
+  }
+  // A Photon that never answers is given up on, and the other is asked.
+  const slow = await offers(t, 'רקפת 27', { photon: 'never', nominatim });
+  assert.deepEqual([slow.got.length, slow.hosts.length], [2, 2]); assert.ok(slow.waited >= SUGGEST_LIMIT_MS + NOMINATIM_REST_MS);
+  // Something else typed meanwhile: Nominatim is never asked about this one.
+  const moved = await offers(t, 'רקפ', { photon: { features: [] }, nominatim }, ({ waited, stop }) => { if (waited === 500) stop.abort(); });
+  assert.deepEqual([moved.got, moved.hosts], [[], ['photon.komoot.io']]);
+  // Too short, junk, a pasted paragraph.
+  assert.deepEqual((await offers(t, 'ר', both)).hosts, []);
+  assert.equal((await offers(t, `${'א'.repeat(99)}😀 ועוד`, both)).asked[0].searchParams.get('q').length, 99);
+  assert.deepEqual((await offers(t, 'הרצל', { photon: 'x', nominatim: { a: 1 } })).got, []);
+});
+
+test('both address boxes of the app ask through it, and let go of an answer nobody waits for', () => {
+  const read = (p) => readFileSync(new URL(`../app/${p}`, import.meta.url), 'utf8');
+  for (const [src, wait] of [[read('register.tsx'), 350], [read('home.tsx'), 500]]) {
+    assert.doesNotMatch(src, /https:\/\/(nominatim|photon)/);
+    assert.match(src, new RegExp(`Ref\\.current\\?\\.abort\\(\\);|addrAsk\\.current\\?\\.abort\\(\\);`));
+    assert.match(src, new RegExp(`await suggestAddresses\\(text, ask\\.signal\\);[\\s\\S]{0,260}\\}, ${wait}\\);`));
+  }
 });
