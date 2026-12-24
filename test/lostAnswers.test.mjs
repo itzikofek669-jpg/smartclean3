@@ -17,6 +17,7 @@ import * as rooms from '../.tsbuild/rooms.mjs';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
 import { within } from '../.tsbuild/within.mjs';
 import { busyFieldsOf, claimUpdate, isBoardJobOfferable } from '../.tsbuild/bookingActions.mjs';
+import { isUrgentRequestLive } from '../.tsbuild/urgentRequest.mjs';
 import { cut } from './miniReact.mjs';
 import { compileTsx, loadLib, parts } from './drawn.mjs';
 
@@ -285,7 +286,7 @@ test('a job taken off the board is his, also when the answer never came, and not
       // His app publishes the hours of what he holds within a second.
       isCleanerBusy: async () => d.docs['bookings/b'].cleanerId === uid, holdsThatHour: async () => false,
       claimUpdate, isBoardJobOfferable, claimedByMeRef: { current: new Set() }, notSavedText: statusChange.notSavedText, logError: () => {}, trNow: (k) => k,
-      Alert: sayTo(log), t: { error: 'error', alreadyBookedThenMsg: 'busy', jobTakenMsg: 'taken', jobClaimedOk: 'his', jobClaimError: 'failed' }, openClientChat: () => log.push('chat'),
+      Alert: sayTo(log), t: { error: 'error', alreadyBookedThenMsg: 'busy', jobTakenMsg: 'taken', urgentPastMsg: 'past', jobClaimedOk: 'his', jobClaimError: 'failed' }, openClientChat: () => log.push('chat'),
     });
     return { d, line, log, press: () => press(job) };
   };
@@ -317,6 +318,10 @@ test('a job taken off the board is his, also when the answer never came, and not
   let x = taking({ ...job, open: false, cleanerId: 'q' }, 'ok');
   await x.press();
   assert.deepEqual([x.log, x.d.wrote], [['taken'], []]);
+  // Its hour passed while the card was on the screen: that, and not "somebody else took it".
+  x = taking({ ...job, bookingDate: ymd(new Date(Date.now() - 86400000)) }, 'ok');
+  await x.press();
+  assert.deepEqual([x.log, x.d.wrote], [['past'], []]);
   // Refused with the job still free: not "taken", and not the line either.
   x = taking({ ...job }, 'refused');
   await x.press();
@@ -325,7 +330,7 @@ test('a job taken off the board is his, also when the answer never came, and not
 
 test('an urgent request he took is his and the client hears of it once, also when the answer never came', async () => {
   const src = handler('app/profile.tsx', 'claimAndConfirmUrgent');
-  const req = { id: 'r', status: 'open', clientUid: 'c', clientName: 'אבי', total: 200, hours: 2, dateStr: ymd(new Date(Date.now() + 86400000)), startTime: '10:00', paymentMethod: 'cash' };
+  const req = { id: 'r', status: 'open', clientUid: 'c', clientName: 'אבי', total: 200, hours: 2, dateStr: ymd(new Date(Date.now() + 86400000)), startTime: '10:00', paymentMethod: 'cash', expiresAt: new Date(Date.now() + 3600000).toISOString() };
   const claiming = (live, is, looks) => {
     const line = { is }, d = db_({ 'urgentRequests/r': live, 'users/p': { name: 'דנה' } }, line), told = [], log = [], nothing = () => {};
     // A request another provider holds is not hers to read.
@@ -336,7 +341,7 @@ test('an urgent request he took is his and the client hears of it once, also whe
       urgentBookingId: (r, u) => `${r}_${u}`, urgentHoursOf: () => 2, cityFromAddress: () => '', CITY_COORDS: {}, ...ownSave(looks), logError: nothing,
       sayNotSaved: (e, other) => log.push(statusChange.notSavedText(e) || other),
       roomsField: rooms.roomsField, roomsOf: rooms.roomsOf, serviceListOf: () => [], busyFieldsOf, jobPhotosOf, notify: async (e) => { told.push(e.event); },
-      Alert: sayTo(log), t: { urgentAlreadyTaken: 'taken', acceptRequestError: 'error' }, incomingBks: [], setActiveTab: nothing,
+      Alert: sayTo(log), isUrgentRequestLive, t: { urgentAlreadyTaken: 'taken', urgentPastMsg: 'past', acceptRequestError: 'error' }, incomingBks: [], setActiveTab: nothing,
     });
     return { d, line, log, told, press: () => press(req) };
   };
@@ -378,6 +383,10 @@ test('an urgent request he took is his and the client hears of it once, also whe
   x.line.is = 'ok'; x.d.docs['urgentRequests/r'] = { ...req, status: 'taken', takenByUid: 'q' };
   await soon(50); await x.press();
   assert.deepEqual([x.log, hers(x)], [['stNoNet', 'taken', 'closed'], [[], undefined, 0]]);
+  // Its hour passed while the window was open: said, the window closes, and a press after it is a press.
+  x = claiming({ ...req, dateStr: ymd(new Date(Date.now() - 86400000)) }, 'ok');
+  await x.press(); await x.press();
+  assert.deepEqual([x.log, hers(x)], [['past', 'closed', 'past', 'closed'], [[], undefined, 0]]);
   // Refused while it is still open: a real refusal, and not "taken".
   x = claiming({ ...req }, 'refused');
   await x.press();

@@ -2903,6 +2903,8 @@ export default function ProfileScreen() {
           // From an earlier run of the app too: he is told again, and the server drops a second word.
           if (isHers(fresh.data())) { markSent(mark); return { mark }; }
           if (!fresh.exists() || fresh.data()?.status !== 'open') throw new Error('TAKEN');
+          // Its hour passed while the window was open: not hers to take, as on the website (24.12.2026).
+          if (!isUrgentRequestLive(fresh.data() as any)) throw new Error('JOB_PAST');
           // takenBy וגם takenByUid. החוק דורש את שניהם מאז 704cb3f, והאפליקציה
           // כתבה רק את השני — כל קבלה של בקשה דחופה נדחתה והטרנזקציה כולה
           // בוטלה. האתר כותב את שניהם, ולכן שם זה עבד.
@@ -2957,9 +2959,9 @@ export default function ProfileScreen() {
         await ownSave(mark, work, () => { void notify({ event: 'urgent_claimed', requestId: req.id }); },
           async () => isHers((await getDocFromServer(reqRef)).data()));
       } catch (txErr: any) {
-        if (txErr?.message === 'TAKEN') {
+        if (txErr?.message === 'TAKEN' || txErr?.message === 'JOB_PAST') {
           CONFIRM_SENT.delete(req.id);
-          Alert.alert('', t.urgentAlreadyTaken);
+          Alert.alert('', txErr.message === 'TAKEN' ? t.urgentAlreadyTaken : (t as any).urgentPastMsg);
           setPendingConfirmBooking(null);
           return;
         }

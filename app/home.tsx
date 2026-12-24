@@ -8424,7 +8424,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           // וגם: שהעבודה עוד לפנינו. הלוח מסנן עבודות שזמנן עבר, אבל זה תצלום
           // רגעי — כרטיס שנפתח ב-08:55 עדיין ניתן ללחיצה ב-09:01, והתפיסה
           // הצליחה. אותו נימוק בדיוק שכתוב מעל בדיקת החפיפה, שלא הוחל על הזמן.
-          if (!isBoardJobOfferable(d)) return false;
+          // ונאמר כמו שהוא, ולא "נתפסה על ידי אחר" (24.12.2026).
+          if (!isBoardJobOfferable(d)) throw new Error('JOB_PAST');
           // נשאר pending: התפיסה מורידה מהלוח, האישור הוא צעד נפרד.
           // קודם זה קפץ ישר ל-confirmed, ולכן מסך האישור — עם הכתובת, הצ'אט
           // ושני הכפתורים — לא נפתח אף פעם למסלול הזה. ראה lib/bookingActions.
@@ -8455,7 +8456,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // שירות יכולים לקחת ולהחזיר, והלקוח קיבל פוש על כל אחד. הוא שומע כשמאשרים.
       Alert.alert('', (t as any).jobClaimedOk ?? 'תפסת את העבודה! נפתח צ\'אט עם הלקוח');
       openClientChat(job.clientUid, job.clientName);
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.message === 'JOB_PAST') { Alert.alert('', (t as any).urgentPastMsg); return; }
       logError('home:claimJob', err);
       const why = notSavedText(err);
       Alert.alert(why ? '' : t.error, why ? trNow(why) : (t as any).jobClaimError ?? 'שגיאה בתפיסת העבודה — נסה שוב');

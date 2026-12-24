@@ -5917,6 +5917,15 @@ const ADDED: Record<string, Record<string, string>> = {
     hi: 'एक सेवा प्रदाता यह काम पहले ही ले चुका है, इसलिए इसे संपादित नहीं किया जा सकता। आप उससे चैट कर सकते हैं या बुकिंग रद्द कर सकते हैं।',
     uk: 'Виконавець уже взяв цю роботу, тому її не можна змінити. Ви можете написати йому в чат або скасувати замовлення.',
   },
+  urgentPastMsg: {
+    he: 'השעה של הבקשה הזו כבר עברה — אי אפשר לקחת אותה',
+    en: 'The time of this request has already passed — it can no longer be taken',
+    ru: 'Время этого запроса уже прошло — взять его нельзя',
+    ar: 'لقد مضى موعد هذا الطلب — لم يعد بالإمكان أخذه',
+    fr: "L'heure de cette demande est déjà passée — elle ne peut plus être prise",
+    hi: 'इस अनुरोध का समय निकल चुका है — इसे अब नहीं लिया जा सकता',
+    uk: 'Час цього запиту вже минув — його не можна взяти',
+  },
   jobEditLoadError: {
     he: 'לא הצלחנו לטעון את פרטי המודעה — בדוק/י את החיבור ונסה/י שוב.',
     en: "We couldn't load the listing's details — check your connection and try again.",
