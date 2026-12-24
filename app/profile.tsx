@@ -140,6 +140,7 @@ import { tellApproved } from '../lib/tellApproved';
 import { declineAsk } from '../lib/declineAsk';
 import { ROOMS, ROOM_HOURS, ROOMS_SERVICE, roomsOf, roomsField, roomsWords, type Rooms } from '../lib/rooms';
 import { IncomingText } from '../lib/IncomingText';
+import { ChatGone, ChatText } from '../lib/ChatText';
 import { chatLine } from '../lib/chatAria';
 import { TRANSLATE_LAST } from '../lib/chatTranslate';
 import { toEnd, useStickToEnd } from '../lib/useStickToEnd';
@@ -831,6 +832,19 @@ export default function ProfileScreen() {
     [urgentRequests, myPlaces, cleanerBksState, incomingBks, townsFound],
   );
 
+  // A request its client has edited is withdrawn, and a corrected one, listing it in
+  // `editChain`, takes its place: that one, while it waits. The open requests are few
+  // (each lives two hours) and this is the query every board already runs, so it needs
+  // no index of its own. `clientUid`: the chain is written on the client's own device,
+  // so only a request of the same client is taken for it, wherever theirs is known.
+  const editedInto = async (id: string, clientUid?: string) => {
+    const open = await getDocs(query(collection(db, 'urgentRequests'), where('status', '==', 'open')));
+    return open.docs.find(d => {
+      const { editChain, clientUid: by } = d.data() as any;
+      return Array.isArray(editChain) && editChain.includes(id) && (!clientUid || by === clientUid);
+    }) ?? null;
+  };
+
   // פתיחת פרטי בקשה דחופה כשמגיעים מפוש — בדיקה ישירה של סטטוס הבקשה
   useEffect(() => {
     if (!askGone || !acceptReqId || autoAcceptedRef.current === acceptReqId) return;
@@ -845,13 +859,7 @@ export default function ProfileScreen() {
         try { snap = await getDoc(doc(db, 'urgentRequests', acceptReqId as string)); } catch (_) { snap = null; }
         if (!snap?.exists() || snap.data()?.status !== 'open') {
           try {
-            // The open requests are few (each lives two hours) and this is the
-            // query every board already runs, so it needs no index of its own.
-            const open = await getDocs(query(collection(db, 'urgentRequests'), where('status', '==', 'open')));
-            const next = open.docs.find(d => {
-              const chain = (d.data() as any)?.editChain;
-              return Array.isArray(chain) && chain.includes(acceptReqId);
-            });
+            const next = await editedInto(acceptReqId as string);
             if (next) snap = next;
           } catch (err) { logError('profile:urgentEdited', err); }
         }
@@ -2127,6 +2135,9 @@ export default function ProfileScreen() {
     if (onWayBusyRef.current) return;
     onWayBusyRef.current = true;
     let later: any = null;
+    // Whether the client's phone was told: said only when it is known (24.12.2026).
+    // With their alerts off, or no answer, "the client was told" was not so.
+    let told: Promise<boolean> = Promise.resolve(false);
     try {
       const now = new Date().toISOString();
       const step = toStatus(b, { status: 'onway', onwayAt: now });
@@ -2138,7 +2149,7 @@ export default function ProfileScreen() {
         const cur = { ...b, ...live, id: b.id };
         if (write && dayNotYet(cur)) { later = cur; throw new Error('DAY_NOT_YET'); }
         return write;
-      }, () => { void notify({ event: 'onway', bookingId: b.id }); });
+      }, () => { told = notify({ event: 'onway', bookingId: b.id }).then(x => x.sent > 0 || x.duplicate === true); });
       if (r !== 'written') return;
       setIncomingBks(prev => prev.map(x => x.id === b.id ? { ...x, status: 'onway', onwayAt: now } : x));
     } catch (err) {
@@ -2169,7 +2180,8 @@ export default function ProfileScreen() {
         onPress: () => { Linking.openURL(mapsUrl); setTimeout(() => Linking.openURL(waUrl!), 600); },
       });
 
-      Alert.alert(t.onWayBtn, trNow('onWaySentMsg'), buttons);
+      const knows = await within(4000, told).catch(() => false);
+      Alert.alert(t.onWayBtn, trNow(knows ? 'onWaySentMsg' : 'onWayMarkedMsg'), buttons);
     } catch (_) {}
   };
 
@@ -2878,6 +2890,15 @@ export default function ProfileScreen() {
       } catch (txErr: any) {
         if (txErr?.message === 'TAKEN' || txErr?.message === 'JOB_PAST' || txErr?.name === 'PairBlockedError') {
           CONFIRM_SENT.delete(req.id);
+          // Its client has just edited it: the same sheet, with the new details. It
+          // read "somebody else took it", and it was still free (24.12.2026).
+          const next = txErr.message === 'TAKEN' && req.clientUid
+            ? await within(4000, editedInto(req.id, req.clientUid)).catch(() => null) : null;
+          if (next) {
+            void handleAcceptUrgent({ ...next.data(), id: next.id });
+            Alert.alert('', trNow('urgentChangedNow'));
+            return;
+          }
           Alert.alert('', txErr.message === 'TAKEN' ? t.urgentAlreadyTaken : (t as any)[txErr.message === 'JOB_PAST' ? 'urgentPastMsg' : 'boardBlockedPair']);
           setPendingConfirmBooking(null);
           return;
@@ -3909,7 +3930,7 @@ export default function ProfileScreen() {
                       <View style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
                         <View style={{ backgroundColor: isMe ? C.blue : C.white, borderRadius: 16, borderBottomEndRadius: isMe ? 3 : 16, borderBottomStartRadius: isMe ? 16 : 3, paddingHorizontal: 13, paddingVertical: 9, maxWidth: '80%', elevation: 1, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } }}>
                           {isMe
-                            ? <T style={{ fontSize: 14, color: '#fff', lineHeight: 20 }} accessibilityLabel={chatLine(item, true, who)}>{item.text}</T>
+                            ? <ChatText text={item.text} style={{ fontSize: 14, color: '#fff', lineHeight: 20 }} accessibilityLabel={chatLine(item, true, who)} />
                             : <IncomingText chatId={[uid, pendingConfirmBooking.clientUid].sort().join('_')} messageId={item.id} text={item.text} recent={index >= pendingBits.rows.length - TRANSLATE_LAST} style={{ fontSize: 14, color: C.textDark, lineHeight: 20 }} spoken={(shown) => chatLine(item, false, who, shown)} />}
                           <ChatTime at={item.createdAt} style={isMe && CHAT_TIME_ON_COLOR} />
                         </View>
@@ -3920,7 +3941,7 @@ export default function ProfileScreen() {
                 />
 
                 {/* ─── שורת קלט ─── */}
-                {pendingBlock !== 'none' ? <ChatBlockedLine otherUid={pendingTo} mine={pendingBlock === 'mine'} /> : <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.white, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 8, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
+                {pendingChat.gone ? <ChatGone /> : pendingBlock !== 'none' ? <ChatBlockedLine otherUid={pendingTo} mine={pendingBlock === 'mine'} /> : <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.white, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 8, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
                   {cleanerVoice.recording && (
                     <View style={{ position: 'absolute', top: -30, start: 0, end: 0, alignItems: 'center' }}>
                       <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {cleanerVoice.clock}</T>
@@ -4847,7 +4868,7 @@ export default function ProfileScreen() {
                 <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
                   <View style={[s.chatBubble, isMe ? s.chatBubbleMe : s.chatBubbleOther]}>
                     {isMe
-                      ? <T style={{ color: C.textDark, fontSize: 14 }} accessibilityLabel={chatLine(m, true, who)}>{m.text}</T>
+                      ? <ChatText text={m.text} style={{ color: C.textDark, fontSize: 14 }} accessibilityLabel={chatLine(m, true, who)} />
                       : <IncomingText chatId={[uid, chatClientUid].sort().join('_')} messageId={m.id} text={m.text} recent={i >= chatBits.rows.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} spoken={(shown) => chatLine(m, false, who, shown)} />}
                     <ChatTime at={m.createdAt} style={!isMe && CHAT_TIME_ON_COLOR} />
                   </View>
@@ -4857,7 +4878,7 @@ export default function ProfileScreen() {
             })}
           </ScrollView>
             <SafeAreaView edges={['bottom']} style={{ backgroundColor: C.white }}>
-              {chatBlock !== 'none' ? <ChatBlockedLine otherUid={chatClientUid} mine={chatBlock === 'mine'} onSaid={setNote} /> : <View style={[s.chatInputRow, { alignItems: 'center', paddingVertical: 8, paddingHorizontal: 8 }]}>
+              {clientChat.gone ? <ChatGone /> : chatBlock !== 'none' ? <ChatBlockedLine otherUid={chatClientUid} mine={chatBlock === 'mine'} onSaid={setNote} /> : <View style={[s.chatInputRow, { alignItems: 'center', paddingVertical: 8, paddingHorizontal: 8 }]}>
                 {cleanerVoice.recording && (
                   <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
                     <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {cleanerVoice.clock}</T>

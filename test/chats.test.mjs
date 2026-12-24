@@ -11,7 +11,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as listLoad from '../.tsbuild/listLoad.mjs';
 import { bubbleTime } from '../.tsbuild/bubbleTime.mjs';
-import { chatNameOf } from '../.tsbuild/chatName.mjs';
+import * as chatName from '../.tsbuild/chatName.mjs';
+import { chatParts } from '../.tsbuild/chatLinks.mjs';
+import { resolveRole } from '../.tsbuild/resolveRole.mjs';
 import { chatLine, chatNews } from '../.tsbuild/chatAria.mjs';
 import { shapeChat } from '../.tsbuild/docShape.mjs';
 import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
@@ -37,6 +39,7 @@ const colors = new Proxy({}, { get: (_o, k) => String(k) });
 const styles = () => new Proxy({}, { get: (_o, k) => ({ is: String(k) }) });
 const react = (hooks) => ({ __esModule: true, default: {}, ...hooks });
 const { LIST_WAIT_MS } = listLoad;
+const { chatNameOf } = chatName;
 
 /** A Firestore of the test's own: who listens to what, what was written, and what the profiles hold. */
 function database(users = {}) {
@@ -52,6 +55,7 @@ function database(users = {}) {
       const data = d.users[ref.split('/')[1]];
       return { exists: () => !!data, data: () => data };
     },
+    getDocFromServer: (ref) => d.firestore.getDoc(ref),
     onSnapshot: (path, options, next, error) => {
       // One document, not a list.
       if (path.split('/').length % 2 === 0) return () => {};
@@ -79,6 +83,8 @@ const phone = () => {
   return p;
 };
 const signedIn = { auth: { currentUser: { uid: 'me' } }, db: {} };
+/** lib/chatNames over `d`. */
+const chatNamesOn = (d) => loadLib('lib/chatNames.ts', { 'firebase/firestore': d.firestore, './firebase': signedIn, './chatName': chatName, './logError': { logError() {} } });
 const { hasNewFromThem } = loadLib('lib/ChatWaiting.tsx', {
   react: react({}), 'react-native': parts(), './LanguageContext': { T: 'T' }, './chatPending': {}, './trNow': { trNow },
 });
@@ -89,7 +95,7 @@ function chat(d, p, chatId = 'me_x', onMore, who = 'דנה') {
   const rig = mount((hooks) => {
     const { useChatMessages } = loadLib('lib/useChatMessages.ts', {
       react: react(hooks), 'react-native': p, 'firebase/firestore': d.firestore, './firebase': signedIn,
-      './ChatWaiting': { hasNewFromThem }, './chatAria': { chatNews }, './listLoad': listLoad, './logError': { logError() {} },
+      './ChatWaiting': { hasNewFromThem }, './chatAria': { chatNews }, './chatNames': chatNamesOn(d), './listLoad': listLoad, './logError': { logError() {} },
     });
     return (props) => { box.now = useChatMessages(props.chatId, props.who, props.onMore); return null; };
   }, { chatId, onMore, who });
@@ -361,7 +367,7 @@ function bookingChat({ block = 'none', ...props }) {
   const src = cut(home, 'function InlineBookingChat({', '\n}\n', 'the chat of the booking');
   const plays = [];
   const rig = mount((hooks) => screenPart(src, 'InlineBookingChat', {
-    ...hooks, ...Object.fromEntries(['T', 'View', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ListNotLoaded', 'ChatPhotoViewer', 'ChatBlockedLine'].map((k) => [k, k])),
+    ...hooks, ...Object.fromEntries(['T', 'View', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ChatText', 'ChatGone', 'ListNotLoaded', 'ChatPhotoViewer', 'ChatBlockedLine'].map((k) => [k, k])),
     useChatBlock: () => block, useLanguage: () => ({ t: he, isRTL: true }), useStickToEnd: () => ({}), useVoicePlayer: (id) => ({ playingId: plays.at(-1) ?? null, play: (m, k) => plays.push(k), id }),
     trNow, trLang: () => 'he', isRtlNow: () => true, chatLine, chatImageUri: (m) => m.imageBase64, CHAT_BTN: {}, CHAT_FIELD_RADIUS: 1, CHAT_TIME_ON_COLOR: {}, TRANSLATE_LAST: 5,
   }), { open: true, chatId: 'me_x', messages: [], text: '', clientUid: 'me', who: 'דנה', accentColor: 'a', bgColor: 'b', borderColor: 'c', load: 'ready', onAgain() {}, ...props });
@@ -409,12 +415,12 @@ test('the line for a list that did not load: the words, and "try again"', () => 
 });
 
 /** The chat window of the home screen, over `messages`; `rows`: what is drawn of them (lib/BitCard useBitCards). */
-function chatWindow(load, messages = [], rows = messages, block = 'none') {
+function chatWindow(load, messages = [], rows = messages, block = 'none', gone = false) {
   const src = cut(read('app/home.tsx'), 'function ChatModal({', '\n}\n', 'the chat window');
   return mount((hooks) => screenPart(src, 'ChatModal', {
-    ...hooks, ...Object.fromEntries(['T', 'View', 'Modal', 'StatusBar', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ListNotLoaded', 'ChatPhotoViewer', 'BitCard', 'NoteToast', 'HeaderButton', 'ChatMore', 'ChatBlockedLine'].map((k) => [k, k])),
+    ...hooks, ...Object.fromEntries(['T', 'View', 'Modal', 'StatusBar', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ChatText', 'ChatGone', 'ListNotLoaded', 'ChatPhotoViewer', 'BitCard', 'NoteToast', 'HeaderButton', 'ChatMore', 'ChatBlockedLine'].map((k) => [k, k])),
     useChatBlock: () => block, useLanguage: () => ({ t: he }), useAppColors: () => colors, createS: styles, useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Keyboard: { addListener: () => ({ remove() {} }) }, Platform: { OS: 'ios' },
-    auth: signedIn.auth, useStickToEnd: () => ({}), useVoicePlayer: () => ({ playingId: null, play() {} }), useHoldToRecord: () => ({ recording: false }), useChatMessages: () => ({ messages, load, again() {} }),
+    auth: signedIn.auth, useStickToEnd: () => ({}), useVoicePlayer: () => ({ playingId: null, play() {} }), useHoldToRecord: () => ({ recording: false }), useChatMessages: () => ({ messages, load, again() {}, gone }),
     useBitCards: () => ({ rows, jobOf() {}, sheet: null }), setActiveChat() {}, onCloseChats: () => () => {}, trNow, isRtlNow: () => true, chatLine, chatImageUri: (m) => m.imageBase64, TRANSLATE_LAST: 5, CHAT_TIME_ON_COLOR: {},
   }), { cleaner: { uid: 'x', name: 'דנה' }, visible: true, onClose() {} });
 }
@@ -465,6 +471,156 @@ test('the list: a conversation with no message is not there: a block made it', a
   assert.equal(x.all().find((e) => e.type === 'FlatList').props.ListFooterComponent.type, 'BlockedList');
 });
 
+// ── A link, a phone number and copying ──────────────────────────────────────
+// The same cases in the website's test/chats.test.mjs: the file is shared.
+const LINKS = [
+  ['ראו https://a.co/b?x=1&y=2.', ['https://a.co/b?x=1&y=2']],
+  ['(https://a.co/b) וגם https://he.wikipedia.org/wiki/א_(ב)', ['https://a.co/b', 'https://he.wikipedia.org/wiki/א_(ב)']],
+  ['javascript:alert(1) data:text/html,<b> ftp://a.co www.a.co', []],
+  ['https://bank.co.il@else.where/x', []],
+  ['טלפון 050-1234567, או 054 123 4567.', ['tel:0501234567', 'tel:0541234567']],
+  ['+972 50-123-4567 / 00972501234567 / +972-(0)50-1234567', ['tel:+972501234567', 'tel:+972501234567', 'tel:+972501234567']],
+  ['03-6123456', ['tel:036123456']],
+  // Dates, prices, codes and longer numbers.
+  ['05.12.2026 08:30, 02-12-2026 1000, 03/05/2026', []],
+  ['0501234567 ₪, ₪0501234567, 1,050 ₪', []],
+  ['05012345678, 12-0501234567, A0501234567, 05x-xxxxxxx', []],
+  ['', []], [null, []],
+];
+test('what can be pressed in a message: http, https and a phone number, and nothing else', () => {
+  for (const [text, urls] of LINKS) {
+    const pieces = chatParts(text);
+    assert.equal(pieces.map((p) => p.text).join(''), text ?? '', 'letter for letter');
+    assert.deepEqual(pieces.filter((p) => p.url).map((p) => p.url), urls, String(text));
+  }
+});
+
+const chatText = (native = {}) => loadLib('lib/ChatText.tsx', {
+  react: react({}), 'react-native': parts(native), './LanguageContext': { T: 'T', useAppColors: () => colors }, './chatLinks': { chatParts }, './logError': { logError: assert.fail },
+  './settleWords': settleWords, './trNow': { trNow, trLang: () => 'he' },
+});
+test('a message drawn: a link opens, a number calls, and holding a finger on it copies what was written', async () => {
+  const log = { opened: [], copied: [], asked: [] };
+  const { ChatText } = chatText({ Linking: { openURL: async (x) => { log.opened.push(x); } }, Clipboard: { setString: (x) => log.copied.push(x) }, Alert: { alert: (...a) => log.asked.push(a) } });
+  const plain = mount(() => ChatText, { text: 'שלום', style: {}, accessibilityLabel: 'דנה: שלום' });
+  assert.deepEqual(plain.texts(), ['שלום'], 'as it was, one text');
+  assert.equal(plain.all()[0].props.accessibilityLabel, 'דנה: שלום');
+  const rig = mount(() => ChatText, { text: 'Call 050-1234567 https://a.co', copy: 'להתקשר 050-1234567 https://a.co', style: {} });
+  const links = rig.all().filter((e) => e.props.accessibilityRole === 'link');
+  assert.deepEqual(links.map((e) => wordsOf(e)), ['\u2066050-1234567\u2069', '\u2066https://a.co\u2069']);
+  for (const l of links) l.props.onPress();
+  assert.deepEqual(log.opened, ['tel:0501234567', 'https://a.co']);
+  // On the words and on a link alike.
+  for (const e of [rig.all()[0], links[1]]) e.props.onLongPress();
+  assert.deepEqual(log.asked.map(([, words, buttons]) => [words, buttons.map((b) => b.text)]), Array(2).fill(['להתקשר 050-1234567 https://a.co', [he.cancel, 'העתק']]));
+  assert.deepEqual(log.copied, [], 'only when she says so');
+  log.asked[0][2][1].onPress();
+  assert.deepEqual(log.copied, ['להתקשר 050-1234567 https://a.co'], 'as it was written, not its translation');
+  // In a chat that picks messages the row hears the rest, and a link passes its own on.
+  const told = [];
+  const picks = mount(() => ChatText, { text: 'https://a.co', style: {}, onHold: () => told.push('hold'), onTap: () => told.push('tap') });
+  const [outer, link] = picks.all();
+  assert.equal(outer.props.onLongPress, undefined);
+  link.props.onPress(); link.props.onLongPress();
+  assert.deepEqual([told, log.opened.length, log.asked.length], [['tap', 'hold'], 2, 2]);
+});
+
+/** The chat of the messages screen (app/messages.tsx), over `messages`. */
+function messagesChat(messages, over = {}, block = 'none') {
+  const log = { copied: [], deleted: [] };
+  const d = database();
+  const src = cut(read('app/messages.tsx'), 'function InlineChatModal({', '\n}\n', 'the chat window');
+  const names = ['T', 'View', 'Modal', 'StatusBar', 'SafeAreaView', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ChatText', 'ChatGone', 'ListNotLoaded', 'ChatPhotoViewer', 'BitCard', 'NoteToast', 'HeaderButton', 'ChatMore', 'ChatBlockedLine', 'SeriesApproveBox'];
+  const rig = mount((hooks) => screenPart(src, 'InlineChatModal', {
+    ...hooks, ...d.firestore, ...signedIn, ...Object.fromEntries(names.map((k) => [k, k])), where: () => '', deleteDoc: async (ref) => { log.deleted.push(ref); },
+    useChatBlock: () => block, useLanguage: () => ({ t: he, isRTL: true }), useAppColors: () => colors, createCS: styles, useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Platform: { OS: 'ios' },
+    Keyboard: { addListener: () => ({ remove() {} }) }, BackHandler: { addEventListener: () => ({ remove() {} }) }, onSnapshot: () => () => {}, setActiveChat() {}, onCloseChats: () => () => {},
+    useStickToEnd: () => ({}), useVoicePlayer: () => ({ playingId: null, play() {} }), useHoldToRecord: () => ({ recording: false }), useOwnBusyWindows: () => [],
+    useChatMessages: () => ({ shownId: 'me_x', messages, load: 'ready', again() {}, gone: false, ...over }), useBitCards: () => ({ rows: messages, jobOf() {}, sheet: null }),
+    Clipboard: { setString: (x) => log.copied.push(x) }, settleWords: settleWords.settleWords, trLang: () => 'he', trNow, isRtlNow: () => true, chatLine, chatImageUri: (m) => m.imageBase64,
+    logError: assert.fail, CHAT_TIME_ON_COLOR: {}, TRANSLATE_LAST: 5, BTN: {}, BTN_SM: {},
+  }), { chatId: 'me_x', otherUid: 'x', otherName: 'דנה', title: 'דנה', visible: true, onClose() {} });
+  const row = (n) => rig.all().filter((e) => e.type === 'TouchableOpacity' && e.props.onLongPress)[n].props;
+  return Object.assign(rig, {
+    log, hold: (n) => { row(n).onLongPress(); return rig.draw(); }, tap: (n) => { row(n).onPress(); return rig.draw(); },
+    /** The two that do something to what is picked, in the line below and in the header. */
+    offers: () => [he.deleteBtn, 'העתק'].filter((w) => rig.button(w)),
+    header: () => rig.all().filter((e) => e.type === 'HeaderButton').map((e) => e.props.label),
+  });
+}
+const SAID = [
+  { id: '1', fromUid: 'x', text: 'רחוב הדקל 5' }, { id: '2', fromUid: 'me', text: 'תודה' },
+  { id: '3', fromUid: 'x', type: 'image', imageBase64: 'data:image/png;base64,AA' }, { id: '4', fromUid: 'me', type: 'image', imageBase64: 'data:image/png;base64,AA' },
+];
+test('a message is copied, whoever wrote it; only one\'s own is deleted', () => {
+  const rig = messagesChat(SAID);
+  assert.deepEqual(rig.header(), [he.wordBack]);
+  rig.hold(2);
+  assert.deepEqual(rig.header(), [he.wordBack], 'a photo of the other side has nothing to copy and is not deleted');
+  rig.hold(0);
+  assert.deepEqual([rig.offers(), rig.header()], [['העתק'], [he.closeBtn]]);
+  rig.tap(1);
+  assert.deepEqual([rig.offers(), rig.header()], [['העתק'], [he.closeBtn]], 'one of hers among them');
+  rig.press('העתק');
+  assert.deepEqual(rig.log.copied, ['רחוב הדקל 5\nתודה']);
+  assert.deepEqual([rig.header(), rig.all().find((e) => e.type === 'NoteToast').props.text], [[he.wordBack], 'הועתק']);
+  rig.hold(1);
+  assert.deepEqual([rig.offers(), rig.header()], [[he.deleteBtn, 'העתק'], [he.closeBtn, he.deleteBtn]]);
+  rig.hold(3);
+  assert.deepEqual(rig.offers(), [he.deleteBtn], 'a photo has no words');
+  // A link while messages are picked picks its message; before that, it opens.
+  const hers = () => rig.all().find((e) => e.type === 'IncomingText').props;
+  hers().onTap(); rig.draw();
+  assert.deepEqual(rig.header(), [he.closeBtn], 'hers was picked as well');
+  assert.equal(messagesChat(SAID).all().find((e) => e.type === 'IncomingText').props.onTap, undefined);
+});
+
+// ── A deleted account ───────────────────────────────────────────────────────
+test('a chat with a deleted account says so in place of the writing line, in every chat', async () => {
+  const field = (rig) => [rig.all().filter((e) => e.type === 'ChatField').length, rig.all().filter((e) => e.type === 'ChatGone').length];
+  assert.deepEqual([field(messagesChat(SAID)), field(messagesChat(SAID, { gone: true }))], [[1, 0], [0, 1]]);
+  assert.deepEqual([field(chatWindow('ready')), field(chatWindow('ready', [], [], 'none', true))], [[1, 0], [0, 1]]);
+  assert.deepEqual([field(bookingChat({})), field(bookingChat({ gone: true }))], [[1, 0], [0, 1]]);
+  assert.deepEqual(wordsOf(chatText().ChatGone()), 'החשבון הזה נמחק. אי אפשר לכתוב אליו.');
+  const profile = read('app/profile.tsx');
+  for (const [c, block] of [['pendingChat', 'pendingBlock'], ['clientChat', 'chatBlock']]) assert.equal(profile.split(`{${c}.gone ? <ChatGone /> : ${block} !== 'none' ? <ChatBlockedLine `).length, 2, c);
+  // Deleted and blocked: lifting the block would open nothing, so the deletion is what is said.
+  const both = (rig) => ['ChatField', 'ChatGone', 'ChatBlockedLine'].map((k) => rig.all().filter((e) => e.type === k).length);
+  for (const rig of [messagesChat(SAID, { gone: true }, 'mine'), chatWindow('ready', [], [], 'mine', true), bookingChat({ block: 'mine', gone: true })]) assert.deepEqual(both(rig), [0, 1, 0]);
+  assert.deepEqual(both(messagesChat(SAID, {}, 'mine')), [0, 0, 1]);
+  assert.equal(read('app/home.tsx').split('gone={inlineChat.gone}').length, 3);
+});
+
+test('deleted is the word of the server alone: not no connection, and not a demonstration provider', async () => {
+  const goneOf = async (users, chatId = 'me_x', offline = false) => {
+    const d = Object.assign(database(users), { offline });
+    const rig = chat(d, phone(), chatId);
+    await rig.answered();
+    return rig.now.gone;
+  };
+  assert.equal(await goneOf({}), true);
+  assert.equal(await goneOf({ x: { name: 'דנה' } }), false);
+  assert.equal(await goneOf({}, 'me_x', true), false, 'no connection');
+  for (const demo of ['bot_3_me', 'bot-3_me', '7_me']) assert.equal(await goneOf({}, demo), false, demo);
+  assert.equal(await goneOf({ a_b: {} }, 'a_b_me'), false, 'an id with the sign between the two in it');
+});
+
+// ── A long picture ──────────────────────────────────────────────────────────
+test('a long screenshot is as wide as the screen and scrolls; any other picture fits it', () => {
+  const rig = mount((hooks) => loadLib('lib/ChatPhotoViewer.tsx', {
+    react: react(hooks), 'react-native': parts({ useWindowDimensions: () => ({ width: 390, height: 844 }) }), 'expo-image': { Image: 'Image' }, './HeaderButton': { __esModule: true, default: 'HeaderButton' }, './trNow': { trNow },
+  }).ChatPhotoViewer, { uri: 'a', onClose() {} });
+  const image = () => rig.all().find((e) => e.type === 'Image').props;
+  const scrolls = () => rig.all().some((e) => e.type === 'ScrollView');
+  image().onLoad({ source: { width: 1080, height: 1920 } }); rig.draw();
+  assert.deepEqual([scrolls(), image().style], [false, { width: '92%', height: '75%' }]);
+  rig.set({ uri: 'b' });
+  image().onLoad({ source: { width: 1080, height: 4000 } }); rig.draw();
+  assert.deepEqual([scrolls(), image().style], [true, { width: 390, height: 1444 }]);
+  rig.set({ uri: 'a' });
+  assert.equal(scrolls(), false, 'the next picture has its own size');
+});
+
 // ── The list of conversations, drawn ────────────────────────────────────────
 
 const thread = (id, over = {}) => ({ id, participants: ['me', id], participantNames: { [id]: 'התמיכה של A&M Clean' }, lastMessage: 'שלום', lastMessageAt: '2026-12-20T10:00:00.000Z', unreadBy: [], deletedFor: [], ...over });
@@ -474,13 +630,13 @@ function list({ users = {}, params = {} } = {}) {
   const src = cut(read('app/messages.tsx'), 'export default function MessagesScreen() {', '\n}\n', 'the screen').replace('export default ', '');
   const nav = { back: 0 };
   const p = { params };
-  const names = loadLib('lib/chatNames.ts', { 'firebase/firestore': d.firestore, './firebase': signedIn, './chatName': loadLib('lib/chatName.ts', { './bookingSlot': bookingSlot }), './logError': { logError() {} } });
+  const names = chatNamesOn(d);
   const rig = mount((hooks) => screenPart(src, 'MessagesScreen', {
     ...hooks, ...d.firestore, ...names, ...signedIn,
     ...Object.fromEntries(['T', 'View', 'SafeAreaView', 'StatusBar', 'TouchableOpacity', 'ActivityIndicator', 'HeaderButton', 'ListNotLoaded', 'FlatList', 'InlineChatModal', 'BlockedList', 'NoteToast'].map((k) => [k, k])),
     useRouter: () => ({ canGoBack: () => true, back: () => { nav.back++; }, replace() {}, push() {}, dismissTo() {} }), useLocalSearchParams: () => p.params,
     useLanguage: () => ({ t: he, lang: 'he' }), useAppColors: () => colors, createS: styles, useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
-    BackHandler: { addEventListener: () => ({ remove() {} }) }, listWatch: listLoad.listWatch, shapeChat, logError() {}, trNow, topInset: () => 0, TAB_BAR_CONTENT_HEIGHT: 0, UNREAD_GREEN: 'green', chatPreview: (x) => x,
+    BackHandler: { addEventListener: () => ({ remove() {} }) }, listWatch: listLoad.listWatch, shapeChat, logError() {}, trNow, topInset: () => 0, TAB_BAR_CONTENT_HEIGHT: 0, UNREAD_GREEN: 'green', chatPreview: (x) => x, resolveRole,
   }), {});
   const flat = () => rig.all().find((e) => e.type === 'FlatList');
   return Object.assign(rig, {
@@ -560,6 +716,21 @@ test('the list that did not load does not say "no conversations"', (ctx) => {
   rig.d.on()[0].next(answer([]));
   rig.draw();
   assert.equal(rig.says(he.noMessagesYet), true, 'the server says so');
+});
+
+test('no conversations yet: each side is told its own way to begin, and nobody a guess', async () => {
+  const says = async (users) => {
+    const rig = list({ users });
+    rig.d.on()[0].next(answer([]));
+    rig.draw();
+    const line = () => [he.noMessagesSub, he.noConvsSubPro].filter((w) => rig.says(w));
+    assert.deepEqual([rig.says(he.noMessagesYet), line()], [true, []], 'before the role is read');
+    await rig.answered();
+    return line();
+  };
+  assert.deepEqual(await says({ me: { role: 'client' } }), [he.noMessagesSub]);
+  assert.deepEqual(await says({ me: { role: 'cleaner' } }), [he.noConvsSubPro]);
+  assert.deepEqual(await says({}), []);
 });
 
 test('the last message deleted: a photo or a recording left behind has its sign in the list', async () => {

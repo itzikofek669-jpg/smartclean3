@@ -27,6 +27,7 @@ import * as profileFields from '../.tsbuild/profileFields.mjs';
 import * as within from '../.tsbuild/within.mjs';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
 import translations from '../.tsbuild/translations.mjs';
+import { bookingRoute } from '../.tsbuild/pushRoute.mjs';
 import { cut, miniReact } from './miniReact.mjs';
 import { elements, loadLib, mount, parts, screenPart, wordsOf } from './drawn.mjs';
 
@@ -227,8 +228,7 @@ test('a booking that never left the phone is told at the next opening, and dropp
 });
 
 test('a push about one booking opens the profile with the name the profile reads', () => {
-  const push = cut(layout, "data.type === 'booking_no_answer'", "} else if (data.type === 'urgent_wait'", 'the push');
-  const sent = [...push.matchAll(/(\w+): (?:String\(data\.bookingId|data\.type)/g)].map((m) => m[1]);
+  const sent = Object.keys(bookingRoute({ type: 'booking_no_answer', bookingId: 'b1' }).params);
   assert.deepEqual(sent.sort(), ['openBookingId', 'section']);
   const reads = read('app/profile.tsx').match(/const \{([^}]*)\} = useLocalSearchParams/)[1].split(',').map((x) => x.trim());
   for (const name of sent) assert.ok(reads.includes(name), name);

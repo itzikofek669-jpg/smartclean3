@@ -148,6 +148,8 @@ export const SHARED = [
   // whose name stands over a chat (24.12.2026).
   { name: 'listLoad', app: 'lib/listLoad.ts', web: 'src/lib/listLoad.ts' },
   { name: 'bubbleTime', app: 'lib/bubbleTime.ts', web: 'src/lib/bubbleTime.ts' },
+  // A link and a phone number in a chat message, to be pressed (24.12.2026).
+  { name: 'chatLinks', app: 'lib/chatLinks.ts', web: 'src/lib/chatLinks.ts' },
   { name: 'chatName', app: 'lib/chatName.ts', web: 'src/lib/chatName.ts' },
   // A job a provider took and did not approve in time (24.12.2026).
   { name: 'heldReleased', app: 'lib/heldReleased.ts', web: 'src/lib/heldReleased.ts' },

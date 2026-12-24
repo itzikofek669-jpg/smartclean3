@@ -2334,7 +2334,7 @@ test('"on my way" asks first, and only the yes moves the job and tells the clien
   assert.match(yes, /if \(onWayBusyRef\.current\) return;\s*onWayBusyRef\.current = true;/);
   // Read and written together, so with no reception nothing looks done (24.12.2026).
   assert.match(yes, /const step = toStatus\(b, \{ status: 'onway', onwayAt: now \}\);\s*const r = await changeBooking\(b\.id, \(live\) => \{/);
-  assert.match(yes, /\}, \(\) => \{ void notify\(\{ event: 'onway', bookingId: b\.id \}\); \}\);\s*if \(r !== 'written'\) return;/);
+  assert.match(yes, /\}, \(\) => \{ told = notify\(\{ event: 'onway', bookingId: b\.id \}\)\.then\([^\n]*\); \}\);\s*if \(r !== 'written'\) return;/);
   assert.doesNotMatch(yes, /updateDoc\(doc\(db, 'bookings'/);
   // Maps and WhatsApp stay, after the yes.
   assert.match(yes, /trNow\('openMapsBtn'\)/);
