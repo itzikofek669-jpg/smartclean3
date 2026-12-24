@@ -186,3 +186,7 @@ test('a count of an account\'s bookings says it is of the last 300 once the list
   assert.match(a, /\{extraBookings\} הזמנות\{bookingsCut \? ` מתוך \$\{BOOKINGS_LIMIT\} האחרונות` : ''\}/);
   assert.equal(a.split('bookingsCut={bookingsCut}').length - 1, 2, 'on both lists');
 });
+
+test('discount codes are not in the admin screen, and nothing reads or writes them', () => {
+  assert.doesNotMatch(read('app/admin.tsx'), /promo|קוד הנחה|קודי הנחה/i);
+});

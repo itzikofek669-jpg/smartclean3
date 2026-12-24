@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import {
   collection, onSnapshot, query, orderBy, limit,
-  updateDoc, doc, getDocs, where, addDoc, deleteDoc, writeBatch,
+  updateDoc, doc, getDocs, where, deleteDoc, writeBatch,
 } from 'firebase/firestore';
 
 import * as SecureStore from 'expo-secure-store';
@@ -116,7 +116,7 @@ export default function AdminScreen() {
   const router = useRouter();
   const { highContrast, flipSide, isRTL } = useLanguage();
   const C = highContrast ? HC_ADMIN : C_DEFAULT;
-  const s = rtlRows(createS(C), isRTL, ['header', 'statsGrid', 'statCard', 'revenueBannerRow', 'dashHeader', 'dashLiveBadge', 'chart', 'topRow', 'recentRow', 'userCard', 'bookingCard', 'promoRow', 'infoRow']);
+  const s = rtlRows(createS(C), isRTL, ['header', 'statsGrid', 'statCard', 'revenueBannerRow', 'dashHeader', 'dashLiveBadge', 'chart', 'topRow', 'recentRow', 'userCard', 'bookingCard', 'infoRow']);
   const insets = useSafeAreaInsets();
   const [tab, setTab]         = useState(0);
   const [loading, setLoading] = useState(true);
@@ -130,10 +130,6 @@ export default function AdminScreen() {
   const [pushTitle,    setPushTitle]    = useState('');
   const [pushBody,     setPushBody]     = useState('');
   const [pushSending,  setPushSending]  = useState(false);
-  const [promoCode,    setPromoCode]    = useState('');
-  const [promoDiscount,setPromoDiscount]= useState('');
-  const [promoCodes,   setPromoCodes]   = useState<any[]>([]);
-  const [promoAdding,  setPromoAdding]  = useState(false);
 
   // Search
   const [cleanerSearch, setCleanerSearch] = useState('');
@@ -186,9 +182,6 @@ export default function AdminScreen() {
         setBookings(snap.docs.map(d => ({ ...shapeJob(d.data()), id: d.id })).filter((b: any) => !replacedByEdit(b)));
       }
     );
-    const unsubPromo = onSnapshot(collection(db, 'promoCodes'), snap => {
-      setPromoCodes(snap.docs.map(d => ({ ...d.data(), id: d.id })));
-    });
     const unsubReports = onSnapshot(
       query(collection(db, 'reports'), orderBy('createdAt', 'desc')),
       // Any account files a report, and this screen prints it: every printed
@@ -198,7 +191,7 @@ export default function AdminScreen() {
       // on a report that is not there, leaving this one on the list for good.
       snap => setReports(snap.docs.map(d => ({ ...shapeReport(d.data()), id: d.id })))
     );
-    return () => { unsubUsers(); unsubBookings(); unsubPromo(); unsubReports(); };
+    return () => { unsubUsers(); unsubBookings(); unsubReports(); };
   }, []);
 
   // ── Derived data ────────────────────────────────────────────────────────────
@@ -395,36 +388,6 @@ export default function AdminScreen() {
     } finally {
       setPushSending(false);
     }
-  };
-
-  const handleAddPromo = async () => {
-    if (!promoCode.trim() || !promoDiscount.trim())
-      return Alert.alert('שגיאה', 'מלא קוד ואחוז הנחה');
-    const disc = parseInt(promoDiscount);
-    if (isNaN(disc) || disc < 1 || disc > 100)
-      return Alert.alert('שגיאה', 'הנחה חייבת להיות בין 1 ל-100');
-    setPromoAdding(true);
-    try {
-      await addDoc(collection(db, 'promoCodes'), {
-        code: promoCode.toUpperCase().trim(),
-        discount: disc,
-        createdAt: new Date().toISOString(),
-        active: true,
-      });
-      setPromoCode(''); setPromoDiscount('');
-    } finally {
-      setPromoAdding(false);
-    }
-  };
-
-  const handleDeletePromo = (id: string, code: string) => {
-    Alert.alert('מחיקת קוד', `למחוק את הקוד "${code}"?`, [
-      { text: 'ביטול', style: 'cancel' },
-      { text: 'מחק', style: 'destructive', onPress: async () => {
-        try { await deleteDoc(doc(db, 'promoCodes', id)); }
-        catch (e) { logError('admin:promo', e); Alert.alert('שגיאה', 'הפעולה נכשלה — בדוק את החיבור ונסה שוב'); }
-      }},
-    ]);
   };
 
   const handleResolveReport = async (id: string) => {
@@ -968,7 +931,7 @@ export default function AdminScreen() {
 function useAdminColors() {
   const { highContrast, isRTL } = useLanguage();
   const C = highContrast ? HC_ADMIN : C_DEFAULT;
-  const s = rtlRows(createS(C), isRTL, ['header', 'statsGrid', 'statCard', 'revenueBannerRow', 'dashHeader', 'dashLiveBadge', 'chart', 'topRow', 'recentRow', 'userCard', 'bookingCard', 'promoRow', 'infoRow']);
+  const s = rtlRows(createS(C), isRTL, ['header', 'statsGrid', 'statCard', 'revenueBannerRow', 'dashHeader', 'dashLiveBadge', 'chart', 'topRow', 'recentRow', 'userCard', 'bookingCard', 'infoRow']);
   return { C, s };
 }
 
@@ -1209,10 +1172,6 @@ function createS(c: typeof C_DEFAULT) { return StyleSheet.create({
   input:            { backgroundColor: c.bg, borderRadius: 10, borderWidth: 1.5, borderColor: c.border, paddingHorizontal: 14, paddingVertical: 12, fontSize: 14, color: c.text, marginBottom: 12, textAlign: 'right' },
   bigBtn:           { ...BTN, backgroundColor: c.blue, marginTop: 4 },
   bigBtnText:       { color: '#fff', fontWeight: '800', fontSize: 15 },
-  promoRow:         { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: c.border },
-  promoChip:        { backgroundColor: c.blueLight, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 5, borderWidth: 1.5, borderColor: c.blue },
-  promoChipText:    { fontSize: 13, fontWeight: '900', color: c.blue, letterSpacing: 1 },
-  promoDiscount:    { flex: 1, fontSize: 13, color: c.sub },
 
   // Info rows
   infoRow:          { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: c.border },
