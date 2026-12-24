@@ -459,19 +459,19 @@ test('a cancelled cleaning posted again is on the board once, and is said to be,
   assert.deepEqual([x.log, up(x)], [['stNoNet', 'closed', 'posted'], ['bookings/b-r', 'bookings/b2-r']]);
 });
 
-test('an approval the server did not hear of is kept on the phone and sent again, and dropped on any answer', async () => {
+test('what the server did not hear of is kept on the phone and sent again, and dropped on any answer', async () => {
   const kept = {};
   const store = { getItem: async (k) => kept[k] ?? null, setItem: async (k, v) => { kept[k] = v; }, removeItem: async (k) => { delete kept[k]; } };
-  const waits = [], sent = [];
+  const waits = [], sent = [], limits = [];
   let answer = () => { throw new TypeError('Network request failed'); };
   const auth = { currentUser: { uid: 'p', getIdToken: async () => 'token' } };
   const real = [globalThis.fetch, globalThis.setTimeout];
   // The app is closed and opened again: the same phone, the lines loaded afresh.
-  const open = () => loadLib('lib/notify.ts', { '@react-native-async-storage/async-storage': store, './firebase': { auth }, './logError': { logError: () => {} } });
+  const open = () => loadLib('lib/notify.ts', { '@react-native-async-storage/async-storage': store, './firebase': { auth }, './logError': { logError: () => {} }, './within': { within } });
   const list = () => JSON.parse(kept.untold_approvals ?? '[]').map((x) => [x.uid, x.id]);
   const later = async () => { for (let i = 0; i < 60; i++) await null; };
-  globalThis.fetch = async (_u, o) => { sent.push(JSON.parse(o.body).bookingId); return answer(); };
-  globalThis.setTimeout = (fn, ms) => { if (ms === 2500) fn(); else waits.push([ms, fn]); return 1; };
+  globalThis.fetch = async (_u, o) => { const e = JSON.parse(o.body); sent.push(e.bookingId ?? e.requestId); return answer(); };
+  globalThis.setTimeout = (fn, ms) => { if (ms === 2500) fn(); else if (ms === 25000) limits.push(fn); else waits.push([ms, fn]); return 1; };
   const ok = (status) => () => ({ ok: status < 400, status, json: async () => ({ sent: 1 }) });
   try {
     let n = open();
@@ -504,6 +504,27 @@ test('an approval the server did not hear of is kept on the phone and sent again
     answer = () => { throw new TypeError('Network request failed'); };
     await n.notify({ event: 'onway', bookingId: 'b3' }); await later();
     assert.deepEqual(list(), []);
+    // A cleaning called off, an urgent request taken and a new booking are (24.12.2026),
+    // each by itself, and each goes again as what it was.
+    const reports = [{ event: 'new_booking', bookingId: 'b4' }, { event: 'booking_cancelled', bookingId: 'b4' }, { event: 'urgent_claimed', requestId: 'r4' }];
+    for (const e of [...reports, reports[1]]) await n.notify(e);
+    await later();
+    const both = () => JSON.parse(kept.untold_approvals ?? '[]').map((x) => [x.event, x.id]);
+    assert.deepEqual(both(), [['new_booking', 'b4'], ['booking_cancelled', 'b4'], ['urgent_claimed', 'r4']]);
+    // One kept by an older build is an approval.
+    kept.untold_approvals = JSON.stringify([{ uid: 'p', id: 'old', at: Date.now() }, ...JSON.parse(kept.untold_approvals)]);
+    const bodies = [];
+    globalThis.fetch = async (_u, o) => { bodies.push(JSON.parse(o.body)); return ok(200)(); };
+    n = open(); await n.tellUntold(true); await later();
+    assert.deepEqual([bodies, both()], [[{ event: 'booking_confirmed', bookingId: 'old' }, ...reports], []]);
+    // A connection that hangs: given up after 25 seconds, not sent a second time, and kept.
+    bodies.length = 0; limits.length = 0;
+    globalThis.fetch = (_u, o) => { bodies.push(JSON.parse(o.body)); return new Promise(() => {}); };
+    const hung = n.notify(reports[1]); await later();
+    limits.at(-1)();
+    assert.deepEqual([(await hung).ok, bodies.length], [false, 1]);
+    await later();
+    assert.deepEqual(both(), [['booking_cancelled', 'b4']]);
   } finally { [globalThis.fetch, globalThis.setTimeout] = real; }
   const layout = read('app/_layout.tsx');
   assert.equal(layout.match(/void tellUntold\(true\)/g).length, 2, 'on coming back to the app, and on sign-in or start');
