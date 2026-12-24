@@ -30,12 +30,18 @@ const settleParts = loadLib('lib/settleParts.tsx', { react: { __esModule: true, 
 
 const HER = { ways: ['bit', 'paybox', 'bank', 'cash'], bitLink: 'https://www.bitpay.co.il/app/me/ABC-123', payboxLink: '', phone: '0501234567', phoneFromProfile: false, bankName: 'דנה כהן', bankNum: '12', bankBranch: '600', bankAccount: '123456' };
 
+// Its own piece, drawn in place: it holds nothing but "did not open" (test/payAsked.test.mjs).
+const PayAsked = (open) => loadLib('lib/PayAsked.tsx', {
+  react: { __esModule: true, default: {}, useState: (x) => [x, () => {}] }, 'react-native': parts({ Linking: { openURL: open } }), './LanguageContext': language,
+  './logError': { logError: assert.fail }, './payWays': payWays, './settleParts': settleParts, './settleWords': { settleWords },
+});
+
 /**
  * The sheet, opened on `b`. `doc`: the booking as the server has it. `hold`:
  * no answer comes until `rig.go()`.
  */
 async function pay(b, { details = HER, doc = b, hold = false, open = async () => {}, ...props } = {}) {
-  const log = { writes: [], copied: [], opened: [], marked: [], closed: 0, errors: [], chat: [] };
+  const log = { writes: [], copied: [], opened: [], marked: [], closed: 0, errors: [], chat: [], reads: 0 };
   const server = { doc };
   let go;
   const held = new Promise((yes) => { go = yes; });
@@ -54,7 +60,8 @@ async function pay(b, { details = HER, doc = b, hold = false, open = async () =>
       },
       './SettleSheet': { SettleSheet: 'SettleSheet' }, './settleParts': settleParts, './firebase': { db: {} }, './LanguageContext': language,
       './logError': { logError: (where, err) => log.errors.push([where, String(err?.message)]) },
-      './payDetails': { loadPayDetails: async () => { if (!details) throw new Error('offline'); return details; } },
+      './PayAsked': PayAsked(async (x) => { log.opened.push(x); }),
+      './payDetails': { loadPayDetails: async () => { log.reads++; if (!details) throw new Error('offline'); return details; } },
       './payWays': payWays, './settleWords': { settleWords }, './bookingSlot': bookingSlot, './docShape': docShape, './within': within,
     }).PaySheet;
   }, { b, onClose: () => { log.closed++; }, onMarked: (m) => log.marked.push(m), onChat: (x) => log.chat.push(x.id), ...props });
@@ -192,6 +199,99 @@ test('each "copy" says what it copies, her phone too', async () => {
   const bank = await pay(job({ payment: 'bank' }));
   bank.press(he.way('bank'));
   for (const field of [he.bankHolder, he.bankNum, he.bankBranch, he.bankAccount]) assert.ok(bank.button(`${he.copy} ${field}`), field);
+});
+
+// ── A request she sent from her own Bit or PayBox (Ofek, 24.12.2026) ────────
+
+const asked = (over = {}) => job({ payAskedBy: 'p1', payAskedWith: 'bit', payAskedAt: '2026-12-24T12:00:00.000Z', payAskedAmount: 240, ...over });
+const line = he.askedLine('bit', 240);
+
+test('a request stands: the sheet opens on it, and nothing on it pays a second time', async () => {
+  const rig = await pay(asked());
+  assert.ok(rig.says(line));
+  assert.ok(rig.says('\u2066₪240\u2069'));
+  // Not her ways, nor what is typed for them; her details are not asked for.
+  for (const x of [...HER.ways.map(he.way), he.copyAmount, he.loading, he.askedOnce('bit')]) assert.ok(!rig.says(x), x);
+  assert.equal(rig.log.reads, 0);
+  assert.equal(rig.texts().filter((x) => x === he.iPaid).length, 1);
+  // The app itself, bare: not her own link, and nothing on the clipboard.
+  rig.press(he.openApp('bit'));
+  assert.deepEqual([rig.log.opened, rig.log.copied], [[payWays.BIT_OPEN], []]);
+  const box = await pay(asked({ payAskedWith: 'paybox' }));
+  box.press(he.openApp('paybox'));
+  assert.deepEqual([box.log.opened, box.log.copied], [[payWays.PAYBOX_OPEN], []]);
+});
+
+test('"I paid" on it: the same question and the same save, with the way that was asked', async () => {
+  // Booked with cash, asked for in PayBox.
+  const rig = await pay(asked({ payment: 'cash', payAskedWith: 'paybox' }), { hold: true });
+  rig.press(he.iPaid);
+  assert.ok(rig.says(he.askPaid('paybox', 240)));
+  assert.ok(rig.button(he.openApp('paybox')), 'the app can still be opened');
+  assert.ok(!rig.button(he.iPaid) && !rig.button(he.askedOther));
+  rig.press(he.notYet).press(he.iPaid).press(he.yesPaid);
+  // The mark comes back before the answer, and the request is over: the sheet stands as it was.
+  rig.set({ b: asked({ payment: 'cash', payAskedWith: 'paybox', clientPaidAt: 'x', clientPaidWith: 'paybox', clientPaidAmount: 240 }) });
+  assert.ok(rig.says(he.askedLine('paybox', 240)));
+  assert.deepEqual([rig.log.reads, rig.log.marked, rig.log.closed], [0, [], 0]);
+  rig.go();
+  await rig.answered();
+  const [ref, wrote] = rig.log.writes[0];
+  assert.deepEqual([ref, wrote.clientPaidWith, wrote.clientPaidAmount], ['bookings/b1', 'paybox', 240]);
+  assert.equal(rig.log.marked[0], he.marked);
+});
+
+test('from the banner: on the question, or on all the ways', async () => {
+  const paid = await pay(asked(), { at: 'paid' });
+  assert.ok(paid.says(line) && paid.says(he.askPaid('bit', 240)));
+  assert.equal(paid.log.reads, 0);
+  paid.press(he.notYet);
+  assert.ok(paid.button(he.iPaid) && paid.button(he.askedOther), 'back on the request');
+  const ways = await pay(asked(), { at: 'ways' });
+  assert.ok(!ways.says(line));
+  assert.ok(ways.says(he.askedOnce('bit')));
+  for (const x of HER.ways) assert.ok(ways.button(he.way(x)), x);
+  assert.equal(ways.log.reads, 1);
+  // No request stands any more: as ever, and nothing is asked before anything was pressed.
+  const late = await pay(job(), { at: 'paid' });
+  assert.ok(late.button(he.way('bit')) && !late.says(he.askPaid('bit', 240)));
+});
+
+test('"another way": all of them, as ever, under a line that only one of the two is paid', async () => {
+  const rig = await pay(asked());
+  rig.press(he.askedOther);
+  assert.ok(rig.says(he.loading));
+  await rig.answered();
+  assert.equal(rig.log.reads, 1);
+  const order = [he.copyAmount, he.askedOnce('bit'), he.way('bit'), he.way('bank'), he.iPaid];
+  assert.deepEqual(rig.texts().filter((x) => order.includes(x)), order);
+  rig.press(he.way('bank'));
+  assert.ok(rig.says(he.askedOnce('bit')), 'beside her account too');
+  rig.press(he.iPaid).press(he.yesPaid);
+  await rig.answered();
+  assert.equal(rig.log.writes[0][1].clientPaidWith, 'bank');
+});
+
+test('a request that comes, or lapses, while the sheet is open', async () => {
+  // In the middle of paying her: only the line is added, and the way pressed stays.
+  const rig = await pay(job());
+  rig.press(he.way('bit'));
+  rig.set({ b: asked() });
+  assert.ok(rig.says(he.askedOnce('bit')) && rig.button(he.openApp('bit')) && rig.button(he.otherWays));
+  assert.ok(!rig.says(line));
+  // More time was approved: the request is of another amount, and all of it is paid as ever.
+  const late = await pay(asked(), { at: 'paid' });
+  late.set({ b: asked({ total: 320, hours: 4 }) });
+  await late.answered();
+  assert.ok(!late.says(line) && !late.says(he.askPaid('bit', 240)) && !late.says(he.askedOnce('bit')));
+  assert.ok(late.says('\u2066₪320\u2069') && late.button(he.way('bit')));
+  assert.equal(late.log.reads, 1);
+  // She has the money, or it was called off: the sheet goes, and her details are not asked for on the way.
+  for (const [over, said] of [[{ paymentStatus: 'paid' }, [he.paid]], [{ status: 'cancelled' }, []]]) {
+    const gone = await pay(asked());
+    gone.set({ b: asked(over) });
+    assert.deepEqual([gone.log.marked, gone.log.reads], [said, 0]);
+  }
 });
 
 // ── Rating ──────────────────────────────────────────────────────────────────

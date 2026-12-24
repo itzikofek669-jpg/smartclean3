@@ -209,6 +209,7 @@ function homeRig({ role = 'client', visitor = false, docs = null, form = false, 
     'firebase/firestore': {}, './firebase': { db: {} }, './buttonStyles': { BTN: {}, BTN_SM: {} }, './SettleSheet': { SettleSheet: 'SettleSheet' }, './PlainText': {},
     './DirTextInput': { __esModule: true, default: 'TextInput' }, './LanguageContext': language, './settleParts': settleParts,
     './useAnimatedValue': { useAnimatedValues: () => [] }, './ClientJobBanner': { shortDay: String }, './logError': { logError: (w) => P.errors.push(w) },
+    './PayAsked': { PayAsked: 'PayAsked' },
     './payDetails': { loadPayDetails: () => new Promise(() => {}) }, './settleWords': { settleWords }, './bookingSlot': bookingSlot, './jobBanner': jobBanner, './payWays': payWays, './docShape': docShape, './within': within,
     './reviews': { AlreadyRatedError: class extends Error {}, submitReview: () => new Promise((yes) => P.sends.push(yes)) },
   });
@@ -604,7 +605,7 @@ test('the banner, the sheet and the rating window say the same words as on the w
   // phone's own: Bit, or PayBox, did not open — a browser never says so.
   const siteOnly = new Set(['onPhoneOnly', 'scan', 'copyFailed']);
   const appOnly = new Set(['openFailed']);
-  for (const [app, web] of [['lib/ClientJobBanner.tsx', 'JobBanner'], ['lib/PaySheet.tsx', 'PaySheet'], ['lib/AskPaySheet.tsx', 'AskPaySheet'], ['lib/RateWindow.tsx', 'RateWindow']]) {
+  for (const [app, web] of [['lib/ClientJobBanner.tsx', 'JobBanner'], ['lib/PaySheet.tsx', 'PaySheet'], ['lib/PayAsked.tsx', 'PayAsked'], ['lib/AskPaySheet.tsx', 'AskPaySheet'], ['lib/RateWindow.tsx', 'RateWindow']]) {
     const site = words(fs.readFileSync(path.join(SITE, `src/components/${web}.tsx`), 'utf8')).filter((x) => !siteOnly.has(x));
     assert.deepEqual(words(read(app)).filter((x) => !appOnly.has(x)), site, web);
   }

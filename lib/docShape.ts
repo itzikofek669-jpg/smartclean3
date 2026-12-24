@@ -148,12 +148,15 @@ const JOB: Shape = {
     'rooms',
     // How the client says they paid (lib/payWays).
     'clientPaidWith',
+    // How the provider asked for the payment, and who she is (lib/payWays askedNow).
+    'payAskedWith', 'payAskedBy',
     // urgent requests
     'date', 'dateStr', 'takenBy', 'takenByUid',
   ],
   times: [
     'createdAt', 'onwayAt', 'startedAt', 'finishedAt', 'busyFrom', 'busyUntil', 'reviewDeadline',
     'cancelledAt', 'takenAt', 'expiresAt', 'clientPaidAt', 'clientNoShowAt',
+    'payAskedAt',
   ],
   texts: [
     'cleanerName', 'clientName', 'notes', 'publicNotes', 'payment', 'addrStreet', 'addrFloor',
@@ -164,6 +167,7 @@ const JOB: Shape = {
   numbers: [
     'hours', 'pricePerHour', 'total', 'seriesIndex', 'actualHours', 'actualTotal', 'origHours',
     'origTotal', 'cleanerRating', 'clientRating', 'price', 'maxPrice', 'clientPaidAmount',
+    'payAskedAmount',
   ],
   booleans: [
     'open', 'isPrivateHouse', 'addrPrivate', 'seriesEnded', 'seriesCancelAll', 'rescheduleOne',

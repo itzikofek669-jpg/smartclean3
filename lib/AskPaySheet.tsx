@@ -6,7 +6,9 @@
  * Bit and PayBox take no amount in a link to a private person, but a request sent
  * from HER app carries it, and the client only approves. So her app is opened with
  * the client's number copied and the amount beside it, and one press tells the
- * client in the chat. A transfer has no request: a reminder is sent.
+ * client in the chat. A transfer has no request: a reminder is sent. Once the line
+ * went, the server notes on the booking which way was asked (notify pay_asked), and
+ * the client is not offered to pay the same again beside it (lib/payWays askedNow).
  *
  * What opens, and that no address carries a number or an amount, is lib/payWays.
  * Never log any of the three.
@@ -17,7 +19,8 @@ import { SettleSheet } from './SettleSheet';
 import { jobGone } from './bookingSlot';
 import { T, useAppColors, useLanguage } from './LanguageContext';
 import { logError } from './logError';
-import { amountDue, amountText, askAddress, askPhone, askWaysOf, detailsMissing, type PayDetails, type PayWay } from './payWays';
+import { notify } from './notify';
+import { amountDue, amountText, askAddress, askedNow, askPhone, askWaysOf, detailsMissing, type PayDetails, type PayWay } from './payWays';
 import { newLineId, sendChatLine } from './sendChatLine';
 import { CopyRow, payLook, PayHead, SAVE_WAIT_MS } from './settleParts';
 import { settleWords } from './settleWords';
@@ -112,6 +115,8 @@ export function AskPaySheet({ b, me, offered, mine, phoneOf, onClose, onTold, on
   const named = String(b?.clientName || '').trim();
   const name = named || String(t.clientWord);
   const amount = amountDue(b);
+  // A request of hers that still stands: said, so that she does not send it twice by mistake.
+  const asked = askedNow(b);
   const loading = phone === null;
   const all = askWaysOf(offered, b?.payment);
   // Not one way before the number: a press would copy the amount in its place.
@@ -122,12 +127,17 @@ export function AskPaySheet({ b, me, offered, mine, phoneOf, onClose, onTold, on
   const missing = way === 'bank' && !!mine && detailsMissing(way, mine);
   const tells = way ?? all[0];
   const ready = !!way && !missing;
+  // One in the other app beside it: both would wait for the client, who may approve
+  // both, and only the last is noted on the booking. Said before the press, which
+  // takes her out to that app.
+  const other = asked?.way === 'bit' ? 'paybox' : 'bit';
+  const cancels = !!asked && all.includes(other) && (!way || way === other);
 
   const copy = (key: string, text: string) => { Clipboard.setString(text); setCopied(key); };
-  const visit = (address: string, what: string) => {
+  const visit = (address: string, what: string, opened?: () => void) => {
     setOpenFailed(false);
     // React Native's own error quotes the address, and WhatsApp's carries the client's number.
-    Linking.openURL(address).catch(() => { logError('askPay:open', new Error(`did not open: ${what}`)); setOpenFailed(true); });
+    Linking.openURL(address).then(opened).catch(() => { logError('askPay:open', new Error(`did not open: ${what}`)); setOpenFailed(true); });
   };
   const open = (which: PayWay) => {
     const address = askAddress(which);
@@ -137,6 +147,10 @@ export function AskPaySheet({ b, me, offered, mine, phoneOf, onClose, onTold, on
   };
   const pick = (which: PayWay) => { setPicked(which); setSendFailed(''); open(which); };
   const back = () => { setPicked(null); setSendFailed(''); setOpenFailed(false); };
+
+  // The client was told which way she asked: the server notes it on the booking. In
+  // the background: lib/notify logs its own failure, and tries once more by itself.
+  const wasAsked = (which: PayWay) => { if (which !== 'cash') void notify({ event: 'pay_asked', bookingId: id, way: which }); };
 
   const tell = async () => {
     if (busy.current || !ready) return;
@@ -148,10 +162,12 @@ export function AskPaySheet({ b, me, offered, mine, phoneOf, onClose, onTold, on
     // Once "not sent" is said, what has not been written yet is not written.
     let gaveUp = false;
     try {
+      // `wasAsked` by the line itself, not by the answer she waits for: one that
+      // was only late did reach the client.
       await within(SAVE_WAIT_MS, inTurn(id, text, () => sendChatLine({
         id: lineId, text, myUid: me.uid, myName: me.name,
         otherUid: String(b?.clientUid || ''), otherName: named,
-      }, () => gaveUp)));
+      }, () => gaveUp).then(() => wasAsked(way))));
       untold.delete(key);
       onTold(w.askTold);
     } catch (err) {
@@ -193,6 +209,7 @@ export function AskPaySheet({ b, me, offered, mine, phoneOf, onClose, onTold, on
     <SettleSheet visible={visible} onBack={close} onBackdrop={close}>
       <PayHead C={C} title={w.askTitle(name)} amount={amount > 0 ? amountText(amount) : ''} done={copied === 'amount!'} copy={w.copyAmount} copied={w.copied} onCopy={() => copy('amount!', amountText(amount))} />
 
+      {!!asked && said([w.askedAgain(asked.way, asked.amount), ...(cancels ? [w.askedCancel(asked.way)] : [])])}
       {loading && (
         <View style={{ ...note, alignItems: 'center', gap: 6 }}>
           <ActivityIndicator color={C.blue} />
@@ -238,7 +255,7 @@ export function AskPaySheet({ b, me, offered, mine, phoneOf, onClose, onTold, on
       </TouchableOpacity>
       {sendFailed && <T accessibilityLiveRegion="polite" style={{ fontSize: 14, fontWeight: '700', color: '#B91C1C', textAlign: 'center', marginTop: 10 }}>{sendFailed === 'unsure' ? w.askUnsure : w.askFailed}</T>}
       {ready && !!phone && (
-        <TouchableOpacity accessibilityRole="button" disabled={sending} onPress={() => visit(`https://wa.me/972${phone.slice(1)}?text=${encodeURIComponent(w.askLine(way, amount))}`, 'whatsapp')} style={quietBtn}>
+        <TouchableOpacity accessibilityRole="button" disabled={sending} onPress={() => visit(`https://wa.me/972${phone.slice(1)}?text=${encodeURIComponent(w.askLine(way, amount))}`, 'whatsapp', () => wasAsked(way))} style={quietBtn}>
           <T style={quiet}>{w.askWhatsapp}</T>
         </TouchableOpacity>
       )}

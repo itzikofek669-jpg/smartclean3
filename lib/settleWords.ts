@@ -9,7 +9,7 @@
  * Names, numbers and amounts go in isolates, so a Hebrew name in a French line,
  * or a phone number in a Hebrew one, stays whole.
  */
-import type { PayWay } from './payWays';
+import type { PayAsked, PayWay } from './payWays';
 
 /** A person's name inside a sentence: its own direction, whatever the line's. */
 const nm = (name: string) => `\u2068${name}\u2069`;
@@ -103,9 +103,20 @@ export interface SettleWords {
   /** The line the client gets in the chat (and on WhatsApp). */
   askLine: (w: PayWay, amount: number) => string;
   askWhatsapp: string;
+  // ── …and a request of hers that still stands (lib/payWays askedNow): the client's banner and payment sheet
+  askedLine: (w: PayAsked['way'], amount: number) => string;
+  /** The small link beside it: to all the ways. */
+  askedOther: string;
+  /** Over all the ways, while it stands. */
+  askedOnce: (w: PayAsked['way']) => string;
+  /** To the provider, who opens "ask for payment" once more. */
+  askedAgain: (w: PayAsked['way'], amount: number) => string;
+  /** Under it, while she can ask in the other app as well: two requests, and the client may approve both. */
+  askedCancel: (w: PayAsked['way']) => string;
 }
 
 const APP: Partial<Record<PayWay, string>> = { bit: 'Bit', paybox: 'PayBox' };
+const OTHER_APP = { bit: 'PayBox', paybox: 'Bit' };
 /** Two lines of Bit's own menu, in Hebrew as they stand there: whole, inside a line of any language. */
 const MENU_MORE = nm('עוד');
 const MENU_QR = nm('קוד ה-QR הקבוע שלי לקבלת כסף');
@@ -176,6 +187,10 @@ const he: SettleWords = {
   askTold: 'ההודעה נשלחה ללקוח.', askFailed: 'ההודעה לא נשלחה. כדאי לנסות שוב.', askUnsure: 'לא ידוע אם ההודעה נשלחה. כדאי לבדוק בצ׳אט לפני ששולחים שוב.',
   askLine: (w, a) => (w === 'bank' ? `נשאר לשלם ${sh(a)} בהעברה בנקאית. פרטי החשבון נמצאים בהזמנה, בכפתור "תשלום".` : `שלחתי בקשת תשלום ב-${APP[w]} על ${sh(a)}. אפשר לאשר אותה שם, ואין צורך לשלם שוב בדרך אחרת.`),
   askWhatsapp: 'להודיע ללקוח בוואטסאפ',
+  askedLine: (w, a) => `נשלחה אליך בקשת תשלום ב-${APP[w]} על\u00a0${sh(a)}`, askedOther: 'לשלם בדרך אחרת',
+  askedOnce: (w) => `כבר נשלחה אליך בקשה ב-${APP[w]}. אם משלמים כאן, לא מאשרים אותה שם.`,
+  askedAgain: (w, a) => `כבר נשלחה בקשה ב-${APP[w]} על ${sh(a)}`,
+  askedCancel: (w) => `לפני בקשה ב-${OTHER_APP[w]}, כדאי לבטל את הבקשה ב-${APP[w]}.`,
 };
 
 const en: SettleWords = {
@@ -237,6 +252,10 @@ const en: SettleWords = {
   askTold: 'The message was sent to the client.', askFailed: 'The message was not sent. Please try again.', askUnsure: 'We don’t know whether the message was sent. Check the chat before sending again.',
   askLine: (w, a) => (w === 'bank' ? `${sh(a)} is left to pay by bank transfer. The account details are in the booking, under "Pay".` : `I sent you a payment request in ${APP[w]} for ${sh(a)}. You can approve it there, and there is no need to pay again another way.`),
   askWhatsapp: 'Tell the client on WhatsApp',
+  askedLine: (w, a) => `You have a payment request in ${APP[w]} for\u00a0${sh(a)}`, askedOther: 'Pay another way',
+  askedOnce: (w) => `You already have a request in ${APP[w]}. If you pay here, do not approve it there.`,
+  askedAgain: (w, a) => `A request in ${APP[w]} for ${sh(a)} was already sent`,
+  askedCancel: (w) => `Before you ask in ${OTHER_APP[w]}, cancel the request in ${APP[w]}.`,
 };
 
 const ru: SettleWords = {
@@ -271,7 +290,7 @@ const ru: SettleWords = {
   openFailed: 'Приложение не открылось. Можно открыть его вручную.',
   onPhoneOnly: (w) => `${APP[w]} открывается только на телефоне.`,
   scan: 'Отсканируйте код камерой телефона.',
-  iPaid: 'Я оплатил(а)', iPaidCash: 'Я оплатил(а) наличными',
+  iPaid: 'Уже оплачено', iPaidCash: 'Оплачено наличными',
   askPaid: (w, a) => `Отметить оплату${a > 0 ? ` ${sh(a)}` : ''} ${w === 'cash' ? 'наличными' : w === 'bank' ? 'банковским переводом' : `через ${APP[w]}`}?`,
   yesPaid: 'Да, оплачено', notYet: 'Ещё нет',
   marked: 'Отмечено как оплаченное. Спасибо!', markFailed: 'Отметка не сохранилась. Попробуйте снова.',
@@ -298,6 +317,10 @@ const ru: SettleWords = {
   askTold: 'Сообщение отправлено клиенту.', askFailed: 'Сообщение не отправлено. Попробуйте ещё раз.', askUnsure: 'Неизвестно, отправлено ли сообщение. Проверьте чат, прежде чем отправлять снова.',
   askLine: (w, a) => (w === 'bank' ? `Осталось оплатить ${sh(a)} банковским переводом. Реквизиты счёта — в заказе, по кнопке «Оплатить».` : `Отправлен запрос оплаты в ${APP[w]} на ${sh(a)}. Его можно подтвердить там, платить ещё раз другим способом не нужно.`),
   askWhatsapp: 'Сообщить клиенту в WhatsApp',
+  askedLine: (w, a) => `Вам пришёл запрос оплаты в ${APP[w]} на\u00a0${sh(a)}`, askedOther: 'Оплатить другим способом',
+  askedOnce: (w) => `В ${APP[w]} уже есть запрос оплаты. Если платите здесь, не подтверждайте его там.`,
+  askedAgain: (w, a) => `Запрос в ${APP[w]} на ${sh(a)} уже отправлен`,
+  askedCancel: (w) => `Перед запросом в ${OTHER_APP[w]} отмените запрос в ${APP[w]}.`,
 };
 
 const uk: SettleWords = {
@@ -332,7 +355,7 @@ const uk: SettleWords = {
   openFailed: 'Застосунок не відкрився. Можна відкрити його вручну.',
   onPhoneOnly: (w) => `${APP[w]} відкривається лише на телефоні.`,
   scan: 'Скануйте код камерою телефона.',
-  iPaid: 'Я оплатив(ла)', iPaidCash: 'Я оплатив(ла) готівкою',
+  iPaid: 'Вже оплачено', iPaidCash: 'Оплачено готівкою',
   askPaid: (w, a) => `Позначити оплату${a > 0 ? ` ${sh(a)}` : ''} ${w === 'cash' ? 'готівкою' : w === 'bank' ? 'банківським переказом' : `через ${APP[w]}`}?`,
   yesPaid: 'Так, оплачено', notYet: 'Ще ні',
   marked: 'Позначено як оплачене. Дякуємо!', markFailed: 'Позначку не збережено. Спробуйте ще раз.',
@@ -359,6 +382,10 @@ const uk: SettleWords = {
   askTold: 'Повідомлення надіслано клієнту.', askFailed: 'Повідомлення не надіслано. Спробуйте ще раз.', askUnsure: 'Невідомо, чи надіслано повідомлення. Перевірте чат, перш ніж надсилати знову.',
   askLine: (w, a) => (w === 'bank' ? `Залишилося оплатити ${sh(a)} банківським переказом. Реквізити рахунку — у замовленні, за кнопкою «Оплатити».` : `Надіслано запит на оплату в ${APP[w]} на ${sh(a)}. Його можна підтвердити там, платити ще раз іншим способом не потрібно.`),
   askWhatsapp: 'Повідомити клієнта у WhatsApp',
+  askedLine: (w, a) => `Вам надійшов запит на оплату в ${APP[w]} на\u00a0${sh(a)}`, askedOther: 'Оплатити іншим способом',
+  askedOnce: (w) => `У ${APP[w]} вже є запит на оплату. Якщо платите тут, не підтверджуйте його там.`,
+  askedAgain: (w, a) => `Запит у ${APP[w]} на ${sh(a)} вже надіслано`,
+  askedCancel: (w) => `Перед запитом у ${OTHER_APP[w]} скасуйте запит у ${APP[w]}.`,
 };
 
 const ar: SettleWords = {
@@ -420,6 +447,10 @@ const ar: SettleWords = {
   askTold: 'تم إرسال الرسالة إلى العميل.', askFailed: 'لم يتم إرسال الرسالة. حاول مرة أخرى.', askUnsure: 'لا نعرف إن كانت الرسالة قد أُرسلت. تحقق من المحادثة قبل الإرسال مرة أخرى.',
   askLine: (w, a) => (w === 'bank' ? `بقي دفع ${sh(a)} بتحويل بنكي. تفاصيل الحساب موجودة في الحجز، عبر زر الدفع.` : `أرسلت طلب دفع في ${APP[w]} بمبلغ ${sh(a)}. يمكن تأكيده هناك، ولا حاجة للدفع مرة أخرى بطريقة أخرى.`),
   askWhatsapp: 'إبلاغ العميل عبر واتساب',
+  askedLine: (w, a) => `وصلك طلب دفع في ${APP[w]} بمبلغ\u00a0${sh(a)}`, askedOther: 'الدفع بطريقة أخرى',
+  askedOnce: (w) => `وصلك طلب دفع في ${APP[w]}. إذا دفعت هنا، فالرجاء عدم تأكيده هناك.`,
+  askedAgain: (w, a) => `تم بالفعل إرسال طلب في ${APP[w]} بمبلغ ${sh(a)}`,
+  askedCancel: (w) => `قبل إرسال طلب في ${OTHER_APP[w]}، يُفضّل إلغاء الطلب في ${APP[w]}.`,
 };
 
 const fr: SettleWords = {
@@ -481,6 +512,10 @@ const fr: SettleWords = {
   askTold: 'Le message a été envoyé au client.', askFailed: 'Le message n’a pas été envoyé. Réessayez.', askUnsure: 'Nous ne savons pas si le message a été envoyé. Vérifiez le chat avant d’envoyer à nouveau.',
   askLine: (w, a) => (w === 'bank' ? `Il reste ${sh(a)} à payer par virement. Les coordonnées bancaires sont dans la réservation, avec le bouton «\u00a0Payer\u00a0».` : `J’ai envoyé une demande de paiement de ${sh(a)} dans ${APP[w]}. Vous pouvez la valider dans l’application, inutile de payer une seconde fois autrement.`),
   askWhatsapp: 'Prévenir le client sur WhatsApp',
+  askedLine: (w, a) => `Vous avez une demande de paiement de\u00a0${sh(a)}\u00a0dans\u00a0${APP[w]}`, askedOther: 'Payer autrement',
+  askedOnce: (w) => `Une demande vous attend déjà dans ${APP[w]}. Si vous payez ici, ne la validez pas dans ${APP[w]}.`,
+  askedAgain: (w, a) => `Une demande de ${sh(a)} a déjà été envoyée dans ${APP[w]}`,
+  askedCancel: (w) => `Avant une demande dans ${OTHER_APP[w]}, annulez celle de ${APP[w]}.`,
 };
 
 const hi: SettleWords = {
@@ -542,6 +577,10 @@ const hi: SettleWords = {
   askTold: 'ग्राहक को संदेश भेज दिया गया।', askFailed: 'संदेश नहीं भेजा जा सका। फिर कोशिश करें।', askUnsure: 'पता नहीं चला कि संदेश गया या नहीं। दोबारा भेजने से पहले चैट देख लें।',
   askLine: (w, a) => (w === 'bank' ? `बैंक ट्रांसफ़र से ${sh(a)} का भुगतान बाकी है। खाते का विवरण बुकिंग में, "भुगतान" बटन में है।` : `मैंने ${APP[w]} में ${sh(a)} का भुगतान अनुरोध भेजा है। उसे वहीं स्वीकार कर सकते हैं, किसी और तरीके से दोबारा भुगतान की ज़रूरत नहीं।`),
   askWhatsapp: 'ग्राहक को WhatsApp पर बताएँ',
+  askedLine: (w, a) => `आपको ${APP[w]} में ${sh(a)} का भुगतान अनुरोध मिला है`, askedOther: 'किसी और तरीके से भुगतान करें',
+  askedOnce: (w) => `${APP[w]} में अनुरोध पहले से है। यहाँ भुगतान करें तो उसे वहाँ स्वीकार न करें।`,
+  askedAgain: (w, a) => `${APP[w]} में ${sh(a)} का अनुरोध पहले ही भेजा जा चुका है`,
+  askedCancel: (w) => `${OTHER_APP[w]} में अनुरोध भेजने से पहले ${APP[w]} वाला अनुरोध रद्द करें।`,
 };
 
 const ALL: Record<string, SettleWords> = { he, en, ar, ru, uk, fr, hi };

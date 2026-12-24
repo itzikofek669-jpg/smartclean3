@@ -51,7 +51,11 @@ export type NotifyEvent =
   | { event: 'series_cancel'; seriesId: string; key: string; ids?: string[]; all?: boolean; keep?: boolean }
   // `counter`: the key of the other side's open request this one answers with another time.
   | { event: 'reschedule_ask'; bookingId: string; scope: 'one' | 'forward'; date: string; time: string; key: string; counter?: string }
-  | { event: 'reschedule_answer'; bookingId: string; ok: boolean; key: string };
+  | { event: 'reschedule_answer'; bookingId: string; ok: boolean; key: string }
+  // She sent a payment request from her Bit or PayBox, or a reminder of a transfer,
+  // and told the client (24.12.2026): the server notes it on the booking
+  // (lib/payWays askedNow) and rings nobody. Safe to repeat.
+  | { event: 'pay_asked'; bookingId: string; way: 'bit' | 'paybox' | 'bank' };
 
 /**
  * Report an event. Resolves to how many phones rang and how many recipients

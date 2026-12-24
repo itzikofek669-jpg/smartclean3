@@ -303,7 +303,8 @@ test('words: seven languages, the same keys, nothing empty, no leftover braces',
   const flat = (w) => {
     const out = {};
     const args = { hours: [[1], [2], [2.5], [5]], pay: [[240], [0]], payRest: [[80]], rated: [[4]], clientPaidPart: pay.PAY_WAYS.map((x) => [x, 240, 80]), more: [[1], [2], [5]], payTo: [['Dana']], askTitle: [['Dana']], askThen: [['Dana']], askName: [['Dana']],
-      askHow: [[['bit', 'paybox', 'bank'], 240], [['bit'], 240, true]], askSteps: [['bit', 'Dana', 240], ['paybox', 'Dana', 240, true]], askLine: ['bit', 'paybox', 'bank'].map((x) => [x, 240]), askDone: [['bit'], ['bank']], checkName: [['Dana']] };
+      askHow: [[['bit', 'paybox', 'bank'], 240], [['bit'], 240, true]], askSteps: [['bit', 'Dana', 240], ['paybox', 'Dana', 240, true]], askLine: ['bit', 'paybox', 'bank'].map((x) => [x, 240]), askDone: [['bit'], ['bank']], checkName: [['Dana']],
+      ...Object.fromEntries(['askedLine', 'askedOnce', 'askedAgain', 'askedCancel'].map((k) => [k, [['bit', 270], ['paybox', 270]]])) };
     for (const [k, v] of Object.entries(w)) {
       if (typeof v === 'string') { out[k] = v; continue; }
       const each = args[k] ?? (k === 'stepsLink' ? [['bit', 'Dana', 240], ['paybox', 'Dana', 240]] : ['stepsPhone', 'askPaid'].includes(k) ? pay.PAY_WAYS.filter((x) => k === 'askPaid' || x === 'bit' || x === 'paybox').map((x) => [x, 240]) : pay.PAY_WAYS.filter((x) => !['openApp', 'profilePhone', 'onPhoneOnly'].includes(k) || x === 'bit' || x === 'paybox').filter((x) => !['noDetails', 'addDetails'].includes(k) || x !== 'cash').map((x) => [x]));
@@ -350,10 +351,10 @@ test('rooms: the last press is the default, an edited job keeps its own', () => 
 });
 
 test('documents: a map where the new fields belong is dropped', () => {
-  const j = shape.shapeJob({ clientPaidAt: { a: 1 }, clientPaidWith: { a: 1 }, clientPaidAmount: { a: 1 }, clientNoShowAt: { a: 1 }, status: 'done' });
+  const j = shape.shapeJob({ clientPaidAt: { a: 1 }, clientPaidWith: { a: 1 }, clientPaidAmount: { a: 1 }, clientNoShowAt: { a: 1 }, payAskedBy: { a: 1 }, payAskedWith: { a: 1 }, payAskedAt: { a: 1 }, payAskedAmount: { a: 1 }, status: 'done' });
   assert.deepEqual(j, { status: 'done' });
   assert.deepEqual(shape.shapePrivateProfile({ bitLink: { a: 1 }, bitPhone: '050' }), { bitPhone: '050' });
-  const kept = { clientPaidAt: 'x', clientPaidWith: 'bit', clientPaidAmount: 240, clientNoShowAt: 'x' };
+  const kept = { clientPaidAt: 'x', clientPaidWith: 'bit', clientPaidAmount: 240, clientNoShowAt: 'x', payAskedBy: 'c1', payAskedWith: 'bit', payAskedAt: 'x', payAskedAmount: 240 };
   assert.deepEqual(shape.shapeJob({ ...kept }), kept);
   // Her own form reads both back, and so does a client's remembered rooms.
   assert.equal(shape.shapeOwnProfile({ name: 'x' }, { bitLink: 'https://www.bitpay.co.il/app/me/ABCDE' }).bitLink, 'https://www.bitpay.co.il/app/me/ABCDE');
@@ -467,5 +468,74 @@ test('the words of asking, in all seven languages', () => {
     // No number: nothing says to paste one, or that one was copied.
     assert.notEqual(w.askSteps('bit', 'Dana', 240, true), w.askSteps('bit', 'Dana', 240), L);
     assert.notEqual(w.askHow(['bit'], 240, true), w.askHow(['bit'], 240), L);
+  }
+});
+
+// ── a request of hers that still stands (Ofek, 24.12.2026) ───────────────────
+
+const asked = (o = {}) => job({ status: 'done', total: 270, payAskedBy: 'c1', payAskedWith: 'bit', payAskedAt: il('13:05').toISOString(), payAskedAmount: 270, ...o });
+
+test('asked for in Bit or PayBox: the client is led there, for the amount she asked', () => {
+  assert.deepEqual(pay.askedNow(asked()), { way: 'bit', amount: 270 });
+  assert.deepEqual(pay.askedNow(asked({ payAskedWith: 'paybox' })), { way: 'paybox', amount: 270 });
+  assert.equal(pay.askedNow(asked({ payAskedWith: 'bank' })), null, 'a transfer is only reminded of: paid as ever');
+  for (const none of [job({ status: 'done' }), null, undefined]) assert.equal(pay.askedNow(none), null, 'nothing was sent');
+});
+
+test('…until it is paid, or another amount is due', () => {
+  assert.equal(pay.askedNow(asked({ paymentStatus: 'paid' })), null, 'she has the money');
+  assert.equal(pay.askedNow(asked({ clientPaidAt: 'x', clientPaidWith: 'cash', clientPaidAmount: 270 })), null, 'marked as paid');
+  assert.equal(pay.askedNow(asked({ clientPaidAt: 'x', clientPaidWith: 'cash' })), null, 'marked, with no amount');
+  assert.equal(pay.askedNow(asked({ hours: 4, total: 360 })), null, 'more time approved since');
+  assert.equal(pay.askedNow(asked({ clientPaidAt: 'x', clientPaidWith: 'cash', clientPaidAmount: 100 })), null, 'a part paid since');
+  // The rest, asked for as the rest; and she takes her own mark back: it stands again.
+  const rest = { total: 360, clientPaidAt: 'x', clientPaidWith: 'cash', clientPaidAmount: 270.3 };
+  assert.deepEqual(pay.askedNow(asked({ ...rest, payAskedAmount: 89.7 })), { way: 'bit', amount: 89.7 });
+  assert.deepEqual(pay.askedNow({ ...asked({ paymentStatus: 'paid' }), ...pay.gotUndone(asked()) }), { way: 'bit', amount: 270 });
+  // "I paid", answered on it: the way that was asked, and it is over.
+  const mark = pay.paidAnswer(asked(), pay.payQuestion(asked(), 'bit'), il('14:00'));
+  assert.deepEqual([mark.clientPaidWith, mark.clientPaidAmount, pay.askedNow(asked(mark))], ['bit', 270, null]);
+});
+
+test('…and a mark that is none is no request, as stored or as the screens read it', () => {
+  for (const junk of [{ payAskedWith: 'cash' }, { payAskedWith: 'Bit' }, { payAskedWith: '' }, { payAskedWith: null }, { payAskedWith: ['bit'] }, { payAskedWith: { a: 1 } }, { payAskedWith: undefined },
+    { payAskedAt: '' }, { payAskedAt: 'x' }, { payAskedAt: null }, { payAskedAt: { a: 1 } }, { payAskedAt: true }, { payAskedAt: undefined },
+    { payAskedAmount: '270' }, { payAskedAmount: 0 }, { payAskedAmount: -270 }, { payAskedAmount: NaN }, { payAskedAmount: null }, { payAskedAmount: { a: 1 } }, { payAskedAmount: undefined },
+    { total: null, payAskedAmount: 0 },
+    // Another provider's, from before the job was given back to the board; and nobody's.
+    { payAskedBy: 'c2' }, { payAskedBy: '' }, { payAskedBy: { a: 1 } }, { payAskedBy: undefined }, { cleanerId: undefined, payAskedBy: undefined }, { cleanerId: '', payAskedBy: '' }]) {
+    const b = asked(junk);
+    assert.equal(pay.askedNow(b), null, JSON.stringify(junk));
+    assert.equal(pay.askedNow(shape.shapeJob(b)), null, JSON.stringify(junk));
+  }
+  assert.deepEqual(pay.askedNow(shape.shapeJob(asked())), { way: 'bit', amount: 270 });
+});
+
+test('the words of a request that stands, in all seven languages', () => {
+  const he = words.settleWords('he');
+  const plain = (x) => x.replace(/[\u2066-\u2069]/g, '');
+  assert.equal(plain(he.askedLine('bit', 270)), 'נשלחה אליך בקשת תשלום ב-Bit על\u00a0₪270');
+  assert.equal(he.askedOnce('bit'), 'כבר נשלחה אליך בקשה ב-Bit. אם משלמים כאן, לא מאשרים אותה שם.');
+  assert.equal(he.askedCancel('bit'), 'לפני בקשה ב-PayBox, כדאי לבטל את הבקשה ב-Bit.');
+  assert.equal(plain(he.askedAgain('bit', 270)), 'כבר נשלחה בקשה ב-Bit על ₪270');
+  assert.deepEqual([he.openApp('bit'), he.iPaid, he.askedOther], ['לפתוח את Bit', 'שילמתי', 'לשלם בדרך אחרת']);
+  for (const L of words.SETTLE_LANGS) {
+    const w = words.settleWords(L);
+    for (const [way, app] of [['bit', 'Bit'], ['paybox', 'PayBox']]) {
+      for (const x of [w.askedLine(way, 247.5), w.askedAgain(way, 247.5)]) assert.ok(x.includes(app) && x.includes('\u2066₪247.5\u2069'), `${L}: ${x}`);
+      assert.ok(w.askedOnce(way).includes(app), L);
+      // First the other app, then the one to cancel in.
+      const [other, cancel] = [way === 'bit' ? 'PayBox' : 'Bit', w.askedCancel(way)];
+      assert.ok(cancel.indexOf(other) >= 0 && cancel.lastIndexOf(app) > cancel.indexOf(other), `${L}: ${cancel}`);
+      // The amount, where it ends the line (in French the app), is not left alone on a second one: no plain space before it.
+      if (L !== 'hi') assert.doesNotMatch(plain(w.askedLine(way, 270)), / (₪|dans|Bit$|PayBox$)/, `${L}: ${w.askedLine(way, 270)}`);
+    }
+    for (const x of [w.askedLine('bit', 270), w.askedOther, w.askedOnce('bit'), w.askedAgain('bit', 270), w.askedCancel('bit'), w.iPaid, w.iPaidCash]) assert.equal(/[\u0590-\u05FF]/.test(x), L === 'he', `${L}: ${x}`);
+    // One short line each, at 320px too.
+    for (const x of [w.askedLine('paybox', 1247.5), w.askedAgain('paybox', 1247.5)]) assert.ok(plain(x).length <= 65, `${L}: ${x}`);
+    assert.ok(w.askedOther.length <= 30, L);
+    for (const x of [w.askedOnce('paybox'), w.askedCancel('paybox')]) assert.ok(x.length <= 95, `${L}: ${x}`);
+    // "I paid" is a button of the home page now: a word, and no form to fill in.
+    assert.doesNotMatch(w.iPaid + w.iPaidCash, /[()]/, L);
   }
 });

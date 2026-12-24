@@ -39,7 +39,7 @@ const wait = () => { let go; const until = new Promise((yes) => { go = yes; }); 
  * request itself is late; `refuse`: nothing is taken.
  */
 function ask(b = job(), { offered = ['bit', 'paybox', 'bank', 'cash'], mine = { bankAccount: '123456' }, phoneOf = async () => '', open = async () => {}, lang = 'he', docs = new Map(), ...props } = {}) {
-  const log = { copied: [], opened: [], told: [], closed: 0, chat: [], details: 0, errors: [], threads: [], pushes: [] };
+  const log = { copied: [], opened: [], told: [], closed: 0, chat: [], details: 0, errors: [], threads: [], pushes: [], noted: [] };
   const net = { after: null, before: null, refuse: false, docs };
   const language = { __esModule: true, T: 'T', useAppColors: () => colors, useLanguage: () => ({ t, lang }) };
   let ids = docs.size;
@@ -62,7 +62,8 @@ function ask(b = job(), { offered = ['bit', 'paybox', 'bank', 'cash'], mine = { 
       return out;
     },
   };
-  const rig = mount((hooks) => {
+  let rig = null;
+  rig = mount((hooks) => {
     const react = { __esModule: true, default: {}, ...hooks };
     return loadLib('lib/AskPaySheet.tsx', {
       react, 'react-native': parts({ Clipboard: { setString: (x) => log.copied.push(x) }, Linking: { openURL: (x) => { log.opened.push(x); return open(x); } } }),
@@ -70,6 +71,8 @@ function ask(b = job(), { offered = ['bit', 'paybox', 'bank', 'cash'], mine = { 
       './settleWords': { settleWords }, './within': within, './logError': { logError: (where, err) => log.errors.push([where, String(err?.message)]) },
       './settleParts': loadLib('lib/settleParts.tsx', { react, 'react-native': parts(), './buttonStyles': buttons, './LanguageContext': language }),
       './sendChatLine': loadLib('lib/sendChatLine.ts', { 'firebase/firestore': store, './firebase': { db: {} }, './notify': { notify: async (e) => { log.pushes.push(e); } } }),
+      // What the server is told of the request, and what the client had by then.
+      './notify': { notify: (e) => { log.noted.push([e, rig?.lines().length ?? 0]); return new Promise(() => {}); } },
     }).AskPaySheet;
   }, {
     b, me: { uid: 'p1', name: 'דנה' }, offered, mine, phoneOf, onClose: () => { log.closed++; }, onTold: (m) => log.told.push(m),
@@ -141,6 +144,100 @@ test('one press tells the client: one line, as the messages screen sends it, and
     participantNames: { p1: 'דנה', c1: 'אבי' }, unreadBy: { add: 'c1' }, deletedFor: [],
   });
   assert.deepEqual(rig.log.pushes, [{ event: 'message', chatId: 'c1_p1' }]);
+});
+
+const noted = (way, lines) => [{ event: 'pay_asked', bookingId: 'b1', way }, lines];
+
+test('the server is told which way was asked: once, after the line, and the window does not wait for it', async () => {
+  for (const way of ['bit', 'paybox', 'bank']) {
+    const rig = ask();
+    rig.press(he.way(way));
+    assert.deepEqual(rig.log.noted, [], 'opening the app asks for nothing yet');
+    rig.press(he.askDone(way));
+    await rig.answered();
+    // The stand-in server never answers.
+    assert.deepEqual([rig.log.noted, rig.log.told], [[noted(way, 1)], [he.askTold]]);
+  }
+  // Refused: the client heard nothing, and neither does the server.
+  const no = ask();
+  no.net.refuse = true;
+  no.press(he.way('bit')).press(he.askDone('bit'));
+  await no.answered();
+  assert.deepEqual(no.log.noted, []);
+});
+
+test('a line whose answer was late did reach the client: noted too; one that was never written is not', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: NOON });
+  const late = ask();
+  const after = late.net.after = wait();
+  late.press(he.way('bit')).press(he.askDone('bit'));
+  await late.answered();
+  ctx.mock.timers.tick(12_000); await late.answered();
+  assert.deepEqual([late.says(he.askUnsure), late.log.noted], [true, []]);
+  after.go(); await late.answered();
+  assert.deepEqual(late.log.noted, [noted('bit', 1)]);
+  const never = ask(job({ id: 'b3' }));
+  const before = never.net.before = wait();
+  never.press(he.way('bit')).press(he.askDone('bit'));
+  await never.answered();
+  ctx.mock.timers.tick(12_000); await never.answered();
+  before.go(); await never.answered();
+  assert.deepEqual(never.log.noted, []);
+});
+
+test('WhatsApp in place of the chat: noted once it opened, and not when it did not', async () => {
+  const rig = ask();
+  rig.press(he.way('paybox')).press(he.askWhatsapp);
+  await rig.answered();
+  assert.deepEqual(rig.log.noted, [noted('paybox', 0)]);
+  const shut = ask(job(), { open: async (x) => { if (x.includes('wa.me')) throw new Error('no WhatsApp'); } });
+  shut.press(he.way('bit')).press(he.askWhatsapp);
+  await shut.answered();
+  assert.deepEqual([shut.log.noted, shut.says(he.openFailed)], [[], true]);
+});
+
+test('a request that still stands is said when she opens the window again, and she still can', async () => {
+  const stands = { payAskedBy: 'p1', payAskedWith: 'bit', payAskedAt: '2026-12-24T12:00:00.000Z', payAskedAmount: 240 };
+  const line = he.askedAgain('bit', 240);
+  const rig = ask(job(stands));
+  assert.ok(rig.says(line));
+  rig.press(he.way('bit'));
+  assert.ok(rig.says(line), 'and beside the steps');
+  rig.press(he.askDone('bit'));
+  await rig.answered();
+  assert.deepEqual(rig.log.told, [he.askTold]);
+  // Not asked, a reminder of a transfer, another amount by now: nothing is said.
+  for (const b of [job(), job({ ...stands, payAskedWith: 'bank' }), job({ ...stands, total: 320, hours: 4 })]) {
+    const none = ask(b);
+    for (const way of ['bit', 'paybox']) for (const n of [240, 320]) assert.ok(!none.says(he.askedAgain(way, n)));
+  }
+});
+
+test('the other app while a request stands: both would wait for the client, so she is told to cancel the first', () => {
+  const stands = (way) => job({ payAskedBy: 'p1', payAskedWith: way, payAskedAt: '2026-12-24T12:00:00.000Z', payAskedAmount: 240 });
+  const cancels = (rig) => ['bit', 'paybox'].filter((way) => rig.says(he.askedCancel(way)));
+  for (const [first, other] of [['bit', 'paybox'], ['paybox', 'bit']]) {
+    // Read before the press that takes her out to the other app, right under the line about the first.
+    const rig = ask(stands(first));
+    assert.deepEqual(cancels(rig), [first]);
+    assert.equal(rig.texts()[rig.texts().indexOf(he.askedAgain(first, 240)) + 1], he.askedCancel(first));
+    rig.press(he.way(other));
+    assert.deepEqual([cancels(rig), rig.main(other).props.disabled], [[first], false], 'and she still can');
+    // The same app again, or a reminder of a transfer: only that it was sent.
+    for (const way of [first, 'bank']) {
+      rig.press(he.otherWays).press(he.way(way));
+      assert.deepEqual([cancels(rig), rig.says(he.askedAgain(first, 240))], [[], true], way);
+    }
+    // She does not ask in the other one at all.
+    const one = ask({ ...stands(first), payment: first }, { offered: [first, 'bank'] });
+    assert.deepEqual([cancels(one), one.says(he.askedAgain(first, 240))], [[], true]);
+  }
+  // None stands: there is nothing to cancel.
+  for (const b of [job(), stands('bank'), { ...stands('bit'), total: 320, hours: 4 }]) {
+    const rig = ask(b);
+    assert.deepEqual(cancels(rig), []);
+    assert.deepEqual(cancels(rig.press(he.way('paybox'))), []);
+  }
 });
 
 test('the names of a thread: only real ones, never the word that stands for one, and never an empty map', async () => {
@@ -234,7 +331,7 @@ test('a line that is found where it landed does not take the thread back over wh
   rig.docs.set('chats/c1_p1', now);
   rig.net.after = null;
   rig.press(he.askDone('bit'));
-  await rig.answered();
+  await rig.answered(); await rig.answered();
   assert.deepEqual([rig.lines().length, rig.log.told], [1, [he.askTold]]);
   assert.equal(rig.docs.get('chats/c1_p1'), now);
   assert.deepEqual([rig.log.threads.length, rig.log.pushes], [1, []], 'and nothing rings about his own line');

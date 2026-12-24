@@ -43,9 +43,9 @@ export function CopyRow({ label, value, isNumber = true, said = label, done, cop
   );
 }
 
-/** The title, the amount, and a press that copies it. Nothing to pay: the title alone. */
+/** The title, the amount, and a press that copies it (`onCopy`; left out where nothing is typed). Nothing to pay: the title alone. */
 export function PayHead({ C, title, amount, done, copy, copied, onCopy }: {
-  C: AppColors; title: string; amount: string; done: boolean; copy: string; copied: string; onCopy: () => void;
+  C: AppColors; title: string; amount: string; done: boolean; copy: string; copied: string; onCopy?: () => void;
 }) {
   return (
     <>
@@ -53,9 +53,11 @@ export function PayHead({ C, title, amount, done, copy, copied, onCopy }: {
       {!!amount && (
         <>
           <T style={{ fontSize: 34, fontWeight: '900', color: C.textDark, textAlign: 'center', marginTop: 4 }}>{`\u2066₪${amount}\u2069`}</T>
-          <TouchableOpacity accessibilityRole="button" onPress={onCopy} hitSlop={{ top: 8, bottom: 10, left: 16, right: 16 }} style={{ alignSelf: 'center', paddingVertical: 6, paddingHorizontal: 12, marginTop: 2, marginBottom: 6 }}>
-            <T accessibilityLiveRegion="polite" style={{ fontSize: 14, fontWeight: '700', color: C.blue, textAlign: 'center' }}>{done ? `✓ ${copied}` : copy}</T>
-          </TouchableOpacity>
+          {!!onCopy && (
+            <TouchableOpacity accessibilityRole="button" onPress={onCopy} hitSlop={{ top: 8, bottom: 10, left: 16, right: 16 }} style={{ alignSelf: 'center', paddingVertical: 6, paddingHorizontal: 12, marginTop: 2, marginBottom: 6 }}>
+              <T accessibilityLiveRegion="polite" style={{ fontSize: 14, fontWeight: '700', color: C.blue, textAlign: 'center' }}>{done ? `✓ ${copied}` : copy}</T>
+            </TouchableOpacity>
+          )}
         </>
       )}
     </>

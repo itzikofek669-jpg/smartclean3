@@ -138,13 +138,17 @@ export function askPhone(raw: unknown): string {
   return /^5\d{8}$/.test(d) ? `0${d}` : '';
 }
 
-/** What a client writes about paying, on the booking. `paymentStatus` stays the provider's. */
+/** What a client writes about paying, on the booking, and what the server notes of being asked. `paymentStatus` stays the provider's. */
 export interface PaidFields extends SettleFields, Omit<AmountFields, 'hours'> {
   payment?: unknown;
   paymentStatus?: unknown;
   clientPaidAt?: unknown;
   clientPaidWith?: unknown;
   clientPaidAmount?: unknown;
+  payAskedBy?: unknown;
+  payAskedWith?: unknown;
+  payAskedAt?: unknown;
+  payAskedAmount?: unknown;
 }
 
 /** The way the client says they paid, or null. */
@@ -175,6 +179,29 @@ export function amountDue(b: PaidFields | null | undefined): number {
 /** Is the payment settled, as far as the client's screens go: she has it, or the client says it is paid. */
 export function payDone(b: PaidFields | null | undefined): boolean {
   return !!b && (b.paymentStatus === 'paid' || (!!b.clientPaidAt && amountDue(b) === 0));
+}
+
+/**
+ * The request she sent from her own Bit or PayBox, as long as it stands, or null
+ * (Ofek, 24.12.2026). The client only approves it there; offered "pay" beside it,
+ * they could pay a second time. Noted on the booking by the server
+ * (worker/notify.js pay_asked), once she told the client.
+ *
+ * Only as the mark of the provider booked now: a job given back to the board
+ * keeps what is written on it, and the client is told of no request but hers.
+ *
+ * null as well for a transfer, which is a reminder and no request: the client
+ * pays as ever; once it is paid, or marked so; and when another amount is due
+ * than was asked for — more time approved since, or a part paid. It says nothing
+ * of whether paying is open: ask it where "pay" is offered.
+ */
+export interface PayAsked { way: 'bit' | 'paybox'; amount: number }
+export function askedNow(b: PaidFields | null | undefined): PayAsked | null {
+  const way = b?.payAskedWith;
+  if (!b || !b.cleanerId || b.payAskedBy !== b.cleanerId || (way !== 'bit' && way !== 'paybox')) return null;
+  if (typeof b.payAskedAt !== 'string' || !(Date.parse(b.payAskedAt) > 0) || payDone(b)) return null;
+  const amount = amountDue(b);
+  return amount > 0 && b.payAskedAmount === amount ? { way, amount } : null;
 }
 
 /**

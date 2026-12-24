@@ -15,14 +15,17 @@ import { bannerDay, bannerJobs, type BannerJob, type StepState } from './jobBann
 import { formatJobDate, stripEmoji } from './jobUtils';
 import { T, useLanguage } from './LanguageContext';
 import { logError } from './logError';
-import { amountDue } from './payWays';
+import { PayAsked } from './PayAsked';
+import type { PayAt } from './PaySheet';
+import { amountDue, askedNow } from './payWays';
 import { settleWords } from './settleWords';
 
 export interface JobBannerProps {
   bookings: readonly any[];
   now: Date;
   lang: string;
-  onPay: (b: any) => void;
+  /** `at`: from the line about a request of hers, to its own part of the payment sheet. */
+  onPay: (b: any, at?: PayAt) => void;
   onRate: (b: any) => void;
   onOpen: (b: any, section: 'active' | 'history') => void;
   onNoShow: (b: any) => Promise<void>;
@@ -62,6 +65,9 @@ function BannerCard({ job, now, lang, onPay, onRate, onOpen, onNoShow, toggle }:
   const what = [String(b.cleanerName || ''), service, town].filter(Boolean).map((x) => `\u2068${x}\u2069`).join(' · ');
   const left = !waits ? '' : pay === 'done' ? w.leftRate : rate === 'done' ? w.leftPay : w.leftBoth;
   const due = amountDue(b);
+  // She asked for it in Bit or PayBox: the client is led to that request, and
+  // "pay" is not offered beside it (lib/PayAsked, 24.12.2026).
+  const asks = pay === 'now' ? askedNow(b) : null;
   const hint = asked === 'pay' && pay === 'later' ? w.payLater : asked === 'rate' && rate === 'later' ? w.rateLater : '';
 
   const text = waits ? '#042C53' : '#0C447C';
@@ -102,11 +108,13 @@ function BannerCard({ job, now, lang, onPay, onRate, onOpen, onNoShow, toggle }:
       </View>
       <T style={[bs.when, { color: text }]}>{side}{when}</T>
       {!!what && <T style={[bs.what, { color: text }]} numberOfLines={2}>{side}{what}</T>}
-      {!!left && <T style={[bs.left, { color: text }]}>{left}</T>}
+      {asks
+        ? <PayAsked asked={asks} banner={{ look: bs, text }} onPaid={() => onPay(b, 'paid')} onOther={() => onPay(b, 'ways')} />
+        : !!left && <T style={[bs.left, { color: text }]}>{left}</T>}
       {/* A press between the buttons stays here: only the card's own lines open the booking. */}
       <View onStartShouldSetResponder={() => true}>
       <View style={bs.steps}>
-        {step('pay', pay, pay === 'done' ? w.paid : b.clientPaidAt && due > 0 ? w.payRest(due) : w.pay(due), () => onPay(b))}
+        {!asks && step('pay', pay, pay === 'done' ? w.paid : b.clientPaidAt && due > 0 ? w.payRest(due) : w.pay(due), () => onPay(b))}
         {step('rate', rate, rate === 'done' ? w.rated(Number(b.cleanerRating)) : w.rate, () => onRate(b))}
       </View>
       {!!hint && <T accessibilityLiveRegion="polite" style={[bs.hint, { color: text }]}>{hint}</T>}
@@ -181,7 +189,8 @@ const bs = StyleSheet.create({
   stepOpen:  { backgroundColor: '#185FA5' },
   stepLater: { backgroundColor: '#E2E8F0' },
   stepDone:  { backgroundColor: '#D1FAE5' },
-  stepPlain: { backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#B5D4F4' },
+  // Its border is taken off the padding of `step`: beside a filled one, both are equal halves.
+  stepPlain: { backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#B5D4F4', paddingHorizontal: 6.5, paddingVertical: 4.5 },
   stepText:  { fontSize: 14, fontWeight: '800', textAlign: 'center' },
   foot:      { flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8, marginTop: 8 },
   ask:       { marginTop: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: 'rgba(4,44,83,0.15)' },

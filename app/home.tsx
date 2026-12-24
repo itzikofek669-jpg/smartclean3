@@ -33,7 +33,7 @@ import { closesByItself, ratePopupJob } from '../lib/jobBanner';
 import { settleWords } from '../lib/settleWords';
 import { takeRatingAsk } from '../lib/reviews';
 import { JobBanner } from '../lib/ClientJobBanner';
-import { PaySheet } from '../lib/PaySheet';
+import { PaySheet, type PayAt } from '../lib/PaySheet';
 import { RateWindow } from '../lib/RateWindow';
 import { RebookOffer } from '../lib/RebookOffer';
 import { NoteToast } from '../lib/NoteToast';
@@ -7279,8 +7279,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // looks here, and so does the first visit's help.
   const rateAskWaits = useRef(false);
   const rateAskSeen  = useRef(false);
-  // The job being paid (lib/PaySheet).
+  // The job being paid (lib/PaySheet), and where in the sheet the banner led.
   const [payFor, setPayFor] = useState<any>(null);
+  const [payAt,  setPayAt]  = useState<PayAt | undefined>();
   // His bookings as they are now, for the banner. Null until they have arrived.
   const [clientDocs, setClientDocs] = useState<any[] | null>(null);
   // One reading of the clock for everything the banner works out.
@@ -10113,7 +10114,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                   bookings={clientDocs}
                   now={minute}
                   lang={lang}
-                  onPay={setPayFor}
+                  onPay={(b, at) => { setPayAt(at); setPayFor(b); }}
                   onRate={openRating}
                   onOpen={(_, section) => router.push({ pathname: '/profile', params: { section } })}
                   onNoShow={markNoShow}
@@ -10731,6 +10732,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         <PaySheet
           key={`pay-${payFor.id}`}
           b={liveJob(payFor, clientDocs)}
+          at={payAt}
           visible={shownWindow === 'pay'}
           onShow={() => windowShown('pay')}
           onClose={() => setPayFor(null)}

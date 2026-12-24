@@ -7,6 +7,9 @@
  * PayBox, is in lib/payWays.ts. Her details come from the server and live in
  * this sheet's state only (lib/payDetails.ts).
  *
+ * While a request she sent from her own Bit or PayBox stands, it opens on that
+ * one (lib/PayAsked), and all the ways are a press further (24.12.2026).
+ *
  * "Did you pay?" is asked inside the sheet: iPhone refuses a second Modal over
  * this one, and an Alert under a closing sheet is dropped.
  */
@@ -20,14 +23,20 @@ import { shapeJob } from './docShape';
 import { db } from './firebase';
 import { T, useAppColors, useLanguage } from './LanguageContext';
 import { logError } from './logError';
+import { PayAsked } from './PayAsked';
 import { loadPayDetails } from './payDetails';
-import { amountDue, amountText, copyFor, detailsMissing, linkOf, openAddress, paidAnswer, payDone, payQuestion, payWaysOf, type PayDetails, type PayQuestion, type PayWay } from './payWays';
+import { amountDue, amountText, askedNow, copyFor, detailsMissing, linkOf, openAddress, paidAnswer, payDone, payQuestion, payWaysOf, type PayDetails, type PayQuestion, type PayWay } from './payWays';
 import { CopyRow, payLook, PayHead, SAVE_WAIT_MS } from './settleParts';
 import { settleWords } from './settleWords';
+
+/** Where the sheet opens while a request of hers stands: on "did you pay?", or on all the ways. Without it, on the request. */
+export type PayAt = 'paid' | 'ways';
 
 export interface PaySheetProps {
   /** As it is now (lib/liveJob), not as it was at the press. */
   b: any;
+  /** As the line on the banner was pressed (lib/ClientJobBanner). */
+  at?: PayAt;
   onClose: () => void;
   /** Paid — marked here, or settled elsewhere meanwhile: the toast's words. The caller closes it. */
   onMarked: (msg: string) => void;
@@ -37,7 +46,7 @@ export interface PaySheetProps {
   onShow?: () => void;
 }
 
-export function PaySheet({ b, onClose, onMarked, onChat, visible, onShow }: PaySheetProps) {
+export function PaySheet({ b, at, onClose, onMarked, onChat, visible, onShow }: PaySheetProps) {
   const C = useAppColors();
   const { t, lang } = useLanguage();
   const w = settleWords(lang);
@@ -47,7 +56,10 @@ export function PaySheet({ b, onClose, onMarked, onChat, visible, onShow }: PayS
   const [picked, setPicked] = useState<PayWay | null>(null);
   // "Did you pay ₪240 with Bit?", as it was put (lib/payWays payQuestion): what is
   // saved is what it said, whatever the booking became since.
-  const [asking, setAsking] = useState<PayQuestion | null>(null);
+  const [asking, setAsking] = useState<PayQuestion | null>(() => {
+    const now = at === 'paid' ? askedNow(b) : null;
+    return now && payQuestion(b, now.way);
+  });
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [openFailed, setOpenFailed] = useState(false);
@@ -57,22 +69,35 @@ export function PaySheet({ b, onClose, onMarked, onChat, visible, onShow }: PayS
   // Two presses in the same frame both read `saving` as false.
   const busy = useRef(false);
 
+  // Her request: held while "I paid" is saved, as the amount is (below). All her
+  // ways are shown when there is none; once shown they stay, and one that comes
+  // meanwhile is a line over them: a client who is paying is not taken off the
+  // way they pressed.
+  const stands = askedNow(b);
+  const [held, setHeld] = useState(stands);
+  const asked = saving ? held : stands;
+  const [all, setAll] = useState(at === 'ways' || !asked);
+  // Paid or called off: the sheet goes (below), and her details are not asked for on its way out.
+  if (!asked && !all && !payDone(b) && !jobGone(b)) setAll(true);
+
   const id = String(b?.id ?? '');
+  // Not for a request that stands: nothing of hers is needed to approve it.
   useEffect(() => {
+    if (!all) return;
     let here = true;
     loadPayDetails(id).then(
       (d) => { if (here) setDetails(d); },
       (err) => { logError('paySheet:details', err); if (here) setLoadFailed(true); },
     );
     return () => { here = false; };
-  }, [id, tries]);
+  }, [id, tries, all]);
 
   const name = String(b?.cleanerName || t.cleanerLabel);
   // While it is being saved, the amount that was asked about: the booking may come
   // back with the mark on it before the answer does, and nothing would be due.
   const due = amountDue(b);
   const amount = saving && asking ? asking.amount : due;
-  const loading = !details && !loadFailed;
+  const loading = all && !details && !loadFailed;
   // Not one way before her answer: a press would open Bit without her link. When
   // it did not come: the booked one.
   const ways = details ? details.ways : loadFailed ? payWaysOf(null, b?.payment) : [];
@@ -95,7 +120,7 @@ export function PaySheet({ b, onClose, onMarked, onChat, visible, onShow }: PayS
   const mark = async () => {
     if (busy.current || !asking) return;
     busy.current = true;
-    setSaving(true); setSaveFailed(false);
+    setHeld(asked); setSaving(true); setSaveFailed(false);
     try {
       // A transaction and not a plain write: offline, that one waits without a
       // word for the network, and the card would say "paid" on this phone alone.
@@ -167,8 +192,11 @@ export function PaySheet({ b, onClose, onMarked, onChat, visible, onShow }: PayS
 
   return (
     <SettleSheet visible={visible} onShow={onShow} onBack={close} onBackdrop={close}>
-      <PayHead C={C} title={w.payTo(name)} amount={amount > 0 ? amountText(amount) : ''} done={copied === 'amount!'} copy={w.copyAmount} copied={w.copied} onCopy={() => copy('amount!', amountText(amount))} />
+      <PayHead C={C} title={w.payTo(name)} amount={amount > 0 ? amountText(amount) : ''} done={copied === 'amount!'} copy={w.copyAmount} copied={w.copied} onCopy={all ? () => copy('amount!', amountText(amount)) : undefined} />
 
+      {!!asked && (all
+        ? <View style={note}><T accessibilityLiveRegion="polite" style={line}>{w.askedOnce(asked.way)}</T></View>
+        : <PayAsked asked={asked} asking={!!asking} busy={saving} onPaid={() => setAsking(payQuestion(b, asked.way))} onOther={() => { setAll(true); back(); }} />)}
       {loading && (
         <View style={{ ...note, alignItems: 'center', gap: 6 }}>
           <ActivityIndicator color={C.blue} />
@@ -219,7 +247,7 @@ export function PaySheet({ b, onClose, onMarked, onChat, visible, onShow }: PayS
           </TouchableOpacity>
           {saveFailed && <T accessibilityLiveRegion="polite" style={{ fontSize: 14, fontWeight: '700', color: '#B91C1C', textAlign: 'center', marginTop: 10 }}>{w.markFailed}</T>}
         </View>
-      ) : (
+      ) : all && (
         <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: !marks }} disabled={!marks} onPress={() => marks && setAsking(payQuestion(b, marks))}
           style={{ ...mainBtn, marginTop: 14, opacity: marks ? 1 : 0.5 }}>
           <T style={mainText}>{marks === 'cash' ? w.iPaidCash : w.iPaid}</T>
