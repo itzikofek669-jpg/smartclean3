@@ -49,18 +49,24 @@ test('the star on the card opens the profile on the reviews; a visitor just the 
   assert.match(src, /\[visible, initialShowReviews, cleaner\?\.id, reviewsState\]/);
 });
 
-test('under the name on the card, from the reading start: town, level, free place, star — the website\'s row', () => {
+/** The provider's card on the home screen, on `now` (what the reader's language hook gives). */
+const homeCard = (now, over = {}) => {
   const src = read('../app/home.tsx');
-  const Card = screenPart(cut(src, 'function CleanerCardInner(', '\n}\n', 'the card'), 'CleanerCardInner', {
-    useLanguage: () => lang, useAppColors: () => ({}), createS: () => new Proxy({}, { get: (_o, k) => ({ name: k }) }), useState: (x) => [x, () => {}], useEffect() {}, useAvatar: () => '',
+  return screenPart(cut(src, 'function CleanerCardInner(', '\n}\n', 'the card'), 'CleanerCardInner', {
+    useLanguage: () => now.lang, useAppColors: () => ({}), createS: () => new Proxy({}, { get: (_o, k) => ({ name: k }) }), useState: (x) => [x, () => {}], useEffect() {}, useAvatar: () => '',
     NO_TYPES: [], HC: {}, FREE_TEAL: '', FREE_TEAL_BG: '', FREE_TEAL_TEXT: '', LEVEL_COLORS: { gold: { fg: '', bg: '' } },
     T: 'T', View: 'View', TouchableOpacity: 'TouchableOpacity', LinearGradient: 'LinearGradient', Image: 'Image', ServiceInfoBtn: 'ServiceInfoBtn',
     shownPrice: () => 80, trNow: (k) => k, trLang: () => 'he', cityOf: () => 'נתניה', cityNameOf: () => 'נתניה', cleanerLevel: () => 'gold', levelName: () => 'זהב',
-    freeDayLabel: () => 'מחר', hhmm: () => '10:00', servicesAsked: () => [],
+    freeDayLabel: () => 'מחר', hhmm: () => '10:00', servicesAsked: () => [], ...over,
   });
-  let lang;
+};
+
+test('under the name on the card, from the reading start: town, level, free place, star — the website\'s row', () => {
+  const src = read('../app/home.tsx');
+  const now = {};
+  const Card = homeCard(now);
   const row = (isRTL) => {
-    lang = { t: { ...translations.he, freeTag: 'פנוי {when}' }, flipSide: false, highContrast: false, textScale: 1, isRTL };
+    now.lang = { t: { ...translations.he, freeTag: 'פנוי {when}' }, flipSide: false, highContrast: false, textScale: 1, isRTL };
     const all = [...elements(Card({ cleaner: { id: 'p1', name: 'דנה', rating: 4.9, reviews: 12, available: true, types: [], freeActive: [{ id: 'f', date: '2026-12-28', s: 10, e: 12 }] }, onReviews() {} }))];
     const kids = (e) => [e.props.children].flat(9).filter((k) => k && typeof k === 'object');
     const line = all.find((e) => e.type === 'View' && wordsOf(kids(e)[0]) === 'נתניה');
@@ -73,4 +79,23 @@ test('under the name on the card, from the reading start: town, level, free plac
   assert.deepEqual([he.flexDirection, he.justifyContent, he.flexWrap, he.gap], ['row-reverse', 'flex-start', 'wrap', 5]);
   // The star is last, so its free side is the end of the row: left in Hebrew, right under the mirrored root.
   assert.deepEqual([he.star.hitSlop, row(false).star.hitSlop], [{ top: 2, bottom: 12, left: 12, right: 4 }, { top: 2, bottom: 12, left: 4, right: 12 }]);
+});
+
+// One button to VoiceOver, with "book", the chat and the profile inside it: none of
+// them could be reached (24.12.2026). Closed it says it all; open, each is its own.
+test('the provider\'s card to a screen reader: one button that says the town and the price, and once open its buttons apart', () => {
+  const he = translations.he;
+  const lang = { t: he, flipSide: false, highContrast: false, textScale: 1, isRTL: true };
+  const draw = (isSel, over = {}) => [...elements(homeCard({ lang }, { trNow: (k, v) => `${he[k] ?? k}${v?.name ?? ''}`, freeWhen: () => '', ...over })({
+    cleaner: { id: 'p1', name: 'דנה', rating: 4.9, reviews: 12, available: true, types: [], payment: ['cash'] }, isSel, onReviews() {} }))];
+  const [shut] = draw(false);
+  assert.equal(shut.props.accessible, true); assert.equal(shut.props.accessibilityRole, 'button');
+  assert.ok(shut.props.accessibilityLabel.startsWith(`דנה, נתניה, ₪80${he.perHour}`), shut.props.accessibilityLabel);
+  assert.ok(draw(false, { shownPrice: () => null })[0].props.accessibilityLabel.startsWith(`דנה, נתניה, ${he.noPriceYet}`));
+  const open = draw(true);
+  assert.equal(open[0].props.accessible, false);
+  const buttons = open.slice(1).filter((e) => e.props.onPress && e.props.accessible !== false);
+  for (const k of ['a11yBook', 'a11yChatWith', 'a11yProfileOf']) assert.ok(buttons.some((e) => e.props.accessibilityLabel === `${he[k]}דנה` && e.props.accessibilityRole === 'button'), k);
+  const fold = open.find((e) => e.props.accessibilityState && 'expanded' in e.props.accessibilityState);
+  assert.deepEqual([fold.props.accessibilityState.expanded, fold.props.accessibilityLabel, fold.props.accessibilityRole], [true, 'דנה', 'button']);
 });

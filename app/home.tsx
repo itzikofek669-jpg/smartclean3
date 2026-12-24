@@ -15,7 +15,7 @@ import {
   View, StyleSheet, FlatList, TouchableOpacity,
    ScrollView, Modal, SafeAreaView, StatusBar,
   Alert, Dimensions, useWindowDimensions, Animated, Platform, Linking, Switch,
-  KeyboardAvoidingView, ActivityIndicator, BackHandler, Keyboard, AppState, Pressable,
+  KeyboardAvoidingView, ActivityIndicator, BackHandler, Keyboard, AppState, AccessibilityInfo, Pressable,
 } from 'react-native';
 import { PlainText as Text } from '../lib/PlainText';
 import TextInput from '../lib/DirTextInput';
@@ -145,7 +145,6 @@ import { myBookingsAround } from '../lib/bookingsAround';
 import { nextJob, dayWord } from '../lib/nextJob';
 import { modalTop } from '../lib/modalTop';
 import { ChatWaiting } from '../lib/ChatWaiting';
-import { chatPreview } from '../lib/chatPreview';
 import { ChatTime, CHAT_TIME_ON_COLOR } from '../lib/ChatTime';
 import { ChatPhotoViewer } from '../lib/ChatPhotoViewer';
 import { ListNotLoaded } from '../lib/ListNotLoaded';
@@ -199,6 +198,7 @@ import { threadNames } from '../lib/sendChatLine';
 import { topInset } from '../lib/topInset';
 import { newestReviews, reviewDate, shapeCleaner, shapeJob, shapeChat, shapeReview, shapeDetails, shapeOwnProfile } from '../lib/docShape';
 import { IncomingText } from '../lib/IncomingText';
+import { chatLine } from '../lib/chatAria';
 import { TRANSLATE_LAST } from '../lib/chatTranslate';
 import { useStickToEnd } from '../lib/useStickToEnd';
 import { ROOMS, ROOM_HOURS, FORM_HOURS, formHours, formRooms, roomsApply, roomsField, roomsOf, roomsWords, type Rooms } from '../lib/rooms';
@@ -1919,6 +1919,7 @@ function AddressAutocomplete({ value, onChange, placeholder, onFocus, error }: {
     <View style={{ position: 'relative', zIndex: 999 }}>
       <TextInput
         style={[s.input, { textAlign: 'right' }, error && { borderColor: '#DC2626', borderWidth: 1.5 }]}
+        accessibilityLabel={trNow('addressLabel')}
         placeholder={placeholder ?? trNow('addressPlaceholder')}
         placeholderTextColor={C.textSub}
         value={value}
@@ -2677,14 +2678,14 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
           <View style={{ gap: 6 }}>
             <T style={fieldLabel}>{(t as any).propertyTypeLabel ?? 'סוג נכס'}</T>
             <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
-              <TouchableOpacity onPress={() => { privateChosenRef.current = true; setIsPrivate(true); }} style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: isPrivate ? C.blue : C.blueBorder, backgroundColor: isPrivate ? C.blue : C.white, alignItems: 'center' }}><T style={{ fontSize: 13, fontWeight: '700', color: isPrivate ? '#fff' : C.textDark, textAlign: 'center' }}>{(t as any).privateHouseLabel ?? 'בית פרטי'}</T></TouchableOpacity>
-              <TouchableOpacity onPress={() => { privateChosenRef.current = true; setIsPrivate(false); }} style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: !isPrivate ? C.blue : C.blueBorder, backgroundColor: !isPrivate ? C.blue : C.white, alignItems: 'center' }}><T style={{ fontSize: 13, fontWeight: '700', color: !isPrivate ? '#fff' : C.textDark, textAlign: 'center' }}>{(t as any).aptBuildingLabel ?? 'דירה'}</T></TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: isPrivate }} onPress={() => { privateChosenRef.current = true; setIsPrivate(true); }} style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: isPrivate ? C.blue : C.blueBorder, backgroundColor: isPrivate ? C.blue : C.white, alignItems: 'center' }}><T style={{ fontSize: 13, fontWeight: '700', color: isPrivate ? '#fff' : C.textDark, textAlign: 'center' }}>{(t as any).privateHouseLabel ?? 'בית פרטי'}</T></TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: !isPrivate }} onPress={() => { privateChosenRef.current = true; setIsPrivate(false); }} style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: !isPrivate ? C.blue : C.blueBorder, backgroundColor: !isPrivate ? C.blue : C.white, alignItems: 'center' }}><T style={{ fontSize: 13, fontWeight: '700', color: !isPrivate ? '#fff' : C.textDark, textAlign: 'center' }}>{(t as any).aptBuildingLabel ?? 'דירה'}</T></TouchableOpacity>
             </View>
           </View>
 
           <View style={{ gap: 6 }} onLayout={e => { cityYRef.current = e.nativeEvent.layout.y; }}>
             <T style={fieldLabel}>{(t as any).cityStreetLabel ?? 'עיר ורחוב'}</T>
-            <TextInput style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1.5, borderColor: tried && !!postGap ? '#B45309' : C.blueBorder, padding: 12, textAlign: 'right', color: C.textDark }} value={city} onChangeText={computeCitySugg} onFocus={revealCity} onBlur={() => setTimeout(() => setCitySugg([]), 180)} placeholder={(t as any).cityStreetPh ?? 'הקלד עיר ורחוב…'} placeholderTextColor={C.textSub} />
+            <TextInput style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1.5, borderColor: tried && !!postGap ? '#B45309' : C.blueBorder, padding: 12, textAlign: 'right', color: C.textDark }} value={city} onChangeText={computeCitySugg} onFocus={revealCity} accessibilityLabel={(t as any).cityStreetLabel ?? 'עיר ורחוב'} onBlur={() => setTimeout(() => setCitySugg([]), 180)} placeholder={(t as any).cityStreetPh ?? 'הקלד עיר ורחוב…'} placeholderTextColor={C.textSub} />
             {citySugg.length > 0 && (
               <View style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1, borderColor: C.blueBorder, overflow: 'hidden' }}>
                 {citySugg.map((c, i) => (
@@ -2705,7 +2706,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
                 {countWords(notes)}/{JOB_NOTES_MAX_WORDS} {(t as any).bioWordCount ?? 'מילים'}
               </T>
             </View>
-            <TextInput style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1.5, borderColor: C.blueBorder, padding: 12, textAlign: 'right', color: C.textDark, height: 56, textAlignVertical: 'top' }} value={notes} onChangeText={v => setNotes(limitWords(v, JOB_NOTES_MAX_WORDS))} onFocus={revealNotes} multiline placeholder={(t as any).notesPh ?? 'פרטים נוספים לנותן השירות…'} placeholderTextColor={C.textSub} />
+            <TextInput style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1.5, borderColor: C.blueBorder, padding: 12, textAlign: 'right', color: C.textDark, height: 56, textAlignVertical: 'top' }} value={notes} onChangeText={v => setNotes(limitWords(v, JOB_NOTES_MAX_WORDS))} onFocus={revealNotes} accessibilityLabel={(t as any).notesLabel ?? 'הערות (לא חובה)'} multiline placeholder={(t as any).notesPh ?? 'פרטים נוספים לנותן השירות…'} placeholderTextColor={C.textSub} />
             <T style={{ fontSize: 12, color: '#B45309' }}>{(t as any).notesPublicHint ?? 'ההערות גלויות לכל נותני השירות — בלי קוד כניסה או מספר טלפון.'}</T>
           </View>
 
@@ -2815,7 +2816,7 @@ function HoursWheelPicker({ value, onChange, values, compact, accent }: { value:
 }
 
 // ─── InlineBookingChat — צ'אט מוטבע במסך המתנה / אישור ─────────────────────
-function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeText, onSend, scrollRef, clientUid, accentColor, bgColor, borderColor, onSendImage, onStartRecording, onStopRecording, isRecording, recordingClock, load, onAgain }: {
+function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeText, onSend, scrollRef, clientUid, who, accentColor, bgColor, borderColor, onSendImage, onStartRecording, onStopRecording, isRecording, recordingClock, load, onAgain }: {
   open: boolean;
   onToggle: () => void;
   chatId: string;
@@ -2828,6 +2829,8 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
   onSend: () => void;
   scrollRef: React.RefObject<ScrollView | null>;
   clientUid: string;
+  /** The other side, as a screen reader names it (lib/chatAria). */
+  who: string;
   accentColor: string;
   bgColor: string;
   borderColor: string;
@@ -2893,7 +2896,7 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
                   const uri = chatImageUri(m);
                   return (
                     <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
-                      <TouchableOpacity accessibilityRole="imagebutton" accessibilityLabel={chatPreview('📷', trLang())} onPress={() => uri && setViewerUri(uri)} activeOpacity={0.85}>
+                      <TouchableOpacity onPress={() => uri && setViewerUri(uri)} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={chatLine(m, isMe, who)}>
                         <Image source={{ uri }} style={{ width: 150, height: 112, borderRadius: 12, borderWidth: 1, borderColor: '#E5E7EB' }} contentFit="cover" />
                       </TouchableOpacity>
                       <ChatTime at={m.createdAt} />
@@ -2906,9 +2909,9 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
                   return (
                     <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
                       <TouchableOpacity
-                        accessibilityRole="button"
                         style={{ maxWidth: '78%', flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: isMe ? accentColor : '#F3F4F6', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8 }}
                         onPress={() => play(m, m.id)}
+                        accessibilityRole="button" accessibilityLabel={chatLine(m, isMe, who, isPlaying ? trNow('voicePlaying') : undefined)}
                       >
                         <ChatPlayIcon playing={isPlaying} />
                         <T style={{ fontSize: 13, color: isMe ? '#fff' : '#1F2937', lineHeight: 18 }}>{trNow(isPlaying ? 'voicePlaying' : 'voiceMessageLabel')}</T>
@@ -2928,9 +2931,9 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
                       paddingVertical: 8,
                     }}>
                       {isMe ? (
-                        <T style={{ fontSize: 13, color: '#fff', lineHeight: 18 }}>{m.text}</T>
+                        <T style={{ fontSize: 13, color: '#fff', lineHeight: 18 }} accessibilityLabel={chatLine(m, true, who)}>{m.text}</T>
                       ) : (
-                        <IncomingText chatId={chatId} messageId={m.id} text={m.text} recent={i >= messages.length - TRANSLATE_LAST} style={{ fontSize: 13, color: '#1F2937', lineHeight: 18 }} />
+                        <IncomingText chatId={chatId} messageId={m.id} text={m.text} recent={i >= messages.length - TRANSLATE_LAST} style={{ fontSize: 13, color: '#1F2937', lineHeight: 18 }} spoken={(shown) => chatLine(m, false, who, shown)} />
                       )}
                       <ChatTime at={m.createdAt} style={isMe && CHAT_TIME_ON_COLOR} />
                     </View>
@@ -3199,7 +3202,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const inlineChatScroll    = useRef<ScrollView>(null);
   // On screen with the waiting and the confirmed one, once the booking went out.
   const inlineChatOn = (showWaiting || showSuccess) && !sending && bookedDetails?.cleanerUid ? inlineChatId : '';
-  const inlineChat = useChatMessages(inlineChatOn, () => {
+  const inlineChat = useChatMessages(inlineChatOn, bookedDetails?.name || trNow('providerWord'), () => {
     // פתח ורענן תמיד כשמגיעה הודעה חדשה (מכל צד)
     setInlineChatOpen(true);
     setTimeout(() => inlineChatScroll.current?.scrollToEnd({ animated: true }), 80);
@@ -3972,6 +3975,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               recordingClock={inlineVoice.clock}
               scrollRef={inlineChatScroll}
               clientUid={auth.currentUser?.uid || ''}
+              who={bookedDetails?.name || trNow('providerWord')}
               accentColor={C.blue}
               bgColor={C.blueLight}
               borderColor={C.blueBorder}
@@ -4077,6 +4081,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               recordingClock={inlineVoice.clock}
               scrollRef={inlineChatScroll}
               clientUid={auth.currentUser?.uid || ''}
+              who={bookedDetails?.name || trNow('providerWord')}
               accentColor="#059669"
               bgColor="#F0FDF4"
               borderColor="#A7F3D0"
@@ -4124,8 +4129,10 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
           <T style={s.modalTitle}>{(t as any).bookingCleaningTitle ?? 'הזמנת ניקיון'}</T>
           <View style={{ width: 72 }} />
         </View>
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={Platform.OS === 'android' ? 0 : 0}>
-        <ScrollView ref={bookingScrollRef} contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: insets.bottom + 40 }} keyboardShouldPersistTaps="handled">
+        {/* iPhone: the scroll itself brings the field being written above the keyboard, which the
+            padding alone did not (24.12.2026). One of the two, never both: together they leave an empty band. */}
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'padding'}>
+        <ScrollView ref={bookingScrollRef} contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: insets.bottom + 40 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
             {/* כמו באתר: מי ובכמה מתחת לכותרת, ואז סוג שירות, תאריך ושעה, מספר שעות,
                 כתובת, תדירות, אמצעי תשלום, סיכום, ו"אשר הזמנה" / "ביטול" זה לצד זה. */}
             <T style={{ fontSize: 13, color: C.textSub, textAlign: 'center', marginTop: -2 }}>
@@ -4336,12 +4343,14 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
                 <TouchableOpacity
                   style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: !addrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: !addrPrivate ? C.blue : C.blueBorder }}
+                  accessibilityRole="button" accessibilityState={{ selected: !addrPrivate }}
                   onPress={() => setAddrPrivate(false)}
                 >
                   <T style={{ fontWeight: '700', color: !addrPrivate ? C.white : C.textDark, fontSize: 14, textAlign: 'center' }}>{t.apartmentLabel}</T>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: addrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: addrPrivate ? C.blue : C.blueBorder }}
+                  accessibilityRole="button" accessibilityState={{ selected: addrPrivate }}
                   onPress={() => setAddrPrivate(true)}
                 >
                   <T style={{ fontWeight: '700', color: addrPrivate ? C.white : C.textDark, fontSize: 14, textAlign: 'center' }}>{t.privateHouseLabel}</T>
@@ -4352,6 +4361,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                 <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
                   <TextInput
                     style={[s.input, { flex: 1, textAlign: 'right' }]}
+                    accessibilityLabel={t.floorLabel}
                     placeholder={t.floorPh}
                     value={addrFloor}
                     onChangeText={t => { setAddrFloor(t); setSelectedAddrId(''); }}
@@ -4359,6 +4369,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                   />
                   <TextInput
                     style={[s.input, { flex: 1, textAlign: 'right' }]}
+                    accessibilityLabel={t.aptLabel}
                     placeholder={t.aptNumberPh}
                     value={addrApt}
                     onChangeText={t => { setAddrApt(t); setSelectedAddrId(''); }}
@@ -4453,7 +4464,8 @@ function ChatModal({ cleaner, visible, onClose }: any) {
   const chatId = cleaner
     ? [clientUid, cleaner.uid || cleaner.id].sort().join('_')
     : '';
-  const { messages, load, again } = useChatMessages(visible ? chatId : '',
+  const who = String(cleaner?.name || trNow('providerWord'));
+  const { messages, load, again } = useChatMessages(visible ? chatId : '', who,
     () => { setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100); });
   const bits = useBitCards(messages, visible ? chatId : '', setNote);
   const { playingId, play } = useVoicePlayer(visible ? chatId : '');
@@ -4623,7 +4635,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
                 const uri = chatImageUri(m);
                 return (
                   <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
-                    <TouchableOpacity onPress={() => uri && setViewerUri(uri)} activeOpacity={0.85}>
+                    <TouchableOpacity onPress={() => uri && setViewerUri(uri)} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={chatLine(m, isMe, who)}>
                       <Image
                         source={{ uri }}
                         style={{ width: 200, height: 150, borderRadius: 12, borderWidth: 1, borderColor: C.blueBorder, marginVertical: 2 }}
@@ -4643,6 +4655,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
                     <TouchableOpacity
                       style={[s.audioBubble, isMe ? s.audioBubbleClient : s.audioBubbleCleaner]}
                       onPress={() => play(m, m.id)}
+                      accessibilityRole="button" accessibilityLabel={chatLine(m, isMe, who, isPlaying ? trNow('voicePlaying') : undefined)}
                     >
                       <ChatPlayIcon playing={isPlaying} />
                       <T style={{ color: isMe ? C.textDark : C.white, fontSize: 13, marginStart: 6 }}>
@@ -4658,8 +4671,8 @@ function ChatModal({ cleaner, visible, onClose }: any) {
                 <View key={m.id} style={{ alignItems: m.fromUid === clientUid ? 'flex-end' : 'flex-start' }}>
                   <View style={[s.bubble, m.fromUid === clientUid ? s.bubbleClient : s.bubbleCleaner]}>
                     {m.fromUid === clientUid
-                      ? <T style={{ color: C.textDark, fontSize: 14 }}>{m.text}</T>
-                      : <IncomingText chatId={chatId} messageId={m.id} text={m.text} recent={i >= bits.rows.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} />}
+                      ? <T style={{ color: C.textDark, fontSize: 14 }} accessibilityLabel={chatLine(m, true, who)}>{m.text}</T>
+                      : <IncomingText chatId={chatId} messageId={m.id} text={m.text} recent={i >= bits.rows.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} spoken={(shown) => chatLine(m, false, who, shown)} />}
                     <ChatTime at={m.createdAt} style={m.fromUid !== clientUid && CHAT_TIME_ON_COLOR} />
                   </View>
                   <ChatWaiting pending={m.fromUid === clientUid && m.pending} createdAt={m.createdAt} />
@@ -4738,8 +4751,11 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
       onPress={() => { onShowOnMap?.(cleaner); onSelect(cleaner.id); }}
       onLongPress={() => onProfile(cleaner)}
       activeOpacity={0.85}
+      // Closed it is one button that says it all. Open, its own buttons are reached one by
+      // one: as one element it hid "book", the chat and the profile from VoiceOver (24.12.2026).
+      accessible={!isSel}
       accessibilityRole="button"
-      accessibilityLabel={`${cleaner.name}${cleaner.rating ? trNow('a11yRatingPart', { r: cleaner.rating.toFixed(1) }) : ''}${trNow(onShift ? 'a11yAvailable' : 'a11yUnavailable')}`}
+      accessibilityLabel={`${cleaner.name}${cityOf(t, cityNameOf(cleaner)) ? `, ${cityOf(t, cityNameOf(cleaner))}` : ''}, ${shownPrice(cleaner) !== null ? `₪${shownPrice(cleaner)}${t.perHour}` : trNow('noPriceYet')}${cleaner.rating ? trNow('a11yRatingPart', { r: cleaner.rating.toFixed(1) }) : ''}${trNow(onShift ? 'a11yAvailable' : 'a11yUnavailable')}`}
       accessibilityHint={trNow('a11yCleanerHint')}
       // The card is one element to VoiceOver, which never reaches the star inside it.
       accessibilityActions={onReviews && Number(cleaner.rating) > 0 && Number(cleaner.reviews) > 0
@@ -4756,7 +4772,8 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
           </LinearGradient>
           {/* identity — right-aligned, fills the middle */}
           <View style={{ flex: 1, alignItems: 'flex-end', gap: 2 }}>
-            <TouchableOpacity onPress={() => onSelect(cleaner.id)} activeOpacity={0.7} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }} accessibilityLabel={trNow('a11yExpandCard', { name: cleaner.name })}>
+            <TouchableOpacity onPress={() => onSelect(cleaner.id)} activeOpacity={0.7} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
+              accessibilityRole="button" accessibilityState={{ expanded: !!isSel }} accessibilityLabel={isSel ? cleaner.name : trNow('a11yExpandCard', { name: cleaner.name })}>
               {cleaner.identityVerified && (
                 <T style={{ fontSize: 11, fontWeight: '800', color: C.blue }}>{(t as any).wordVerified ?? trNow('wordVerified')}</T>
               )}
@@ -6053,6 +6070,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const [urgentServiceDropOpen, setUrgentServiceDropOpen] = useState(false);
   const [urgentTried, setUrgentTried] = useState(false);   // נלחץ "שלח" על טופס חסר
   const urgentAddrYRef = useRef(0);
+  const urgentNotesYRef = useRef(0);
   const [urgentAddress,   setUrgentAddress]   = useState('');
   const [urgentPayment,   setUrgentPayment]   = useState('cash');
   // תמונות לבקשה דחופה (לא חובה) — מצלמה או גלריה, כמו ב"ניקיון בזמן שלך".
@@ -9910,6 +9928,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             <View style={[s.searchWrap, { flex: 1 }, flipSide && { flexDirection: 'row-reverse' }]}>
               <TextInput
                 style={s.searchInput}
+                accessibilityLabel={t.searchPlaceholder}
                 placeholder={t.searchPlaceholder}
                 value={search}
                 onChangeText={handleSearchChange}
@@ -10541,6 +10560,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               <T style={fLabel}>{stripEmoji(String(t.searchByCity))}</T>
               <TextInput
                 style={[s.input, { marginTop: 8, textAlign: 'right' }]}
+                accessibilityLabel={stripEmoji(String(t.searchByCity))}
                 placeholder={t.citySearchPh}
                 placeholderTextColor={C.textSub}
                 value={filterCity}
@@ -10631,7 +10651,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       </Modal>
 
       {/* Photo Viewer Modal */}
-      <Modal visible={photoViewerOpen} transparent animationType="fade">
+      <Modal visible={photoViewerOpen} transparent animationType="fade" onRequestClose={() => setPhotoViewerOpen(false)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.93)', justifyContent: 'center', alignItems: 'center' }}>
           <HeaderButton label={trNow('closeBtn')} onPress={() => setPhotoViewerOpen(false)} style={{ position: 'absolute', top: 50, end: 20, zIndex: 10 }} />
           {photoViewerUris.length > 0 && (
@@ -11238,14 +11258,17 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 </View>
 
                 {/* הערות (לא חובה) — גלויות לכל נותני השירות בכרטיס הדחוף */}
-                <View style={{ gap: 6 }}>
+                <View style={{ gap: 6 }} onLayout={e => { urgentNotesYRef.current = e.nativeEvent.layout.y; }}>
                   <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between' }}>
                     <T style={s.fieldLabel}>{(t as any).notesLabel ?? 'הערות (לא חובה)'}</T>
                     <T style={{ fontSize: 12, fontWeight: '700', color: countWords(urgentNotes) >= JOB_NOTES_MAX_WORDS ? '#B45309' : C.textSub }}>
                       {countWords(urgentNotes)}/{JOB_NOTES_MAX_WORDS} {(t as any).bioWordCount ?? 'מילים'}
                     </T>
                   </View>
-                  <TextInput style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1.5, borderColor: C.blueBorder, padding: 12, textAlign: 'right', color: C.textDark, height: 56, textAlignVertical: 'top' }} value={urgentNotes} onChangeText={v => setUrgentNotes(limitWords(v, JOB_NOTES_MAX_WORDS))} multiline placeholder={(t as any).notesPh ?? 'פרטים נוספים לנותן השירות…'} placeholderTextColor={C.textSub} />
+                  <TextInput style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1.5, borderColor: C.blueBorder, padding: 12, textAlign: 'right', color: C.textDark, height: 56, textAlignVertical: 'top' }} value={urgentNotes} onChangeText={v => setUrgentNotes(limitWords(v, JOB_NOTES_MAX_WORDS))} accessibilityLabel={(t as any).notesLabel ?? 'הערות (לא חובה)'}
+                    // Under the photos and above the payment: to its own place, as the address, and not to the end (24.12.2026).
+                    onFocus={() => setTimeout(() => urgentScrollRef.current?.scrollTo({ y: Math.max(0, urgentNotesYRef.current - 8), animated: true }), 300)}
+                    multiline placeholder={(t as any).notesPh ?? 'פרטים נוספים לנותן השירות…'} placeholderTextColor={C.textSub} />
                   <T style={{ fontSize: 12, color: '#B45309' }}>{(t as any).notesPublicHint ?? 'ההערות גלויות לכל נותני השירות — בלי קוד כניסה או מספר טלפון.'}</T>
                 </View>
 
@@ -11254,7 +11277,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                   <T style={s.fieldLabel}>{t.paymentMethodLabel}</T>
                   <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
                     {(['cash','bit','paybox','bank'] as const).map(p => (
-                      <TouchableOpacity key={p} style={[s.hourBtn, { flex: 1, flexDirection: 'row-reverse', justifyContent: 'center', alignItems: 'center', gap: 4 }, urgentPayment === p && { backgroundColor: '#7C3AED', borderColor: '#7C3AED' }]} onPress={() => setUrgentPayment(p)}>
+                      <TouchableOpacity key={p} accessibilityRole="button" accessibilityState={{ selected: urgentPayment === p }} style={[s.hourBtn, { flex: 1, flexDirection: 'row-reverse', justifyContent: 'center', alignItems: 'center', gap: 4 }, urgentPayment === p && { backgroundColor: '#7C3AED', borderColor: '#7C3AED' }]} onPress={() => setUrgentPayment(p)}>
                         <T
                           style={[{ fontSize: 13, fontWeight: '700', color: C.textDark, textAlign: 'center' }, urgentPayment === p && { color: C.white }]}
                           numberOfLines={2}
@@ -11316,7 +11339,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             <T style={{ fontSize: 16, fontWeight: '800', color: C.white, flex: 1, marginHorizontal: 8, textAlign: 'center' }} numberOfLines={2}>{t.reportTitle}</T>
             <View style={{ width: 72 }} />
           </View>
-          <ScrollView contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: insets.bottom + 16 }}>
+          <ScrollView contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: insets.bottom + 16 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
             <View style={{ gap: 8 }}>
               {([
                 { key: 'bug',     label: t.reportTypeBug },
@@ -11325,6 +11348,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               ] as const).map(opt => (
                 <TouchableOpacity
                   key={opt.key}
+                  accessibilityRole="button" accessibilityState={{ selected: reportType === opt.key }}
                   onPress={() => setReportType(opt.key)}
                   style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 12, backgroundColor: reportType === opt.key ? C.blue : C.white, borderRadius: 12, padding: 14, borderWidth: 1.5, borderColor: reportType === opt.key ? C.blue : C.grayBorder }}
                 >
@@ -11335,6 +11359,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             {reportType !== 'bug' && (
               <TextInput
                 style={{ backgroundColor: C.white, borderRadius: 10, padding: 12, fontSize: 14, color: C.textDark, borderWidth: 1, borderColor: C.grayBorder }}
+                accessibilityLabel={reportType === 'cleaner' ? trNow('reportCleanerName') : trNow('reportClientName')}
                 placeholder={t.reportTargetPlaceholder}
                 placeholderTextColor={C.textSub}
                 textAlign={isRTL ? 'right' : 'left'}
@@ -11345,6 +11370,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             )}
             <TextInput
               style={{ backgroundColor: C.white, borderRadius: 10, padding: 12, fontSize: 14, color: C.textDark, borderWidth: 1, borderColor: C.grayBorder, minHeight: 110, textAlignVertical: 'top' }}
+              accessibilityLabel={t.reportDescLabel}
               placeholder={t.reportDescPlaceholder}
               placeholderTextColor={C.textSub}
               textAlign={isRTL ? 'right' : 'left'}

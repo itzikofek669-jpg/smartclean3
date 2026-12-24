@@ -49,7 +49,8 @@ export function ChatField({ fieldStyle, inputStyle, onPhoto, onRecordStart, onRe
       <ChatIcon name="record" color="#fff" size={ICON} />
     </TouchableOpacity>
   ) : null;
-  const field = <TextInput key="input" {...input} style={[INPUT, inputStyle]} />;
+  // Its name is the hint in it: with a word typed, a screen reader had none to say (24.12.2026).
+  const field = <TextInput key="input" accessibilityLabel={input.placeholder} {...input} style={[INPUT, inputStyle]} />;
   return (
     <View style={[FIELD, fieldStyle]}>
       {iconsAfter ? [field, photo, record] : [record, photo, field]}

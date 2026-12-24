@@ -20,7 +20,9 @@ import * as rooms from '../.tsbuild/rooms.mjs';
 import { signUpPlace } from '../.tsbuild/townLookup.mjs';
 import { within } from '../.tsbuild/within.mjs';
 import { cut } from './miniReact.mjs';
-import { screenPart } from './drawn.mjs';
+import { elements, loadLib, parts, screenPart } from './drawn.mjs';
+import { chatLine, chatNews } from '../.tsbuild/chatAria.mjs';
+import { setTrLang } from '../.tsbuild/trNow.mjs';
 import translations from '../.tsbuild/translations.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -424,6 +426,61 @@ test('the chats say what is still waiting, keep a draft to its own person, and a
   assert.match(m, /setDraft\(d => \(d\.to === chatId && d\.text\.trim\(\) \? d : \{ to: chatId, text: msg \}\)\);/, 'a failed one goes back to its own chat, and not over newer words');
   assert.equal(read('app/profile.tsx').match(/recordingAudio\} \{cleanerVoice\.clock\}/g).length, 2);
   assert.match(m, /recordingAudio\} \{voice\.clock\}/);
+});
+
+// Side and colour alone said who wrote; a screen reader read bare words, and a photo not at all (24.12.2026).
+// The hour is under the message, in every chat (lib/ChatTime), and is not said twice.
+test('a message to a screen reader: who wrote it and what it says, in seven languages', () => {
+  const at = new Date(2026, 11, 28, 9, 5).toISOString();
+  try {
+    for (const L of ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk']) {
+      setTrLang(L);
+      const you = translations[L].a11yYou;
+      assert.ok(you, L);
+      assert.equal(chatLine({ text: 'שלום', createdAt: at }, true, 'דנה'), `${you}: שלום`, L);
+      assert.equal(chatLine({ text: 'שלום', createdAt: at }, false, 'דנה', 'hello'), 'דנה: hello', `${L}: as it is translated on screen`);
+      for (const type of ['image', 'audio', 'bit_payment']) {
+        const line = chatLine({ type }, false, 'דנה');
+        assert.ok(line.length > 'דנה: '.length && !/undefined|📷|🎤/.test(line), `${L} ${type}: ${line}`);
+      }
+      assert.equal(new Set(['image', 'audio', 'bit_payment'].map((type) => chatLine({ type }, false, 'x'))).size, 3, L);
+    }
+  } finally { setTrLang('he'); }
+  assert.equal(chatLine({}, false, 'דנה'), 'דנה: ');
+  // What the other side wrote is drawn by lib/IncomingText: the words on screen are the words said.
+  const incoming = (note) => loadLib('lib/IncomingText.tsx', {
+    react: {}, 'react-native': parts(), './LanguageContext': { T: 'T', useLanguage: () => ({ t: translations.he, lang: 'he' }) }, './translateMessage': { translator: {} },
+    './chatTranslate': { wantsTranslation: () => true, useAutoTranslation: () => ({ shown: 'שלום', note, press: () => {} }) }, './translateConsent': { useTranslateConsent: () => true, setTranslateConsent: () => {} },
+  }).IncomingText({ chatId: 'c', messageId: 'm', text: 'hello', recent: true, style: {}, spoken: (s) => `דנה: ${s}` });
+  for (const note of ['', 'ask']) assert.ok([...elements(incoming(note))].some((e) => e.type === 'T' && e.props.accessibilityLabel === 'דנה: שלום'), `note "${note}"`);
+});
+
+test('every bubble of every chat says who wrote it, and what can be opened in it is a button', () => {
+  for (const [f, chats] of [['app/messages.tsx', 1], ['app/profile.tsx', 2], ['app/home.tsx', 2]]) {
+    const src = read(f);
+    assert.equal(src.match(/<IncomingText /g).length, chats, f);
+    assert.equal(src.match(/<IncomingText [^\n]*spoken=\{\(shown\) => chatLine\(\w+, false, who, shown\)\} \/>/g)?.length, chats, `${f}: the other side's`);
+    assert.equal(src.match(/<T style=\{\{[^\n]*accessibilityLabel=\{chatLine\(\w+, (true|isMe), who\)\}>/g)?.length, chats, `${f}: one's own`);
+    // A photo and a recording open by a press: a button, with the same words.
+    const plays = src.match(/onPress=\{\(\) => (play|playCleanerAudio)\([^\n]*\n\s*accessibilityRole="button" accessibilityLabel=\{chatLine\(/g)?.length ?? 0;
+    const opens = src.match(/<TouchableOpacity onPress=\{\(\) => (uri && set\w*ViewerUri|\{ const u = chatImageUri)[^\n]*accessibilityRole="button" accessibilityLabel=\{chatLine\(/g)?.length ?? 0;
+    assert.deepEqual([plays, opens], [chats, chats], f);
+  }
+});
+
+test('a message that comes while the chat is open is said once; the thread as it stood is not', () => {
+  const m = (id, fromUid, text, over) => ({ id, fromUid, text, ...over });
+  const news = chatNews('me');
+  const thread = [m('1', 'her', 'א'), m('2', 'me', 'ב')];
+  assert.equal(news(thread, 'דנה'), '', 'as it opened');
+  assert.equal(news(thread, 'דנה'), '', 'the same again, as when a write gets its answer');
+  assert.equal(news([...thread, m('3', 'me', 'ג')], 'דנה'), '', "one's own");
+  assert.equal(news([...thread, m('3', 'me', 'ג'), m('4', 'her', 'ד'), m('5', 'her', 'ה')], 'דנה'), 'דנה: ה', 'the newest of two');
+  assert.equal(news([...thread, m('4', 'her', 'ד')], 'דנה'), '', 'one was deleted');
+  const empty = chatNews('me');
+  assert.equal(empty([], 'דנה'), '');
+  assert.equal(empty([m('1', 'her', 'א')], 'דנה'), 'דנה: א', 'the first one ever');
+  // The listener itself, one for all five chats: test/chats.test.mjs.
 });
 
 // ── Sign-up ─────────────────────────────────────────────────────────────────

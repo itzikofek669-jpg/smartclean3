@@ -15,6 +15,8 @@ import { sameTown, townOf, townShown } from '../.tsbuild/townName.mjs';
 import { resolvePlace, searchCleaners, suggestTowns, textMatches } from '../.tsbuild/search.mjs';
 import { matchJob } from '../.tsbuild/jobSearch.mjs';
 import { CITY_COORDS } from '../.tsbuild/jobUtils.mjs';
+import { cut } from './miniReact.mjs';
+import { elements, screenPart, wordsOf } from './drawn.mjs';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const STREET = { he: 'הרצל 5', en: '5 Herzl St', ru: 'ул. Герцля 5', ar: 'شارع هرتسل 5', fr: '5 rue Herzl', hi: 'हर्ज़ल 5', uk: 'вул. Герцля 5' };
@@ -218,4 +220,57 @@ test('a language button on Android has room for its word', () => {
   const reg = read('app/register.tsx');
   assert.match(reg, /const PILL_ROOM = Platform\.OS === 'android' \? ' {2}' : '';/);
   assert.match(reg, /\{label\}\{PILL_ROOM\}<\/T>/);
+});
+
+// ── To a screen reader, and on a small phone (24.12.2026) ───────────────────
+const drawn = (name, props) => {
+  const reg = read('app/register.tsx');
+  const styles = { StyleSheet: { create: (x) => x }, isRTL: true };
+  const el = screenPart(cut(reg, `function ${name}(`, '\n}\n', name), name, {
+    ...styles, useAppColors: () => ({}), createS: () => new Proxy({}, { get: (_o, k) => ({ name: k }) }), TouchableOpacity: 'TouchableOpacity', View: 'View', T: 'T', PILL_ROOM: '',
+  })(props);
+  return [...elements(el)];
+};
+test('the boxes at the end of the sign-up are boxes, ticked or not, and the terms open beside them', () => {
+  for (const checked of [false, true]) {
+    let ticked = 0; let opened = 0;
+    const all = drawn('Checkbox', { checked, onPress: () => { ticked += 1; }, label: 'קראתי את ', linkLabel: 'התנאים', onLinkPress: () => { opened += 1; } });
+    const box = all.find((e) => e.type === 'TouchableOpacity');
+    assert.deepEqual([box.props.accessibilityRole, box.props.accessibilityState, box.props.accessibilityLabel], ['checkbox', { checked }, 'קראתי את']);
+    const link = all.find((e) => e.props.accessibilityRole === 'link');
+    assert.equal(wordsOf(link), 'התנאים');
+    // A button is one piece to a screen reader: a link inside it cannot be reached.
+    assert.ok(![...elements(box.props.children)].includes(link) && ![...elements(box.props.children)].some((e) => e.props.onPress));
+    link.props.onPress(); assert.deepEqual([ticked, opened], [0, 1]);
+    box.props.onPress(); assert.deepEqual([ticked, opened], [1, 1]);
+  }
+});
+
+test('every choice in the sign-up and in the profile\'s form says whether it is chosen', () => {
+  const [pill] = drawn('TogglePill', { label: 'עברית', active: true, onPress() {} });
+  assert.deepEqual([pill.props.accessibilityRole, pill.props.accessibilityState], ['button', { selected: true }]);
+  // Whatever changes colour when it is chosen: its opening tag carries the state too.
+  const chosen = /(pillActive|roleBtnActive|dayBtnActive|traitChipOn|payBtnActive|hourBtnActive)\b/;
+  const tags = (src) => [...src.matchAll(/<TouchableOpacity\b/g)].map((m) => {
+    let i = m.index; let d = 0;
+    for (; ; i += 1) { if (src[i] === '{') d += 1; else if (src[i] === '}') d -= 1; else if (src[i] === '>' && d === 0 && src[i - 1] !== '=') break; }
+    return src.slice(m.index, i);
+  });
+  let n = 0;
+  for (const f of ['app/register.tsx', 'app/profile.tsx']) {
+    for (const tag of tags(read(f)).filter((x) => chosen.test(x))) {
+      n += 1;
+      assert.match(tag, /accessibilityState=\{\{ (selected|checked):/, `${f}: ${tag.slice(0, 160)}`);
+      assert.match(tag, /accessibilityRole="(button|checkbox)"/, `${f}: ${tag.slice(0, 160)}`);
+    }
+  }
+  assert.ok(n >= 14, String(n));
+});
+
+test('with the keyboard up the back button keeps a strip of its own, above the form', () => {
+  const reg = read('app/register.tsx');
+  const room = Number(/<View style=\{\[s\.hero, kbOpen && \{ minHeight: (\d+) \}\]\}>/.exec(reg)?.[1]);
+  const top = Number(/backBtn:\s+\{ position: 'absolute', top: (\d+)/.exec(reg)[1]);
+  const button = Number(/export const BTN_SM[\s\S]*?minHeight: (\d+)/.exec(read('lib/buttonStyles.ts'))[1]);
+  assert.ok(room >= top + button, `${room} for ${top} + ${button}`);
 });

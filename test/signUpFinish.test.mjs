@@ -11,6 +11,7 @@ import * as townName from '../.tsbuild/townName.mjs';
 import * as price from '../.tsbuild/providerPrice.mjs';
 import * as homeTownLib from '../.tsbuild/homeTown.mjs';
 import * as edit from '../.tsbuild/profileEdit.mjs';
+import * as payForm from '../.tsbuild/payForm.mjs';
 import { cityFromAddress } from '../.tsbuild/cityFromAddress.mjs';
 import { CITY_COORDS } from '../.tsbuild/jobUtils.mjs';
 import { notSavedText } from '../.tsbuild/statusChange.mjs';
@@ -68,11 +69,15 @@ test('the phone\'s own map is taken only for a place in the town she wrote', asy
 
 // ── The profile form of a provider ──────────────────────────────────────────
 const p = read('app/profile.tsx');
-const SAVE = cut(p, 'const saveEditProfile = async () => {', '\n  };\n', 'saving the form');
+const SAVE = `${cut(p, 'const editNow = (cleanerAddress: string): EditForm => ({', '\n  });\n', 'the form as it is')}
+${cut(p, 'const saveEditProfile = async () => {', '\n  };\n', 'saving the form')}`;
+const CLOSE = `${cut(p, 'const editNow = (cleanerAddress: string): EditForm => ({', '\n  });\n', 'the form as it is')}
+${cut(p, 'const editUnsaved = (): boolean => {', '\n  };\n', 'is there something to lose')}
+${cut(p, 'const closeEdit = () => {', '\n  };\n', 'the way out')}`;
 const REG = 'ניקיון רגיל'; const WIN = 'חלונות'; const WASH = 'שטיפת רכב';
 
-/** The form opened on the profile `d`, changed by `now`, and saved. `maps`: what the two services answer. */
-async function saveForm(d, now = {}, { maps = null, claim = async () => true, phone = null } = {}) {
+/** The form opened on the profile `d` and changed by `now`: what the screen's lines stand on. */
+function formOn(d, now = {}, { claim = async () => true, phone = null } = {}) {
   const base = { name: 'דנה', phone: '0501234567', city: 'חיפה', street: '', floor: '', apt: '', isPrivate: false, bio: 'שלום', types: [REG], payment: ['cash'], workAreas: [], languages: [], bringSupplies: false, isMobile: true, age: '30', citizenship: '', experience: '', maxDistance: '20', cleanerAddress: 'הרצל 5, חיפה' };
   const form = { ...base, ...Object.fromEntries(Object.entries(d).filter(([k]) => k in base)) };
   const prices = price.openedPrices(d, form.types);
@@ -91,6 +96,11 @@ async function saveForm(d, now = {}, { maps = null, claim = async () => true, ph
     writeBatch: () => ({ commit: async () => {} }), batchProfile: (_b, _u, data) => wrote.push(data), showEditPay: () => {},
     sayNotSaved: (err, other) => Alert.alert('', notSavedText(err) || other),
   };
+  return { env, alerts, wrote };
+}
+/** …and saved. `maps`: what the two services answer. */
+async function saveForm(d, now = {}, { maps = null, ...more } = {}) {
+  const { env, alerts, wrote } = formOn(d, now, more);
   for (const v of ['validateName', 'validatePhone', 'validateAge', 'validateDistance', 'validateExperience', 'validatePrice', 'validateBio', 'validateCity']) env[v] = () => null;
   const real = globalThis.fetch;
   globalThis.fetch = async () => { if (!maps) throw new Error('down'); return { ok: true, json: async () => maps }; };
@@ -120,6 +130,58 @@ test('the form is not saved with every service, or every way to be paid, taken o
   // One that opened with neither still saves another field.
   const none = await saveForm({ ...HERS, types: [], payment: [], servicePricing: {} }, { bio: 'חדש' });
   assert.deepEqual(none.wrote, { bio: 'חדש' });
+});
+
+// Closing lost all of it without a word (24.12.2026).
+test('leaving the profile\'s form with something not saved asks first; with nothing changed it just closes', () => {
+  const leave = (now = {}, over = {}, press = null) => {
+    const { env, alerts } = formOn(HERS, now);
+    let shut = 0;
+    screenFn(CLOSE, 'closeEdit', { ...env, ...payForm, payForm: payForm.payFormOf({}), payOpened: payForm.payFormOf({}), editSaving: false, setEditOpen: (v) => { assert.equal(v, false); shut += 1; }, ...over })();
+    if (press) alerts[0][2].find((b) => b.text === press).onPress?.();
+    return [shut, alerts.length];
+  };
+  assert.deepEqual(leave(), [1, 0], 'nothing was touched');
+  assert.deepEqual(leave({ name: ' דנה ' }), [1, 0], 'a space is not a change');
+  const prices = price.openedPrices(HERS, [WIN]);
+  for (const now of [{ name: 'דנה לוי' }, { phone: '0509999999' }, { bio: '' }, { cleanerAddress: 'הרצל 7, חיפה' }, { maxDistance: '40' }, { bringSupplies: true }, { payment: ['cash', 'bit'] }, { types: [WIN, WASH], prices: { ...prices, [WASH]: '200' } }, { prices: { ...prices, [WIN]: '95' } }]) {
+    assert.deepEqual(leave(now), [0, 1], JSON.stringify(now));
+  }
+  assert.deepEqual(leave({ payment: ['bit'] }, { payOpened: { ...payForm.payFormOf({}) }, payForm: { ...payForm.payFormOf({}), bitPhone: '0501234567' } }), [0, 1], 'where the money goes');
+  assert.deepEqual(leave({ name: 'x' }, {}, 'stayBtn'), [0, 1]);
+  assert.deepEqual(leave({ name: 'x' }, {}, 'leaveBtn'), [1, 1]);
+  assert.deepEqual(leave({ name: 'x' }, { editSaving: true }), [0, 0], 'while it is being saved');
+  // Its button, Android's Back and the pull down on an iPhone: one way out.
+  const modal = p.slice(p.indexOf('<Modal visible={editOpen}')).split('\n').slice(0, 9).join('\n');
+  assert.match(modal, /^<Modal visible=\{editOpen\} [^\n]*onRequestClose=\{closeEdit\}>/);
+  assert.match(modal, /<HeaderButton label=\{trNow\('closeBtn'\)\} onPress=\{closeEdit\} \/>/);
+});
+
+test('leaving the sign-up with something filled in asks first, by every way out, and never after it went through', () => {
+  const src = read('app/register.tsx');
+  const lines = cut(src, 'const navigation = useNavigation();', '\n  });\n', 'the way out of the sign-up');
+  const empty = { name: '', email: '', password: '', phone: '', city: '', clientFloor: '', clientApt: '', cleanerAge: '', citizenship: '', bio: '', cleanerAddress: '', homeTownField: '', servicePricing: {}, photoB64: '', types: [], payment: [], availability: { sun: { active: false }, mon: { active: false } } };
+  const screen = (now = {}, { held = false, user = null } = {}) => {
+    const { alerts, Alert } = said();
+    const got = { alerts, went: [] };
+    screenFn(`const run = () => {\n${lines}\n};`, 'run', {
+      ...empty, ...now, DAY_KEYS: ['sun', 'mon'], Alert, trNow: (k) => k, auth: { currentUser: user }, useSignUpHeld: () => held,
+      useNavigation: () => ({ dispatch: (a) => got.went.push(a) }), usePreventRemove: (on, ask) => { got.on = on; got.ask = ask; },
+    })();
+    return got;
+  };
+  assert.equal(screen().on, false, 'nothing was filled in');
+  assert.equal(screen({ name: '  ' }).on, false);
+  for (const now of [{ name: 'דנה' }, { password: 'x' }, { city: 'חיפה' }, { photoB64: 'data:' }, { types: [REG] }, { payment: ['bit'] }, { servicePricing: { [REG]: '80' } }, { availability: { sun: { active: true }, mon: { active: false } } }]) assert.equal(screen(now).on, true, JSON.stringify(now));
+  assert.equal(screen({ name: 'דנה' }, { user: {}, held: true }).on, true, 'the account is made, its profile is not yet');
+  assert.equal(screen({ name: 'דנה' }, { user: {} }).on, false, 'signed up: the form goes away by itself');
+  const s = screen({ name: 'דנה' });
+  s.ask({ data: { action: 'BACK' } });
+  assert.deepEqual([s.alerts[0][0], s.alerts[0][2].map((b) => b.text), s.went], ['leaveAsk', ['stayBtn', 'leaveBtn'], []]);
+  s.alerts[0][2][0].onPress?.(); assert.deepEqual(s.went, []);
+  s.alerts[0][2][1].onPress(); assert.deepEqual(s.went, ['BACK']);
+  // The router's own hook: it holds the iPhone's swipe as well, which a press on Back alone would not.
+  assert.match(src, /import \{ usePreventRemove \} from 'expo-router\/react-navigation';/);
 });
 
 const VILLAGE = { city: 'מושב כרמיה', cleanerAddress: 'משק 12, מושב כרמיה', lat: 31.6, lng: 34.54, price: 80, servicePricing: { [REG]: 80 } };

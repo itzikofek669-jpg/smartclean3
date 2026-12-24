@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AccessibilityInfo, AppState } from 'react-native';
 import { arrayRemove, collection, doc, onSnapshot, orderBy, query, updateDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { hasNewFromThem } from './ChatWaiting';
-import { listWatch, type ListLoad } from './listLoad';
+import { chatNews } from './chatAria';
+import { isAnswer, listWatch, type ListLoad } from './listLoad';
 import { logError } from './logError';
 
 const NONE: any[] = [];
@@ -24,15 +25,20 @@ const NONE: any[] = [];
  * there are more messages than there were, the first ones included, and never
  * for an answer that only says "yours was sent" (lib/ChatWaiting). `load` is
  * lib/listLoad's; `again` listens anew.
+ *
+ * `who`: the other side, as the screen names them. A message of theirs that comes
+ * while the chat is on screen is said aloud with it, to whoever uses a screen
+ * reader (lib/chatAria).
  */
-export function useChatMessages(chatId: string, onMore?: () => void) {
+export function useChatMessages(chatId: string, who: string, onMore?: () => void) {
   // With the chat they belong to: another one opened in the same window still
   // held the last one's for a moment, under its own chat id.
   const [got, setGot] = useState<{ chatId: string; list: any[] }>({ chatId: '', list: NONE });
   const [load, setLoad] = useState<{ chatId: string; state: ListLoad }>({ chatId: '', state: 'wait' });
   const [tries, setTries] = useState(0);
   const more = useRef(onMore);
-  useEffect(() => { more.current = onMore; });
+  const name = useRef(who);
+  useEffect(() => { more.current = onMore; name.current = who; });
 
   useEffect(() => {
     const myUid = auth.currentUser?.uid;
@@ -41,13 +47,18 @@ export function useChatMessages(chatId: string, onMore?: () => void) {
     markRead();
     setLoad({ chatId, state: 'wait' });
     const watch = listWatch((state) => setLoad({ chatId, state }));
+    const news = chatNews(myUid);
     let had = 0;
     const q = query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc'));
     const unsub = onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
       // The document's own id last: the other side writes the message, and two with
       // one stored `id` broke the keyed list (23.12.2026, test/docIds.test.mjs).
-      setGot({ chatId, list: snap.docs.map((d) => ({ ...d.data(), id: d.id, pending: d.metadata.hasPendingWrites })) });
+      const list = snap.docs.map((d) => ({ ...d.data(), id: d.id, pending: d.metadata.hasPendingWrites }));
+      setGot({ chatId, list });
       watch.heard(snap);
+      // Not from the phone's own empty copy: the whole thread would come after it as news.
+      const words = isAnswer(snap) ? news(list, name.current) : '';
+      if (words && AppState.currentState === 'active') AccessibilityInfo.announceForAccessibility(words);
       if (hasNewFromThem(snap, myUid) && AppState.currentState === 'active') markRead();
       if (snap.size > had) more.current?.();
       had = snap.size;

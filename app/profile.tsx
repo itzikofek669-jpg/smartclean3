@@ -31,7 +31,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import {
   View, Text, StyleSheet, ScrollView, FlatList, TouchableOpacity,
   StatusBar, ActivityIndicator, Alert, Modal, Share, Linking,
-   KeyboardAvoidingView, Platform, BackHandler, Keyboard,
+   KeyboardAvoidingView, Platform, BackHandler, Keyboard, Pressable,
 } from 'react-native';
 import TextInput from '../lib/DirTextInput';
 import { Image } from 'expo-image';
@@ -136,6 +136,7 @@ import { tellApproved } from '../lib/tellApproved';
 import { declineAsk } from '../lib/declineAsk';
 import { ROOMS, ROOM_HOURS, ROOMS_SERVICE, roomsOf, roomsField, roomsWords, type Rooms } from '../lib/rooms';
 import { IncomingText } from '../lib/IncomingText';
+import { chatLine } from '../lib/chatAria';
 import { TRANSLATE_LAST } from '../lib/chatTranslate';
 import { toEnd, useStickToEnd } from '../lib/useStickToEnd';
 import { setTranslateConsent, useTranslateConsent } from '../lib/translateConsent';
@@ -932,7 +933,7 @@ export default function ProfileScreen() {
   // ── צ'אט לפני אישור הזמנה ──
   const pendingChatScrollRef   = useRef<FlatList>(null);
   const pendingChatId = uid && pendingConfirmBooking?.clientUid ? [uid, pendingConfirmBooking.clientUid].sort().join('_') : '';
-  const pendingChat = useChatMessages(pendingChatId, () => { setTimeout(() => toEnd(pendingChatScrollRef.current), 80); });
+  const pendingChat = useChatMessages(pendingChatId, pendingConfirmBooking?.clientName || t.clientWord, () => { setTimeout(() => toEnd(pendingChatScrollRef.current), 80); });
   // With the client they came from: the next waiting booking opened on the
   // last client's messages for a moment, under its own chat id.
   const pendingChatMsgs = pendingChat.shownId === pendingChatId ? pendingChat.messages : NO_MESSAGES;
@@ -1091,7 +1092,7 @@ export default function ProfileScreen() {
   const [chatOpen,      setChatOpen]      = useState(false);
   const chatScrollRef = useRef<ScrollView>(null);
   const clientChatId = uid && chatClientUid ? [uid, chatClientUid].sort().join('_') : '';
-  const clientChat = useChatMessages(chatOpen ? clientChatId : '',
+  const clientChat = useChatMessages(chatOpen ? clientChatId : '', chatClientName || t.clientWord,
     () => { setTimeout(() => chatScrollRef.current?.scrollToEnd({ animated: true }), 100); });
   const chatMessages = clientChat.shownId === clientChatId ? clientChat.messages : NO_MESSAGES;
   const chatBits = useBitCards(chatMessages, chatOpen ? clientChatId : '');
@@ -1266,6 +1267,38 @@ export default function ProfileScreen() {
     setEditOpen(true);
   };
 
+  /** The form as fields, for lib/profileEdit. */
+  const editNow = (cleanerAddress: string): EditForm => ({
+    name: editName, phone: editPhone, city: townToSave(),
+    street: editStreet, floor: editFloor, apt: editApt, isPrivate: editAddrPrivate,
+    bio: editBio, types: editTypes, payment: editPayment, workAreas: editWorkAreas,
+    // Canonical order on the way out, so two cleaners who ticked the same
+    // boxes in a different sequence store the identical array.
+    languages: normalizeLanguages(editLanguages),
+    bringSupplies: editBringSupplies, isMobile: editIsMobile,
+    age: editAge, citizenship: editCitizenship, experience: editExperience, maxDistance: editMaxDistance,
+    cleanerAddress,
+  });
+  // Is there something in it that only "save" keeps? The photo, the gallery and the
+  // days of work are saved here as they are changed, and do not count.
+  const editUnsaved = (): boolean => {
+    const opened = editOpenedRef.current;
+    if (!opened) return false;
+    return Object.keys(editPatch(opened.fields, editFields(editNow(editCleanerAddress), isCleaner))).length > 0
+      || (isCleaner && (priceEdit({ chosen: editTypes, prices: editServicePricing }, { chosen: opened.types, prices: opened.prices }).touched
+        || changedPayFields(editPayment, payForm, payOpened).length > 0));
+  };
+  // Every way out of the form (its button, Android's Back, a pull down on an iPhone)
+  // asks before what was typed is lost (24.12.2026). While it is saving it stays.
+  const closeEdit = () => {
+    if (editSaving) return;
+    if (!editUnsaved()) { setEditOpen(false); return; }
+    Alert.alert(trNow('leaveAsk'), '', [
+      { text: trNow('stayBtn'), style: 'cancel' },
+      { text: trNow('leaveBtn'), style: 'destructive', onPress: () => setEditOpen(false) },
+    ]);
+  };
+
   const saveEditProfile = async () => {
     const opened = editOpenedRef.current;
     if (!opened) return Alert.alert('', (t as any).roleNotLoadedYet ?? 'הפרופיל עדיין נטען. נסה שוב בעוד רגע.');
@@ -1328,21 +1361,10 @@ export default function ProfileScreen() {
 
     setEditSaving(true);
     try {
-      const form: EditForm = {
-        name: editName, phone: editPhone, city: townToSave(),
-        street: editStreet, floor: editFloor, apt: editApt, isPrivate: editAddrPrivate,
-        bio: editBio, types: editTypes, payment: editPayment, workAreas: editWorkAreas,
-        // Canonical order on the way out, so two cleaners who ticked the same
-        // boxes in a different sequence store the identical array.
-        languages: normalizeLanguages(editLanguages),
-        bringSupplies: editBringSupplies, isMobile: editIsMobile,
-        age: editAge, citizenship: editCitizenship, experience: editExperience, maxDistance: editMaxDistance,
-        cleanerAddress: newAddress,
-      };
       // Only what was changed here (lib/profileEdit). Every field used to be
       // written, the days of the week with them, from a screen that may have
       // loaded none of it.
-      const data: Record<string, any> = editPatch(opened.fields, editFields(form, isCleaner));
+      const data: Record<string, any> = editPatch(opened.fields, editFields(editNow(newAddress), isCleaner));
       // ייחודיות טלפון — רק כאן, לעולם לא בהרשמה. isPhoneTaken היה קיים
       // ב-lib/accountChecks.ts בלי אף קורא באפליקציה; האתר קורא לו מ-
       // EditProfileModal מאז שנכתב.
@@ -2313,7 +2335,7 @@ export default function ProfileScreen() {
       [
         { text: t.cancel, style: 'cancel' },
         {
-          text: (t as any).undoProgressBtn ?? 'כן, לבטל',
+          text: (t as any).undoProgressBtn ?? 'כן, להחזיר',
           onPress: async () => {
             try {
               const upd: any = b.status === 'active'
@@ -3099,6 +3121,8 @@ export default function ProfileScreen() {
     // השירות (9.12.2026): בקשה שלא ענה עליה עוברת להיסטוריה, ושם היא הייתה
     // "ממתין" בזמן שהלקוח רואה "פג תוקף".
     const overdue = unansweredPast(b);
+    // Said in the name's place while it can still be taken; called off or its hour gone, there is nobody to name.
+    const waitsForOne = !forCleaner && !personName && b.status === 'pending' && !overdue;
     // A request to one provider that he never answered: nobody called it off, so
     // there is nothing to cancel, to pay or to rate — only to book again
     // (24.12.2026). The server writes it 'expired' a little after its hour.
@@ -3202,24 +3226,30 @@ export default function ProfileScreen() {
           );
         })() : (<>
         {/* ── שורה עליונה: שם + מחיר ── */}
-        <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingTop: 14, paddingBottom: 8 }}>
+        {/* The client's card opens its details. Its wrapper is no button to VoiceOver, or the
+            buttons on the card could not be reached (24.12.2026); this line is the way in. */}
+        <Pressable
+          disabled={forCleaner} accessible={!forCleaner} onPress={() => setActiveBookingDetail(b)} accessibilityRole={forCleaner ? undefined : 'button'}
+          accessibilityLabel={forCleaner ? undefined : `${trNow('bookingDetailsTitle')}: ${personName || (waitsForOne ? trNow('waitsProvider') : '—')}, ₪${total}`}
+          style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingTop: 14, paddingBottom: 8 })}>
           <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10, flex: 1 }}>
-            <View style={[s.bookingAvatar, { backgroundColor: statusBorderColor }]}>
-              <T style={s.bookingAvatarText}>{String(personName || '?').charAt(0)}</T>
+            {/* A waiting job's pale blue hid the white letter; with nobody to name, a circle with no letter (24.12.2026). */}
+            <View style={[s.bookingAvatar, { backgroundColor: personName && statusBorderColor === C.blueBorder ? C.blue : statusBorderColor }]}>
+              <T style={s.bookingAvatarText}>{String(personName).charAt(0)}</T>
             </View>
             <View style={{ flex: 1 }}>
-              <T style={[s.bookingName, { fontSize: 16 }]}>{personName || '—'}</T>
+              <T style={[s.bookingName, { fontSize: 16 }]}>{personName || (waitsForOne ? trNow('waitsProvider') : '—')}</T>
               <T style={[s.bookingDate, { fontSize: 11 }]}>{t.bookedOnLabel} {formatDate(b.createdAt, lang)}</T>
             </View>
           </View>
           {/* מחיר */}
           <View style={{ alignItems: 'flex-end' }}>
-            <T style={{ fontSize: 20, fontWeight: '900', color: statusBorderColor }}>₪{total}</T>
+            <T style={{ fontSize: 20, fontWeight: '900', color: C.textDark }}>₪{total}</T>
             {isDone && b.total != null && total !== b.total && (
               <T style={{ fontSize: 11, color: C.textSub, textDecorationLine: 'line-through' }}>₪{b.total}</T>
             )}
           </View>
-        </View>
+        </Pressable>
 
         {/* ── קו הפרדה ── */}
         <View style={{ height: 1, backgroundColor: C.blueBorder, marginHorizontal: 14 }} />
@@ -3585,9 +3615,9 @@ export default function ProfileScreen() {
               },
               notYet ? s.cardBtnNotYet : { backgroundColor: C.green }, notYet ? s.cardBtnNotYetText : undefined, notYet,
             )}
-            {/* The short label, as on the site: the long one takes two lines at this
-                size, and there is no cancel beside it here to confuse it with. */}
-            {forCleaner && isActive && cardBtn(`${(t as any).undoShortBtn ?? 'ביטול'}`, () => handleUndoProgress(b), s.cardBtnQuiet, s.cardBtnQuietText)}
+            {/* The short label, as on the site: the long one takes two lines at this size.
+                "Not started", and not "cancel", which reads as calling the job off (24.12.2026). */}
+            {forCleaner && isActive && cardBtn(`${(t as any).undoShortBtn ?? 'לא התחלתי'}`, () => handleUndoProgress(b), s.cardBtnQuiet, s.cardBtnQuietText)}
 
             {/* "Ask for payment", then "got the money". */}
             {canAsk && cardBtn(w.askBtn, () => overSheet(() => setAskTarget(b)), { backgroundColor: C.blue })}
@@ -3828,6 +3858,7 @@ export default function ProfileScreen() {
                     // identify "mine" by sender uid so it stays in sync with the
                     // main chat (which sends only fromUid, no `from` field)
                     const isMe = item.fromUid ? item.fromUid === uid : item.from === 'cleaner';
+                    const who = pendingConfirmBooking.clientName || t.clientWord;
                     // הודעה קולית
                     if (item.type === 'audio') {
                       const isPlaying = chatPlayingId === item.id;
@@ -3835,6 +3866,7 @@ export default function ProfileScreen() {
                         <View style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
                           <TouchableOpacity
                             onPress={() => playCleanerAudio(item, item.id)}
+                            accessibilityRole="button" accessibilityLabel={chatLine(item, isMe, who, isPlaying ? trNow('voicePlaying') : undefined)}
                             style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6, backgroundColor: isMe ? C.blue : C.white, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10, maxWidth: '80%', borderWidth: isMe ? 0 : 1, borderColor: C.blueBorder, elevation: 1 }}
                           >
                             <ChatPlayIcon playing={isPlaying} />
@@ -3850,7 +3882,7 @@ export default function ProfileScreen() {
                       const uri = chatImageUri(item);
                       return (
                         <View style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
-                          <TouchableOpacity onPress={() => uri && setChatViewerUri(uri)} activeOpacity={0.85}>
+                          <TouchableOpacity onPress={() => uri && setChatViewerUri(uri)} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={chatLine(item, isMe, who)}>
                             <Image source={{ uri }} style={{ width: 180, height: 135, borderRadius: 12, borderWidth: 1, borderColor: C.blueBorder }} contentFit="cover" />
                           </TouchableOpacity>
                           <ChatTime at={item.createdAt} />
@@ -3867,8 +3899,8 @@ export default function ProfileScreen() {
                       <View style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
                         <View style={{ backgroundColor: isMe ? C.blue : C.white, borderRadius: 16, borderBottomEndRadius: isMe ? 3 : 16, borderBottomStartRadius: isMe ? 16 : 3, paddingHorizontal: 13, paddingVertical: 9, maxWidth: '80%', elevation: 1, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } }}>
                           {isMe
-                            ? <T style={{ fontSize: 14, color: '#fff', lineHeight: 20 }}>{item.text}</T>
-                            : <IncomingText chatId={[uid, pendingConfirmBooking.clientUid].sort().join('_')} messageId={item.id} text={item.text} recent={index >= pendingBits.rows.length - TRANSLATE_LAST} style={{ fontSize: 14, color: C.textDark, lineHeight: 20 }} />}
+                            ? <T style={{ fontSize: 14, color: '#fff', lineHeight: 20 }} accessibilityLabel={chatLine(item, true, who)}>{item.text}</T>
+                            : <IncomingText chatId={[uid, pendingConfirmBooking.clientUid].sort().join('_')} messageId={item.id} text={item.text} recent={index >= pendingBits.rows.length - TRANSLATE_LAST} style={{ fontSize: 14, color: C.textDark, lineHeight: 20 }} spoken={(shown) => chatLine(item, false, who, shown)} />}
                           <ChatTime at={item.createdAt} style={isMe && CHAT_TIME_ON_COLOR} />
                         </View>
                         <ChatWaiting pending={isMe && item.pending} createdAt={item.createdAt} />
@@ -4032,7 +4064,7 @@ export default function ProfileScreen() {
 
                     {/* שם מנקה + סטטוס */}
                     <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <T style={{ fontSize: 17, fontWeight: '900', color: C.textDark }}>{b.cleanerName || (b.cleanerId ? trNow('providerWord') : '—')}</T>
+                      <T style={{ fontSize: 17, fontWeight: '900', color: C.textDark }}>{b.cleanerName || (b.cleanerId ? trNow('providerWord') : b.status === 'pending' && !unansweredPast(b) ? trNow('waitsProvider') : '—')}</T>
                       <StatePill status={b.status} words={late ? settleWords(lang).over : statusLabel(b.status, t)} said={late} />
                     </View>
 
@@ -4277,7 +4309,7 @@ export default function ProfileScreen() {
                 ) : bookingsTab === 'active' && !isCleaner ? (
                   showing.map(b => (
                     <React.Fragment key={b.id}>
-                      <TouchableOpacity onPress={() => setActiveBookingDetail(b)} activeOpacity={0.85} onLayout={b.id === openBookingId ? (e) => showWanted(e.nativeEvent.layout.y) : undefined}>
+                      <TouchableOpacity accessible={false} onPress={() => setActiveBookingDetail(b)} activeOpacity={0.85} onLayout={b.id === openBookingId ? (e) => showWanted(e.nativeEvent.layout.y) : undefined}>
                         {renderBookingCard(b, false, false, !!stripOf(b) && <SeriesStrip inCard first={b} rest={stripOf(b)!.rest} all={stripOf(b)!.all} forCleaner={false} uid={uid} />)}
                       </TouchableOpacity>
                     </React.Fragment>
@@ -4498,10 +4530,11 @@ export default function ProfileScreen() {
                 {((t as any).dayNamesShort || ['א','ב','ג','ד','ה','ו','ש']).map((day: string, di: number) => {
                   const dayDate = new Date(weekStart);
                   dayDate.setDate(weekStart.getDate() + di);
+                  // By the hour, as on the website: they stood in the order they were booked in (24.12.2026).
                   const dayBks = weekBookings.filter(b => {
                     const bd = new Date(b.bookingDate || b.createdAt);
                     return bd.getDate() === dayDate.getDate() && bd.getMonth() === dayDate.getMonth();
-                  });
+                  }).sort((a, b) => String(a.startTime ?? '').localeCompare(String(b.startTime ?? '')));
                   const isToday = dayDate.toDateString() === nowDate.toDateString();
                   return (
                     <View key={di} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
@@ -4619,6 +4652,7 @@ export default function ProfileScreen() {
                       fontSize: 14, color: C.textDark, borderWidth: 1, borderColor: C.blueBorder,
                       textAlign: 'right',
                     }}
+                    accessibilityLabel={t.addNewAddrPh}
                     placeholder={t.addNewAddrPh}
                     placeholderTextColor={C.textSub}
                     value={newAddrInput}
@@ -4760,6 +4794,7 @@ export default function ProfileScreen() {
                 : <T style={{ fontSize: 13, color: C.textSub, textAlign: 'center', marginTop: 16 }}>{trNow('firstMsgPrompt')}</T>)}
             {chatBits.rows.map((m, i) => {
               const isMe = m.fromUid === uid;
+              const who = chatClientName || t.clientWord;
               if (m.type === 'audio') {
                 const isPlaying = chatPlayingId === m.id;
                 return (
@@ -4767,6 +4802,7 @@ export default function ProfileScreen() {
                     <TouchableOpacity
                       style={[s.chatAudioBubble, isMe ? s.chatAudioBubbleMe : s.chatAudioBubbleOther]}
                       onPress={() => playCleanerAudio(m, m.id)}
+                      accessibilityRole="button" accessibilityLabel={chatLine(m, isMe, who, isPlaying ? trNow('voicePlaying') : undefined)}
                     >
                       <ChatPlayIcon playing={isPlaying} />
                       <T style={{ color: isMe ? C.textDark : C.white, fontSize: 13, marginStart: 6 }}>
@@ -4782,7 +4818,7 @@ export default function ProfileScreen() {
                 const uri = chatImageUri(m);
                 return (
                   <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
-                    <TouchableOpacity onPress={() => uri && setChatViewerUri(uri)} activeOpacity={0.85}>
+                    <TouchableOpacity onPress={() => uri && setChatViewerUri(uri)} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={chatLine(m, isMe, who)}>
                       <Image
                         source={{ uri }}
                         style={{ width: 200, height: 150, borderRadius: 12, borderWidth: 1, borderColor: C.blueBorder, marginVertical: 2 }}
@@ -4801,8 +4837,8 @@ export default function ProfileScreen() {
                 <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
                   <View style={[s.chatBubble, isMe ? s.chatBubbleMe : s.chatBubbleOther]}>
                     {isMe
-                      ? <T style={{ color: C.textDark, fontSize: 14 }}>{m.text}</T>
-                      : <IncomingText chatId={[uid, chatClientUid].sort().join('_')} messageId={m.id} text={m.text} recent={i >= chatBits.rows.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} />}
+                      ? <T style={{ color: C.textDark, fontSize: 14 }} accessibilityLabel={chatLine(m, true, who)}>{m.text}</T>
+                      : <IncomingText chatId={[uid, chatClientUid].sort().join('_')} messageId={m.id} text={m.text} recent={i >= chatBits.rows.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} spoken={(shown) => chatLine(m, false, who, shown)} />}
                     <ChatTime at={m.createdAt} style={!isMe && CHAT_TIME_ON_COLOR} />
                   </View>
                   <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
@@ -4895,6 +4931,7 @@ export default function ProfileScreen() {
                       value={insuranceMsg}
                       maxLength={4000}
                       onChangeText={setInsuranceMsg}
+                      accessibilityLabel={t.insuranceMsgLabel}
                       placeholder={t.insuranceMsgPlaceholder}
                       placeholderTextColor={C.textSub}
                       multiline
@@ -4924,16 +4961,18 @@ export default function ProfileScreen() {
       </Modal>
 
       {/* ── מודל עריכת פרופיל מנקה ── */}
-      <Modal visible={editOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setEditOpen(false)}>
+      <Modal visible={editOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={closeEdit}>
         <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
           {Platform.OS === 'android' && <StatusBar barStyle="dark-content" />}
           <View style={[s.header, { justifyContent: 'space-between' }]}>
-            <HeaderButton label={trNow('closeBtn')} onPress={() => setEditOpen(false)} />
+            <HeaderButton label={trNow('closeBtn')} onPress={closeEdit} />
             <T style={s.headerTitle}>{t.editProfileTitle}</T>
             <View style={{ width: 72 }} />
           </View>
-          <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-            <ScrollView ref={editScrollRef} contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: insets.bottom + 16 }}>
+          {/* iPhone: the scroll itself brings the field being written above the keyboard (24.12.2026).
+              Not both: with the padding too, an empty band is left. */}
+          <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'padding'}>
+            <ScrollView ref={editScrollRef} contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: insets.bottom + 16 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
 
               {/* תמונת פרופיל — ראשונה, כמו באתר */}
               <View style={{ alignItems: 'center', gap: 12 }}>
@@ -4950,7 +4989,7 @@ export default function ProfileScreen() {
               {/* שם */}
               <View>
                 <T style={ep.label}>{t.editFullNameLabel}</T>
-                <TextInput style={ep.input} value={editName} onChangeText={setEditName} placeholder={t.editFullNameLabel} placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} />
+                <TextInput style={ep.input} value={editName} onChangeText={setEditName} accessibilityLabel={t.editFullNameLabel} placeholder={t.editFullNameLabel} placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} />
               </View>
 
               {/* כתובת מלאה — לקוח בלבד */}
@@ -4965,6 +5004,7 @@ export default function ProfileScreen() {
                       style={ep.input}
                       value={editCity}
                       onChangeText={setEditCity}
+                      accessibilityLabel={t.cityRequiredLabel}
                       placeholder={t.cityExamplePh}
                       placeholderTextColor={C.textSub}
                       textAlign={isRtlNow() ? 'right' : 'left'}
@@ -4978,6 +5018,7 @@ export default function ProfileScreen() {
                       style={ep.input}
                       value={editStreet}
                       onChangeText={setEditStreet}
+                      accessibilityLabel={t.streetNumLabel}
                       placeholder={t.streetExamplePh}
                       placeholderTextColor={C.textSub}
                       textAlign={isRtlNow() ? 'right' : 'left'}
@@ -4988,12 +5029,14 @@ export default function ProfileScreen() {
                   <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
                     <TouchableOpacity
                       style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: !editAddrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: !editAddrPrivate ? C.blue : C.blueBorder }}
+                      accessibilityRole="button" accessibilityState={{ selected: !editAddrPrivate }}
                       onPress={() => setEditAddrPrivate(false)}
                     >
                       <T style={{ fontWeight: '700', color: !editAddrPrivate ? C.white : C.textDark, fontSize: 14, textAlign: 'center' }}>{t.apartmentLabel}</T>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: editAddrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: editAddrPrivate ? C.blue : C.blueBorder }}
+                      accessibilityRole="button" accessibilityState={{ selected: editAddrPrivate }}
                       onPress={() => setEditAddrPrivate(true)}
                     >
                       <T style={{ fontWeight: '700', color: editAddrPrivate ? C.white : C.textDark, fontSize: 14, textAlign: 'center' }}>{t.privateHouseLabel}</T>
@@ -5009,6 +5052,7 @@ export default function ProfileScreen() {
                           style={ep.input}
                           value={editFloor}
                           onChangeText={setEditFloor}
+                          accessibilityLabel={t.floorPh}
                           placeholder="3"
                           keyboardType="numeric"
                           placeholderTextColor={C.textSub}
@@ -5021,6 +5065,7 @@ export default function ProfileScreen() {
                           style={ep.input}
                           value={editApt}
                           onChangeText={setEditApt}
+                          accessibilityLabel={t.aptNumberPh}
                           placeholder="12"
                           keyboardType="numeric"
                           placeholderTextColor={C.textSub}
@@ -5045,7 +5090,7 @@ export default function ProfileScreen() {
               {/* טלפון */}
               <View>
                 <T style={ep.label}>{t.editPhoneLabel}</T>
-                <TextInput style={ep.input} value={editPhone} onChangeText={setEditPhone} placeholder="05X-XXXXXXX" keyboardType="phone-pad" placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} />
+                <TextInput style={ep.input} value={editPhone} onChangeText={setEditPhone} accessibilityLabel={t.editPhoneLabel} placeholder="05X-XXXXXXX" keyboardType="phone-pad" placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} />
               </View>
 
               {/* שדות מנקה בלבד */}
@@ -5054,12 +5099,12 @@ export default function ProfileScreen() {
               {/* כתובת מנקה מלאה — מתחת לטלפון */}
               <View>
                 <T style={ep.label}>{t.cleanerAddressLabel}</T>
-                <TextInput style={ep.input} value={editCleanerAddress} onChangeText={setEditCleanerAddress} placeholder={t.cleanerAddressPlaceholder} placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} />
+                <TextInput style={ep.input} value={editCleanerAddress} onChangeText={setEditCleanerAddress} accessibilityLabel={t.cleanerAddressLabel} placeholder={t.cleanerAddressPlaceholder} placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} />
               </View>
               {askTown && (
                 <View>
                   <T style={ep.label}>{(t as any).homeTownLabel} *</T>
-                  <TextInput style={ep.input} value={homeTownField} onChangeText={setHomeTownField} placeholder={(t as any).homeTownLabel} placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} />
+                  <TextInput style={ep.input} value={homeTownField} onChangeText={setHomeTownField} accessibilityLabel={(t as any).homeTownLabel} placeholder={(t as any).homeTownLabel} placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} />
                 </View>
               )}
 
@@ -5067,13 +5112,13 @@ export default function ProfileScreen() {
               <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
                 <View style={{ flex: 1 }}>
                   <T style={ep.label}>{t.ageLabel}</T>
-                  <TextInput style={ep.input} value={editAge} onChangeText={setEditAge} placeholder={t.agePlaceholder} keyboardType="number-pad" placeholderTextColor={C.textSub} textAlign="center" />
+                  <TextInput style={ep.input} value={editAge} onChangeText={setEditAge} accessibilityLabel={t.ageLabel} placeholder={t.agePlaceholder} keyboardType="number-pad" placeholderTextColor={C.textSub} textAlign="center" />
                   {/* In the private half (lib/profileFields): said where they are asked for (24.12.2026). */}
                   <T style={{ fontSize: 11, color: C.textSub, marginTop: 4, textAlign: 'center' }}>{trNow('onlyMgmtSees')}</T>
                 </View>
                 <View style={{ flex: 1 }}>
                   <T style={ep.label}>{t.citizenshipLabel}</T>
-                  <TextInput style={ep.input} value={editCitizenship} onChangeText={setEditCitizenship} placeholder={t.citizenshipPlaceholder} placeholderTextColor={C.textSub} textAlign="center" />
+                  <TextInput style={ep.input} value={editCitizenship} onChangeText={setEditCitizenship} accessibilityLabel={t.citizenshipLabel} placeholder={t.citizenshipPlaceholder} placeholderTextColor={C.textSub} textAlign="center" />
                   <T style={{ fontSize: 11, color: C.textSub, marginTop: 4, textAlign: 'center' }}>{trNow('onlyMgmtSees')}</T>
                 </View>
               </View>
@@ -5090,11 +5135,11 @@ export default function ProfileScreen() {
               >
                 <View style={{ flex: 1 }}>
                   <T style={ep.label}>{t.experienceLabel}</T>
-                  <TextInput style={ep.input} value={editExperience} onChangeText={setEditExperience} placeholder={t.experiencePlaceholder} keyboardType="number-pad" placeholderTextColor={C.textSub} textAlign="center" />
+                  <TextInput style={ep.input} value={editExperience} onChangeText={setEditExperience} accessibilityLabel={t.experienceLabel} placeholder={t.experiencePlaceholder} keyboardType="number-pad" placeholderTextColor={C.textSub} textAlign="center" />
                 </View>
                 <View style={{ flex: 1 }}>
                   <T style={ep.label}>{t.maxDistanceLabel}</T>
-                  <TextInput style={ep.input} value={editMaxDistance} onChangeText={setEditMaxDistance} placeholder="30" keyboardType="number-pad" placeholderTextColor={C.textSub} textAlign="center" />
+                  <TextInput style={ep.input} value={editMaxDistance} onChangeText={setEditMaxDistance} accessibilityLabel={t.maxDistanceLabel} placeholder="30" keyboardType="number-pad" placeholderTextColor={C.textSub} textAlign="center" />
                 </View>
               </View>
 
@@ -5137,6 +5182,7 @@ export default function ProfileScreen() {
                     else if (words.length === 30) setEditBio(words.join(' '));
                     else setEditBio(words.slice(0, 30).join(' '));
                   }}
+                  accessibilityLabel={t.editBioLabel}
                   placeholder={t.bioPlaceholder}
                   multiline
                   placeholderTextColor={C.textSub}
@@ -5149,7 +5195,7 @@ export default function ProfileScreen() {
                 <T style={ep.label}>{t.editMobileLabel}</T>
                 <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
                   {[{ v: true, label: t.editMobileYes }, { v: false, label: t.editMobileNo }].map(opt => (
-                    <TouchableOpacity key={String(opt.v)} style={[ep.pill, editIsMobile === opt.v && ep.pillActive, { flex: 1, alignItems: 'center', paddingVertical: 12 }]} onPress={() => setEditIsMobile(opt.v)}>
+                    <TouchableOpacity key={String(opt.v)} accessibilityRole="button" accessibilityState={{ selected: editIsMobile === opt.v }} style={[ep.pill, editIsMobile === opt.v && ep.pillActive, { flex: 1, alignItems: 'center', paddingVertical: 12 }]} onPress={() => setEditIsMobile(opt.v)}>
                       <T style={[ep.pillText, editIsMobile === opt.v && ep.pillTextActive]}>{opt.label}</T>
                     </TouchableOpacity>
                   ))}
@@ -5161,7 +5207,7 @@ export default function ProfileScreen() {
                 <T style={ep.label}>{t.suppliesLabel}</T>
                 <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
                   {[{ v: true, label: t.suppliesCleaner }, { v: false, label: t.suppliesClient }].map(opt => (
-                    <TouchableOpacity key={String(opt.v)} style={[ep.pill, editBringSupplies === opt.v && ep.pillActive, { flex: 1, alignItems: 'center', paddingVertical: 12 }]} onPress={() => setEditBringSupplies(opt.v)}>
+                    <TouchableOpacity key={String(opt.v)} accessibilityRole="button" accessibilityState={{ selected: editBringSupplies === opt.v }} style={[ep.pill, editBringSupplies === opt.v && ep.pillActive, { flex: 1, alignItems: 'center', paddingVertical: 12 }]} onPress={() => setEditBringSupplies(opt.v)}>
                       <T style={[ep.pillText, editBringSupplies === opt.v && ep.pillTextActive]}>{opt.label}</T>
                     </TouchableOpacity>
                   ))}
@@ -5191,6 +5237,7 @@ export default function ProfileScreen() {
                         {/* כפתור בחירה */}
                         <TouchableOpacity
                           style={[ep.pill, active && ep.pillActive, { flex: 1, alignItems: 'flex-end' }]}
+                          accessibilityRole="checkbox" accessibilityState={{ checked: active }}
                           onPress={() => toggleEdit(editTypes, setEditTypes, svc.key)}
                         >
                           {/* The service's name in the reader's language — the key is Hebrew. */}
@@ -5204,6 +5251,7 @@ export default function ProfileScreen() {
                             setEditServicePricing(prev => ({ ...prev, [svc.key]: v }));
                             if (v && !active) toggleEdit(editTypes, setEditTypes, svc.key);
                           }}
+                          accessibilityLabel={`${t.types[svc.key] || svc.key} ₪${t.perHour}`}
                           placeholder="₪"
                           keyboardType="numeric"
                           placeholderTextColor={C.textSub}
@@ -5234,7 +5282,7 @@ export default function ProfileScreen() {
                 {/* ארבעה כפתורים קטנים בשורה אחת */}
                 <View style={{ flexDirection: 'row-reverse', gap: 6, marginTop: 6 }}>
                   {[{ key: 'cash', label: '' + t.payCash }, { key: 'bit', label: '' + t.payBit }, { key: 'paybox', label: '' + t.payPaybox }, { key: 'bank', label: '' + t.payBank }].map(p => (
-                    <TouchableOpacity key={p.key} style={[ep.pill, editPayment.includes(p.key) && ep.pillActive, { flex: 1, alignItems: 'center', paddingHorizontal: 4, paddingVertical: 7 }]} onPress={() => toggleEdit(editPayment, setEditPayment, p.key)}>
+                    <TouchableOpacity key={p.key} accessibilityRole="checkbox" accessibilityState={{ checked: editPayment.includes(p.key) }} style={[ep.pill, editPayment.includes(p.key) && ep.pillActive, { flex: 1, alignItems: 'center', paddingHorizontal: 4, paddingVertical: 7 }]} onPress={() => toggleEdit(editPayment, setEditPayment, p.key)}>
                       <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[ep.pillText, { fontSize: 12 }, editPayment.includes(p.key) && ep.pillTextActive]}>{p.label}</T>
                     </TouchableOpacity>
                   ))}
@@ -5311,7 +5359,7 @@ export default function ProfileScreen() {
                   {DAYS_KEYS.map((day, i) => {
                     const d = availability[day] || { active: false, start: 9, end: 18 };
                     return (
-                      <TouchableOpacity key={day} style={[s.dayBtn, d.active && s.dayBtnActive]} onPress={() => toggleDay(day)}>
+                      <TouchableOpacity key={day} accessibilityRole="checkbox" accessibilityState={{ checked: !!d.active }} style={[s.dayBtn, d.active && s.dayBtnActive]} onPress={() => toggleDay(day)}>
                         <T style={[s.dayBtnText, d.active && s.dayBtnTextActive]}>{DAYS_LABELS[i]}</T>
                       </TouchableOpacity>
                     );
@@ -5327,15 +5375,15 @@ export default function ProfileScreen() {
                           <T style={s.dayHourLabel}>{DAYS_LABELS[i]}</T>
                           <View style={[s.hoursRow, { flexDirection: 'row-reverse' }]}>
                             <View style={s.hourCtrl}>
-                              <TouchableOpacity onPress={() => updateDayHours(day, 'start', -1)} style={s.hourArrow}><T style={s.hourArrowText}>−</T></TouchableOpacity>
+                              <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${DAYS_LABELS[i]} ${t.availFromShort} -1`} onPress={() => updateDayHours(day, 'start', -1)} style={s.hourArrow}><T style={s.hourArrowText}>−</T></TouchableOpacity>
                               <T style={s.hourVal}>{String(d.start).padStart(2,'0')}:00</T>
-                              <TouchableOpacity onPress={() => updateDayHours(day, 'start', 1)} style={s.hourArrow}><T style={s.hourArrowText}>+</T></TouchableOpacity>
+                              <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${DAYS_LABELS[i]} ${t.availFromShort} +1`} onPress={() => updateDayHours(day, 'start', 1)} style={s.hourArrow}><T style={s.hourArrowText}>+</T></TouchableOpacity>
                             </View>
                             <T style={s.hourDash}>—</T>
                             <View style={s.hourCtrl}>
-                              <TouchableOpacity onPress={() => updateDayHours(day, 'end', -1)} style={s.hourArrow}><T style={s.hourArrowText}>−</T></TouchableOpacity>
+                              <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${DAYS_LABELS[i]} ${t.availUntilShort} -1`} onPress={() => updateDayHours(day, 'end', -1)} style={s.hourArrow}><T style={s.hourArrowText}>−</T></TouchableOpacity>
                               <T style={s.hourVal}>{String(d.end).padStart(2,'0')}:00</T>
-                              <TouchableOpacity onPress={() => updateDayHours(day, 'end', 1)} style={s.hourArrow}><T style={s.hourArrowText}>+</T></TouchableOpacity>
+                              <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${DAYS_LABELS[i]} ${t.availUntilShort} +1`} onPress={() => updateDayHours(day, 'end', 1)} style={s.hourArrow}><T style={s.hourArrowText}>+</T></TouchableOpacity>
                             </View>
                           </View>
                         </View>
@@ -5371,7 +5419,7 @@ export default function ProfileScreen() {
             <T style={s.headerTitle}>{t.reportTitle}</T>
             <View style={{ width: 72 }} />
           </View>
-          <ScrollView contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: insets.bottom + 16 }}>
+          <ScrollView contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: insets.bottom + 16 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
             {/* סוג דיווח */}
             <View style={{ gap: 8 }}>
               {[
@@ -5381,6 +5429,7 @@ export default function ProfileScreen() {
               ].map(opt => (
                 <TouchableOpacity
                   key={opt.key}
+                  accessibilityRole="button" accessibilityState={{ selected: reportType === opt.key }}
                   onPress={() => setReportType(opt.key as any)}
                   style={{
                     flexDirection: 'row-reverse', alignItems: 'center', gap: 12,
@@ -5402,6 +5451,7 @@ export default function ProfileScreen() {
                 </T>
                 <TextInput
                   style={{ backgroundColor: C.white, borderRadius: 10, padding: 12, fontSize: 14, color: C.textDark, borderWidth: 1, borderColor: C.blueBorder }}
+                  accessibilityLabel={reportType === 'cleaner' ? trNow('reportCleanerName') : trNow('reportClientName')}
                   placeholder={t.reportTargetPlaceholder}
                   placeholderTextColor={C.textSub}
                   textAlign={isRTL ? 'right' : 'left'}
@@ -5417,6 +5467,7 @@ export default function ProfileScreen() {
               <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark, textAlign: 'right' }}>{t.reportDescLabel}</T>
               <TextInput
                 style={{ backgroundColor: C.white, borderRadius: 10, padding: 12, fontSize: 14, color: C.textDark, borderWidth: 1, borderColor: C.blueBorder, minHeight: 110, textAlignVertical: 'top' }}
+                accessibilityLabel={t.reportDescLabel}
                 placeholder={t.reportDescPlaceholder}
                 placeholderTextColor={C.textSub}
                 textAlign={isRTL ? 'right' : 'left'}

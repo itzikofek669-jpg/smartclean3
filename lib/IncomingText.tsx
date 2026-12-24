@@ -17,14 +17,16 @@ import { translator } from './translateMessage';
  * `recent`: among its chat's last TRANSLATE_LAST messages, which are translated
  * on their own; an older one waits for a tap.
  */
-export function IncomingText({ chatId, messageId, text, recent, style }: {
+export function IncomingText({ chatId, messageId, text, recent, style, spoken }: {
   chatId: string; messageId: string; text: string; recent: boolean; style: StyleProp<TextStyle>;
+  /** The words on screen as a screen reader says them: with who wrote them (lib/chatAria). */
+  spoken?: (shown: string) => string;
 }) {
   const { t: tBase, lang } = useLanguage();
   const t = tBase as any;
   const agreed = useTranslateConsent(wantsTranslation(text, lang));
   const { shown, note, press } = useAutoTranslation(translator, chatId, messageId, text, lang, agreed, recent);
-  if (!note) return <T style={style}>{shown}</T>;
+  if (!note) return <T style={style} accessibilityLabel={spoken?.(shown)}>{shown}</T>;
 
   const ask = () => Alert.alert(t.trTitle, t.trAskBody, [
     { text: t.trAskNo, style: 'cancel' },
@@ -41,7 +43,7 @@ export function IncomingText({ chatId, messageId, text, recent, style }: {
   const line: StyleProp<TextStyle> = [style, { opacity: 0.85, fontSize: 11, lineHeight: 15, fontWeight: '700', marginTop: 4 }];
   return (
     <View>
-      <T style={style}>{shown}</T>
+      <T style={style} accessibilityLabel={spoken?.(shown)}>{shown}</T>
       {note === 'waiting' || note === 'none'
         ? <T style={line}>{label}</T>
         : (

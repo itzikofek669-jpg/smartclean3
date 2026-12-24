@@ -42,3 +42,16 @@ test('the lock names both ways out, and "not available" does not say she is hidd
   }
   assert.equal(new Set(LANGS.map((l) => d[l].hiddenFromClients)).size, LANGS.length, 'one language wears another\u2019s text');
 });
+
+test('taking back "I started" is not worded as a cancellation, in any language', async () => {
+  // On her own job the button said "ביטול" alone, the word that calls a booking off (24.12.2026).
+  const all = await dictionary(path.join(APP, 'lib'));
+  for (const L of LANGS) {
+    const t = all[L], plain = (s) => String(s).toLowerCase(), cancel = plain(t.cancel);
+    for (const k of ['undoShortBtn', 'undoProgressBtn']) {
+      assert.ok(t[k], `${L} ${k}`);
+      assert.ok(!plain(t[k]).includes(cancel) && !cancel.includes(plain(t[k])), `${L} ${k}: "${t[k]}" beside "${t.cancel}"`);
+      assert.doesNotMatch(plain(t[k]), /ביטול|לבטל|cancel|undo|отмен|annul|скасув|रद्द|إلغاء/, `${L} ${k}`);
+    }
+  }
+});

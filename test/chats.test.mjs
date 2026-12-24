@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import * as listLoad from '../.tsbuild/listLoad.mjs';
 import { bubbleTime } from '../.tsbuild/bubbleTime.mjs';
 import { chatNameOf } from '../.tsbuild/chatName.mjs';
+import { chatLine, chatNews } from '../.tsbuild/chatAria.mjs';
 import { shapeChat } from '../.tsbuild/docShape.mjs';
 import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
 import * as voiceFile from '../.tsbuild/voiceFile.mjs';
@@ -72,6 +73,8 @@ const answer = (rows, { cache = false, news = rows } = {}) => ({
 const phone = () => {
   const p = { state: 'active', hear: new Set() };
   p.AppState = { get currentState() { return p.state; }, addEventListener: (_e, fn) => { p.hear.add(fn); return { remove: () => p.hear.delete(fn) }; } };
+  p.aloud = [];
+  p.AccessibilityInfo = { announceForAccessibility: (w) => p.aloud.push(w) };
   p.to = (s) => { p.state = s; p.hear.forEach((fn) => fn(s)); };
   return p;
 };
@@ -81,15 +84,15 @@ const { hasNewFromThem } = loadLib('lib/ChatWaiting.tsx', {
 });
 
 /** lib/useChatMessages on screen: `chat.now` is what it gives. */
-function chat(d, p, chatId = 'me_x', onMore) {
+function chat(d, p, chatId = 'me_x', onMore, who = 'דנה') {
   const box = {};
   const rig = mount((hooks) => {
     const { useChatMessages } = loadLib('lib/useChatMessages.ts', {
       react: react(hooks), 'react-native': p, 'firebase/firestore': d.firestore, './firebase': signedIn,
-      './ChatWaiting': { hasNewFromThem }, './listLoad': listLoad, './logError': { logError() {} },
+      './ChatWaiting': { hasNewFromThem }, './chatAria': { chatNews }, './listLoad': listLoad, './logError': { logError() {} },
     });
-    return (props) => { box.now = useChatMessages(props.chatId, props.onMore); return null; };
-  }, { chatId, onMore });
+    return (props) => { box.now = useChatMessages(props.chatId, props.who, props.onMore); return null; };
+  }, { chatId, onMore, who });
   return Object.defineProperty(rig, 'now', { get: () => box.now });
 }
 
@@ -161,6 +164,35 @@ test('read: on opening, a message of theirs with the app in front — the first 
   assert.equal(marks(), 3, 'now it is read');
   rig.leave();
   assert.deepEqual([d.on().length, p.hear.size], [0, 0]);
+});
+
+test('a message that comes while the chat is open is said aloud, by the name on screen: not the thread as it stood, nor with nobody looking', () => {
+  const d = database();
+  const p = phone();
+  const rig = chat(d, p);
+  const say = (rows, o) => { d.on().at(-1).next(answer(rows, o)); return p.aloud.splice(0); };
+  const m = (id, text, fromUid = 'x', o = {}) => ({ id, text, fromUid, ...o });
+  // With no reception the first answer is the phone's own empty copy: the thread that follows is no news.
+  assert.deepEqual(say([], { cache: true }), []);
+  const thread = [m('1', 'שלום'), m('2', 'היי', 'me')];
+  assert.deepEqual(say(thread), []);
+  assert.deepEqual(say([...thread, m('3', 'אני בדרך')]), ['דנה: אני בדרך']);
+  assert.deepEqual(say([...thread, m('3', 'אני בדרך')]), [], 'once');
+  assert.deepEqual(say([...thread, m('3', 'אני בדרך'), m('4', 'תודה', 'me')]), [], "one's own");
+  // Her name was read meanwhile; and a Bit line is drawn only when its booking says so (lib/bitLine).
+  rig.set({ who: 'דנה לוי' });
+  thread.push(m('3', 'אני בדרך'), m('4', 'תודה', 'me'), m('5', '', 'x', { type: 'image' }));
+  assert.equal(say(thread)[0].startsWith('דנה לוי: '), true);
+  assert.deepEqual(say([...thread, m('6', '', 'x', { type: 'bit_payment' })]), []);
+  p.to('background');
+  assert.deepEqual(say([...thread, m('7', 'הגעתי')]), [], 'nobody is looking');
+  // Another chat in the same window starts anew.
+  p.to('active');
+  rig.set({ chatId: 'me_y', who: 'אבי' });
+  assert.deepEqual(say([m('1', 'ערב טוב', 'y')]), []);
+  assert.deepEqual(say([m('1', 'ערב טוב', 'y'), m('2', 'מתי?', 'y')]), ['אבי: מתי?']);
+  // Every chat gives the name it shows.
+  for (const f of SCREENS) for (const [, args] of read(f).matchAll(/ = useChatMessages\(((?:.|\n)*?)\(\) =>/g)) assert.match(args, /, (who|[\w?.]+ \|\| (t\.clientWord|trNow\('providerWord'\))),\s*$/, `${f}: ${args}`);
 });
 
 test('every chat of the app has the one listener, and there is no other', () => {
@@ -331,8 +363,8 @@ function bookingChat(props) {
   const rig = mount((hooks) => screenPart(src, 'InlineBookingChat', {
     ...hooks, ...Object.fromEntries(['T', 'View', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ListNotLoaded', 'ChatPhotoViewer'].map((k) => [k, k])),
     useLanguage: () => ({ t: he, isRTL: true }), useStickToEnd: () => ({}), useVoicePlayer: (id) => ({ playingId: plays.at(-1) ?? null, play: (m, k) => plays.push(k), id }),
-    trNow, trLang: () => 'he', isRtlNow: () => true, chatPreview: () => 'תמונה', chatImageUri: (m) => m.imageBase64, CHAT_BTN: {}, CHAT_FIELD_RADIUS: 1, CHAT_TIME_ON_COLOR: {}, TRANSLATE_LAST: 5,
-  }), { open: true, chatId: 'me_x', messages: [], text: '', clientUid: 'me', accentColor: 'a', bgColor: 'b', borderColor: 'c', load: 'ready', onAgain() {}, ...props });
+    trNow, trLang: () => 'he', isRtlNow: () => true, chatLine, chatImageUri: (m) => m.imageBase64, CHAT_BTN: {}, CHAT_FIELD_RADIUS: 1, CHAT_TIME_ON_COLOR: {}, TRANSLATE_LAST: 5,
+  }), { open: true, chatId: 'me_x', messages: [], text: '', clientUid: 'me', who: 'דנה', accentColor: 'a', bgColor: 'b', borderColor: 'c', load: 'ready', onAgain() {}, ...props });
   const all = (type) => rig.all().filter((e) => e.type === type);
   return Object.assign(rig, { plays, all_: all });
 }
@@ -347,7 +379,7 @@ test('the waiting screen: a recording is played, a photo opened, and each messag
   rig.press(he.voiceMessageLabel);
   assert.deepEqual(rig.plays, ['1']);
   assert.equal(rig.all_('ChatPhotoViewer')[0].props.uri, null);
-  rig.press('תמונה');
+  rig.press(chatLine(rows[1], false, 'דנה'));
   assert.equal(rig.all_('ChatPhotoViewer')[0].props.uri, rows[1].imageBase64);
   assert.deepEqual(rig.all_('ChatTime').map((e) => e.props.at), ['a', 'b', 'c']);
 });
@@ -383,7 +415,7 @@ function chatWindow(load, messages = [], rows = messages) {
     ...hooks, ...Object.fromEntries(['T', 'View', 'Modal', 'StatusBar', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ListNotLoaded', 'ChatPhotoViewer', 'BitCard', 'NoteToast', 'HeaderButton'].map((k) => [k, k])),
     useLanguage: () => ({ t: he }), useAppColors: () => colors, createS: styles, useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Keyboard: { addListener: () => ({ remove() {} }) }, Platform: { OS: 'ios' },
     auth: signedIn.auth, useStickToEnd: () => ({}), useVoicePlayer: () => ({ playingId: null, play() {} }), useHoldToRecord: () => ({ recording: false }), useChatMessages: () => ({ messages, load, again() {} }),
-    useBitCards: () => ({ rows, jobOf() {}, sheet: null }), setActiveChat() {}, onCloseChats: () => () => {}, trNow, isRtlNow: () => true, chatImageUri: (m) => m.imageBase64,
+    useBitCards: () => ({ rows, jobOf() {}, sheet: null }), setActiveChat() {}, onCloseChats: () => () => {}, trNow, isRtlNow: () => true, chatLine, chatImageUri: (m) => m.imageBase64,
   }), { cleaner: { uid: 'x', name: 'דנה' }, visible: true, onClose() {} });
 }
 

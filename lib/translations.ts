@@ -5880,10 +5880,10 @@ const ADDED: Record<string, Record<string, string>> = {
     hi: '"{step}" पूर्ववत करें? बुकिंग पिछली स्थिति में लौट जाएगी।',
     uk: 'Скасувати «{step}»? Замовлення повернеться до попереднього статусу.',
   },
-  undoProgressBtn: { he: 'כן, לבטל', en: 'Yes, undo', ru: 'Да, отменить', ar: 'نعم، تراجع', fr: 'Oui, annuler', hi: 'हाँ, पूर्ववत करें', uk: 'Так, скасувати' },
+  undoProgressBtn: { he: 'כן, להחזיר', en: 'Yes, go back', ru: 'Да, вернуть', ar: 'نعم، إرجاع', fr: 'Oui, revenir', hi: 'हाँ, वापस लाएँ', uk: 'Так, повернути' },
   undoOnWayBtn: { he: 'ביטול "אני בדרך"', en: 'Undo "On my way"', ru: 'Отменить «Я еду»', ar: 'التراجع عن «أنا في الطريق»', fr: 'Annuler « En route »', hi: '"मैं रास्ते में हूँ" पूर्ववत करें', uk: 'Скасувати «Я в дорозі»' },
   undoStartBtn: { he: 'ביטול "התחלתי עבודה"', en: 'Undo "Started"', ru: 'Отменить «Начал работу»', ar: 'التراجع عن «بدأت العمل»', fr: 'Annuler « Commencé »', hi: '"काम शुरू किया" पूर्ववत करें', uk: 'Скасувати «Почав роботу»' },
-  undoShortBtn: { he: 'ביטול', en: 'Undo', ru: 'Отменить', ar: 'تراجع', fr: 'Annuler', hi: 'पूर्ववत', uk: 'Скасувати' },
+  undoShortBtn: { he: 'לא התחלתי', en: 'Not started', ru: 'Ещё не начато', ar: 'لم أبدأ بعد', fr: 'Pas commencé', hi: 'शुरू नहीं हुआ', uk: 'Ще не розпочато' },
   sendBtn: { he: 'שלח', en: 'Send', ru: 'Отправить', ar: 'إرسال', fr: 'Envoyer', hi: 'भेजें', uk: 'Надіслати' },
   activeTabLabel: { he: 'פעילות', en: 'Active', ru: 'Активные', ar: 'نشطة', fr: 'Actives', hi: 'सक्रिय', uk: 'Активні' },
   historyTabLabel: { he: 'היסטוריה', en: 'History', ru: 'История', ar: 'السجل', fr: 'Historique', hi: 'इतिहास', uk: 'Історія' },
@@ -8148,4 +8148,19 @@ const PHONE_CALENDAR_TEXT: Record<string, { calAppKeeps: string; calUpdateBtn: s
 };
 for (const L of Object.keys(PHONE_CALENDAR_TEXT)) {
   if ((translations as any)[L]) Object.assign((translations as any)[L], PHONE_CALENDAR_TEXT[L]);
+}
+
+// Screens (24.12.2026): what is asked before typed text is thrown away, the name on
+// a job nobody took yet, and who wrote a message, for a screen reader.
+const SCREENS_TEXT: Record<string, Record<string, string>> = {
+  he: { leaveAsk: 'לצאת בלי לשמור?', leaveBtn: 'לצאת', stayBtn: 'להישאר', waitsProvider: 'מחכה לנותן שירות', a11yYou: 'ממך' },
+  en: { leaveAsk: 'Leave without saving?', leaveBtn: 'Leave', stayBtn: 'Stay', waitsProvider: 'Waiting for a provider', a11yYou: 'You' },
+  ru: { leaveAsk: 'Выйти без сохранения?', leaveBtn: 'Выйти', stayBtn: 'Остаться', waitsProvider: 'Ждёт исполнителя', a11yYou: 'Вы' },
+  ar: { leaveAsk: 'الخروج بدون حفظ؟', leaveBtn: 'خروج', stayBtn: 'البقاء', waitsProvider: 'بانتظار مقدّم خدمة', a11yYou: 'أنت' },
+  fr: { leaveAsk: 'Quitter sans enregistrer ?', leaveBtn: 'Quitter', stayBtn: 'Rester', waitsProvider: 'En attente d’un prestataire', a11yYou: 'Vous' },
+  hi: { leaveAsk: 'बिना सहेजे बाहर जाएँ?', leaveBtn: 'बाहर जाएँ', stayBtn: 'यहीं रहें', waitsProvider: 'सेवा प्रदाता का इंतज़ार', a11yYou: 'आप' },
+  uk: { leaveAsk: 'Вийти без збереження?', leaveBtn: 'Вийти', stayBtn: 'Залишитися', waitsProvider: 'Чекає на виконавця', a11yYou: 'Ви' },
+};
+for (const L of Object.keys(SCREENS_TEXT)) {
+  if ((translations as any)[L]) Object.assign((translations as any)[L], SCREENS_TEXT[L]);
 }

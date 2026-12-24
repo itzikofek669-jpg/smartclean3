@@ -55,6 +55,7 @@ import { notSavedText } from '../lib/statusChange';
 import { chatImageUri } from '../lib/photos';
 import { Image } from 'expo-image';
 import { chatPreview } from '../lib/chatPreview';
+import { chatLine } from '../lib/chatAria';
 import { IncomingText } from '../lib/IncomingText';
 import { TRANSLATE_LAST } from '../lib/chatTranslate';
 import { useStickToEnd } from '../lib/useStickToEnd';
@@ -117,8 +118,10 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
   const cs = createCS(C);
   const insets = useSafeAreaInsets();
   const scrollRef                     = useRef<ScrollView>(null);
+  // The other side by name, as the header writes it.
+  const who                           = String(title || (t as any).defaultUserName || 'משתמש');
   // Live, with the chat they belong to (lib/useChatMessages).
-  const { shownId, messages, load, again } = useChatMessages(visible ? chatId : '',
+  const { shownId, messages, load, again } = useChatMessages(visible ? chatId : '', who,
     () => { setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100); });
   // What is being typed belongs to the chat on screen: another conversation
   // opens on an empty line (24.12.2026).
@@ -523,7 +526,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
         ) : (
           <View style={[cs.header, flipSide && { flexDirection: 'row-reverse' }]}>
             <HeaderButton label={trNow('wordBack')} accessibilityLabel={t.a11yBack} onPress={onClose} />
-            <T style={cs.headerTitle}>{t.chatWithPrefix}{title || (t as any).defaultUserName || 'משתמש'}</T>
+            <T style={cs.headerTitle}>{t.chatWithPrefix}{who}</T>
             <View style={{ width: 72 }} />
           </View>
         )}
@@ -694,8 +697,10 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
                       
                     </View>
                   )}
+                  {/* Who wrote it is said with it, on the inner part: one's own row reads it, and
+                      with it the "waiting to be sent" under it (lib/chatAria, 24.12.2026). */}
                   {m.type === 'image' ? (
-                    <TouchableOpacity onPress={() => { const u = chatImageUri(m); if (u) setViewerUri(u); }} activeOpacity={0.85}>
+                    <TouchableOpacity onPress={() => { const u = chatImageUri(m); if (u) setViewerUri(u); }} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={chatLine(m, isMe, who)}>
                       <Image
                         source={{ uri: chatImageUri(m) }}
                         style={{ width: 200, height: 150, borderRadius: 12, borderWidth: 1, borderColor: C.blueBorder }}
@@ -710,6 +715,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
                         { flexDirection: 'row-reverse', alignItems: 'center', gap: 8, paddingVertical: 10 },
                       ]}
                       onPress={() => play(m, m.id)}
+                      accessibilityRole="button" accessibilityLabel={chatLine(m, isMe, who, playingId === m.id ? t.voicePlaying : undefined)}
                     >
                       <ChatPlayIcon playing={playingId === m.id} />
                       <T style={{ color: isMe ? C.textDark : C.white, fontSize: 13 }}>
@@ -721,9 +727,9 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
                   ) : (
                     <View style={[cs.bubble, isMe ? cs.bubbleMe : cs.bubbleOther]}>
                       {isMe ? (
-                        <T style={{ color: C.textDark, fontSize: 14 }}>{m.text}</T>
+                        <T style={{ color: C.textDark, fontSize: 14 }} accessibilityLabel={chatLine(m, true, who)}>{m.text}</T>
                       ) : (
-                        <IncomingText chatId={shownId} messageId={m.id} text={m.text} recent={i >= bits.rows.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} />
+                        <IncomingText chatId={shownId} messageId={m.id} text={m.text} recent={i >= bits.rows.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} spoken={(shown) => chatLine(m, false, who, shown)} />
                       )}
                       <ChatTime at={m.createdAt} style={!isMe && CHAT_TIME_ON_COLOR} />
                     </View>

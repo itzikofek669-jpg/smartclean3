@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   View,  TouchableOpacity, StyleSheet,
-  StatusBar, KeyboardAvoidingView, Platform,
+  StatusBar, Platform,
   Alert, ScrollView, Modal, ActivityIndicator, Animated, Keyboard,
  Image as RNImage } from 'react-native';
 import { PlainText as Text, TEXT_FACE } from '../lib/PlainText';
@@ -13,7 +13,8 @@ import { Image } from 'expo-image';
 
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useNavigation, useRouter, useLocalSearchParams } from 'expo-router';
+import { usePreventRemove } from 'expo-router/react-navigation';
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
 import { doc, getDocFromServer, writeBatch } from 'firebase/firestore';
 import { batchProfile } from '../lib/privateProfile';
@@ -35,7 +36,7 @@ import { devicePosition } from '../lib/devicePosition';
 import { claimPhone } from '../lib/accountChecks';
 import { mustVerifyEmail, sendVerificationEmail } from '../lib/emailVerification';
 import { phonePlace } from '../lib/phonePlace';
-import { holdForSignUp } from '../lib/signUpHold';
+import { holdForSignUp, useSignUpHeld } from '../lib/signUpHold';
 import { SAVE_WAIT_MS, notSavedText } from '../lib/statusChange';
 import { within } from '../lib/within';
 import { homeAddress } from '../lib/homeTown';
@@ -103,6 +104,11 @@ function createS(c: AppColors) {
     pillTextActive:  { color: c.white },
     termsBox:        { backgroundColor: c.blueLight, borderRadius: 14, padding: 14, marginBottom: 16, gap: 12, borderWidth: 1, borderColor: c.blueBorder },
     checkRow:        { flexDirection: 'row-reverse', alignItems: 'flex-start', gap: 10 },
+    // The words with the link after them; what does not fit beside them goes under
+    // them, and the box stands in the padding, beside both.
+    checkLine:       { flexDirection: 'row-reverse', flexWrap: 'wrap', alignItems: 'flex-start', columnGap: 4, paddingEnd: 32 },
+    checkLineBox:    { flexShrink: 1, marginEnd: -32 },
+    checkFit:        { flex: 0, flexShrink: 1 },
     checkBox:        { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: c.blueBorder, backgroundColor: c.white, alignItems: 'center', justifyContent: 'center', marginTop: 1, flexShrink: 0 },
     checkBoxOn:      { backgroundColor: c.blue, borderColor: c.blue },
     checkMark:       { color: c.white, fontSize: 13, fontWeight: '900' },
@@ -197,20 +203,23 @@ function Checkbox({ checked, onPress, label, linkLabel, onLinkPress, error }: {
 }) {
   const C = useAppColors();
   const s = createS(C);
-  return (
-    <TouchableOpacity style={s.checkRow} onPress={onPress} activeOpacity={0.7}>
+  const box = (
+    <TouchableOpacity style={[s.checkRow, !!linkLabel && s.checkLineBox]} onPress={onPress} activeOpacity={0.7}
+      accessibilityRole="checkbox" accessibilityState={{ checked }} accessibilityLabel={label.trim()}>
       <View style={[s.checkBox, checked && s.checkBoxOn, error && s.checkBoxError]}>
         
       </View>
-      <T style={s.checkLabel}>
-        {label}{' '}
-        {linkLabel && (
-          <T style={s.checkLink} onPress={e => { e.stopPropagation?.(); onLinkPress?.(); }}>
-            {linkLabel}
-          </T>
-        )}
-      </T>
+      <T style={[s.checkLabel, !!linkLabel && s.checkFit]}>{label}</T>
     </TouchableOpacity>
+  );
+  if (!linkLabel) return box;
+  // Beside the box and not inside it: a screen reader takes a button as one piece,
+  // and the terms could not be opened by it (24.12.2026).
+  return (
+    <View style={s.checkLine}>
+      {box}
+      <T style={[s.checkLabel, s.checkFit, s.checkLink]} accessibilityRole="link" onPress={onLinkPress}>{linkLabel}</T>
+    </View>
   );
 }
 
@@ -229,7 +238,7 @@ function TogglePill({ label, active, onPress, devanagari }: { label: string; act
   const C = useAppColors();
   const s = createS(C);
   return (
-    <TouchableOpacity style={[s.pill, active && s.pillActive]} onPress={onPress}>
+    <TouchableOpacity style={[s.pill, active && s.pillActive]} onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: active }}>
       <T style={[s.pillText, active && s.pillTextActive, devanagari && { fontFamily: 'NotoSansDevanagari_400Regular', fontWeight: '400' }]}>{label}{PILL_ROOM}</T>
     </TouchableOpacity>
   );
@@ -492,6 +501,22 @@ export default function RegisterScreen() {
   const missAddr  = submitAttempted && (addrGap === 'address' || (addrGap === 'town' && !askTown));
   const missTypes = submitAttempted && role === 'cleaner' && types.length === 0;
   const missPay   = submitAttempted && role === 'cleaner' && payment.length === 0;
+
+  // Leaving with something filled in asks first (24.12.2026): "חזרה", Android's Back,
+  // the iPhone's swipe or "already have an account" by mistake lost all of it. The
+  // three boxes at the end are one press each and do not count. Once the sign-up went
+  // through (signed in, and no longer held here) the layout takes the form away, and
+  // nothing is asked. The router's own hook: it holds the swipe back too.
+  const navigation = useNavigation();
+  const signingUp = useSignUpHeld();
+  const filled = [name, email, password, phone, city, clientFloor, clientApt, cleanerAge, citizenship, bio, cleanerAddress, homeTownField, ...Object.values(servicePricing)]
+    .some(v => !!v.trim()) || !!photoB64 || types.length > 0 || payment.length > 0 || DAY_KEYS.some(d => availability[d].active);
+  usePreventRemove(filled && (signingUp || !auth.currentUser), ({ data }) => {
+    Alert.alert(trNow('leaveAsk'), '', [
+      { text: trNow('stayBtn'), style: 'cancel' },
+      { text: trNow('leaveBtn'), style: 'destructive', onPress: () => navigation.dispatch(data.action) },
+    ]);
+  });
 
   // The account this form made or came back to, while its profile is not known to be saved.
   const madeHere = useRef<{ uid: string; isNew: boolean } | null>(null);
@@ -866,9 +891,11 @@ export default function RegisterScreen() {
   return (
     <SafeAreaView style={s.wrap}>
       <StatusBar barStyle="dark-content" backgroundColor={C.white} />
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+      <View style={{ flex: 1 }}>
 
-        <View style={s.hero}>
+        {/* With the logo folded the back button keeps a strip of its own: it lay over
+            the form's title and the name (24.12.2026). */}
+        <View style={[s.hero, kbOpen && { minHeight: 64 }]}>
           {/* Opened straight from a link, there is nothing to go back to: the visitor's home. */}
           <HeaderButton label={trNow('wordBack')} onDark={false} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} style={s.backBtn} />
           <RNImage
@@ -882,6 +909,9 @@ export default function RegisterScreen() {
           style={s.card}
           contentContainerStyle={{ padding: 24, paddingBottom: 60 }}
           keyboardShouldPersistTaps="handled"
+          // iPhone: the field being written is brought above the keyboard (24.12.2026).
+          // Not together with a KeyboardAvoidingView, or an empty band is left.
+          automaticallyAdjustKeyboardInsets
           nestedScrollEnabled
           showsVerticalScrollIndicator={false}
         >
@@ -889,11 +919,11 @@ export default function RegisterScreen() {
 
           {/* תפקיד */}
           <View style={s.roleRow}>
-            <TouchableOpacity style={[s.roleBtn, role === 'client' && s.roleBtnActive]} onPress={() => setRole('client')}>
+            <TouchableOpacity style={[s.roleBtn, role === 'client' && s.roleBtnActive]} onPress={() => setRole('client')} accessibilityRole="button" accessibilityState={{ selected: role === 'client' }}>
               <T style={[s.roleLabel, role === 'client' && s.roleLabelActive]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{t.clientLabel}</T>
               <T style={[s.roleDesc, role === 'client' && { color: C.blue }]}>{t.lookingForCleaner}</T>
             </TouchableOpacity>
-            <TouchableOpacity style={[s.roleBtn, role === 'cleaner' && s.roleBtnActive]} onPress={() => setRole('cleaner')}>
+            <TouchableOpacity style={[s.roleBtn, role === 'cleaner' && s.roleBtnActive]} onPress={() => setRole('cleaner')} accessibilityRole="button" accessibilityState={{ selected: role === 'cleaner' }}>
               <T style={[s.roleLabel, role === 'cleaner' && s.roleLabelActive]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{t.cleanerLabel}</T>
               <T style={[s.roleDesc, role === 'cleaner' && { color: C.blue }]}>{t.offeringService}</T>
             </TouchableOpacity>
@@ -902,16 +932,16 @@ export default function RegisterScreen() {
           {/* שדות בסיס */}
           <View style={s.field}>
             <T style={s.label}>{t.fullNameLabel}</T>
-            <TextInput style={[s.input, missName && s.inputError]} placeholder={t.namePlaceholder} value={name} onChangeText={setName} placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
+            <TextInput style={[s.input, missName && s.inputError]} accessibilityLabel={t.fullNameLabel} placeholder={t.namePlaceholder} value={name} onChangeText={setName} placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
           </View>
           <View style={s.field}>
             <T style={s.label}>{t.emailLabel}</T>
-            <TextInput style={[s.input, missEmail && s.inputError]} placeholder="your@email.com" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
+            <TextInput style={[s.input, missEmail && s.inputError]} accessibilityLabel={t.emailLabel} placeholder="your@email.com" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
           </View>
           <View style={s.field}>
             <T style={s.label}>{t.passwordLabel}</T>
             <View style={{ position: 'relative', justifyContent: 'center' }}>
-              <TextInput style={[s.input, missPass && s.inputError, { paddingStart: 84 }]} placeholder={t.passwordHint} value={password} onChangeText={setPassword} secureTextEntry={!showPassword} placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
+              <TextInput style={[s.input, missPass && s.inputError, { paddingStart: 84 }]} accessibilityLabel={t.passwordLabel} placeholder={t.passwordHint} value={password} onChangeText={setPassword} secureTextEntry={!showPassword} placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
               <TouchableOpacity onPress={() => setShowPassword(v => !v)} style={{ position: 'absolute', start: 10, padding: 6 }} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} accessibilityLabel={showPassword ? t.a11yHidePassword : t.a11yShowPassword}>
                 <Text style={{ fontSize: 13, fontWeight: '800', color: '#185FA5' }}>{showPassword ? trNow('wordHide') : trNow('wordShow')}</Text>
               </TouchableOpacity>
@@ -922,6 +952,7 @@ export default function RegisterScreen() {
             <T style={s.label}>{t.phoneLabel} *</T>
             <TextInput
               style={[s.input, missPhone && s.inputError]}
+              accessibilityLabel={t.phoneLabel}
               placeholder="0501234567"
               value={phone}
               onChangeText={setPhone}
@@ -944,7 +975,7 @@ export default function RegisterScreen() {
               <View style={s.field}>
                 <T style={s.label}>{t.clientAddressLabel}</T>
                 <TextInput
-                  style={s.input} placeholder={t.addressPlaceholder}
+                  style={s.input} placeholder={t.addressPlaceholder} accessibilityLabel={t.clientAddressLabel}
                   value={city} onChangeText={handleCityChange}
                   placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'}
                 />
@@ -982,7 +1013,7 @@ export default function RegisterScreen() {
                     <T style={s.label}>{t.floorLabel ?? 'קומה'}</T>
                     <TextInput
                       style={[s.input, (submitAttempted && !clientFloor.trim()) && s.inputError]}
-                      placeholder={t.floorLabel ?? 'קומה'} value={clientFloor} onChangeText={setClientFloor}
+                      accessibilityLabel={t.floorLabel ?? 'קומה'} placeholder={t.floorLabel ?? 'קומה'} value={clientFloor} onChangeText={setClientFloor}
                       keyboardType="number-pad" placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'}
                     />
                   </View>
@@ -990,7 +1021,7 @@ export default function RegisterScreen() {
                     <T style={s.label}>{t.aptLabel ?? 'מספר דירה'}</T>
                     <TextInput
                       style={[s.input, (submitAttempted && !clientApt.trim()) && s.inputError]}
-                      placeholder={t.aptLabel ?? 'מספר דירה'} value={clientApt} onChangeText={setClientApt}
+                      accessibilityLabel={t.aptLabel ?? 'מספר דירה'} placeholder={t.aptLabel ?? 'מספר דירה'} value={clientApt} onChangeText={setClientApt}
                       keyboardType="number-pad" placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'}
                     />
                   </View>
@@ -1026,7 +1057,7 @@ export default function RegisterScreen() {
 
                 {/* תמונת פרופיל — חובה */}
                 <View style={s.photoPickerWrap}>
-                  <TouchableOpacity style={s.photoPickerBtn} onPress={pickCleanerPhoto}>
+                  <TouchableOpacity style={s.photoPickerBtn} onPress={pickCleanerPhoto} accessibilityRole="button" accessibilityLabel={photoB64 ? `${t.photoPickerTitle}, ${t.photoAdded}` : t.photoPickerTitle}>
                     {photoB64 ? (
                       <Image source={{ uri: photoB64 }} style={s.photoPickerImg} contentFit="cover" />
                     ) : (
@@ -1043,13 +1074,13 @@ export default function RegisterScreen() {
 
                 <View style={s.field}>
                   <T style={s.label}>{t.citizenshipLabel}</T>
-                  <TextInput style={s.input} placeholder={t.citizenshipPlaceholder} value={citizenship} onChangeText={setCitizenship} placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
+                  <TextInput style={s.input} accessibilityLabel={t.citizenshipLabel} placeholder={t.citizenshipPlaceholder} value={citizenship} onChangeText={setCitizenship} placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
                   <T style={{ fontSize: 11, color: C.sub, textAlign: 'right', marginTop: 4 }}>{trNow('onlyMgmtSees')}</T>
                 </View>
 
                 <View style={s.field}>
                   <T style={s.label}>{t.ageLabel}</T>
-                  <TextInput style={s.input} placeholder={t.agePlaceholder} value={cleanerAge} onChangeText={setCleanerAge} keyboardType="numeric" placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
+                  <TextInput style={s.input} accessibilityLabel={t.ageLabel} placeholder={t.agePlaceholder} value={cleanerAge} onChangeText={setCleanerAge} keyboardType="numeric" placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
                   <T style={{ fontSize: 11, color: C.sub, textAlign: 'right', marginTop: 4 }}>{trNow('onlyMgmtSees')}</T>
                 </View>
 
@@ -1058,11 +1089,13 @@ export default function RegisterScreen() {
                   <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
                     <TouchableOpacity
                       style={[s.pill, isMobile && s.pillActive, { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12 }]}
+                      accessibilityRole="button" accessibilityState={{ selected: isMobile }}
                       onPress={() => setIsMobile(true)}>
                       <T style={[s.pillText, isMobile && s.pillTextActive, { textAlign: 'center' }]}>{t.mobileYes}</T>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={[s.pill, !isMobile && s.pillActive, { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12 }]}
+                      accessibilityRole="button" accessibilityState={{ selected: !isMobile }}
                       onPress={() => setIsMobile(false)}>
                       <T style={[s.pillText, !isMobile && s.pillTextActive, { textAlign: 'center' }]}>{t.mobileNo}</T>
                     </TouchableOpacity>
@@ -1072,12 +1105,12 @@ export default function RegisterScreen() {
                 <View style={s.field}>
                   <T style={s.label}>{t.cleanerAddressLabel} *</T>
                   {/* מנקה — רק עיר ורחוב, ללא קומה/מספר דירה */}
-                  <TextInput style={[s.input, missAddr && s.inputError]} placeholder={t.cleanerAddressPlaceholder} value={cleanerAddress} onChangeText={setCleanerAddress} placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
+                  <TextInput style={[s.input, missAddr && s.inputError]} accessibilityLabel={t.cleanerAddressLabel} placeholder={t.cleanerAddressPlaceholder} value={cleanerAddress} onChangeText={setCleanerAddress} placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
                 </View>
                 {askTown && (addrGap === 'town' || !!homeTownField) && (
                   <View style={s.field}>
                     <T style={s.label}>{(t as any).homeTownLabel} *</T>
-                    <TextInput style={[s.input, addrGap === 'town' && s.inputError]} placeholder={(t as any).homeTownLabel} value={homeTownField} onChangeText={setHomeTownField} placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
+                    <TextInput style={[s.input, addrGap === 'town' && s.inputError]} accessibilityLabel={(t as any).homeTownLabel} placeholder={(t as any).homeTownLabel} value={homeTownField} onChangeText={setHomeTownField} placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
                   </View>
                 )}
 
@@ -1093,6 +1126,7 @@ export default function RegisterScreen() {
                       <TouchableOpacity
                         key={km}
                         style={[s.pill, maxDistance === km && s.pillActive, { paddingVertical: 10, paddingHorizontal: 14 }]}
+                        accessibilityRole="button" accessibilityState={{ selected: maxDistance === km }}
                         onPress={() => setMaxDistance(km)}
                       >
                         <T style={[s.pillText, maxDistance === km && s.pillTextActive]}>
@@ -1114,6 +1148,7 @@ export default function RegisterScreen() {
                   </View>
                   <TextInput
                     style={[s.input, { height: 90, textAlignVertical: 'top' }, bio.trim().split(/\s+/).filter(Boolean).length > 30 && { borderColor: C.error }]}
+                    accessibilityLabel={t.bioLabel}
                     placeholder={`${t.bioPlaceholder} (${t.bioWordLimitHint})`}
                     value={bio}
                     onChangeText={v => {
@@ -1137,11 +1172,13 @@ export default function RegisterScreen() {
                   <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
                     <TouchableOpacity
                       style={[s.pill, bringSupplies && s.pillActive, { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12 }]}
+                      accessibilityRole="button" accessibilityState={{ selected: bringSupplies }}
                       onPress={() => setBringSupplies(true)}>
                       <T style={[s.pillText, bringSupplies && s.pillTextActive, { textAlign: 'center' }]}>{t.suppliesCleaner}</T>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={[s.pill, !bringSupplies && s.pillActive, { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12 }]}
+                      accessibilityRole="button" accessibilityState={{ selected: !bringSupplies }}
                       onPress={() => setBringSupplies(false)}>
                       <T style={[s.pillText, !bringSupplies && s.pillTextActive, { textAlign: 'center' }]}>{t.suppliesClient}</T>
                     </TouchableOpacity>
@@ -1158,6 +1195,7 @@ export default function RegisterScreen() {
                         {/* כפתור בחירת שירות */}
                         <TouchableOpacity
                           style={[s.pill, active && s.pillActive, { flex: 1, alignItems: 'flex-end', paddingVertical: 12 }]}
+                          accessibilityRole="checkbox" accessibilityState={{ checked: active }}
                           onPress={() => toggleItem(types, setTypes, svc.key)}
                         >
                           <T style={[s.pillText, active && s.pillTextActive, { textAlign: 'right', fontSize: 13 }]}>{t.types[svc.key] || svc.key}</T>
@@ -1174,6 +1212,7 @@ export default function RegisterScreen() {
                           keyboardType="numeric"
                           placeholderTextColor={C.sub}
                           editable={active}
+                          accessibilityLabel={`${t.types[svc.key] || svc.key} ₪${t.perHour}`}
                         />
                         <ServiceInfoBtn serviceKey={svc.key} />
                       </View>
@@ -1202,6 +1241,7 @@ export default function RegisterScreen() {
                         {/* כפתור יום */}
                         <TouchableOpacity
                           style={[s.availDayBtn, info.active && s.availDayBtnActive]}
+                          accessibilityRole="checkbox" accessibilityState={{ checked: info.active }}
                           onPress={() => toggleDay(day)}
                         >
                           <T style={[s.availDayText, info.active && s.availDayTextActive]}>{dayLabel}</T>
@@ -1214,6 +1254,7 @@ export default function RegisterScreen() {
                               <T style={s.availTimeLabel}>{t.availFromShort}</T>
                               <TextInput
                                 style={s.availTimeInput}
+                                accessibilityLabel={`${dayLabel} ${t.availFromShort}`}
                                 value={String(info.start)}
                                 onChangeText={v => {
                                   const n = parseInt(v) || 0;
@@ -1228,6 +1269,7 @@ export default function RegisterScreen() {
                             <View style={s.availTimeGroup}>
                               <TextInput
                                 style={s.availTimeInput}
+                                accessibilityLabel={`${dayLabel} ${t.availUntilShort}`}
                                 value={String(info.end)}
                                 onChangeText={v => {
                                   const n = parseInt(v) || 0;
@@ -1299,7 +1341,7 @@ export default function RegisterScreen() {
           </TouchableOpacity>
         </ScrollView>
 
-      </KeyboardAvoidingView>
+      </View>
       <TermsModal visible={showTerms} onClose={() => setShowTerms(false)} closeLabel={t.closeBtn} title={t.termsLinkLabel} terms={TERMS_BY_LANG[lang] ?? TERMS_BY_LANG.he} />
     </SafeAreaView>
   );

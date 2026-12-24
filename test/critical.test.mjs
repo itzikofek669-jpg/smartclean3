@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import ts from 'typescript';
 import { cut, miniReact } from './miniReact.mjs';
@@ -2694,4 +2694,66 @@ test('providers of one town get a pin each, for everybody, and the map goes to t
     assert.deepEqual([town[1].lat, town[1].lng], [HAIFA_AT.lat, HAIFA_AT.lng], 'and she stays where she is');
   }
   assert.match(HOME_SRC, /return pins\.filter\(\(c: any\) =>/, 'the map draws these');
+});
+
+// ── Screen readers, the keyboard and Android's Back (24.12.2026) ─────────────
+/** Every opening tag `<name …>` in the app's screens and windows, with where it is. The management's own screens are not among them. */
+const openings = (name) => ['app', 'lib'].flatMap((dir) => readdirSync(new URL(`../${dir}/`, import.meta.url)).filter((f) => f.endsWith('.tsx') && !/admin/i.test(f)).flatMap((f) => {
+  const src = readFileSync(new URL(`../${dir}/${f}`, import.meta.url), 'utf8');
+  return [...src.matchAll(new RegExp(`<${name}\\b`, 'g'))].map((m) => {
+    let i = m.index; let d = 0;
+    for (; ; i += 1) { if (src[i] === '{') d += 1; else if (src[i] === '}') d -= 1; else if (src[i] === '>' && d === 0 && src[i - 1] !== '=') break; }
+    return { tag: src.slice(m.index, i), at: `${dir}/${f}:${src.slice(0, m.index).split('\n').length}` };
+  });
+}));
+
+test('every field says its name to a screen reader, also once something is typed in it', () => {
+  const fields = openings('TextInput');
+  assert.ok(fields.length > 40, String(fields.length));
+  assert.deepEqual(fields.filter((x) => !/accessibilityLabel=/.test(x.tag)).map((x) => x.at), []);
+  // The name is not one more example: "3" and "05X" say nothing.
+  assert.deepEqual(fields.filter((x) => /accessibilityLabel="/.test(x.tag)).map((x) => x.at), []);
+});
+
+test("Android's Back closes every window: one without it held whoever opened it", () => {
+  const windows = openings('Modal');
+  assert.ok(windows.length > 20, String(windows.length));
+  assert.deepEqual(windows.filter((x) => !/onRequestClose=/.test(x.tag)).map((x) => x.at), []);
+});
+
+test('iPhone: the long forms bring the field being written above the keyboard, by one way and never by two', () => {
+  const read = (f) => readFileSync(new URL(`../app/${f}`, import.meta.url), 'utf8');
+  const scrolls = openings('ScrollView').filter((x) => /automaticallyAdjustKeyboardInsets/.test(x.tag));
+  assert.deepEqual(scrolls.map((x) => x.at.split(':')[0]).sort(), ['app/home.tsx', 'app/home.tsx', 'app/profile.tsx', 'app/profile.tsx', 'app/register.tsx'], 'the booking, the profile, the sign-up and the two reports');
+  for (const x of scrolls) assert.match(x.tag, /keyboardShouldPersistTaps="handled"/, x.at);
+  // The view around such a scroll leaves an iPhone alone; Android's is as it was.
+  for (const f of ['home.tsx', 'profile.tsx', 'register.tsx']) {
+    const src = read(f);
+    for (const m of src.matchAll(/automaticallyAdjustKeyboardInsets/g)) {
+      const before = src.slice(0, m.index);
+      const around = [...before.matchAll(/<\/?KeyboardAvoidingView[^\n]*/g)].at(-1)?.[0] ?? '';
+      if (around.startsWith('<K')) assert.match(around, /behavior=\{Platform\.OS === 'ios' \? undefined : 'padding'\}/, f);
+    }
+  }
+  assert.doesNotMatch(read('register.tsx'), /<KeyboardAvoidingView/);
+  // The urgent form keeps the view, for the button under it: its notes are scrolled to their place.
+  const home = read('home.tsx');
+  assert.match(home, /onLayout=\{e => \{ urgentNotesYRef\.current = e\.nativeEvent\.layout\.y; \}\}/);
+  assert.match(home, /setUrgentNotes\(limitWords\([^\n]*\n[^\n]*\n\s*onFocus=\{\(\) => setTimeout\(\(\) => urgentScrollRef\.current\?\.scrollTo\(\{ y: Math\.max\(0, urgentNotesYRef\.current - 8\)/);
+});
+
+// One moment without a connection, and her initials stood for her photo until the app was closed.
+test('a photo that was not reached is asked for again; one that is not there is not', async () => {
+  let answer; let asked = 0;
+  const { fetchAvatar } = loadLib('lib/photos.ts', new Proxy({
+    'firebase/firestore': { doc: (_db, _c, id) => id, getDoc: async () => { asked += 1; return answer(); }, setDoc: async () => {}, deleteDoc: async () => {} },
+  }, { has: () => true, get: (o, k) => o[k] ?? {} }));
+  answer = () => { throw new Error('offline'); };
+  assert.equal(await fetchAvatar('k1'), '');
+  answer = () => ({ exists: () => true, data: () => ({ dataUrl: 'data:image/jpeg;base64,AA' }) });
+  assert.equal(await fetchAvatar('k1'), 'data:image/jpeg;base64,AA');
+  assert.equal(await fetchAvatar('k1'), 'data:image/jpeg;base64,AA');
+  assert.equal(asked, 2, 'and the answer is kept');
+  answer = () => ({ exists: () => false });
+  assert.deepEqual([await fetchAvatar('k2'), await fetchAvatar('k2'), asked], ['', '', 3]);
 });
