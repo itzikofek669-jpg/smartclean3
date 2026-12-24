@@ -34,6 +34,7 @@
 // is worse than showing one extra.
 //
 // Kept identical between the two products — shared-files.sha256 covers it.
+import { cityFromAddress } from './cityFromAddress';
 import { allCityNames, bareText, foldText, otherTownNames, townNamed } from './cityNames';
 import { townOf } from './townName';
 
@@ -144,6 +145,8 @@ export function servicesAsked(
  * cleaner's name (a cleaner called Omer must not drag the map to the town of
  * עומר), and a name in another language counts as started only from three
  * letters ("ha", "al", "ка" begin dozens of them).
+ *
+ * An address typed whole is its town: "הרצל 5, חיפה" (decision 7).
  */
 export function resolvePlace(
   query: string,
@@ -184,7 +187,11 @@ export function resolvePlace(
       if (q.length >= 3) for (const n of more) if (n.startsWith(q) && n.length < alsoLen) { also = city; alsoLen = n.length; }
     }
   }
-  const found = partial ?? also;
+  let found = partial ?? also;
+  if (!found && allowPartial && /[,\d]/.test(query)) {
+    const of = cityFromAddress(query, table);
+    if (of && Object.prototype.hasOwnProperty.call(table, of)) found = of;
+  }
   return found ? { city: found, ...table[found] } : null;
 }
 
@@ -232,14 +239,47 @@ export function suggestTowns(text: string, known: Record<string, unknown>, limit
   return found.sort((a, b) => a.rank - b.rank).slice(0, limit).map((x) => x.city);
 }
 
+export interface SearchHint { kind: 'town' | 'name' | 'service'; label: string; key: string }
+
+/** Lines under the search box, and of each kind: names and services keep their places. */
+const HINTS = 8, TOWN_HINTS = 6, NAME_HINTS = 3, SERVICE_HINTS = 3;
+
 /**
- * Which place a client's list is measured from (24.12.2026): the one that was
- * searched, else the filter's town, else where the reader is. The app measured
- * from the phone whatever was searched: one in Eilat looking in חיפה was given the
- * providers around Haifa by who of them is nearer to Eilat.
+ * What to offer under the search box while one is typed: towns, then providers'
+ * names, then services, one function for both products (decision 7, 24.12.2026).
+ * The names come in the order they were given, and the screens give them
+ * shuffled (lib/displayOrder): three places are too few to be always the same
+ * people's.
  */
-export function listFrom(searched: Place | null | undefined, filtered: Place | null | undefined, mine: Place | null | undefined): Place | null {
-  return searched ?? filtered ?? mine ?? null;
+export function searchHints(text: string, from: {
+  /** The towns' table. */
+  known: Record<string, unknown>;
+  /** Providers' own towns that it does not hold. */
+  unlisted?: readonly string[];
+  /** The providers on the list; none on a provider's own board. */
+  names?: readonly string[];
+  /** By their Hebrew keys. */
+  services?: readonly string[];
+  /** In the screen's language. */
+  townName?: (city: string) => string;
+  serviceName?: (service: string) => string;
+}): SearchHint[] {
+  const q = normText(text);
+  if (!q) return [];
+  const hint = (kind: SearchHint['kind'], key: string, label = key): SearchHint => ({ kind, key, label: (label || key).trim() });
+  const once = (list: SearchHint[], limit: number) => list.filter((x, i) => list.findIndex((y) => y.label === x.label) === i).slice(0, limit);
+  const has = (s: string) => normText(s).includes(q) && asTyped(s, text);
+  const starts = (s: string) => Number(normText(s).startsWith(q));
+  const names = once((from.names ?? []).filter((n) => !!n && has(n)).sort((a, b) => starts(b) - starts(a)).map((n) => hint('name', n)), NAME_HINTS);
+  const serviceName = from.serviceName ?? (() => '');
+  const services = once((from.services ?? []).filter((x) => !!x && (has(x) || has(serviceName(x)))).map((x) => hint('service', x, serviceName(x))), SERVICE_HINTS);
+  const towns = once([
+    ...suggestTowns(text, from.known, 2 * TOWN_HINTS),
+    ...(from.unlisted ?? []).filter((c) => !!c && normText(c).includes(q)),
+  ].map((c) => hint('town', c, from.townName?.(c))), Math.min(TOWN_HINTS, HINTS - names.length - services.length));
+  const all = [...towns, ...names, ...services];
+  // One that is the very text typed says nothing new.
+  return all.length === 1 && all[0].label === text.trim() ? [] : all;
 }
 
 /**

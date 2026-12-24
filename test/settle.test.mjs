@@ -571,6 +571,7 @@ test('the words of a request that stands, in all seven languages', () => {
       const [other, cancel] = [way === 'bit' ? 'PayBox' : 'Bit', w.askedCancel(way)];
       assert.ok(cancel.indexOf(other) >= 0 && cancel.lastIndexOf(app) > cancel.indexOf(other), `${L}: ${cancel}`);
       // The amount, where it ends the line (in French the app), is not left alone on a second one: no plain space before it.
+      if (L === 'hi') assert.match(w.askedLine(way, 270), /\u00a0है$/, 'the last word alone on a line');
       if (L !== 'hi') assert.doesNotMatch(plain(w.askedLine(way, 270)), / (₪|dans|Bit$|PayBox$)/, `${L}: ${w.askedLine(way, 270)}`);
     }
     for (const x of [w.askedLine('bit', 270), w.askedOther, w.askedOnce('bit'), w.askedAgain('bit', 270), w.askedCancel('bit'), w.iPaid, w.iPaidCash]) assert.equal(/[\u0590-\u05FF]/.test(x), L === 'he', `${L}: ${x}`);

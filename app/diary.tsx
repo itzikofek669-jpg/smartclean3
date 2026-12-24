@@ -94,14 +94,15 @@ function kindLook(C: AppColors, it: DiaryItem) {
 
 // − and + pinned left to right in every language, like the app's other steppers.
 function Stepper({ C, value, onMinus, onPlus, compact }: { C: AppColors; value: string; onMinus: () => void; onPlus: () => void; compact?: boolean }) {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const pad = compact ? 10 : 14;
   return (
     <View style={{ flex: compact ? 1 : undefined, flexDirection: 'row', direction: 'ltr', alignItems: 'center', borderWidth: 1, borderColor: C.blueBorder, borderRadius: 12, overflow: 'hidden', backgroundColor: C.white }}>
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel="−" onPress={onMinus} style={{ paddingHorizontal: pad, paddingVertical: 10, backgroundColor: C.blueLight }}>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yDecrease')} onPress={onMinus} style={{ paddingHorizontal: pad, paddingVertical: 10, backgroundColor: C.blueLight }}>
         <T style={{ fontSize: 18, fontWeight: '900', color: C.blue, textAlign: 'center' }}>−</T>
       </TouchableOpacity>
-      <T style={{ flex: 1, textAlign: 'center', fontSize: 15, fontWeight: '800', color: C.textDark }}>{value}</T>
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel="+" onPress={onPlus} style={{ paddingHorizontal: pad, paddingVertical: 10, backgroundColor: C.blueLight }}>
+      <T accessibilityLiveRegion="polite" style={{ flex: 1, textAlign: 'center', fontSize: 15, fontWeight: '800', color: C.textDark }}>{value}</T>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yIncrease')} onPress={onPlus} style={{ paddingHorizontal: pad, paddingVertical: 10, backgroundColor: C.blueLight }}>
         <T style={{ fontSize: 18, fontWeight: '900', color: C.blue, textAlign: 'center' }}>+</T>
       </TouchableOpacity>
     </View>
@@ -373,23 +374,26 @@ export default function DiaryScreen() {
   const showsToday = view === 'month' ? sel.slice(0, 7) === today.slice(0, 7) : (span.from <= today && today <= addDays(span.from, 6));
 
   // ── What the days on screen hold ────────────────────────────────────────────
-  const shownItems = view === 'day' ? itemsOf(sel) : agenda.days.flatMap(d => d.items);
-  const chips = (() => {
-    const jobs = shownItems.filter(i => i.kind === 'app' && i.status !== 'pending');
-    const pending = shownItems.filter(i => i.kind === 'app' && i.status === 'pending').length;
+  /** What some days hold, in words: jobs, what waits for her, hours blocked. No money: it is added where it is seen. */
+  const heldIn = (days: DiaryItem[][]) => {
+    const app = days.flat().filter(i => i.kind === 'app');
+    const jobs = app.filter(i => i.status !== 'pending');
+    const pending = app.length - jobs.length;
     // Per day, overlapping blocks counted once.
-    const blocked = (view === 'day' ? [itemsOf(sel)] : agenda.days.map(d => d.items))
-      .reduce((h, items) => h + diaryCoveredMinutes(items.filter(i => i.kind === 'private')), 0) / 60;
-    const out: { key: string; text: string; bg: string; fg: string }[] = [];
-    if (jobs.length) {
-      const money = jobs.reduce((s, i) => s + (i.price ?? 0), 0);
-      const n = jobs.length === 1 ? (tt.diaryJobsOne ?? 'עבודה אחת') : String(tt.diaryJobsCount ?? '{n} עבודות').replace('{n}', String(jobs.length));
-      out.push({ key: 'jobs', text: money > 0 ? `${n} · ₪${Math.round(money).toLocaleString()}` : n, bg: C.blueLight, fg: C.textDark });
-    }
-    if (pending) out.push({ key: 'pending', text: pending === 1 ? (tt.diaryPendingOne ?? 'אחת ממתינה לאישורך') : String(tt.diaryPendingCount ?? '{n} ממתינות לאישורך').replace('{n}', String(pending)), bg: C.orangeBg, fg: '#92400E' });
-    if (blocked) out.push({ key: 'blocked', text: String(tt.diaryBlockedHours ?? '{h} חסומות').replace('{h}', hoursText(blocked)), bg: '#ECEBE6', fg: '#3F3E3A' });
-    return out;
+    const blocked = days.reduce((h, items) => h + diaryCoveredMinutes(items.filter(i => i.kind === 'private')), 0) / 60;
+    const said: { key: string; text: string; bg: string; fg: string }[] = [];
+    if (jobs.length) said.push({ key: 'jobs', text: jobs.length === 1 ? (tt.diaryJobsOne ?? 'עבודה אחת') : String(tt.diaryJobsCount ?? '{n} עבודות').replace('{n}', String(jobs.length)), bg: C.blueLight, fg: C.textDark });
+    if (pending) said.push({ key: 'pending', text: pending === 1 ? (tt.diaryPendingOne ?? 'אחת ממתינה לאישורך') : String(tt.diaryPendingCount ?? '{n} ממתינות לאישורך').replace('{n}', String(pending)), bg: C.orangeBg, fg: '#92400E' });
+    if (blocked) said.push({ key: 'blocked', text: String(tt.diaryBlockedHours ?? '{h} חסומות').replace('{h}', hoursText(blocked)), bg: '#ECEBE6', fg: '#3F3E3A' });
+    return { said, money: jobs.reduce((n, i) => n + (i.price ?? 0), 0) };
+  };
+  const chips = (() => {
+    const { said, money } = heldIn(view === 'day' ? [itemsOf(sel)] : agenda.days.map(d => d.items));
+    return said.map(c => (c.key === 'jobs' && money > 0 ? { ...c, text: `${c.text} · ₪${Math.round(money).toLocaleString()}` } : c));
   })();
+  const dayName = (d: string) => `${d === today ? `${tt.diaryToday ?? 'היום'}, ` : ''}${dayNames[weekdayOf(d)]} ${shortDate(d)}`;
+  /** A day to a screen reader: its dots are colours alone (24.12.2026). */
+  const dayAria = (d: string) => [dayName(d), ...heldIn([itemsOf(d)]).said.map(c => c.text)].join(', ');
 
   const hoursRange = (items: DiaryItem[]) => ({
     startH: Math.min(8, ...items.map(i => Math.floor(minutesOfTime(i.startTime) / 60))),
@@ -569,7 +573,7 @@ export default function DiaryScreen() {
           {days.map(d => {
             const isToday = d === today;
             return (
-              <TouchableOpacity key={d} accessibilityRole="button" accessibilityLabel={`${dayNames[weekdayOf(d)]} ${shortDate(d)}`} onPress={() => { setSel(d); setView('day'); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 4 }}>
+              <TouchableOpacity key={d} accessibilityRole="button" accessibilityLabel={dayName(d)} onPress={() => { setSel(d); setView('day'); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 4 }}>
                 <T style={{ fontSize: 11, color: C.textSub }}>{dayShort[weekdayOf(d)]}</T>
                 <View style={{ minWidth: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: isToday ? C.blue : 'transparent' }}>
                   <T style={{ fontSize: 14, fontWeight: '900', color: isToday ? '#fff' : C.textDark }}>{Number(d.slice(8))}</T>
@@ -592,7 +596,7 @@ export default function DiaryScreen() {
               const items = itemsOf(d);
               const lanes = diaryLanes(items);
               return (
-                <TouchableOpacity key={d} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={`${dayNames[weekdayOf(d)]} ${shortDate(d)}`} onPress={() => { setSel(d); setView('day'); }}
+                <TouchableOpacity key={d} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={dayAria(d)} onPress={() => { setSel(d); setView('day'); }}
                   style={{ flex: 1, borderRightWidth: 1, borderRightColor: C.grayBorder, backgroundColor: d === today ? 'rgba(24,95,165,0.05)' : 'transparent' }}>
                   {items.map((it, i) => {
                     const look = kindLook(C, it);
@@ -636,7 +640,7 @@ export default function DiaryScreen() {
             const dots = [...new Set(items.map(it => kindLook(C, it).dot))].slice(0, 3);
             const isToday = d === today;
             return (
-              <TouchableOpacity key={d} accessibilityRole="button" accessibilityLabel={`${dayNames[weekdayOf(d)]} ${shortDate(d)}`} onPress={() => { setSel(d); setView('day'); }}
+              <TouchableOpacity key={d} accessibilityRole="button" accessibilityLabel={dayAria(d)} onPress={() => { setSel(d); setView('day'); }}
                 style={{ flex: 1, alignItems: 'center', paddingVertical: 6, margin: 1, borderRadius: 10, backgroundColor: isToday ? C.blue : 'transparent', opacity: d < today ? 0.55 : 1 }}>
                 <T style={{ fontSize: 14, fontWeight: isToday ? '900' : '700', color: isToday ? '#fff' : C.textDark }}>{Number(d.slice(8))}</T>
                 <View style={{ flexDirection: 'row', gap: 2, height: 6, marginTop: 3 }}>
@@ -657,7 +661,7 @@ export default function DiaryScreen() {
         const on = d === sel;
         const dots = [...new Set(itemsOf(d).map(it => kindLook(C, it).dot))].slice(0, 3);
         return (
-          <TouchableOpacity key={d} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${dayNames[weekdayOf(d)]} ${shortDate(d)}`} onPress={() => setSel(d)}
+          <TouchableOpacity key={d} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={dayAria(d)} onPress={() => setSel(d)}
             style={{ flex: 1, alignItems: 'center', paddingVertical: 6, borderRadius: 12, backgroundColor: on ? C.blueDark : C.white, borderWidth: on ? 0 : 1, borderColor: d === today ? C.blue : C.grayBorder }}>
             <T style={{ fontSize: 11, color: on ? '#fff' : C.textSub }}>{dayShort[weekdayOf(d)]}</T>
             <T style={{ fontSize: 16, fontWeight: '900', color: on ? '#fff' : C.textDark }}>{Number(d.slice(8))}</T>
@@ -737,7 +741,7 @@ export default function DiaryScreen() {
             <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', lineHeight: 18 }}>{levelExplain(progress.next, trLang())}</T>
           )}
           <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', lineHeight: 18 }}>
-            {tt.levelExplain ?? 'הדרגה נבנית רק מעבודות שבוצעו ודורגו דרך האפליקציה. לקוחות רואים אותה בכרטיס שלך, והיא מקדמת אותך בחיפוש לפני נותני שירות בדירוג דומה.'}
+            {tt.levelExplain ?? 'הדרגה נבנית רק מעבודות שבוצעו ודורגו דרך האפליקציה. לקוחות רואים אותה בכרטיס שלך.'}
           </T>
         </View>
 

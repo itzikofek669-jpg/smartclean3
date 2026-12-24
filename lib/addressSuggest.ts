@@ -2,10 +2,10 @@
  * Addresses offered while one is being typed: the sign-up's address box and the
  * one of the booking and the urgent forms (24.12.2026).
  *
- * Photon (OpenStreetMap's data, built for typing) is asked first, as on the
- * website (src/lib/geocode.ts). Nominatim, whose rules forbid being asked at
- * every pause of the typing, only when Photon failed or found nothing, and only
- * after the typing has rested longer. Both named in the privacy policy.
+ * Photon (OpenStreetMap's data, built for typing) is asked first. Nominatim,
+ * whose rules forbid being asked at every pause of the typing, only when Photon
+ * failed or found nothing, and only after the typing has rested longer. Both
+ * named in the privacy policy.
  */
 export interface AddressOffer { main: string; secondary: string }
 

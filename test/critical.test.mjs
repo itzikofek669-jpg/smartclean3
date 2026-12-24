@@ -11,7 +11,8 @@ const bookingActionsUrl = new URL('../.tsbuild/bookingActions.mjs', import.meta.
 const bookingSlotUrl = new URL('../.tsbuild/bookingSlot.mjs', import.meta.url).href;
 import { resolveRole } from '../.tsbuild/resolveRole.mjs';
 import { mustVerifyEmail, VERIFY_REQUIRED_FROM } from '../.tsbuild/verifyRule.mjs';
-import { isAvailableNow, busyUntilNow, compareCleaners, compareJobs } from '../.tsbuild/displayOrder.mjs';
+import * as displayOrder from '../.tsbuild/displayOrder.mjs';
+const { isAvailableNow, busyUntilNow, compareCleaners, compareJobs, holdOff, holdReach, newEntry } = displayOrder;
 import { rescheduleDays, slotsExcept, firstFree, addDays, withinWorkingHours } from '../.tsbuild/reschedulePick.mjs';
 import { forwardKeeps, seriesClashes } from '../.tsbuild/recurringSeries.mjs';
 import { trNow, setTrLang, pinDirection } from '../.tsbuild/trNow.mjs';
@@ -23,12 +24,12 @@ import { readCalendarRemoval, readCalendarRemovals, extractPushData } from '../.
 import { delivered } from './calendarPhone.mjs';
 import { isUrgentRequestLive, isUrgentRequestExpired, expiryOf, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, hourOfTime, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, urgentEditContext, urgentPushPlan, urgentAlertedAfter, urgentAlertOutcome, urgentPushQuiet, israelNow, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, urgentExpiresAt, URGENT_TTL_MS } from '../.tsbuild/urgentRequest.mjs';
 import { splitFields, reconcile, pendingMove, publicCoord, privateKeysFor } from '../.tsbuild/profileFields.mjs';
-import { getDistanceKm, spreadStacked } from '../.tsbuild/jobUtils.mjs';
+import { CITY_COORDS, getCoordsForCleaner, getDistanceKm, isRegionGuess, mapGoesTo, spreadStacked } from '../.tsbuild/jobUtils.mjs';
 import { pushSilence } from '../.tsbuild/pushState.mjs';
 import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../.tsbuild/rebookList.mjs';
 import { matchJob, jobOnBoard, jobCityOf, nearestCity, filterBoard, emptyBoardReason, boardForHer } from '../.tsbuild/jobSearch.mjs';
 import { urgentForHer } from '../.tsbuild/urgentForHer.mjs';
-import { listFrom, normText, resolvePlace, textMatches, servesPlace, searchCleaners, servicesAsked } from '../.tsbuild/search.mjs';
+import { normText, resolvePlace, searchHints, textMatches, servesPlace, searchCleaners, servicesAsked } from '../.tsbuild/search.mjs';
 import { CITY_NAMES, cityNamesFor } from '../.tsbuild/cityNames.mjs';
 import { workingHoursVerdict, workDaysFromAvailability, normalizeAvailability, worksAt, bookableStarts, freeStretches, busyWindowsOn, isOnShiftNow, ringsNow } from '../.tsbuild/cleanerTraits.mjs';
 import { declinedByCleaner, claimUpdate, rejectionUpdate, rejectionReleasesToBoard, awaitsMyApproval, occupiesCleanerTime, busyWindowOf, busyFieldsOf, pendingSlotMissed, isBoardJobOfferable, pendingSlotExpired, expiryUpdate } from '../.tsbuild/bookingActions.mjs';
@@ -81,9 +82,7 @@ test('an unreadable creation time fails open, never closed', () => {
 // ── Availability ───────────────────────────────────────────────────────────
 // The bug: this was computed in two places. The app subtracted the cleaner's
 // busySlots; the website read the `available` flag alone. The same cleaner at
-// the same moment was busy in one product and available in the other — and
-// `available` is the first key compareCleaners sorts on, so the shared ordering
-// drifted with it.
+// the same moment was busy in one product and available in the other.
 
 const AT = t => new Date(t);
 const slot = (from, until) => ({ from, until });
@@ -2774,25 +2773,96 @@ const EILAT = { lat: 29.5577, lng: 34.9519 };
 const HAIFA_AT = { lat: 32.794, lng: 34.9896 };
 /** The part that puts a list in order, as the screen has it; `o` replaces what it reads. */
 function inOrder(o) {
-  const lines = cut(HOME_SRC, '    const from = listFrom(', '    filtered = withDist.map(x => x.c);\n', 'the order of the list');
-  const has = { searchPlace: null, filterPlace: null, userCoords: null, whenNoHours: new Set(), whenOn: false, myRole: 'client', cancelledWins: [], freeOnly: false, searchQ: '', searchTextHit: new Set(),
-    NEARBY_KM: 30, listFrom, getDistanceKm, compareCleaners, freeMeetsCancelled: (free) => !!free, ...o };
-  return new Function(...Object.keys(has), `${ts.transpile(lines, { target: ts.ScriptTarget.ES2022 })}\nreturn filtered;`)(...Object.values(has)).map((c) => c.id);
+  const lines = cut(HOME_SRC, '    const nearHim = ', '    filtered = [...filtered].sort(', 'the order of the list');
+  const has = { searchPlace: null, filterQ: '', userCoords: null, orderFrom: null, whenNoHours: new Set(), whenOn: false, myRole: 'client', cancelledWins: [], searchTextHit: new Set(),
+    ALL_CLEANERS: o.filtered, NEARBY_KM: 30, isRegionGuess, getDistanceKm, compareCleaners, holdOff, holdReach, servesPlace, asSearchable: (c) => c,
+    distKm: (a, b) => getDistanceKm(a.lat, a.lng, b.lat, b.lng), freeMeetsCancelled: (free) => !!free, ...o };
+  return new Function(...Object.keys(has), `${ts.transpile(lines, { target: ts.ScriptTarget.ES2022 })}\nreturn [...filtered].sort((x, y) => compareCleaners(key.get(x), key.get(y)));`)(...Object.values(has)).map((c) => c.id);
 }
+/** Whether every one of `a` stands before every one of `b`, in a hundred entries. */
+const always = (o, a, b) => { for (let i = 0; i < 100; i += 1) { newEntry(); const got = inOrder(o); if (Math.max(...a.map((id) => got.indexOf(id))) > Math.min(...b.map((id) => got.indexOf(id)))) return false; } return true; };
 
-test('a list is measured from the town that was searched, else the filter\'s, else from him', () => {
+test('a client\'s list: whoever reaches him first, and the nearest is not first for being near', () => {
   const filtered = [
-    { id: 'hadera', lat: 32.434, lng: 34.9197, available: true },   // 40 km from Haifa, and nearer to Eilat
-    { id: 'haifa', lat: 32.8, lng: 34.99, available: true },
+    { id: 'haifa', lat: 32.8, lng: 34.99, maxDistance: 10, available: true, rating: 5, reviewCount: 90, level: 'gold' },
+    { id: 'hadera', lat: 32.434, lng: 34.9197, maxDistance: 50, available: true },   // 40 km from Haifa, and travels to it
+    { id: 'eilat', lat: 29.7, lng: 34.95, maxDistance: 30, available: true },
   ];
-  assert.deepEqual(inOrder({ filtered, userCoords: EILAT }), ['hadera', 'haifa']);
-  assert.deepEqual(inOrder({ filtered, userCoords: EILAT, searchQ: 'חיפה', searchPlace: HAIFA_AT }), ['haifa', 'hadera'], 'he is in Eilat and searched חיפה');
-  assert.deepEqual(inOrder({ filtered, userCoords: EILAT, filterPlace: HAIFA_AT }), ['haifa', 'hadera'], 'and in the filter');
-  assert.deepEqual(inOrder({ filtered, userCoords: EILAT, searchPlace: { lat: 32.43, lng: 34.92 }, filterPlace: HAIFA_AT }), ['hadera', 'haifa'], 'the search before the filter');
-  // Room for the cleaning that was called off: near his own home, whatever he looks at now.
-  const free = [{ ...filtered[1], freeActive: [1] }, { id: 'north of him', lat: 29.7, lng: 34.95, available: true, freeActive: [1] },
-    { id: 'beside him', lat: 29.56, lng: 34.95, available: false, freeActive: [1] }, filtered[0]];
-  assert.deepEqual(inOrder({ filtered: free, userCoords: EILAT, searchPlace: HAIFA_AT, cancelledWins: [1] }), ['beside him', 'north of him', 'haifa', 'hadera']);
+  const haifa = { filtered, orderFrom: HAIFA_AT };
+  assert.ok(always(haifa, ['haifa', 'hadera'], ['eilat']));
+  assert.ok(!always(haifa, ['haifa'], ['hadera']), 'the gold one next to him is not always the first');
+  assert.ok(!always({ filtered }, ['haifa'], ['eilat']) && !always({ filtered }, ['eilat'], ['haifa']), 'no place: one group');
+  // A place that was searched, or a town in the filter: the list holds only who reaches it.
+  assert.ok(!always({ ...haifa, searchPlace: EILAT }, ['haifa'], ['eilat']));
+  assert.ok(!always({ ...haifa, filterQ: 'אילת' }, ['haifa'], ['eilat']));
+  // Switched off: after all who can be booked, reaching him or not.
+  assert.ok(always({ ...haifa, filtered: [{ ...filtered[0], availableFlag: false, available: false }, filtered[2]] }, ['eilat'], ['haifa']));
+  // In the middle of a job: she keeps her place, she can be booked for later.
+  assert.ok(!always({ filtered: [{ ...filtered[0], availableFlag: true, available: false }, filtered[1]] }, ['hadera'], ['haifa']));
+  // A name that was typed first; with a day chosen, whoever set no hours last.
+  assert.ok(always({ ...haifa, searchTextHit: new Set([filtered[2]]) }, ['eilat'], ['haifa', 'hadera']));
+  assert.ok(always({ filtered, whenNoHours: new Set([filtered[0]]) }, ['hadera', 'eilat'], ['haifa']));
+});
+
+test('an entry of the app: its start, and coming back after half an hour; the first list waits a moment for where he is', (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000_000 });
+  const min = (n) => ctx.mock.timers.tick(n * 60_000);
+  const { hooks, flush } = miniReact();
+  let app;
+  const { useEntry } = loadLib('lib/useEntry.ts', { react: hooks, 'react-native': { AppState: { addEventListener: (_, f) => { app = f; } } }, './displayOrder': displayOrder });
+  const lines = ts.transpile(cut(HOME_SRC, '  const coordsNow = useRef<', '[userCoords, visitor]);\n', 'the entry')
+    + cut(HOME_SRC, '  const orderFrom = visitor ?', '  }, [orderWaits, screenCovered, orderFound]);\n', 'the wait for the place'), { target: ts.ScriptTarget.ES2022 });
+  const tops = [];
+  const has = { visitor: false, myRole: 'client', screenCovered: false, userCoords: null };
+  const draw = () => flush(() => new Function(...Object.keys(has), 'useRef', 'useCallback', 'useEffect', 'useEntry', 'fixPlace', 'PLACE_WAIT_MS', 'flatListRef', `${lines}\nreturn { orderFrom, orderWaits, orderFound, orderMoved };`)(
+    ...Object.values(has), hooks.useRef, hooks.useCallback, hooks.useEffect, useEntry, displayOrder.fixPlace, displayOrder.PLACE_WAIT_MS, { current: { scrollToOffset: (o) => tops.push(o.offset) } }));
+  newEntry();
+  const entry = displayOrder.entryId();
+  assert.equal(draw().orderWaits, true, 'not the wrong order first');
+  ctx.mock.timers.tick(2400);
+  assert.equal(draw().orderWaits, true);
+  ctx.mock.timers.tick(200);
+  assert.deepEqual([draw().orderWaits, draw().orderFrom], [false, null], 'no answer: one group');
+  has.userCoords = HAIFA_AT;
+  draw().orderFound(HAIFA_AT);
+  assert.equal(draw().orderFrom, null, 'an answer after that moves nobody');
+  draw().orderMoved(HAIFA_AT);
+  assert.deepEqual(draw().orderFrom, HAIFA_AT, 'the location button does');
+  // A permission window, a call of ten minutes, and the clock running with the app in front: the same entry.
+  app('inactive'); min(40); app('active');
+  app('background'); min(29); app('inactive'); app('active');
+  min(300); app('inactive'); app('active');
+  draw();
+  assert.deepEqual([displayOrder.entryId(), tops], [entry, []]);
+  has.userCoords = EILAT;
+  draw();
+  app('background'); min(31); app('active');
+  assert.deepEqual(draw().orderFrom, EILAT, 'where he is is known: no wait');
+  assert.deepEqual([displayOrder.entryId(), tops], [entry + 1, [0]], 'and the list starts from its top');
+  // A visitor, and a provider, never wait.
+  newEntry();
+  for (const o of [{ visitor: true }, { visitor: false, myRole: 'cleaner' }]) assert.equal((Object.assign(has, o), draw()).orderWaits, false);
+  // While it waits, the circle stands in the place of the list.
+  assert.match(HOME_SRC, /data=\{myRole === 'cleaner' \? jobBoard : orderWaits \? \[\] : filtered\}/);
+  assert.match(HOME_SRC, /: orderWaits \|\| \(visitor && pub\.loading && pub\.cleaners\.length === 0\)\n\s+\? <ActivityIndicator/);
+});
+
+test('room for the cleaning that was called off: near his own home, whatever he looks at now', () => {
+  const filtered = [
+    { id: 'haifa', lat: 32.8, lng: 34.99, available: true, freeActive: [1] },
+    { id: 'north of him', lat: 29.7, lng: 34.95, available: true, freeActive: [1] },
+    { id: 'beside him', lat: 29.56, lng: 34.95, available: false, freeActive: [1] },
+    { id: 'hadera', lat: 32.434, lng: 34.9197, available: true },
+  ];
+  const o = { filtered, userCoords: EILAT, cancelledWins: [1] };
+  assert.ok(always(o, ['beside him', 'north of him'], ['haifa', 'hadera']));
+  assert.ok(always({ ...o, searchPlace: HAIFA_AT }, ['beside him', 'north of him'], ['haifa', 'hadera']));
+  assert.ok(!always({ ...o, whenOn: true }, ['north of him'], ['haifa']), 'another day was chosen');
+  // Placed only by the middle of her region: that is no place, and no rescue.
+  const guess = { id: 'somewhere', ...getCoordsForCleaner({ region: 'haifa' }), available: true, freeActive: [1] };
+  assert.ok(isRegionGuess(guess));
+  assert.ok(!always({ filtered: [guess, filtered[3]], userCoords: { lat: guess.lat, lng: guess.lng }, cancelledWins: [1] }, ['somewhere'], ['hadera']));
+  assert.ok(always({ filtered: [{ ...guess, lat: guess.lat + 0.05 }, filtered[3]], userCoords: { lat: guess.lat, lng: guess.lng }, cancelledWins: [1] }, ['somewhere'], ['hadera']));
 });
 
 test('a town the table does not list is asked for when the list came out empty, once, after a pause', async () => {
@@ -2800,7 +2870,7 @@ test('a town the table does not list is asked for when the list came out empty, 
   const run = (o) => {
     const { hooks, flush } = miniReact();
     const asked = [], waits = [], moved = [];
-    const has = { myRole: 'client', whenLate: false, filtered: [], ALL_CLEANERS: [{}], searchPlace: null, nameHit: false, searchQ: '', filterPlace: null, filterQ: '', MAP_HEADERS: { 'User-Agent': 'x' }, ...o };
+    const has = { myRole: 'client', whenLate: false, filtered: [], ALL_CLEANERS: [{}], searchPlace: null, nameHit: false, notPlace: '', searchQ: '', filterPlace: null, filterQ: '', MAP_HEADERS: { 'User-Agent': 'x' }, ...o };
     const screen = () => new Function(...Object.keys(has), 'useEffect', 'findTownPoint', 'setTownsIn', 'mapRef', 'setTimeout', 'clearTimeout', lines)(
       ...Object.values(has), hooks.useEffect, async (name, headers) => { asked.push([name, headers]); return o.found ?? null; }, (f) => { has.townsIn = f(0); },
       { current: { animateToRegion: (r) => moved.push(r.latitude) } }, (f, ms) => { waits.push([f, ms]); return waits.length - 1; }, (i) => { waits[i] = null; });
@@ -2818,14 +2888,14 @@ test('a town the table does not list is asked for when the list came out empty, 
   await on.pause();
   assert.deepEqual(on.asked.map((x) => x[0]), ['מושב כרמיה']);
   assert.deepEqual([on.has.townsIn, on.moved], [undefined, []], 'not found: the empty list and its reasons stay');
-  for (const [why, o] of [['somebody is on the list', { filtered: [{}] }], ['a town that is known', { searchPlace: HAIFA_AT }], ['a provider by that name', { nameHit: true }],
+  for (const [why, o] of [['somebody is on the list', { filtered: [{}] }], ['a town that is known', { searchPlace: HAIFA_AT }], ['a provider by that name', { nameHit: true }], ['a service that was picked', { notPlace: 'כרמיה' }],
     ['the providers are not here yet', { ALL_CLEANERS: [] }], ['her own board', { myRole: 'cleaner' }]]) {
     const no = run({ searchQ: 'כרמיה', ...o });
     no.draw(); await no.pause();
     assert.deepEqual(no.asked, [], why);
   }
   // Used where the table's town is, in the search and in the filter; never over a provider's name.
-  assert.match(HOME_SRC, /const searchPlace = searchPlaceOf\(searchQ, lang, cityNameOf, !nameHit\) \?\? \(nameHit \? null : townPoint\(searchQ\)\);/);
+  assert.match(HOME_SRC, /const searchPlace = searchQ === notPlace \? null : searchPlaceOf\(searchQ, lang, cityNameOf, !nameHit\) \?\? \(nameHit \? null : townPoint\(searchQ\)\);/);
   assert.match(HOME_SRC, /const filterPlace = filterQ \? resolvePlace\(filterQ, CITY_COORDS, cityNameOf, true\) \?\? townPoint\(filterQ\) : null;\s+if \(filterQ\) filtered = searchCleaners\(filtered, filterQ, filterPlace,/);
 });
 
@@ -2882,8 +2952,8 @@ test('providers of one town get a pin each, for everybody, and the map goes to t
 });
 
 // ── Screen readers, the keyboard and Android's Back (24.12.2026) ─────────────
-/** Every opening tag `<name …>` in the app's screens and windows, with where it is. The management's own screens are not among them. */
-const openings = (name) => ['app', 'lib'].flatMap((dir) => readdirSync(new URL(`../${dir}/`, import.meta.url)).filter((f) => f.endsWith('.tsx') && !/admin/i.test(f)).flatMap((f) => {
+/** Every opening tag `<name …>` in the app's screens and windows, with where it is. */
+const openings = (name) => ['app', 'lib'].flatMap((dir) => readdirSync(new URL(`../${dir}/`, import.meta.url)).filter((f) => f.endsWith('.tsx')).flatMap((f) => {
   const src = readFileSync(new URL(`../${dir}/${f}`, import.meta.url), 'utf8');
   return [...src.matchAll(new RegExp(`<${name}\\b`, 'g'))].map((m) => {
     let i = m.index; let d = 0;
@@ -2896,8 +2966,8 @@ test('every field says its name to a screen reader, also once something is typed
   const fields = openings('TextInput');
   assert.ok(fields.length > 40, String(fields.length));
   assert.deepEqual(fields.filter((x) => !/accessibilityLabel=/.test(x.tag)).map((x) => x.at), []);
-  // The name is not one more example: "3" and "05X" say nothing.
-  assert.deepEqual(fields.filter((x) => /accessibilityLabel="/.test(x.tag)).map((x) => x.at), []);
+  // The name is not one more example: "3" and "05X" say nothing. (The management's screens are in Hebrew alone.)
+  assert.deepEqual(fields.filter((x) => /accessibilityLabel="/.test(x.tag) && !/admin/i.test(x.at)).map((x) => x.at), []);
 });
 
 test("Android's Back closes every window: one without it held whoever opened it", () => {
@@ -2941,4 +3011,78 @@ test('a photo that was not reached is asked for again; one that is not there is 
   assert.equal(asked, 2, 'and the answer is kept');
   answer = () => ({ exists: () => false });
   assert.deepEqual([await fetchAvatar('k2'), await fetchAvatar('k2'), asked], ['', '', 3]);
+});
+
+test('the lines under the search box: towns, providers and services, each kind with its place kept', () => {
+  const known = Object.fromEntries(['חיפה', 'חולון', 'חדרה', 'חריש', 'חצור', 'חורפיש', 'חספין', 'עומר'].map((c) => [c, HAIFA_AT]));
+  const has = (text, o) => searchHints(text, { known, ...o }).map((h) => `${h.kind} ${h.label}`);
+  const names = ['נחמה', 'חנה', 'רחל', 'חיים', 'חגית'], services = ['ניקיון רגיל', 'חלונות', 'ניקוי חלונות', 'חדר מדרגות', 'מחסן'];
+  // One letter and seven towns: there is still room for a person and for a service.
+  const all = has('ח', { names, services });
+  assert.deepEqual(all.slice(2), ['name חנה', 'name חיים', 'name חגית', 'service חלונות', 'service ניקוי חלונות', 'service חדר מדרגות'], 'who starts with it first, in the order they were given');
+  assert.equal(all.length, 8);
+  assert.ok(all.slice(0, 2).every((x) => x.startsWith('town ')));
+  assert.equal(has('ח', {}).length, 6, 'towns alone: six');
+  assert.deepEqual(has('ח', { services }).filter((x) => x.startsWith('name')), [], 'nobody is named unless names were given');
+  // The names come as they were given, whoever that puts first.
+  assert.deepEqual(has('חגית', { names: ['חגית ב', 'חגית א'] }), ['name חגית ב', 'name חגית א']);
+  // In the screen's language, found by either name.
+  const en = { known, services, serviceName: (x) => ({ חלונות: 'Windows' })[x] ?? '', townName: (c) => ({ חיפה: 'Haifa' })[c] ?? c };
+  assert.deepEqual(searchHints('wind', en), [{ kind: 'service', key: 'חלונות', label: 'Windows' }]);
+  assert.deepEqual(searchHints('haif', en), [{ kind: 'town', key: 'חיפה', label: 'Haifa' }]);
+  // A town of a provider that the table does not hold; the same label once.
+  assert.deepEqual(has('כרמ', { unlisted: ['כרמיה', 'כרמיה'] }), ['town כרמיה']);
+  // The very text typed, alone, is not offered; a name that is also a town is asked which.
+  assert.deepEqual(has('חגית', { names }), []);
+  assert.deepEqual(has('עומר', { names: ['עומר'] }), ['town עומר', 'name עומר']);
+  // A person called איילת is not every town spelled nearly so.
+  assert.deepEqual(has('איילת', { names: ['אילת כהן', 'איילת לוי'] }), ['name איילת לוי']);
+  assert.deepEqual(has('  ', { names, services }), []);
+});
+
+test('the map goes to the town that was typed, whoever stands first on the list, and nowhere for a person\'s name', () => {
+  const RAMAT_YISHAI = { city: 'רמת ישי', lat: 32.7, lng: 35.17 }, PARDES = { city: 'פרדס חנה-כרכור', lat: 32.471, lng: 34.968 };
+  const ramat = resolvePlace('רמת', CITY_COORDS);
+  assert.equal(ramat.city, 'רמת גן');
+  const at = { lat: ramat.lat, lng: ramat.lng };
+  for (const list of [[], [RAMAT_YISHAI], [PARDES, RAMAT_YISHAI]]) assert.deepEqual(mapGoesTo('רמת', ramat, false, list), at);
+  assert.deepEqual(mapGoesTo('עומר', ramat, true, []), at, 'a name that is a town\'s in full: the town the list shows as well');
+  assert.equal(mapGoesTo('חנה', null, true, [PARDES]), null, 'חנה is on the list: the map stays');
+  // A town the table does not hold: whoever lives there says where it is.
+  const village = { city: 'מושב כרמיה', lat: 31.6, lng: 34.54 };
+  assert.deepEqual(mapGoesTo('כרמיה', null, false, [PARDES, village]), { lat: 31.6, lng: 34.54 });
+  assert.deepEqual(mapGoesTo('karm', null, false, [village], () => 'Karmia'), { lat: 31.6, lng: 34.54 });
+  assert.equal(mapGoesTo('כ', null, false, [village]), null);
+  assert.equal(mapGoesTo('כרמיה', null, false, [{ city: 'כרמיה' }]), null);
+  assert.match(HOME_SRC, /const at = mapGoesTo\(search, searchPlace, nameHit \|\| searchQ === notPlace, filtered, c => cityOf\(t, c\)\);/);
+});
+
+test('the search box: a client is offered providers in the shuffled order of the entry, a provider nobody; what was picked as a person is no town', () => {
+  const lines = ts.transpile(cut(HOME_SRC, '    const shuffled = myRole', '    setSearchSugg(combined);\n', 'the lines under the box'), { target: ts.ScriptTarget.ES2022 });
+  const people = Array.from({ length: 9 }, (_, i) => ({ id: `p${i}`, name: `חן ${i}`, city: i ? 'חיפה' : 'מושב חן', types: ['חלונות'] }));
+  const offered = (text, o = {}) => {
+    let got;
+    const has = { text, myRole: 'client', ALL_CLEANERS: people, rotationRank: displayOrder.rotationRank, searchHints, CITY_COORDS: { חיפה: HAIFA_AT, חדרה: EILAT }, townShown: (c) => c, ALL_SERVICE_TYPES: [{ key: 'חלונות' }, { key: 'ניקיון רגיל' }],
+      cityOf: (_, c) => c, t: { types: { 'ניקיון רגיל': 'Regular' } }, setSearchSugg: (x) => { got = x; }, ...o };
+    new Function(...Object.keys(has), lines)(...Object.values(has));
+    return got.map((x) => `${x.kind} ${x.label}`);
+  };
+  const firsts = new Set();
+  for (let i = 0; i < 60; i += 1) { newEntry(); const got = offered('חן'); assert.equal(got.length, 4); assert.equal(got[0], 'town מושב חן'); firsts.add(got[1]); }
+  assert.ok(firsts.size >= 7, `only ${firsts.size} of nine were ever first`);
+  assert.deepEqual(offered('חן', { myRole: 'cleaner', ALL_CLEANERS: [{ id: 'me', name: 'חן', city: 'חיפה' }] }), [], 'nor herself');
+  assert.deepEqual(offered('regu', { myRole: 'cleaner', ALL_CLEANERS: [] }), ['service Regular']);
+  assert.deepEqual(offered('ח').map((x) => x.split(' ')[0]), ['town', 'town', 'town', 'name', 'name', 'name', 'service']);
+  assert.match(HOME_SRC, /setSearch\(item\.label\); setNotPlace\(item\.kind === 'town' \? '' : item\.label\);/);
+});
+
+test('an address typed whole is its town, and a street alone is no place', () => {
+  const at = { חיפה: HAIFA_AT, 'תל אביב': HAIFA_AT };
+  assert.equal(resolvePlace('הרצל 5, חיפה', at)?.city, 'חיפה');
+  assert.equal(resolvePlace('דיזנגוף 100 תל אביב', at)?.city, 'תל אביב');
+  assert.equal(resolvePlace('הרצל 5', at), null);
+  assert.equal(resolvePlace('הרצל חיפה', at), null, 'neither a comma nor a number: it may be a person');
+  assert.equal(resolvePlace('הרצל 5, חיפה', at, undefined, false), null, 'when it is a provider\'s name');
+  // The text only somewhere inside a town's name names no town: חנה is a person (24.12.2026).
+  assert.equal(resolvePlace('חנה', { 'פרדס חנה-כרכור': HAIFA_AT }), null);
 });

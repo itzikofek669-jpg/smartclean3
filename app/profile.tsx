@@ -584,7 +584,7 @@ export default function ProfileScreen() {
     ]);
   };
   const { tab, requestId, section, acceptReqId, confirmBookingId, openBookingId, edit } = useLocalSearchParams<{ tab?: string; requestId?: string; section?: string; acceptReqId?: string; confirmBookingId?: string; openBookingId?: string; edit?: string }>();
-  const { t, lang, setLang, flipSide, isRTL } = useLanguage();
+  const { t, lang, setLang, flipSide, isRTL, highContrast } = useLanguage();
   // Blocked by the management: nothing that will be refused is offered here (lib/useBlocked).
   const blocked = useBlocked();
   const C = useAppColors();
@@ -719,6 +719,8 @@ export default function ProfileScreen() {
   const handleAddAddr = async () => {
     const trimmed = newAddrInput.trim();
     if (!trimmed || trimmed.length < 5) return Alert.alert(t.error, t.addressTooShort);
+    // A street needs its house number, as on the website and in the forms (24.12.2026).
+    if (!/\d/.test(trimmed)) return Alert.alert(t.error, t.addressNoNumber);
     if (savedAddrs.length >= 5) return Alert.alert('', t.maxAddressesReached);
     const exists = savedAddrs.find(a => a.address === trimmed);
     if (exists) { setNewAddrInput(''); return; }
@@ -1142,11 +1144,6 @@ export default function ProfileScreen() {
   const [reportDesc,    setReportDesc]    = useState('');
   const [reportSending, setReportSending] = useState(false);
 
-  // The support address, the one the terms give for reports (1.5, 15.5) —
-  // not a private one: every report opened the user's mail app addressed to
-  // the owner's own inbox (review 20.12.2026).
-  const ADMIN_EMAIL = 'cleantouchapp@gmail.com';
-
   const handleSendReport = async () => {
     if (!reportDesc.trim()) return;
     setReportSending(true);
@@ -1162,14 +1159,6 @@ export default function ProfileScreen() {
       }));
       // The admins are told that one is waiting (24.12.2026).
       void notify({ event: 'report_filed', reportId: sent.id });
-
-      // שליחת אימייל לאדמין
-      const typeLabel = reportType === 'bug' ? 'באג' : reportType === 'cleaner' ? 'דיווח על נותן שירות' : 'דיווח על לקוח';
-      const subject = encodeURIComponent(`דיווח חדש — ${typeLabel}`);
-      const body = encodeURIComponent(
-        `סוג: ${typeLabel}\nיעד: ${reportTarget.trim() || 'לא צוין'}\nתיאור: ${reportDesc.trim()}\n\nמשתמש: ${uid}\nתאריך: ${new Date().toLocaleString(LOCALE_MAP[lang] || 'he-IL')}`
-      );
-      Linking.openURL(`mailto:${ADMIN_EMAIL}?subject=${subject}&body=${body}`).catch(() => {});
 
       Alert.alert('', t.reportSuccess);
       setReportOpen(false);
@@ -3429,7 +3418,7 @@ export default function ProfileScreen() {
               {b.startedAt && b.finishedAt && !stampEarly(b, b.startedAt) && (
                 <View style={[s.timeChip, { backgroundColor: C.greenBg }]}>
                   <T style={s.timeChipLabel}>{t.durationLabel}</T>
-                  <T style={[s.timeChipVal, { color: C.green }]}>{calcDuration(b.startedAt, b.finishedAt)}</T>
+                  <T style={[s.timeChipVal, { color: C.greenText }]}>{calcDuration(b.startedAt, b.finishedAt)}</T>
                 </View>
               )}
             </View>
@@ -3493,10 +3482,11 @@ export default function ProfileScreen() {
           )}
           {/* The stars the client gave, after what was said of the money, as on the website. */}
           {!forCleaner && Number(b.cleanerRating) > 0 && (
-            <View style={s.ratedRow}>
+            <View style={s.ratedRow} accessible accessibilityLabel={`${t.ratedLabel}: ★ ${Number(b.cleanerRating)}`}>
               <T style={s.ratedLabel}>{t.ratedLabel}: </T>
+              {/* High contrast: the empty ones as outlines, as on the home screen — by colour alone all five looked full. */}
               {[1,2,3,4,5].map(i => (
-                <T key={i} style={{ color: i <= b.cleanerRating ? C.gold : C.blueBorder, fontSize: 14 }}>★</T>
+                <T key={i} style={{ color: i <= b.cleanerRating ? C.gold : C.blueBorder, fontSize: 14 }}>{highContrast && i > Number(b.cleanerRating) ? '☆' : '★'}</T>
               ))}
             </View>
           )}
@@ -3568,7 +3558,7 @@ export default function ProfileScreen() {
             )}
 
             {/* ─── הזמנה שממתינה להחלטה שלי — קודם מאשרים ─── */}
-            {forCleaner && !blocked && awaitsMyApproval(b, uid) && cardBtn(t.approveBookingBtn, () => setPendingConfirmBooking(b), { backgroundColor: '#16A34A' })}
+            {forCleaner && !blocked && awaitsMyApproval(b, uid) && cardBtn(t.approveBookingBtn, () => setPendingConfirmBooking(b), { backgroundColor: C.greenText })}
 
             {/* Cleaner action buttons — רק אחרי אישור.
                 "בדרך" ו"התחל ניקיון" כתבו onway/active ישירות מ-pending, כלומר
@@ -3598,7 +3588,7 @@ export default function ProfileScreen() {
                   ],
                 );
               },
-              notYet ? s.cardBtnNotYet : { backgroundColor: C.green }, notYet ? s.cardBtnNotYetText : undefined, notYet,
+              notYet ? s.cardBtnNotYet : { backgroundColor: C.greenText }, notYet ? s.cardBtnNotYetText : undefined, notYet,
             )}
             {/* The short label, as on the site: the long one takes two lines at this size.
                 "Not started", and not "cancel", which reads as calling the job off (24.12.2026). */}
@@ -3953,7 +3943,7 @@ export default function ProfileScreen() {
                   return (
                 <View style={{ flexDirection: 'row-reverse', gap: 10, paddingHorizontal: 12, paddingTop: 10, paddingBottom: keyboardOpen ? 8 : insets.bottom + 10, backgroundColor: C.white, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
                   {!blocked && <TouchableOpacity
-                    style={{ ...BTN, flex: 1, backgroundColor: '#16A34A' }}
+                    style={{ ...BTN, flex: 1, backgroundColor: C.greenText }}
                     onPress={() => handleConfirmBooking(pendingConfirmBooking)}
                   >
                     <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>
@@ -4331,7 +4321,7 @@ export default function ProfileScreen() {
               <View style={{ backgroundColor: hasPushToken ? '#ECFDF5' : '#FEF2F2', borderRadius: 16, borderWidth: 1.5, borderColor: hasPushToken ? '#6EE7B7' : '#FCA5A5', padding: 14, marginBottom: 16 }}>
                 <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                   <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark }}>{t.notifSectionTitle}</T>
-                  <T style={{ fontSize: 13, fontWeight: '800', color: hasPushToken ? '#059669' : '#DC2626' }}>{hasPushToken ? t.notifStatusOn : t.notifStatusOff}</T>
+                  <T style={{ fontSize: 13, fontWeight: '800', color: hasPushToken ? C.greenText : '#DC2626' }}>{hasPushToken ? t.notifStatusOn : t.notifStatusOff}</T>
                 </View>
                 <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', marginBottom: 4 }}>{t.notifHint}</T>
                 {/* Off still lets a cancelled booking through (30.11.2026). */}
@@ -4339,7 +4329,7 @@ export default function ProfileScreen() {
                 {/* Two buttons, on and off (Ofek, 29.11.2026): the one in force is
                     filled, the other is the one to press. */}
                 <SegPair
-                  first={{ label: (t as any).notifOnBtn ?? 'הפעלה', on: hasPushToken === true, color: '#10B981' }}
+                  first={{ label: (t as any).notifOnBtn ?? 'הפעלה', on: hasPushToken === true, color: C.greenText }}
                   second={{ label: (t as any).notifOffBtn ?? 'כיבוי', on: hasPushToken === false, color: '#EF4444' }}
                   busy={pushToggleLoading}
                   onPress={(first) => { if (first !== hasPushToken) handleTogglePush(); }}
@@ -4350,11 +4340,11 @@ export default function ProfileScreen() {
                   <View style={{ height: 1, backgroundColor: hasPushToken ? '#A7F3D0' : '#FECACA', marginVertical: 12 }} />
                   <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                     <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, flexShrink: 1, textAlign: 'right' }}>{(t as any).offHoursTitle}</T>
-                    <T style={{ fontSize: 13, fontWeight: '800', color: pushOffHours ? '#059669' : '#475569' }}>{pushOffHours ? (t as any).offHoursOn : (t as any).offHoursOff}</T>
+                    <T style={{ fontSize: 13, fontWeight: '800', color: pushOffHours ? C.greenText : '#475569' }}>{pushOffHours ? (t as any).offHoursOn : (t as any).offHoursOff}</T>
                   </View>
                   <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', marginBottom: 12, lineHeight: 18 }}>{(t as any).offHoursHint}</T>
                   <SegPair
-                    first={{ label: (t as any).offHoursAllow ?? 'אישור', on: pushOffHours === true, color: '#10B981' }}
+                    first={{ label: (t as any).offHoursAllow ?? 'אישור', on: pushOffHours === true, color: C.greenText }}
                     second={{ label: (t as any).offHoursDeny ?? 'ביטול', on: pushOffHours === false, color: '#475569' }}
                     busy={offHoursSaving}
                     onPress={(first) => setOffHours(first)}
@@ -4369,7 +4359,7 @@ export default function ProfileScreen() {
                 <View style={{ height: 1, backgroundColor: hasPushToken ? '#A7F3D0' : '#FECACA', marginVertical: 12 }} />
                 <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                   <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark }}>{(t as any).calSectionTitle ?? 'סנכרון עם היומן'}</T>
-                  <T style={{ fontSize: 13, fontWeight: '800', color: calGranted ? '#059669' : '#DC2626' }}>
+                  <T style={{ fontSize: 13, fontWeight: '800', color: calGranted ? C.greenText : '#DC2626' }}>
                     {calGranted ? ((t as any).notifStatusOn ?? 'מופעל') : ((t as any).notifStatusOff ?? 'כבוי')}
                   </T>
                 </View>
@@ -4380,7 +4370,7 @@ export default function ProfileScreen() {
                   <TouchableOpacity
                     onPress={handleEnableCalendar}
                     disabled={calToggleLoading}
-                    style={{ ...BTN, backgroundColor: '#10B981', opacity: calToggleLoading ? 0.6 : 1 }}
+                    style={{ ...BTN, backgroundColor: C.greenText, opacity: calToggleLoading ? 0.6 : 1 }}
                   >
                     {calToggleLoading
                       ? <ActivityIndicator size="small" color="#fff" />
@@ -4427,7 +4417,7 @@ export default function ProfileScreen() {
                           <T style={{ fontSize: 16, fontWeight: '900', color: '#4C1D95' }}>{t.urgentCardTitle}</T>
                           <View style={{ alignItems: 'flex-end', gap: 2 }}>
                             <T style={{ fontSize: 11, color: '#6D28D9', fontWeight: '700' }}>{durationText(expiresIn)}</T>
-                            {receivedAt ? <T style={{ fontSize: 10, color: '#9CA3AF' }}>{t.receivedAtLabel}{receivedAt}</T> : null}
+                            {receivedAt ? <T style={{ fontSize: 10, color: '#475569' }}>{t.receivedAtLabel}{receivedAt}</T> : null}
                           </View>
                         </View>
                         <T style={{ fontSize: 14, color: C.textDark, fontWeight: '700' }}>{req.clientName || t.clientWord}</T>
@@ -4445,7 +4435,7 @@ export default function ProfileScreen() {
                           {req.paymentMethod === 'cash' ? t.payCash : req.paymentMethod === 'bit' ? t.payBit : req.paymentMethod === 'paybox' ? t.payPaybox : req.paymentMethod === 'bank' ? t.payBank : req.paymentMethod === 'card' ? t.payCard : req.paymentMethod}
                         </T>
                         <TouchableOpacity
-                          style={{ ...BTN, backgroundColor: '#10B981', marginTop: 4 }}
+                          style={{ ...BTN, backgroundColor: C.greenText, marginTop: 4 }}
                           onPress={() => handleAcceptUrgent(req)}
                         >
                           <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{t.urgentAcceptBtn}</T>
@@ -5314,13 +5304,13 @@ export default function ProfileScreen() {
                           <View style={[s.hoursRow, { flexDirection: 'row-reverse' }]}>
                             <View style={s.hourCtrl}>
                               <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${DAYS_LABELS[i]} ${t.availFromShort} -1`} onPress={() => updateDayHours(day, 'start', -1)} style={s.hourArrow}><T style={s.hourArrowText}>−</T></TouchableOpacity>
-                              <T style={s.hourVal}>{String(d.start).padStart(2,'0')}:00</T>
+                              <T accessibilityLiveRegion="polite" style={s.hourVal}>{String(d.start).padStart(2,'0')}:00</T>
                               <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${DAYS_LABELS[i]} ${t.availFromShort} +1`} onPress={() => updateDayHours(day, 'start', 1)} style={s.hourArrow}><T style={s.hourArrowText}>+</T></TouchableOpacity>
                             </View>
                             <T style={s.hourDash}>—</T>
                             <View style={s.hourCtrl}>
                               <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${DAYS_LABELS[i]} ${t.availUntilShort} -1`} onPress={() => updateDayHours(day, 'end', -1)} style={s.hourArrow}><T style={s.hourArrowText}>−</T></TouchableOpacity>
-                              <T style={s.hourVal}>{String(d.end).padStart(2,'0')}:00</T>
+                              <T accessibilityLiveRegion="polite" style={s.hourVal}>{String(d.end).padStart(2,'0')}:00</T>
                               <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${DAYS_LABELS[i]} ${t.availUntilShort} +1`} onPress={() => updateDayHours(day, 'end', 1)} style={s.hourArrow}><T style={s.hourArrowText}>+</T></TouchableOpacity>
                             </View>
                           </View>
@@ -5455,11 +5445,11 @@ function TranslateSetting() {
     <View style={{ backgroundColor: C.white, borderRadius: 16, borderWidth: 1.5, borderColor: C.grayBorder, padding: 14, marginBottom: 16 }}>
       <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
         <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, flexShrink: 1, textAlign: 'right' }}>{t.trTitle}</T>
-        <T style={{ fontSize: 13, fontWeight: '800', color: agreed ? '#059669' : '#475569' }}>{agreed ? t.notifStatusOn : t.notifStatusOff}</T>
+        <T style={{ fontSize: 13, fontWeight: '800', color: agreed ? C.greenText : '#475569' }}>{agreed ? t.notifStatusOn : t.notifStatusOff}</T>
       </View>
       <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', marginBottom: 12, lineHeight: 18 }}>{t.trHint}</T>
       <SegPair
-        first={{ label: t.notifOnBtn, on: agreed, color: '#10B981' }}
+        first={{ label: t.notifOnBtn, on: agreed, color: C.greenText }}
         second={{ label: t.notifOffBtn, on: !agreed, color: '#475569' }}
         busy={false}
         onPress={choose}

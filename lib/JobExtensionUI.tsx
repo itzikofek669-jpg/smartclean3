@@ -85,7 +85,7 @@ export function ExtensionAnswerBox({ b, req, onAnswered, onLater }: {
         {trNow('extAskTotals', { total: req.total, was: Number(b.total) || 0 })}
       </T>
       <View style={{ flexDirection: 'row-reverse', gap: 8, marginTop: 4 }}>
-        <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => answer(true)} style={[btn, { backgroundColor: C.green }]}>
+        <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => answer(true)} style={[btn, { backgroundColor: C.greenText }]}>
           <T style={{ fontSize: 14, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{trNow('extApproveBtn')}</T>
         </TouchableOpacity>
         <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => answer(false)} style={[btn, { backgroundColor: C.white, borderWidth: 1, borderColor: C.blueBorder }]}>

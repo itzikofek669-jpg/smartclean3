@@ -113,9 +113,9 @@ export default function AppVersionAdmin({ s, C }: { s: any; C: any }) {
     <View style={s.card}>
       <T style={s.cardTitle}>{tx.title}</T>
       <T style={s.fieldLabel}>{tx.android}</T>
-      <TextInput style={[s.input, { textAlign: 'left' }]} editable={was !== undefined} value={android} onChangeText={setAndroid} keyboardType="number-pad" maxLength={7} />
+      <TextInput accessibilityLabel={tx.android} style={[s.input, { textAlign: 'left' }]} editable={was !== undefined} value={android} onChangeText={setAndroid} keyboardType="number-pad" maxLength={7} />
       <T style={s.fieldLabel}>{tx.url}</T>
-      <TextInput style={[s.input, { textAlign: 'left' }]} editable={was !== undefined} value={url} onChangeText={setUrl} autoCapitalize="none" autoCorrect={false} keyboardType="url" maxLength={500} placeholder="https://" placeholderTextColor={C.sub} />
+      <TextInput accessibilityLabel={tx.url} style={[s.input, { textAlign: 'left' }]} editable={was !== undefined} value={url} onChangeText={setUrl} autoCapitalize="none" autoCorrect={false} keyboardType="url" maxLength={500} placeholder="https://" placeholderTextColor={C.sub} />
       <TouchableOpacity style={[s.bigBtn, (busy || was === undefined) && { opacity: 0.6 }]} onPress={save} disabled={busy || was === undefined}>
         <T style={s.bigBtnText}>{tx.save}</T>
       </TouchableOpacity>

@@ -67,6 +67,7 @@ import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
 import { ChatField } from '../lib/ChatField';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
+import { TEXT } from '../lib/textColors';
 
 
 function createCS(c: AppColors) {
@@ -103,11 +104,13 @@ function createS(c: AppColors) {
     convLast:    { fontSize: 12, color: c.textSub, marginTop: 3, textAlign: 'right' },
     convTime:    { fontSize: 11, color: c.textSub },
     convSide:    { alignItems: 'center', gap: 6 },
+    // The whole row but its "delete": the padding of the row is pressed with it.
+    convOpen:    { flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 12, margin: -14, padding: 14 },
     convDot:     { width: 9, height: 9, borderRadius: 5, backgroundColor: UNREAD_GREEN },
     // ה-✕ שמסתיר שיחה. שקט, כי כל שאר השורה פותחת אותה — הוא לא אמור
     // להתחרות בשם ובשורה האחרונה. כמו באתר (.conv-del).
     convDel:     { ...BTN_SM, minWidth: 56, backgroundColor: '#F3F6FA' },
-    convDelText: { color: '#7C93AB', fontSize: 13, fontWeight: '800' },
+    convDelText: { color: TEXT.lightBlue, fontSize: 13, fontWeight: '800' },
   });
 }
 
@@ -635,7 +638,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
                   disabled={deciding}
                   accessibilityRole="button"
                   accessibilityLabel={t.approveBookingBtn}
-                  style={{ ...BTN, flex: 1, backgroundColor: deciding ? '#9CA3AF' : '#16A34A' }}
+                  style={{ ...BTN, flex: 1, backgroundColor: deciding ? '#9CA3AF' : TEXT.green }}
                   onPress={() => decide(true)}
                 >
                   <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{pendingSeries ? trNow('serApproveBtn') : t.approveBookingBtn}</T>
@@ -758,9 +761,9 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
           {msgSelecting ? (
             <View style={[cs.inputRow, { justifyContent: 'space-between', backgroundColor: '#FEF2F2', borderColor: '#FCA5A5' }]}>
               <TouchableOpacity onPress={cancelSelection} style={{ ...BTN_SM, paddingHorizontal: 16, backgroundColor: '#fff', borderWidth: 1, borderColor: '#FCA5A5' }}>
-                <T style={{ color: '#64748B', fontWeight: '800', fontSize: 13, textAlign: 'center' }}>{t.cancel}</T>
+                <T style={{ color: TEXT.grey, fontWeight: '800', fontSize: 13, textAlign: 'center' }}>{t.cancel}</T>
               </TouchableOpacity>
-              <T style={{ color: '#64748B', fontSize: 13, fontWeight: '600' }}>
+              <T style={{ color: TEXT.grey, fontSize: 13, fontWeight: '600' }}>
                 {selectedMsgs.size > 0 ? t.msgsSelected.replace('{n}', String(selectedMsgs.size)) : t.tapToSelectMsg}
               </T>
               <TouchableOpacity
@@ -1055,7 +1058,7 @@ export default function MessagesScreen() {
                   {selectedConvs.size === conversations.length ? t.deselectAll : t.selectAll}
                 </T>
               </TouchableOpacity>
-              <T style={{ color: '#64748B', fontSize: 12 }}>{t.longPressSelect}</T>
+              <T style={{ color: TEXT.grey, fontSize: 12 }}>{t.longPressSelect}</T>
             </View>
           )}
 
@@ -1065,12 +1068,20 @@ export default function MessagesScreen() {
             contentContainerStyle={{ padding: 12, gap: 8, paddingBottom: insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16 }}
             renderItem={({ item }) => {
               const isSelected = selectedConvs.has(item.chatId);
+              // The conversation and its "delete" stand side by side: as one button inside
+              // the other, a screen reader on an iPhone never reached "delete" (24.12.2026).
               return (
-                <TouchableOpacity
+                <View
                   style={[
                     s.convRow,
                     isSelected && { backgroundColor: '#FEE2E2', borderColor: '#FCA5A5' },
                   ]}
+                >
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={convSelecting ? { selected: isSelected } : undefined}
+                  accessibilityLabel={[shownName(item.otherName), item.unread ? trNow('newMsgTitle') : '', chatPreview(item.lastMessage, lang), fmtTime(item.lastMessageAt)].filter((x) => x.trim()).join(', ')}
+                  style={s.convOpen}
                   onPress={() => openChat(item)}
                   onLongPress={() => handleLongPressConv(item.chatId)}
                   delayLongPress={350}
@@ -1096,8 +1107,9 @@ export default function MessagesScreen() {
                   <View style={s.convSide}>
                     <T style={s.convTime}>{fmtTime(item.lastMessageAt)}</T>
                     {/* Not read yet, as on the website (24.12.2026). */}
-                    {item.unread && <View accessible accessibilityLabel={trNow('newMsgTitle')} style={s.convDot} />}
+                    {item.unread && <View style={s.convDot} />}
                   </View>
+                </TouchableOpacity>
                   {/* ה-✕ נעלם במצב בחירה: שתי דרכים למחוק את אותה שורה בבת
                       אחת זו מלכודת. hitSlop כי הכפתור קטן בכוונה. */}
                   {!convSelecting && (
@@ -1114,7 +1126,7 @@ export default function MessagesScreen() {
                         : <T style={s.convDelText}>{trNow('deleteBtn')}</T>}
                     </TouchableOpacity>
                   )}
-                </TouchableOpacity>
+                </View>
               );
             }}
           />

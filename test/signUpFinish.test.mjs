@@ -16,6 +16,7 @@ import { cityFromAddress } from '../.tsbuild/cityFromAddress.mjs';
 import { CITY_COORDS } from '../.tsbuild/jobUtils.mjs';
 import { notSavedText } from '../.tsbuild/statusChange.mjs';
 import { within } from '../.tsbuild/within.mjs';
+import { shapeCleaner } from '../.tsbuild/docShape.mjs';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const DELETE = { deleted: true };
@@ -65,6 +66,29 @@ test('the phone\'s own map is taken only for a place in the town she wrote', asy
   assert.deepEqual(await phoneMap({ lat: 32.8, lng: 34.99 }, null).phonePlace('הרצל 5, חיפה', 'חיפה'), { lat: 32.8, lng: 34.99 });
   assert.equal(await phoneMap(null).phonePlace('הרצל 5, חיפה', 'חיפה'), null);
   assert.equal(await phoneMap(K, { city: 'כרמיה' }).phonePlace('הרצל 5', ''), null, 'no town known: nothing to hold it against');
+});
+
+test('a provider with an address and no position is moved on the map only within her own town, and saved only there', async () => {
+  const lines = cut(read('app/home.tsx'), '      snap.docs.forEach(async d => {', '\n      });\n', 'the look for her street');
+  const js = ts.transpile(lines, { target: ts.ScriptTarget.ES2022 });
+  const run = async (hit, doc, there = null) => {
+    const saved = [], moved = [], went = [];
+    const docs = [{ id: 'me', data: () => doc }];
+    const has = { snap: { docs }, shapeCleaner, _geocodedCleaners: new Set(), Location: { geocodeAsync: async () => [{ latitude: hit.lat, longitude: hit.lng }] }, phonePlace: phoneMap(hit, there).phonePlace, cityFromAddress, CITY_COORDS,
+      setRealCleaners: (f) => moved.push(f([{ id: 'me' }, { id: 'other' }])[0]), myUid: 'me', updateDoc: async (_, d) => saved.push(d), doc: () => null, db: null, publicCoord: (x) => Math.round(x * 100) / 100, logError: (...a) => went.push(a) };
+    new Function(...Object.keys(has), js)(...Object.values(has));
+    await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual(went, []);
+    return [moved.map((c) => [c.lat, c.lng]), saved];
+  };
+  const NES = { lat: 31.9293, lng: 34.7987 }, HARISH = CITY_COORDS['חריש'];
+  // The phone gives the first "הרצל 5" there is, and that is in Ness Ziona.
+  assert.deepEqual(await run(NES, { cleanerAddress: 'הרצל 5, חריש' }), [[], []]);
+  assert.deepEqual(await run(NES, { cleanerAddress: 'הרצל 5', city: 'חריש' }), [[], []]);
+  assert.deepEqual(await run(NES, { cleanerAddress: 'הרצל 5' }), [[], []], 'no town known: nothing to hold it against');
+  assert.deepEqual(await run(NES, { cleanerAddress: 'הרצל 5', city: { a: 1 } }), [[], []], 'nor a planted one');
+  const near = { lat: HARISH.lat + 0.01, lng: HARISH.lng };
+  assert.deepEqual(await run(near, { cleanerAddress: 'הרצל 5, חריש' }), [[[near.lat, near.lng]], [{ lat: Math.round(near.lat * 100) / 100, lng: Math.round(near.lng * 100) / 100 }]]);
 });
 
 // ── The profile form of a provider ──────────────────────────────────────────

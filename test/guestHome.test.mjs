@@ -21,6 +21,15 @@ import {
 } from '../.tsbuild/authRoute.mjs';
 import { CITY_COORDS, REGION_CENTER } from '../.tsbuild/jobUtils.mjs';
 import translations from '../.tsbuild/translations.mjs';
+import { cityNameOf, stripEmoji } from '../.tsbuild/jobUtils.mjs';
+import { townShown } from '../.tsbuild/townName.mjs';
+import { addressText } from '../.tsbuild/addressText.mjs';
+import * as retention from '../.tsbuild/retention.mjs';
+import * as providerPrice from '../.tsbuild/providerPrice.mjs';
+import * as traits from '../.tsbuild/cleanerTraits.mjs';
+import { trNow } from '../.tsbuild/trNow.mjs';
+import { cut } from './miniReact.mjs';
+import { loadLib, mount, parts, screenPart, wordsOf } from './drawn.mjs';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const mkStore = () => {
@@ -205,6 +214,62 @@ test('a provider: every key built here, and only these', () => {
   assert.deepEqual([out.portfolio, out.reviewsList, out.freeActive, out.freeSlots, out.busySlots, out.pendingSlots], [[], [], [], [], [], []]);
   assert.equal(out.busyNow, false);
   assert.equal(out.busyUntil, null);
+});
+
+// Ofek, 24.12.2026: whoever did not sign up sees a provider's name and her town.
+// No photo, though one is saved, and no address, though the server were to send one.
+test('on the screen: her name and her town, with no photo and no address: card, profile and pin', async () => {
+  const home = read('app/home.tsx');
+  const SECRET = 'data:image/png;base64,SECRET';
+  const she = toAppCleaner({ ...RAW, photo: SECRET, photoB64: SECRET, photoUrl: SECRET, cleanerAddress: RAW.address, street: 'הרצל 5', portfolio: [SECRET] });
+  // The one signed in sees them of the same provider: what is looked for below is there to be found.
+  const signedIn = { ...she, hasPhoto: true, isPublic: undefined, cleanerAddress: RAW.address, phone: RAW.phone, showPhone: true, bio: RAW.bio };
+  const asked = [];
+  const style = new Proxy({}, { get: () => ({}) });
+  const draw = (name, props) => mount((hooks) => {
+    const { useAvatar } = loadLib('lib/useAvatar.ts', { react: hooks, './photos': { fetchAvatar: async (uid) => { asked.push(uid); return SECRET; }, resolvePhoto: (d) => d?.photoUrl || d?.photo || d?.photoB64 || '' } });
+    const env = {
+      ...retention, ...providerPrice, ...traits, ...hooks, React: { ...hooks, memo: (x) => x }, useAvatar, cityNameOf, stripEmoji, addressText, trNow, trLang: () => 'he',
+      cityOf: (t, x) => townShown(x), shownRating: (c) => String(c.rating), servicesAsked: () => [], shapeReview: (x) => x, newestReviews: (x) => x, reviewDate: () => null,
+      useLanguage: () => ({ t: translations.he, lang: 'he', isRTL: true, flipSide: true, highContrast: false, textScale: 1 }),
+      useAppColors: () => style, createS: () => style, rtlRows: (s) => s, modalTop: () => ({}), useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
+      TEXT: style, HC: style, FREE_TEAL: '', FREE_TEAL_BG: '', FREE_TEAL_TEXT: '', NO_TYPES: [], db: {}, collection: () => ({}), getDocs: async () => ({ empty: true, docs: [], metadata: {} }), fetchPortfolio: async () => [SECRET],
+      ...Object.fromEntries(['View', 'T', 'TouchableOpacity', 'LinearGradient', 'Image', 'ServiceInfoBtn', 'Modal', 'SafeAreaView', 'ScrollView', 'HeaderButton', 'Stars', 'Marker', 'ReviewsModal'].map((x) => [x, x])),
+    };
+    env.CleanerTraitsSection = screenPart(cut(home, 'function CleanerTraitsSection(', '\n}\n', 'the details'), 'CleanerTraitsSection', env);
+    return screenPart(cut(home, `function ${name}(`, '\n}\n', name), name, env);
+  }, props);
+  const seen = async (name, props) => {
+    const it = draw(name, props);
+    await it.answered();
+    const all = it.all();
+    const out = { words: it.texts().join(' | '), pictures: all.filter((e) => e.type === 'Image').length, all: all.map((e) => JSON.stringify(Object.entries(e.props).filter(([k, v]) => k !== 'children' && typeof v !== 'function' && !['cleaner', 't', 's'].includes(k)))).join(' ') };
+    it.leave();
+    return out;
+  };
+  const none = (out, what) => {
+    assert.equal(out.pictures, 0, `${what}: no picture`);
+    for (const x of ['SECRET', 'הרצל', RAW.phone, 'secret']) assert.ok(!(out.words + out.all).includes(x), `${what}: ${x}`);
+  };
+  const nothing = () => {};
+  for (const isSel of [false, true]) {
+    const card = await seen('CleanerCardInner', { cleaner: she, isSel, onSelect: nothing, onReviews: nothing });
+    assert.match(card.words, /דנה ל\..*חיפה/);
+    none(card, 'the card');
+  }
+  const profile = { cleaner: she, visible: true, visitor: true, onClose: nothing, onBook: nothing, onChat: nothing };
+  const hers = await seen('CleanerProfile', profile);
+  assert.match(hers.words, /דנה ל\. \| חיפה/);
+  none(hers, 'the profile');
+  assert.deepEqual(asked, [], 'and no photo is asked for');
+  // The pin says nothing at all: where the town is.
+  assert.deepEqual([she.lat, she.lng], [CITY_COORDS['חיפה'].lat, CITY_COORDS['חיפה'].lng]);
+  assert.doesNotMatch(cut(home, 'function CleanerMapMarker(', '\n}\n', 'the pin'), /<T\b|title=|Image|name/);
+  // And the same screens show all of it once signed in.
+  assert.equal((await seen('CleanerCardInner', { cleaner: signedIn, isSel: false, onSelect: nothing })).pictures, 1);
+  const full = await seen('CleanerProfile', { ...profile, cleaner: signedIn, visitor: false });
+  assert.ok(full.pictures > 0 && full.words.includes(RAW.phone) && full.words.includes('הרצל'), full.words);
+  assert.match(home, /if \(visitor\) return pub\.cleaners;/, 'a visitor\'s list is the server\'s alone');
 });
 
 test('a provider: the server\'s names as the home screen reads them', () => {

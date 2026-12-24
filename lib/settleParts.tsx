@@ -18,7 +18,7 @@ export const payLook = (C: AppColors) => ({
   // One way under the other, the first of them filled.
   wayBtn: (on: boolean) => ({ ...BTN, minHeight: 48, borderWidth: 1.5, marginTop: 8, borderColor: on ? C.blue : C.blueBorder, backgroundColor: on ? C.blue : C.white }),
   wayText: (on: boolean) => ({ fontSize: 16, fontWeight: '800' as const, color: on ? '#fff' : C.blue, textAlign: 'center' as const }),
-  mainBtn: { ...BTN, minHeight: 50, backgroundColor: C.green },
+  mainBtn: { ...BTN, minHeight: 50, backgroundColor: C.greenText },
   mainText: { fontSize: 17, fontWeight: '900' as const, color: '#fff', textAlign: 'center' as const },
 });
 

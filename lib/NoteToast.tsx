@@ -7,6 +7,7 @@ import React, { useEffect } from 'react';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { T } from './LanguageContext';
+import { TEXT } from './textColors';
 
 export function NoteToast({ text, onGone }: { text: string; onGone: () => void }) {
   const insets = useSafeAreaInsets();
@@ -24,7 +25,7 @@ export function NoteToast({ text, onGone }: { text: string; onGone: () => void }
       accessibilityLiveRegion="polite"
       style={{
         position: 'absolute', bottom: insets.bottom + 70, start: 20, end: 20, zIndex: 9999,
-        backgroundColor: '#10B981', borderRadius: 14, paddingVertical: 14, paddingHorizontal: 18, elevation: 12,
+        backgroundColor: TEXT.green, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 18, elevation: 12,
         shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 10,
       }}
     >

@@ -4,7 +4,7 @@ import {
   StatusBar, Platform, Linking,
   Alert, ScrollView, Modal, ActivityIndicator, Animated, Keyboard,
  Image as RNImage } from 'react-native';
-import { PlainText as Text, TEXT_FACE } from '../lib/PlainText';
+import { TEXT_FACE } from '../lib/PlainText';
 import TextInput from '../lib/DirTextInput';
 import HeaderButton from '../lib/HeaderButton';
 import { useAnimatedValue } from '../lib/useAnimatedValue';
@@ -268,15 +268,15 @@ function RegisterFreeBanner({ label1, sub1, label2, sub2, color1, color2, bg1, b
   }, []);
   return (
     <View style={{ backgroundColor: '#fff', borderRadius: 18, marginBottom: 14, paddingVertical: 14, paddingHorizontal: 12, borderWidth: 1.5, borderColor: '#6EE7B7', elevation: 3, shadowColor: '#10B981', shadowOpacity: 0.15, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }}>
-      <Text style={{ fontSize: 13, fontWeight: '900', color: '#065F46', textAlign: 'center', marginBottom: 10 }}>{trNow('freeForever')}</Text>
+      <T style={{ fontSize: 13, fontWeight: '900', color: '#065F46', textAlign: 'center', marginBottom: 10 }}>{trNow('freeForever')}</T>
       <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
         <View style={{ flex: 1, backgroundColor: bg1, borderRadius: 14, paddingVertical: 12, alignItems: 'center', borderWidth: 1.5, borderColor: border1 }}>
           <Animated.Text style={{ ...TEXT_FACE, fontSize: 26, fontWeight: '900', color: color1, transform: [{ scale: p1 }] }}>{label1}</Animated.Text>
-          <Text style={{ fontSize: 11, fontWeight: '700', color: color1, marginTop: 2 }}>{sub1}</Text>
+          <T style={{ fontSize: 11, fontWeight: '700', color: color1, marginTop: 2, textAlign: 'center' }}>{sub1}</T>
         </View>
         <View style={{ flex: 1, backgroundColor: bg2, borderRadius: 14, paddingVertical: 12, alignItems: 'center', borderWidth: 1.5, borderColor: border2 }}>
           <Animated.Text style={{ ...TEXT_FACE, fontSize: 26, fontWeight: '900', color: color2, transform: [{ scale: p2 }] }}>{label2}</Animated.Text>
-          <Text style={{ fontSize: 11, fontWeight: '700', color: color2, marginTop: 2 }}>{sub2}</Text>
+          <T style={{ fontSize: 11, fontWeight: '700', color: color2, marginTop: 2, textAlign: 'center' }}>{sub2}</T>
         </View>
       </View>
     </View>
@@ -285,7 +285,7 @@ function RegisterFreeBanner({ label1, sub1, label2, sub2, color1, color2, bg1, b
 
 export default function RegisterScreen() {
   const router = useRouter();
-  const { lang, t, setLang, isRTL } = useLanguage();
+  const { lang, t, setLang, isRTL, textScale } = useLanguage();
   const C = useAppColors();
   // The fields read from the right in Hebrew, as on the login screen (they were centred).
   const s0 = rtlRows(createS(C), isRTL, ['roleRow', 'pillRow', 'availTimeGroup', 'addrSugRow']);
@@ -931,7 +931,7 @@ export default function RegisterScreen() {
             <View style={{ position: 'relative', justifyContent: 'center' }}>
               <TextInput style={[s.input, missPass && s.inputError, { paddingStart: 84 }]} accessibilityLabel={t.passwordLabel} placeholder={t.passwordHint} value={password} onChangeText={setPassword} secureTextEntry={!showPassword} placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
               <TouchableOpacity onPress={() => setShowPassword(v => !v)} style={{ position: 'absolute', start: 10, padding: 6 }} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} accessibilityLabel={showPassword ? t.a11yHidePassword : t.a11yShowPassword}>
-                <Text style={{ fontSize: 13, fontWeight: '800', color: '#185FA5' }}>{showPassword ? trNow('wordHide') : trNow('wordShow')}</Text>
+                <T style={{ fontSize: 13, fontWeight: '800', color: '#185FA5' }}>{showPassword ? trNow('wordHide') : trNow('wordShow')}</T>
               </TouchableOpacity>
             </View>
           </View>
@@ -975,16 +975,16 @@ export default function RegisterScreen() {
                         style={[s.addrSugRow, i < addrSuggestions.length - 1 && s.addrSugBorder]}
                         onPress={() => { addrAsk.current?.abort(); setCity(withTypedHouseNumber(city, sug)); setAddrSuggestions([]); }}
                       >
-                        <Text style={s.addrSugText}>{sug}</Text>
+                        <T style={s.addrSugText}>{sug}</T>
                       </TouchableOpacity>
                     ))}
                   </View>
                 )}
                 {/* הערת פרטיות — הכתובת נשמרת מוסתרת עד הזמנת מנקה ספציפי */}
                 <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6, marginTop: 6, backgroundColor: '#EFF6FF', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, borderWidth: 1, borderColor: '#BFDBFE' }}>
-                  <Text style={{ flex: 1, fontSize: 11.5, color: '#1E40AF', textAlign: 'right', lineHeight: 16 }}>
+                  <T style={{ flex: 1, fontSize: 11.5, color: '#1E40AF', textAlign: 'right', lineHeight: 16 * textScale }}>
                     {(t as any).addressPrivateNote}
-                  </Text>
+                  </T>
                 </View>
               </View>
 

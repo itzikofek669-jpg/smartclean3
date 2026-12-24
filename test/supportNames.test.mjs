@@ -10,7 +10,8 @@ import { bookingAmount, countsAsDoneWork } from '../.tsbuild/bookingAmount.mjs';
 import { settleWords } from '../.tsbuild/settleWords.mjs';
 import { botDate } from '../.tsbuild/supportBotI18n.mjs';
 import { cut } from './miniReact.mjs';
-import { screenPart } from './drawn.mjs';
+import { elements, loadLib, parts, screenPart, wordsOf } from './drawn.mjs';
+import * as statement from '../.tsbuild/accessibilityStatement.mjs';
 
 const plain = (x) => x.replace(/[^\p{L}\p{N}\s'’&-]/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
 const src = fs.readFileSync(new URL('../lib/supportBotI18n.ts', import.meta.url), 'utf8');
@@ -67,7 +68,7 @@ test('support: a provider hears her own jobs from her side', async () => {
 // ── What the Hebrew assistant answers, and what it promises (24.12.2026). The
 // website's is asked the same (A-M-Clean test/supportBot.test.mjs).
 const support = fs.readFileSync(new URL('../app/support.tsx', import.meta.url), 'utf8');
-const answer = screenPart(cut(support, 'const HEB_FINALS', '// ─── Typing indicator', 'the Hebrew assistant'), 'getBotResponse', { bookingAmount, countsAsDoneWork, settleWords, botDate });
+const answer = screenPart(cut(support, 'const HEB_FINALS', '// ─── Typing indicator', 'the Hebrew assistant'), 'getBotResponse', { bookingAmount, countsAsDoneWork, settleWords, botDate, ...statement });
 const bot = (text, role, more = {}) => answer(text, { userName: 'יוסי', role, activeBooking: null, allBookings: [], ...more }).text;
 const ONE = { id: 'b1', status: 'confirmed', cleanerName: 'דנה', bookingDate: '2026-12-29', startTime: '10:00', hours: 3, total: 240, payment: 'bit', address: 'הרצל 5' };
 const GREETING = /שמחים שפנית/;
@@ -144,4 +145,55 @@ test('support: a vacation goes in the diary, by its button\'s own name, and the 
   const answer = text.match(/text: '(לצאת לחופשה[^\n]*)',/)[1];
   for (const button of [translations.he.diaryTitle, translations.he.diaryAddBlockBtn]) assert.ok(answer.includes(`"${button}"`), button);
   assert.match(answer, /רואים אתכם ברשימה, אבל אי אפשר להזמין אתכם ממנה/);
+});
+
+// Decision 31 (24.12.2026): one name and one address, for every reader.
+test('accessibility: seven languages with the name and the address, and the buttons they name', () => {
+  const { ACCESSIBILITY, A11Y_EMAIL } = statement;
+  assert.deepEqual(Object.keys(ACCESSIBILITY), ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk']);
+  assert.equal(ACCESSIBILITY.he.name, 'אופק');
+  for (const [lang, x] of Object.entries(ACCESSIBILITY)) {
+    assert.ok(x.name && x.contact && x.title && x.sections.length === 3 && x.sections.every((s) => s.h && s.p.every(Boolean)), lang);
+    const said = x.sections[0].p[0].toLowerCase();
+    for (const k of ['accessibilityTitle', 'textSizeLabel', 'highContrastLabel']) assert.ok(said.includes(translations[lang][k].toLowerCase()), `${lang}: ${translations[lang][k]}`);
+    // The website has the same window (24.12.2026), and the statement says so.
+    const site = x.sections[0].p[1].toLowerCase();
+    for (const k of ['accessibilityTitle', 'textSizeLabel', 'highContrastLabel']) assert.ok(site.includes(translations[lang][k].toLowerCase()), `${lang}, the website: ${translations[lang][k]}`);
+    assert.doesNotMatch(JSON.stringify(x), /WCAG|5568|\bAA\b|05\d/, `${lang}: a standard or a phone`);
+    assert.equal(statement.a11yHelp(lang), `${x.ask}: ${x.name}${lang === 'ar' ? '،' : ','} ${A11Y_EMAIL}.`);
+  }
+});
+
+test('accessibility: the help bot answers it in every language, and the availability of a provider stays hers', async () => {
+  const { botReplyI18n, BOT_LANGS } = await import('../.tsbuild/supportBotI18n.mjs');
+  const asked = { en: 'I have an accessibility problem', ru: 'Проблема с доступностью', ar: 'مشكلة في إمكانية الوصول', fr: 'Problème d’accessibilité', hi: 'सुलभता की समस्या', uk: 'Проблема з доступністю' };
+  const say = (text, role, lang) => botReplyI18n(text, { userName: 'C', role, activeBooking: null, allBookings: [] }, lang).text;
+  for (const lang of BOT_LANGS) assert.ok(say(asked[lang], 'client', lang).includes(statement.a11yHelp(lang)), lang);
+  for (const lang of ['en', 'ar', 'fr', 'hi']) assert.ok(say(asked[lang], 'cleaner', lang).includes(statement.a11yHelp(lang)), lang);
+  for (const [lang, x] of [['ru', 'Обновить доступность'], ['ru', 'Как изменить доступность?'], ['uk', 'Оновити доступність']]) assert.doesNotMatch(say(x, 'cleaner', lang), /cleantouchapp/, x);
+  // The Hebrew one is the screen's own.
+  for (const role of ['client', 'cleaner']) {
+    for (const x of ['נגישות', 'יש לי בעיה בנגישות', 'האפליקציה לא נגישה', 'קורא מסך לא מקריא את התפריט']) assert.equal(bot(x, role), 'לכל שאלה או בעיה בנגישות: אופק, cleantouchapp@gmail.com.', `${role}: ${x}`);
+    assert.notEqual(bot('יש לי בעיה', role), statement.a11yHelp('he'));
+  }
+});
+
+test('accessibility: the window in the app ends with whom to write to and the statement, in its language', () => {
+  for (const lang of ['he', 'ru']) {
+    const opened = [];
+    const Window = loadLib('lib/AccessibilityModal.tsx', {
+      react: {}, 'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) }, './textColors': parts({ TEXT: {} }), './buttonStyles': { BTN: {}, BTN_SM: {} },
+      'react-native': parts({ StyleSheet: { create: (x) => x }, Linking: { openURL: async (u) => { opened.push(u); } } }),
+      './LanguageContext': { T: 'T', HC: {}, useLanguage: () => ({ t: translations[lang], textScale: 1.3, highContrast: false, isRTL: true, setTextScale() {}, setHighContrast() {}, setFlipSide() {} }) },
+      './accessibilityStatement': statement, './trNow': { trLang: () => lang },
+    }).default;
+    const all = [...elements(Window({ visible: true, onClose() {} }))];
+    const said = all.flatMap((e) => wordsOf(e)).join(' ');
+    const x = statement.ACCESSIBILITY[lang];
+    assert.ok(said.includes(x.name) && said.includes(x.contact), lang);
+    const mail = all.find((e) => e.props?.selectable);
+    assert.deepEqual(wordsOf(mail), statement.A11Y_EMAIL);
+    for (const e of all.filter((e) => e.props?.accessibilityRole === 'link')) e.props.onPress();
+    assert.deepEqual(opened, [`mailto:${statement.A11Y_EMAIL}`, `https://smartclean1-db1fb.web.app/accessibility?lang=${lang}`]);
+  }
 });

@@ -1,5 +1,5 @@
 import { cityFromAddress, readTownsWith } from './cityFromAddress';
-import { townNamed } from './cityNames';
+import { foldText as normText, townNamed } from './cityNames';
 /**
  * Pure helpers shared by the app's screens — geography, job time windows and
  * small text utilities.
@@ -218,6 +218,22 @@ export function getCoordsForCleaner(d: any): { lat: number; lng: number } {
   const area = (typeof areas[0] === 'string' && areas[0]) || d.region;
   const base = REGION_CENTER[area] || REGION_CENTER.center;
   return { lat: base.lat, lng: base.lng };
+}
+
+/**
+ * Where the map goes for what is typed in the search, or null to stay where it
+ * is (24.12.2026). The town the text names, the one the list is filtered by. With
+ * none, and unless the text is a provider's name, the first on the list whose own
+ * town has the text in it: a town the table does not hold. She used to be asked
+ * first, and the map followed "רמת" to whoever stood first and lives in a רמת, or
+ * flew off for a person whose name is inside a town's.
+ */
+export function mapGoesTo(typed: string, place: { lat: number; lng: number } | null, isName: boolean, list: readonly any[], shown: (city: string) => string = () => ''): { lat: number; lng: number } | null {
+  if (place) return { lat: place.lat, lng: place.lng };
+  const q = normText(typed);
+  if (isName || q.length < 2) return null;
+  const at = list.find((c) => normText(c.city).includes(q) || normText(shown(c.city)).includes(q));
+  return typeof at?.lat === 'number' && typeof at?.lng === 'number' ? { lat: at.lat, lng: at.lng } : null;
 }
 
 /**

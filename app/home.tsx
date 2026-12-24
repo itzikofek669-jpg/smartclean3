@@ -17,7 +17,6 @@ import {
   Alert, Dimensions, useWindowDimensions, Animated, Platform, Linking, Switch,
   KeyboardAvoidingView, ActivityIndicator, BackHandler, Keyboard, AppState, Pressable,
 } from 'react-native';
-import { PlainText as Text } from '../lib/PlainText';
 import TextInput from '../lib/DirTextInput';
 import { useAnimatedValue } from '../lib/useAnimatedValue';
 import { useNow } from '../lib/useNow';
@@ -93,7 +92,7 @@ import { suggestAddresses } from '../lib/addressSuggest';
 import { confirmLangChange } from '../lib/confirmLang';
 import { endJob } from '../lib/endJob';
 import { cityNamesFor } from '../lib/cityNames';
-import { sameTown, townShown } from '../lib/townName';
+import { townShown } from '../lib/townName';
 
 /**
  * A town in the language on screen, as the website's board shows it. The
@@ -127,7 +126,7 @@ import { askToRemind } from '../lib/dayBeforeReminder';
 import { isRecurring } from '../lib/recurringSeries';
 import { devicePosition } from '../lib/devicePosition';
 import { JobPhotosField, jobPhotosOf, pickPhotoUri } from '../lib/JobPhotos';
-import { listFrom, normText, resolvePlace, searchCleaners, servicesAsked, suggestTowns } from '../lib/search';
+import { normText, resolvePlace, searchCleaners, searchHints, servesPlace, servicesAsked, suggestTowns, type SearchHint } from '../lib/search';
 import { findTownPoint, jobPoint, townPoint } from '../lib/townPoints';
 import { MAP_HEADERS, useTownsFound } from '../lib/useTownsFound';
 import {
@@ -136,8 +135,11 @@ import {
   getDistanceKm, getDistanceMeters,
   formatJobDate, bookingBusyWindow, windowsOverlap,
   stripEmoji, countWords, limitWords, buildFullAddress,
+  mapGoesTo,
 } from '../lib/jobUtils';
-import { busyUntilNow, compareCleaners, compareJobs, isAvailableNow, rotationRank } from '../lib/displayOrder';
+import { phonePlace } from '../lib/phonePlace';
+import { busyUntilNow, compareCleaners, compareJobs, fixPlace, holdOff, holdReach, isAvailableNow, PLACE_WAIT_MS, rotationRank } from '../lib/displayOrder';
+import { useEntry } from '../lib/useEntry';
 import { isUrgentRequestLive, releasedByMe, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, hourOfTime, urgentEditContext, urgentPushPlan, urgentAlertedAfter, urgentAlertOutcome, urgentPushQuiet, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, israelNow, urgentExpiresAt, expiryOf, slotOf, urgentBackOut } from '../lib/urgentRequest';
 import { bookingHoldsHours, canRateNow, startsLater, startDateOf, requestsOverlap, type DatedRequest } from '../lib/bookingSlot';
 import { unansweredPast } from '../lib/bookingTabs';
@@ -208,6 +210,7 @@ import { useStickToEnd } from '../lib/useStickToEnd';
 import { ROOMS, ROOM_HOURS, FORM_HOURS, formHours, formRooms, roomsApply, roomsField, roomsOf, roomsWords, type Rooms } from '../lib/rooms';
 import { rememberRooms, useHomeRooms } from '../lib/homeRooms';
 import { awaitingState, payWaysOf, payWordKey } from '../lib/payWays';
+import { TEXT } from '../lib/textColors';
 
 /** A town in the screen's language, by its one name (lib/townName) — own keys only, so typed text such as
  *  "__proto__" can't come back as an object and crash the render (review 26.11.2026). */
@@ -228,24 +231,6 @@ function townTyped(line: string): { head: string; tail: string } {
 
 const W = Dimensions.get('window').width;
 const H = Dimensions.get('window').height;
-
-// Default palette (used as fallback in module-level contexts)
-const C_DEFAULT = {
-  blue:       '#185FA5',
-  blueDark:   '#0D4F96',
-  blueLight:  '#E6F1FB',
-  bluePale:   '#E8F2FC',
-  blueBorder: '#B5D4F4',
-  textDark:   '#042C53',
-  textMid:    '#378ADD',
-  textSub:    '#6B9DC2',
-  gold:       '#F59E0B',
-  green:      '#10B981',
-  greenBg:    '#D1FAE5',
-  white:      '#FFFFFF',
-  grayBg:     '#F1F5F9',
-  grayBorder: '#E2EAF3',
-};
 
 const REGION_DEFAULTS: Record<string, { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number }> = {
   all:    { latitude: 31.8,  longitude: 34.9,  latitudeDelta: 4.0, longitudeDelta: 4.0 },
@@ -983,7 +968,8 @@ function alertNoPosition(t: any) {
 // סמן מנקה על המפה — עוקב קצרות כדי להצטייר, ואז מפסיק (חוסך זיכרון, מונע קריסה)
 // `free`: a day is chosen, and only who is free then is on the map — red or blue is
 // about now, and stood beside a green card one can book (24.12.2026).
-function CleanerMapMarker({ c, free, isSel, onPress }: { c: any; free: boolean; isSel: boolean; onPress: () => void }) {
+// `label`: his name and price, as on the website's pin.
+function CleanerMapMarker({ c, free, isSel, label, onPress }: { c: any; free: boolean; isSel: boolean; label?: string; onPress: () => void }) {
   const C = useAppColors();
   const dotColor = !free && !c.available ? '#EF4444' : C.blue;
   const dotSize  = isSel ? 18 : 13;
@@ -1001,6 +987,7 @@ function CleanerMapMarker({ c, free, isSel, onPress }: { c: any; free: boolean; 
       coordinate={{ latitude: c.lat, longitude: c.lng }}
       tracksViewChanges={track || isSel}
       onPress={onPress}
+      accessibilityLabel={label}
       anchor={{ x: 0.5, y: 0.5 }}
     >
       <View style={{ width: dotSize, height: dotSize, borderRadius: dotSize / 2, backgroundColor: dotColor, borderWidth: 2, borderColor: C.white, elevation: 4, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.3, shadowRadius: 2 }} />
@@ -1018,13 +1005,19 @@ function CleanerMapMarker({ c, free, isSel, onPress }: { c: any; free: boolean; 
 const JOB_SELECTED = '#185FA5';
 const JOB_SELECTED_HALO = 'rgba(24,95,165,0.25)';
 
+/** A job on the map in words, as its card has them: the town, never the address, and what it pays (24.12.2026). */
+function jobPinLabel(j: any): string {
+  const pay = j.total ?? j.maxPrice ?? j.pricePerHour;
+  return [cityShown(cityFromAddress(j.addrCity || j.city || j.address || j._city || '', CITY_COORDS), trLang()), pay == null ? '' : `₪${pay}`].filter(Boolean).join(' · ');
+}
+
 // סמן עבודה על מפת המנקה — סגול לדחופה, כחול לעבודה מהלוח, כמו באתר. הנבחרת
 // גדולה יותר, עם טבעת כחולה והילה — אותו סימון שהכרטיס שלה מקבל ברשימה.
 // Keyed by selection at the call site, so a change remounts it and it tracks
 // long enough to redraw at its new size — a marker that has stopped tracking
 // keeps its old picture on Android.
 // Memoised with a stable onPick, so panning the map does not re-render every pin.
-const JobMapMarker = React.memo(function JobMapMarker({ id, lat, lng, urgent, isSel, onPick }: { id: string; lat: number; lng: number; urgent: boolean; isSel: boolean; onPick: (id: string) => void }) {
+const JobMapMarker = React.memo(function JobMapMarker({ id, lat, lng, urgent, isSel, label, onPick }: { id: string; lat: number; lng: number; urgent: boolean; isSel: boolean; label?: string; onPick: (id: string) => void }) {
   const [track, setTrack] = React.useState(true);
   React.useEffect(() => {
     const id = setTimeout(() => setTrack(false), 900);
@@ -1036,6 +1029,7 @@ const JobMapMarker = React.memo(function JobMapMarker({ id, lat, lng, urgent, is
       coordinate={{ latitude: lat, longitude: lng }}
       tracksViewChanges={track}
       onPress={() => onPick(id)}
+      accessibilityLabel={label}
       anchor={{ x: 0.5, y: 0.5 }}
       zIndex={isSel ? 998 : urgent ? 2 : 1}
     >
@@ -1060,6 +1054,10 @@ function Stars({ rating, size = 13 }: { rating: number; size?: number }) {
     </View>
   );
 }
+
+/** The windows "approved" and "called off": with large text they are longer than a small screen, and scroll (24.12.2026). */
+const NEWS_SHEET = (C: AppColors) => ({ flexGrow: 0, maxHeight: '94%', backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28 } as const);
+const NEWS_INSIDE = { padding: 28, paddingBottom: 40, alignItems: 'center', gap: 14 } as const;
 
 // ─── BackHandler בתוך Modal ───────────────────────────────────────────────────
 function ModalBackHandler({ onBack }: { onBack: () => void }) {
@@ -1684,7 +1682,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
                 </View>
               ) : (
                 <View style={[s.phonePill, { backgroundColor: '#F1F5F9', borderColor: '#CBD5E1' }]}>
-                  <T style={[s.phonePillText, { color: '#94A3B8' }]}>{t.phoneHiddenLabel}</T>
+                  <T style={[s.phonePillText, { color: TEXT.grey }]}>{t.phoneHiddenLabel}</T>
                 </View>
               )}
             </View>
@@ -1843,7 +1841,7 @@ function Toast({ msg, visible, type = 'success' }: { msg: string; visible: boole
     }
   }, [visible]);
 
-  const bg = type === 'error' ? '#EF4444' : type === 'info' ? '#2563EB' : '#10B981';
+  const bg = type === 'error' ? '#EF4444' : type === 'info' ? '#2563EB' : TEXT.green;
 
   return (
     <Animated.View
@@ -1999,7 +1997,7 @@ function CalendarPicker({ visible, value, onChange, onClose, minDate }: {
             <View style={{ flexDirection: 'row-reverse', marginBottom:6 }}>
               {((t as any).dayNamesShort as string[]).map((d, i) => (
                 <View key={i} style={{ flex:1, alignItems:'center' }}>
-                  <T style={{ fontSize:12, fontWeight:'700', color:'#94A3B8' }}>{d}</T>
+                  <T style={{ fontSize:12, fontWeight:'700', color: TEXT.grey }}>{d}</T>
                 </View>
               ))}
             </View>
@@ -2033,7 +2031,7 @@ function CalendarPicker({ visible, value, onChange, onClose, minDate }: {
             {/* Close */}
             <TouchableOpacity onPress={onClose}
               style={{ ...BTN, marginTop:14, backgroundColor:'#F1F5F9' }}>
-              <T style={{ color:'#64748B', fontWeight:'700', textAlign: 'center' }}>{t.closeBtn}</T>
+              <T style={{ color: TEXT.grey, fontWeight:'700', textAlign: 'center' }}>{t.closeBtn}</T>
             </TouchableOpacity>
         </View>
       </View>
@@ -2729,7 +2727,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
               </T>
             </View>
           )}
-          <TouchableOpacity disabled={busy || photoBusy} onPress={pressPublish} style={{ ...BTN, backgroundColor: !busy && !photoBusy ? C.green : C.grayBorder }}>
+          <TouchableOpacity disabled={busy || photoBusy} onPress={pressPublish} style={{ ...BTN, backgroundColor: !busy && !photoBusy ? C.greenText : C.grayBorder }}>
             <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{busy ? '…' : editJob?.id ? `${(t as any).saveChangesBtn ?? 'שמור שינויים'}` : `${(t as any).postJobBtn ?? 'פרסם עבודה'}`}</T>
           </TouchableOpacity>
         </View>
@@ -2766,7 +2764,7 @@ function SpinnerPicker({ value, onChange, values, display, compact, accent = '#7
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yDecrease')} onPress={dec} disabled={idx === 0} style={{ paddingHorizontal: 8, paddingVertical: 8 }}>
           <T style={{ fontSize: 18, color: idx === 0 ? '#CBD5E1' : accent, textAlign: 'center' }}>−</T>
         </TouchableOpacity>
-        <T numberOfLines={1} maxFontSizeMultiplier={1.2} style={{ fontSize: 14, fontWeight: '800', color: C.textDark }}>{label}</T>
+        <T accessibilityLiveRegion="polite" numberOfLines={1} maxFontSizeMultiplier={1.2} style={{ fontSize: 14, fontWeight: '800', color: C.textDark }}>{label}</T>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yIncrease')} onPress={inc} disabled={idx === values.length - 1} style={{ paddingHorizontal: 8, paddingVertical: 8 }}>
           <T style={{ fontSize: 18, color: idx === values.length - 1 ? '#CBD5E1' : accent, textAlign: 'center' }}>+</T>
         </TouchableOpacity>
@@ -2781,7 +2779,7 @@ function SpinnerPicker({ value, onChange, values, display, compact, accent = '#7
         <T style={{ fontSize: 22, fontWeight: '900', color: idx === 0 ? '#CBD5E1' : '#7C3AED', textAlign: 'center' }}>−</T>
       </TouchableOpacity>
       <View style={{ paddingHorizontal: 28, paddingVertical: 14, backgroundColor: '#fff', minWidth: 90, alignItems: 'center' }}>
-        <T style={{ fontSize: 26, fontWeight: '900', color: '#2563EB' }}>{label}</T>
+        <T accessibilityLiveRegion="polite" style={{ fontSize: 26, fontWeight: '900', color: '#2563EB' }}>{label}</T>
       </View>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yIncrease')} onPress={inc} disabled={idx === values.length - 1}
         style={{ paddingHorizontal: 20, paddingVertical: 14, backgroundColor: idx === values.length - 1 ? '#E2E8F0' : '#EDE9FE' }}>
@@ -2873,7 +2871,7 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
               load === 'failed' ? <ListNotLoaded onAgain={onAgain} /> : (
               <View style={{ alignItems: 'center', paddingVertical: 16 }}>
                 {load === 'wait' ? <ActivityIndicator color={accentColor} /> : (
-                <T style={{ fontSize: 13, color: '#9CA3AF', textAlign: 'center' }}>
+                <T style={{ fontSize: 13, color: TEXT.grey, textAlign: 'center' }}>
                   {trNow('chatEmptyHint')}
                 </T>
                 )}
@@ -2959,7 +2957,7 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
                 placeholder={t.chatInputPh}
                 value={text}
                 onChangeText={onChangeText}
-                placeholderTextColor="#9CA3AF"
+                placeholderTextColor={TEXT.grey}
                 textAlign={isRtlNow() ? 'right' : 'left'}
                 onSubmitEditing={onSend}
                 returnKeyType="send"
@@ -3115,10 +3113,23 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
         if (primary) setAddrEditMode(fillFromSaved(primary));
         else setAddrEditMode(true);
       }
-
-      SecureStore.getItemAsync('last_payment_method').then(p => { if (p) setPayment(p); }).catch(() => {});
     }).catch(() => {});
   }, [prebookData]);
+  // On the way to pay of the booking being repeated, else the last one chosen — each
+  // only if this provider takes it, else the first of hers, as on the website
+  // (24.12.2026). The last one opened with nobody's button lit, and "book" was refused.
+  const cleanerId = cleaner?.uid || cleaner?.id;
+  useEffect(() => {
+    if (!visible) return;
+    let on = true;
+    const takes: string[] = Array.isArray(cleaner?.payment) ? cleaner.payment : [];
+    SecureStore.getItemAsync('last_payment_method').catch(() => null).then((last) => {
+      if (on) setPayment([prebookData?.payment, last].find((w) => !!w && takes.includes(w)) ?? takes[0] ?? 'cash');
+    });
+    return () => { on = false; };
+    // As it opens, for whom it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, cleanerId, prebookData]);
   const [bookingDate,   setBookingDate]   = useState<Date>(new Date());
   const [showDatePicker,setShowDatePicker]= useState(false);
   const [startHour,     setStartHour]     = useState(9);
@@ -3985,7 +3996,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               disabled={cancellingBooking || !!sending}
               accessibilityState={{ disabled: cancellingBooking || !!sending }}
             >
-              <T style={{ fontSize: 15, fontWeight: '800', color: cancellingBooking || sending ? '#64748B' : '#DC2626', textAlign: 'center' }}>
+              <T style={{ fontSize: 15, fontWeight: '800', color: cancellingBooking || sending ? TEXT.grey : '#DC2626', textAlign: 'center' }}>
                 {cancellingBooking ? t.cancellingText : t.cancelBookingBtn}
               </T>
             </TouchableOpacity>
@@ -4003,7 +4014,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               style={{ ...BTN, backgroundColor: '#fff', width: '100%', borderWidth: 1, borderColor: '#D1D5DB', flexDirection: 'row', gap: 8 }}
               onPress={handleClose}
             >
-              <Text style={{ fontSize: 15, fontWeight: '700', color: '#374151' }}>{t.backToHome || 'חזור למסך הבית'}</Text>
+              <T style={{ fontSize: 15, fontWeight: '700', color: '#374151', textAlign: 'center' }}>{t.backToHome || 'חזור למסך הבית'}</T>
             </TouchableOpacity>
           </View>
         </SafeAreaView>
@@ -4040,7 +4051,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               <View style={{ height: 1, backgroundColor: '#D1FAE5' }} />
               <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
                 <T style={{ fontSize: 13, color: '#6B7280' }}>{t.totalLabel}</T>
-                <T style={{ fontSize: 17, fontWeight: '900', color: '#059669' }}>₪{bookedDetails.total}{bookedDetails.perVisit ? ` ${trNow('serPerVisit')}` : ''}</T>
+                <T style={{ fontSize: 17, fontWeight: '900', color: TEXT.green }}>₪{bookedDetails.total}{bookedDetails.perVisit ? ` ${trNow('serPerVisit')}` : ''}</T>
               </View>
             </View>
 
@@ -4690,7 +4701,6 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
   const { t, flipSide, highContrast, textScale, isRTL } = useLanguage();
   const C = useAppColors();
   const s = createS(C);
-  const fs = (base: number) => Math.round(base * textScale);
   // The dot beside the photo: green until her day ends, red after, green again
   // when the next one starts. Worked out on the clock for the whole list in
   // HomeScreen (ALL_CLEANERS), so it moves without reloading.
@@ -4756,11 +4766,11 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               {cleaner.identityVerified && (
                 <T style={{ fontSize: 11, fontWeight: '800', color: C.blue }}>{(t as any).wordVerified ?? trNow('wordVerified')}</T>
               )}
-              <T style={[s.cardName, { fontSize: fs(16), color: highContrast ? HC.blue : C.blue }]}>{cleaner.name}</T>
+              <T style={[s.cardName, { fontSize: 16, color: highContrast ? HC.blue : C.blue }]}>{cleaner.name}</T>
             </TouchableOpacity>
             {/* From the reading start: town, level, free place, star, as on the website (.cc-line). */}
             <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-start' }}>
-              <T style={[s.cardCity, { fontSize: fs(12), color: highContrast ? HC.sub : C.textSub }]}>{cityOf(t, cityNameOf(cleaner))}</T>
+              <T style={[s.cardCity, { fontSize: 12, color: highContrast ? HC.sub : C.textSub }]}>{cityOf(t, cityNameOf(cleaner))}</T>
               {/* Her level — earned by rated jobs through the app only, and
                   explained on her profile (lib/retention cleanerLevel). Nothing
                   shows for a cleaner without one. */}
@@ -4768,7 +4778,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
                 const lv = cleanerLevel(cleaner);
                 if (!lv) return null;
                 return (
-                  <T style={{ fontSize: fs(11), fontWeight: '800', overflow: 'hidden', borderRadius: 999, paddingHorizontal: 7, paddingVertical: 1,
+                  <T style={{ fontSize: 11, fontWeight: '800', overflow: 'hidden', borderRadius: 999, paddingHorizontal: 7, paddingVertical: 1,
                     color: LEVEL_COLORS[lv].fg, backgroundColor: LEVEL_COLORS[lv].bg }}>
                     {levelName(lv, trLang())}
                   </T>
@@ -4777,7 +4787,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               {/* "התפנה מקום" — her soonest opening this week (lib/freeSlots). */}
               {freeFirst && (
                 <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 3, borderRadius: 999, paddingHorizontal: 7, paddingVertical: 1, backgroundColor: FREE_TEAL_BG, borderWidth: 1, borderColor: FREE_TEAL }}>
-                  <T style={{ fontSize: fs(11), fontWeight: '800', color: FREE_TEAL_TEXT }}>
+                  <T style={{ fontSize: 11, fontWeight: '800', color: FREE_TEAL_TEXT }}>
                     {String((t as any).freeTag ?? 'פנוי {when}').replace('{when}', `${freeDayLabel(t, freeFirst.date, false)} ${hhmm(freeFirst.s)}`)}
                   </T>
                 </View>
@@ -4794,7 +4804,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
                   // not the star's. A hitSlop's left and right do not turn over with the mirrored root.
                   hitSlop={{ top: 2, bottom: 12, ...(isRTL ? { left: 12, right: 4 } : { left: 4, right: 12 }) }} accessibilityRole="button"
                   accessibilityLabel={String((t as any).a11yOpenReviews).replace('{rating}', Number(cleaner.rating).toFixed(1)).replace('{n}', String(cleaner.reviews))}>
-                  <T style={{ fontSize: fs(12), fontWeight: '800', color: highContrast ? HC.text : C.textDark }}>
+                  <T style={{ fontSize: 12, fontWeight: '800', color: highContrast ? HC.text : C.textDark }}>
                     {'\u200E'}★ {Number(cleaner.rating).toFixed(1)} <T style={{ fontWeight: '600', color: highContrast ? HC.sub : C.textSub, textDecorationLine: 'underline' }}>({cleaner.reviews})</T>
                   </T>
                 </TouchableOpacity>
@@ -4825,7 +4835,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               serviceKey={tp}
               inlinePill
               pillStyle={[s.typePill, { paddingVertical: 5, paddingHorizontal: 10, borderRadius: 9 }]}
-              pillTextStyle={{ fontSize: fs(10), fontWeight: '600', color: C.blue }}
+              pillTextStyle={{ fontSize: 10, fontWeight: '600', color: C.blue }}
               label={String(t.types[tp] || tp).replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu, '').replace(/\s+/g, ' ').trim()}
               hideInfo
               onPressOverride={!isSel ? () => { onShowOnMap?.(cleaner); onSelect(cleaner.id); } : undefined}
@@ -4837,7 +4847,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               onPress={() => { onShowOnMap?.(cleaner); onSelect(cleaner.id); }}
               style={{ paddingVertical: 5, paddingHorizontal: 10, borderRadius: 9, borderWidth: 1, borderColor: C.blueBorder }}
             >
-              <T style={{ fontSize: fs(10), fontWeight: '700', color: C.textSub, textAlign: 'center' }}>
+              <T style={{ fontSize: 10, fontWeight: '700', color: C.textSub, textAlign: 'center' }}>
                 {String((t as any).freeMore ?? '+{n} שירותים').replace('{n}', String(cleaner.types.length - 2))}
               </T>
             </TouchableOpacity>
@@ -4858,7 +4868,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               "להזמין", small and in a row rather than stacked). */}
           {freeList.length > 0 && (
             <View style={{ marginBottom: 10 }}>
-              <T style={{ fontSize: fs(12), fontWeight: '800', color: FREE_TEAL_TEXT, textAlign: 'right', marginBottom: 5 }}>
+              <T style={{ fontSize: 12, fontWeight: '800', color: FREE_TEAL_TEXT, textAlign: 'right', marginBottom: 5 }}>
                 {String((t as any).freeRow ?? 'התפנה מקום: {when}').replace('{when}', '').trim()}
               </T>
               <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6 }}>
@@ -4870,7 +4880,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
                     onPress={() => onBookSlot?.(cleaner, f)}
                     style={{ borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: FREE_TEAL_BG, borderWidth: 1, borderColor: FREE_TEAL }}
                   >
-                    <T style={{ fontSize: fs(12), fontWeight: '800', color: FREE_TEAL_TEXT, textAlign: 'center' }} numberOfLines={1}>{freeWhen(t, f as any)}</T>
+                    <T style={{ fontSize: 12, fontWeight: '800', color: FREE_TEAL_TEXT, textAlign: 'center' }} numberOfLines={1}>{freeWhen(t, f as any)}</T>
                   </TouchableOpacity>
                 ))}
               </View>
@@ -4886,7 +4896,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               accessibilityRole="button"
               accessibilityLabel={trNow('a11yProfileOf', { name: cleaner.name })}
             >
-              <T style={[s.actionBtnText, { fontSize: fs(14), color: highContrast ? HC.blue : C.blue }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{t.profileBtn}</T>
+              <T style={[s.actionBtnText, { fontSize: 14, color: highContrast ? HC.blue : C.blue }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{t.profileBtn}</T>
             </TouchableOpacity>
             <TouchableOpacity
               style={s.actionBtn}
@@ -4894,7 +4904,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               accessibilityRole="button"
               accessibilityLabel={trNow('a11yChatWith', { name: cleaner.name })}
             >
-              <T style={[s.actionBtnText, { fontSize: fs(14), color: highContrast ? HC.blue : C.blue }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{t.chatBtnShort}</T>
+              <T style={[s.actionBtnText, { fontSize: 14, color: highContrast ? HC.blue : C.blue }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{t.chatBtnShort}</T>
             </TouchableOpacity>
             <TouchableOpacity
               style={[s.actionBtnPrimary, !bookable && !busyNow && { backgroundColor: '#94A3B8' }]}
@@ -4911,7 +4921,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
           </View>
           {busyNote && busyNow && (
             <View accessibilityRole="summary" style={{ marginTop: 8, paddingVertical: 6, paddingHorizontal: 9, flexDirection: flipSide ? 'row-reverse' : 'row', alignItems: 'center', gap: 8, backgroundColor: '#F3F7FC', borderWidth: 1, borderColor: '#D6E4F5', borderRadius: 10 }}>
-              <T style={{ flex: 1, fontSize: fs(12.5), lineHeight: fs(18), color: '#4A6385', textAlign: 'right' }}>
+              <T style={{ flex: 1, fontSize: 13, lineHeight: 18 * textScale, color: '#4A6385', textAlign: 'right' }}>
                 <T style={{ fontWeight: '800', color: '#1F3F66' }}>
                   {String(cleaner.busyUntil ? ((t as any).busyNoteTitle ?? '{name} תפוס/ה עד {time}.') : ((t as any).busyNoteNow ?? '{name} תפוס/ה כרגע.'))
                     // The name isolated (FSI…PDI): a Latin name first set the whole Hebrew
@@ -4922,10 +4932,10 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               </T>
               <TouchableOpacity accessibilityRole="button" onPress={() => { setBusyNote(false); onBook(cleaner); }}
                 style={{ paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8, backgroundColor: C.blue }}>
-                <T style={{ fontSize: fs(12), fontWeight: '800', color: '#fff', textAlign: 'center' }} numberOfLines={1}>{(t as any).bookLaterBtn ?? 'הזמנה למועד אחר'}</T>
+                <T style={{ fontSize: 12, fontWeight: '800', color: '#fff', textAlign: 'center' }} numberOfLines={1}>{(t as any).bookLaterBtn ?? 'הזמנה למועד אחר'}</T>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).closeBtn ?? 'סגור'} onPress={() => setBusyNote(false)} hitSlop={8} style={{ paddingHorizontal: 2 }}>
-                <T style={{ fontSize: fs(13), color: '#7A93B3', textAlign: 'center' }}>✕</T>
+                <T style={{ fontSize: 13, color: TEXT.lightBlue, textAlign: 'center' }}>✕</T>
               </TouchableOpacity>
             </View>
           )}
@@ -5358,7 +5368,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   useEffect(() => { focusCityRef.current = focusCity; }, [focusCity]);
   const [region,     setRegion]     = useState('all');
   const [search,     setSearch]     = useState('');
-  const [searchSugg, setSearchSugg] = useState<{label:string; kind:'city'|'name'|'type'}[]>([]);
+  const [searchSugg, setSearchSugg] = useState<SearchHint[]>([]);
+  // Picked under the box as a person or a service: it is no town, whatever town is called so.
+  const [notPlace, setNotPlace] = useState('');
   const [showSearchSugg, setShowSearchSugg] = useState(false);
   const [selected,   setSelected]   = useState<string | null>(null);
   // The job a cleaner picked on the map; its card is ringed and scrolled to.
@@ -5391,6 +5403,15 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // userCoords is the address on the profile, not where the phone is: distances
   // are measured from it, and no "I am here" dot is drawn (24.12.2026).
   const [coordsAreHome, setCoordsAreHome] = useState(false);
+  // Every entry has an order of its own (lib/displayOrder, decision 17). Another
+  // one begun with the screen up starts the list from its top; whatever window is
+  // open stays.
+  const coordsNow = useRef<{ lat: number; lng: number } | null | undefined>(undefined);
+  const { place: orderAt, found: orderFound, moved: orderMoved } = useEntry(useCallback(() => {
+    if (coordsNow.current !== undefined) fixPlace(coordsNow.current);
+    flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, []));
+  useEffect(() => { coordsNow.current = userCoords ?? (visitor ? undefined : null); }, [userCoords, visitor]);
   // דגל רינדור לסמן המיקום — חייב להתחיל true כדי שה-View ייצויר ויופיע באנדרואיד
   const [dotTracks,     setDotTracks]     = useState(true);
   const [tracksMarkers, setTracksMarkers] = useState(true); // ביצועי מפה — מפסיק לעקוב אחרי טעינת הסמנים
@@ -5444,7 +5465,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const [showFilterCitySugg, setShowFilterCitySugg] = useState(false);
   // התמקדות במפה כשבוחרים עיר בסינון
   useEffect(() => { if (filterCity.trim()) focusCityRef.current(filterCity.trim()); }, [filterCity]);
-  // The towns to offer while one is typed, in the search and in the filter: by
+  // The towns to offer while one is typed in the filter: by
   // any of a town's names and spellings, each once (lib/search suggestTowns),
   // then a provider's own town the table does not hold. In the screen's language
   // (Ofek, 7.11.2026: it stayed Hebrew after the language changed); both read a
@@ -5470,6 +5491,16 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // Not while a gate covers the screen (lib/screenCover): home is mounted under
   // it, and the help opened above "verify your email" and was marked read.
   const screenCovered = useScreenCovered();
+  // Where the order of the list is measured from (lib/displayOrder): the first
+  // answer, for the whole entry. The first list waits a moment for it, under the
+  // loading circle; with no answer by then everyone is in one group.
+  const orderFrom = visitor ? orderAt ?? null : orderAt;
+  const orderWaits = myRole === 'client' && !visitor && orderFrom === undefined;
+  useEffect(() => {
+    if (!orderWaits || screenCovered) return;
+    const id = setTimeout(() => orderFound(null), PLACE_WAIT_MS);
+    return () => clearTimeout(id);
+  }, [orderWaits, screenCovered, orderFound]);
   const screenCoveredRef = useRef(screenCovered);
   useEffect(() => { screenCoveredRef.current = screenCovered; }, [screenCovered]);
   // Home stays mounted under the profile and other screens; the help shows only
@@ -7435,24 +7466,21 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // ── Search autocomplete ────────────────────────────────────────────────────
   const handleSearchChange = (text: string) => {
     setSearch(text);
+    setNotPlace('');
     if (text.length < 1) { setSearchSugg([]); setShowSearchSugg(false); return; }
-    const sq = text.toLowerCase();
-    // הצעות ערים — מתוך כל ערי הארץ (CITY_COORDS) + ערים של מנקים, תחילית קודמת (townsTyped).
-    const nq = normText(text);
-    const cities = townsTyped(text).map(label => ({ label, kind: 'city' as const }));
-    const names   = ALL_CLEANERS
-      .filter(c => String(c.name || '').toLowerCase().includes(sq))
-      .slice(0, 3)
-      .map(c => ({ label: String(c.name), kind: 'name' as const }));
-    // The service in the screen's language, found by either name: it was
-    // offered in Hebrew whatever the language (Ofek, 7.11.2026).
-    const svcShown = (tp: string) => String((t.types as any)?.[tp] || tp);
-    // A provider's list holds only herself, so her board offers every service by name.
-    const types   = Array.from(new Set([...ALL_CLEANERS.flatMap(c => Array.isArray(c.types) ? c.types : []), ...(myRole === 'cleaner' ? ALL_SERVICE_TYPES.map(x => x.key) : [])]))
-      .filter(tp => String(tp).toLowerCase().includes(sq) || normText(svcShown(String(tp))).includes(nq))
-      .slice(0, 3)
-      .map(tp => ({ label: svcShown(String(tp)), kind: 'type' as const }));
-    const combined = [...cities, ...names, ...types].slice(0, 8);
+    // One function for both products (lib/search searchHints, decision 7): towns,
+    // providers, services. The providers in the shuffled order of the entry
+    // (lib/displayOrder), so nobody is always the first of three; on a provider's
+    // own board, nobody. Her list holds only herself, so she is offered every service.
+    const shuffled = myRole === 'cleaner' ? [] : [...ALL_CLEANERS].sort((a: any, b: any) => rotationRank(String(a.id)) - rotationRank(String(b.id)));
+    const combined = searchHints(text, {
+      known: CITY_COORDS,
+      unlisted: ALL_CLEANERS.map((c: any) => townShown(c.city)).filter((c: string) => !!c && !CITY_COORDS[c]),
+      names: shuffled.map((c: any) => String(c.name || '')),
+      services: myRole === 'cleaner' ? ALL_SERVICE_TYPES.map(x => x.key) : ALL_CLEANERS.flatMap((c: any) => (Array.isArray(c.types) ? c.types.map(String) : [])),
+      townName: (c) => cityOf(t, c),
+      serviceName: (x) => String((t.types as any)?.[x] || ''),
+    });
     setSearchSugg(combined);
     setShowSearchSugg(combined.length > 0);
   };
@@ -7489,7 +7517,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   });
   const nameHit = !!searchQ && ALL_CLEANERS.some(c => String(c.name || '').toLowerCase().includes(searchQ.toLowerCase()));
   // A town the table does not list, once it was asked for (below, by townsAsked).
-  const searchPlace = searchPlaceOf(searchQ, lang, cityNameOf, !nameHit) ?? (nameHit ? null : townPoint(searchQ));
+  const searchPlace = searchQ === notPlace ? null : searchPlaceOf(searchQ, lang, cityNameOf, !nameHit) ?? (nameHit ? null : townPoint(searchQ));
   // מי מהנשארים אומר/ת את הטקסט בעצמו/ה — הם ראשונים במיון.
   const searchTextHit = new Set<any>();
   if (searchQ) {
@@ -7605,70 +7633,36 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const mapFiltered = filtered;
 
   // ── סדר התצוגה ─────────────────────────────────────────────────────────────
-  // זמינות, ואז רצועת מרחק, ואז רצועת דירוג, ואז רוטציה — ראה lib/displayOrder.
-  // נעשה כאן ולא בזמן ה-snapshot כי רק בשלב הזה ידוע מיקום הלקוח. הרוטציה היא
-  // פונקציה טהורה של המזהה ושל זרע שנקבע בעליית האפליקציה, ולכן היא יציבה בין
-  // רינדורים — הרשימה נבנית מחדש בכל רינדור וכרטיסים עדיין לא זזים תוך כדי.
+  // Everyone changes place at every entry: lib/displayOrder (decision 17). Here and
+  // not in the listener, because where the client is, is known only here. Her
+  // switch, and whether she reaches him, as first known in this entry: the list is
+  // built again at every drawing, and nothing moves under a finger.
   {
-    // With a day chosen everyone left is free then, so "available right now"
-    // says nothing; who set her hours comes before who never did (21.12.2026).
-    // From the town that was searched or filtered; from him when there is none
-    // (lib/search listFrom, 24.12.2026), as on the website.
-    const from = listFrom(searchPlace, filterPlace, userCoords);
-    const kmTo = (p: { lat: number; lng: number } | null, c: any): number | null =>
-      (p && typeof c.lat === 'number' && typeof c.lng === 'number' ? getDistanceKm(p.lat, p.lng, c.lat, c.lng) : null);
-    const withDist = filtered.map(c => ({
-      c,
-      distKm: kmTo(from, c),
-      // From himself, whatever he searched: a rescue is about his own home.
-      nearKm: kmTo(userCoords, c),
-      shownAvailable: whenOn ? true : c.available,
-      noHours: whenNoHours.has(c) ? 1 : 0,
-    }));
     // A cleaner cancelled on him and she has room in those very hours, near
-    // him (Ofek, 21.11.2026): she comes first, nearest first among them.
-    // Not with a day chosen: her room is at another time (21.12.2026).
+    // him (Ofek, 21.11.2026): she comes first. Not with a day chosen: her room
+    // is at another time (21.12.2026). From his own home, whatever he searched;
+    // nor one placed only by the middle of her region: that is no place (24.12.2026).
+    const nearHim = (c: any) => !userCoords || typeof c.lat !== 'number' || typeof c.lng !== 'number'
+      || (!isRegionGuess(c) && getDistanceKm(userCoords.lat, userCoords.lng, c.lat, c.lng) <= NEARBY_KM);
     const rescues = new Set(myRole === 'client' && cancelledWins.length && !whenOn
-      ? withDist.filter(x => (x.nearKm == null || x.nearKm <= NEARBY_KM)
-          && freeMeetsCancelled(x.c.freeActive, cancelledWins, String(x.c.id))).map(x => x.c)
+      ? filtered.filter(c => nearHim(c) && freeMeetsCancelled(c.freeActive, cancelledWins, String(c.id)))
       : []);
-    withDist.sort((x, y) => {
-      if (rescues.size) {
-        const rx = rescues.has(x.c) ? 0 : 1;
-        const ry = rescues.has(y.c) ? 0 : 1;
-        if (rx !== ry) return rx - ry;
-        if (rx === 0) return (x.nearKm ?? Number.MAX_SAFE_INTEGER) - (y.nearKm ?? Number.MAX_SAFE_INTEGER);
-      }
-      // "התפנה מקום השבוע": nearest first, then the soonest window. Not with a
-      // day chosen, where the windows are not shown (21.12.2026).
-      if (freeOnly && !whenOn) {
-        const dx = x.distKm ?? Number.MAX_SAFE_INTEGER;
-        const dy = y.distKm ?? Number.MAX_SAFE_INTEGER;
-        if (dx !== dy) return dx - dy;
-        const fx = x.c.freeActive?.[0];
-        const fy = y.c.freeActive?.[0];
-        return `${fx?.date}|${String(fx?.s).padStart(4, '0')}`.localeCompare(`${fy?.date}|${String(fy?.s).padStart(4, '0')}`);
-      }
-      // בחיפוש: מי שהעיר/השם כתובים אצלו ראשון, ורק אז מי שנוסע לשם.
-      if (searchQ) {
-        const xt = searchTextHit.has(x.c) ? 0 : 1;
-        const yt = searchTextHit.has(y.c) ? 0 : 1;
-        if (xt !== yt) return xt - yt;
-      }
-      if (x.noHours !== y.noHours) return x.noHours - y.noHours;
-      return compareCleaners(
-        { id: String(x.c.id), available: x.shownAvailable, rating: x.c.rating, reviewCount: x.c.reviews, level: (x.c as any).level, distKm: x.distKm },
-        { id: String(y.c.id), available: y.shownAvailable, rating: y.c.rating, reviewCount: y.c.reviews, level: (y.c as any).level, distKm: y.distKm },
-      );
-    });
-    filtered = withDist.map(x => x.c);
+    // All of them, and not only whom the filters left: one hidden now was still here.
+    const held = new Map(ALL_CLEANERS.map((c: any) => [c.id, holdOff(String(c.id), ('availableFlag' in c ? c.availableFlag : c.available) === false)]));
+    // A place that was searched or filtered keeps only those who reach it.
+    const anywhere = !orderFrom || !!searchPlace || !!filterQ;
+    const key = new Map(filtered.map((c: any) => [c, {
+      id: String(c.id), ...held.get(c.id), rescue: rescues.has(c), textHit: searchTextHit.has(c), noHours: whenNoHours.has(c),
+      reaches: anywhere || holdReach(String(c.id), orderFrom, () => servesPlace(asSearchable(c), orderFrom, distKm)),
+    }]));
+    filtered = [...filtered].sort((x, y) => compareCleaners(key.get(x)!, key.get(y)!));
   }
 
   // A town was typed that the table does not list, and the list came out empty:
   // where it is, is asked for after a pause, once (lib/townPoints, 24.12.2026).
   // Until it is found, or when it is not, the empty list and its reasons stay.
   const townsAsked = myRole !== 'cleaner' && !whenLate && filtered.length === 0 && ALL_CLEANERS.length > 0
-    ? [searchPlace || nameHit ? '' : searchQ, filterPlace ? '' : filterQ].filter(Boolean).join('\n') : '';
+    ? [searchPlace || nameHit || searchQ === notPlace ? '' : searchQ, filterPlace ? '' : filterQ].filter(Boolean).join('\n') : '';
   useEffect(() => {
     if (!townsAsked) return;
     let on = true;
@@ -7732,31 +7726,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   }, [selected]);
 
   useEffect(() => {
-    if (!mapRef.current) return;
-    const typed = normText(search);
-    if (typed.length < 2) return;
-    // חיפוש בתוצאות המסוננות — לפי כל שם וכתיב של העיר, וגם חלק משם
-    const exact   = filtered.find(c => sameTown(c.city, search));
-    const partial = filtered.find(c => normText(c.city).includes(typed) || normText(cityOf(t, c.city)).includes(typed));
-    const match   = exact || partial;
-    if (match) {
-      mapRef.current.animateToRegion(
-        { latitude: match.lat, longitude: match.lng, latitudeDelta: 0.3, longitudeDelta: 0.3 },
-        600,
-      );
-      return;
-    }
-    // Nothing matched among the cleaners — which is always the case for a
-    // cleaner, whose board holds jobs rather than people. Fall back to the
-    // city table so the map follows the search for both roles instead of
-    // sitting still while the list below it changes.
-    const coords = searchPlace;
-    if (coords) {
-      mapRef.current.animateToRegion(
-        { latitude: coords.lat, longitude: coords.lng, latitudeDelta: 0.3, longitudeDelta: 0.3 },
-        600,
-      );
-    }
+    // The town the list below is filtered by, for both roles (lib/jobUtils mapGoesTo).
+    const at = mapGoesTo(search, searchPlace, nameHit || searchQ === notPlace, filtered, c => cityOf(t, c));
+    if (at) mapRef.current?.animateToRegion({ latitude: at.lat, longitude: at.lng, latitudeDelta: 0.3, longitudeDelta: 0.3 }, 600);
   }, [search]);
 
   // Request location once on mount — auto-enable nearby mode
@@ -7780,6 +7752,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       if (!me || me.role === 'cleaner') return;
       const ask = homeAsk(me, CITY_COORDS);
       const at = ask && await ownPlace({ ...ask, headers: { 'User-Agent': 'A&M CleanApp/1.0' } });
+      if (!phoneFound.current) orderFound(at ?? null);
       if (!at || auth.currentUser?.uid !== uid || phoneFound.current) return;
       setCoordsAreHome(true);
       setUserCoords(at);
@@ -7791,6 +7764,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         const coords = status === 'granted' ? await devicePosition() : null;
         if (!coords) { await fromProfile(); return; }
         phoneFound.current = true;
+        orderFound(coords);
         setCoordsAreHome(false);
         setUserCoords(coords);
         setNearbyMode(true);
@@ -7817,6 +7791,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         setCoordsAreHome(false);
         setUserCoords(coords);
       }
+      orderMoved(coords);
       setNearbyMode(true);
       mapRef.current?.animateToRegion(
         { latitude: coords.lat, longitude: coords.lng, latitudeDelta: 0.5, longitudeDelta: 0.58 },
@@ -9191,7 +9166,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         };
       });
       // סדר בסיס יציב בלבד. סדר התצוגה בפועל נקבע בסוף צינור הסינון דרך
-      // compareCleaners (lib/displayOrder), שם גם המרחק מהלקוח ידוע.
+      // compareCleaners (lib/displayOrder).
       list.sort((a, b) => String(a.name).localeCompare(String(b.name)));
       setRealCleaners(list);
       setCleanersLoaded(true);
@@ -9202,20 +9177,22 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // persist back to Firestore only for the current user's own doc (rules).
       const myUid = auth.currentUser?.uid;
       snap.docs.forEach(async d => {
-        const data: any = d.data();
+        const data: any = shapeCleaner(d.data());
         const hasCoords = typeof data.lat === 'number' && typeof data.lng === 'number' && !isNaN(data.lat) && !isNaN(data.lng);
         const addr = data.cleanerAddress || data.address;
         if (hasCoords || !addr || _geocodedCleaners.has(d.id)) return;
         _geocodedCleaners.add(d.id);
         try {
-          const results = await Location.geocodeAsync(String(addr));
-          const r = results && results[0];
-          if (r && typeof r.latitude === 'number') {
-            setRealCleaners(prev => prev.map(c => c.id === d.id ? { ...c, lat: r.latitude, lng: r.longitude } : c));
+          // Only an answer in her own town (lib/phonePlace): the phone gives the first
+          // hit there is, and a "הרצל 5" of חריש stood in Ness Ziona, and was saved
+          // there. No town known, or an answer elsewhere: she stays on her town.
+          const r = await phonePlace(String(addr), cityFromAddress(String(addr), CITY_COORDS) || String(data.city || ''));
+          if (r) {
+            setRealCleaners(prev => prev.map(c => c.id === d.id ? { ...c, lat: r.lat, lng: r.lng } : c));
             if (myUid && d.id === myUid) {
               // Rounded, like every other write of a cleaner's public position.
               // See lib/privateProfile.
-              await updateDoc(doc(db, 'users', d.id), { lat: publicCoord(r.latitude), lng: publicCoord(r.longitude) });
+              await updateDoc(doc(db, 'users', d.id), { lat: publicCoord(r.lat), lng: publicCoord(r.lng) });
             }
           }
         } catch (err) { logError('home:write', err); }
@@ -9423,7 +9400,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   });
   // `rest`: the chip's own colour while not chosen — purple for today and
   // tomorrow (an urgent request), blue for another date (the board).
-  const whenChipText = (on: boolean, off: boolean, rest: string) => ({ fontSize: 16, fontWeight: '800' as const, color: on ? '#fff' : off ? '#64748B' : rest, textAlign: 'center' as const, alignSelf: 'stretch' as const });
+  const whenChipText = (on: boolean, off: boolean, rest: string) => ({ fontSize: 16, fontWeight: '800' as const, color: on ? '#fff' : off ? TEXT.grey : rest, textAlign: 'center' as const, alignSelf: 'stretch' as const });
   const whenIsTodayChip = whenOn && whenUrgent && whenPick?.ymd === whenTodayYmd;
   const whenIsTomorrowChip = whenOn && whenUrgent && whenPick?.ymd === whenTomorrowYmd;
   const whenHourValues = whenRange ? Array.from({ length: whenRange.hi - whenRange.lo + 1 }, (_, i) => whenRange.lo + i) : [whenHour];
@@ -9853,7 +9830,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           {/* באנר הזמנה חדשה — מופיע רק כשמגיעה הזמנה בזמן שהמנקה מחובר */}
           {myRole === 'cleaner' && newBookingFlash && (
             <TouchableOpacity
-              style={{ backgroundColor: '#059669', borderRadius: 14, padding: 14, marginBottom: 8, flexDirection: 'row-reverse', alignItems: 'center', gap: 10, elevation: 6, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } }}
+              style={{ backgroundColor: TEXT.green, borderRadius: 14, padding: 14, marginBottom: 8, flexDirection: 'row-reverse', alignItems: 'center', gap: 10, elevation: 6, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } }}
               onPress={() => { setNewBookingFlash(false); router.push({ pathname: '/profile', params: { tab: 'bookings', confirmBookingId: newBookingId } }); }}
               activeOpacity={0.88}
             >
@@ -9947,7 +9924,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                   <TouchableOpacity
                     key={idx}
                     style={[s.searchSuggItem, idx < searchSugg.length - 1 && { borderBottomWidth: 1, borderBottomColor: C.grayBorder }]}
-                    onPress={() => { setSearch(item.label); setShowSearchSugg(false); Keyboard.dismiss(); if (item.kind === 'city') focusCityRef.current(item.label); }}
+                    onPress={() => { setSearch(item.label); setNotPlace(item.kind === 'town' ? '' : item.label); setShowSearchSugg(false); Keyboard.dismiss(); if (item.kind === 'town') focusCityRef.current(item.label); }}
                   >
                     <T style={s.searchSuggText}>{item.label}</T>
                   </TouchableOpacity>
@@ -10056,6 +10033,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 lng={lng}
                 urgent={j._kind === 'urgent'}
                 isSel={pickedJobId === j._id}
+                label={jobPinLabel(j)}
                 onPick={pickJob}
               />
             ))}
@@ -10074,6 +10052,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 c={c}
                 free={whenOn}
                 isSel={selected === c.id}
+                label={`${c.name || t.cleanerLabel} · ${shownPrice(c) === null ? '—' : `₪${shownPrice(c)}${t.perHour}`}`}
                 onPress={() => { setSelected(c.id); const idx = filtered.findIndex((x: any) => x.id === c.id); if (idx >= 0) setTimeout(() => { try { flatListRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.15 }); } catch (_) {} }, 60); }}
               />
             ))}
@@ -10097,7 +10076,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         </View>
         <FlatList
           ref={flatListRef}
-          style={s.list} data={myRole === 'cleaner' ? jobBoard : filtered} keyExtractor={i => i._id || i.id}
+          style={s.list} data={myRole === 'cleaner' ? jobBoard : orderWaits ? [] : filtered} keyExtractor={i => i._id || i.id}
           // The ring on the card picked on the map lives outside `data`.
           // The visitor's cards dim while "who is free" is on its way.
           extraData={visitor ? `${pickedJobId}|${pubFree.pending}` : pickedJobId}
@@ -10175,7 +10154,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           // "no providers" (before the server takes the app's marker, 403).
           ListEmptyComponent={visitor && pub.error && pub.cleaners.length === 0
             ? <VisitorListFailed onRetry={pub.retry} onLogin={() => router.push('/login' as any)} />
-            : visitor && pub.loading && pub.cleaners.length === 0
+            : orderWaits || (visitor && pub.loading && pub.cleaners.length === 0)
               ? <ActivityIndicator style={{ marginTop: 40 }} size="large" color={C.blue} />
               : whenOn ? null : myRole === 'cleaner' && !openBookings.length && !openUrgent.length && boardLoad !== 'ready' ? (
             // "No jobs" only on the word of the server (lib/listLoad).
@@ -10288,7 +10267,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                       {jobPhotosOf(j.photos).length > 0 && (
                         <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
                           {jobPhotosOf(j.photos).map((uri: string, pi: number) => (
-                            <TouchableOpacity key={pi} onPress={() => setEnlargedPhoto(uri)}>
+                            <TouchableOpacity key={pi} onPress={() => setEnlargedPhoto(uri)} accessibilityRole="button" accessibilityLabel={`${t.viewPhotos} ${pi + 1}`}>
                               <Image source={{ uri }} style={{ width: 64, height: 64, borderRadius: 8 }} contentFit="cover" />
                             </TouchableOpacity>
                           ))}
@@ -10461,7 +10440,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                     ['#6D28D9', (t as any).helpUrgentHead ?? 'ניקיון דחוף – להיום או מחר:', (t as any).helpUrgentBody ?? 'הבקשה נשלחת לכל נותני השירות הזמינים באזור והראשון שמאשר מתאם איתכם בצ\'אט.'],
                     [C.blue, (t as any).helpOtherHead ?? 'ניקיון בזמן אחר – לתאריך אחר:', (t as any).helpOtherBody ?? 'מפרסמים את העבודה לכל נותני השירות באזור בלי לבחור מראש ומי שמאשר אותה מתאם איתכם בצ\'אט.'],
                     ['#047857', (t as any).helpListHead ?? 'נותני השירות ברשימה –', `${(t as any).helpListBody ?? 'בכל כרטיס מופיעים מחיר לשעה, עיר, סוגי ניקיון שנותן השירות מציע ונקודה ירוקה לזמינות.'}\n${(t as any).helpListMore ?? 'אפשר לפתוח צ\'אט לתיאום ולהזמין אותו ישירות.'}`],
-                    ...(visitor ? [] : [[FREE_TEAL_TEXT, `${(t as any).freeFilterShort ?? 'פנויים השבוע'} –`, `${(t as any).freeFilterExplain ?? 'ב"סינון" מסמנים "פנויים השבוע" ורואים רק נותני שירות באזור שלך שהתפנה להם מקום השבוע, מהקרוב לרחוק. לוחצים על הכרטיס ומזמינים ישר לשעה הפנויה.'} ${(t as any).freeFilterWhenNote ?? 'זה עובד כשלא נבחר יום למעלה.'}`] as [string, string, string]]),
+                    ...(visitor ? [] : [[FREE_TEAL_TEXT, `${(t as any).freeFilterShort ?? 'פנויים השבוע'} –`, `${(t as any).freeFilterExplain ?? 'ב"סינון" מסמנים "פנויים השבוע" ורואים רק נותני שירות באזור שלך שהתפנה להם מקום השבוע. לוחצים על הכרטיס ומזמינים ישר לשעה הפנויה.'} ${(t as any).freeFilterWhenNote ?? 'זה עובד כשלא נבחר יום למעלה.'}`] as [string, string, string]]),
                     [C.textDark, (t as any).helpPayHead ?? 'תשלום –', (t as any).helpPayBody ?? 'ישירות לנותן השירות באחת הדרכים שמופיעות בכרטיס שלו.'],
                   ] as [string, string, string][]).map(([colour, head, body]) => (
                     <T key={head} style={{ fontSize: 14, color: C.textDark, lineHeight: 22, textAlign: 'center' }}>
@@ -10707,7 +10686,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             })()}
             <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
               <TouchableOpacity
-                style={{ ...BTN, flex: 1, backgroundColor: '#10B981' }}
+                style={{ ...BTN, flex: 1, backgroundColor: C.greenText }}
                 onPress={() => { const id = urgentPopupReq?.id; setUrgentPopupReq(null); if (id) router.push({ pathname: '/profile', params: { tab: 'urgent', acceptReqId: id } }); }}
               >
                 <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{trNow('enterChatApprove')}</T>
@@ -10752,7 +10731,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             })()}
             <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
               <TouchableOpacity
-                style={{ ...BTN, flex: 1, backgroundColor: '#10B981' }}
+                style={{ ...BTN, flex: 1, backgroundColor: C.greenText }}
                 onPress={() => { const id = newBookingModal?.id; setNewBookingModal(null); markPendingSeen(); if (id) router.push({ pathname: '/profile', params: { tab: 'bookings', confirmBookingId: id } }); }}
               >
                 <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{`${trNow('enterChatApprove')}`}</T>
@@ -10807,40 +10786,40 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       {/* ── פופאפ: הזמנה אושרה ── */}
       <Modal visible={shownWindow === 'confirmed'} onShow={() => windowShown('confirmed')} transparent animationType="slide" onRequestClose={() => setConfirmedPopup(null)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' }}>
-          <View style={{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, padding: 28, paddingBottom: 40, alignItems: 'center', gap: 14 }}>
-            <Text style={{ fontSize: 22, fontWeight: '900', color: '#065F46', textAlign: 'center' }}>
+          <ScrollView style={NEWS_SHEET(C)} contentContainerStyle={NEWS_INSIDE} bounces={false}>
+            <T style={{ fontSize: 22, fontWeight: '900', color: '#065F46', textAlign: 'center' }}>
               {t.bookingConfirmedPopupTitle || 'ההזמנה אושרה!'}
-            </Text>
-            <Text style={{ fontSize: 14, color: '#6B7280', textAlign: 'center', lineHeight: 22 }}>
+            </T>
+            <T style={{ fontSize: 14, color: '#6B7280', textAlign: 'center', lineHeight: 22 * textScale }}>
               {t.bookingConfirmedPopupSub || 'נותן השירות אישר את הגעתו — ההזמנה מאושרת ומוכנה'}
-            </Text>
+            </T>
             {/* כרטיס פרטים */}
             {confirmedPopup && (
               <View style={{ backgroundColor: '#F0FDF4', borderRadius: 16, padding: 16, width: '100%', gap: 10, borderWidth: 1, borderColor: '#A7F3D0' }}>
                 <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                  <Text style={{ fontSize: 13, color: '#6B7280' }}>{t.cleanerLabel || 'נותן שירות'}</Text>
-                  <Text style={{ fontSize: 13, fontWeight: '800', color: '#065F46' }}>{confirmedPopup.cleanerName || t.cleanerLabel}</Text>
+                  <T style={{ fontSize: 13, color: '#6B7280' }}>{t.cleanerLabel || 'נותן שירות'}</T>
+                  <T style={{ fontSize: 13, fontWeight: '800', color: '#065F46', flexShrink: 1, textAlign: 'left' }}>{confirmedPopup.cleanerName || t.cleanerLabel}</T>
                 </View>
                 {confirmedPopup.bookingDate ? (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: '#6B7280' }}>{t.dateLabel || 'תאריך'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#065F46' }}>{formatJobDate(String(confirmedPopup.bookingDate))}  {confirmedPopup.startTime || ''}</Text>
+                    <T style={{ fontSize: 13, color: '#6B7280' }}>{t.dateLabel || 'תאריך'}</T>
+                    <T style={{ fontSize: 13, fontWeight: '700', color: '#065F46' }}>{formatJobDate(String(confirmedPopup.bookingDate))}  {confirmedPopup.startTime || ''}</T>
                   </View>
                 ) : null}
                 {confirmedPopup.hours ? (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: '#6B7280' }}>{t.hoursLabel || 'שעות'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#065F46' }}>{settleWords(lang).hours(Number(confirmedPopup.hours))}</Text>
+                    <T style={{ fontSize: 13, color: '#6B7280' }}>{t.hoursLabel || 'שעות'}</T>
+                    <T style={{ fontSize: 13, fontWeight: '700', color: '#065F46' }}>{settleWords(lang).hours(Number(confirmedPopup.hours))}</T>
                   </View>
                 ) : null}
               </View>
             )}
             {confirmedPopup && isRecurring(confirmedPopup.recurring) && !confirmedPopup.seriesIndex ? (
               <View style={{ backgroundColor: '#EFF6FF', borderRadius: 14, padding: 12, width: '100%', gap: 4, borderWidth: 1, borderColor: '#BFDBFE' }}>
-                <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#1D4ED8', textAlign: 'center' }}>
+                <T style={{ fontSize: 13.5, fontWeight: '800', color: '#1D4ED8', textAlign: 'center' }}>
                   🔁 {trNow('serTitle')} · {seriesHeadline(String(confirmedPopup.bookingDate || ''), String(confirmedPopup.startTime || ''), Number(confirmedPopup.hours) || 0, confirmedPopup.recurring)}
-                </Text>
-                <Text style={{ fontSize: 12.5, color: '#1E40AF', lineHeight: 18, textAlign: 'center' }}>{trNow('serConfirmedSub')}</Text>
+                </T>
+                <T style={{ fontSize: 12.5, color: '#1E40AF', lineHeight: 18 * textScale, textAlign: 'center' }}>{trNow('serConfirmedSub')}</T>
               </View>
             ) : null}
             {/* כפתורים */}
@@ -10848,15 +10827,15 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               style={{ ...BTN, backgroundColor: '#2563EB', width: '100%' }}
               onPress={() => { setConfirmedPopup(null); pushAfterSheet(router, '/profile'); }}
             >
-              <Text style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>{t.viewMyBookings || 'ההזמנות שלי'}</Text>
+              <T style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>{t.viewMyBookings || 'ההזמנות שלי'}</T>
             </TouchableOpacity>
             <TouchableOpacity
               style={{ paddingVertical: 10, width: '100%', alignItems: 'center' }}
               onPress={() => setConfirmedPopup(null)}
             >
-              <Text style={{ fontSize: 14, color: '#9CA3AF', fontWeight: '600' }}>{t.closeBtn || 'סגור'}</Text>
+              <T style={{ fontSize: 14, color: TEXT.grey, fontWeight: '600', textAlign: 'center' }}>{t.closeBtn || 'סגור'}</T>
             </TouchableOpacity>
-          </View>
+          </ScrollView>
         </View>
       </Modal>
 
@@ -10866,16 +10845,16 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           {/* Visits of a regular cleaning she called off together: one window,
               every date, and one button to find someone else for all of them. */}
           {Array.isArray(cancelledPopup?.seriesGroup) ? (
-          <View style={{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, padding: 28, paddingBottom: 40, alignItems: 'center', gap: 14 }}>
-            <Text style={{ fontSize: 22, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
+          <ScrollView style={NEWS_SHEET(C)} contentContainerStyle={NEWS_INSIDE} bounces={false}>
+            <T style={{ fontSize: 22, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
               {cancelledByAdmin ? cancelledAdminTitle : trNow('serGoneTitle', { name: cancelledPopup.cleanerName || trNow('providerWord') })}
-            </Text>
+            </T>
             <View style={{ width: '100%', backgroundColor: C.blueLight, borderWidth: 1.5, borderColor: C.blueBorder, borderRadius: 16, padding: 14, gap: 10 }}>
               <SeriesDateChips
                 dates={[...cancelledPopup.seriesGroup].map((v: any) => String(v.bookingDate)).sort()}
                 clashes={new Set(cancelledPopup.seriesGroup.map((v: any) => String(v.bookingDate)))}
               />
-              <Text style={{ fontSize: 14, color: C.textDark, lineHeight: 21, textAlign: 'right' }}>{trNow(cancelledPopup.seriesGroup.some((v: any) => v.seriesCancelAll === true) ? 'serEndedGoneSub' : 'serGoneSub')}</Text>
+              <T style={{ fontSize: 14, color: C.textDark, lineHeight: 21 * textScale, textAlign: 'right' }}>{trNow(cancelledPopup.seriesGroup.some((v: any) => v.seriesCancelAll === true) ? 'serEndedGoneSub' : 'serGoneSub')}</T>
             </View>
             {!blocked && cancelledPopup.seriesGroup.some((v: any) => new Date(`${v.bookingDate || ''}T${v.startTime || ''}`).getTime() > Date.now()) && (
               <TouchableOpacity
@@ -10883,26 +10862,26 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 disabled={reposting}
                 onPress={() => repostSeriesGroup(cancelledPopup)}
               >
-                <Text style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>{reposting ? '…' : trNow('serReplaceBtn')}</Text>
+                <T style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>{reposting ? '…' : trNow('serReplaceBtn')}</T>
               </TouchableOpacity>
             )}
             <TouchableOpacity
               style={{ ...BTN, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue, width: '100%' }}
               onPress={closeCancelledPopup}
             >
-              <Text style={{ fontSize: 15, fontWeight: '900', color: C.blue }}>{(t as any).okBtn ?? 'אישור'}</Text>
+              <T style={{ fontSize: 15, fontWeight: '900', color: C.blue, textAlign: 'center' }}>{(t as any).okBtn ?? 'אישור'}</T>
             </TouchableOpacity>
-          </View>
+          </ScrollView>
           ) : (
-          <View style={{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, padding: 28, paddingBottom: 40, alignItems: 'center', gap: 14 }}>
-            <Text style={{ fontSize: 22, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
+          <ScrollView style={NEWS_SHEET(C)} contentContainerStyle={NEWS_INSIDE} bounces={false}>
+            <T style={{ fontSize: 22, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
               {cancelledByAdmin ? cancelledAdminTitle : declinedByCleaner(cancelledPopup)
                 ? ((t as any).bookingRejectedPopupTitle ?? 'ההזמנה נדחתה')
                 : ((t as any).bookingCancelledPopupTitle ?? 'ההזמנה בוטלה')}
-            </Text>
-            {!!cancelledSub && <Text style={{ fontSize: 14, color: '#6B7280', textAlign: 'center', lineHeight: 22 }}>
+            </T>
+            {!!cancelledSub && <T style={{ fontSize: 14, color: '#6B7280', textAlign: 'center', lineHeight: 22 * textScale }}>
               {cancelledSub}
-            </Text>}
+            </T>}
 
             {/* Back out by itself: big and plain, in the app's blue (Ofek, 16.12.2026). */}
             {cancelledBack && (
@@ -10913,14 +10892,14 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 <View style={{ flex: 1 }}>
                   {/* An urgent request goes out again, and the providers are rung again
                       (worker/notify.js, 24.12.2026): it is a request, not an ad. */}
-                  <Text style={{ fontSize: 19, fontWeight: '900', color: C.blue, textAlign: 'right' }}>
+                  <T style={{ fontSize: 19, fontWeight: '900', color: C.blue, textAlign: 'right' }}>
                     {cancelledUrgentOut ? trNow('urgentBackOut') : ((t as any).repostedTitle ?? 'המודעה פורסמה מחדש')}
-                  </Text>
-                  {!cancelledUrgentOut && <Text style={{ fontSize: 14, fontWeight: '600', color: C.textDark, lineHeight: 21, marginTop: 3, textAlign: 'right' }}>
+                  </T>
+                  {!cancelledUrgentOut && <T style={{ fontSize: 14, fontWeight: '600', color: C.textDark, lineHeight: 21 * textScale, marginTop: 3, textAlign: 'right' }}>
                     {cancelledBackEntry && !cancelledBackEntry.open
                       ? ((t as any).repostedTakenSub ?? 'נותן שירות אחר כבר לקח אותה.')
                       : ((t as any).repostedSub ?? 'נותני שירות אחרים באזור יכולים לקחת אותה עכשיו — אין צורך לעשות דבר.')}
-                  </Text>}
+                  </T>}
                 </View>
               </View>
             )}
@@ -10930,42 +10909,42 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               <View style={{ backgroundColor: C.grayBg, borderRadius: 16, padding: 16, width: '100%', gap: 10, borderWidth: 1, borderColor: C.blueBorder }}>
                 {!!cancelledPopup.cleanerName && (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: C.textSub }}>{t.cleanerLabel || 'נותן שירות'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '800', color: C.textDark }}>{cancelledPopup.cleanerName}</Text>
+                    <T style={{ fontSize: 13, color: C.textSub }}>{t.cleanerLabel || 'נותן שירות'}</T>
+                    <T style={{ fontSize: 13, fontWeight: '800', color: C.textDark, flexShrink: 1, textAlign: 'left' }}>{cancelledPopup.cleanerName}</T>
                   </View>
                 )}
                 {!!cancelledPopup.serviceType && (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: C.textSub }}>{(t as any).serviceTypeLabel ?? t.servicesLabel ?? 'סוג שירות'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: C.textDark, flexShrink: 1, textAlign: 'left' }} numberOfLines={2}>
+                    <T style={{ fontSize: 13, color: C.textSub }}>{(t as any).serviceTypeLabel ?? t.servicesLabel ?? 'סוג שירות'}</T>
+                    <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark, flexShrink: 1, textAlign: 'left' }} numberOfLines={2}>
                       {String(cancelledPopup.serviceType).split(' + ').map((k: string) => t.types?.[k] || k).join(', ')}
-                    </Text>
+                    </T>
                   </View>
                 )}
                 {!!cancelledPopup.bookingDate && (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: C.textSub }}>{t.dateLabel || 'תאריך'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: C.textDark }}>
+                    <T style={{ fontSize: 13, color: C.textSub }}>{t.dateLabel || 'תאריך'}</T>
+                    <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark }}>
                       {formatJobDate(cancelledPopup.bookingDate)} {(t as any).atHour ?? 'בשעה'} {cancelledPopup.startTime || ''}
-                    </Text>
+                    </T>
                   </View>
                 )}
                 {!!cancelledPopup.hours && (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: C.textSub }}>{t.hoursLabel || 'שעות'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: C.textDark }}>{settleWords(lang).hours(Number(cancelledPopup.hours))}</Text>
+                    <T style={{ fontSize: 13, color: C.textSub }}>{t.hoursLabel || 'שעות'}</T>
+                    <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark }}>{settleWords(lang).hours(Number(cancelledPopup.hours))}</T>
                   </View>
                 )}
                 {!!cancelledPopup.address && (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: C.textSub }}>{t.addressLabel || 'כתובת'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: C.textDark, flexShrink: 1, textAlign: 'left' }} numberOfLines={2}>{addressText(cancelledPopup.address, trLang())}</Text>
+                    <T style={{ fontSize: 13, color: C.textSub }}>{t.addressLabel || 'כתובת'}</T>
+                    <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark, flexShrink: 1, textAlign: 'left' }} numberOfLines={2}>{addressText(cancelledPopup.address, trLang())}</T>
                   </View>
                 )}
                 {cancelledPopup.total != null && (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: C.textSub }}>{(t as any).totalShort ?? 'סה"כ'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '800', color: C.textDark }}>₪{cancelledPopup.total}</Text>
+                    <T style={{ fontSize: 13, color: C.textSub }}>{(t as any).totalShort ?? 'סה"כ'}</T>
+                    <T style={{ fontSize: 13, fontWeight: '800', color: C.textDark }}>₪{cancelledPopup.total}</T>
                   </View>
                 )}
               </View>
@@ -10983,12 +10962,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             {cancelledUrgentOut && !blocked && (
               <TouchableOpacity style={{ ...BTN, backgroundColor: C.blue, width: '100%' }}
                 onPress={() => { closeCancelledPopup(); setUrgentAsk({ at: Date.now(), read: false }); }}>
-                <Text style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>{trNow('urgentMyRequest')}</Text>
+                <T style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>{trNow('urgentMyRequest')}</T>
               </TouchableOpacity>
             )}
             {cancelledBack && (
               <TouchableOpacity style={{ ...BTN, backgroundColor: cancelledUrgentOut ? C.white : C.blue, borderWidth: cancelledUrgentOut ? 1.5 : 0, borderColor: C.blue, width: '100%' }} onPress={closeCancelledPopup}>
-                <Text style={{ fontSize: 15, fontWeight: '900', color: cancelledUrgentOut ? C.blue : '#fff' }}>{(t as any).okBtn ?? 'אישור'}</Text>
+                <T style={{ fontSize: 15, fontWeight: '900', color: cancelledUrgentOut ? C.blue : '#fff', textAlign: 'center' }}>{(t as any).okBtn ?? 'אישור'}</T>
               </TouchableOpacity>
             )}
             {canCancelPosting && (
@@ -10997,9 +10976,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 disabled={removingBack}
                 onPress={removeBoardBack}
               >
-                <Text style={{ fontSize: 15, fontWeight: '900', color: C.blue }}>
+                <T style={{ fontSize: 15, fontWeight: '900', color: C.blue, textAlign: 'center' }}>
                   {removingBack ? '…' : ((t as any).removeFromBoardBtn ?? 'בטל פרסום')}
-                </Text>
+                </T>
               </TouchableOpacity>
             )}
             {!blocked && canRepost(cancelledPopup) && !(cancelledPopup && boardBack[cancelledPopup.id]) && (
@@ -11008,17 +10987,17 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 disabled={reposting}
                 onPress={() => cancelledPopup && repostCancelledBooking(cancelledPopup)}
               >
-                <Text style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>
+                <T style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>
                   {reposting ? '…' : bookingOrigin(cancelledPopup) === 'direct'
                     ? `${(t as any).replaceBtn ?? 'מצאו לי נותן שירות אחר לאותה שעה'}`
                     : `${(t as any).repostBtn ?? 'פרסם מחדש וחפש נותן שירות אחר'}`}
-                </Text>
+                </T>
               </TouchableOpacity>
             )}
             {bookOther && (
               <TouchableOpacity style={{ ...BTN, backgroundColor: C.blue, width: '100%' }}
                 onPress={() => { closeCancelledPopup(); setTimeout(openNewPostJob, SHEET_EXIT_MS); }}>
-                <Text style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>{trNow('bookLaterBtn')}</Text>
+                <T style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>{trNow('bookLaterBtn')}</T>
               </TouchableOpacity>
             )}
             {!cancelledBack && (
@@ -11026,10 +11005,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 style={{ paddingVertical: 10, width: '100%', alignItems: 'center' }}
                 onPress={closeCancelledPopup}
               >
-                <Text style={{ fontSize: 14, color: '#9CA3AF', fontWeight: '600' }}>{t.closeBtn || 'סגור'}</Text>
+                <T style={{ fontSize: 14, color: TEXT.grey, fontWeight: '600', textAlign: 'center' }}>{t.closeBtn || 'סגור'}</T>
               </TouchableOpacity>
             )}
-          </View>
+          </ScrollView>
           )}
         </View>
       </Modal>
@@ -11128,7 +11107,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                   </TouchableOpacity>
                 )}
                 <TouchableOpacity
-                  style={{ ...BTN, backgroundColor: C.green, paddingHorizontal: 36, marginTop: 6 }}
+                  style={{ ...BTN, backgroundColor: C.greenText, paddingHorizontal: 36, marginTop: 6 }}
                   onPress={() => { setUrgentOpen(false); setUrgentFoundName(''); setUrgentRequestId(null); setUrgentAddress(''); setUrgentServiceTypes([]); setUrgentRooms(undefined); setUrgentServiceDropOpen(false); setUrgentPhotos([]); setUrgentNotes(''); }}
                 >
                   <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>{t.closeBtn}</T>
@@ -11474,7 +11453,7 @@ function createS(c: AppColors) {
   jobFactText:      { fontSize: 12.5, fontWeight: '600', color: c.blue, lineHeight: 16 },
   jobNote:          { fontSize: 13, color: c.textSub, textAlign: 'right', lineHeight: 19 },
   jobBtn:           { ...BTN_SM, flex: 1, paddingHorizontal: 6 },
-  jobBtnPrimary:    { backgroundColor: c.green },
+  jobBtnPrimary:    { backgroundColor: c.greenText },
   jobBtnPrimaryText:{ color: '#fff', fontWeight: '800', fontSize: 13, textAlign: 'center' },
   jobBtnGhost:      { backgroundColor: c.white, borderWidth: 1.5, borderColor: c.blueBorder },
   jobBtnGhostText:  { color: c.blue, fontWeight: '800', fontSize: 13, textAlign: 'center' },
@@ -11514,7 +11493,7 @@ function createS(c: AppColors) {
   // As wide as the button, not as the word: in a box of the word's own width
   // "הזמן" was shrunk on one Samsung (lib/PlainText.tsx).
   actionBtnText:     { alignSelf: 'stretch', fontSize: 13, fontWeight: '800', color: c.blue, textAlign: 'center' },
-  actionBtnPrimary:  { ...BTN_SM, flex: 1, backgroundColor: c.green, paddingHorizontal: 4 },
+  actionBtnPrimary:  { ...BTN_SM, flex: 1, backgroundColor: c.greenText, paddingHorizontal: 4 },
   actionBtnPrimaryText: { alignSelf: 'stretch', fontSize: 13, fontWeight: '800', color: c.white, textAlign: 'center' },
   // Every header button: one size and shape (Ofek, 30.11.2026). minHeight, not
   // height: a label that needs two lines (a narrow screen, Russian) grows its
@@ -11586,11 +11565,11 @@ function createS(c: AppColors) {
   footerChat:   { ...BTN, flex: 1, backgroundColor: c.blueLight, borderWidth: 1, borderColor: c.blueBorder },
   footerChatText: { fontSize: 15, fontWeight: '800', color: c.blue, textAlign: 'center' },
   // Green, like "take the job": the one action each screen is there for.
-  footerBook:   { ...BTN, flex: 2, backgroundColor: c.green },
+  footerBook:   { ...BTN, flex: 2, backgroundColor: c.greenText },
   footerBookText: { fontSize: 15, fontWeight: '800', color: c.white, textAlign: 'center' },
   availBadge:   { backgroundColor: c.greenBg, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6 },
   availBadgeOff:{ backgroundColor: 'rgba(255,255,255,0.15)' },
-  availBadgeText: { fontSize: 12, fontWeight: '700', color: c.green },
+  availBadgeText: { fontSize: 12, fontWeight: '700', color: c.greenText },
   ratingBigCard: { backgroundColor: c.white, borderRadius: 16, padding: 20, alignItems: 'center', gap: 8, borderWidth: 1, borderColor: c.blueBorder },
   ratingBigNum:  { fontSize: 48, fontWeight: '900', color: c.textDark },
   ratingBigCount:{ fontSize: 13, color: c.textSub },

@@ -40,6 +40,7 @@ import { BTN, BTN_SM } from '../lib/buttonStyles';
 import { topInset } from '../lib/topInset';
 import { reporterOf, shapeCleaner, shapeJob, shapePrivateProfile, shapeReport } from '../lib/docShape';
 import { toFront } from '../lib/authRoute';
+import { TEXT } from '../lib/textColors';
 
 // ─── Palette ──────────────────────────────────────────────────────────────────
 const C_DEFAULT = {
@@ -49,6 +50,7 @@ const C_DEFAULT = {
   blueDark:  '#1E3A8A',
   blueLight: '#EFF6FF',
   green:     '#10B981',
+  greenText: TEXT.green,
   greenBg:   '#D1FAE5',
   red:       '#EF4444',
   redBg:     '#FEE2E2',
@@ -57,7 +59,7 @@ const C_DEFAULT = {
   purple:    '#8B5CF6',
   purpleBg:  '#EDE9FE',
   text:      '#1A1A2E',
-  sub:       '#6B7280',
+  sub:       TEXT.grey,
   border:    '#E5E7EB',
   white:     '#FFFFFF',
 };
@@ -69,6 +71,7 @@ const HC_ADMIN = {
   blueDark:  '#002080',
   blueLight: '#FFFFFF',
   green:     '#005C00',
+  greenText: '#005C00',
   greenBg:   '#CCFFCC',
   red:       '#B30000',
   redBg:     '#FFE0E0',
@@ -528,7 +531,7 @@ export default function AdminScreen() {
             {/* Stat cards row 1 */}
             <View style={s.statsGrid}>
               <StatCard icon="" label="סה״כ משתמשים"   value={users.length}    color={C.blue}   />
-              <StatCard icon="" label="נותני שירות רשומים"    value={cleaners.length} color={C.green}  />
+              <StatCard icon="" label="נותני שירות רשומים"    value={cleaners.length} color={C.greenText}  />
               <StatCard icon="" label="לקוחות רשומים"  value={clients.length}  color={C.purple} />
               <StatCard icon="" label="חסומים"         value={users.filter(u => u.blocked).length} color={C.red} />
             </View>
@@ -537,7 +540,7 @@ export default function AdminScreen() {
             <View style={s.statsGrid}>
               <StatCard icon="" label="הזמנות החודש"   value={thisMonthBookings.length} color={C.orange} />
               <StatCard icon="₪"  label="הכנסה החודש"    value={`₪${thisMonthRevenue.toLocaleString()}`}  color={C.blue}   />
-              <StatCard icon="" label={ofLatest('הזמנות בוצעו')} value={bookings.filter(b => b.status === 'done').length} color={C.green} />
+              <StatCard icon="" label={ofLatest('הזמנות בוצעו')} value={bookings.filter(b => b.status === 'done').length} color={C.greenText} />
               <StatCard icon="" label={ofLatest('הזמנות בוטלו')} value={bookings.filter(b => b.status === 'cancelled').length} color={C.red} />
             </View>
 
@@ -549,7 +552,7 @@ export default function AdminScreen() {
                 חוזרים מול נעלמים{retentionRate !== null ? ` — ${retentionRate}% חוזרים` : ''}
               </T>
               <View style={s.statsGrid}>
-                <StatCard icon="" label="זוגות לקוח–נותן שירות שחזרו" value={retention.repeat} color={C.green} />
+                <StatCard icon="" label="זוגות לקוח–נותן שירות שחזרו" value={retention.repeat} color={C.greenText} />
                 <StatCard icon="" label={`ניקיון אחד ונעלמו (${GONE_AFTER_DAYS}+ יום)`} value={retention.gone} color={C.red} />
                 <StatCard icon="" label="מתוכם דירגו 4–5 כוכבים" value={retention.goneHappy} color={C.orange} />
                 <StatCard icon="" label="מוקדם לדעת" value={retention.tooEarly} color={C.blue} />
@@ -652,6 +655,7 @@ export default function AdminScreen() {
               value={cleanerSearch}
               onChangeText={setCleanerSearch}
               placeholder="חפש לפי שם, עיר, אימייל, טלפון..."
+              accessibilityLabel="חפש לפי שם, עיר, אימייל, טלפון"
               placeholderTextColor={C.sub}
             />
             <T style={s.listMeta}>
@@ -703,6 +707,7 @@ export default function AdminScreen() {
               value={clientSearch}
               onChangeText={setClientSearch}
               placeholder="חפש לפי שם, אימייל, טלפון..."
+              accessibilityLabel="חפש לפי שם, אימייל, טלפון"
               placeholderTextColor={C.sub}
             />
             <T style={s.listMeta}>{filteredClients.length} לקוחות</T>
@@ -730,6 +735,7 @@ export default function AdminScreen() {
               value={bookingSearch}
               onChangeText={setBookingSearch}
               placeholder="חפש לפי לקוח, נותן שירות, עיר..."
+              accessibilityLabel="חפש לפי לקוח, נותן שירות, עיר"
               placeholderTextColor={C.sub}
             />
             {/* Booking status filter pills */}
@@ -790,7 +796,7 @@ export default function AdminScreen() {
             {/* כותרת */}
             <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <T style={s.cardTitle}>דיווחים ({reports.length})</T>
-              <View style={{ backgroundColor: reports.filter(r => !r.resolved).length > 0 ? C_DEFAULT.red : C_DEFAULT.green, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4 }}>
+              <View style={{ backgroundColor: reports.filter(r => !r.resolved).length > 0 ? C_DEFAULT.red : C_DEFAULT.greenText, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4 }}>
                 <T style={{ fontSize: 12, fontWeight: '900', color: '#fff' }}>
                   {reports.filter(r => !r.resolved).length} לא טופלו
                 </T>
@@ -829,7 +835,7 @@ export default function AdminScreen() {
                   <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', gap: 8 }}>
                     {!r.resolved && (
                       <TouchableOpacity
-                        style={{ ...BTN_SM, flex: 1, backgroundColor: C_DEFAULT.green }}
+                        style={{ ...BTN_SM, flex: 1, backgroundColor: C_DEFAULT.greenText }}
                         onPress={() => handleResolveReport(r.id)}
                       >
                         <T style={{ fontSize: 13, fontWeight: '800', color: '#fff' }}>סמן כטופל</T>
@@ -843,7 +849,7 @@ export default function AdminScreen() {
                     </TouchableOpacity>
                   </View>
                   {r.resolved && (
-                    <T style={{ fontSize: 11, color: C_DEFAULT.green, fontWeight: '700', textAlign: 'center', marginTop: 6 }}>טופל</T>
+                    <T style={{ fontSize: 11, color: C_DEFAULT.greenText, fontWeight: '700', textAlign: 'center', marginTop: 6 }}>טופל</T>
                   )}
                 </View>
               ))
@@ -872,6 +878,7 @@ export default function AdminScreen() {
                 onChangeText={setPushTitle}
                 maxLength={80}
                 placeholder="לדוגמה: עדכון חשוב מ-A&M Clean"
+                accessibilityLabel="כותרת"
                 placeholderTextColor={C.sub}
               />
               <T style={s.fieldLabel}>תוכן ההודעה</T>
@@ -881,6 +888,7 @@ export default function AdminScreen() {
                 onChangeText={setPushBody}
                 maxLength={300}
                 placeholder="תוכן ההתראה..."
+                accessibilityLabel="תוכן ההודעה"
                 placeholderTextColor={C.sub}
                 multiline
               />
@@ -1025,7 +1033,7 @@ function UserCard({ user, isCleaner, cameBack, onBlock, onDelete, onReviewId, ex
   return (
     <View style={[s.userCard, user.blocked && { borderColor: C.red, borderWidth: 1.5 }]}>
       <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', gap: 12, flex: 1 }}>
-        <View style={[s.userAvatar, { backgroundColor: isCleaner ? C.blue : C.green }]}>
+        <View style={[s.userAvatar, { backgroundColor: isCleaner ? C.blue : C.greenText }]}>
           <T style={{ color: '#fff', fontWeight: '900', fontSize: 16 }}>
             {user.name?.charAt(0) || '?'}
           </T>
@@ -1104,7 +1112,7 @@ function UserCard({ user, isCleaner, cameBack, onBlock, onDelete, onReviewId, ex
 
 function StatusPill({ status }: { status: string }) {
   const { s } = useAdminColors();
-  const colors = STATUS_COLORS[status] || { bg: '#F3F4F6', text: '#6B7280' };
+  const colors = STATUS_COLORS[status] || { bg: '#F3F4F6', text: TEXT.grey };
   return (
     <View style={[s.statusPill, { backgroundColor: colors.bg }]}>
       <T style={[s.statusPillText, { color: colors.text }]}>
@@ -1179,7 +1187,7 @@ function createS(c: typeof C_DEFAULT) { return StyleSheet.create({
   dashHeaderSub:     { fontSize: 12, color: c.sub, fontWeight: '600', marginTop: 2 },
   dashLiveBadge:     { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: c.greenBg, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6 },
   dashLiveDot:       { width: 8, height: 8, borderRadius: 4, backgroundColor: c.green },
-  dashLiveText:      { fontSize: 11, fontWeight: '800', color: c.green },
+  dashLiveText:      { fontSize: 11, fontWeight: '800', color: c.greenText },
 
   // Card
   card:             { backgroundColor: c.card, borderRadius: 16, padding: 16, gap: 10, elevation: 2, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } },
@@ -1227,7 +1235,7 @@ function createS(c: typeof C_DEFAULT) { return StyleSheet.create({
   blockBtnText:     { fontSize: 13, fontWeight: '800', color: c.red, textAlign: 'center' },
   idBtn:            { backgroundColor: c.blueLight, borderColor: c.blue },
   unblockBtn:       { backgroundColor: c.greenBg, borderColor: c.green },
-  unblockBtnText:   { color: c.green },
+  unblockBtnText:   { color: c.greenText },
   deleteBtn:        { ...BTN_SM, backgroundColor: c.red, paddingHorizontal: 12 },
   deleteBtnText:    { fontSize: 13, fontWeight: '800', color: '#fff', textAlign: 'center' },
 

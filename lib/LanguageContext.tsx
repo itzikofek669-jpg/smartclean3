@@ -10,6 +10,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { guessLang, langAfterSignIn } from './deviceLang';
 import translations, { Lang, Translations } from './translations';
+import { TEXT } from './textColors';
 
 export type TextScale = 1 | 1.15 | 1.3;
 
@@ -352,7 +353,8 @@ export function useHighContrast() {
 export type AppColors = {
   blue: string; blueDark: string; blueLight: string; bluePale: string;
   blueBorder: string; textDark: string; textMid: string; textSub: string;
-  green: string; greenBg: string; gold: string; orange: string; orangeBg: string;
+  /** `green` is for dots, borders and switches; `greenText` for green words, and for the ground under white ones. */
+  green: string; greenText: string; greenBg: string; gold: string; orange: string; orangeBg: string;
   white: string; grayBg: string; grayBorder: string; error: string;
   bg: string; card: string;
   // shorthand aliases
@@ -366,9 +368,10 @@ const NORMAL_COLORS: AppColors = {
   bluePale:   '#FAF7F2',
   blueBorder: '#B5D4F4',
   textDark:   '#042C53',
-  textMid:    '#378ADD',
-  textSub:    '#6B9DC2',
+  textMid:    TEXT.midBlue,
+  textSub:    TEXT.lightBlue,
   green:      '#10B981',
+  greenText:  TEXT.green,
   greenBg:    '#D1FAE5',
   gold:       '#F59E0B',
   orange:     '#F97316',
@@ -380,7 +383,7 @@ const NORMAL_COLORS: AppColors = {
   bg:         '#FAF7F2',
   card:       '#FFFFFF',
   text:       '#042C53',
-  sub:        '#6B9DC2',
+  sub:        TEXT.lightBlue,
 };
 
 const HC_COLORS: AppColors = {
@@ -393,6 +396,7 @@ const HC_COLORS: AppColors = {
   textMid:    '#000000',
   textSub:    '#1A1A1A',
   green:      '#005C00',
+  greenText:  '#005C00',
   greenBg:    '#CCFFCC',
   gold:       '#7A4800',
   orange:     '#7A2E00',

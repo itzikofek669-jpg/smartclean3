@@ -1,6 +1,7 @@
 // The booking card says the same and looks the same in the app and on the website
 // (24.12.2026): the words are the app's, the colours the website's (.status-pill in
 // its global.css).
+import { TEXT } from '../.tsbuild/textColors.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -60,7 +61,7 @@ test('…which can be read: at least 6 to 1', () => {
 // ── The card itself, drawn from the screen's own lines ──────────────────────
 const NOW = new Date('2026-12-28T09:00:00Z');   // 11:00 in Israel
 const { StatePill } = loadLib('lib/StatePill.tsx', { react: {}, 'react-native': parts(), './LanguageContext': { T: 'T' }, './statusPill': statusPill });
-const C = screenPart(cut(read('lib/LanguageContext.tsx'), 'const NORMAL_COLORS: AppColors = {', '};\n', 'the colours'), 'NORMAL_COLORS', {});
+const C = screenPart(cut(read('lib/LanguageContext.tsx'), 'const NORMAL_COLORS: AppColors = {', '};\n', 'the colours'), 'NORMAL_COLORS', { TEXT });
 const styles = screenPart([
   cut(profile, 'function createS(c: AppColors) {', '\n}\n', 'the styles'),
   cut(read('lib/LanguageContext.tsx'), 'function rtlRows<', '\n}\n', 'the rows'),
@@ -73,11 +74,11 @@ const job = (over = {}) => ({
   hours: 3, rooms: '3', total: 240, payment: 'bit', paymentStatus: 'pending', serviceType: 'חלונות', address: 'הרצל 5, נתניה', createdAt: '2026-12-20T10:00:00Z', ...over,
 });
 /** `forCleaner`, `compact` (the history) and the language, as the screen draws it. */
-function card(b, { forCleaner = false, compact = false, lang = 'he', blocked = false } = {}) {
+function card(b, { forCleaner = false, compact = false, lang = 'he', blocked = false, highContrast = false } = {}) {
   const tr = { ...translations.he, ...translations[lang] };
   const nothing = () => {};
   const tree = screenPart(DRAW, 'renderBookingCard', {
-    blocked, s: styles, C, t: tr, lang, isRTL: ['he', 'ar'].includes(lang), nowMs: +NOW, uid: 'p1', StatePill, statusLabel, hoursOver: statusPill.hoursOver, sidePhotosOf, T: 'T', BookingPhotos: 'BookingPhotos', ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', Image: 'Image',
+    blocked, s: styles, C, t: tr, lang, highContrast, isRTL: ['he', 'ar'].includes(lang), nowMs: +NOW, uid: 'p1', StatePill, statusLabel, hoursOver: statusPill.hoursOver, sidePhotosOf, T: 'T', BookingPhotos: 'BookingPhotos', ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', Image: 'Image',
     View: 'View', TouchableOpacity: 'TouchableOpacity', Pressable: 'Pressable', setActiveBookingDetail: (x) => { card.opened = x; }, ScrollView: 'ScrollView', LOCALE_MAP: { he: 'he-IL', ru: 'ru-RU' }, SERVICE_DETAIL: {}, flashId: '', calAccess: 'off', replacing: '',
     ...bookingSlot, ...payWays, ...jobBanner, ...amounts, unansweredPast: (x) => unansweredPast(x, NOW), settleWords, awaitsMyApproval: (x, me) => bookingActions.awaitsMyApproval(x, me, NOW), canReplace: () => false,
     pastAndOver: () => false, myWays: ['bit'], myPay: null, roomsTagOf: () => '3 חדרים', trLang: () => lang, isRtlNow: () => lang === 'he', addressText: (a) => a, cityOf: (_t, c) => c || '',
@@ -164,11 +165,11 @@ test('the chips: hours, rooms, payment, regular, and the state last, white and r
 test('a request that waits for her answer: "approve" in one green and "turn down" in a red outline, on the card, in the window and in the chat', () => {
   const c = card(job({ status: 'pending', startTime: '15:00' }), { forCleaner: true });
   assert.deepEqual(c.words, [he.chatWithClient, he.approveBookingBtn, he.rejectBtn]);
-  assert.equal(c.buttons[1].style.backgroundColor, '#16A34A');
+  assert.equal(c.buttons[1].style.backgroundColor, '#047857');
   assert.equal(c.buttons[2].style.borderColor, '#DC2626');
   for (const f of ['app/profile.tsx', 'app/messages.tsx']) {
-    const greens = [...read(f).matchAll(/backgroundColor: (?:deciding \? '#9CA3AF' : )?'(#\w+)' \}\}\s*onPress=\{\(\) => (?:decide\(true\)|handleConfirmBooking\()/g)].map((m) => m[1]);
-    assert.deepEqual(greens, ['#16A34A'], f);
+    const greens = [...read(f).matchAll(/backgroundColor: (?:deciding \? '#9CA3AF' : )?(C\.greenText|TEXT\.green) \}\}\s*onPress=\{\(\) => (?:decide\(true\)|handleConfirmBooking\()/g)].map((m) => m[1]);
+    assert.equal(greens.length, 1, f);
   }
   for (const L of LANGS) assert.ok(translations[L].rejectBtn, L);
 });
@@ -427,4 +428,15 @@ test('the screens of a blocked account: the strip in place of the home list and 
     cut(home, 'useEffect(() => {\n    if (!blocked) return;', 'isBlocked]);', 'the windows of a blocked account'))((f) => f(), blocked, ...['urgent', 'new', 'again', 'job', 'must', 'asked', 'review'].map(set)); return calls; };
   assert.deepEqual(run(false), []);
   assert.deepEqual(run(true), [['urgent', null], ['new', null], ['again', null], ['job', null], ['must', false], ['asked', false], ['review', false]]);
+});
+
+test('the stars a client gave: in high contrast the empty ones are outlines, and a screen reader says the number', () => {
+  const stars = (highContrast) => {
+    const c = card(job({ status: 'done', paymentStatus: 'paid', cleanerRating: 3 }), { highContrast });
+    const row = c.all.find((e) => e.props.style === styles.ratedRow);
+    assert.deepEqual([row.props.accessible, row.props.accessibilityLabel], [true, `${he.ratedLabel}: ★ 3`]);
+    return [...elements(row)].filter((e) => e.type === 'T').map((e) => wordsOf(e)).filter((x) => /^[★☆]$/.test(x)).join('');
+  };
+  assert.equal(stars(true), '★★★☆☆');
+  assert.equal(stars(false), '★★★★★');
 });
