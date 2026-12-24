@@ -761,6 +761,8 @@ interface UrgentEdit {
   /** The request, and the id of the one that goes in its place: the same from press to press. */
   id: string;
   newId: string;
+  /** The day and the hour the request is for, as it is out: that hour stays on offer (urgentMinHour). */
+  at?: { day: string; hour: number };
   /** The form as the request filled it, and as each press sent it, by the time of the press. */
   form: string;
   presses: Record<string, string>;
@@ -6043,19 +6045,34 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       .replace('{wd}', String(tt.dayNamesShort?.[d.getDay()] ?? ''))
       .replace('{dm}', `${d.getDate()}/${d.getMonth() + 1}`);
   };
-  const [urgentDate,      setUrgentDate]      = useState<'today'|'tomorrow'>('today');
-  // היום שבו נפתח הטופס: "מחר" הוא היום שאחריו, כפי שהלקוח ראה. נפתח ב-23:55 על
-  // "מחר 08:00" ונשלח ב-00:03 — הבקשה נשמרה ליום שאחרי (סקירה 20.12.2026).
-  const urgentOpenedOn = useRef<Date>(new Date());
-  useEffect(() => { if (urgentOpen) urgentOpenedOn.current = new Date(); }, [urgentOpen]);
+  // ✏️ פותח את הטופס על הבקשה שבחוץ, והיא נשארת בחוץ עד שהמתוקנת נשלחת במקומה
+  // (replaceUrgentRequest); סגירה בלי שליחה משאירה אותה כמו שהיא (אופק,
+  // 24.12.2026). לנותני השירות זו אותה בקשה עם פרטים אחרים, לא קריאה שנייה: מי
+  // שכבר קיבל עליה התראה לא מקבל עוד אחת — השינוי פשוט מופיע בבקשה.
+  const [urgentEditing, setUrgentEditing] = useState(false);   // הטופס פתוח על הבקשה שבחוץ
+  // מה-✏️ ועד שהטופס נסגר, או עד שיש תשובה לשליחה שלא ענו עליה.
+  const urgentEdit = useRef<UrgentEdit | null>(null);
+  // היום שנבחר, כתאריך: "מחר" שנבחר ב-23:50 נשאר אותו יום גם אחרי חצות, ו"היום"
+  // שנלחץ אחרי חצות הוא היום החדש. לפי היום שבו נפתח הטופס זו הייתה בקשה לאתמול,
+  // שאף אחד לא רואה (24.12.2026). כמו באתר (components/UrgentModal).
+  const [urgentDay, setUrgentDay] = useState('');
+  const urgentDate = urgentDay > ymdOf(new Date()) ? 'tomorrow' : 'today';
+  const setUrgentDate = (d: 'today' | 'tomorrow') => {
+    const on = new Date();
+    if (d === 'tomorrow') on.setDate(on.getDate() + 1);
+    setUrgentDay(ymdOf(on));
+  };
   const [urgentHour,      setUrgentHour]      = useState(10);
   // שעת מינימום לדחוף: ל"היום" — מהשעה הנוכחית מעוגלת לחצי שעה הבא; ל"מחר" — 7:00
   // 07:00–22:00 — ראה lib/urgentRequest. לפני 07:00 גם "היום" מתחיל ב-07:00.
+  // The hour of the request being edited stands on its own day until it comes: the 30
+  // minutes are for a new one (24.12.2026, as on the website).
+  const urgentOwnHour = urgentEditing && urgentEdit.current?.at?.day === ymdOf(new Date()) ? urgentEdit.current.at.hour : NaN;
   const urgentMinHour = urgentDate === 'today'
-    ? Math.min(URGENT_LAST_START_HOUR, urgentFirstSlot(new Date()))
+    ? Math.min(URGENT_LAST_START_HOUR, urgentFirstSlot(new Date(), 30), urgentOwnHour >= 0 ? urgentOwnHour : 24)
     : URGENT_FIRST_START_HOUR;
-  // אחרי 22:00 אין יותר ניקיון דחוף להיום — השעה האחרונה שאפשר להתחיל בה.
-  const urgentTodayIsClosed = urgentTodayClosed();
+  // השעה האחרונה להתחלה היא 22:00, וחצי שעה מראש — אחרי 21:30 אין יותר "היום".
+  const urgentTodayIsClosed = urgentTodayClosed(new Date(), 30);
   // ודא שהשעה שנבחרה אינה בעבר (בפתיחת המודאל / החלפת תאריך)
   useEffect(() => {
     if (urgentOpen && urgentHour < urgentMinHour) setUrgentHour(urgentMinHour);
@@ -6091,13 +6108,6 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // is agreed there, not by editing the request.
   const [urgentFoundUid, setUrgentFoundUid] = useState('');
   const [urgentSavedAddresses, setUrgentSavedAddresses] = useState<SavedAddress[]>([]);
-  // ✏️ פותח את הטופס על הבקשה שבחוץ, והיא נשארת בחוץ עד שהמתוקנת נשלחת במקומה
-  // (replaceUrgentRequest); סגירה בלי שליחה משאירה אותה כמו שהיא (אופק,
-  // 24.12.2026). לנותני השירות זו אותה בקשה עם פרטים אחרים, לא קריאה שנייה: מי
-  // שכבר קיבל עליה התראה לא מקבל עוד אחת — השינוי פשוט מופיע בבקשה.
-  const [urgentEditing, setUrgentEditing] = useState(false);   // הטופס פתוח על הבקשה שבחוץ
-  // מה-✏️ ועד שהטופס נסגר, או עד שיש תשובה לשליחה שלא ענו עליה.
-  const urgentEdit = useRef<UrgentEdit | null>(null);
   // ✏️ is reading the request. Put back by the listener when it is taken, or over: nothing is left to edit.
   const urgentEditBusy = useRef(false);
   // "עריכה או ביטול" on the waiting request's row in the client's bookings
@@ -6191,7 +6201,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     const nextSlot = Math.min(urgentFirstSlot(now, 30), URGENT_LAST_START_HOUR) * 60;
     // אחרי השעה האחרונה של היום — פותחים ישר על מחר בבוקר, במקום גלגל ריק
     // או שעה שתידחה בשליחה.
-    if (urgentTodayClosed(now)) {
+    if (urgentTodayClosed(now, 30)) {
       setUrgentDate('tomorrow');
       setUrgentHour(8);
     } else {
@@ -6501,7 +6511,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   };
 
   /** The form as it stands, to tell whether anything on it was changed since ✏️ filled it. */
-  const urgentForm = () => JSON.stringify([urgentDate, urgentHour, urgentHours, [...urgentServiceTypes].sort(), urgentRooms ?? null,
+  const urgentForm = () => JSON.stringify([urgentDay, urgentHour, urgentHours, [...urgentServiceTypes].sort(), urgentRooms ?? null,
     urgentPayment, urgentMaxPrice, urgentAddress.trim(), urgentPhotos, urgentNotes.trim()]);
   useEffect(() => {
     if (urgentEditing && urgentEdit.current && !urgentEdit.current.press) urgentEdit.current.form = urgentForm();
@@ -6528,7 +6538,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     if (!urgentStartAllowed(urgentHour)) {
       return Alert.alert(t.error, (t as any).urgentTooLate ?? 'ניקיון דחוף אפשר להזמין בין 07:00 ל-22:00. בחר/י שעה אחרת.');
     }
-    if (urgentDate === 'today' && urgentTodayIsClosed) {
+    if (urgentDate === 'today' && urgentTodayIsClosed && urgentHour !== urgentOwnHour) {
       return Alert.alert(t.error, (t as any).urgentTodayClosed ?? 'להיום כבר אי אפשר — השעה האחרונה לניקיון דחוף היא 22:00. אפשר להזמין למחר.');
     }
     // לא ניתן להזמין לשעה שכבר עברה (היום)
@@ -6587,16 +6597,18 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         clientName = snap.data()?.name || 'לקוח';
       } catch (_) {}
 
-      // היום שבו נפתח הטופס — רק אם נפתח לפני פחות משעה. טופס שנשאר פתוח כל
-      // הלילה ונשלח בבוקר: "היום" הוא היום של עכשיו, כמו שבדיקות הטופס מניחות.
-      const opened = Date.now() - urgentOpenedOn.current.getTime() < 3600e3 ? urgentOpenedOn.current : new Date();
-      const targetDate = new Date(opened.getFullYear(), opened.getMonth(), opened.getDate());
-      if (urgentDate === 'tomorrow') targetDate.setDate(targetDate.getDate() + 1);
-      // תאריך מקומי (לא UTC) — אחרת התאריך עלול לזוז ביום
-      const dateStr = `${targetDate.getFullYear()}-${String(targetDate.getMonth()+1).padStart(2,'0')}-${String(targetDate.getDate()).padStart(2,'0')}`;
+      // היום שנבחר; יום שכבר עבר, בטופס שנשאר פתוח, הוא היום של עכשיו.
+      const todayStr = ymdOf(new Date());
+      const dateStr = urgentDay > todayStr ? urgentDay : todayStr;
 
       const hh = String(Math.floor(urgentHour)).padStart(2,'0');
       const mm = urgentHour % 1 === 0.5 ? '30' : '00';
+      // A slot that has begun is never written, whatever the form showed: nobody would
+      // see the request (24.12.2026). As on the website (lib/urgentActions).
+      if ((slotOf({ dateStr, startTime: `${hh}:${mm}` }) ?? 0) <= Date.now()) {
+        if (!noNews()) Alert.alert(t.error, (t as any).urgentPastTime);
+        return;
+      }
 
       // מניעת בקשה דחופה כפולה — כולל עבודה שכבר פורסמה לאותו תאריך+שעה
       if (await hasClashingRequest(uid, dateStr, `${hh}:${mm}`, urgentHours, edit ? [edit.id, edit.newId] : [])) {
@@ -6623,7 +6635,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         // No position at all (no known town, no GPS): none is written, rather
         // than a made-up one that puts the job in the wrong place on every board.
         ...(jobAt ? { lat: jobAt.lat, lng: jobAt.lng } : {}),
-        date: urgentDate, dateStr,
+        date: dateStr > todayStr ? 'tomorrow' : 'today', dateStr,
         startTime: `${hh}:${mm}`,
         hours: urgentHours,
         ...roomsField(urgentRooms, urgentServiceTypes),
@@ -6839,11 +6851,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       const tomorrow = new Date();
       tomorrow.setDate(tomorrow.getDate() + 1);
-      urgentOpenedOn.current = new Date();   // "today" and "tomorrow" are said from now
       if (sent?.dateStr === ymd(new Date())) setUrgentDate('today');
       else if (sent?.dateStr === ymd(tomorrow)) setUrgentDate('tomorrow');
       const hm = /^(\d{1,2}):(\d{2})$/.exec(String(sent?.startTime ?? ''));
       if (hm) setUrgentHour(Number(hm[1]) + (hm[2] === '30' ? 0.5 : 0));
+      urgentEdit.current.at = { day: String(sent?.dateStr ?? ''), hour: hourOfTime(sent?.startTime) };
       setUrgentAddress(address);   // '' too: never the address of another request
       fillUrgentForm(sent, address);
       setUrgentFoundName('');
@@ -11197,8 +11209,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                       ]).map(opt => (
                         <TouchableOpacity
                           key={opt.key}
-                          disabled={opt.key === 'today' && urgentTodayIsClosed}
-                          style={{ flex: 1, minHeight: 46, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2, borderRadius: 12, borderWidth: 1.5, backgroundColor: urgentDate === opt.key ? '#7C3AED' : C.white, borderColor: urgentDate === opt.key ? '#7C3AED' : C.blueBorder, opacity: opt.key === 'today' && urgentTodayIsClosed ? 0.4 : 1 }}
+                          disabled={opt.key === 'today' && urgentTodayIsClosed && !(urgentOwnHour >= 0)}
+                          style={{ flex: 1, minHeight: 46, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2, borderRadius: 12, borderWidth: 1.5, backgroundColor: urgentDate === opt.key ? '#7C3AED' : C.white, borderColor: urgentDate === opt.key ? '#7C3AED' : C.blueBorder, opacity: opt.key === 'today' && urgentTodayIsClosed && !(urgentOwnHour >= 0) ? 0.4 : 1 }}
                           onPress={() => setUrgentDate(opt.key)}
                         >
                           <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={{ fontSize: 13, fontWeight: '800', color: urgentDate === opt.key ? '#fff' : C.textDark, textAlign: 'center' }}>{opt.label}</T>
