@@ -406,7 +406,7 @@ test('"on my way": the client was told only when it is known; else that it is ma
       tellDayNotYet: () => {}, logError: () => {}, sayNotSaved: () => log.push('not saved'), getDoc: async () => ({ data: () => ({}) }), doc: () => ({}), db: {}, clientPhoneOf: async () => '501234567',
       trNow: (k) => k, t: { onWayBtn: '' }, Alert: { alert: (_h, text) => log.push(text) }, Linking: {},
     })({ id: 'b', clientUid: 'c', address: 'הרצל 5, חיפה', status: 'confirmed' });
-    await work;
+    await Promise.race([work, soon(500)]);
     return log;
   };
   for (const [answer, says] of [

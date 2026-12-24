@@ -2167,7 +2167,7 @@ export default function ProfileScreen() {
         onPress: () => { Linking.openURL(mapsUrl); setTimeout(() => Linking.openURL(waUrl!), 600); },
       });
 
-      const knows = await told;
+      const knows = await within(4000, told).catch(() => false);
       Alert.alert(t.onWayBtn, trNow(knows ? 'onWaySentMsg' : 'onWayMarkedMsg'), buttons);
     } catch (_) {}
   };
