@@ -423,7 +423,13 @@ test('a booking that has not left the phone does not say "sent"', () => {
   const pressed = (state) => { const said = []; run(lock, { bookingLock: { current: true }, saving: false, unsentRef: { current: state }, trNow: (k) => k, Alert: { alert: (_t, m) => said.push(m) } }); return said; };
   assert.deepEqual([pressed(''), pressed('going'), pressed('slow')], [[], ['bookStillSending'], ['bookNoNet']]);
   assert.match(book, /withSlowNotice\(SAVE_WAIT_MS, /);
-  assert.match(book, /if \(noPrice\) return Alert\.alert\('', trNow\('noPriceCantBook'\)\);/);
+  // No price, or no service at all (24.12.2026): said, and said before "choose a service".
+  const cant = cut(book, 'if (noServices || noPrice)', ';\n', 'nothing to book');
+  assert.ok(book.indexOf(cant) < book.indexOf('selectServiceTypeMulti'));
+  const why = (noServices, noPrice) => { const said = []; run(cant, { noServices, noPrice, trNow: (k) => k, Alert: { alert: (_t, m) => said.push(m) } }); return said; };
+  assert.deepEqual([why(true, false), why(true, true), why(false, true), why(false, false)], [['noServiceCantBook'], ['noServiceCantBook'], ['noPriceCantBook'], []]);
+  assert.match(home, /const noServices = !!cleaner && !\(cleaner\.types\?\.length > 0\);/);
+  assert.match(home, /\{\(noServices \|\| noPrice\) && \(\s*<T [^>]+>\s*\{trNow\(noServices \? 'noServiceCantBook' : 'noPriceCantBook'\)\}/);
   assert.match(home, /trNow\('urgentSending'\)/);
 });
 

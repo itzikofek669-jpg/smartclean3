@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import ts from 'typescript';
 import { settingSaver } from '../.tsbuild/settingSaver.mjs';
-import { clientAddressLine, editFields, editPatch } from '../.tsbuild/profileEdit.mjs';
+import { clientAddressLine, editFields, editPatch, emptied } from '../.tsbuild/profileEdit.mjs';
 import { photoRoom, withPhoto, SIDE_PHOTOS_MAX, SIDE_PHOTO_CHARS, BOOKING_PHOTOS_CHARS } from '../.tsbuild/jobPhotoRoom.mjs';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
 import * as heldReleased from '../.tsbuild/heldReleased.mjs';
@@ -132,6 +132,23 @@ test('the form saves only what was changed in it, and nothing when nothing was l
   for (const role of [true, false]) for (const k of ['availability', 'availabilitySet', 'lat', 'lng', 'price', 'servicePricing', 'role']) assert.ok(!(k in editFields(FORM, role)), k);
   const client = editPatch(editFields(FORM, false), editFields({ ...FORM, floor: '7' }, false));
   assert.deepEqual(client, { floor: '7', address: clientAddressLine({ ...FORM, floor: '7' }) });
+});
+
+test('a list emptied in the form is told apart from one that opened empty', () => {
+  assert.equal(emptied(['חלונות'], []), true);
+  assert.equal(emptied(['חלונות'], ['חלונות']), false);
+  assert.equal(emptied([], []), false, 'an old profile with none can still save its phone');
+  assert.equal(emptied(undefined, []), false);
+});
+
+test('"card", from an old sign-up, is not in the form that opens, nor saved from it', () => {
+  // The form's own line: what is stored, as the ways there are today.
+  const line = cut(read('app/profile.tsx'), 'payment: PAY_WAYS.filter(', '),\n', 'the ways she takes');
+  const opens = (payment) => new Function('PAY_WAYS', 'd', `return ({ ${line} }).payment;`)(payWays.PAY_WAYS, { payment });
+  assert.deepEqual([opens(['card']), opens(['cash', 'card', 'bit']), opens(undefined)], [[], ['bit', 'cash'], []]);
+  // And what clients are shown (app/home.tsx): never it, and cash when there is no other.
+  assert.match(read('app/home.tsx'), /payment: +payWaysOf\(data\.payment, null\),/);
+  assert.deepEqual([payWays.payWaysOf(['card'], null), payWays.payWaysOf(['card', 'bit'], null)], [['cash'], ['bit']]);
 });
 
 test('the profile opens its form from the server, and says so when it cannot', () => {

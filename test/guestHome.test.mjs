@@ -231,7 +231,9 @@ test('a provider: the server\'s names as the home screen reads them', () => {
   assert.equal(out.maxDistance, 15);
   assert.deepEqual(out.languages, ['he', 'en']);
   assert.equal(out.bringSupplies, true);
-  assert.deepEqual(out.payment, ['cash', 'bit']);
+  // In the order they are shown everywhere; a way there is no more is not one (24.12.2026).
+  assert.deepEqual(out.payment, ['bit', 'cash']);
+  assert.deepEqual([toAppCleaner({ ...RAW, pay: ['card'] }).payment, toAppCleaner({ ...RAW, pay: ['card', 'bit'] }).payment], [['cash'], ['bit']]);
   // Switched off: not available, and no green dot whatever the server said.
   const off = toAppCleaner({ ...RAW, on: false, onShift: true });
   assert.equal(off.available, false);

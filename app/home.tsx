@@ -197,7 +197,7 @@ import { TRANSLATE_LAST } from '../lib/chatTranslate';
 import { useStickToEnd } from '../lib/useStickToEnd';
 import { ROOMS, ROOM_HOURS, FORM_HOURS, formHours, formRooms, roomsApply, roomsField, roomsOf, roomsWords, type Rooms } from '../lib/rooms';
 import { rememberRooms, useHomeRooms } from '../lib/homeRooms';
-import { awaitingState } from '../lib/payWays';
+import { awaitingState, payWaysOf } from '../lib/payWays';
 
 /** A town in the screen's language, by its one name (lib/townName) — own keys only, so typed text such as
  *  "__proto__" can't come back as an object and crash the render (review 26.11.2026). */
@@ -3354,6 +3354,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     : 0;
   // She has set no price for what was chosen: nothing to book at (lib/providerPrice).
   const noPrice = !!cleaner && effectivePrice <= 0;
+  // She offers no service: he was told to choose one, and there was none (24.12.2026).
+  const noServices = !!cleaner && !(cleaner.types?.length > 0);
   const total   = effectivePrice * hours;
   const LOCALE_MAP: Record<string, string> = { he: 'he-IL', en: 'en-GB', ru: 'ru-RU', ar: 'ar-u-nu-latn', fr: 'fr-FR', hi: 'hi-IN', uk: 'uk-UA' };
   const fmtDate = (d: Date) => d.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\u200F/g, '');
@@ -3364,7 +3366,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       if (unsentRef.current) Alert.alert('', trNow(unsentRef.current === 'slow' ? 'bookNoNet' : 'bookStillSending'));
       return;
     }
-    if (noPrice) return Alert.alert('', trNow('noPriceCantBook'));
+    if (noServices || noPrice) return Alert.alert('', trNow(noServices ? 'noServiceCantBook' : 'noPriceCantBook'));
     // אותה בדיקה לכתובת שנערכה ולכתובת שמורה (lib/addressLine addressGap): רחוב,
     // מספר, עיר, ובבניין גם קומה ודירה. שמורה שחסר בה פרט נפתחת לעריכה, עם הסבר.
     const gap = addressGap({ street: addrStreet, city: addrCity, floor: addrFloor, apt: addrApt, isPrivate: addrPrivate }, CITY_COORDS);
@@ -4105,9 +4107,9 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                   whole line read right to left — "hr/₪90 · שם". */}
               {isRtlNow() ? '' : '‎'}{cleaner.name}{isRtlNow() ? '' : '‎'} · {noPrice ? '—' : `₪${effectivePrice}${t.perHour}`}
             </T>
-            {noPrice && (
+            {(noServices || noPrice) && (
               <T style={{ fontSize: 13, lineHeight: 19, color: '#92400E', backgroundColor: '#FEF3C7', borderRadius: 10, padding: 10, textAlign: 'right', overflow: 'hidden' }}>
-                {trNow('noPriceCantBook')}
+                {trNow(noServices ? 'noServiceCantBook' : 'noPriceCantBook')}
               </T>
             )}
 
@@ -9156,7 +9158,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           // Her "התפנה לי מקום" windows, and her pending hours, which can take one (lib/freeSlots).
           pendingSlots:  Array.isArray(data.pendingSlots) ? data.pendingSlots : [],
           freeSlots:     Array.isArray(data.freeSlots) ? data.freeSlots : [],
-          payment:    data.payment     || [],
+          // The ways there are today: "card", from an old sign-up, was shown to clients
+          // and chosen for them. None at all is cash, as in the payment itself.
+          payment:    payWaysOf(data.payment, null),
           lat:        coords.lat,
           lng:        coords.lng,
           bio:        data.bio         || '',

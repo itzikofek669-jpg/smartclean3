@@ -114,6 +114,14 @@ test('another service is added: the price of the one she does already stays (rev
   assert.deepEqual(empty.alerts, [['t.error', `priceMissingFor${JSON.stringify({ service: REG })}`]]);
 });
 
+test('the form is not saved with every service, or every way to be paid, taken off', async () => {
+  assert.deepEqual(await saveForm(HERS, { types: [] }), { wrote: null, alerts: [['t.error', 't.regErrTypes']] });
+  assert.deepEqual(await saveForm(HERS, { payment: [] }), { wrote: null, alerts: [['t.error', 't.regErrPayment']] });
+  // One that opened with neither still saves another field.
+  const none = await saveForm({ ...HERS, types: [], payment: [], servicePricing: {} }, { bio: 'חדש' });
+  assert.deepEqual(none.wrote, { bio: 'חדש' });
+});
+
 const VILLAGE = { city: 'מושב כרמיה', cleanerAddress: 'משק 12, מושב כרמיה', lat: 31.6, lng: 34.54, price: 80, servicePricing: { [REG]: 80 } };
 test('a house number put right in a village the maps do not know keeps her place', async () => {
   const { wrote, alerts } = await saveForm(VILLAGE, { cleanerAddress: 'משק 14, מושב כרמיה' }, { maps: { features: [] } });

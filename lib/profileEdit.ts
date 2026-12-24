@@ -79,6 +79,15 @@ const same = (a: unknown, b: unknown): boolean =>
     ? a.length === b.length && a.every((x) => b.includes(x))
     : a === b);
 
+/**
+ * Was this list emptied in the form: her services, or her ways of payment? Saved
+ * so, no client could book her, and nobody said why (24.12.2026). One that opened
+ * empty is no bar to saving another field.
+ */
+export function emptied(opened: unknown, now: readonly unknown[]): boolean {
+  return Array.isArray(opened) && opened.length > 0 && now.length === 0;
+}
+
 /** What to save: the fields that differ from the form as it opened. Nothing was loaded: nothing to save. */
 export function editPatch(opened: Record<string, unknown> | null | undefined, now: Record<string, unknown>): Record<string, unknown> {
   if (!opened) return {};
