@@ -427,17 +427,3 @@ test('while a sign-up is on its way the layout, the pushes and the email window 
   // The verified flag alone never makes a profile.
   assert.doesNotMatch(read('lib/EmailVerifyGate.tsx') + read('app/home.tsx'), /setDoc\(doc\(db, 'users', [a-z.]+\), \{ emailVerified: true \}/);
 });
-
-// ── A password mail that did not go out ─────────────────────────────────────
-test('a password mail that was refused says why, and "not found" only for an address that is not there', async () => {
-  const src = read('app/login.tsx');
-  const press = cut(src, 'onPress={async () => {\n            if (!email.trim())', '\n          }}', 'the reset').replace('onPress={', 'const reset = ').replace(/\}$/, ';');
-  for (const [code, says] of [['auth/too-many-requests', 't.loginErrTooMany'], ['auth/network-request-failed', 't.loginErrNetwork'], ['auth/user-not-found', 't.emailNotFound'], ['auth/invalid-email', 't.loginErrInvalidEmail'], ['auth/internal-error', 't.resetNotSent'], [undefined, 't.resetNotSent']]) {
-    const { alerts, Alert } = said();
-    await screenFn(press, 'reset', { Alert, t: words, email: 'a@b.co', lang: 'he', auth: {}, sendPasswordResetEmail: async () => { throw Object.assign(new Error('no'), { code }); } })();
-    assert.deepEqual(alerts, [['t.error', says]], code);
-  }
-  const { alerts, Alert } = said();
-  await screenFn(press, 'reset', { Alert, t: words, email: ' a@b.co ', lang: 'he', auth: {}, sendPasswordResetEmail: async (_a, to) => { assert.equal(to, 'a@b.co'); } })();
-  assert.deepEqual(alerts, [['t.resetSentTitle', 't.resetSentMsg']]);
-});

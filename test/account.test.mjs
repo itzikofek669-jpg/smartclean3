@@ -38,7 +38,8 @@ function signInForm(store, { signIn = async () => {}, reset = async () => {}, la
   const auth = { currentUser: null };
   const rig = mount((hooks) => loadLib('app/login.tsx', {
     react: reactOn(hooks), 'react-native': native({ Alert }), 'expo-router': { useRouter: () => ({ canGoBack: () => false, replace() {}, push() {} }) },
-    'firebase/auth': { signInWithEmailAndPassword: (_a, e, p) => signIn(e, p), sendPasswordResetEmail: (_a, e) => reset(e) },
+    'firebase/auth': { signInWithEmailAndPassword: (_a, e, p) => signIn(e, p) },
+    '../lib/resetMail': loadLib('lib/resetMail.ts', { 'firebase/auth': { sendPasswordResetEmail: (_a, e) => reset(e) }, './firebase': { auth } }),
     'firebase/firestore': {}, 'expo-secure-store': store, 'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0 }) },
     '../lib/trNow': { isRtlNow: () => true, trNow: (k) => k }, '../lib/DirTextInput': { __esModule: true, default: 'TextInput' }, '../lib/HeaderButton': { __esModule: true, default: 'HeaderButton' },
     '../lib/firebase': { auth, db: {} }, '../lib/logError': { logError: () => {} }, '../lib/translations': {}, '../assets/images/logo-ui.png': 1,
@@ -72,6 +73,23 @@ test('no "remember me": the address of every sign-in is there the next time, and
   type(shut.rig, 'emailLabel', 'a@x.co'); type(shut.rig, 'passwordLabel', 'x');
   shut.rig.press('loginBtn'); await shut.rig.answered();
   assert.deepEqual(shut.alerts, []);
+});
+
+test('a password mail that was refused says why, and "not found" only for an address that is not there', async () => {
+  let says = ''; const mails = [];
+  const { rig, alerts, auth } = signInForm(keeps(), { lang: 'ru', reset: async (to) => { if (says) throw no(says); mails.push(to); } });
+  await rig.answered();
+  rig.press('forgotPasswordBtn');
+  assert.deepEqual(alerts.at(-1), ['error', 'enterEmailFirst']);
+  type(rig, 'emailLabel', ' a@b.co ');
+  for (const [code, words] of [['auth/too-many-requests', 'loginErrTooMany'], ['auth/quota-exceeded', 'loginErrTooMany'], ['auth/network-request-failed', 'loginErrNetwork'], ['auth/user-not-found', 'emailNotFound'], ['auth/invalid-email', 'loginErrInvalidEmail'], ['auth/internal-error', 'resetNotSent']]) {
+    says = code;
+    rig.press('forgotPasswordBtn'); await rig.answered();
+    assert.deepEqual(alerts.at(-1), ['error', words], code);
+  }
+  says = '';
+  rig.press('forgotPasswordBtn'); await rig.answered();
+  assert.deepEqual([alerts.at(-1), mails, auth.languageCode], [['resetSentTitle', 'resetSentMsg'], ['a@b.co'], 'ru']);
 });
 
 test('signing out leaves the address, by every way out; deleting the account takes it', async () => {
@@ -270,4 +288,87 @@ test('"I have verified" answers: "not yet", or that there is no connection; the 
   it.rig.press('verifyEmailContinue');
   await it.settle();
   assert.deepEqual(it.rig.texts(), []);
+});
+
+// ── A new password by mail, and deleting the account ────────────────────────
+/** The end of the profile: "change password" over "delete account". */
+function endOfProfile(t, { reset = async () => {}, remove = async () => 'done' } = {}) {
+  const src = read('app/profile.tsx');
+  const { alerts, Alert } = said();
+  const out = [];
+  const store = keeps({ remember_email: 'a@b.co' });
+  const later = [];
+  const auth = { currentUser: { uid: 'u1', email: 'a@b.co' } };
+  const { sendResetMail } = loadLib('lib/resetMail.ts', { 'firebase/auth': { sendPasswordResetEmail: (_a, to) => reset(to) }, './firebase': { auth } });
+  const body = [
+    'function End() {',
+    cut(src, '  const [deletingAccount, setDeletingAccount]', '\n  };\n  const confirmDeleteAccount', 'deleting').replace(/const confirmDeleteAccount$/, ''),
+    cut(src, '  const confirmDeleteAccount = () => {', '\n  };\n', 'the question'),
+    cut(src, "  const [passMail, setPassMail]", '\n  const { tab, requestId', 'the mail').replace(/\n {2}const \{ tab, requestId$/, ''),
+    `return (<>${cut(src, "            <TouchableOpacity\n              accessibilityRole=\"button\"\n              disabled={!!passMail}", '\n          </View>', 'the two links').replace(/\n {10}<\/View>$/, '')}</>); }`,
+  ].join('\n');
+  const rig = mount((hooks) => screenPart(body, 'End', {
+    ...hooks, Alert, SecureStore: store, router: {}, t: words, lang: 'ru', auth, sendResetMail, trNow: (k, v) => (v ? `${k} ${v.email}` : k), C: COLORS, BTN_SM: {}, T: 'T', TouchableOpacity: 'TouchableOpacity',
+    deleteMyAccount: remove, signOutOfDevice: async () => { out.push('out'); }, toFront: () => { out.push('front'); }, setTimeout: (f, ms) => { later.push([f, ms]); },
+  }), {});
+  const answer = (words) => { const b = alerts.at(-1)[2].find((x) => x.text === words); assert.ok(b, `"${words}" in ${JSON.stringify(alerts.at(-1))}`); b.onPress?.(); return rig.draw(); };
+  return { rig, alerts, out, store, auth, later, answer };
+}
+
+test('a new password by mail, from the profile: to the address one signs in with, and once a minute', async (t) => {
+  let says = ''; const mails = [];
+  const it = endOfProfile(t, { reset: async (to) => { if (says) throw no(says); mails.push(to); } });
+  assert.deepEqual(it.rig.texts(), ['changePassBtn', 'deleteAccountBtn'], 'the one above the other');
+  it.rig.press('changePassBtn');
+  assert.deepEqual(it.alerts.at(-1).slice(0, 2), ['changePassBtn', 'changePassAsk a@b.co']);
+  it.answer('cancel');
+  await it.rig.answered();
+  assert.deepEqual(mails, []);
+  for (const [code, words] of [['auth/too-many-requests', 'changePassTooMany'], ['auth/quota-exceeded', 'changePassTooMany'], ['auth/network-request-failed', 'stNoNet'], ['auth/internal-error', 'changePassFailed']]) {
+    says = code;
+    it.rig.press('changePassBtn'); it.answer('changePassSend');
+    await it.rig.answered();
+    assert.equal(it.alerts.at(-1)[1], words, code);
+  }
+  says = '';
+  it.rig.press('changePassBtn'); it.answer('changePassSend');
+  await it.rig.answered();
+  assert.deepEqual([it.alerts.at(-1)[1], mails, it.auth.languageCode], ['changePassSent a@b.co', ['a@b.co'], 'ru']);
+  assert.equal(it.rig.button('changePassBtn').props.disabled, true, 'not again at once');
+  assert.deepEqual(it.later.map(([, ms]) => ms), [60000]);
+  it.later[0][0]();
+  assert.equal(it.rig.draw().button('changePassBtn').props.disabled, false);
+});
+
+test('an account deleted on a line that fell: what became of it is asked, and only what went out is "deleted"', async (t) => {
+  const GONE = 'auth/user-token-expired', DOWN = 'auth/network-request-failed';
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  let line = 'lost'; let sent = 0;
+  globalThis.fetch = async () => { sent += 1; if (line === 'lost') throw new TypeError('Network request failed'); return { ok: line === 200, status: line }; };
+  /** The account's token, one ask after another. */
+  const tokens = (now) => { const left = [...now]; return async () => { const code = left.shift(); if (code) throw no(code); return 'x'; }; };
+  const load = (getIdToken) => { const auth = { currentUser: { uid: 'u1', getIdToken } }; return { auth, ...loadLib('lib/deleteAccount.ts', { './firebase': { auth }, './notify': { NOTIFY_URL: 'https://server.test' } }) }; };
+  for (const [now, went, is] of [[['', GONE], 1, 'done'], [['', 'auth/user-not-found'], 1, 'done'], [['', ''], 1, 'failed'], [['', DOWN], 1, 'offline'], [['', 'auth/user-disabled'], 1, 'failed'], [[GONE, GONE], 0, 'failed'], [[DOWN], 0, 'offline']]) {
+    sent = 0;
+    const it = load(tokens(now));
+    assert.deepEqual([await it.deleteMyAccount(), sent], [is, went], JSON.stringify(now));
+    if (now[1] !== DOWN) continue;
+    // Pressed again with the line back: gone, and said so.
+    it.auth.currentUser.getIdToken = tokens([GONE, GONE]);
+    assert.equal(await it.deleteMyAccount(), 'done');
+  }
+  // Refused for a booking ahead, and the session over some other day: that is no deletion.
+  line = 409;
+  const kept = load(tokens(['', GONE, GONE]));
+  assert.deepEqual([await kept.deleteMyAccount(), await kept.deleteMyAccount()], ['active', 'failed']);
+  line = 200;
+  assert.equal(await load(tokens([''])).deleteMyAccount(), 'done');
+  // What the profile does with each.
+  for (const [is, words, out] of [['done', 'deleteAccountDone', ['out', 'front']], ['offline', 'stNoNet', []], ['failed', 'deleteAccountFailed', []], ['active', 'deleteAccountActive', []]]) {
+    const it = endOfProfile(t, { remove: async () => is });
+    it.rig.press('deleteAccountBtn'); it.answer('deleteAccountBtn'); it.answer('deleteAccountYes');
+    for (let n = 0; n < 3; n++) await it.rig.answered();
+    assert.deepEqual([it.alerts.at(-1)[1], it.out, it.store.has.remember_email], [words, out, is === 'done' ? undefined : 'a@b.co'], is);
+  }
 });

@@ -6,11 +6,12 @@ import {
 } from 'react-native';
 import TextInput from '../lib/DirTextInput';
 import { useRouter } from 'expo-router';
-import { signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
+import { signInWithEmailAndPassword } from 'firebase/auth';
 import * as SecureStore from 'expo-secure-store';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { logError } from '../lib/logError';
+import { sendResetMail } from '../lib/resetMail';
 import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
 import { Lang } from '../lib/translations';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
@@ -218,21 +219,16 @@ export default function LoginScreen() {
 
           <TouchableOpacity onPress={async () => {
             if (!email.trim()) return Alert.alert(t.error, t.enterEmailFirst);
-            try {
-              // The reset email in the screen's language, not always Hebrew.
-              try { auth.languageCode = lang; } catch (_) {}
-              await sendPasswordResetEmail(auth, email.trim());
-              Alert.alert(t.resetSentTitle, t.resetSentMsg);
-            } catch (e: any) {
-              // "Email not found" only when it is: too many tries said it too
-              // (24.12.2026). As on the website.
-              Alert.alert(t.error,
-                e?.code === 'auth/user-not-found' ? t.emailNotFound :
-                e?.code === 'auth/invalid-email' ? t.loginErrInvalidEmail :
-                e?.code === 'auth/too-many-requests' ? t.loginErrTooMany :
-                e?.code === 'auth/network-request-failed' ? t.loginErrNetwork :
-                (t as any).resetNotSent);
-            }
+            const r = await sendResetMail(email, lang);
+            if (r === 'sent') return Alert.alert(t.resetSentTitle, t.resetSentMsg);
+            // "Email not found" only when it is: too many tries said it too
+            // (24.12.2026). As on the website.
+            Alert.alert(t.error,
+              r === 'unknown' ? t.emailNotFound :
+              r === 'invalid' ? t.loginErrInvalidEmail :
+              r === 'tooMany' ? t.loginErrTooMany :
+              r === 'offline' ? t.loginErrNetwork :
+              (t as any).resetNotSent);
           }} style={{ alignItems: 'flex-end', paddingVertical: 6, marginBottom: 4 }}>
             <T style={{ color: C.blue, fontSize: 13, fontWeight: '600', textAlign: 'center' }}>{t.forgotPasswordBtn}</T>
           </TouchableOpacity>
