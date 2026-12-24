@@ -242,20 +242,22 @@ test('visits of a regular cleaning called off together are one window; by the ma
 
 // ── The client's own list, on the home screen ───────────────────────────────
 
-function clientHome({ kept = {} } = {}) {
+function clientHome({ kept = {}, held = [] } = {}) {
   const log = { raised: [], confirmed: [], seen: [], open: [] };
+  // What each window of his is given: the documents as they reach it.
+  const given = { held };
   let answer;
   const ref = (v) => ({ current: v });
   const nothing = () => {};
-  const popup = (list) => (x) => { const v = typeof x === 'function' ? x(null) : x; if (v) list.push(v.id); };
+  const popup = (list) => (x) => { const v = typeof x === 'function' ? x(null) : x; if (v) { list.push(v.id); given.confirmed = v; } };
   run(`${cut(home, 'const SEEN_CANCELLED_KEY = `seen_cancelled_${uid}`;', "logError('home:clientBookings', err);\n    });", 'the client\'s bookings')}`, {
     uid: 'c1', SecureStore: store(kept), db: {}, collection: () => 'b', where: () => 'w', query: () => 'q', listAnswer, logError: assert.fail,
     onSnapshot: (_q, opts, ok) => { assert.deepEqual(opts, { includeMetadataChanges: true }); answer = ok; return nothing; },
-    clientDocsRef: ref([]), seenConfirmedRef: ref(new Set()), seenCancelledRef: ref(new Set()), confirmedQueueRef: ref([]), cancelledStillNewsRef: ref(null),
-    setCancelledWins: nothing, cancelledOnClient: () => [], setClientDocs: nothing, shapeJob: (x) => x, setMyOpenJobs: (l) => log.open.push(l.length), setExtensionAsks: nothing, pendingExtension: () => null,
-    setMyBookings: nothing, detailsOf: () => ({}), setBoardBack: nothing, wasAnnounced: () => false, setConfirmedPopup: popup(log.confirmed), raiseCancelled: (b) => log.raised.push(b.id), markCancelledSeen: (ids) => log.seen.push(...ids),
+    clientDocsRef: given.ref = ref([]), seenConfirmedRef: ref(new Set()), seenCancelledRef: ref(new Set()), confirmedQueueRef: ref([]), cancelledStillNewsRef: ref(null),
+    setCancelledWins: nothing, cancelledOnClient: () => [], setClientDocs: (l) => { given.docs = l; }, shapeJob, setMyOpenJobs: (l) => log.open.push(l.length), setExtensionAsks: (l) => { given.asks = l; }, pendingExtension: (b) => b.extRequest ?? null,
+    setMyBookings: (f) => { given.held = f(given.held); }, detailsOf: () => ({}), setBoardBack: nothing, wasAnnounced: () => false, setConfirmedPopup: popup(log.confirmed), raiseCancelled: (b) => { log.raised.push(b.id); given.raised = b; }, markCancelledSeen: (ids) => log.seen.push(...ids),
   });
-  return { log, async hears(s) { answer(s); await later(); } };
+  return { log, given, async hears(s) { answer(s); await later(); } };
 }
 const gone = (id, over = {}) => off(id, { cancelledBy: 'cleaner', clientUid: 'c1', ...over });
 
@@ -274,6 +276,23 @@ test('the client, opened with no reception: his old approvals and cancellations 
   const d = clientHome({ kept });
   await d.hears(snap([gone('x', { startTime: '15:00' }), { id: 'o', open: true, status: 'pending', bookingDate: day(2), startTime: '08:00' }], { cache: true }));
   assert.deepEqual([d.log.open, d.log.raised], [[1], []]);
+});
+
+test('a provider with no name: the Hebrew word stored for it reaches no window of the client\'s, and does not come back over his list', async () => {
+  const none = { cleanerId: 'p1', cleanerName: 'נותן שירות', clientUid: 'c1' };
+  const c = clientHome({ held: [{ id: 'yes', cleanerName: '' }] });
+  await c.hears(snap([]));
+  await c.hears(snap([
+    { id: 'yes', ...none, status: 'confirmed', bookingDate: day(4), startTime: '09:00', extRequest: { hours: 1 } },
+    gone('now', { ...none, startTime: '15:00' }),
+  ]));
+  const { confirmed, raised, docs, asks, held, ref } = c.given;
+  assert.deepEqual([confirmed.id, raised.id, docs.length, asks.length, held.length, ref.current.length], ['yes', 'now', 2, 1, 1, 2]);
+  for (const b of [confirmed, raised, ...docs, ...asks, ...held, ...ref.current]) assert.equal(b.cleanerName, '', b.id);
+  // Missed while the app was closed: the same window, from the first answer.
+  const d = clientHome({ kept: { seen_cancelled_c1: '[]' } });
+  await d.hears(snap([gone('m', none)]));
+  assert.equal(d.given.raised.cleanerName, '');
 });
 
 test('a cancellation by the management is told to the client as well: live, or missed while the app was closed', async () => {

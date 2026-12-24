@@ -1,7 +1,9 @@
 // Android notification channels. Their names show in the phone's notification
 // settings, so they follow the language the user picked (15.12.2026: they were
 // Hebrew for everyone). Sound, vibration and importance are fixed once a
-// channel exists; its name is not, so calling this again renames it.
+// channel exists; its name is not, so calling this again renames it. No `sound` is
+// given: a channel then has the phone's own. 'default' was looked for among the
+// app's files and logged as an error; null would be a silent channel (24.12.2026).
 //
 // 'default' is where most pushes go (worker/notify.js: channelId ?? 'default').
 // The app never made it, so Android put them in expo-notifications' fallback
@@ -29,14 +31,12 @@ export function setupNotificationChannels(lang: string): void {
   Notifications.setNotificationChannelAsync('default', {
     name:              n.general,
     importance:        Notifications.AndroidImportance.HIGH,
-    sound:             'default',
   }).catch(() => {});
 
   Notifications.setNotificationChannelAsync('messages', {
     name:              n.messages,
     importance:        Notifications.AndroidImportance.MAX,
     vibrationPattern:  [0, 250, 250, 250],
-    sound:             'default',
     enableLights:      true,
     lightColor:        '#185FA5',
   }).catch(() => {});
@@ -46,7 +46,6 @@ export function setupNotificationChannels(lang: string): void {
     name:              n.urgent,
     importance:        Notifications.AndroidImportance.MAX,
     vibrationPattern:  [0, 400, 200, 400, 200, 400],
-    sound:             'default',
     enableLights:      true,
     lightColor:        '#FF1744',
     enableVibrate:     true,

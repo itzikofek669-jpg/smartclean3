@@ -13,6 +13,20 @@ export interface ChatLine {
   text: string;
 }
 
+/** What was kept in place of a name: lib/docShape drops them when a thread is read. */
+const NOT_A_NAME = ['לקוח', 'נותן שירות', '...', '?'];
+
+/**
+ * The names a thread keeps, by uid. One that is not there, or was not read, is left
+ * as the thread has it: "..." was stored in its place and read as the person's name
+ * (24.12.2026). None at all: no field, since an empty map would take away the names
+ * that are there.
+ */
+export function threadNames(names: Record<string, string | undefined>): { participantNames?: Record<string, string> } {
+  const known = Object.entries(names).filter((n): n is [string, string] => !!n[1] && !NOT_A_NAME.includes(n[1]));
+  return known.length ? { participantNames: Object.fromEntries(known) } : {};
+}
+
 /** A document id for a line about to be sent. */
 export const newLineId = (): string => doc(collection(db, 'chats')).id;
 
@@ -34,7 +48,6 @@ export async function sendChatLine({ id, myUid, myName, otherUid, otherName, tex
   const chatId = participants.join('_');
   const thread = doc(db, 'chats', chatId);
   const message = doc(db, 'chats', chatId, 'messages', id);
-  const names = { ...(myName ? { [myUid]: myName } : {}), ...(otherName ? { [otherUid]: otherName } : {}) };
   const last = await runTransaction(db, async (tx) => {
     const there = await tx.get(message);
     // Landed before, and its thread with it. That one may have moved on since: taken
@@ -50,8 +63,7 @@ export async function sendChatLine({ id, myUid, myName, otherUid, otherName, tex
       lastMessage: text,
       lastMessageAt: now,
       lastSenderUid: myUid,
-      // An empty map here would take away the names that are there.
-      ...(Object.keys(names).length ? { participantNames: names } : {}),
+      ...threadNames({ [myUid]: myName, [otherUid]: otherName }),
       unreadBy: arrayUnion(otherUid),
       // A new message brings the thread back to both, also to who had hidden it.
       deletedFor: [],

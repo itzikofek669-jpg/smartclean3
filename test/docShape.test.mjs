@@ -110,6 +110,8 @@ test('shapeChat: a planted thread comes back with every field the lists read, at
   assert.deepEqual(c.unreadBy, ['v']);
   assert.deepEqual(c.deletedFor, ['b']);
   assert.deepEqual(c.participantNames, { v: 'Dana' });
+  // What stood for a name that was not there: the lists look the real one up (24.12.2026).
+  assert.deepEqual(shapeChat({ participantNames: { a: '...', b: '?', c: 'לקוח', d: 'נותן שירות', e: 'Avi' } }).participantNames, { e: 'Avi' });
 });
 
 test('shapeChat: the lists\' own code runs over a poisoned thread, in any position', () => {

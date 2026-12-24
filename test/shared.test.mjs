@@ -150,6 +150,7 @@ const SHARED_PAIRS = [
   ['lib/profileEdit.ts', 'src/lib/profileEdit.ts'],
   ['lib/navigate.ts',      'src/lib/navigate.ts'],
   ['scripts/shared-hash.mjs', 'scripts/shared-hash.mjs'],
+  ['scripts/shared-texts.mjs', 'scripts/shared-texts.mjs'],
   ['firestore.rules',      'firestore.rules'],
 ];
 

@@ -4,6 +4,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import translations from '../.tsbuild/translations.mjs';
+import { cut } from './miniReact.mjs';
+import { elements, screenPart, wordsOf } from './drawn.mjs';
 
 const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
 
@@ -31,10 +34,43 @@ test('the provider profile: their own card, only for a provider and only once th
   assert.match(card, /reviews === 'failed' && \([\s\S]*?t\.reviewsFailed[\s\S]*?t\.tryAgainBtn/);
 });
 
+test('one way to all the reviews: under the third, with how many there are, as on the website', () => {
+  const src = read('../app/home.tsx');
+  assert.doesNotMatch(src, /seeAllBtn/);
+  assert.equal(src.split('setShowReviews(true)}').length - 1, 1);
+  assert.match(src, /\{reviewsToShow\.length > 3 && \(\s*<TouchableOpacity style=\{s\.allReviewsBtn\} onPress=\{\(\) => setShowReviews\(true\)\}>\s*<T style=\{s\.allReviewsBtnText\}>\{t\.allReviewsPrefix\} \(\{cleaner\.reviews\}\)<\/T>/);
+});
+
 test('the star on the card opens the profile on the reviews; a visitor just the profile', () => {
   const src = read('../app/home.tsx');
   assert.match(src, /onPress=\{\(\) => onReviews\?\.\(cleaner\)\}[\s\S]{0,500}a11yOpenReviews/);
   assert.match(src, /onReviews=\{visitor \? \(cl: any\) => \{ setProfileReviews\(false\); setProfile\(cl\); \} : openProfileReviews\}/);
   assert.match(src, /const openProfileReviews = \(c: any\) => \{ setProfileReviews\(true\); setProfile\(c\); \};/);
   assert.match(src, /\[visible, initialShowReviews, cleaner\?\.id, reviewsState\]/);
+});
+
+test('under the name on the card, from the reading start: town, level, free place, star — the website\'s row', () => {
+  const src = read('../app/home.tsx');
+  const Card = screenPart(cut(src, 'function CleanerCardInner(', '\n}\n', 'the card'), 'CleanerCardInner', {
+    useLanguage: () => lang, useAppColors: () => ({}), createS: () => new Proxy({}, { get: (_o, k) => ({ name: k }) }), useState: (x) => [x, () => {}], useEffect() {}, useAvatar: () => '',
+    NO_TYPES: [], HC: {}, FREE_TEAL: '', FREE_TEAL_BG: '', FREE_TEAL_TEXT: '', LEVEL_COLORS: { gold: { fg: '', bg: '' } },
+    T: 'T', View: 'View', TouchableOpacity: 'TouchableOpacity', LinearGradient: 'LinearGradient', Image: 'Image', ServiceInfoBtn: 'ServiceInfoBtn',
+    shownPrice: () => 80, trNow: (k) => k, trLang: () => 'he', cityOf: () => 'נתניה', cityNameOf: () => 'נתניה', cleanerLevel: () => 'gold', levelName: () => 'זהב',
+    freeDayLabel: () => 'מחר', hhmm: () => '10:00', servicesAsked: () => [],
+  });
+  let lang;
+  const row = (isRTL) => {
+    lang = { t: { ...translations.he, freeTag: 'פנוי {when}' }, flipSide: false, highContrast: false, textScale: 1, isRTL };
+    const all = [...elements(Card({ cleaner: { id: 'p1', name: 'דנה', rating: 4.9, reviews: 12, available: true, types: [], freeActive: [{ id: 'f', date: '2026-12-28', s: 10, e: 12 }] }, onReviews() {} }))];
+    const kids = (e) => [e.props.children].flat(9).filter((k) => k && typeof k === 'object');
+    const line = all.find((e) => e.type === 'View' && wordsOf(kids(e)[0]) === 'נתניה');
+    return { ...line.props.style, says: kids(line).map((k) => wordsOf(k).replace(/\u200E/g, '')), star: kids(line).at(-1).props };
+  };
+  const he = row(true);
+  assert.deepEqual(he.says, ['נתניה', 'זהב', 'פנוי מחר 10:00', '★ 4.9 (12)']);
+  // "No price yet" is as long as a line: two under the price, and the name keeps its room.
+  assert.match(src, /pricePillSub: \{[^}\n]*maxWidth: 84, textAlign: 'center' \}/);
+  assert.deepEqual([he.flexDirection, he.justifyContent, he.flexWrap, he.gap], ['row-reverse', 'flex-start', 'wrap', 5]);
+  // The star is last, so its free side is the end of the row: left in Hebrew, right under the mirrored root.
+  assert.deepEqual([he.star.hitSlop, row(false).star.hitSlop], [{ top: 2, bottom: 12, left: 12, right: 4 }, { top: 2, bottom: 12, left: 4, right: 12 }]);
 });

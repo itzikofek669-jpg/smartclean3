@@ -15,6 +15,7 @@ import { Lang } from '../lib/translations';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
 import HeaderButton from '../lib/HeaderButton';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { topInset } from '../lib/topInset';
 
 function createS(c: AppColors) {
   return StyleSheet.create({
@@ -155,7 +156,7 @@ export default function LoginScreen() {
   return (
     <SafeAreaView style={s.wrap}>
       <StatusBar barStyle="dark-content" backgroundColor={C.white} />
-      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={Platform.OS === 'android' ? (StatusBar.currentHeight ?? 0) : 0} style={{ flex: 1 }}>
+      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={Platform.OS === 'android' ? topInset(insets) : 0} style={{ flex: 1 }}>
 
         {/* Hero */}
         <View style={s.hero}>

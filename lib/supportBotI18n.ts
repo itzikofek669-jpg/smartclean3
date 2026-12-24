@@ -373,7 +373,8 @@ const A: Record<string, L> = {
     hi: 'सफ़ाई बुक करना:\n\n1 होम स्क्रीन पर सेवा प्रदाता चुनें (रेटिंग, कीमत या दूरी से)\n2 "अभी बुक करें" दबाएँ\n3 सेवा, घंटे और तारीख चुनें\n4 पते की पुष्टि करें और भेजें\n\nसेवा प्रदाता पुष्टि करेगा और आपको सूचना मिलेगी।',
     uk: 'Як замовити прибирання:\n\n1 На головному екрані оберіть виконавця (за рейтингом, ціною чи відстанню)\n2 Натисніть «Замовити»\n3 Оберіть послугу, години й дату\n4 Підтвердьте адресу й надішліть\n\nВиконавець підтвердить замовлення, і ви отримаєте сповіщення.',
   },
-  // The website: its header still has the "Urgent Cleaning" button.
+  // The website: the "when" card (components/WhenCard) and its row, as they read on
+  // the screen. Its header had an "Urgent Cleaning" button until 22.12.2026.
   urgent: {
     en: 'Urgent cleaning:\n\nNeed it today or tomorrow? On the home screen, under "When do you need a cleaning?", choose today or tomorrow, a start time and how many hours. Then tap "Urgent cleaning: one request to all" and fill in the service, the hourly price you will pay and the address. Every available provider who serves your area gets the request — the first to take it arranges the details with you in the chat.\n\nFor a later day choose "Another date": the job is posted to all providers in your area.',
     ru: 'Срочная уборка:\n\nНужно сегодня или завтра? На главном экране в блоке «Когда нужна уборка?» выберите сегодня или завтра, время начала и сколько часов. Затем нажмите «Срочная уборка: один запрос всем» и укажите услугу, цену за час, которую вы заплатите, и адрес. Запрос получат все свободные исполнители, которые выезжают в ваш район — первый, кто примет, согласует детали с вами в чате.\n\nНа другой день выберите «Другая дата»: заказ будет опубликован для всех исполнителей рядом.',
@@ -382,9 +383,9 @@ const A: Record<string, L> = {
     hi: 'तत्काल सफ़ाई:\n\nआज या कल चाहिए? होम स्क्रीन पर "सफ़ाई कब चाहिए?" में आज या कल, शुरू का समय और कितने घंटे चुनें। फिर "तत्काल सफ़ाई: सबको एक अनुरोध" दबाएँ और सेवा, पता और प्रति घंटा कीमत भरें, जो आप चुकाएंगे। आपके इलाके तक आने वाले हर उपलब्ध प्रदाता को अनुरोध मिलता है — जो पहले लेता है, वह चैट में आपसे विवरण तय करता है।\n\nबाद के दिन के लिए "दूसरी तारीख" चुनें: काम आपके इलाके के सभी सेवा प्रदाताओं के लिए पोस्ट होता है।',
     uk: 'Термінове прибирання:\n\nПотрібно сьогодні чи завтра? На головному екрані в блоці «Коли потрібне прибирання?» оберіть сьогодні чи завтра, час початку й скільки годин. Потім натисніть «Термінове прибирання: один запит усім» і вкажіть послугу, ціну за годину, яку ви заплатите, та адресу. Запит отримають усі вільні виконавці, які виїжджають у ваш район — перший, хто прийме, узгодить деталі з вами в чаті.\n\nНа інший день оберіть «Інша дата»: роботу буде опубліковано для всіх виконавців поруч.',
   },
-  // The app: the two header buttons became the "when" card (21.12.2026), so the
-  // answer names the card and its row, as they read on the screen. Only the app
-  // asks for it (ctx.product); the website has no such card in this build.
+  // The app: the two header buttons became the "when" card (21.12.2026), and the
+  // answer names it too. A text of its own since the app had the card first
+  // (ctx.product); today both products say the same.
   urgentApp: {
     en: 'Urgent cleaning:\n\nNeed it today or tomorrow? On the home screen, under "When do you need a cleaning?", choose today or tomorrow, a start time and how many hours. Then tap "Urgent cleaning: one request to all" and fill in the service, the hourly price you will pay and the address. Every available provider who serves your area gets the request — the first to take it arranges the details with you in the chat.\n\nFor a later day choose "Another date": the job is posted to all providers in your area.',
     ru: 'Срочная уборка:\n\nНужно сегодня или завтра? На главном экране в блоке «Когда нужна уборка?» выберите сегодня или завтра, время начала и сколько часов. Затем нажмите «Срочная уборка: один запрос всем» и укажите услугу, цену за час, которую вы заплатите, и адрес. Запрос получат все свободные исполнители, которые выезжают в ваш район — первый, кто примет, согласует детали с вами в чате.\n\nНа другой день выберите «Другая дата»: заказ будет опубликован для всех исполнителей рядом.',

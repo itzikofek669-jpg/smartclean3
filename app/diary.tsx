@@ -43,6 +43,8 @@ import {
 import { levelProgress, levelName as levelNameIn, levelNeedsText, levelExplain } from '../lib/retention';
 import { activeFreeSlots } from '../lib/freeSlots';
 import { shapeJob, shapeOwnProfile } from '../lib/docShape';
+import { settleWords } from '../lib/settleWords';
+import { topInset } from '../lib/topInset';
 import { roomsOf, roomsWords } from '../lib/rooms';
 import { FREE_TEAL, FREE_TEAL_BG, FREE_TEAL_TEXT } from '../lib/FreeSlotSheet';
 import { BTN } from '../lib/buttonStyles';
@@ -184,7 +186,7 @@ export default function DiaryScreen() {
   const months: string[] = tt.diaryMonths || ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
   // "1 שעות" read wrong: one hour and two hours by name (12.12.2026).
   const hoursText = (h: number) => (h === 1 ? (tt.diaryOneHour || 'שעה אחת') : h === 2 ? (tt.diaryTwoHours || 'שעתיים')
-    : `${Number.isInteger(h) ? h : h.toFixed(1)} ${t.hoursUnit || 'שעות'}`);
+    : settleWords(lang).hours(Number.isInteger(h) ? h : Number(h.toFixed(1))));
 
   const blankRow = (date: string): DiaryBlockRow => ({ days: [Math.max(0, weekdayOf(date))], start: '09:00', end: '12:00' });
   // A new form's rows follow the date (rowsFollowingDate); an edit has no days.
@@ -677,7 +679,7 @@ export default function DiaryScreen() {
       <StatusBar barStyle="light-content" backgroundColor={C.blueDark} />
       {/* The strip under the clock in the header's blue: on the page's light
           background the white clock and battery were invisible (25.11.2026). */}
-      <View style={{ height: Platform.OS === 'ios' ? insets.top : (StatusBar.currentHeight || 0), backgroundColor: C.blueDark }} />
+      <View style={{ height: topInset(insets), backgroundColor: C.blueDark }} />
       <View style={{ backgroundColor: C.blueDark, flexDirection: 'row-reverse', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, gap: 8 }}>
         <HeaderButton label={trNow('wordBack')} accessibilityLabel={tt.diaryBack ?? 'חזרה'} onPress={() => router.back()} />
         <T style={{ flex: 1, fontSize: 18, fontWeight: '900', color: '#fff', textAlign: 'right' }}>{tt.diaryTitle ?? 'יומן עבודה'}</T>

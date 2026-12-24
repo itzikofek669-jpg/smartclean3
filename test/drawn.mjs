@@ -28,6 +28,15 @@ export function loadLib(file, has) {
   return mod.exports;
 }
 
+/** `name` out of a screen's own lines (`src`), on `env`. A name that is not there fails the test. */
+export function screenPart(src, name, env) {
+  const names = new Proxy({ h, ...env }, {
+    has: (o, k) => typeof k === 'string' && (k in o || !(k in globalThis)),
+    get: (o, k) => { if (typeof k !== 'string') return undefined; assert.ok(k in o, `the screen uses ${k}`); return o[k]; },
+  });
+  return new Function('names', `with (names) { ${compileTsx(`${src}\nreturn ${name};`, ts.ModuleKind.ESNext)} }`)(names);
+}
+
 /** Every element under `node`, parents first; a component of the file itself is drawn in place. */
 export function* elements(node) {
   if (Array.isArray(node)) { for (const x of node) yield* elements(x); return; }
@@ -36,7 +45,7 @@ export function* elements(node) {
   yield node;
   yield* elements(node.props.children);
 }
-const wordsOf = (node) => {
+export const wordsOf = (node) => {
   if (Array.isArray(node)) return node.map(wordsOf).join('');
   if (node === null || node === undefined || typeof node === 'boolean') return '';
   return typeof node === 'object' ? wordsOf(node.props.children) : String(node);

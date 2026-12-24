@@ -117,11 +117,15 @@ import { bookingOrigin, replacedByEdit } from '../lib/bookingOrigin';
 import { bookingBusyWindow, windowsOverlap, CITY_COORDS } from '../lib/jobUtils';
 import { providerPlace, PLACE_SAY } from '../lib/phonePlace';
 import { releaseUrgentRequest } from '../lib/urgentRelease';
-import { BTN, BTN_SM } from '../lib/buttonStyles';
+import { BTN, BTN_SM, BTN_SM_TEXT } from '../lib/buttonStyles';
 import * as SecureStore from 'expo-secure-store';
 import { deleteMyAccount } from '../lib/deleteAccount';
 import { signOutOfDevice } from '../lib/signOutDevice';
 import { shapeJob, shapeOwnProfile } from '../lib/docShape';
+import { statusLabel } from '../lib/statusPill';
+import { StatePill } from '../lib/StatePill';
+import { topInset } from '../lib/topInset';
+import { threadNames } from '../lib/sendChatLine';
 import { ROOMS, ROOM_HOURS, ROOMS_SERVICE, roomsOf, roomsField, roomsWords, type Rooms } from '../lib/rooms';
 import { IncomingText } from '../lib/IncomingText';
 import { TRANSLATE_LAST } from '../lib/chatTranslate';
@@ -250,17 +254,11 @@ function createS(c: AppColors) {
     totalBadge:        { backgroundColor: c.blueLight, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5 },
     totalBadgeText:    { fontSize: 15, fontWeight: '900', color: c.blue },
     bookingDetails:    { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
-    detailPill:        { backgroundColor: c.bluePale, borderRadius: 8, paddingHorizontal: 9, paddingVertical: 4, borderWidth: 1, borderColor: c.blueBorder },
-    detailPillText:    { fontSize: 11, fontWeight: '600', color: c.textDark },
-
-    statusPill:        { backgroundColor: c.greenBg },
-    statusPillText:    { fontSize: 11, fontWeight: '700', color: c.green },
-    statusPillActive:  { backgroundColor: '#FEF3C7', borderColor: '#FCD34D' },
-    statusPillTextActive: { fontSize: 11, fontWeight: '700', color: c.orange },
-    statusPillPending: { backgroundColor: c.bluePale, borderColor: c.blueBorder },
-    statusPillTextPending: { fontSize: 11, fontWeight: '600', color: c.textSub },
-    statusPillCancelled: { backgroundColor: '#FEE2E2', borderColor: '#FCA5A5' },
-    statusPillTextCancelled: { fontSize: 11, fontWeight: '700', color: '#DC2626' },
+    // Hours, rooms, payment, regular: the website's .bk-pill.
+    detailPill:        { backgroundColor: c.white, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, borderWidth: 1.5, borderColor: c.blueBorder },
+    detailPillText:    { fontSize: 12, fontWeight: '700', color: c.textDark },
+    recurPill:         { backgroundColor: c.blueLight, borderColor: c.blue },
+    recurPillText:     { color: c.blue },
 
     addressText:       { fontSize: 11, color: c.textSub, marginTop: 8 },
     navBtn:            { marginTop: 8, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 10, backgroundColor: c.blue },
@@ -302,8 +300,8 @@ function createS(c: AppColors) {
     dayNotYetUndo:      { fontSize: 11, fontWeight: '500', color: '#042C53', textAlign: 'right' },
     // "הלקוח סימן ששילם" / "סימנת ששילמת", and the provider's missing details (fixed
     // colours, as the line above), as the website's cards draw them.
-    saidPaid:           { alignSelf: 'flex-end', maxWidth: '100%', backgroundColor: '#D1FAE5', borderRadius: 14, paddingVertical: 4, paddingHorizontal: 10 },
-    saidPaidText:       { fontSize: 12, fontWeight: '800', color: '#065F46', textAlign: 'right' },
+    saidPaid:           { alignSelf: 'flex-end', maxWidth: '100%', backgroundColor: '#D1FAE5', borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10 },
+    saidPaidText:       { fontSize: 11.5, fontWeight: '800', color: '#065F46', textAlign: 'right' },
     payGap:             { flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: '#FFF8E6', borderWidth: 1, borderColor: '#F59E0B', borderRadius: 12, padding: 10 },
     payGapText:         { flex: 1, fontSize: 13, fontWeight: '700', color: '#042C53', textAlign: 'right', lineHeight: 18 },
     cardBtnCancel:      { borderColor: '#DC2626' },
@@ -311,8 +309,8 @@ function createS(c: AppColors) {
     // "Add to calendar" — small, as the site's .cal-add-btn. flex-end is the
     // reading start: the app is laid out right to left and mirrored at the root
     // for the left-to-right languages (rtlRows in lib/LanguageContext).
-    calAddBtn:          { alignSelf: 'flex-end', minHeight: 34, justifyContent: 'center', backgroundColor: c.blueLight, borderWidth: 1, borderColor: c.blueBorder, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6 },
-    calAddBtnText:      { fontSize: 12.5, fontWeight: '800', color: c.blue, textAlign: 'center' },
+    calAddBtn:          { ...BTN_SM, alignSelf: 'flex-end', backgroundColor: c.blueLight, borderWidth: 1, borderColor: c.blueBorder },
+    calAddBtnText:      { ...BTN_SM_TEXT, color: c.blue, textAlign: 'center' },
 
     ratedRow:    { flexDirection: 'row', alignItems: 'center' },
     ratedLabel:  { fontSize: 12, color: c.textSub },
@@ -365,15 +363,6 @@ function createS(c: AppColors) {
     hourArrowText:    { fontSize: 16, color: c.blue, fontWeight: '800', textAlign: 'center' },
     hourVal:          { fontSize: 13, fontWeight: '900', color: c.textDark, minWidth: 42, textAlign: 'center' },
     hourDash:         { fontSize: 14, color: c.textSub, fontWeight: '600' },
-
-    // Recurring badge
-    recurBadge: { alignSelf: 'center', backgroundColor: '#EDE9FE', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, fontSize: 10, fontWeight: '700', color: '#7C3AED' },
-
-    // Status pills new
-    statusPillOnWay:       { backgroundColor: '#FEF3C7', borderColor: '#FCD34D' },
-    statusPillTextOnWay:   { fontSize: 11, fontWeight: '700', color: '#D97706' },
-    statusPillConfirmed:     { backgroundColor: '#EDE9FE', borderColor: '#C4B5FD' },
-    statusPillTextConfirmed: { fontSize: 11, fontWeight: '700', color: '#7C3AED' },
 
     // Chat from cleaner side
     chatBubble:            { maxWidth: '80%', padding: 12, borderRadius: 16 },
@@ -2207,7 +2196,7 @@ export default function ProfileScreen() {
         lastMessage: msg,
         lastMessageAt: new Date().toISOString(),
         lastSenderUid: uid,
-        participantNames: { [uid]: userName, ...(chatClientName ? { [chatClientUid]: chatClientName } : {}) },
+        ...threadNames({ [uid]: userName, [chatClientUid]: chatClientName }),
         unreadBy: arrayUnion(chatClientUid), deletedFor: [],
       }, { merge: true });
       // push notification ללקוח
@@ -2263,7 +2252,7 @@ export default function ProfileScreen() {
         lastMessage: '📷',
         lastMessageAt: new Date().toISOString(),
         lastSenderUid: uid,
-        participantNames: { [uid]: userName, ...(chatClientName ? { [chatClientUid]: chatClientName } : {}) },
+        ...threadNames({ [uid]: userName, [chatClientUid]: chatClientName }),
         unreadBy: arrayUnion(chatClientUid), deletedFor: [],
       }, { merge: true });
       void notify({ event: 'message', chatId });   // an image or a voice note rings like text
@@ -2705,35 +2694,6 @@ export default function ProfileScreen() {
     } catch (err) { logError('profile:write', err); }
   };
 
-  const getStatusLabel = (status: string) => {
-    if (status === 'pending')   return t.pendingStatus;
-    if (status === 'confirmed') return (t as any).confirmedStatus || 'אושרה';
-    if (status === 'active')    return t.activeStatus;
-    if (status === 'onway')     return t.onwayStatus;
-    if (status === 'done')      return t.doneStatus;
-    if (status === 'cancelled') return t.cancelledStatus;
-    if (status === 'expired')   return (t as any).statusExpired ?? 'פג תוקף';
-    return status;
-  };
-
-  const getStatusStyle = (status: string) => {
-    if (status === 'active')    return [s.detailPill, s.statusPillActive];
-    if (status === 'onway')     return [s.detailPill, s.statusPillOnWay];
-    if (status === 'confirmed') return [s.detailPill, s.statusPillConfirmed];
-    if (status === 'done')      return [s.detailPill, s.statusPill];
-    if (status === 'cancelled' || status === 'expired') return [s.detailPill, s.statusPillCancelled];
-    return [s.detailPill, s.statusPillPending];
-  };
-
-  const getStatusTextStyle = (status: string) => {
-    if (status === 'active')    return s.statusPillTextActive;
-    if (status === 'onway')     return s.statusPillTextOnWay;
-    if (status === 'confirmed') return s.statusPillTextConfirmed;
-    if (status === 'done')      return s.statusPillText;
-    if (status === 'cancelled' || status === 'expired') return s.statusPillTextCancelled;
-    return s.statusPillTextPending;
-  };
-
   // ─── Toggle Push Notifications ───────────────────────────────────────────────
   // Reflect the OS calendar permission whenever this screen comes into view —
   // the user may have changed it in system settings since last time.
@@ -2986,7 +2946,8 @@ export default function ProfileScreen() {
   const handleCancelBooking = (b: any) => {
     Alert.alert(
       t.cancelConfirmTitle,
-      t.cancelConfirmMsg,
+      // A job she took off the board goes back to it, as the approval window and the website say.
+      userRole === 'cleaner' && rejectionReleasesToBoard(b) ? t.releaseToBoardMsg : t.cancelConfirmMsg,
       [
       { text: t.cancelKeepBooking, style: 'cancel' },
       {
@@ -3199,7 +3160,8 @@ export default function ProfileScreen() {
       b.status === 'confirmed' ? '#8B5CF6' :
       b.status === 'cancelled' ? '#EF4444' : C.blueBorder;
 
-    const personName = forCleaner ? (b.clientName || t.clientWord) : (b.cleanerName || trNow('providerWord'));
+    // '' for a job on the board that nobody has taken: there is no provider to name (24.12.2026).
+    const personName = forCleaner ? (b.clientName || t.clientWord) : (b.cleanerName || (b.cleanerId ? trNow('providerWord') : ''));
     // יום העבודה עבר: "בדרך" ו"התחל" על עבודה משבוע שעבר היו שולחים ללקוח פוש.
     // אבל היא לא יכולה להיתקע: מנקה ששכחה ללחוץ עדיין מסיימת אותה, ומה שלא קרה
     // היא מבטלת. "סיום" בלי "התחל" מחייב לפי השעות שסוכמו (handleEndCleaning).
@@ -3234,7 +3196,7 @@ export default function ProfileScreen() {
     const canAsk = forCleaner && myWays !== null && !!b.clientUid && askOffered(b, now) && askWaysOf(myWays, b.payment).length > 0;
     const undoGot = forCleaner && mayUndoGot(b, now) && (
       <TouchableOpacity accessibilityRole="button" hitSlop={8} onPress={() => { void undoGotMoney(b); }}>
-        <T style={{ fontSize: 12, fontWeight: '700', color: C.textSub, textDecorationLine: 'underline' }}>{w.gotUndo}</T>
+        <T style={{ fontSize: 13, fontWeight: '800', color: C.blue, textDecorationLine: 'underline' }}>{w.gotUndo}</T>
       </TouchableOpacity>
     );
     // Nor is a job called off once its hours are over: until midnight it could be.
@@ -3284,13 +3246,14 @@ export default function ProfileScreen() {
           return (
             <View style={{ padding: 14, gap: 8 }}>
               <View style={{ flexDirection: row, alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
-                <View style={{ flexDirection: row, alignItems: 'center', gap: 8, flex: 1 }}>
+                {/* Never under this: "no answer in time" beside it is a sentence (in French it left the name no room). */}
+                <View style={{ flexDirection: row, alignItems: 'center', gap: 8, flex: 1, minWidth: '45%' }}>
                   <View style={{ flex: 1 }}>
-                    <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, textAlign: align }}>{keys.map((k: string) => t.types[k] || k).join(', ') || '—'}</T>
-                    <T style={{ fontSize: 12, color: C.textSub, textAlign: align }}>{(t as any).withCleanerLabel ?? 'עם'} {forCleaner || b.cleanerName || b.cleanerId ? personName : '—'}</T>
+                    <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, textAlign: align }}>{keys.map((k: string) => t.types[k] || k).join(' + ') || '—'}</T>
+                    <T style={{ fontSize: 12, color: C.textSub, textAlign: align }}>{(t as any).withCleanerLabel ?? 'עם'} {personName || '—'}</T>
                   </View>
                 </View>
-                <View style={getStatusStyle(st)}><T style={getStatusTextStyle(st)}>{unanswered ? trNow('reqExpired') : getStatusLabel(st)}</T></View>
+                <StatePill status={st} words={unanswered ? trNow('reqExpired') : statusLabel(st, t)} said={unanswered} />
               </View>
               <T style={{ fontSize: 13, color: C.textSub, textAlign: align, writingDirection: isRTL ? 'rtl' : 'ltr' }}>
                 {b.bookingDate ? formatJobDate(String(b.bookingDate)) : '—'} {(t as any).atHour ?? 'בשעה'} {b.startTime || '--:--'}   {hours ? settleWords(lang).hours(Number(hours)) : '—'}{roomsTagOf(b) ? `   ${roomsTagOf(b)}` : ''}
@@ -3299,9 +3262,7 @@ export default function ProfileScreen() {
               <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, textAlign: align }}>₪{total}</T>
               {(money === 'paid' || (money === 'open' && !saidPaid)) && (
                 <View style={{ flexDirection: row, alignItems: 'center', gap: 10 }}>
-                  <View style={money === 'paid' ? [s.detailPill, s.statusPill] : [s.detailPill, s.statusPillPending]}>
-                    <T style={money === 'paid' ? s.statusPillText : s.statusPillTextPending}>{money === 'paid' ? w.paid : w.notMarkedPaid}</T>
-                  </View>
+                  {money === 'paid' ? <StatePill status="done" words={w.paid} /> : <StatePill status="pending" words={w.notMarkedPaid} />}
                   {money === 'paid' && undoGot}
                 </View>
               )}
@@ -3312,10 +3273,10 @@ export default function ProfileScreen() {
         <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingTop: 14, paddingBottom: 8 }}>
           <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10, flex: 1 }}>
             <View style={[s.bookingAvatar, { backgroundColor: statusBorderColor }]}>
-              <T style={s.bookingAvatarText}>{String(personName).charAt(0)}</T>
+              <T style={s.bookingAvatarText}>{String(personName || '?').charAt(0)}</T>
             </View>
             <View style={{ flex: 1 }}>
-              <T style={[s.bookingName, { fontSize: 16 }]}>{personName}</T>
+              <T style={[s.bookingName, { fontSize: 16 }]}>{personName || '—'}</T>
               <T style={[s.bookingDate, { fontSize: 11 }]}>{t.bookedOnLabel} {formatDate(b.createdAt, lang)}</T>
             </View>
           </View>
@@ -3352,8 +3313,8 @@ export default function ProfileScreen() {
             return svc ? <T style={{ fontSize: 13, fontWeight: '800', color: C.blue }}>{svc}</T> : null;
           })()}
 
-          {/* שעות + תשלום + סטטוס */}
-          <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6 }}>
+          {/* שעות + חדרים + תשלום + קבוע, והסטטוס אחרון, כמו באתר */}
+          <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
             <View style={s.detailPill}>
               <T style={s.detailPillText}>{hours ? settleWords(lang).hours(Number(hours)) : '—'}</T>
             </View>
@@ -3369,11 +3330,12 @@ export default function ProfileScreen() {
                 <T style={s.detailPillText}>{b.payment === 'bit' ? t.payBit : b.payment === 'cash' ? t.payCash : b.payment === 'paybox' ? t.payPaybox : b.payment === 'bank' ? t.payBank : b.payment === 'card' ? t.payCard : b.payment}</T>
               </View>
             )}
-            <View style={getStatusStyle(overdue ? 'expired' : b.status)}>
-              <T style={getStatusTextStyle(overdue ? 'expired' : b.status)}>{unanswered ? trNow('reqExpired') : getStatusLabel(overdue ? 'expired' : b.status)}</T>
-            </View>
-            {b.recurring === 'weekly'  && <T style={s.recurBadge}>{b.seriesId ? trNow('serBadge') : t.recurBadgeWeekly}</T>}
-            {b.recurring === 'monthly' && <T style={s.recurBadge}>{b.seriesId ? trNow('serBadge') : t.recurBadgeMonthly}</T>}
+            {(b.recurring === 'weekly' || b.recurring === 'monthly') && (
+              <View style={[s.detailPill, s.recurPill]}>
+                <T style={[s.detailPillText, s.recurPillText]}>{b.seriesId ? trNow('serBadge') : b.recurring === 'weekly' ? t.recurBadgeWeekly : t.recurBadgeMonthly}</T>
+              </View>
+            )}
+            <StatePill status={overdue ? 'expired' : b.status} words={unanswered ? trNow('reqExpired') : statusLabel(overdue ? 'expired' : b.status, t)} said={unanswered} />
           </View>
 
           {/* Progress bar — cleaner side only */}
@@ -3422,7 +3384,7 @@ export default function ProfileScreen() {
                         numberOfLines={1}
                         adjustsFontSizeToFit
                         minimumFontScale={0.7}
-                        style={{ fontSize: 8, color: i <= currentIdx ? C.textDark : C.textSub, marginTop: 3, textAlign: 'center', alignSelf: 'stretch', paddingHorizontal: 2 }}
+                        style={{ fontSize: 9, color: i <= currentIdx ? C.textDark : C.textSub, marginTop: 3, textAlign: 'center', alignSelf: 'stretch', paddingHorizontal: 2 }}
                       >{step.label}</T>
                     </View>
                   ))}
@@ -3494,14 +3456,6 @@ export default function ProfileScreen() {
           {/* What the client wrote about the job — from the private half once she holds it,
               or the public copy an urgent request or a board job carries. */}
           {(b.notes || b.publicNotes) ? <T style={{ fontSize: 13, color: C.textDark, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>{b.notes || b.publicNotes}</T> : null}
-
-          {/* תשלום אושר */}
-          {b.paymentStatus === 'paid' && (
-            <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6, backgroundColor: '#D1FAE5', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 }}>
-              <T style={{ flex: 1, fontSize: 12, fontWeight: '800', color: '#065F46', textAlign: 'right' }}>{t.paymentApproved}</T>
-              {undoGot}
-            </View>
-          )}
         </View>
         </>)}
 
@@ -3575,18 +3529,26 @@ export default function ProfileScreen() {
             </View>
           )}
 
+          {/* "שילמתי" is the client's own mark; "got the money" stays hers (lib/payWays). */}
+          {!!saidPaid && (
+            <View style={s.saidPaid}>
+              <T style={s.saidPaidText}>{saidPaid}</T>
+            </View>
+          )}
+          {/* Paid: the word and the pill of the history card, as on the website (24.12.2026). */}
+          {!compact && b.paymentStatus === 'paid' && (
+            <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
+              <StatePill status="done" words={w.paid} />
+              {undoGot}
+            </View>
+          )}
+          {/* The stars the client gave, after what was said of the money, as on the website. */}
           {!forCleaner && Number(b.cleanerRating) > 0 && (
             <View style={s.ratedRow}>
               <T style={s.ratedLabel}>{t.ratedLabel}: </T>
               {[1,2,3,4,5].map(i => (
                 <T key={i} style={{ color: i <= b.cleanerRating ? C.gold : C.blueBorder, fontSize: 14 }}>★</T>
               ))}
-            </View>
-          )}
-          {/* "שילמתי" is the client's own mark; "got the money" stays hers (lib/payWays). */}
-          {!!saidPaid && (
-            <View style={s.saidPaid}>
-              <T style={s.saidPaidText}>{saidPaid}</T>
             </View>
           )}
           {!!payGap && (
@@ -3701,8 +3663,11 @@ export default function ProfileScreen() {
               notYet ? s.cardBtnNotYet : s.cardBtnOutline, notYet ? s.cardBtnNotYetText : s.cardBtnOutlineText, notYet,
             )}
 
-            {/* Cancel button — pending/confirmed/onway, both client and cleaner (כולל דחוף) */}
-            {!unanswered && (forCleaner || (!pastDay && !overForClient) || b.status === 'pending') && (b.status === 'pending' || b.status === 'confirmed' || b.status === 'onway') && cardBtn(t.cancelBookingBtn, () => handleCancelBooking(b), s.cardBtnCancel, s.cardBtnCancelText)}
+            {/* Cancel, last; on a request waiting for her answer it is "turn down", as in the window
+                and in the chat. Hers up to "on my way", the client's until then: the provider is
+                already driving there (as on the website, 24.12.2026). */}
+            {!unanswered && (forCleaner ? ['pending', 'confirmed', 'onway'].includes(b.status) : b.status === 'pending' || (b.status === 'confirmed' && !pastDay && !overForClient))
+              && cardBtn(forCleaner && b.status === 'pending' ? t.rejectBtn : t.cancelBookingBtn, () => handleCancelBooking(b), s.cardBtnCancel, s.cardBtnCancelText)}
           </View>
         </View>
       </View>
@@ -3713,7 +3678,7 @@ export default function ProfileScreen() {
     <SafeAreaView style={s.wrap} edges={['left', 'right']}>
       <StatusBar barStyle="light-content" backgroundColor={C.blueDark} />
 
-      <View style={[s.header, { paddingTop: (Platform.OS === 'ios' ? insets.top : (StatusBar.currentHeight || 0)) + 12 }, flipSide && { flexDirection: 'row-reverse' }]}>
+      <View style={[s.header, { paddingTop: topInset(insets) + 12 }, flipSide && { flexDirection: 'row-reverse' }]}>
         {/* One size and shape for both (Ofek, 30.11.2026): "חזרה" was a 52-point
             circle and "נגישות" a 44-point pill. lib/HeaderButton. */}
         <HeaderButton label={trNow('wordBack')} onPress={() => { if (router.canGoBack()) router.back(); else router.replace('/home'); }} />
@@ -4036,7 +4001,7 @@ export default function ProfileScreen() {
                   return (
                 <View style={{ flexDirection: 'row-reverse', gap: 10, paddingHorizontal: 12, paddingTop: 10, paddingBottom: keyboardOpen ? 8 : insets.bottom + 10, backgroundColor: C.white, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
                   <TouchableOpacity
-                    style={{ ...BTN, flex: 1, backgroundColor: '#10B981' }}
+                    style={{ ...BTN, flex: 1, backgroundColor: '#16A34A' }}
                     onPress={() => handleConfirmBooking(pendingConfirmBooking)}
                   >
                     <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>
@@ -4122,10 +4087,6 @@ export default function ProfileScreen() {
 
             {activeBookingDetail && (() => {
               const b = activeBookingDetail;
-              const statusColors: Record<string,string> = {
-                pending: '#F59E0B', confirmed: '#8B5CF6', onway: '#F97316', active: '#3B82F6',
-              };
-              const statusColor = statusColors[b.status] || C.blue;
               const canCancel = ['pending','confirmed'].includes(b.status) && !jobOver(b, new Date(nowMs));
               return (
                 <>
@@ -4134,10 +4095,8 @@ export default function ProfileScreen() {
 
                     {/* שם מנקה + סטטוס */}
                     <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <T style={{ fontSize: 17, fontWeight: '900', color: C.textDark }}>{b.cleanerName || trNow('providerWord')}</T>
-                      <View style={{ backgroundColor: statusColor, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 }}>
-                        <T style={{ fontSize: 12, fontWeight: '800', color: '#fff' }}>{getStatusLabel(b.status)}</T>
-                      </View>
+                      <T style={{ fontSize: 17, fontWeight: '900', color: C.textDark }}>{b.cleanerName || (b.cleanerId ? trNow('providerWord') : '—')}</T>
+                      <StatePill status={b.status} words={statusLabel(b.status, t)} />
                     </View>
 
                     <View style={{ height: 1, backgroundColor: C.blueBorder }} />
@@ -5287,7 +5246,7 @@ export default function ProfileScreen() {
                     else if (words.length === 30) setEditBio(words.join(' '));
                     else setEditBio(words.slice(0, 30).join(' '));
                   }}
-                  placeholder={t.editBioShortPlaceholder}
+                  placeholder={t.bioPlaceholder}
                   multiline
                   placeholderTextColor={C.textSub}
                   textAlign={isRtlNow() ? 'right' : 'left'}
@@ -5310,7 +5269,7 @@ export default function ProfileScreen() {
               <View>
                 <T style={ep.label}>{t.suppliesLabel}</T>
                 <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
-                  {[{ v: true, label: t.suppliesYesShort }, { v: false, label: t.suppliesNoShort }].map(opt => (
+                  {[{ v: true, label: t.suppliesCleaner }, { v: false, label: t.suppliesClient }].map(opt => (
                     <TouchableOpacity key={String(opt.v)} style={[ep.pill, editBringSupplies === opt.v && ep.pillActive, { flex: 1, alignItems: 'center', paddingVertical: 12 }]} onPress={() => setEditBringSupplies(opt.v)}>
                       <T style={[ep.pillText, editBringSupplies === opt.v && ep.pillTextActive]}>{opt.label}</T>
                     </TouchableOpacity>

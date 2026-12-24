@@ -186,6 +186,10 @@ import { logError } from '../lib/logError';
 import { pendingExtension, bookingAmount, termsBeforeExtension, windowWithAskedHours } from '../lib/bookingAmount';
 import { ExtensionAskSheet } from '../lib/JobExtensionUI';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
+import { statusLabel } from '../lib/statusPill';
+import { StatePill } from '../lib/StatePill';
+import { threadNames } from '../lib/sendChatLine';
+import { topInset } from '../lib/topInset';
 import { newestReviews, reviewDate, shapeCleaner, shapeJob, shapeChat, shapeReview, shapeDetails, shapeOwnProfile } from '../lib/docShape';
 import { IncomingText } from '../lib/IncomingText';
 import { TRANSLATE_LAST } from '../lib/chatTranslate';
@@ -213,9 +217,6 @@ function townTyped(line: string): { head: string; tail: string } {
 
 const W = Dimensions.get('window').width;
 const H = Dimensions.get('window').height;
-const NAV_BAR_HEIGHT = Platform.OS === 'android'
-  ? Math.max(0, Dimensions.get('screen').height - Dimensions.get('window').height - (StatusBar.currentHeight || 0))
-  : 0;
 
 // Default palette (used as fallback in module-level contexts)
 const C_DEFAULT = {
@@ -968,16 +969,22 @@ function alertNoPosition(t: any) {
 
 
 
-// סמן מנקה על המפה — עוקב פעם אחת קצרה כדי להצטייר, ואז מפסיק (חוסך זיכרון, מונע קריסה)
-function CleanerMapMarker({ c, isSel, onPress }: { c: any; isSel: boolean; onPress: () => void }) {
+// סמן מנקה על המפה — עוקב קצרות כדי להצטייר, ואז מפסיק (חוסך זיכרון, מונע קריסה)
+// `free`: a day is chosen, and only who is free then is on the map — red or blue is
+// about now, and stood beside a green card one can book (24.12.2026).
+function CleanerMapMarker({ c, free, isSel, onPress }: { c: any; free: boolean; isSel: boolean; onPress: () => void }) {
   const C = useAppColors();
+  const dotColor = !free && !c.available ? '#EF4444' : C.blue;
+  const dotSize  = isSel ? 18 : 13;
+  // Again with every change of the dot: a marker that has stopped tracking keeps its old picture on Android.
+  const look = `${dotColor}|${dotSize}`;
+  const [drawn, setDrawn] = React.useState(look);
   const [track, setTrack] = React.useState(true);
+  if (drawn !== look) { setDrawn(look); setTrack(true); }
   React.useEffect(() => {
     const id = setTimeout(() => setTrack(false), 900);
     return () => clearTimeout(id);
-  }, []);
-  const dotColor = !c.available ? '#EF4444' : C.blue;
-  const dotSize  = isSel ? 18 : 13;
+  }, [look]);
   return (
     <Marker
       coordinate={{ latitude: c.lat, longitude: c.lng }}
@@ -1065,6 +1072,7 @@ function DrawerMenu({ visible, onClose, onProfile, onLogout, onMessages, unread 
   const s = createS(C);
   const ds = rtlRows(createDS(C), isRTL, ['langItem']);
   const [showLangs, setShowLangs] = useState(false);
+  const insets = useSafeAreaInsets();
 
   // ─── מיקום פיזי בפיקסלים — עוקף לגמרי את RTL right/left ───────────────────
   // flipSide=false → פאנל בצד ימין פיזי:  left = W - PANEL_W
@@ -1130,7 +1138,7 @@ function DrawerMenu({ visible, onClose, onProfile, onLogout, onMessages, unread 
           />
         </View>
 
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: NAV_BAR_HEIGHT + 24 }} accessibilityLabel={trNow('a11yNavMenu')}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: (Platform.OS === 'android' ? insets.bottom : 0) + 24 }} accessibilityLabel={trNow('a11yNavMenu')}>
 
           {/* The visitor's menu, as on the website: sign in, sign up, "נותן
               שירות?", the language at once (nothing to lose before signing in,
@@ -1708,8 +1716,6 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
           <View style={s.profileSection} onLayout={e => { reviewsY.current = e.nativeEvent.layout.y; }}>
             <View style={{ flexDirection: 'row-reverse', justifyContent: 'center', alignItems: 'center', marginBottom: 12, gap: 10 }}>
               <T style={s.profileSectionTitle}>{t.reviewsSuffix} ({loadedReviews.length > 0 ? loadedReviews.length : cleaner.reviews})</T>
-              {/* Only over reviews there are: it opened an empty window. */}
-              {reviewsToShow.length > 0 && <TouchableOpacity onPress={() => setShowReviews(true)}><T style={s.seeAllBtn}>{t.seeAllBtn}</T></TouchableOpacity>}
             </View>
             <Stars rating={cleaner.rating} size={20} />
             {reviewsToShow.length === 0 && (
@@ -2373,7 +2379,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
         Alert.alert('', (t as any).jobDupMsg ?? 'כבר פרסמת/הזמנת ניקיון לתאריך ולשעה האלה — בחר/י שעה אחרת.');
         return;
       }
-      let clientName = auth.currentUser?.displayName || '';
+      let clientName = auth.currentUser?.displayName || 'לקוח';   // stored so for no name; lib/docShape reads it as none
       try { const d = await getDoc(doc(db, 'users', uid)); if (d.exists() && d.data()?.name) clientName = d.data()!.name; } catch (_) {}
       // עבודה על הלוח קריאה לכל מחובר — זה מה שלוח הוא — וחוקי Firestore לא
       // יכולים להסתיר שדה בודד. לכן הכתובת המדויקת וההערות של הלקוח יורדות
@@ -4482,21 +4488,20 @@ function ChatModal({ cleaner, visible, onClose }: any) {
           lastMessage: msg,
           lastMessageAt: new Date().toISOString(),
           lastSenderUid: clientUid,
-          participantNames: { [clientUid]: 'לקוח', [otherUid]: cleaner.storedName ?? cleaner.name },
+          // The client's own name is not read yet: the thread may hold it already (threadNames).
+          ...threadNames({ [otherUid]: cleaner.storedName ?? cleaner.name }),
           unreadBy: arrayUnion(otherUid), deletedFor: [],
         }, { merge: true });
       } catch (err) { logError('home:write', err); }
-      // שם לקוח + פוש למנקה (אופציונלי)
+      // The client's name, only once it was read.
       try {
         const clientDoc = await getDoc(doc(db, 'users', clientUid));
-        const clientName = clientDoc.data()?.name || 'לקוח';
-        await setDoc(doc(db, 'chats', chatId), {
-          participantNames: { [clientUid]: clientName, [otherUid]: cleaner.storedName ?? cleaner.name },
-        }, { merge: true });
-        // דרך שרת ההתראות: הוא בודק שהשולח בשיחה, כותב את הנוסח, ולא שולח למי
-        // שכבר נמצא בצ'אט הזה. ראה lib/notify ו-lib/chatPresence.
-        void notify({ event: 'message', chatId });
+        const named = threadNames({ [clientUid]: clientDoc.data()?.name });
+        if (named.participantNames) await setDoc(doc(db, 'chats', chatId), named, { merge: true });
       } catch (err) { logError('home:write', err); }
+      // דרך שרת ההתראות: הוא בודק שהשולח בשיחה, כותב את הנוסח, ולא שולח למי
+      // שכבר נמצא בצ'אט הזה. ראה lib/notify ו-lib/chatPresence. גם כשהשם לא נקרא.
+      void notify({ event: 'message', chatId });
     } catch (err) {
       // Not sent: the text goes back and the client is told, as in messages.tsx.
       // It vanished without a word (24.12.2026).
@@ -4781,7 +4786,8 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               )}
               <T style={[s.cardName, { fontSize: fs(16), color: highContrast ? HC.blue : C.blue }]}>{cleaner.name}</T>
             </TouchableOpacity>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            {/* From the reading start: town, level, free place, star, as on the website (.cc-line). */}
+            <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-start' }}>
               <T style={[s.cardCity, { fontSize: fs(12), color: highContrast ? HC.sub : C.textSub }]}>{cityOf(t, cityNameOf(cleaner))}</T>
               {/* Her level — earned by rated jobs through the app only, and
                   explained on her profile (lib/retention cleanerLevel). Nothing
@@ -4812,8 +4818,9 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
                 // A tap opens the profile on the reviews (Ofek, 23.12.2026).
                 <TouchableOpacity
                   onPress={() => onReviews?.(cleaner)} disabled={!onReviews} activeOpacity={0.6}
-                  // Down and to its free side: the name above and the tag beside it are not the star's.
-                  hitSlop={{ top: 2, bottom: 12, left: 4, right: 12 }} accessibilityRole="button"
+                  // Down and to its free side, the end of the row: the name above and the tag beside it are
+                  // not the star's. A hitSlop's left and right do not turn over with the mirrored root.
+                  hitSlop={{ top: 2, bottom: 12, ...(isRTL ? { left: 12, right: 4 } : { left: 4, right: 12 }) }} accessibilityRole="button"
                   accessibilityLabel={String((t as any).a11yOpenReviews).replace('{rating}', Number(cleaner.rating).toFixed(1)).replace('{n}', String(cleaner.reviews))}>
                   <T style={{ fontSize: fs(12), fontWeight: '800', color: highContrast ? HC.text : C.textDark }}>
                     {'\u200E'}★ {Number(cleaner.rating).toFixed(1)} <T style={{ fontWeight: '600', color: highContrast ? HC.sub : C.textSub, textDecorationLine: 'underline' }}>({cleaner.reviews})</T>
@@ -5062,18 +5069,13 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
                 </T>
               </View>
               {pastBookings.map((b: any) => {
-                const statusColor = b.status === 'done' ? '#065F46' : b.status === 'confirmed' ? '#1D4ED8' : '#92400E';
-                const statusBg    = b.status === 'done' ? '#D1FAE5' : b.status === 'confirmed' ? '#DBEAFE' : '#FEF3C7';
-                const statusLabel = trNow(b.status === 'done' ? 'stDone' : b.status === 'confirmed' ? 'stConfirmed' : b.status === 'active' ? 'stActive' : 'stPending');
                 return (
                   <View key={b.id} style={{ backgroundColor: C.white, borderRadius: 18, padding: 16, borderWidth: 1.5, borderColor: C.blueBorder, gap: 10, elevation: 2, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 6 }}>
                     {/* שורת כותרת + סטטוס + כפתור הסרה מהרשימה */}
                     <View style={{ flexDirection: row, flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                       <T style={{ fontSize: 16, fontWeight: '900', color: C.textDark, flexGrow: 1, flexShrink: 1, flexBasis: 100, textAlign: align }}>{b.cleanerName || t.cleanerLabel}</T>
                       <View style={{ flexDirection: row, alignItems: 'center', gap: 8 }}>
-                        <View style={{ backgroundColor: statusBg, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 }}>
-                          <T style={{ fontSize: 11, fontWeight: '700', color: statusColor }}>{statusLabel}</T>
-                        </View>
+                        <StatePill status={b.status} words={statusLabel(b.status, t)} />
                         {/* "Remove from the list", in the ordinary colours: in red it said "delete" about
                             a cleaning still ahead, which stayed booked (24.12.2026). */}
                         <TouchableOpacity
@@ -5088,7 +5090,7 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
                     </View>
                     {b.serviceType ? (
                       <T style={{ fontSize: 13, color: C.textSub, textAlign: align }}>
-                        {String(b.serviceType).split(' + ').filter(Boolean).map((st: string) => String(t.types[st] || st)).join(', ')}
+                        {String(b.serviceType).split(' + ').filter(Boolean).map((st: string) => String(t.types[st] || st)).join(' + ')}
                       </T>
                     ) : null}
                     <T style={{ fontSize: 13, color: C.textSub, textAlign: align, writingDirection: isRTL ? 'rtl' : 'ltr' }}>
@@ -8887,35 +8889,35 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       if (kind === 'same' || (kind === 'cache' && snap.empty)) return;
       if (kind !== 'cache') heard = true;
       const initialLoad = kind === 'first';
-      // The document's own id last, here and below: a stored `id` must not stand in
-      // for it (23.12.2026, test/docIds.test.mjs).
-      clientDocsRef.current = snap.docs.map(d => ({ ...(d.data() as any), id: d.id }));
-      setCancelledWins(cancelledOnClient(clientDocsRef.current));
-      // For the banner, every field at its type. Offline Firestore answers an
-      // empty list from its cache instead of failing: that is not "no bookings".
-      if (!(snap.empty && snap.metadata.fromCache)) setClientDocs(snap.docs.map(d => ({ ...shapeJob(d.data() as any), id: d.id })));
+      // Every field at its type, and the word stored for "no name" read as none
+      // (lib/docShape): read raw here, the windows below said "נותן שירות" to a
+      // reader of any language (24.12.2026). The document's own id last: a stored
+      // `id` must not stand in for it (23.12.2026, test/docIds.test.mjs).
+      const rows: any[] = snap.docs.map(d => ({ ...(shapeJob(d.data()) as any), id: d.id }));
+      clientDocsRef.current = rows;
+      setCancelledWins(cancelledOnClient(rows));
+      // For the banner. Offline Firestore answers an empty list from its cache
+      // instead of failing: that is not "no bookings".
+      if (!(snap.empty && snap.metadata.fromCache)) setClientDocs(rows);
       const missed: any[] = [];
       // Left unannounced because the slot was booked again: seen, for good — or
       // it would pop on a later open once the new booking went (review finding).
       const quietlySeen: string[] = [];
       // The client's jobs still waiting on the board, soonest first — the list
       // "ניקיון בזמן שלך" shows with an ✏️ beside each.
-      setMyOpenJobs(snap.docs
-        .map(d => ({ ...(d.data() as any), id: d.id }))
+      setMyOpenJobs(rows
         .filter((b: any) => b.open === true && !b.cleanerId && b.status === 'pending'
           && new Date(`${b.bookingDate || ''}T${b.startTime || '23:59'}`).getTime() > Date.now())
         .sort((a: any, b: any) => `${a.bookingDate} ${a.startTime}`.localeCompare(`${b.bookingDate} ${b.startTime}`)));
       // A provider asking for more time — answered from the sheet below, on
       // whatever snapshot it arrives, the first one included.
-      setExtensionAsks(snap.docs
-        .map(d => ({ ...(d.data() as any), id: d.id }))
-        .filter((b: any) => !!pendingExtension(b)));
+      setExtensionAsks(rows.filter((b: any) => !!pendingExtension(b)));
       // And keep the client's own list current. It is read once at sign-in, so
       // a change made since — more time approved (4 h, ₪360), a status moved by
       // the provider — went on showing the old figures until the app restarted.
       // Fields from the snapshot over what is held, which keeps the private
       // address details merged in at load.
-      const fresh = new Map(snap.docs.map(d => [d.id, d.data() as any]));
+      const fresh = new Map(rows.map(b => [b.id, b]));
       setMyBookings(prev => {
         let changed = false;
         const next = prev.map(b => {
@@ -8935,13 +8937,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // way to take it down). Once that copy is cancelled — the client took it
       // down, edited it, or it went out again — the old booking is settled, and
       // another device must not offer to post it again (review, 16.12.2026).
-      const reposted = new Set(snap.docs.map(x => x.data() as any)
+      const reposted = new Set(rows
         .filter(x => !(x?.autoReposted && x?.status !== 'cancelled')).map(x => x?.repostedFrom).filter(Boolean));
       const back: Record<string, { id: string; open: boolean }> = {};
-      snap.docs.forEach(x => {
-        const v = x.data() as any;
-        if (!v?.autoReposted || !v?.repostedFrom || v.status === 'cancelled') return;
-        back[String(v.repostedFrom)] = { id: x.id, open: v.open === true && !v.cleanerId && v.status === 'pending' };
+      rows.forEach(v => {
+        if (!v.autoReposted || !v.repostedFrom || v.status === 'cancelled') return;
+        back[String(v.repostedFrom)] = { id: v.id, open: v.open === true && !v.cleanerId && v.status === 'pending' };
       });
       setBoardBack(prev => (JSON.stringify(prev) === JSON.stringify(back) ? prev : back));
       // A slot the client has booked again since — the same date and hour, still
@@ -8952,18 +8953,17 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // Not the job the server put back for that same booking (autoReposted):
       // it sits at the same hour, and read as "booked again" it silenced the
       // very notice that tells the client so (16.12.2026).
-      const liveDocs = snap.docs.map(x => ({ ...(x.data() as any), id: x.id }))
-        .filter(x => LIVE.includes(String(x?.status)) && x?.bookingDate);
+      const liveDocs = rows.filter(x => LIVE.includes(String(x.status)) && x.bookingDate);
       const slotRebooked = (x: any, id: string) => liveDocs.some(y => y.id !== id
         && y.bookingDate === (x?.bookingDate || '') && (y.startTime || '') === (x?.startTime || '')
         && !(y.autoReposted && y.repostedFrom === id));
-      const statusNow = new Map(snap.docs.map(x => [x.id, (x.data() as any)?.status]));
+      const statusNow = new Map(rows.map(x => [x.id, x.status]));
       const visitNews = (b: any) => statusNow.get(b.id) === 'cancelled'
         && !reposted.has(b.id) && !slotRebooked(b, b.id);
       // Visits of a regular cleaning called off together: news while any is.
       cancelledStillNewsRef.current = (b: any) => (Array.isArray(b?.seriesGroup) ? b.seriesGroup.some(visitNews) : visitNews(b));
       snap.docs.forEach(d => {
-        const data = d.data();
+        const data: any = shapeJob(d.data());
         // Calendar sync is NOT done here any more — it lives in _layout.tsx, so
         // it runs on every screen instead of only while this one is mounted.
         // This listener is now purely about the popups below.
@@ -9628,7 +9628,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     <SafeAreaViewCtx style={s.wrap} edges={['left', 'right']}>
       <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
 
-      <View style={{ backgroundColor: '#FFFFFF', flexShrink: 0, paddingTop: Platform.OS === 'ios' ? insets.top : (StatusBar.currentHeight || 0) }}>
+      <View style={{ backgroundColor: '#FFFFFF', flexShrink: 0, paddingTop: topInset(insets) }}>
         {/* The client's header carried four buttons, with no room for the logo
             beside them, so it had its own row here. The cleaner's header has
             one button and room to spare, so there the logo sits on the button
@@ -10024,6 +10024,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               <CleanerMapMarker
                 key={c.id}
                 c={c}
+                free={whenOn}
                 isSel={selected === c.id}
                 onPress={() => { setSelected(c.id); const idx = filtered.findIndex((x: any) => x.id === c.id); if (idx >= 0) setTimeout(() => { try { flatListRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.15 }); } catch (_) {} }, 60); }}
               />
@@ -11431,7 +11432,8 @@ function createS(c: AppColors) {
   verifiedBadge:{ width: 17, height: 17, borderRadius: 9, backgroundColor: '#3B82F6', alignItems: 'center', justifyContent: 'center' },
   pricePill:    { borderRadius: 14, paddingHorizontal: 12, paddingVertical: 7, alignItems: 'center', justifyContent: 'center', shadowColor: '#185FA5', shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 3 }, elevation: 3 },
   pricePillNum: { color: '#fff', fontWeight: '900', fontSize: 16, lineHeight: 18 },
-  pricePillSub: { color: 'rgba(255,255,255,0.9)', fontWeight: '600', fontSize: 9, marginTop: 1 },
+  // "No price yet" on two lines where it is long, as on the website (.cc-price small).
+  pricePillSub: { color: 'rgba(255,255,255,0.9)', fontWeight: '600', fontSize: 9, marginTop: 1, maxWidth: 84, textAlign: 'center' },
   avatarText:   { color: c.white, fontWeight: '900', fontSize: 15 },
   cardName:     { fontSize: 14, fontWeight: '700', color: c.blue },
   cardCity:     { fontSize: 11, color: c.textSub },
@@ -11514,7 +11516,6 @@ function createS(c: AppColors) {
   areaPillText: { fontSize: 12, fontWeight: '700', color: c.blue },
   payPill:      { backgroundColor: c.blue, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6 },
   payPillText:  { fontSize: 12, fontWeight: '600', color: c.white },
-  seeAllBtn:    { fontSize: 13, color: c.blue, fontWeight: '700', textAlign: 'center' },
   allReviewsBtn:     { ...BTN_SM, backgroundColor: c.blueLight, marginTop: 8, borderWidth: 1, borderColor: c.blueBorder },
   allReviewsBtnText: { fontSize: 13, fontWeight: '800', color: c.blue, textAlign: 'center' },
   profileFooter:     { flexDirection: 'row', gap: 10, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 6, backgroundColor: c.bluePale, borderTopWidth: 1, borderColor: c.blueBorder },

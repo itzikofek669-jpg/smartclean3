@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   View,  TouchableOpacity, StyleSheet,
-  StatusBar, KeyboardAvoidingView, Platform, Dimensions,
+  StatusBar, KeyboardAvoidingView, Platform,
   Alert, ScrollView, Modal, ActivityIndicator, Animated, Keyboard,
  Image as RNImage } from 'react-native';
 import { PlainText as Text, TEXT_FACE } from '../lib/PlainText';
@@ -44,10 +44,6 @@ import { cityFromAddress } from '../lib/cityFromAddress';
 import { signUpPlace } from '../lib/townLookup';
 import { pricesToSave, unpricedService } from '../lib/providerPrice';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
-
-const NAV_BAR_HEIGHT = Platform.OS === 'android'
-  ? Math.max(0, Dimensions.get('screen').height - Dimensions.get('window').height - (StatusBar.currentHeight || 0))
-  : 0;
 
 function createTM(c: AppColors) {
   return StyleSheet.create({
@@ -1306,7 +1302,6 @@ export default function RegisterScreen() {
 
       </KeyboardAvoidingView>
       <TermsModal visible={showTerms} onClose={() => setShowTerms(false)} closeLabel={t.closeBtn} title={t.termsLinkLabel} terms={TERMS_BY_LANG[lang] ?? TERMS_BY_LANG.he} />
-      <View style={{ height: NAV_BAR_HEIGHT }} />
     </SafeAreaView>
   );
 }

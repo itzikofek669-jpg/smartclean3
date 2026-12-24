@@ -6,6 +6,7 @@ import { Image } from 'expo-image';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import Constants from 'expo-constants';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { topInset } from '../lib/topInset';
 import { useLanguage, T, useAppColors } from '../lib/LanguageContext';
 import { useTheme } from '../lib/ThemeContext';
 import { FREE_TEAL } from '../lib/FreeSlotSheet';
@@ -84,7 +85,7 @@ export default function ProvidersPreview() {
 
       {/* The sample: the provider's home as it is, nothing in it answers. */}
       <View style={{ flex: 1 }} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <View style={{ backgroundColor: '#FFFFFF', flexShrink: 0, paddingTop: Platform.OS === 'ios' ? insets.top : (StatusBar.currentHeight || 0) }}>
+        <View style={{ backgroundColor: '#FFFFFF', flexShrink: 0, paddingTop: topInset(insets) }}>
           <View style={s.header}>
             <View style={[s.headerLogoRow, { gap: 4, alignItems: 'stretch' }, flipSide && { flexDirection: 'row-reverse' }]}>
               <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, flexDirection: 'row', gap: 4, alignItems: 'stretch', paddingVertical: 2 }}>

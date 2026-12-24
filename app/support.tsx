@@ -6,7 +6,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   View, StyleSheet, StatusBar,
   TouchableOpacity,  FlatList, KeyboardAvoidingView,
-  Platform, Animated, Keyboard, Linking, BackHandler, Dimensions,
+  Platform, Animated, Keyboard, Linking, BackHandler,
 } from 'react-native';
 import TextInput from '../lib/DirTextInput';
 import { useAnimatedValue } from '../lib/useAnimatedValue';
@@ -17,14 +17,11 @@ import { resolveRole } from '../lib/resolveRole';
 import { logError } from '../lib/logError';
 import { bookingAmount } from '../lib/bookingAmount';
 import { shapeJob } from '../lib/docShape';
+import { topInset } from '../lib/topInset';
 import { useRouter } from 'expo-router';
 import { useLanguage, T, rtlRows } from '../lib/LanguageContext';
 import { TAB_BAR_CONTENT_HEIGHT } from '../lib/BottomTabBar';
 import { BTN_SM } from '../lib/buttonStyles';
-
-const NAV_BAR_HEIGHT = Platform.OS === 'android'
-  ? Math.max(0, Dimensions.get('screen').height - Dimensions.get('window').height - (StatusBar.currentHeight || 0))
-  : 0;
 
 // ─── Palette ──────────────────────────────────────────────────────────────────
 const C_DEFAULT = {
@@ -1333,7 +1330,7 @@ export default function SupportScreen() {
       <StatusBar barStyle="light-content" backgroundColor={C.blueDark} />
       {/* The strip under the clock in the header's blue: on the page's light
           background the white clock and battery were invisible (25.11.2026). */}
-      <View style={{ height: Platform.OS === 'ios' ? insets.top : (StatusBar.currentHeight || 0), backgroundColor: C.blueDark }} />
+      <View style={{ height: topInset(insets), backgroundColor: C.blueDark }} />
 
       {/* Header */}
       <View style={[s.header, flipSide && { flexDirection: 'row-reverse' }]}>

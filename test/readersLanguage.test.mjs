@@ -13,7 +13,7 @@ import * as jobUtils from '../.tsbuild/jobUtils.mjs';
 import * as payWays from '../.tsbuild/payWays.mjs';
 import * as rooms from '../.tsbuild/rooms.mjs';
 import { cut } from './miniReact.mjs';
-import { loadLib } from './drawn.mjs';
+import { loadLib, screenPart } from './drawn.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const LANGS = ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk'];
@@ -34,9 +34,19 @@ test('a length in hours agrees with its number, in every language', () => {
 
 test('no screen puts a number and the bare word "hours" side by side', () => {
   const left = SCREENS.flatMap((f) => read(f).split('\n').filter((l) => /hours(Unit|Short)\b/.test(l)).map((l) => `${f}: ${l.trim()}`))
-    // The row's label; the price, which is a multiplication; the diary, which says one and two by name.
-    .filter((l) => !/hoursLabel \?\? t\.hoursUnit\}<\/T>$/.test(l) && !/₪\$\{effectivePrice\}`\} × \{hours\}/.test(l) && !/^app\/diary\.tsx: : `\$\{Number\.isInteger\(h\)/.test(l));
+    // The row's label; the price, which is a multiplication.
+    .filter((l) => !/hoursLabel \?\? t\.hoursUnit\}<\/T>$/.test(l) && !/₪\$\{effectivePrice\}`\} × \{hours\}/.test(l));
   assert.deepEqual(left, []);
+});
+
+test('the diary: one hour and two by its own words, from three on in the form of the number', () => {
+  const line = cut(read('app/diary.tsx'), 'const hoursText = (h: number)', ';\n', 'the hours').replace('(h: number)', '(h)');
+  const said = (lang, h) => new Function('tt', 'lang', 'settleWords', `${line} return hoursText;`)(translations[lang], lang, settleWords)(h);
+  for (const L of LANGS) {
+    assert.deepEqual([said(L, 1), said(L, 2)], [translations[L].diaryOneHour, translations[L].diaryTwoHours], L);
+    for (const h of [3, 5, 11]) assert.equal(said(L, h), settleWords(L).hours(h), L);
+  }
+  assert.deepEqual([said('ar', 11), said('ru', 5), said('he', 3), said('he', 2.5), said('en', 3.25)], ['11 ساعة', '5 часов', '3 שעות', '2.5 שעות', '3.3 hours']);
 });
 
 test('a provider\'s place: the town and the floor of a whole address line, in the reader\'s language', () => {
@@ -78,8 +88,19 @@ test('…and what is stored for it stays the Hebrew word, whatever language wrot
   // Her card says the reader's word; her booking and her thread keep the Hebrew one.
   assert.match(home, /name: {7}data\.name {8}\|\| trNow\('cleanerLabel'\),/);
   assert.match(home, /storedName: data\.name {8}\|\| 'נותן שירות',/);
-  assert.equal(home.split('cleaner.storedName ?? cleaner.name').length - 1, 3, 'the booking, and the thread twice');
+  assert.equal(home.split('cleaner.storedName ?? cleaner.name').length - 1, 2, 'the booking, and the thread');
   assert.doesNotMatch(home, /participantNames: \{[^}]*: cleaner\.name/);
+  // No write begins from an empty name: a job on the board did (24.12.2026).
+  for (const f of ['app/home.tsx', 'app/profile.tsx', 'lib/boardJob.ts', 'lib/endJob.ts', 'lib/reviews.ts']) {
+    assert.doesNotMatch(read(f), /(?:clientName|cleanerName|authorName|myName)\s*[:=] [^,;\n]*(?:\|\||\?\?) ''\s*[,;]/, f);
+  }
+  assert.match(home, /let clientName = auth\.currentUser\?\.displayName \|\| 'לקוח';/);
+});
+
+test('every list of the client\'s own bookings is read through shapeJob', () => {
+  const list = cut(read('app/home.tsx'), 'clientDocsRef.current = rows;', "logError('home:clientBookings', err);", 'the client\'s bookings');
+  assert.doesNotMatch(list.replace(/shapeJob\(d\.data\(\)\)/g, ''), /\.data\(\)/);
+  assert.ok(read('app/home.tsx').includes("const rows: any[] = snap.docs.map(d => ({ ...(shapeJob(d.data()) as any), id: d.id }));\n      clientDocsRef.current = rows;"));
 });
 
 test('a chat is never opened with a word in place of a name: it would be saved in the thread as their name', () => {
@@ -90,7 +111,40 @@ test('a chat is never opened with a word in place of a name: it would be saved i
   assert.deepEqual(sent, ['', 'אבי']);
   const profile = read('app/profile.tsx');
   assert.doesNotMatch(profile, /setChatClientName\([^)]*clientWord/);
-  assert.equal(profile.split('...(chatClientName ? { [chatClientUid]: chatClientName } : {})').length - 1, 2);
+  assert.equal(profile.split('...threadNames({ [uid]: userName, [chatClientUid]: chatClientName })').length - 1, 2);
+  // Nor any stand-in of the app's own: "..." was kept as the name of whoever has none, or whose name was not read.
+  const messages = read('app/messages.tsx');
+  assert.equal(messages.split('...threadNames({ [myUid]: myName, [otherUid]: otherName })').length - 1, 3);
+  assert.doesNotMatch(messages, /name \|\| '\.\.\.'|=> '\.\.\.'/);
+  const firestore = new Proxy({ __esModule: true }, { get: (o, k) => o[k] ?? (() => {}), has: () => true });
+  const { threadNames } = loadLib('lib/sendChatLine.ts', { 'firebase/firestore': firestore, './firebase': { db: {} }, './notify': { notify() {} } });
+  assert.deepEqual(threadNames({ a: 'אבי', b: 'דנה' }), { participantNames: { a: 'אבי', b: 'דנה' } });
+  assert.deepEqual(threadNames({ a: '', b: 'דנה', c: undefined }), { participantNames: { b: 'דנה' } });
+  assert.deepEqual(threadNames({ a: '' }), {}, 'an empty map would take away the names that are there');
+  assert.deepEqual(threadNames({ a: 'לקוח', b: 'נותן שירות', c: '...', d: '?', e: 'דנה' }), { participantNames: { e: 'דנה' } }, 'nor a word kept in place of one');
+});
+
+test('the chat on a provider\'s profile: the client\'s name goes to the thread once it was read, and never a word instead', async () => {
+  const firestore = new Proxy({ __esModule: true }, { get: (o, k) => o[k] ?? (() => {}), has: () => true });
+  const { threadNames } = loadLib('lib/sendChatLine.ts', { 'firebase/firestore': firestore, './firebase': { db: {} }, './notify': { notify() {} } });
+  const home = read('app/home.tsx');
+  const kept = async (profile, storedName) => {
+    const thread = { participantNames: { c: 'אבי' } };
+    let rung = 0;
+    const send = screenPart(cut(home, 'const send = async () => {', '\n  };', 'the send'), 'send', {
+      text: 'שלום', setText() {}, chatId: 'c_p', clientUid: 'c', cleaner: { uid: 'p1234', storedName }, db: {}, logError() {}, threadNames, chatOnScreen: { current: '' },
+      collection: () => 'messages', addDoc: async () => {}, arrayUnion: (x) => x, doc: (_db, c) => c, notify: () => { rung++; },
+      getDoc: async () => { if (!profile) throw new Error('no connection'); return { data: () => profile }; },
+      setDoc: async (_ref, x, how) => { assert.deepEqual(how, { merge: true }); Object.assign(thread.participantNames, x.participantNames); },
+      Alert: { alert: (...a) => assert.fail(`not sent: ${a}`) }, trNow: (k) => k, notSavedText: () => '',
+    });
+    await send();
+    assert.equal(rung, 1, 'the provider hears of it, name or no name');
+    return thread.participantNames;
+  };
+  assert.deepEqual(await kept({ name: 'אבי לוי' }, 'דנה'), { c: 'אבי לוי', p1234: 'דנה' });
+  assert.deepEqual(await kept(null, 'דנה'), { c: 'אבי', p1234: 'דנה' }, 'the profile was not read');
+  assert.deepEqual(await kept({}, 'נותן שירות'), { c: 'אבי' }, 'no name on either side');
 });
 
 test('the support mail is in the reader\'s language, and nobody is greeted by a Hebrew word', () => {

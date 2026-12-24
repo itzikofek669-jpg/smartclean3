@@ -178,8 +178,10 @@ const JOB: Shape = {
  * read. Read as no name, and each screen says its own word for one: a Russian
  * card said "לקוח" (24.12.2026). It is still stored so — installed builds print
  * the field as it is. '' and not a dropped field: some of these are written back.
+ * '...' and '?' are what chat threads got for the same until 24.12.2026, and get
+ * from installed builds still: the thread's name stayed "..." in the lists.
  */
-const NO_NAME: readonly unknown[] = ['לקוח', 'נותן שירות'];
+const NO_NAME: readonly unknown[] = ['לקוח', 'נותן שירות', '...', '?'];
 function unnamed(d: Doc, ...keys: string[]) {
   for (const k of keys) if (NO_NAME.includes(d[k])) d[k] = '';
 }

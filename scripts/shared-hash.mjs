@@ -163,6 +163,8 @@ export const SHARED = [
   // The guard itself. Two copies of this script that disagree are two
   // different ideas of what "in step" means.
   { name: 'sharedHash',     app: 'scripts/shared-hash.mjs', web: 'scripts/shared-hash.mjs' },
+  // …and what compares the two dictionaries (24.12.2026).
+  { name: 'sharedTexts',    app: 'scripts/shared-texts.mjs', web: 'scripts/shared-texts.mjs' },
   { name: 'firestoreRules', app: 'firestore.rules',       web: 'firestore.rules' },
 ];
 

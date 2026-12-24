@@ -83,6 +83,7 @@
     "lib/profileEdit.ts",
     "lib/jobPhotoRoom.ts",
     "lib/adminBlock.ts",
-    "lib/alertQueue.ts"
+    "lib/alertQueue.ts",
+    "lib/statusPill.ts"
   ]
 }

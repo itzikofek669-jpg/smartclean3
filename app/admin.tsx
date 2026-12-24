@@ -5,7 +5,7 @@ import { signOutOfDevice } from '../lib/signOutDevice';
 import {
   View, ScrollView, TouchableOpacity, TextInput,
   Alert, StyleSheet, StatusBar, ActivityIndicator,
-  Animated, Platform, Switch, Linking,
+  Animated, Switch, Linking,
 } from 'react-native';
 import {
   collection, onSnapshot, query, orderBy, limit,
@@ -35,6 +35,7 @@ import { bookingAmount, countsAsDoneWork } from '../lib/bookingAmount';
 import { pairRetention, repeatRate, GONE_AFTER_DAYS } from '../lib/retention';
 import { logError } from '../lib/logError';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
+import { topInset } from '../lib/topInset';
 import { reporterOf, shapeCleaner, shapeJob, shapePrivateProfile, shapeReport } from '../lib/docShape';
 import { toFront } from '../lib/authRoute';
 
@@ -465,7 +466,7 @@ export default function AdminScreen() {
       <StatusBar barStyle="light-content" backgroundColor={C.blueDark} />
 
       {/* ── Header ── */}
-      <View style={[s.header, { paddingTop: (Platform.OS === 'ios' ? insets.top : (StatusBar.currentHeight || 0)) + 12 }, flipSide && { flexDirection: 'row-reverse' }]}>
+      <View style={[s.header, { paddingTop: topInset(insets) + 12 }, flipSide && { flexDirection: 'row-reverse' }]}>
         <View>
           <T style={s.headerTitle}>A&M Clean Admin</T>
           <T style={s.headerSub}>

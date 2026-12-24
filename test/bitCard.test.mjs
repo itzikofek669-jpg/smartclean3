@@ -61,7 +61,7 @@ test('the client\'s card: pay and rate by the shared rules, and no cancel once i
   assert.match(c, /const canRate = !forCleaner && !unanswered && canRateNow\(b, now\);/);
   assert.match(c, /\{canPay && cardBtn\(b\.clientPaidAt \? w\.payRest\(amountDue\(b\)\) : w\.pay\(amountDue\(b\)\), \(\) => overSheet\(\(\) => setPayTarget\(b\)\)/);
   assert.match(c, /\{canRate && cardBtn\(`\$\{t\.rateTitle\}`, \(\) => overSheet\(\(\) => setRateTarget\(b\)\)/);
-  assert.match(c, /\{!unanswered && \(forCleaner \|\| \(!pastDay && !overForClient\) \|\| b\.status === 'pending'\) && \(b\.status === 'pending' \|\|/);
+  assert.match(c, /\{!unanswered && \(forCleaner \? [^:\n]+ : b\.status === 'pending' \|\| \(b\.status === 'confirmed' && !pastDay && !overForClient\)\)/);
   assert.match(read('app/profile.tsx'), /const canCancel = \['pending','confirmed'\]\.includes\(b\.status\) && !jobOver\(b, new Date\(nowMs\)\);/);
   // The stars he gave show on any rated job; the "days left to review" countdown is gone.
   assert.match(c, /\{!forCleaner && Number\(b\.cleanerRating\) > 0 && \(/);

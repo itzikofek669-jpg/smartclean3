@@ -165,9 +165,9 @@ async function afterEnd(b: any, who: EndJobCleaner | (() => Promise<EndJobCleane
       const nextBatch = writeBatch(db);
       nextBatch.set(nextRef, {
         cleanerId: me.uid,
-        cleanerName: me.name || b.cleanerName || '',
+        cleanerName: me.name || b.cleanerName || 'נותן שירות',   // so are both names, for none; docShape reads them as none
         clientUid: b.clientUid,
-        clientName: b.clientName || 'לקוח',   // stored so for no name; docShape reads it as none
+        clientName: b.clientName || 'לקוח',
         hours: terms.hours ?? b.hours ?? 0,
         payment: b.payment || 'cash',
         paymentStatus: `awaiting_${b.payment || 'cash'}`,

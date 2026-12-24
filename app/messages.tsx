@@ -32,6 +32,8 @@ import { SeriesApproveBox, useOwnBusyWindows } from '../lib/SeriesUI';
 import { isRecurring } from '../lib/recurringSeries';
 import { fetchDetailsWhenReadable } from '../lib/bookingDetails';
 import { shapeChat, shapeJob } from '../lib/docShape';
+import { topInset } from '../lib/topInset';
+import { threadNames } from '../lib/sendChatLine';
 import { roomsOf, roomsWords } from '../lib/rooms';
 import { settleWords } from '../lib/settleWords';
 // Firebase Storage לא נדרש — תמונות ואודיו נשמרים כ-base64 ב-Firestore
@@ -333,13 +335,13 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
       });
       try {
         const myDoc = await getDoc(doc(db, 'users', myUid));
-        const myName = myDoc.data()?.name || '...';
+        const myName = myDoc.data()?.name || '';
         await setDoc(doc(db, 'chats', chatId), {
           participants: [myUid, otherUid].sort(),
           lastMessage: msg,
           lastMessageAt: sentAt,
           lastSenderUid: myUid,
-          participantNames: { [myUid]: myName, ...(otherName ? { [otherUid]: otherName } : {}) },
+          ...threadNames({ [myUid]: myName, [otherUid]: otherName }),
           unreadBy: arrayUnion(otherUid),
           // הודעה חדשה מחזירה את השרשור לשני הצדדים. מי שהסתיר שיחה וקיבל
           // תשובה אמור לראות אותה שוב — זו המשמעות של להסתיר, בניגוד למחוק.
@@ -390,7 +392,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
     }
     try {
       const myDoc = await getDoc(doc(db, 'users', myUid));
-      const myName = myDoc.data()?.name || '...';
+      const myName = myDoc.data()?.name || '';
       // שמור base64 ישירות בהודעה
       await addDoc(collection(db, 'chats', chatId, 'messages'), {
         type: 'image',
@@ -403,7 +405,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
         lastMessage: '📷',
         lastMessageAt: new Date().toISOString(),
         lastSenderUid: myUid,
-        participantNames: { [myUid]: myName, ...(otherName ? { [otherUid]: otherName } : {}) },
+        ...threadNames({ [myUid]: myName, [otherUid]: otherName }),
         unreadBy: arrayUnion(otherUid),
         // הודעה חדשה מחזירה את השרשור לשני הצדדים. ראה sendTextMessage.
         deletedFor: [],
@@ -432,15 +434,15 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
     // a first message no participants, left a note nobody was told about
     // (review 12.12.2026).
     const myName = await getDoc(doc(db, 'users', myUid))
-      .then((d) => d.data()?.name || '...')
-      .catch(() => '...');
+      .then((d) => d.data()?.name || '')
+      .catch(() => '');
     try {
       await setDoc(doc(db, 'chats', chatId), {
         participants: [myUid, otherUid].sort(),
         lastMessage: '🎤',
         lastMessageAt: new Date().toISOString(),
         lastSenderUid: myUid,
-        participantNames: { [myUid]: myName, ...(otherName ? { [otherUid]: otherName } : {}) },
+        ...threadNames({ [myUid]: myName, [otherUid]: otherName }),
         unreadBy: arrayUnion(otherUid),
         // הודעה חדשה מחזירה את השרשור לשני הצדדים. מי שהסתיר שיחה וקיבל
         // תשובה אמור לראות אותה שוב — זו המשמעות של להסתיר, בניגוד למחוק.
@@ -1065,7 +1067,7 @@ export default function MessagesScreen() {
 
       {/* ── Header ── */}
       {convSelecting ? (
-        <View style={[s.header, { paddingTop: (Platform.OS === 'ios' ? insets.top : (StatusBar.currentHeight || 0)) + 12, backgroundColor: '#1E293B' }, flipSide && { flexDirection: 'row-reverse' }]}>
+        <View style={[s.header, { paddingTop: topInset(insets) + 12, backgroundColor: '#1E293B' }, flipSide && { flexDirection: 'row-reverse' }]}>
           <HeaderButton label={trNow('closeBtn')} onPress={cancelConvSelection} />
           <T style={s.headerTitle}>
             {selectedConvs.size > 0 ? t.convsSelected.replace('{n}', String(selectedConvs.size)) : t.selectConvs}
@@ -1078,7 +1080,7 @@ export default function MessagesScreen() {
           />
         </View>
       ) : (
-        <View style={[s.header, { paddingTop: (Platform.OS === 'ios' ? insets.top : (StatusBar.currentHeight || 0)) + 12 }, flipSide && { flexDirection: 'row-reverse' }]}>
+        <View style={[s.header, { paddingTop: topInset(insets) + 12 }, flipSide && { flexDirection: 'row-reverse' }]}>
           <HeaderButton label={trNow('wordBack')} onPress={() => { if (router.canGoBack()) router.back(); else router.replace('/home'); }} />
           <T style={s.headerTitle}>{t.messagesTitle}</T>
           <View style={{ width: 72 }} />
