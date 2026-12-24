@@ -2,7 +2,8 @@
 // screens' count of client–cleaner pairs that came back or stopped.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { shouldOfferRebook, pairRetention, repeatRate, GONE_AFTER_DAYS } from '../.tsbuild/retention.mjs';
+import { readFileSync } from 'node:fs';
+import { shouldOfferRebook, pairRetention, repeatRate, levelsNightLine, GONE_AFTER_DAYS } from '../.tsbuild/retention.mjs';
 
 const done = { id: 'b1', status: 'done', clientUid: 'c1', cleanerId: 'k1', bookingDate: '2026-11-10', startTime: '09:00' };
 
@@ -182,4 +183,20 @@ test('among equally near and equally rated cleaners, the level orders them — n
   const silverLow = { id: 's', rating: 4.5, reviewCount: 40, level: 'silver', distKm: 1 };
   const newTop = { id: 'n', rating: 5, reviewCount: 1, distKm: 1 };
   assert.ok(compareCleaners(newTop, silverLow) < 0);
+});
+
+test('the levels: how many were not counted these 36 hours, and none left out or guessed', async () => {
+  // A night's run the server cut in the middle left no word of it, and the levels just stood still (24.12.2026).
+  const now = Date.parse('2026-12-24T10:00:00Z');
+  const her = (hours, role = 'cleaner') => ({ role, levelStats: { updatedAt: new Date(now - hours * 3600e3).toISOString() } });
+  const of = (...users) => { const x = levelsNightLine(users, now); return x && [x.late, x.of]; };
+  assert.deepEqual(of(her(8.5), her(8.5), her(1)), [0, 3], 'all of them last night');
+  assert.deepEqual(of(her(8.5), her(48), her(8.5)), [1, 3], 'one profile that is not written');
+  assert.deepEqual(of(her(48), her(56), her(37)), [3, 3], 'the run was cut');
+  // One never counted is not late, nor is somebody who is no provider any more, nor a time that is none.
+  assert.deepEqual(of(her(8.5), { role: 'cleaner' }, { role: 'cleaner', levelStats: null }, her(90, 'client'), { role: 'cleaner', levelStats: { updatedAt: 'x' } }), [0, 1]);
+  assert.equal(of({ role: 'client' }), null, 'nobody counted yet: nothing is said');
+  assert.match(levelsNightLine([her(48), her(1)], now).text, /1 מתוך 2/);
+  // The tools of the management show it, red when somebody is late.
+  assert.match(readFileSync(new URL('../app/admin.tsx', import.meta.url), 'utf8'), /levelsNight = levelsNightLine\(users,[\s\S]*levelsNight\.late > 0 && \{ color: C\.red \}\]\}>\{levelsNight\.text\}/);
 });

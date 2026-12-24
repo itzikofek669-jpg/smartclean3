@@ -293,6 +293,32 @@ export function statsOf(c: LevelInput | null | undefined): LevelStats | null {
   };
 }
 
+/** The levels are counted once a night (worker/notify.js updateAllLevels); past this, a night was missed. */
+export const LEVELS_LATE_HOURS = 36;
+/**
+ * For the admin screens: were the levels counted last night? A run the server
+ * cut in the middle left no word of it anywhere, and the levels just stood still.
+ * How many providers it had counted once and not these 36 hours, out of how many:
+ * all of them means the run was cut, one means that one profile. Not the oldest
+ * alone, which a single profile that cannot be written would keep late for good.
+ * Null when none was counted yet. In Hebrew only, as those screens are.
+ */
+export function levelsNightLine(users: readonly object[], now: number = Date.now()): { late: number; of: number; text: string } | null {
+  let of = 0;
+  let late = 0;
+  for (const u of users as readonly { role?: unknown; levelStats?: { updatedAt?: unknown } | null }[]) {
+    const at = Date.parse(String(u?.levelStats?.updatedAt ?? ''));
+    if (u?.role !== 'cleaner' || !Number.isFinite(at)) continue;
+    of += 1;
+    if (now - at > LEVELS_LATE_HOURS * 3600e3) late += 1;
+  }
+  if (!of) return null;
+  const text = !late ? 'הדרגות של נותני השירות עודכנו הלילה.'
+    : late === of ? `הדרגות של נותני השירות לא עודכנו כבר ${LEVELS_LATE_HOURS} שעות: החישוב בלילה לא הגיע לסופו.`
+    : `דרגות של נותני שירות: ${late} מתוך ${of} לא עודכנו כבר ${LEVELS_LATE_HOURS} שעות.`;
+  return { late, of, text };
+}
+
 /** The level her profile shows: the one the server wrote, never one worked out here. */
 export function cleanerLevel(c: LevelInput | null | undefined): CleanerLevel {
   // Sample profiles — the website's bot-…, the app's bot_… and its numbered

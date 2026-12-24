@@ -32,7 +32,7 @@ import { FAR_FROM_TOWN_KM, kmFromTown } from '../lib/townLookup';
 import AppVersionAdmin from '../lib/AppVersionAdmin';
 import { replacedByEdit } from '../lib/bookingOrigin';
 import { bookingAmount, countsAsDoneWork } from '../lib/bookingAmount';
-import { pairRetention, repeatRate, GONE_AFTER_DAYS } from '../lib/retention';
+import { levelsNightLine, pairRetention, repeatRate, GONE_AFTER_DAYS } from '../lib/retention';
 import { logError } from '../lib/logError';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
 import { topInset } from '../lib/topInset';
@@ -208,6 +208,8 @@ export default function AdminScreen() {
   // (lib/retention — Ofek, 18.11.2026). Over the bookings loaded here.
   const retention = pairRetention(bookings);
   const retentionRate = repeatRate(retention);
+  // Were the providers' levels counted last night (24.12.2026)? Shown among the tools.
+  const levelsNight = levelsNightLine(users, now.getTime());
   const thisMonthBookings = bookings.filter(b => {
     const d = new Date(b.createdAt || 0);
     return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
@@ -868,6 +870,11 @@ export default function AdminScreen() {
 
             {/* Minimum app version (lib/AppVersionAdmin, lib/VersionGate) */}
             <AppVersionAdmin s={s} C={C} />
+            {levelsNight && (
+              <View style={s.card}>
+                <T style={[s.fieldLabel, levelsNight.late > 0 && { color: C.red }]}>{levelsNight.text}</T>
+              </View>
+            )}
 
             {/* Push notification */}
             <View style={s.card}>
