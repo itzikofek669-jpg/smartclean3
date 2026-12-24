@@ -14,6 +14,7 @@ import path from 'node:path';
 import url from 'node:url';
 import ts from 'typescript';
 import * as adminBlock from '../.tsbuild/adminBlock.mjs';
+import * as reportKinds from '../.tsbuild/reportKinds.mjs';
 import { within } from '../.tsbuild/within.mjs';
 
 const APP = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
@@ -43,7 +44,7 @@ function loadAdminActions({ refuse = false, hang = false, rows = {}, answer = { 
     },
     './firebase': { db: {} },
     './notify': { notify: (e) => { log.push(['notify', e]); return answer === 'throws' ? Promise.reject(new Error('offline')) : Promise.resolve(answer); } },
-    './adminBlock': adminBlock, './bookingSlot': { israelWall: () => ({ date: '2026-12-24', time: '10:00' }) },
+    './adminBlock': adminBlock, './reportKinds': reportKinds, './bookingSlot': { israelWall: () => ({ date: '2026-12-24', time: '10:00' }) },
     './statusChange': { SAVE_WAIT_MS: 30 }, './within': { within },
   };
   const js = ts.transpileModule(read('lib/adminActions.ts'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;

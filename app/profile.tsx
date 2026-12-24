@@ -2498,7 +2498,7 @@ export default function ProfileScreen() {
   incomingBks.forEach(b => { if (b.clientUid) clientFreq[b.clientUid] = (clientFreq[b.clientUid] || 0) + 1; });
   const repeatClients   = Object.values(clientFreq).filter(n => n >= 2).length;
   // הדירוג שלה: הכוכבים שהלקוחות נתנו לה (cleanerRating), לא אלה שהיא נתנה להם.
-  const ratedBks        = completedBks.filter(b => b.cleanerRating);
+  const ratedBks        = completedBks.filter(b => b.cleanerRating && !b.reviewRemovedAt);
   const dashAvgRating   = ratedBks.length > 0 ? (ratedBks.reduce((s, b) => s + b.cleanerRating, 0) / ratedBks.length).toFixed(1) : '-';
 
   // Weekly schedule
@@ -3507,7 +3507,8 @@ export default function ProfileScreen() {
             </View>
           )}
           {/* The stars the client gave, after what was said of the money, as on the website. */}
-          {!forCleaner && Number(b.cleanerRating) > 0 && (
+          {!forCleaner && !!b.reviewRemovedAt && <T style={s.ratedLabel}>{(t as any).reviewRemoved}</T>}
+          {!forCleaner && !b.reviewRemovedAt && Number(b.cleanerRating) > 0 && (
             <View style={s.ratedRow}>
               <T style={s.ratedLabel}>{t.ratedLabel}: </T>
               {[1,2,3,4,5].map(i => (
@@ -4188,7 +4189,7 @@ export default function ProfileScreen() {
 
           {/* הדירוג והביקורות של נותן השירות עצמו (23.12.2026), כמו באתר. */}
           {isCleaner && myRating !== null && !!auth.currentUser?.uid && (
-            <MyReviews uid={auth.currentUser.uid} rating={myRating.rating} count={myRating.count} />
+            <MyReviews uid={auth.currentUser.uid} name={String(userName || '')} rating={myRating.rating} count={myRating.count} />
           )}
 
           {/* סטטוס זמינות — כמו בראש לוח המנקה באתר. לא מוצג עד שהפרופיל ענה:

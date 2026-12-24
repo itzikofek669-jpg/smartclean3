@@ -148,6 +148,8 @@ const SHARED_PAIRS = [
   ['lib/homePlace.ts', 'src/lib/homePlace.ts'],
   ['lib/detailsMove.ts', 'src/lib/detailsMove.ts'],
   ['lib/adminBlock.ts', 'src/lib/adminBlock.ts'],
+  ['lib/reportKinds.ts', 'src/lib/reportKinds.ts'],
+  ['lib/chatBlock.ts', 'src/lib/chatBlock.ts'],
   ['lib/bookingChange.ts', 'src/lib/bookingChange.ts'],
   ['lib/ownSave.ts', 'src/lib/ownSave.ts'],
   ['lib/endJob.ts', 'src/lib/endJob.ts'],

@@ -86,6 +86,7 @@
     "lib/profileEdit.ts",
     "lib/jobPhotoRoom.ts",
     "lib/adminBlock.ts",
+    "lib/reportKinds.ts", "lib/chatBlock.ts",
     "lib/alertQueue.ts",
     "lib/statusPill.ts",
     "lib/bitLine.ts",

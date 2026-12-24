@@ -157,6 +157,8 @@ export const SHARED = [
   { name: 'detailsMove', app: 'lib/detailsMove.ts', web: 'src/lib/detailsMove.ts' },
   // What blocking an account calls off, and what the management is told (24.12.2026).
   { name: 'adminBlock', app: 'lib/adminBlock.ts', web: 'src/lib/adminBlock.ts' },
+  { name: 'reportKinds', app: 'lib/reportKinds.ts', web: 'src/lib/reportKinds.ts' },
+  { name: 'chatBlock', app: 'lib/chatBlock.ts', web: 'src/lib/chatBlock.ts' },
   // A change of a booking that is saved or said, a lost answer included (24.12.2026).
   { name: 'bookingChange', app: 'lib/bookingChange.ts', web: 'src/lib/bookingChange.ts' },
   // A save whose answer never came, and the three presses that go by it: the end of

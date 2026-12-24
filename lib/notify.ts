@@ -49,6 +49,9 @@ export type NotifyEvent =
   | { event: 'admin_delete' | 'admin_unban'; uid: string }
   // A report was sent from the menu: the admins are told one is waiting.
   | { event: 'report_filed'; reportId: string }
+  // An admin deletes a review: the server works the rating, the count and the level
+  // out again, and closes the report it came from. The answer: `rating`, `count`.
+  | { event: 'admin_review_delete'; cleanerId: string; bookingId: string; reportId?: string }
   // Visits of a regular cleaning called off, some or all (lib/recurringSeries):
   // the server cancels them, frees her hours unless she keeps them, and rings
   // the other side once. `key` makes a retry the same request.
@@ -69,7 +72,7 @@ export type NotifyEvent =
  * were skipped. Never throws: whatever happened already happened, whether or
  * not a phone buzzes about it.
  */
-export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: number; ok?: boolean; status?: number; why?: string; note?: string; quiet?: boolean; offHours?: boolean; asked?: number; reached?: string[]; cancelled?: number; wiped?: boolean }> {
+export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: number; ok?: boolean; status?: number; why?: string; note?: string; quiet?: boolean; offHours?: boolean; asked?: number; reached?: string[]; cancelled?: number; wiped?: boolean; rating?: number; count?: number }> {
   // `ok`: the server took the request — for an event that does something
   // (series_cancel), whether it was done.
   const none = { sent: 0, skipped: 0, ok: false };
@@ -126,6 +129,7 @@ export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: n
       ...(typeof body?.asked === 'number' ? { asked: body.asked } : {}),
       ...(typeof body?.cancelled === 'number' ? { cancelled: body.cancelled } : {}),
       ...(body?.wiped === true ? { wiped: true } : {}),
+      ...(typeof body?.count === 'number' ? { count: body.count, rating: Number(body.rating) || 0 } : {}),
       ...(Array.isArray(body?.reached) ? { reached: body.reached.filter((u: unknown): u is string => typeof u === 'string') } : {}),
     };
   } catch (err) {

@@ -32,6 +32,7 @@ import { liveJob } from '../lib/liveJob';
 import { closesByItself, ratePopupJob } from '../lib/jobBanner';
 import { settleWords } from '../lib/settleWords';
 import { takeRatingAsk } from '../lib/reviews';
+import { ReportReview } from '../lib/ReportSheet';
 import { JobBanner } from '../lib/ClientJobBanner';
 import { PaySheet, type PayAt } from '../lib/PaySheet';
 import { RateWindow } from '../lib/RateWindow';
@@ -1362,7 +1363,7 @@ function ReviewsModal({ cleaner, visible, onClose }: any) {
         // map in its text or name, and printing it threw (security review, 21.12.2026).
         // With no connection the read does not fail: it answers "none", from the cache.
         if (snap.empty && snap.metadata.fromCache) throw new Error('reviews: no connection');
-        const arr = newestReviews(snap.docs.map(d => shapeReview(d.data()) as any));
+        const arr = newestReviews(snap.docs.map(d => ({ ...(shapeReview(d.data()) as any), id: d.id })));
         if (alive) { setLoadedReviews(arr); setState('ready'); }
       } catch (_) { if (alive) { setLoadedReviews([]); setState('failed'); } }
     })();
@@ -1409,6 +1410,7 @@ function ReviewsModal({ cleaner, visible, onClose }: any) {
                 </View>
               </View>
               <T style={s.reviewText}>{r.text}</T>
+              <ReportReview r={r} cleanerId={cleaner.id} cleanerName={cleaner.name || ''} />
             </View>
             );
           })}
@@ -1556,7 +1558,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
         // map in its text or name, and printing it threw (security review, 21.12.2026).
         // With no connection the read does not fail: it answers "none", from the cache.
         if (snap.empty && snap.metadata.fromCache) throw new Error('reviews: no connection');
-        const arr = newestReviews(snap.docs.map(d => shapeReview(d.data()) as any));
+        const arr = newestReviews(snap.docs.map(d => ({ ...(shapeReview(d.data()) as any), id: d.id })));
         if (alive) { setLoadedReviews(arr); setReviewsState('ready'); }
       } catch (_) { if (alive) { setLoadedReviews([]); setReviewsState('failed'); } }
     })();
@@ -1753,6 +1755,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
                   </View>
                 </View>
                 <T style={s.reviewText}>{r.text}</T>
+                <ReportReview r={r} cleanerId={cleaner.id} cleanerName={cleaner.name || ''} />
               </View>
               );
             })}

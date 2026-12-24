@@ -24,6 +24,8 @@ import { fetchPrivateProfile } from '../lib/privateProfile';
 import { broadcast, notify } from '../lib/notify';
 import { setUserBlocked } from '../lib/adminActions';
 import { AdminBlockAsk } from '../lib/AdminBlockAsk';
+import { ReportedReview } from '../lib/AdminReview';
+import { REPORT_LABEL } from '../lib/reportKinds';
 import { AdminDeleteAsk } from '../lib/AdminDeleteAsk';
 import { changeBooking } from '../lib/bookingChange';
 import { BookingMovedError, notSavedText } from '../lib/statusChange';
@@ -409,16 +411,6 @@ export default function AdminScreen() {
     ]);
   };
 
-  // With no prototype: the type is whatever the account that filed the report
-  // wrote, and on a plain object the type "__proto__" looked up Object.prototype
-  // — an object where a label is printed, which threw the whole screen
-  // (23.12.2026). A type this list does not know is printed as it is.
-  const REPORT_TYPE_LABEL: Record<string, string> = Object.assign(Object.create(null), {
-    bug: 'באג',
-    cleaner: 'דיווח על נותן שירות',
-    client: 'דיווח על לקוח',
-  });
-
   const handleLogout = () => {
     Alert.alert('התנתקות', 'להתנתק מחשבון המנהל?', [
       { text: 'ביטול', style: 'cancel' },
@@ -789,7 +781,7 @@ export default function AdminScreen() {
                   <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                     <View style={{ backgroundColor: r.type === 'bug' ? C_DEFAULT.orangeBg : C_DEFAULT.redBg, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 }}>
                       <T style={{ fontSize: 12, fontWeight: '800', color: r.type === 'bug' ? C_DEFAULT.orange : C_DEFAULT.red }}>
-                        {REPORT_TYPE_LABEL[r.type || ''] || r.type || 'דיווח'}
+                        {REPORT_LABEL[r.type || ''] || r.type || 'דיווח'}
                       </T>
                     </View>
                     <T style={{ fontSize: 11, color: C_DEFAULT.sub }}>
@@ -804,6 +796,7 @@ export default function AdminScreen() {
                   )}
                   {/* תיאור */}
                   <T style={{ fontSize: 13, color: C_DEFAULT.text, lineHeight: 20, marginBottom: 10 }}>{r.description}</T>
+                  {r.type === 'review' && <ReportedReview report={r} C={C} />}
                   {/* מדווח */}
                   <ReportedBy report={r} users={users} />
                   {/* כפתורים */}
