@@ -22,7 +22,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import {
   View, Text, StyleSheet, ScrollView, FlatList, TouchableOpacity,
   StatusBar, ActivityIndicator, Alert, AppState, Modal, Share, Linking,
-   KeyboardAvoidingView, Platform, BackHandler, Clipboard, Keyboard,
+   KeyboardAvoidingView, Platform, BackHandler, Keyboard,
 } from 'react-native';
 import TextInput from '../lib/DirTextInput';
 import { Image } from 'expo-image';
@@ -90,6 +90,8 @@ import { ExtensionStrip } from '../lib/JobExtensionUI';
 import { useNow } from '../lib/useNow';
 import { RateWindow } from '../lib/RateWindow';
 import { PaySheet } from '../lib/PaySheet';
+import { AskPaySheet } from '../lib/AskPaySheet';
+import { MODAL_GONE_MS, useGone } from '../lib/useGone';
 import { RebookOffer } from '../lib/RebookOffer';
 import { NoteToast } from '../lib/NoteToast';
 import { askRebook } from '../lib/rebookAsk';
@@ -97,8 +99,8 @@ import { liveJob } from '../lib/liveJob';
 import { shouldOfferRebook } from '../lib/retention';
 import { PayDetailsFields } from '../lib/PayDetailsFields';
 import { changedPayFields, linkProblem, payFormOf, storedPayField, type PayForm } from '../lib/payForm';
-import { payOffered } from '../lib/jobBanner';
-import { amountDue, amountMarked, detailsMissing, gotAmount, gotMark, gotUndone, mayUndoGot, moneyState, paidWith, payDone, payWaysOf, type PayWay } from '../lib/payWays';
+import { askOffered, payOffered } from '../lib/jobBanner';
+import { amountDue, amountMarked, askWaysOf, detailsMissing, gotAmount, gotMark, gotUndone, mayUndoGot, moneyState, paidWith, payDone, payWaysOf, type PayWay } from '../lib/payWays';
 import { settleWords } from '../lib/settleWords';
 import { urgentWaitOf, urgentWaitTitle, askUrgentWait } from '../lib/urgentWait';
 import { withBookingDetails, migrateOpenJobDetails, healJobTown, fetchBookingDetails, backfillClientPhone, needsPhoneBackfill, urgentDetailsRef } from '../lib/bookingDetails';
@@ -617,6 +619,15 @@ export default function ProfileScreen() {
   // (lib/liveJob).
   const [rateTarget,   setRateTarget]   = useState<any>(null);
   const [payTarget,    setPayTarget]    = useState<any>(null);
+  // "Ask for payment", on a job the provider did (24.12.2026): lib/AskPaySheet.
+  const [askTarget,    setAskTarget]    = useState<any>(null);
+  // Her form is opened from it ("add details"): it steps aside, and is back after.
+  const [askAside,     setAskAside]     = useState(false);
+  // The approval window, which opens by itself, waits until this one has gone.
+  const askGone = useGone(!!askTarget);
+  // Her jobs as the list has them now, for what follows an answer.
+  const jobsNow = useRef<any[]>(incomingBks);
+  useEffect(() => { jobsNow.current = incomingBks; }, [incomingBks]);
   // "סימנו ששילמת", "הדירוג נשלח": a few seconds, as on the home screen.
   const [note,         setNote]         = useState('');
   // "Book her again?" after a good rating (lib/RebookOffer), once that window has gone.
@@ -707,13 +718,16 @@ export default function ProfileScreen() {
   const autoAcceptedRef = useRef<string>('');
 
   // הצג מודל אישור הזמנה — כולל הזמנות חדשות שמגיעות בזמן אמת
+  const heldNewRef = useRef(new Set<string>());
   useEffect(() => {
     if (!userRole || userRole !== 'cleaner') return;
     const todayStr = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; })();
     const nowMs = Date.now();
     const pendingBks = incomingBks.filter((b: any) => b.status === 'pending' && (!b.bookingDate || b.bookingDate >= todayStr));
     // מסמנים את כל הממתינות כ"הוצגו" כדי שלא יקפצו שוב; קופצים אוטומטית רק להזמנה חדשה ממש (נוצרה ב-5 הדקות האחרונות)
-    const fresh = pendingBks.filter((b: any) => !SHOWN_PENDING.has(b.id) && b.createdAt && (nowMs - new Date(b.createdAt).getTime()) < 5 * 60 * 1000);
+    const fresh = pendingBks.filter((b: any) => !SHOWN_PENDING.has(b.id) && b.createdAt && (heldNewRef.current.has(b.id) || (nowMs - new Date(b.createdAt).getTime()) < 5 * 60 * 1000));
+    // Not over "ask for payment" (lib/useGone): once it has gone, also if by then it is no longer new.
+    if (!askGone) { fresh.forEach((b: any) => heldNewRef.current.add(b.id)); return; }
     pendingBks.forEach((b: any) => SHOWN_PENDING.add(b.id));
     if (fresh.length > 0) {
       const pick = fresh.sort((a: any, b: any) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
@@ -727,7 +741,7 @@ export default function ProfileScreen() {
           .catch(err => logError('profile:pendingDetails', err));
       }
     }
-  }, [incomingBks, userRole]);
+  }, [incomingBks, userRole, askGone]);
 
   // The booking on the confirm sheet stopped waiting: the client cancelled it,
   // or it was approved or turned down on another device. Close the sheet rather
@@ -754,13 +768,13 @@ export default function ProfileScreen() {
   // regardless of how old it is (the auto-popup above only covers the last 5 min).
   const confirmFromPushRef = useRef<string>('');
   useEffect(() => {
-    if (!confirmBookingId || confirmFromPushRef.current === confirmBookingId) return;
+    if (!askGone || !confirmBookingId || confirmFromPushRef.current === confirmBookingId) return;
     const bk = incomingBks.find((b: any) => b.id === confirmBookingId);
     if (!bk) return;   // wait until the bookings list has loaded
     confirmFromPushRef.current = confirmBookingId as string;
     setActiveTab('bookings');
     if (bk.status === 'pending') setPendingConfirmBooking(bk);
-  }, [confirmBookingId, incomingBks]);
+  }, [confirmBookingId, incomingBks, askGone]);
 
   // A board job he took and did not approve in time went back to the board, by
   // the server: it left this list with no word (24.12.2026). Said once; not for
@@ -798,7 +812,7 @@ export default function ProfileScreen() {
 
   // פתיחת פרטי בקשה דחופה כשמגיעים מפוש — בדיקה ישירה של סטטוס הבקשה
   useEffect(() => {
-    if (!acceptReqId || autoAcceptedRef.current === acceptReqId) return;
+    if (!askGone || !acceptReqId || autoAcceptedRef.current === acceptReqId) return;
     autoAcceptedRef.current = acceptReqId as string;
     (async () => {
       try {
@@ -845,7 +859,7 @@ export default function ProfileScreen() {
         Alert.alert('', (t as any).urgentAlreadyTakenInApp ?? 'ההזמנה הדחופה כבר נלקחה על ידי נותן שירות אחר/ת. הישאר/י זמין/ה — הבאה בדרך!');
       } catch (_) { setAcceptOverlay(false); }
     })();
-  }, [acceptReqId]);
+  }, [acceptReqId, askGone]);
 
   // מודאל אישור הזמנה — מוכרז כאן (לפני האפקטים שמשתמשים בו)
   const [pendingConfirmBooking, setPendingConfirmBooking] = useState<any>(null);
@@ -1104,17 +1118,6 @@ export default function ProfileScreen() {
   // not ask her for details she has given (nothing is guessed, 23.12.2026).
   const [myPay, setMyPay] = useState<PayForm | null>(null);
   const [myWays, setMyWays] = useState<unknown>(null);
-  const {
-    bitPhone: cleanerBitPhone, payboxLink: cleanerPayboxLink, bankName: cleanerBankName,
-    bankNum: cleanerBankNum, bankBranch: cleanerBankBranch, bankAccount: cleanerBankAccount,
-  } = myPay ?? NO_PAY_DETAILS;
-  // Payment sheet (after end cleaning)
-  const [paySheetOpen,     setPaySheetOpen]     = useState(false);
-  const [paySheetAmount,   setPaySheetAmount]   = useState(0);
-  const [paySheetClientPhone, setPaySheetClientPhone] = useState('');
-  const [paySheetClientName,  setPaySheetClientName]  = useState('');
-  const [paySheetTab,      setPaySheetTab]      = useState<'bit'|'paybox'|'bank'>('bit');
-  const [payCopied,        setPayCopied]        = useState('');
 
   // Chat from cleaner side
   const [chatClientUid, setChatClientUid] = useState('');
@@ -2455,38 +2458,32 @@ export default function ProfileScreen() {
     try {
       // The job itself — done at the agreed amount, the next visit, the slot,
       // the push to the client — is lib/endJob, shared with the home screen's
-      // "סיימת עבודה?" popup. What follows here is the payment sheet.
+      // "סיימת עבודה?" popup. What follows here is the money.
       const ended = await endJob(b, { uid, name: userName, availability, availabilitySet });
       if (!ended) return;   // already closed elsewhere
       const { actualHours, actualTotal, now } = ended;
-      setIncomingBks(prev => prev.map(x =>
-        x.id === b.id ? { ...x, status: 'done', finishedAt: now, actualHours, actualTotal } : x
-      ));
-      // פתח PaymentSheet לגביית תשלום (לא עבור מזומן)
+      // The amount it was closed at: more time approved a moment ago may not be in the list yet.
+      const done = (x: any) => ({ ...x, status: 'done', finishedAt: now, actualHours, actualTotal, ...(actualTotal > (Number(x.total) || 0) ? { total: actualTotal } : {}) });
+      setIncomingBks(prev => prev.map(x => (x.id === b.id ? done(x) : x)));
+      // Then the money: "did you get it?" in cash, "ask for payment" in any other way.
       // The client may have paid already, from the moment she set out: he is not
       // asked for it again, and "got it" is on her card (23.12.2026). By the job as
       // it is once closed, and for what is left of it: with ₪240 marked and an hour
-      // added, she was sent to ask him for the whole ₪320 (review 24.12.2026).
-      const closed = { ...b, status: 'done', actualHours, actualTotal };
+      // added, she was sent to ask him for the whole ₪320 (review 24.12.2026). And by
+      // the job as the list has it now, not as it was at the press: he may have marked
+      // it as paid, or approved more time, while "end" was asked about and saved.
+      const closed = done(jobsNow.current.find((x: any) => x.id === b.id) ?? b);
       // "Got the money" was pressed before "end": there is nothing to ask for.
       if (closed.paymentStatus === 'paid') return;
       const said = payDone(closed) ? paidWith(closed) : null;
-      const due = said ? actualTotal : amountDue(closed);
-      if ((said ?? b.payment) === 'cash') {
-        askGotMoney(closed, t.cashPaymentTitle);
-      } else if (!said) {
-        try {
-          const clientSnap0 = await getDoc(doc(db, 'users', b.clientUid));
-          const rawPhone0 = await clientPhoneOf(b, clientSnap0.data());
-          setPaySheetAmount(due);
-          setPaySheetClientPhone(rawPhone0);
-          setPaySheetClientName(b.clientName || '');
-          // Set default tab based on booking payment method
-          const defaultTab = b.payment === 'paybox' ? 'paybox' : b.payment === 'bank' ? 'bank' : 'bit';
-          setPaySheetTab(defaultTab);
-          overSheet(() => setPaySheetOpen(true));
-        } catch (_) {}
-      }
+      // The way he is shown first (payWaysOf), not the booked one alone: a job off the
+      // board is stored as cash, and one who takes only Bit was asked about cash; one
+      // who takes only cash may be booked with Bit.
+      if ((said ?? payWaysOf(myWays, closed.payment)[0]) === 'cash') askGotMoney(closed, t.cashPaymentTitle);
+      // Only where her card offers it too: of a job from before SETTLE_FROM, closed late,
+      // the client has no "pay" button that the reminder could send him to. After a
+      // moment: a window of the card itself goes with the card.
+      else if (!said && closed.clientUid && askOffered(closed, new Date(now))) setTimeout(() => setAskTarget(closed), MODAL_GONE_MS);
 
     } catch (err) {
       sayNotSaved(err);
@@ -3101,19 +3098,12 @@ export default function ProfileScreen() {
     setTimeout(() => { chatOpeningRef.current = false; open(); }, 400);
   };
 
-  // From the provider's payment sheet. What cannot be opened is said and logged
-  // without the address: it carries the client's phone and the message.
-  const openFromPaySheet = (url: string) => {
-    Linking.openURL(url).catch(() => {
-      logError('profile:paySheet', 'the link did not open');
-      Alert.alert('', settleWords(lang).openFailed);
-    });
-  };
-  // "Set up now" there: the sheet closes first, then the form opens on the fields.
-  const editFromPaySheet = () => {
-    setPaySheetOpen(false);
-    setTimeout(() => { void openEditProfile(true); }, 400);
-  };
+  // "Ask for payment" opens by itself, once "end" is saved: on a slow line she may be in
+  // the chat by then. It waits for every other window of the screen, and for the screen
+  // itself, as they wait for it (askGone; lib/useGone).
+  const askMay = useGone(!isFocused || askAside || editOpening || editOpen || chatOpen || a11yOpen || photoViewerOpen
+    || insuranceOpen || reportOpen || !!chatViewerUri || !!pendingConfirmBooking || !!confirmedBookingView
+    || !!activeBookingDetail || !!payTarget || !!rateTarget || !!rebookOffer);
 
   // מגיעים מהתפריט הצדדי: ישר ללשוניות, לא לראש הפרופיל. פעם אחת, כי מעבר בין
   // לשוניות משנה את הגובה ואסור לו להזיז את המסך.
@@ -3235,6 +3225,9 @@ export default function ProfileScreen() {
     // A finished job says to both whether it was paid (lib/payWays moneyState), and
     // the provider can take a mark back that was pressed by mistake.
     const money = compact ? moneyState(b) : null;
+    // Hers: ask for what is left, once the job is over (lib/AskPaySheet). Not before
+    // her own ways were read: one she does not take is not offered.
+    const canAsk = forCleaner && myWays !== null && !!b.clientUid && askOffered(b, now) && askWaysOf(myWays, b.payment).length > 0;
     const undoGot = forCleaner && mayUndoGot(b, now) && (
       <TouchableOpacity accessibilityRole="button" hitSlop={8} onPress={() => { void undoGotMoney(b); }}>
         <T style={{ fontSize: 12, fontWeight: '700', color: C.textSub, textDecorationLine: 'underline' }}>{w.gotUndo}</T>
@@ -3696,7 +3689,8 @@ export default function ProfileScreen() {
                 size, and there is no cancel beside it here to confuse it with. */}
             {forCleaner && isActive && cardBtn(`${(t as any).undoShortBtn ?? 'ביטול'}`, () => handleUndoProgress(b), s.cardBtnQuiet, s.cardBtnQuietText)}
 
-            {/* Payment received button */}
+            {/* "Ask for payment", then "got the money". */}
+            {canAsk && cardBtn(w.askBtn, () => overSheet(() => setAskTarget(b)), { backgroundColor: C.blue })}
             {forCleaner && b.paymentStatus && b.paymentStatus !== 'paid' && ['confirmed', 'onway', 'active', 'done'].includes(b.status) && cardBtn(
               gotMoneyLabel(b),
               () => (notYet ? tellDayNotYet(b, gotMoneyLabel(b)) : askGotMoney(b)),
@@ -4840,206 +4834,23 @@ export default function ProfileScreen() {
         </ScrollView>
       )}
 
-      {/* ── Payment Sheet Modal ── */}
-      <Modal visible={paySheetOpen} transparent animationType="slide" onRequestClose={() => setPaySheetOpen(false)}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
-          <View style={{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, paddingHorizontal: 20, paddingTop: 20, paddingBottom: insets.bottom + 20 }}>
-
-            {/* כותרת */}
-            <T style={{ fontSize: 18, fontWeight: '900', color: C.textDark, textAlign: 'center', marginBottom: 4 }}>{t.paySheetTitle}</T>
-            <View style={{ backgroundColor: C.blueLight, borderRadius: 12, padding: 14, alignItems: 'center', marginBottom: 16 }}>
-              <T style={{ fontSize: 13, color: C.textSub }}>{t.paySheetAmount}</T>
-              <T style={{ fontSize: 36, fontWeight: '900', color: C.blue }}>₪{paySheetAmount}</T>
-              {paySheetClientName ? <T style={{ fontSize: 13, color: C.textSub }}>{paySheetClientName}</T> : null}
-            </View>
-
-            {/* טאבים */}
-            <View style={{ flexDirection: 'row-reverse', gap: 8, marginBottom: 16 }}>
-              {(['bit','paybox','bank'] as const).map(tab => (
-                <TouchableOpacity
-                  key={tab}
-                  style={{ flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: 'center',
-                    backgroundColor: paySheetTab === tab ? C.blue : C.blueLight,
-                    borderWidth: 1.5, borderColor: paySheetTab === tab ? C.blue : C.blueBorder }}
-                  onPress={() => setPaySheetTab(tab)}
-                >
-                  <T style={{ fontSize: 12, fontWeight: '800', color: paySheetTab === tab ? C.white : C.textDark, textAlign: 'center' }}>
-                    {tab === 'bit' ? t.paySheetBitTab : tab === 'paybox' ? t.paySheetPayboxTab : t.paySheetBankTab}
-                  </T>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            {/* ── Bit ── */}
-            {paySheetTab === 'bit' && (
-              <View style={{ gap: 12 }}>
-                {cleanerBitPhone ? (
-                  <>
-                    <TouchableOpacity
-                      style={{ ...BTN, backgroundColor: C.blueLight, borderWidth: 1.5, borderColor: C.blueBorder }}
-                      onPress={() => {
-                        Clipboard.setString(cleanerBitPhone);
-                        setPayCopied('bit');
-                        setTimeout(() => setPayCopied(''), 2000);
-                      }}
-                    >
-                      <T style={{ fontSize: 11, color: C.textSub, marginBottom: 2 }}>{t.paySheetCopyTooltip}</T>
-                      <T style={{ fontSize: 26, fontWeight: '900', color: C.blue, letterSpacing: 2 }}>{cleanerBitPhone}</T>
-                      {payCopied === 'bit' && <T style={{ fontSize: 12, color: C.green, marginTop: 4 }}>{t.paySheetCopied}</T>}
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={{ ...BTN, backgroundColor: '#2563EB' }}
-                      onPress={() => {
-                        const phone = cleanerBitPhone.replace(/\D/g, '').replace(/^0/, '');
-                        const msg = encodeURIComponent(
-                          trNow('payReqHello', { name: paySheetClientName }) + '\n' + trNow('payReqBit', { amount: paySheetAmount, phone: cleanerBitPhone, me: userName })
-                        );
-                        if (paySheetClientPhone) openFromPaySheet(`https://wa.me/972${paySheetClientPhone}?text=${msg}`);
-                        else Alert.alert('', t.noClientPhone);
-                      }}
-                    >
-                      <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{t.paySheetBitSend} </T>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={{ ...BTN, backgroundColor: C.blueLight, borderWidth: 1, borderColor: C.blueBorder }}
-                      onPress={() => openFromPaySheet('https://www.bitpay.co.il')}
-                    >
-                      <T style={{ color: C.blue, fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{t.paySheetBitOpen}</T>
-                    </TouchableOpacity>
-                  </>
-                ) : (
-                  <View style={{ alignItems: 'center', paddingVertical: 20, gap: 8 }}>
-                    <T style={{ color: C.textSub, textAlign: 'center' }}>{t.paySheetBitNoPhone}</T>
-                    <TouchableOpacity onPress={editFromPaySheet}
-                      style={{ backgroundColor: C.blue, borderRadius: 10, paddingHorizontal: 20, paddingVertical: 10 }}>
-                      <T style={{ color: C.white, fontWeight: '700', textAlign: 'center' }}>{t.setupNow}</T>
-                    </TouchableOpacity>
-                  </View>
-                )}
-              </View>
-            )}
-
-            {/* ── Paybox ── */}
-            {paySheetTab === 'paybox' && (
-              <View style={{ gap: 12 }}>
-                {cleanerPayboxLink ? (
-                  <>
-                    <TouchableOpacity
-                      style={{ ...BTN, backgroundColor: '#F3E8FF', borderWidth: 1.5, borderColor: '#C084FC' }}
-                      onPress={() => {
-                        Clipboard.setString(cleanerPayboxLink);
-                        setPayCopied('paybox');
-                        setTimeout(() => setPayCopied(''), 2000);
-                      }}
-                    >
-                      <T style={{ fontSize: 11, color: '#9333EA', marginBottom: 4 }}>{t.paySheetCopyTooltip}</T>
-                      <T style={{ fontSize: 13, fontWeight: '700', color: '#7C3AED', textAlign: 'center' }} numberOfLines={1}>{cleanerPayboxLink}</T>
-                      {payCopied === 'paybox' && <T style={{ fontSize: 12, color: C.green, marginTop: 4 }}>{t.paySheetCopied}</T>}
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={{ ...BTN, backgroundColor: '#7C3AED' }}
-                      onPress={() => {
-                        // Her link as it is: PayBox takes no amount in one (lib/payWays), and
-                        // the message says it. `?amount=` was added here until 23.12.2026.
-                        const link = cleanerPayboxLink;
-                        const msg = encodeURIComponent(
-                          trNow('payReqHello', { name: paySheetClientName }) + '\n' + trNow('payReqPaybox', { amount: paySheetAmount, link })
-                        );
-                        if (paySheetClientPhone) openFromPaySheet(`https://wa.me/972${paySheetClientPhone}?text=${msg}`);
-                        else openFromPaySheet(link);
-                      }}
-                    >
-                      <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{t.paySheetPayboxSend} </T>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={{ ...BTN, backgroundColor: '#F3E8FF', borderWidth: 1, borderColor: '#C084FC' }}
-                      onPress={() => openFromPaySheet(cleanerPayboxLink)}
-                    >
-                      <T style={{ color: '#7C3AED', fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{t.openPaybox}</T>
-                    </TouchableOpacity>
-                  </>
-                ) : (
-                  <View style={{ alignItems: 'center', paddingVertical: 20, gap: 8 }}>
-                    <T style={{ color: C.textSub, textAlign: 'center' }}>{t.paySheetPayboxNoLink}</T>
-                    <TouchableOpacity onPress={editFromPaySheet}
-                      style={{ backgroundColor: '#7C3AED', borderRadius: 10, paddingHorizontal: 20, paddingVertical: 10 }}>
-                      <T style={{ color: C.white, fontWeight: '700', textAlign: 'center' }}>{t.setupNow}</T>
-                    </TouchableOpacity>
-                  </View>
-                )}
-              </View>
-            )}
-
-            {/* ── העברה בנקאית ── */}
-            {paySheetTab === 'bank' && (
-              <View style={{ gap: 10 }}>
-                {(cleanerBankNum || cleanerBankAccount) ? (
-                  <>
-                    {[
-                      { label: t.payBankNameLabel,    value: cleanerBankName,    key: 'name' },
-                      { label: t.payBankNumLabel,      value: cleanerBankNum,     key: 'num' },
-                      { label: t.payBankBranchLabel,   value: cleanerBankBranch,  key: 'branch' },
-                      { label: t.payBankAccountLabel,  value: cleanerBankAccount, key: 'acc' },
-                    ].filter(r => r.value).map(row => (
-                      <TouchableOpacity
-                        key={row.key}
-                        style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', backgroundColor: C.blueLight, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, borderWidth: 1, borderColor: C.blueBorder }}
-                        onPress={() => {
-                          Clipboard.setString(row.value);
-                          setPayCopied(row.key);
-                          setTimeout(() => setPayCopied(''), 2000);
-                        }}
-                      >
-                        <View>
-                          <T style={{ fontSize: 11, color: C.textSub }}>{row.label}</T>
-                          <T style={{ fontSize: 16, fontWeight: '800', color: C.textDark }}>{row.value}</T>
-                        </View>
-                        <T style={{ fontSize: 13, fontWeight: '800', color: payCopied === row.key ? C.green : C.blue }}>
-                          {payCopied === row.key ? trNow('wordCopied') : trNow('wordCopy')}
-                        </T>
-                      </TouchableOpacity>
-                    ))}
-                    <TouchableOpacity
-                      style={{ ...BTN, backgroundColor: '#1E3A5F', marginTop: 4 }}
-                      onPress={() => {
-                        const details =
-                          trNow('payReqHello', { name: paySheetClientName }) + '\n\n' +
-                          trNow('payReqBank', { amount: paySheetAmount }) + '\n' +
-                          (cleanerBankName    ? trNow('payReqName', { v: cleanerBankName }) + '\n' : '') +
-                          (cleanerBankNum     ? trNow('payReqBankNo', { v: cleanerBankNum }) + '\n' : '') +
-                          (cleanerBankBranch  ? trNow('payReqBranch', { v: cleanerBankBranch }) + '\n' : '') +
-                          (cleanerBankAccount ? trNow('payReqAccount', { v: cleanerBankAccount }) + '\n' : '') +
-                          '\n' + trNow('payReqThanks');
-                        const msg = encodeURIComponent(details);
-                        if (paySheetClientPhone) openFromPaySheet(`https://wa.me/972${paySheetClientPhone}?text=${msg}`);
-                        else Alert.alert('', t.noClientPhone);
-                      }}
-                    >
-                      <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{t.paySheetBankSend} </T>
-                    </TouchableOpacity>
-                  </>
-                ) : (
-                  <View style={{ alignItems: 'center', paddingVertical: 20, gap: 8 }}>
-                    <T style={{ color: C.textSub, textAlign: 'center' }}>{t.paySheetBankNoDetails}</T>
-                    <TouchableOpacity onPress={editFromPaySheet}
-                      style={{ backgroundColor: '#1E3A5F', borderRadius: 10, paddingHorizontal: 20, paddingVertical: 10 }}>
-                      <T style={{ color: C.white, fontWeight: '700', textAlign: 'center' }}>{t.setupNow}</T>
-                    </TouchableOpacity>
-                  </View>
-                )}
-              </View>
-            )}
-
-            {/* כפתור דלג */}
-            <TouchableOpacity
-              style={{ marginTop: 16, paddingVertical: 12, alignItems: 'center' }}
-              onPress={() => setPaySheetOpen(false)}
-            >
-              <T style={{ color: C.textSub, fontSize: 13, fontWeight: '600', textAlign: 'center' }}>{t.paySheetSkip}</T>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+      {/* "Ask for payment", the provider's (24.12.2026). It is a Modal of its own:
+          closed first, as overSheet does, and then the chat. Her form only puts it
+          aside: closed, saved or not, she is back in it, as on the website. */}
+      {askTarget && (
+        <AskPaySheet
+          visible={askMay}
+          b={liveJob(askTarget, incomingBks)}
+          me={{ uid, name: userName }}
+          offered={myWays}
+          mine={myPay}
+          phoneOf={(b) => clientPhoneOf(b, null)}
+          onClose={() => setAskTarget(null)}
+          onTold={(msg) => { setAskTarget(null); setNote(msg); }}
+          onChat={(b) => { setAskTarget(null); setTimeout(() => openCleanerChat(b), 400); }}
+          onAddDetails={() => { setAskAside(true); setTimeout(() => { void openEditProfile(true).finally(() => setAskAside(false)); }, MODAL_GONE_MS); }}
+        />
+      )}
 
       {/* The client's payment sheet and rating window, over the bookings (23.12.2026). */}
       {payTarget && (

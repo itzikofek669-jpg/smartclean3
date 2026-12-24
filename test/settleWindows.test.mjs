@@ -24,6 +24,7 @@ const colors = new Proxy({}, { get: (_o, k) => String(k) });
 const t = { cleanerLabel: 'נותן השירות', chatBtn: 'צ׳אט', closeBtn: 'סגור', phoneLabel: 'טלפון', starsOutOfAria: '{n} מתוך 5', errBoundaryTitle: 'משהו השתבש' };
 const language = { __esModule: true, T: 'T', useAppColors: () => colors, useLanguage: () => ({ t, lang: 'he', highContrast: false }) };
 const buttons = { BTN: {}, BTN_SM: {} };
+const settleParts = loadLib('lib/settleParts.tsx', { react: { __esModule: true, default: {} }, 'react-native': parts(), './buttonStyles': buttons, './LanguageContext': language });
 
 // ── Paying ──────────────────────────────────────────────────────────────────
 
@@ -51,7 +52,7 @@ async function pay(b, { details = HER, doc = b, hold = false, open = async () =>
           for (const [ref, d] of writes) { log.writes.push([ref, d]); server.doc = { ...server.doc, ...d }; }
         },
       },
-      './SettleSheet': { SettleSheet: 'SettleSheet' }, './buttonStyles': buttons, './firebase': { db: {} }, './LanguageContext': language,
+      './SettleSheet': { SettleSheet: 'SettleSheet' }, './settleParts': settleParts, './firebase': { db: {} }, './LanguageContext': language,
       './logError': { logError: (where, err) => log.errors.push([where, String(err?.message)]) },
       './payDetails': { loadPayDetails: async () => { if (!details) throw new Error('offline'); return details; } },
       './payWays': payWays, './settleWords': { settleWords }, './bookingSlot': bookingSlot, './docShape': docShape, './within': within,

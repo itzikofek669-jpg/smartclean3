@@ -16,13 +16,13 @@ import { doc, runTransaction } from 'firebase/firestore';
 import { within } from './within';
 import { SettleSheet } from './SettleSheet';
 import { jobGone } from './bookingSlot';
-import { BTN, BTN_SM } from './buttonStyles';
 import { shapeJob } from './docShape';
 import { db } from './firebase';
 import { T, useAppColors, useLanguage } from './LanguageContext';
 import { logError } from './logError';
 import { loadPayDetails } from './payDetails';
 import { amountDue, amountText, copyFor, detailsMissing, linkOf, openAddress, paidAnswer, payDone, payQuestion, payWaysOf, type PayDetails, type PayQuestion, type PayWay } from './payWays';
+import { CopyRow, payLook, PayHead, SAVE_WAIT_MS } from './settleParts';
 import { settleWords } from './settleWords';
 
 export interface PaySheetProps {
@@ -36,9 +36,6 @@ export interface PaySheetProps {
   visible?: boolean;
   onShow?: () => void;
 }
-
-/** How long "I paid" waits for its answer: on a bad line it may never come, and the sheet must not stay locked. */
-const SAVE_WAIT_MS = 12000;
 
 export function PaySheet({ b, onClose, onMarked, onChat, visible, onShow }: PaySheetProps) {
   const C = useAppColors();
@@ -140,24 +137,9 @@ export function PaySheet({ b, onClose, onMarked, onChat, visible, onShow }: PayS
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [over, saving]);
 
-  const quiet = { fontSize: 14, fontWeight: '700' as const, color: '#475569', textAlign: 'center' as const };
-  const line = { fontSize: 14, fontWeight: '600' as const, color: '#042C53', lineHeight: 21, textAlign: 'right' as const };
-  const note = { backgroundColor: '#EEF5FC', borderRadius: 12, padding: 12, marginTop: 12 };
-  // One way under the other, the first of them filled.
-  const wayBtn = (on: boolean) => ({ ...BTN, minHeight: 48, borderWidth: 1.5, marginTop: 8, borderColor: on ? C.blue : C.blueBorder, backgroundColor: on ? C.blue : C.white });
-  const wayText = (on: boolean) => ({ fontSize: 16, fontWeight: '800' as const, color: on ? '#fff' : C.blue, textAlign: 'center' as const });
-  // A value to type elsewhere, with its own "copy": numbers stay left to right.
+  const { quiet, line, note, wayBtn, wayText, mainBtn, mainText } = payLook(C);
   const row = (key: string, label: string, value: string, isNumber = true, said = label) => (
-    <View key={key} style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10, backgroundColor: '#EEF5FC', borderRadius: 12, paddingVertical: 8, paddingHorizontal: 12 }}>
-      <View style={{ flex: 1 }}>
-        {!!label && <T style={{ fontSize: 12.5, fontWeight: '600', color: '#475569', textAlign: 'right' }}>{label}</T>}
-        <T selectable style={{ fontSize: 16, fontWeight: '800', color: '#042C53', textAlign: 'right' }}>{isNumber ? `\u2066${value}\u2069` : value}</T>
-      </View>
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${copied === key ? w.copied : w.copy} ${said}`} onPress={() => copy(key, value)}
-        style={{ ...BTN_SM, paddingHorizontal: 14, borderWidth: 1.5, borderColor: copied === key ? '#D1FAE5' : '#B5D4F4', backgroundColor: copied === key ? '#D1FAE5' : '#fff' }}>
-        <T style={{ fontSize: 14, fontWeight: '800', color: copied === key ? '#065F46' : '#185FA5', textAlign: 'center' }}>{copied === key ? w.copied : w.copy}</T>
-      </TouchableOpacity>
-    </View>
+    <CopyRow key={key} label={label} value={value} isNumber={isNumber} said={said} done={copied === key} copy={w.copy} copied={w.copied} onCopy={() => copy(key, value)} />
   );
 
   // Not loaded: said above, with "try again". Nothing is said about what she gave.
@@ -185,15 +167,7 @@ export function PaySheet({ b, onClose, onMarked, onChat, visible, onShow }: PayS
 
   return (
     <SettleSheet visible={visible} onShow={onShow} onBack={close} onBackdrop={close}>
-      <T accessibilityRole="header" style={{ fontSize: 18, fontWeight: '800', color: C.textDark, textAlign: 'center' }}>{w.payTo(name)}</T>
-      {amount > 0 && (
-        <>
-          <T style={{ fontSize: 34, fontWeight: '900', color: C.textDark, textAlign: 'center', marginTop: 4 }}>{`\u2066₪${amountText(amount)}\u2069`}</T>
-          <TouchableOpacity accessibilityRole="button" onPress={() => copy('amount!', amountText(amount))} hitSlop={{ top: 6, bottom: 8, left: 16, right: 16 }} style={{ alignSelf: 'center', paddingVertical: 6, paddingHorizontal: 12, marginTop: 2, marginBottom: 6 }}>
-            <T accessibilityLiveRegion="polite" style={{ fontSize: 14, fontWeight: '700', color: C.blue, textAlign: 'center' }}>{copied === 'amount!' ? `✓ ${w.copied}` : w.copyAmount}</T>
-          </TouchableOpacity>
-        </>
-      )}
+      <PayHead C={C} title={w.payTo(name)} amount={amount > 0 ? amountText(amount) : ''} done={copied === 'amount!'} copy={w.copyAmount} copied={w.copied} onCopy={() => copy('amount!', amountText(amount))} />
 
       {loading && (
         <View style={{ ...note, alignItems: 'center', gap: 6 }}>
@@ -237,8 +211,8 @@ export function PaySheet({ b, onClose, onMarked, onChat, visible, onShow }: PayS
       {asking ? (
         <View style={{ marginTop: 14, paddingTop: 14, paddingHorizontal: 12, paddingBottom: 12, borderRadius: 12, backgroundColor: '#ECFDF5' }}>
           <T accessibilityLiveRegion="polite" style={{ fontSize: 16, fontWeight: '800', lineHeight: 23, color: '#042C53', textAlign: 'center' }}>{w.askPaid(asking.way, asking.amount)}</T>
-          <TouchableOpacity accessibilityRole="button" accessibilityState={{ busy: saving, disabled: saving }} disabled={saving} onPress={mark} style={{ ...BTN, minHeight: 50, marginTop: 10, backgroundColor: C.green, opacity: saving ? 0.5 : 1 }}>
-            <T style={{ fontSize: 17, fontWeight: '900', color: '#fff', textAlign: 'center' }}>{saving ? '…' : w.yesPaid}</T>
+          <TouchableOpacity accessibilityRole="button" accessibilityState={{ busy: saving, disabled: saving }} disabled={saving} onPress={mark} style={{ ...mainBtn, marginTop: 10, opacity: saving ? 0.5 : 1 }}>
+            <T style={mainText}>{saving ? '…' : w.yesPaid}</T>
           </TouchableOpacity>
           <TouchableOpacity accessibilityRole="button" disabled={saving} onPress={() => { setAsking(null); setSaveFailed(false); }} style={{ alignItems: 'center', paddingVertical: 10, marginTop: 6 }}>
             <T style={quiet}>{w.notYet}</T>
@@ -247,8 +221,8 @@ export function PaySheet({ b, onClose, onMarked, onChat, visible, onShow }: PayS
         </View>
       ) : (
         <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: !marks }} disabled={!marks} onPress={() => marks && setAsking(payQuestion(b, marks))}
-          style={{ ...BTN, minHeight: 50, marginTop: 14, backgroundColor: C.green, opacity: marks ? 1 : 0.5 }}>
-          <T style={{ fontSize: 17, fontWeight: '900', color: '#fff', textAlign: 'center' }}>{marks === 'cash' ? w.iPaidCash : w.iPaid}</T>
+          style={{ ...mainBtn, marginTop: 14, opacity: marks ? 1 : 0.5 }}>
+          <T style={mainText}>{marks === 'cash' ? w.iPaidCash : w.iPaid}</T>
         </TouchableOpacity>
       )}
       {!!way && !asking && ways.length > 1 && (

@@ -7,7 +7,7 @@
  * (src/lib/jobBanner.ts). Pure: no Firebase, no React.
  */
 import { canRateNow, daysFromToday, GONE_NAME, jobOver, minutesPastEnd, minutesPastStart } from './bookingSlot';
-import { canPayNow, payDone, type PaidFields } from './payWays';
+import { amountDue, canPayNow, payDone, type PaidFields } from './payWays';
 
 /**
  * THE DAY OF RELEASE (YYYY-MM-DD, Israel). Set it to the day this goes out to
@@ -27,6 +27,7 @@ export interface BannerFields extends PaidFields {
   seriesId?: unknown;
   replacedBy?: unknown;
   recurring?: unknown;
+  clientName?: unknown;
 }
 
 /** booked: agreed, not begun. over: its hours are over, she closed nothing. finished: she (or the app) closed it. */
@@ -99,6 +100,16 @@ export function bannerJobs<B extends BannerFields>(bookings: readonly B[] | null
 export function payOffered(b: BannerFields | null | undefined, now: Date = new Date()): boolean {
   const day = daysFromToday(b, now);
   return !!b && day !== null && day >= -PAY_DAYS && String(b.bookingDate).trim() >= SETTLE_FROM && b.cleanerName !== GONE_NAME && canPayNow(b, now) && !payDone(b);
+}
+
+/**
+ * May the provider ask for the payment of this job? Once it is over — closed, or
+ * its hours gone by — for as long as the client can still pay it, and while
+ * something is left to pay (Ofek, 24.12.2026). Not of a client who deleted the
+ * account: the job stays, and nobody is there to read it.
+ */
+export function askOffered(b: BannerFields | null | undefined, now: Date = new Date()): boolean {
+  return payOffered(b, now) && b!.clientName !== GONE_NAME && (b!.status === 'done' || jobOver(b, now)) && amountDue(b) > 0;
 }
 
 /**

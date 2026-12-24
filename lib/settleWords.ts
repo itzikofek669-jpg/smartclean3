@@ -85,12 +85,33 @@ export interface SettleWords {
   payPhone: string; payPhoneHint: string;
   payboxLink: string; payboxLinkHelp: string; payboxLinkBad: string; payboxLinkOld: string;
   addDetails: (w: PayWay) => string; addDetailsBtn: string;
+  // ── the provider asks for the payment, from Bit or PayBox of hers (24.12.2026)
+  askTitle: (name: string) => string; askBtn: string;
+  /** Before the press, on a phone: what it does, and what to do there. `ways`: hers of Bit and PayBox. */
+  askHow: (ways: PayWay[], amount: number, noPhone?: boolean) => string;
+  /** What to do in her app, from its first screen on. `noPhone`: there is no number to paste. */
+  askSteps: (w: PayWay, name: string, amount: number, noPhone?: boolean) => string;
+  /** …and what the client then gets. */
+  askThen: (name: string) => string;
+  askName: (name: string) => string;
+  askNoPhone: string; askBank: string;
+  /** The main button: tells the client, in the chat. */
+  askDone: (w: PayWay) => string;
+  askTold: string; askFailed: string;
+  /** No answer in time: it may have gone. */
+  askUnsure: string;
+  /** The line the client gets in the chat (and on WhatsApp). */
+  askLine: (w: PayWay, amount: number) => string;
+  askWhatsapp: string;
 }
 
 const APP: Partial<Record<PayWay, string>> = { bit: 'Bit', paybox: 'PayBox' };
 /** Two lines of Bit's own menu, in Hebrew as they stand there: whole, inside a line of any language. */
 const MENU_MORE = nm('עוד');
 const MENU_QR = nm('קוד ה-QR הקבוע שלי לקבלת כסף');
+/** The button in Bit and in PayBox that asks for money, as it is written there. French sets it in « » with no-break spaces: a mark never stands alone at the end of a line. */
+const MENU_ASK = nm('בקשה');
+const apps = (ways: PayWay[]) => ways.map((w) => APP[w]).filter(Boolean).join(' / ');
 const names = (cash: string, bank: string) => (w: PayWay) => APP[w] ?? (w === 'bank' ? bank : cash);
 const half = (n: number) => !Number.isInteger(n);
 const slavic = (n: number, one: string, few: string, many: string) =>
@@ -145,6 +166,16 @@ const he: SettleWords = {
   payPhone: 'מספר הטלפון שלך ב-Bit וב-PayBox', payPhoneHint: 'אם נשאר ריק, נציג את הטלפון שבפרופיל.',
   payboxLink: 'הקישור שלך ב-PayBox', payboxLinkHelp: 'קישור אישי (לעוסקים) או קישור לקבוצה שפתחת לקבלת תשלומים.', payboxLinkBad: 'זה לא קישור של PayBox. הוא מתחיל ב-links.payboxapp.com', payboxLinkOld: 'הקישור הזה מהסוג הישן ויפסיק לעבוד ב-11.1.2027. צריך ליצור קישור חדש ב-PayBox.',
   addDetails: (w) => (w === 'bank' ? 'הלקוח ישלם בהעברה בנקאית. כדאי להוסיף את פרטי החשבון.' : `הלקוח ישלם ב-${APP[w]}. עם הקישור שלך התשלום ייפתח ישר אליך.`), addDetailsBtn: 'להוסיף פרטים',
+  askTitle: (n) => `בקשת תשלום מ-${nm(n)}`, askBtn: 'בקשת תשלום',
+  askHow: (ws, a, no) => `לחיצה פותחת את ${apps(ws)}${no ? '' : ' ומעתיקה את המספר של הלקוח'}. באפליקציה: "${MENU_ASK}", ${no ? 'לבחור את הלקוח מאנשי הקשר' : 'להדביק את המספר'}, להזין ${sh(a)} ולשלוח. אחר כך לחזור לכאן.`,
+  askSteps: (w, n, a, no) => `ב-${APP[w]}: "${MENU_ASK}", לבחור את ${nm(n)} ${no ? 'מאנשי הקשר' : 'או להדביק את המספר'}, להזין ${sh(a)} ולשלוח.`,
+  askThen: (n) => `אל ${nm(n)} תגיע הודעה, ונשאר רק לאשר אותה.`,
+  askName: (n) => `לפני השליחה לוודא שמופיע השם ${nm(n)}.`,
+  askNoPhone: 'אין בהזמנה מספר נייד של הלקוח. אפשר לבקש אותו בצ׳אט.', askBank: 'בהעברה בנקאית אין בקשת תשלום. אפשר לשלוח תזכורת: פרטי החשבון שלך מופיעים אצל הלקוח בכפתור "תשלום".',
+  askDone: (w) => (w === 'bank' ? 'לשלוח תזכורת ללקוח' : 'שלחתי, להודיע ללקוח'),
+  askTold: 'ההודעה נשלחה ללקוח.', askFailed: 'ההודעה לא נשלחה. כדאי לנסות שוב.', askUnsure: 'לא ידוע אם ההודעה נשלחה. כדאי לבדוק בצ׳אט לפני ששולחים שוב.',
+  askLine: (w, a) => (w === 'bank' ? `נשאר לשלם ${sh(a)} בהעברה בנקאית. פרטי החשבון נמצאים בהזמנה, בכפתור "תשלום".` : `שלחתי בקשת תשלום ב-${APP[w]} על ${sh(a)}. אפשר לאשר אותה שם, ואין צורך לשלם שוב בדרך אחרת.`),
+  askWhatsapp: 'להודיע ללקוח בוואטסאפ',
 };
 
 const en: SettleWords = {
@@ -196,6 +227,16 @@ const en: SettleWords = {
   payPhone: 'Your phone number in Bit and PayBox', payPhoneHint: 'If left empty, we show the phone from your profile.',
   payboxLink: 'Your PayBox link', payboxLinkHelp: 'A personal link (for registered businesses) or a link to a group you opened to receive payments.', payboxLinkBad: 'This is not a PayBox link. It starts with links.payboxapp.com', payboxLinkOld: 'This is an old link that stops working on 11 January 2027. Please create a new one in PayBox.',
   addDetails: (w) => (w === 'bank' ? 'The client will pay by bank transfer. Add your account details.' : `The client will pay with ${APP[w]}. With your link, the payment opens straight to you.`), addDetailsBtn: 'Add details',
+  askTitle: (n) => `Ask ${nm(n)} for payment`, askBtn: 'Ask for payment',
+  askHow: (ws, a, no) => `A tap opens ${apps(ws)}${no ? '' : ' and copies the client’s number'}. In the app: "${MENU_ASK}" (request), ${no ? 'choose the client from your contacts' : 'paste the number'}, enter ${sh(a)} and send. Then come back here.`,
+  askSteps: (w, n, a, no) => `In ${APP[w]}: "${MENU_ASK}" (request), choose ${nm(n)} ${no ? 'from your contacts' : 'or paste the number'}, enter ${sh(a)} and send.`,
+  askThen: (n) => `${nm(n)} gets a message and only has to approve it.`,
+  askName: (n) => `Before you send, check that the name shown is ${nm(n)}.`,
+  askNoPhone: 'The booking has no mobile number of the client. You can ask for it in the chat.', askBank: 'There is no payment request for a bank transfer. You can send a reminder: the client sees your account details under "Pay".',
+  askDone: (w) => (w === 'bank' ? 'Send the client a reminder' : 'I sent it, tell the client'),
+  askTold: 'The message was sent to the client.', askFailed: 'The message was not sent. Please try again.', askUnsure: 'We don’t know whether the message was sent. Check the chat before sending again.',
+  askLine: (w, a) => (w === 'bank' ? `${sh(a)} is left to pay by bank transfer. The account details are in the booking, under "Pay".` : `I sent you a payment request in ${APP[w]} for ${sh(a)}. You can approve it there, and there is no need to pay again another way.`),
+  askWhatsapp: 'Tell the client on WhatsApp',
 };
 
 const ru: SettleWords = {
@@ -247,6 +288,16 @@ const ru: SettleWords = {
   payPhone: 'Ваш номер телефона в Bit и PayBox', payPhoneHint: 'Если оставить пустым, покажем телефон из профиля.',
   payboxLink: 'Ваша ссылка PayBox', payboxLinkHelp: 'Личная ссылка (для бизнеса) или ссылка на группу, которую вы открыли для оплаты.', payboxLinkBad: 'Это не ссылка PayBox. Она начинается с links.payboxapp.com', payboxLinkOld: 'Это старая ссылка, она перестанет работать 11.1.2027. Создайте новую в PayBox.',
   addDetails: (w) => (w === 'bank' ? 'Клиент заплатит банковским переводом. Добавьте реквизиты счёта.' : `Клиент заплатит через ${APP[w]}. С вашей ссылкой оплата откроется сразу на вас.`), addDetailsBtn: 'Добавить данные',
+  askTitle: (n) => `Запрос оплаты: ${nm(n)}`, askBtn: 'Запросить оплату',
+  askHow: (ws, a, no) => `Нажатие откроет ${apps(ws)}${no ? '' : ' и скопирует номер клиента'}. В приложении: «${MENU_ASK}» (запрос), ${no ? 'выберите клиента в контактах' : 'вставьте номер'}, введите ${sh(a)} и отправьте. Затем вернитесь сюда.`,
+  askSteps: (w, n, a, no) => `В ${APP[w]}: «${MENU_ASK}» (запрос), выберите ${nm(n)} ${no ? 'в контактах' : 'или вставьте номер'}, введите ${sh(a)} и отправьте.`,
+  askThen: (n) => `${nm(n)} получит сообщение, останется только подтвердить.`,
+  askName: (n) => `Перед отправкой проверьте, что показано имя ${nm(n)}.`,
+  askNoPhone: 'В заказе нет мобильного номера клиента. Можно попросить его в чате.', askBank: 'Для банковского перевода запроса оплаты нет. Можно отправить напоминание: ваши реквизиты клиент видит по кнопке «Оплатить».',
+  askDone: (w) => (w === 'bank' ? 'Отправить клиенту напоминание' : 'Запрос отправлен, сообщить клиенту'),
+  askTold: 'Сообщение отправлено клиенту.', askFailed: 'Сообщение не отправлено. Попробуйте ещё раз.', askUnsure: 'Неизвестно, отправлено ли сообщение. Проверьте чат, прежде чем отправлять снова.',
+  askLine: (w, a) => (w === 'bank' ? `Осталось оплатить ${sh(a)} банковским переводом. Реквизиты счёта — в заказе, по кнопке «Оплатить».` : `Отправлен запрос оплаты в ${APP[w]} на ${sh(a)}. Его можно подтвердить там, платить ещё раз другим способом не нужно.`),
+  askWhatsapp: 'Сообщить клиенту в WhatsApp',
 };
 
 const uk: SettleWords = {
@@ -298,6 +349,16 @@ const uk: SettleWords = {
   payPhone: 'Ваш номер телефону в Bit і PayBox', payPhoneHint: 'Якщо залишити порожнім, покажемо телефон із профілю.',
   payboxLink: 'Ваше посилання PayBox', payboxLinkHelp: 'Особисте посилання (для бізнесу) або посилання на групу, яку ви відкрили для оплат.', payboxLinkBad: 'Це не посилання PayBox. Воно починається з links.payboxapp.com', payboxLinkOld: 'Це старе посилання, воно перестане працювати 11.1.2027. Створіть нове в PayBox.',
   addDetails: (w) => (w === 'bank' ? 'Клієнт заплатить банківським переказом. Додайте реквізити рахунку.' : `Клієнт заплатить через ${APP[w]}. З вашим посиланням оплата відкриється одразу на вас.`), addDetailsBtn: 'Додати дані',
+  askTitle: (n) => `Запит на оплату: ${nm(n)}`, askBtn: 'Запросити оплату',
+  askHow: (ws, a, no) => `Натискання відкриє ${apps(ws)}${no ? '' : ' і скопіює номер клієнта'}. У застосунку: «${MENU_ASK}» (запит), ${no ? 'виберіть клієнта в контактах' : 'вставте номер'}, введіть ${sh(a)} і надішліть. Потім поверніться сюди.`,
+  askSteps: (w, n, a, no) => `У ${APP[w]}: «${MENU_ASK}» (запит), виберіть ${nm(n)} ${no ? 'в контактах' : 'або вставте номер'}, введіть ${sh(a)} і надішліть.`,
+  askThen: (n) => `${nm(n)} отримає повідомлення, залишиться лише підтвердити.`,
+  askName: (n) => `Перед надсиланням перевірте, що показано ім’я ${nm(n)}.`,
+  askNoPhone: 'У замовленні немає мобільного номера клієнта. Можна попросити його в чаті.', askBank: 'Для банківського переказу запиту на оплату немає. Можна надіслати нагадування: ваші реквізити клієнт бачить за кнопкою «Оплатити».',
+  askDone: (w) => (w === 'bank' ? 'Надіслати клієнту нагадування' : 'Запит надіслано, повідомити клієнта'),
+  askTold: 'Повідомлення надіслано клієнту.', askFailed: 'Повідомлення не надіслано. Спробуйте ще раз.', askUnsure: 'Невідомо, чи надіслано повідомлення. Перевірте чат, перш ніж надсилати знову.',
+  askLine: (w, a) => (w === 'bank' ? `Залишилося оплатити ${sh(a)} банківським переказом. Реквізити рахунку — у замовленні, за кнопкою «Оплатити».` : `Надіслано запит на оплату в ${APP[w]} на ${sh(a)}. Його можна підтвердити там, платити ще раз іншим способом не потрібно.`),
+  askWhatsapp: 'Повідомити клієнта у WhatsApp',
 };
 
 const ar: SettleWords = {
@@ -349,6 +410,16 @@ const ar: SettleWords = {
   payPhone: 'رقم هاتفك في Bit وPayBox', payPhoneHint: 'إذا بقي فارغًا نعرض هاتف الملف الشخصي.',
   payboxLink: 'رابطك في PayBox', payboxLinkHelp: 'رابط شخصي (للأعمال) أو رابط مجموعة فتحتها لاستلام الدفعات.', payboxLinkBad: 'هذا ليس رابط PayBox. يبدأ الرابط بـ links.payboxapp.com', payboxLinkOld: 'هذا رابط قديم سيتوقف عن العمل في 11.1.2027. أنشئ رابطًا جديدًا في PayBox.',
   addDetails: (w) => (w === 'bank' ? 'سيدفع العميل بتحويل بنكي. أضف تفاصيل الحساب.' : `سيدفع العميل عبر ${APP[w]}. مع رابطك يُفتح الدفع إليك مباشرة.`), addDetailsBtn: 'إضافة تفاصيل',
+  askTitle: (n) => `طلب دفع من ${nm(n)}`, askBtn: 'طلب الدفع',
+  askHow: (ws, a, no) => `الضغط يفتح ${apps(ws)}${no ? '' : ' وينسخ رقم العميل'}. في التطبيق: "${MENU_ASK}" (طلب)، ${no ? 'اختر العميل من جهات الاتصال' : 'الصق الرقم'}، أدخل ${sh(a)} وأرسل. ثم ارجع إلى هنا.`,
+  askSteps: (w, n, a, no) => `في ${APP[w]}: "${MENU_ASK}" (طلب)، اختر ${nm(n)} ${no ? 'من جهات الاتصال' : 'أو الصق الرقم'}، أدخل ${sh(a)} وأرسل.`,
+  askThen: (n) => `ستصل رسالة إلى ${nm(n)}، ويبقى فقط تأكيدها.`,
+  askName: (n) => `قبل الإرسال تحقق من أن الاسم الظاهر هو ${nm(n)}.`,
+  askNoPhone: 'لا يوجد في الحجز رقم هاتف محمول للعميل. يمكن طلبه في المحادثة.', askBank: 'لا يوجد طلب دفع للتحويل البنكي. يمكن إرسال تذكير: تفاصيل حسابك تظهر للعميل عبر زر الدفع.',
+  askDone: (w) => (w === 'bank' ? 'إرسال تذكير للعميل' : 'أرسلت الطلب، إبلاغ العميل'),
+  askTold: 'تم إرسال الرسالة إلى العميل.', askFailed: 'لم يتم إرسال الرسالة. حاول مرة أخرى.', askUnsure: 'لا نعرف إن كانت الرسالة قد أُرسلت. تحقق من المحادثة قبل الإرسال مرة أخرى.',
+  askLine: (w, a) => (w === 'bank' ? `بقي دفع ${sh(a)} بتحويل بنكي. تفاصيل الحساب موجودة في الحجز، عبر زر الدفع.` : `أرسلت طلب دفع في ${APP[w]} بمبلغ ${sh(a)}. يمكن تأكيده هناك، ولا حاجة للدفع مرة أخرى بطريقة أخرى.`),
+  askWhatsapp: 'إبلاغ العميل عبر واتساب',
 };
 
 const fr: SettleWords = {
@@ -396,10 +467,20 @@ const fr: SettleWords = {
   rateTitle: 'Comment s’est passé le ménage ?', rateSend: 'Envoyer la note',
   rateAlready: 'Vous avez déjà noté ce ménage. Merci !', rateSent: 'Votre note a été envoyée. Merci !', rateFailed: 'La note n’a pas été envoyée. Réessayez.', later: 'Plus tard', rateText: 'Comment ça s’est passé ? (facultatif)',
   formTitle: 'Informations de paiement', formNote: 'Le client les voit uniquement sur une réservation que vous avez acceptée, dès le début du ménage.',
-  bitLink: 'Votre lien Bit personnel', bitLinkHelp: `Dans Bit : « ${MENU_MORE} » (Plus), puis « ${MENU_QR} » (mon code QR permanent). Un appui sur le code copie le lien. Collez-le ici.`, bitLinkBad: 'Ce n’est pas un lien Bit personnel. Il commence par bitpay.co.il/app/me',
+  bitLink: 'Votre lien Bit personnel', bitLinkHelp: `Dans Bit : «\u00a0${MENU_MORE}\u00a0» (Plus), puis «\u00a0${MENU_QR}\u00a0» (mon code QR permanent). Un appui sur le code copie le lien. Collez-le ici.`, bitLinkBad: 'Ce n’est pas un lien Bit personnel. Il commence par bitpay.co.il/app/me',
   payPhone: 'Votre numéro de téléphone dans Bit et PayBox', payPhoneHint: 'Si vous le laissez vide, nous affichons le téléphone du profil.',
   payboxLink: 'Votre lien PayBox', payboxLinkHelp: 'Un lien personnel (pour les entreprises) ou le lien d’un groupe ouvert pour recevoir des paiements.', payboxLinkBad: 'Ce n’est pas un lien PayBox. Il commence par links.payboxapp.com', payboxLinkOld: 'C’est un ancien lien, il cessera de fonctionner le 11/01/2027. Créez-en un nouveau dans PayBox.',
   addDetails: (w) => (w === 'bank' ? 'Le client paiera par virement. Ajoutez les coordonnées de votre compte.' : `Le client paiera avec ${APP[w]}. Avec votre lien, le paiement s’ouvre directement vers vous.`), addDetailsBtn: 'Ajouter',
+  askTitle: (n) => `Demander le paiement à ${nm(n)}`, askBtn: 'Demander le paiement',
+  askHow: (ws, a, no) => `Un appui ouvre ${apps(ws)}${no ? '' : ' et copie le numéro du client'}. Dans l’application : «\u00a0${MENU_ASK}\u00a0» (demande), ${no ? 'choisissez le client dans vos contacts' : 'collez le numéro'}, saisissez ${sh(a)} et envoyez. Revenez ensuite ici.`,
+  askSteps: (w, n, a, no) => `Dans ${APP[w]} : «\u00a0${MENU_ASK}\u00a0» (demande), choisissez ${nm(n)} ${no ? 'dans vos contacts' : 'ou collez le numéro'}, saisissez ${sh(a)} et envoyez.`,
+  askThen: (n) => `${nm(n)} reçoit un message et n’a plus qu’à valider.`,
+  askName: (n) => `Avant d’envoyer, vérifiez que le nom affiché est ${nm(n)}.`,
+  askNoPhone: 'La réservation n’a pas de numéro de mobile du client. Vous pouvez le demander dans le chat.', askBank: 'Il n’y a pas de demande de paiement pour un virement. Vous pouvez envoyer un rappel : le client voit vos coordonnées bancaires avec le bouton de paiement.',
+  askDone: (w) => (w === 'bank' ? 'Envoyer un rappel au client' : 'Demande envoyée, prévenir le client'),
+  askTold: 'Le message a été envoyé au client.', askFailed: 'Le message n’a pas été envoyé. Réessayez.', askUnsure: 'Nous ne savons pas si le message a été envoyé. Vérifiez le chat avant d’envoyer à nouveau.',
+  askLine: (w, a) => (w === 'bank' ? `Il reste ${sh(a)} à payer par virement. Les coordonnées bancaires sont dans la réservation, avec le bouton de paiement.` : `J’ai envoyé une demande de paiement de ${sh(a)} dans ${APP[w]}. Vous pouvez la valider dans l’application, inutile de payer une seconde fois autrement.`),
+  askWhatsapp: 'Prévenir le client sur WhatsApp',
 };
 
 const hi: SettleWords = {
@@ -451,6 +532,16 @@ const hi: SettleWords = {
   payPhone: 'Bit और PayBox में आपका फ़ोन नंबर', payPhoneHint: 'खाली छोड़ने पर प्रोफ़ाइल का फ़ोन दिखेगा।',
   payboxLink: 'आपका PayBox लिंक', payboxLinkHelp: 'निजी लिंक (व्यवसायों के लिए) या भुगतान लेने के लिए बनाए गए समूह का लिंक।', payboxLinkBad: 'यह PayBox लिंक नहीं है। वह links.payboxapp.com से शुरू होता है', payboxLinkOld: 'यह पुराना लिंक है, 11.1.2027 से काम नहीं करेगा। PayBox में नया लिंक बनाएँ।',
   addDetails: (w) => (w === 'bank' ? 'ग्राहक बैंक ट्रांसफ़र से भुगतान करेगा। खाते का विवरण जोड़ें।' : `ग्राहक ${APP[w]} से भुगतान करेगा। आपके लिंक से भुगतान सीधे आपके पास खुलेगा।`), addDetailsBtn: 'विवरण जोड़ें',
+  askTitle: (n) => `${nm(n)} से भुगतान माँगें`, askBtn: 'भुगतान माँगें',
+  askHow: (ws, a, no) => `दबाने पर ${apps(ws)} खुलेगा${no ? '' : ' और ग्राहक का नंबर कॉपी होगा'}। ऐप में: "${MENU_ASK}" (अनुरोध), ${no ? 'संपर्कों में से ग्राहक को चुनें' : 'नंबर पेस्ट करें'}, ${sh(a)} भरें और भेजें। फिर यहाँ लौट आएँ।`,
+  askSteps: (w, n, a, no) => `${APP[w]} में: "${MENU_ASK}" (अनुरोध), ${no ? `संपर्कों में से ${nm(n)} को चुनें` : `${nm(n)} को चुनें या नंबर पेस्ट करें`}, ${sh(a)} भरें और भेजें।`,
+  askThen: (n) => `${nm(n)} को संदेश मिलेगा, बस उसे स्वीकार करना होगा।`,
+  askName: (n) => `भेजने से पहले देख लें कि दिखने वाला नाम ${nm(n)} है।`,
+  askNoPhone: 'बुकिंग में ग्राहक का मोबाइल नंबर नहीं है। चैट में माँग सकते हैं।', askBank: 'बैंक ट्रांसफ़र के लिए भुगतान अनुरोध नहीं होता। आप याद दिला सकते हैं: ग्राहक को आपके खाते का विवरण भुगतान बटन में दिखता है।',
+  askDone: (w) => (w === 'bank' ? 'ग्राहक को याद दिलाएँ' : 'अनुरोध भेज दिया, ग्राहक को बताएँ'),
+  askTold: 'ग्राहक को संदेश भेज दिया गया।', askFailed: 'संदेश नहीं भेजा जा सका। फिर कोशिश करें।', askUnsure: 'पता नहीं चला कि संदेश गया या नहीं। दोबारा भेजने से पहले चैट देख लें।',
+  askLine: (w, a) => (w === 'bank' ? `बैंक ट्रांसफ़र से ${sh(a)} का भुगतान बाकी है। खाते का विवरण बुकिंग में, भुगतान बटन में है।` : `मैंने ${APP[w]} में ${sh(a)} का भुगतान अनुरोध भेजा है। उसे वहीं स्वीकार कर सकते हैं, किसी और तरीके से दोबारा भुगतान की ज़रूरत नहीं।`),
+  askWhatsapp: 'ग्राहक को WhatsApp पर बताएँ',
 };
 
 const ALL: Record<string, SettleWords> = { he, en, ar, ru, uk, fr, hi };

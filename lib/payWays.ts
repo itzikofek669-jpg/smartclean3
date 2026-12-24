@@ -115,6 +115,29 @@ export function detailsMissing(way: PayWay, d: Partial<PayDetails> | null | unde
   return !linkOf(way, d) && !d?.phone;
 }
 
+// ── "Ask for payment", the provider's side (Ofek, 24.12.2026) ─────────────────
+//
+// Neither app takes an amount in a link to a private person, so the client had to
+// type it. A request sent from HER Bit or PayBox carries it: the client gets a
+// message and only approves. No address opens the request itself, so the app is
+// opened, with the client's number copied and the amount beside it.
+
+/** The ways she can ask in, the one booked first: a request in Bit or PayBox, a reminder for a transfer. Never cash. */
+export function askWaysOf(offered: unknown, booked: unknown): PayWay[] {
+  return payWaysOf(offered, booked).filter((w) => w !== 'cash');
+}
+
+/** Her own Bit or PayBox, to send the request from; null for a transfer. Never with the client's number or the amount in it. */
+export function askAddress(way: PayWay): string | null {
+  return way === 'bit' ? BIT_OPEN : way === 'paybox' ? PAYBOX_OPEN : null;
+}
+
+/** The client's number as Bit and PayBox look for it: 05…, digits alone, or '' for what is no mobile number here. */
+export function askPhone(raw: unknown): string {
+  const d = String(raw ?? '').replace(/\D/g, '').replace(/^(?:00)?972/, '').replace(/^0+/, '');
+  return /^5\d{8}$/.test(d) ? `0${d}` : '';
+}
+
 /** What a client writes about paying, on the booking. `paymentStatus` stays the provider's. */
 export interface PaidFields extends SettleFields, Omit<AmountFields, 'hours'> {
   payment?: unknown;

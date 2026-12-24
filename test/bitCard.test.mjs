@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
 import * as payWays from '../.tsbuild/payWays.mjs';
-import { payOffered, SETTLE_FROM } from '../.tsbuild/jobBanner.mjs';
+import { askOffered, payOffered, SETTLE_FROM } from '../.tsbuild/jobBanner.mjs';
 import { liveJob } from '../.tsbuild/liveJob.mjs';
 import { shouldOfferRebook } from '../.tsbuild/retention.mjs';
 import { settleWords } from '../.tsbuild/settleWords.mjs';
@@ -43,15 +43,9 @@ test('"pay" on the card: the payer\'s, on a booking that can be paid now, and it
   for (const f of ['app/home.tsx', 'app/messages.tsx']) assert.match(read(f), /<NoteToast text=\{note\} onGone=\{\(\) => setNote\(''\)\} \/>/, f);
 });
 
-test('no address carries an amount or a phone but the WhatsApp message, and none is logged', () => {
-  const src = read('app/profile.tsx');
-  assert.doesNotMatch(src, /[?&]amount=\$\{/, 'PayBox takes no amount in a link');
-  assert.match(src, /const link = cleanerPayboxLink;/);
-  const open = src.slice(src.indexOf('const openFromPaySheet ='), src.indexOf('const editFromPaySheet ='));
-  // React Native puts the whole address in the error it throws.
-  assert.match(open, /Linking\.openURL\(url\)\.catch\(\(\) => \{\s*logError\('profile:paySheet', 'the link did not open'\);\s*Alert\.alert/);
-  const sheet = src.slice(src.indexOf('{/* ── Payment Sheet Modal ── */}'), src.indexOf('{/* Cleaner Chat Modal */}'));
-  assert.doesNotMatch(sheet, /Linking\.openURL/, 'every link of that sheet goes through it');
+test('no address of the bookings screen carries an amount', () => {
+  // PayBox takes none in a link, and Bit answers one with an error page (lib/payWays).
+  assert.doesNotMatch(read('app/profile.tsx'), /[?&]amount=\$\{/);
 });
 
 const card = () => {
@@ -121,18 +115,23 @@ test('what the card says about paying: both sides, all of it, a part of it, and 
 });
 
 test('"end" asks the client only for what is still to be paid, and for nothing when it is', async () => {
-  const end = async (b, actualTotal = b.total) => {
-    const log = { sheet: null, asked: [], errors: [] };
+  // `news`: the job as the list has it once the end was saved.
+  const end = async (b, myWays = ['bit', 'cash'], { news = b, actualTotal = news.total } = {}) => {
+    const log = { sheet: null, asked: [], errors: [], list: [news] };
+    const now = `${SETTLE_FROM}T18:00:00.000Z`;
     await run(`${cut(read('app/profile.tsx'), 'const askGotMoney = (b: any, ', '\n  };\n', 'the question')} ${cut(read('app/profile.tsx'), 'const handleEndCleaning = async (b: any) => {', '\n  };\n', '"end"')} return handleEndCleaning;`, {
       settleWords, lang: 'he', sayNotSaved: (err) => { throw err; },
       ...payWays, dayNotYet: () => false, tellDayNotYet: assert.fail, t: { cashPaymentTitle: 'cash', updateStatusError: 'failed' }, uid: 'p1', userName: '', availability: {}, availabilitySet: false,
-      endJob: async () => ({ actualHours: b.hours, actualTotal, now: 'now' }), setIncomingBks: () => {}, Alert: { alert: (title, text, buttons) => { log.asked.push([title, text]); log.buttons = buttons.map((x) => [x.text, x.style]); } },
-      getDoc: async () => ({ data: () => ({}) }), doc: () => '', db: {}, clientPhoneOf: async () => '', setPaySheetAmount: (n) => { log.sheet = n; }, setPaySheetClientPhone: () => {}, setPaySheetClientName: () => {},
-      setPaySheetTab: () => {}, overSheet: (fn) => fn(), setPaySheetOpen: () => {}, handlePaymentReceived: () => {},
+      endJob: async () => ({ actualHours: news.hours, actualTotal, now }), setIncomingBks: (fn) => { log.list = fn(log.list); }, jobsNow: { current: [news] }, askOffered, MODAL_GONE_MS: 400, setTimeout: (fn, ms) => { assert.equal(ms, 400); fn(); }, Alert: { alert: (title, text, buttons) => { log.asked.push([title, text]); log.buttons = buttons.map((x) => [x.text, x.style]); } },
+      myWays, setAskTarget: (x) => { log.sheet = x; }, handlePaymentReceived: () => {},
     })(b);
     // Two clear buttons: closing the question is "not yet" (24.12.2026).
     if (log.asked.length) assert.deepEqual(log.buttons, [[he.notYet, 'cancel'], [he.yesGot, undefined]]);
-    return [log.sheet, log.asked];
+    // The window that opens is on the job as it is once closed (lib/AskPaySheet).
+    if (log.sheet) assert.deepEqual([log.sheet.id, log.sheet.status, log.sheet.finishedAt], ['b1', 'done', now]);
+    // …and the list, which it follows, has the same amount.
+    if (log.sheet) assert.equal(payWays.amountDue(log.list[0]), payWays.amountDue(log.sheet));
+    return [log.sheet && payWays.amountDue(log.sheet), log.asked];
   };
   assert.deepEqual(await end(job()), [240, []]);
   assert.deepEqual(await end(job({ clientPaidAt: 'x', clientPaidWith: 'bit', clientPaidAmount: 240 })), [null, []], 'he paid all of it');
@@ -142,6 +141,29 @@ test('"end" asks the client only for what is still to be paid, and for nothing w
   // She pressed "got the money" before "end".
   assert.deepEqual(await end(job({ paymentStatus: 'paid' })), [null, []]);
   assert.deepEqual(await end(job({ paymentStatus: 'paid', payment: 'cash' })), [null, []]);
+  // Booked with Bit by a client of somebody who takes only cash: he is shown cash, and so is she.
+  assert.deepEqual(await end(job(), ['cash']), [null, [['cash', he.askGot(240, 'אבי')]]]);
+  // Her ways not read yet: by the one booked. And nothing to pay: nothing to ask for.
+  assert.deepEqual(await end(job(), null), [240, []]);
+  assert.deepEqual(await end(job({ total: 0 })), [null, []]);
+  // Off the board it is stored as cash. She takes only Bit and PayBox, and that is what he is shown.
+  assert.deepEqual(await end(job({ payment: 'cash' }), ['bit', 'paybox']), [240, []]);
+  assert.deepEqual(await end(job({ payment: 'cash' }), ['bit', 'cash']), [null, [['cash', he.askGot(240, 'אבי')]]]);
+  assert.deepEqual(await end(job({ payment: 'cash' }), null), [null, [['cash', he.askGot(240, 'אבי')]]], 'her ways not read yet');
+  // From before SETTLE_FROM, closed late: her card does not offer it, and he has no "pay" button.
+  assert.deepEqual(await end(job({ bookingDate: '2026-12-23', payment: 'bank' }), ['bank']), [null, []]);
+
+  // By the job as it is once the end was saved, not as it was at the press.
+  const paid = { clientPaidAt: 'x', clientPaidWith: 'bit', clientPaidAmount: 240 };
+  assert.deepEqual(await end(job(), undefined, { news: job(paid) }), [null, []], 'marked as paid by Bit meanwhile');
+  assert.deepEqual(await end(job(), undefined, { news: job({ ...paid, clientPaidWith: 'cash' }) }), [null, [['cash', he.askGot(240, 'אבי')]]]);
+  assert.deepEqual(await end(job({ payment: 'cash' }), undefined, { news: job({ ...paid, payment: 'cash' }) }), [null, []]);
+  assert.deepEqual(await end(job({ payment: 'cash' }), undefined, { news: job({ payment: 'cash', total: 320, hours: 4 }) }), [null, [['cash', he.askGot(320, 'אבי')]]]);
+  assert.deepEqual(await end(job({ payment: 'cash' }), undefined, { news: job({ payment: 'cash', paymentStatus: 'paid' }) }), [null, []]);
+  assert.deepEqual(await end(job(), undefined, { news: job({ total: 320, hours: 4 }) }), [320, []]);
+  // More time the list has not heard of: by what it was closed at.
+  assert.deepEqual(await end(job(), undefined, { actualTotal: 320 }), [320, []]);
+  assert.deepEqual(await end(job({ payment: 'cash' }), undefined, { actualTotal: 320 }), [null, [['cash', he.askGot(320, 'אבי')]]]);
 });
 
 test('four or five stars from the bookings: "book her again?", once the window has gone, and "yes" goes to the form', () => {

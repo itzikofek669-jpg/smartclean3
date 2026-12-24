@@ -302,7 +302,8 @@ test('words: seven languages, the same keys, nothing empty, no leftover braces',
   assert.deepEqual([...words.SETTLE_LANGS].sort(), ['ar', 'en', 'fr', 'he', 'hi', 'ru', 'uk']);
   const flat = (w) => {
     const out = {};
-    const args = { hours: [[1], [2], [2.5], [5]], pay: [[240], [0]], payRest: [[80]], rated: [[4]], clientPaidPart: pay.PAY_WAYS.map((x) => [x, 240, 80]), more: [[1], [2], [5]], payTo: [['Dana']], checkName: [['Dana']] };
+    const args = { hours: [[1], [2], [2.5], [5]], pay: [[240], [0]], payRest: [[80]], rated: [[4]], clientPaidPart: pay.PAY_WAYS.map((x) => [x, 240, 80]), more: [[1], [2], [5]], payTo: [['Dana']], askTitle: [['Dana']], askThen: [['Dana']], askName: [['Dana']],
+      askHow: [[['bit', 'paybox', 'bank'], 240], [['bit'], 240, true]], askSteps: [['bit', 'Dana', 240], ['paybox', 'Dana', 240, true]], askLine: ['bit', 'paybox', 'bank'].map((x) => [x, 240]), askDone: [['bit'], ['bank']], checkName: [['Dana']] };
     for (const [k, v] of Object.entries(w)) {
       if (typeof v === 'string') { out[k] = v; continue; }
       const each = args[k] ?? (k === 'stepsLink' ? [['bit', 'Dana', 240], ['paybox', 'Dana', 240]] : ['stepsPhone', 'askPaid'].includes(k) ? pay.PAY_WAYS.filter((x) => k === 'askPaid' || x === 'bit' || x === 'paybox').map((x) => [x, 240]) : pay.PAY_WAYS.filter((x) => !['openApp', 'profilePhone', 'onPhoneOnly'].includes(k) || x === 'bit' || x === 'paybox').filter((x) => !['noDetails', 'addDetails'].includes(k) || x !== 'cash').map((x) => [x]));
@@ -317,9 +318,10 @@ test('words: seven languages, the same keys, nothing empty, no leftover braces',
     for (const [k, v] of Object.entries(w)) {
       assert.ok(v.trim().length > 0, `${lang} ${k}`);
       assert.doesNotMatch(v, /undefined|NaN|\{|\}|\$\{/, `${lang} ${k}`);
+      assert.doesNotMatch(v, /« | »/, `${lang} ${k}: a mark could stand alone at the end of a line`);
       // Hebrew quoted in a left-to-right line, with "QR" in it: whole, or its two halves change places.
       if (lang !== 'he' && /קוד ה-QR/.test(v)) assert.match(v, /\u2068[^\u2069]*קוד ה-QR הקבוע שלי לקבלת כסף[^\u2069]*\u2069/, `${lang} ${k}`);
-      if (lang !== 'he') assert.doesNotMatch(v.replace(/עוד|קוד ה-QR הקבוע שלי לקבלת כסף/g, ''), /[\u0590-\u05FF]/, `Hebrew left in ${lang} ${k}`);
+      if (lang !== 'he') assert.doesNotMatch(v.replace(/עוד|\u2068בקשה\u2069|קוד ה-QR הקבוע שלי לקבלת כסף/g, ''), /[\u0590-\u05FF]/, `Hebrew left in ${lang} ${k}`);
     }
     if (process.env.SHOW) console.log(`== ${lang}\n${Object.entries(w).map(([k, v]) => `${k}: ${v}`).join('\n')}`);
   }
@@ -408,5 +410,62 @@ test('the question and the marks in all seven languages', () => {
       assert.ok(t && !/undefined|null|\b0\b/.test(t), `${L}: ${t}`);
       assert.equal(heOnly.test(t), L === 'he', `${L}: ${t}`);
     }
+  }
+});
+
+// ── the provider asks for the payment (Ofek, 24.12.2026) ─────────────────────
+
+test('asking for the payment: once the job is over, while the client can still pay, and something is left', () => {
+  const ask = (o, at = il('14:00')) => ban.askOffered(job({ status: 'done', ...o }), at);
+  assert.equal(ask({}), true);
+  assert.equal(ask({ status: 'active' }, il('11:00')), false, 'still cleaning');
+  for (const status of ['confirmed', 'onway', 'active']) assert.equal(ask({ status }), true, `${status}, its hours gone by`);
+  assert.equal(ask({ status: 'confirmed' }, il('09:00')), false, 'not begun');
+  for (const no of [{ status: 'pending' }, { status: 'cancelled' }, { paymentStatus: 'paid' }, { total: 0 }, { clientNoShowAt: 'x' }, { cleanerId: '' }, { clientName: '—' }, { cleanerName: '—' },
+    { clientPaidAt: 'x', clientPaidWith: 'bit', clientPaidAmount: 240 }]) assert.equal(ask(no), false, JSON.stringify(no));
+  assert.equal(ask({ clientPaidAt: 'x', clientPaidWith: 'bit', clientPaidAmount: 200 }), true, 'a part is left');
+  assert.equal(ban.askOffered(null), false);
+});
+
+test('asking: in her own ways and never in cash; her app is opened with nobody’s number in the address', () => {
+  assert.deepEqual(pay.askWaysOf(['cash', 'bit', 'bank'], 'cash'), ['bit', 'bank'], 'a board job is stored as cash');
+  assert.deepEqual(pay.askWaysOf(['bit', 'paybox'], 'paybox'), ['paybox', 'bit']);
+  assert.deepEqual(pay.askWaysOf(['cash'], 'cash'), []);
+  assert.deepEqual(pay.askWaysOf(undefined, 'cash'), []);
+  assert.deepEqual(['bit', 'paybox', 'bank', 'cash'].map(pay.askAddress), [pay.BIT_OPEN, pay.PAYBOX_OPEN, null, null]);
+});
+
+test('the client’s number as her app looks for it', () => {
+  for (const raw of ['0521234567', '052-123-4567', '+972521234567', '972 52 123 4567', '00972521234567', '521234567', '+972 052 1234567']) assert.equal(pay.askPhone(raw), '0521234567', raw);
+  for (const raw of ['', null, undefined, '031234567', '12345', '05212345678', {}, 'אין']) assert.equal(pay.askPhone(raw), '', String(raw));
+});
+
+test('the words of asking, in all seven languages', () => {
+  const heOnly = /[\u0590-\u05FF]/;
+  const menu = '\u2068בקשה\u2069';
+  for (const L of words.SETTLE_LANGS) {
+    const w = words.settleWords(L);
+    for (const way of ['bit', 'paybox']) {
+      const steps = w.askSteps(way, 'Dana', 247.5);
+      for (const x of [way === 'bit' ? 'Bit' : 'PayBox', 'Dana', '247.5', menu]) assert.ok(steps.includes(x), `${L}: ${steps}`);
+      const line = w.askLine(way, 247.5);
+      assert.ok(line.includes('247.5') && line.includes(way === 'bit' ? 'Bit' : 'PayBox'), `${L}: ${line}`);
+    }
+    assert.ok(w.askLine('bank', 240).includes('240'), L);
+    for (const x of [w.askTitle('Dana'), w.askThen('Dana'), w.askName('Dana')]) assert.match(x, /Dana/, L);
+    const all = [w.askTitle('Dana'), w.askBtn, w.askSteps('bit', 'Dana', 240).replace(menu, ''), w.askSteps('bit', 'Dana', 240, true).replace(menu, ''), w.askHow(['bit'], 240).replace(menu, ''), w.askHow(['bit'], 240, true).replace(menu, ''), w.askThen('Dana'), w.askName('Dana'), w.askNoPhone, w.askBank,
+      w.askDone('bit'), w.askDone('bank'), w.askTold, w.askFailed, w.askUnsure, w.askLine('bit', 240), w.askLine('bank', 240), w.askWhatsapp];
+    for (const x of all) {
+      assert.ok(x && !/undefined|null/.test(x), `${L}: ${x}`);
+      assert.equal(heOnly.test(x), L === 'he', `${L}: ${x}`);
+    }
+    assert.notEqual(w.askDone('bit'), w.askDone('bank'), L);
+    assert.notEqual(w.askUnsure, w.askFailed, L);
+    // Bit and PayBox alone: a transfer opens nothing.
+    assert.equal(w.askHow(['bit', 'paybox', 'bank'], 240), w.askHow(['bit', 'paybox'], 240), L);
+    assert.ok(w.askHow(['paybox', 'bit'], 247.5).includes('PayBox / Bit') && w.askHow(['paybox', 'bit'], 247.5).includes('247.5'), L);
+    // No number: nothing says to paste one, or that one was copied.
+    assert.notEqual(w.askSteps('bit', 'Dana', 240, true), w.askSteps('bit', 'Dana', 240), L);
+    assert.notEqual(w.askHow(['bit'], 240, true), w.askHow(['bit'], 240), L);
   }
 });

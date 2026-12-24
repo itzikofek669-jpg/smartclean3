@@ -1,0 +1,62 @@
+import { arrayUnion, collection, doc, runTransaction } from 'firebase/firestore';
+import { db } from './firebase';
+import { notify } from './notify';
+
+export interface ChatLine {
+  /** The message's own document (newLineId): the same one on every try of the same line. */
+  id: string;
+  myUid: string;
+  /** As they are in the two profiles, or '': a word that stands for a name is not stored as one. */
+  myName: string;
+  otherUid: string;
+  otherName: string;
+  text: string;
+}
+
+/** A document id for a line about to be sent. */
+export const newLineId = (): string => doc(collection(db, 'chats')).id;
+
+/**
+ * One line of text to somebody, as the messages screen sends it (app/messages.tsx
+ * send): the message, the thread, the push. Throws when it was not sent. The
+ * website's is lib/chat sendTextOnce.
+ *
+ * Safe to send again. It is a transaction on a document of its own, and not a plain
+ * write: with no reception that one waits in the phone, lands later, and the second
+ * press sent a second copy. Here nothing waits, and a line that did land — its
+ * answer was lost on the way — is found there and not written twice.
+ *
+ * `gaveUp` is asked just before the write: the screen has said "not sent" by then.
+ */
+export async function sendChatLine({ id, myUid, myName, otherUid, otherName, text }: ChatLine, gaveUp: () => boolean = () => false): Promise<void> {
+  if (!id || !myUid || !otherUid || !text) throw new Error('sendChatLine: nobody to send to');
+  const participants = [myUid, otherUid].sort();
+  const chatId = participants.join('_');
+  const thread = doc(db, 'chats', chatId);
+  const message = doc(db, 'chats', chatId, 'messages', id);
+  const names = { ...(myName ? { [myUid]: myName } : {}), ...(otherName ? { [otherUid]: otherName } : {}) };
+  const last = await runTransaction(db, async (tx) => {
+    const there = await tx.get(message);
+    // Landed before, and its thread with it. That one may have moved on since: taken
+    // back to this line, it fell down the list with an old time, and the client's
+    // phone popped it up as new (24.12.2026). A push would be about the other message.
+    if (there.exists()) return (await tx.get(thread)).data()?.lastMessageAt === there.data().createdAt;
+    if (gaveUp()) throw new Error('sendChatLine: too late');
+    // One time for the message and the thread: the push is by it (worker/notify.js).
+    const now = new Date().toISOString();
+    tx.set(message, { text, fromUid: myUid, createdAt: now });
+    tx.set(thread, {
+      participants,
+      lastMessage: text,
+      lastMessageAt: now,
+      lastSenderUid: myUid,
+      // An empty map here would take away the names that are there.
+      ...(Object.keys(names).length ? { participantNames: names } : {}),
+      unreadBy: arrayUnion(otherUid),
+      // A new message brings the thread back to both, also to who had hidden it.
+      deletedFor: [],
+    }, { merge: true });
+    return true;
+  });
+  if (last) void notify({ event: 'message', chatId });
+}
