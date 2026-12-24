@@ -11,7 +11,7 @@ import * as chat from '../.tsbuild/chatPending.mjs';
 import { within } from '../.tsbuild/within.mjs';
 import { movedHour, openingMove, hoursToMoveTo } from '../.tsbuild/reschedulePick.mjs';
 import { endDateOf } from '../.tsbuild/bookingSlot.mjs';
-import { busyWindowOf } from '../.tsbuild/bookingActions.mjs';
+import { busyWindowOf, heldRequests } from '../.tsbuild/bookingActions.mjs';
 import { signUpPlace, placeOnSave, ownPlace, findAddress, kmFromTown } from '../.tsbuild/townLookup.mjs';
 import { CITY_COORDS as KNOWN } from '../.tsbuild/jobUtils.mjs';
 
@@ -420,6 +420,26 @@ test('an urgent job and a board post: the price per hour that will be paid, not 
   assert.ok(urgent.length >= 2);
   for (const said of urgent) assert.doesNotMatch(said, MOST);
   assert.match(at('../app/support.tsx', '../src/lib/supportBot.ts'), /ואת המחיר לשעה שתשלמו, ושולחים/);
+});
+
+test('one client\'s many requests do not close a provider\'s calendar: the first three hold their hours', () => {
+  const now = new Date(2026, 11, 24, 12, 0);
+  const row = (id, day, over = {}) => ({ id, clientUid: 'c1', cleanerId: 'p1', status: 'pending', origin: 'direct', bookingDate: `2027-01-${String(day).padStart(2, '0')}`, startTime: '10:00', hours: 2,
+    createdAt: `2026-12-24T09:${String(day).padStart(2, '0')}:00.000Z`, ...over });
+  const ids = (rows) => heldRequests(rows, now).map((b) => b.id);
+  // By when they were sent, whatever the order of the list, which is kept.
+  const many = [5, 4, 3, 2, 1].map((n) => row(`a${n}`, n));
+  assert.deepEqual(ids(many), ['a3', 'a2', 'a1']);
+  assert.deepEqual(ids([...many, row('b1', 9, { clientUid: 'c2' })]), ['a3', 'a2', 'a1', 'b1'], 'another client\'s is held');
+  // One answered: the next one's hour is taken in its place.
+  assert.deepEqual(ids(many.filter((b) => b.id !== 'a1')), ['a4', 'a3', 'a2']);
+  // Not of the client's asking, or gone by: neither counted nor left out.
+  const extra = [row('board', 6, { origin: 'open', open: false, createdAt: '' }), row('b9-next', 7, { createdAt: '' }), row('past', 1, { bookingDate: '2026-12-01', createdAt: '' })];
+  assert.deepEqual(ids([...extra, ...many]), ['board', 'b9-next', 'past', 'a3', 'a2', 'a1']);
+  // A regular cleaning is one request, however many visits it has.
+  const series = [11, 12, 13, 14].map((n) => row(`s${n}`, n, { seriesId: 'h1', createdAt: '2026-12-24T08:00:00.000Z' }));
+  assert.deepEqual(ids([...series, ...many]), ['s11', 's12', 's13', 's14', 'a2', 'a1']);
+  assert.deepEqual(ids([row('old', 1, { createdAt: undefined }), row('x', 2, { clientUid: undefined })]), ['old', 'x']);
 });
 
 test('no answer, back out, blocked: the texts are there in all seven languages, with the same blanks', async () => {
