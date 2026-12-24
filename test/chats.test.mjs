@@ -897,3 +897,29 @@ test('a regular cleaning called off, her hours kept: blocks that got no answer a
   await settle();
   assert.equal(out, false);
 });
+
+test('the diary: a day says to a screen reader what its dots mean, with no money, and today says it is today', () => {
+  const today = workDiary.todayYmd();
+  const job = (id, startTime, status) => ({ id, cleanerId: 'me', clientUid: 'c1', clientName: 'אבי', status, bookingDate: today, startTime, hours: 2, total: 160, serviceType: 'חלונות' });
+  const rig = diary();
+  rig.say(BLOCKS, answer([{ id: 'd1', date: today, startTime: '16:00', hours: 3, repeat: 'once', clientName: '—' }]));
+  rig.say(JOBS, answer([job('b1', '08:00', 'confirmed'), job('b2', '11:00', 'confirmed'), job('b3', '13:30', 'pending')]));
+  const held = '2 עבודות, אחת ממתינה לאישורך, 3 שעות חסומות';
+  const days = () => { rig.draw(); return rig.all().map((e) => e.props.accessibilityLabel).filter((x) => / \d+\.\d+(,|$)/.test(String(x))); };
+  const pick = (words) => rig.all().find((e) => e.props.onPress && wordsOf(e) === words).props.onPress();
+  const check = (labels, full) => {
+    const now = labels.filter((x) => x.startsWith(`${he.diaryToday ?? 'היום'}, `));
+    assert.equal(now.filter((x) => x.endsWith(`, ${held}`)).length, full, JSON.stringify(now));
+    for (const x of labels.filter((l) => !now.includes(l))) assert.match(x, /^[^,₪]+ \d+\.\d+$/);
+    for (const x of now) assert.doesNotMatch(x, /₪/);
+    return now.length;
+  };
+  assert.equal(days().length, 7);
+  assert.equal(check(days(), 1), 1);
+  pick('שבוע');
+  assert.equal(days().length, 14, 'the head and the column');
+  assert.equal(check(days(), 1), 2, 'what it holds is on the column alone');
+  pick('חודש');
+  assert.equal(check(days(), 1), 1);
+  rig.leave();
+});
