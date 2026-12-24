@@ -135,7 +135,7 @@ function screen(docs, { looks = '[]', on } = {}) {
     BackHandler: { addEventListener: (_e, fn) => { back.current = fn; return { remove: nothing }; }, exitApp: nothing },
     ...Object.fromEntries(['guestAsk', 'showSearchSugg', 'drawer', 'profile', 'booking', 'chatWith', 'filterVisible', 'photoViewerOpen', 'reportOpen'].map((k) => [k, false])), search: '',
     lookUpTown: async () => null, lookUpStreet: async () => { const go = S.meanwhile; S.meanwhile = null; await go?.(); for (let n = 0; n < 12; n++) await null; return null; }, publicCoord: (x) => x, ownPhone: async () => '050', keepUnsent: async () => {}, dropUnsent: async () => {},
-    getCoordsForCleaner: () => ({ lat: 32.8, lng: 35 }), hasKnownPlace: () => true, getDistanceKm: () => 1, urgentReach: () => 'ring', shapeJob: (x) => x,
+    getCoordsForCleaner: () => ({ lat: 32.8, lng: 35 }), hasKnownPlace: () => true, getDistanceKm: () => 1, urgentReach: () => 'ring', blockWith: () => 'none', shapeJob: (x) => x,
     urgentWaitOf: (rows) => rows.filter((r) => urgentRequest.isUrgentRequestLive(r)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null,
     takeUrgentWaitAsk: () => 0, takeUrgentNews: () => '', onUrgentNews: () => nothing, URGENT_WAIT_ASK_MS: 1000,
     notify: async (e) => { log.rung.push([e.requestId, ...e.recipients]); return { sent: e.recipients.length, asked: e.recipients.length, skipped: 0, reached: e.recipients }; },

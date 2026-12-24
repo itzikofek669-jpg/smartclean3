@@ -38,7 +38,7 @@ const wait = () => { let go; const until = new Promise((yes) => { go = yes; }); 
  * a wait(): what is written lands, and its answer comes with go(); `before`: the
  * request itself is late; `refuse`: nothing is taken.
  */
-function ask(b = job(), { offered = ['bit', 'paybox', 'bank', 'cash'], mine = { bankAccount: '123456' }, phoneOf = async () => '', open = async () => {}, lang = 'he', docs = new Map(), ...props } = {}) {
+function ask(b = job(), { offered = ['bit', 'paybox', 'bank', 'cash'], mine = { bankAccount: '123456' }, phoneOf = async () => '', open = async () => {}, lang = 'he', docs = new Map(), block = 'none', server = null, ...props } = {}) {
   const log = { copied: [], opened: [], told: [], closed: 0, chat: [], details: 0, errors: [], threads: [], pushes: [], noted: [] };
   const net = { after: null, before: null, refuse: false, docs };
   const language = { __esModule: true, T: 'T', useAppColors: () => colors, useLanguage: () => ({ t, lang }) };
@@ -68,11 +68,11 @@ function ask(b = job(), { offered = ['bit', 'paybox', 'bank', 'cash'], mine = { 
     return loadLib('lib/AskPaySheet.tsx', {
       react, 'react-native': parts({ Clipboard: { setString: (x) => log.copied.push(x) }, Linking: { openURL: (x) => { log.opened.push(x); return open(x); } } }),
       './SettleSheet': { SettleSheet: 'SettleSheet' }, './LanguageContext': language, './bookingSlot': bookingSlot, './payWays': payWays,
-      './settleWords': { settleWords }, './within': within, './logError': { logError: (where, err) => log.errors.push([where, String(err?.message)]) },
+      './settleWords': { settleWords }, './within': within, './chatBlock': { blockWith: () => block }, './trNow': { trNow: (k) => k }, './logError': { logError: (where, err) => log.errors.push([where, String(err?.message)]) },
       './settleParts': loadLib('lib/settleParts.tsx', { react, 'react-native': parts(), './buttonStyles': buttons, './LanguageContext': language }),
       './sendChatLine': loadLib('lib/sendChatLine.ts', { 'firebase/firestore': store, './firebase': { db: {} }, './notify': { notify: async (e) => { log.pushes.push(e); } } }),
       // What the server is told of the request, and what the client had by then.
-      './notify': { notify: (e) => { log.noted.push([e, rig?.lines().length ?? 0]); return new Promise(() => {}); } },
+      './notify': { notify: (e) => { log.noted.push([e, rig?.lines().length ?? 0]); return server ?? new Promise(() => {}); } },
     }).AskPaySheet;
   }, {
     b, me: { uid: 'p1', name: 'דנה' }, offered, mine, phoneOf, onClose: () => { log.closed++; }, onTold: (m) => log.told.push(m),
@@ -657,4 +657,20 @@ test('the old payment sheet is gone, and its words in every language', () => {
   for (const [lang, words] of Object.entries(translations)) {
     assert.deepEqual(Object.keys(words).filter((k) => /^(paySheet|payReq)[A-Z]/.test(k)), [], lang);
   }
+});
+
+test('a block between the two: nothing is written in the chat, the request is noted on the booking, and that is what is said', async () => {
+  const send = async (block, ok) => {
+    const x = ask(job(), { block, server: Promise.resolve({ ok }) });
+    x.press(he.way('bit'));
+    x.main('bit').props.onPress();
+    await x.answered();
+    return x;
+  };
+  const x = await send('other', true);
+  assert.deepEqual([x.log.noted.map(([e]) => [e.event, e.way]), x.lines(), x.log.threads, x.log.told], [[['pay_asked', 'bit']], [], [], ['payAskNoted']]);
+  // Not noted: said, and she can press again.
+  const no = await send('mine', false);
+  assert.deepEqual([no.lines(), no.log.told, no.log.errors.map(([w]) => w)], [[], [], ['askPay:send']]);
+  assert.ok(!no.main('bit').props.disabled);
 });

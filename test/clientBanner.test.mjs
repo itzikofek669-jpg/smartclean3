@@ -223,7 +223,7 @@ function homeRig({ role = 'client', visitor = false, docs = null, form = false, 
     cameForElse: { current: cameFor }, lang: 'he', t, h, liveJob, RateWindow: 'RateWindow', PaySheet: 'PaySheet', chatFromPay: () => {}, Keyboard: { isVisible: () => P.typing },
     takeRebookAsk, bookAgain: async (b, wanted) => { if (wanted()) P.booked.push(b.id); },
     showToast: (m) => P.toasts.push(m), Alert: { alert: (_t, m) => P.alerts.push(m) }, logError: (where) => P.errors.push(where),
-    shouldOfferRebook: (b, stars) => stars >= 4 && b.status === 'done', clientDocsRef: { current: [] }, myBookings: [], setRebookOffer: (b) => P.offers.push(b.id),
+    blockWith: () => 'none', shouldOfferRebook: (b, stars) => stars >= 4 && b.status === 'done', clientDocsRef: { current: [] }, myBookings: [], setRebookOffer: (b) => P.offers.push(b.id),
   };
   const Home = new Function(...Object.keys(env), compileTsx(src, ts.ModuleKind.ESNext))(...Object.values(env));
   let out;

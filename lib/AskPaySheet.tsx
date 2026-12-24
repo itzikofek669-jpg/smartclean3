@@ -18,12 +18,14 @@ import { ActivityIndicator, Clipboard, Linking, TouchableOpacity, View } from 'r
 import { SettleSheet } from './SettleSheet';
 import { jobGone } from './bookingSlot';
 import { T, useAppColors, useLanguage } from './LanguageContext';
+import { blockWith } from './chatBlock';
 import { logError } from './logError';
 import { notify } from './notify';
 import { amountDue, amountText, askAddress, askedNow, askPhone, askWaysOf, detailsMissing, type PayDetails, type PayWay } from './payWays';
 import { newLineId, sendChatLine } from './sendChatLine';
 import { CopyRow, payLook, PayHead, SAVE_WAIT_MS } from './settleParts';
 import { settleWords } from './settleWords';
+import { trNow } from './trNow';
 import { within } from './within';
 
 export interface AskPaySheetProps {
@@ -150,7 +152,7 @@ export function AskPaySheet({ b, me, offered, mine, phoneOf, onClose, onTold, on
 
   // The client was told which way she asked: the server notes it on the booking. In
   // the background: lib/notify logs its own failure, and tries once more by itself.
-  const wasAsked = (which: PayWay) => { if (which !== 'cash') void notify({ event: 'pay_asked', bookingId: id, way: which }); };
+  const wasAsked = (which: PayWay) => (which === 'cash' ? null : notify({ event: 'pay_asked', bookingId: id, way: which }));
 
   const tell = async () => {
     if (busy.current || !ready) return;
@@ -162,12 +164,21 @@ export function AskPaySheet({ b, me, offered, mine, phoneOf, onClose, onTold, on
     // Once "not sent" is said, what has not been written yet is not written.
     let gaveUp = false;
     try {
+      // A block between the two: nothing is written in the chat. The request stands
+      // on the booking, where the client's banner shows it (lib/chatBlock).
+      if (blockWith(String(b?.clientUid || '')) !== 'none') {
+        if (!(await wasAsked(way))?.ok) throw new Error('askPay: not noted');
+        onTold(trNow('payAskNoted'));
+        busy.current = false;
+        setSending(false);
+        return;
+      }
       // `wasAsked` by the line itself, not by the answer she waits for: one that
       // was only late did reach the client.
       await within(SAVE_WAIT_MS, inTurn(id, text, () => sendChatLine({
         id: lineId, text, myUid: me.uid, myName: me.name,
         otherUid: String(b?.clientUid || ''), otherName: named,
-      }, () => gaveUp).then(() => wasAsked(way))));
+      }, () => gaveUp).then(() => { void wasAsked(way); })));
       untold.delete(key);
       onTold(w.askTold);
     } catch (err) {

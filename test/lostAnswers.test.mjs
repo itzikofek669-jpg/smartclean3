@@ -271,21 +271,24 @@ test('his own cancel, its answer lost or pressed again, is not "a provider took 
 
 /** A handler of a screen, cut out of it. */
 const handler = (file, name) => cut(read(file), `const ${name} = async`, '\n  };\n', name);
+/** The check of a block between the two (lib/pairBlock), on this database. */
+const { PairBlockedError, pairId } = await import('../.tsbuild/chatBlock.mjs');
+const openPair = (d) => async (tx, a, b) => { if ((await tx.get(d.doc({}, 'chats', pairId(a, b)))).data()?.blockedBy?.length) throw new PairBlockedError(); };
 /** What a press said, in the order it said it. */
 const sayTo = (log) => ({ alert: (_t, m) => log.push(m) });
 
 test('a job taken off the board is his, also when the answer never came, and not "somebody else took it" or "you have a job at that hour"', async () => {
   const job = { id: 'b', status: 'pending', open: true, cleanerId: '', clientUid: 'c', clientName: 'אבי', bookingDate: ymd(new Date(Date.now() + 2 * 86400000)), startTime: '10:00', hours: 2 };
   const src = cut(read('app/home.tsx'), 'function goneIfRefused(', '\n}\n', 'a read that was refused') + handler('app/home.tsx', 'claimJobNow');
-  const taking = (live, is, uid = 'p') => {
-    const line = { is }, d = db_({ 'bookings/b': live }, line), log = [];
+  const taking = (live, is, uid = 'p', thread = {}) => {
+    const line = { is }, d = db_({ 'bookings/b': live, 'chats/c_p': thread }, line), log = [];
     const press = run(`${src}\n return claimJobNow;`, {
       db: {}, auth: { currentUser: { uid, displayName: 'דנה' } }, doc: d.doc, getDoc: d.getDoc, runTransaction: d.runTransaction, within, SAVE_WAIT_MS: 25,
       // Another provider's job is not his to read.
       getDocFromServer: async (r) => { const x = await d.getDocFromServer(r); if (x.data()?.cleanerId && x.data().cleanerId !== uid) throw denied(); return x; },
       // His app publishes the hours of what he holds within a second.
       isCleanerBusy: async () => d.docs['bookings/b'].cleanerId === uid, holdsThatHour: async () => false,
-      claimUpdate, isBoardJobOfferable, claimedByMeRef: { current: new Set() }, notSavedText: statusChange.notSavedText, logError: () => {}, trNow: (k) => k,
+      claimUpdate, isBoardJobOfferable, needOpenPair: openPair(d), claimedByMeRef: { current: new Set() }, notSavedText: statusChange.notSavedText, logError: () => {}, trNow: (k) => k,
       Alert: sayTo(log), t: { error: 'error', alreadyBookedThenMsg: 'busy', jobTakenMsg: 'taken', urgentPastMsg: 'past', jobClaimedOk: 'his', jobClaimError: 'failed' }, openClientChat: () => log.push('chat'),
     });
     return { d, line, log, press: () => press(job) };
@@ -322,6 +325,10 @@ test('a job taken off the board is his, also when the answer never came, and not
   x = taking({ ...job, bookingDate: ymd(new Date(Date.now() - 86400000)) }, 'ok');
   await x.press();
   assert.deepEqual([x.log, x.d.wrote], [['past'], []]);
+  // A client with a block between the two (24.12.2026): said, and nothing is written.
+  x = taking({ ...job }, 'ok', 'p', { blockedBy: ['c'] });
+  await x.press();
+  assert.deepEqual([x.log, x.d.wrote], [['boardBlockedPair'], []]);
   // Refused with the job still free: not "taken", and not the line either.
   x = taking({ ...job }, 'refused');
   await x.press();
@@ -331,8 +338,8 @@ test('a job taken off the board is his, also when the answer never came, and not
 test('an urgent request he took is his and the client hears of it once, also when the answer never came', async () => {
   const src = handler('app/profile.tsx', 'claimAndConfirmUrgent');
   const req = { id: 'r', status: 'open', clientUid: 'c', clientName: 'אבי', total: 200, hours: 2, dateStr: ymd(new Date(Date.now() + 86400000)), startTime: '10:00', paymentMethod: 'cash', expiresAt: new Date(Date.now() + 3600000).toISOString() };
-  const claiming = (live, is, looks) => {
-    const line = { is }, d = db_({ 'urgentRequests/r': live, 'users/p': { name: 'דנה' } }, line), told = [], log = [], nothing = () => {};
+  const claiming = (live, is, looks, thread = {}) => {
+    const line = { is }, d = db_({ 'urgentRequests/r': live, 'users/p': { name: 'דנה' }, 'chats/c_p': thread }, line), told = [], log = [], nothing = () => {};
     // A request another provider holds is not hers to read.
     const mine = (r, x) => { if (r.path === 'urgentRequests/r' && x.data()?.status === 'taken' && x.data().takenByUid !== 'p') throw denied(); return x; };
     const press = run(`${src}\n return claimAndConfirmUrgent;`, {
@@ -341,12 +348,16 @@ test('an urgent request he took is his and the client hears of it once, also whe
       urgentBookingId: (r, u) => `${r}_${u}`, urgentHoursOf: () => 2, cityFromAddress: () => '', CITY_COORDS: {}, ...ownSave(looks), logError: nothing,
       sayNotSaved: (e, other) => log.push(statusChange.notSavedText(e) || other),
       roomsField: rooms.roomsField, roomsOf: rooms.roomsOf, serviceListOf: () => [], busyFieldsOf, jobPhotosOf, notify: async (e) => { told.push(e.event); },
-      Alert: sayTo(log), isUrgentRequestLive, t: { urgentAlreadyTaken: 'taken', urgentPastMsg: 'past', acceptRequestError: 'error' }, incomingBks: [], setActiveTab: nothing,
+      Alert: sayTo(log), isUrgentRequestLive, needOpenPair: openPair(d), t: { urgentAlreadyTaken: 'taken', urgentPastMsg: 'past', boardBlockedPair: 'blocked', acceptRequestError: 'error' }, incomingBks: [], setActiveTab: nothing,
     });
     return { d, line, log, told, press: () => press(req) };
   };
   const hers = (x) => [x.told, x.d.docs['bookings/r_p']?.status, x.d.wrote.length];
   const once = [['urgent_claimed'], 'confirmed', 2];
+  // A client with a block between the two (24.12.2026): said, the screen closes, and the request stays open.
+  const kept = claiming({ ...req }, 'ok', undefined, { blockedBy: ['p'] });
+  await kept.press();
+  assert.deepEqual([kept.log, kept.told, kept.d.wrote, kept.d.docs['urgentRequests/r'].status], [['blocked', 'closed'], [], [], 'open']);
   // The photos stay on the request, up to 1.2 MB of them: her booking says how many (lib/BookingPhotos).
   for (const [photos, n] of [[['data:image/jpeg;base64,AA', 'data:image/jpeg;base64,BB'], 2], [undefined, 0]]) {
     const x = claiming({ ...req, photos }, 'ok');

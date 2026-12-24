@@ -144,7 +144,7 @@ function global_({ kept = {}, hold = false, unsent = [] } = {}) {
     onAuthStateChanged: (_a, fn) => { signed = fn; return () => {}; }, onCalendarGranted: () => () => {},
     collection: () => 'bookings', where: (f) => f, query: (_c, f) => f, onSnapshot: (field, opts, ok) => { assert.deepEqual(opts, { includeMetadataChanges: true }); lists[field] = ok; return () => {}; },
     addBookingToCalendar: async (b) => { log.added.push(b.id); return 'added'; }, removeBookingFromCalendar: async (id, b, o) => { log.removed.push([id, o.sweep, b.cancelledFrom]); },
-    fetchDetailsWhenReadable: async () => ({}), followDayBefore: async () => {}, dropDayBefore: async () => {}, calendarSyncMessage: () => '', hasWarnedCalendar: async () => false, markCalendarWarned: async () => {}, tidyCalendar: async () => {},
+    fetchDetailsWhenReadable: async () => ({}), followDayBefore: async () => {}, dropDayBefore: async () => {}, calendarSyncMessage: () => '', hasWarnedCalendar: async () => false, markCalendarWarned: async () => {}, tidyCalendar: async () => {}, tellBlocks() {},
   });
   signed(auth.currentUser);
   return { log, phone, auth, leave, signed, her: async (s) => { lists.cleanerId(s); await later(); }, client: async (s) => { lists.clientUid(s); await later(); }, tick: () => { timers.splice(0).forEach((fn) => fn()); } };

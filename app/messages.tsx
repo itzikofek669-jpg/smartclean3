@@ -63,6 +63,7 @@ import { useLanguage, T, useAppColors, AppColors } from '../lib/LanguageContext'
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
 import { ChatField } from '../lib/ChatField';
+import { BlockedList, ChatBlockedLine, ChatMore, useChatBlock } from '../lib/ChatSafety';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
 
 
@@ -134,6 +135,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
   const [msgSelecting, setMsgSelecting] = useState(false);
   const [deleting, setDeleting]       = useState(false);
   const { playingId, play }           = useVoicePlayer(visible ? chatId : '');
+  const block                         = useChatBlock(otherUid);
   const [viewerUri, setViewerUri]     = useState<string | null>(null);
 
   // ── הזמנה שממתינה לאישור שלי מול האדם הזה ────────────────────────────────
@@ -433,7 +435,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
     } catch (err) { logError('messages:chat', err); }
     void notify({ event: 'message', chatId });   // an image or a voice note rings like text
   };
-  const voice = useHoldToRecord(sendVoice, 'messages:chat', visible ? chatId : '');
+  const voice = useHoldToRecord(sendVoice, 'messages:chat', visible && block === 'none' ? chatId : '');
 
   // רק הודעות שאני כתבתי ניתנות לבחירה למחיקה.
   //
@@ -527,7 +529,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
           <View style={[cs.header, flipSide && { flexDirection: 'row-reverse' }]}>
             <HeaderButton label={trNow('wordBack')} accessibilityLabel={t.a11yBack} onPress={onClose} />
             <T style={cs.headerTitle}>{t.chatWithPrefix}{who}</T>
-            <View style={{ width: 72 }} />
+            <ChatMore otherUid={otherUid} name={who} onSaid={setNote} />
           </View>
         )}
 
@@ -762,7 +764,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
                 }
               </TouchableOpacity>
             </View>
-          ) : (
+          ) : block !== 'none' ? <ChatBlockedLine otherUid={otherUid} mine={block === 'mine'} onSaid={setNote} /> : (
             <View style={cs.inputRow}>
               {voice.recording && (
                 <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
@@ -828,6 +830,7 @@ export default function MessagesScreen() {
   const [convDeleting,     setConvDeleting]     = useState(false);
   // השיחה שמוסתרת כרגע, כדי שה-✕ שלה לא ייענה פעמיים.
   const [removingConv,     setRemovingConv]     = useState('');
+  const [note,             setNote]             = useState('');
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -855,7 +858,8 @@ export default function MessagesScreen() {
       // threw here, and the list stayed empty (security review, 21.12.2026).
       setConversations(snap.docs.map(d => ({ id: d.id, data: shapeChat(d.data()) })).filter(({ data }) => {
         // מה שהמשתמש הזה הסתיר. הסינון לכל קורא בנפרד — מסמך השיחה משותף.
-        return !data.deletedFor.includes(uid);
+        // Nor one that never had a message: a block made it.
+        return !data.deletedFor.includes(uid) && (!!data.lastMessageAt || !!data.lastMessage);
       }).map(({ id, data }) => {
         // self-chat (participants are all the same uid) → fall back to own uid
         const otherUid = data.participants.find((p: string) => p !== uid) || uid;
@@ -1025,6 +1029,7 @@ export default function MessagesScreen() {
           <TouchableOpacity style={s.goHomeBtn} onPress={() => router.push('/home')}>
             <T style={s.goHomeBtnText}>{t.nearbyBtn}</T>
           </TouchableOpacity>
+          <BlockedList onSaid={setNote} />
         </View>
       ) : (
         <>
@@ -1050,6 +1055,7 @@ export default function MessagesScreen() {
             data={rows}
             keyExtractor={item => item.chatId}
             contentContainerStyle={{ padding: 12, gap: 8, paddingBottom: insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16 }}
+            ListFooterComponent={convSelecting ? null : <BlockedList onSaid={setNote} />}
             renderItem={({ item }) => {
               const isSelected = selectedConvs.has(item.chatId);
               return (
@@ -1139,6 +1145,7 @@ export default function MessagesScreen() {
         // is still up can strand the sheet on iOS.
         onDecided={() => { setActiveChatId(''); setTimeout(() => router.dismissTo('/home'), 350); }}
       />
+      <NoteToast text={note} onGone={() => setNote('')} />
 
     </SafeAreaView>
   );

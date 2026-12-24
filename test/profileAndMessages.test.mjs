@@ -534,9 +534,10 @@ test('an approval: the push, and one line in the client\'s chat that rings nobod
   const store = { ...d.store, arrayUnion: (x) => [x], runTransaction: async (...a) => { if (refuse) throw new Error('refused'); return d.store.runTransaction(...a); } };
   const notify = async (e) => { told.push(e); };
   const me = { currentUser: { uid: 'p1' } };
+  let block = 'none';
   const line = load('sendChatLine.ts', { 'firebase/firestore': store, './firebase': { db: {} }, './notify': { notify } });
   const { tellApproved } = load('tellApproved.ts', {
-    './firebase': { auth: me }, './jobUtils': jobUtils, './logError': { logError: (w) => errors.push(w) }, './notify': { notify }, './sendChatLine': line, './trNow': { trNow: (k, v) => [k, v.date, v.time].join('|') },
+    './firebase': { auth: me }, './chatBlock': { blockWith: () => block }, './jobUtils': jobUtils, './logError': { logError: (w) => errors.push(w) }, './notify': { notify }, './sendChatLine': line, './trNow': { trNow: (k, v) => [k, v.date, v.time].join('|') },
   });
   const b = { id: 'b1', clientUid: 'c1', bookingDate: '2026-12-28', startTime: '10:00' };
   await tellApproved(b);
@@ -558,6 +559,10 @@ test('an approval: the push, and one line in the client\'s chat that rings nobod
   await tellApproved({ id: 'b3' });
   await tellApproved(null);
   assert.equal(told.filter((e) => e.bookingId === 'b3').length, 1, 'no client on it: the push alone');
+  // A block between the two of them (24.12.2026): the push alone too.
+  block = 'other';
+  await tellApproved({ ...b, id: 'b4' });
+  assert.deepEqual([told.at(-1).bookingId, errors.length], ['b4', 1]);
   assert.equal(Object.keys(docs).filter((p) => p.includes('/messages/')).length, 1);
   // Every approval goes through it, and none sends its own.
   const [bookings, chat] = [read('app/profile.tsx'), read('app/messages.tsx')];
@@ -573,7 +578,7 @@ test('the line an approval leaves in the chat: the date as people write it, not 
   for (const lang of ['he', 'en', 'ru']) {
     const wrote = [];
     const { tellApproved } = load('tellApproved.ts', {
-      './firebase': { auth: { currentUser: { uid: 'p' } } }, './jobUtils': jobUtils, './logError': { logError: (at, err) => assert.fail(`${at}: ${err}`) },
+      './firebase': { auth: { currentUser: { uid: 'p' } } }, './chatBlock': { blockWith: () => 'none' }, './jobUtils': jobUtils, './logError': { logError: (at, err) => assert.fail(`${at}: ${err}`) },
       './notify': { notify() {} }, './sendChatLine': { sendChatLine: async (x) => { wrote.push(x); } },
       './trNow': { trNow: (k, put) => Object.entries(put).reduce((t, [n, v]) => t.replace(`{${n}}`, v), translations[lang][k]) },
     });

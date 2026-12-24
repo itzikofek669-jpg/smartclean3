@@ -3,6 +3,10 @@ import { addressText } from '../lib/addressText';
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
 import { ChatField } from '../lib/ChatField';
+import { ChatBlockedLine, ChatMore, useChatBlock } from '../lib/ChatSafety';
+import { blockWith } from '../lib/chatBlock';
+import { needOpenPair } from '../lib/pairBlock';
+import { useBlocks } from '../lib/useBlocks';
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { MaterialIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -2819,9 +2823,10 @@ function HoursWheelPicker({ value, onChange, values, compact, accent }: { value:
 }
 
 // ─── InlineBookingChat — צ'אט מוטבע במסך המתנה / אישור ─────────────────────
-function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeText, onSend, scrollRef, clientUid, who, accentColor, bgColor, borderColor, onSendImage, onStartRecording, onStopRecording, isRecording, recordingClock, load, onAgain }: {
+function InlineBookingChat({ open, onToggle, otherUid, chatId, messages, text, onChangeText, onSend, scrollRef, clientUid, who, accentColor, bgColor, borderColor, onSendImage, onStartRecording, onStopRecording, isRecording, recordingClock, load, onAgain }: {
   open: boolean;
   onToggle: () => void;
+  otherUid: string;
   chatId: string;
   messages: any[];
   /** Whether they were loaded at all, and the way to ask again (lib/useChatMessages). */
@@ -2850,6 +2855,7 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
   // A recording is played and a photo opened here too, as in every other chat (24.12.2026).
   const { playingId, play } = useVoicePlayer(open ? chatId : '');
   const [viewerUri, setViewerUri] = useState<string | null>(null);
+  const block = useChatBlock(otherUid);
 
   return (
     <View style={{ width: '100%', borderRadius: 18, borderWidth: 1.5, borderColor, overflow: 'hidden', marginBottom: 4 }}>
@@ -2948,7 +2954,7 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
           </ScrollView>
 
           {/* Input row */}
-          <KeyboardAvoidingView behavior="padding">
+          {block !== 'none' ? <ChatBlockedLine otherUid={otherUid} mine={block === 'mine'} /> : <KeyboardAvoidingView behavior="padding">
             {/* How long it has been recording, as in every other chat; it stops by
                 itself at 30 seconds. In the flow: this box cuts off what is above it. */}
             {isRecording && (
@@ -2980,7 +2986,7 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
                 recording={isRecording}
               />
             </View>
-          </KeyboardAvoidingView>
+          </KeyboardAvoidingView>}
         </View>
       )}
       {/* Inside the booking's own window (lib/ChatPhotoViewer). */}
@@ -3442,6 +3448,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     }
     if (noService) return Alert.alert('', trNow('pickServiceHint'));
     if (noServices || noPrice) return Alert.alert('', trNow(noServices ? 'noServiceCantBook' : 'noPriceCantBook'));
+    // A form left open: the lists do not show whoever has a block between the two (lib/chatBlock).
+    if (blockWith(cleaner.id) !== 'none') return Alert.alert('', trNow('bookBlockedPair'));
     // אותה בדיקה לכתובת שנערכה ולכתובת שמורה (lib/addressLine addressGap): רחוב,
     // מספר, עיר, ובבניין גם קומה ודירה. שמורה שחסר בה פרט נפתחת לעריכה, עם הסבר.
     const gap = addressGap({ street: addrStreet, city: addrCity, floor: addrFloor, apt: addrApt, isPrivate: addrPrivate }, CITY_COORDS);
@@ -3828,9 +3836,10 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     void notify({ event: 'message', chatId });   // an image or a voice note rings like text
     setTimeout(() => inlineChatScroll.current?.scrollToEnd({ animated: true }), 200);
   };
+  const inlineBlock = useChatBlock(bookedDetails?.cleanerUid || '');
   const inlineVoice = useHoldToRecord(sendInlineVoice, 'home:inlineChat',
     // The chat is on the waiting and the confirmed screens only.
-    visible && inlineChatOpen && bookedDetails && !sending && (showWaiting || showSuccess) ? bookedDetails.cleanerUid : '');
+    visible && inlineChatOpen && bookedDetails && !sending && (showWaiting || showSuccess) && inlineBlock === 'none' ? bookedDetails.cleanerUid : '');
 
   const handleClose = () => {
     // One still going out keeps going; its answer is no longer this screen's.
@@ -3964,6 +3973,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               key="inlineChat"
               open={inlineChatOpen}
               onToggle={() => setInlineChatOpen(v => !v)}
+              otherUid={bookedDetails?.cleanerUid || ''}
               chatId={inlineChatId}
               messages={inlineChatMsgs}
               load={inlineChat.load}
@@ -4070,6 +4080,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               key="inlineChat"
               open={inlineChatOpen}
               onToggle={() => setInlineChatOpen(v => !v)}
+              otherUid={bookedDetails?.cleanerUid || ''}
               chatId={inlineChatId}
               messages={inlineChatMsgs}
               load={inlineChat.load}
@@ -4563,7 +4574,8 @@ function ChatModal({ cleaner, visible, onClose }: any) {
     } catch (err) { logError('home:chat', err); }
     void notify({ event: 'message', chatId });   // an image or a voice note rings like text
   };
-  const voice = useHoldToRecord(sendVoice, 'home:chat', visible ? chatId : '');
+  const block = useChatBlock(cleaner ? String(cleaner.uid || cleaner.id) : '');
+  const voice = useHoldToRecord(sendVoice, 'home:chat', visible && block === 'none' ? chatId : '');
 
   const sendImage = async () => {
     // Camera or gallery (lib/JobPhotos pickPhotoUri).
@@ -4613,7 +4625,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
           <View style={s.modalHeader}>
             <HeaderButton label={trNow('closeBtn')} onPress={onClose} />
             <T style={s.modalTitle}>{t.chatWithPrefix}{cleaner.name}</T>
-            <View style={{ width: 72 }} />
+            <ChatMore otherUid={String(cleaner.uid || cleaner.id)} name={who} onSaid={setNote} />
           </View>
         </View>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
@@ -4684,7 +4696,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
             })}
           </ScrollView>
           <View style={{ backgroundColor: C.white, paddingBottom: kbOpen ? 6 : insets.bottom }}>
-            <View style={[s.chatRow, { paddingVertical: 8 }]}>
+            {block !== 'none' ? <ChatBlockedLine otherUid={String(cleaner.uid || cleaner.id)} mine={block === 'mine'} onSaid={setNote} /> : <View style={[s.chatRow, { paddingVertical: 8 }]}>
               {voice.recording && (
                 <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
                   <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {voice.clock}</T>
@@ -4693,7 +4705,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn} style={[s.sendBtn, !text.trim() && { opacity: 0.5 }]} onPress={send}><ChatIcon name="send" color={C.white} /></TouchableOpacity>
               <ChatField fieldStyle={s.chatField} inputStyle={{ color: C.textDark }} placeholder={t.chatPlaceholder} value={text} onChangeText={setText} placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} onSubmitEditing={send}
                 onPhoto={sendImage} onRecordStart={voice.start} onRecordEnd={voice.stop} recording={voice.recording} />
-            </View>
+            </View>}
           </View>
         </KeyboardAvoidingView>
         {bits.sheet}
@@ -5721,8 +5733,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     });
   }, [nowMs]);
   // ── לוח עבודות פתוחות למנקה (הזמנות ללא מנקה + שידורים דחופים) ──────────────
-  const [openBookings, setOpenBookings] = useState<any[]>([]);   // bookings: open==true, pending
-  const [openUrgent,   setOpenUrgent]   = useState<any[]>([]);   // urgentRequests: status==open
+  const [boardBookings, setOpenBookings] = useState<any[]>([]);   // bookings: open==true, pending
+  const [boardUrgent,   setOpenUrgent]   = useState<any[]>([]);   // urgentRequests: status==open
+  // Whoever has a block between them and this reader is in no list, nor on the map (lib/chatBlock).
+  const { hidden: blockedPeople } = useBlocks();
+  const openBookings = React.useMemo(() => boardBookings.filter(b => !blockedPeople.has(String(b.clientUid || ''))), [boardBookings, blockedPeople]);
+  const openUrgent = React.useMemo(() => boardUrgent.filter(r => !blockedPeople.has(String(r.clientUid || ''))), [boardUrgent, blockedPeople]);
   // Is an empty board empty, or did one of its two lists not load (lib/listLoad)?
   const [boardLoads,   setBoardLoads]   = useState<{ jobs: ListLoad; urgent: ListLoad }>({ jobs: 'wait', urgent: 'wait' });
   const [boardTries,   setBoardTries]   = useState(0);
@@ -5815,6 +5831,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
 
   // Recurring rebook
   const [myBookings,     setMyBookings]     = useState<any[]>([]);
+  const againBookings = React.useMemo(() => (blockedPeople.size ? myBookings.filter(b => !blockedPeople.has(b.cleanerId)) : myBookings), [myBookings, blockedPeople]);
   // Read off the profile, next to the role — see lib/firstBooking.
   const [bookingsState, setBookingsState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [profileHasBooked, setProfileHasBooked] = useState(false);
@@ -5824,8 +5841,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // have arrived. The stored flag alone kept it up for a client whose only
   // requests were turned down or cancelled, and it opened on an empty list.
   const hasRebookable = React.useMemo(
-    () => bookingsState !== 'loading' && rebookableBookings(myBookings, new Set()).length > 0,
-    [bookingsState, myBookings],
+    () => bookingsState !== 'loading' && rebookableBookings(againBookings, new Set()).length > 0,
+    [bookingsState, againBookings],
   );
   // Clients who booked before the flag existed: their bookings say so, so mark
   // them. The past-bookings band no longer reads it (hasRebookable, just above,
@@ -6734,6 +6751,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         const slot = { dateStr: r.dateStr, startTime: r.startTime, hours: r.hours, maxPrice: r.maxPrice };
         const nowIL = israelNow();
         for (const cd of cleanersSnap.docs) {
+          // A block between the two (lib/chatBlock): it is not on her board.
+          if (blockWith(cd.id) !== 'none') continue;
           const cData = cd.data();
           const at = getCoordsForCleaner(cData);
           // One whom nothing places — no saved position, no listed town — would be
@@ -7318,6 +7337,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       Alert.alert('', realCleaners.length > 0 ? t.cleanerNotFound : t.rebookLoadError);
       return;
     }
+    if (blockWith(b.cleanerId) !== 'none') { setRebookOffer(null); Alert.alert('', trNow('bookBlockedPair')); return; }
     rebookOfferBusy.current = true;
     try {
       const details = (await getDoc(doc(db, 'bookings', b.id, 'private', 'details'))).data();
@@ -7425,7 +7445,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     if (visitor) return pub.cleaners;
     const at = new Date(nowMs);
     return [
-      ...realCleaners.filter(r => !CLEANERS.some(c => c.id === r.id)),
+      ...realCleaners.filter(r => !blockedPeople.has(r.id) && !CLEANERS.some(c => c.id === r.id)),
       ...getBots(),
     ].map(c => {
       // Demo cards carry only `available`; a real cleaner's raw switch is `availableFlag`.
@@ -7445,7 +7465,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     });
     // demoOn: the demo list switches on/off with the flag, as it did before.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [realCleaners, nowMs, demoOn, visitor, pub.cleaners]);
+  }, [realCleaners, nowMs, demoOn, visitor, pub.cleaners, blockedPeople]);
 
   // ── Search autocomplete ────────────────────────────────────────────────────
   const handleSearchChange = (text: string) => {
@@ -8483,6 +8503,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           // הצליחה. אותו נימוק בדיוק שכתוב מעל בדיקת החפיפה, שלא הוחל על הזמן.
           // ונאמר כמו שהוא, ולא "נתפסה על ידי אחר" (24.12.2026).
           if (!isBoardJobOfferable(d)) throw new Error('JOB_PAST');
+          await needOpenPair(tx, uid, String(d.clientUid ?? ''));
           // נשאר pending: התפיסה מורידה מהלוח, האישור הוא צעד נפרד.
           // קודם זה קפץ ישר ל-confirmed, ולכן מסך האישור — עם הכתובת, הצ'אט
           // ושני הכפתורים — לא נפתח אף פעם למסלול הזה. ראה lib/bookingActions.
@@ -8515,6 +8536,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       openClientChat(job.clientUid, job.clientName);
     } catch (err: any) {
       if (err?.message === 'JOB_PAST') { Alert.alert('', (t as any).urgentPastMsg); return; }
+      if (err?.name === 'PairBlockedError') { Alert.alert('', trNow('boardBlockedPair')); return; }
       logError('home:claimJob', err);
       const why = notSavedText(err);
       Alert.alert(why ? '' : t.error, why ? trNow(why) : (t as any).jobClaimError ?? 'שגיאה בתפיסת העבודה — נסה שוב');
@@ -8758,7 +8780,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     setIsBlocked(was => was && !!jobToRate(rated.id));
     // Done by now whatever its status says: a job the provider never closed is
     // rated once its hours are over, and rating it is the end of it.
-    if (shouldOfferRebook({ ...rated, status: 'done' }, stars, [...clientDocsRef.current, ...myBookings])) setRebookOffer(rated);
+    if (blockWith(rated.cleanerId) === 'none' && shouldOfferRebook({ ...rated, status: 'done' }, stars, [...clientDocsRef.current, ...myBookings])) setRebookOffer(rated);
   };
   // The job the block's button rates: as the window that opens by itself, whatever
   // was put off; with none there, the latest that can be — a block may be older
@@ -8821,7 +8843,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       const kind = listAnswer(urgentInitedRef.current, snap);
       if (kind === 'same' || kind === 'cache') return;
       const now = new Date();
-      const reqs = snap.docs.map(d => ({ ...shapeJob(d.data()), id: d.id } as any)).filter((r: any) => isUrgentRequestLive(r, now) && !releasedByMe(r, auth.currentUser?.uid));
+      const reqs = snap.docs.map(d => ({ ...shapeJob(d.data()), id: d.id } as any)).filter((r: any) => isUrgentRequestLive(r, now) && !releasedByMe(r, auth.currentUser?.uid) && blockWith(String(r.clientUid || '')) === 'none');
       // A request someone took, or the client withdrew, leaves this set: a popup
       // still waiting for it (e.g. behind a gate) goes with it.
       liveUrgentIdsRef.current = new Set(reqs.map((r: any) => r.id));
@@ -10504,7 +10526,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       <QuickRebookModal
         visible={quickRebookOpen}
         onClose={() => setQuickRebookOpen(false)}
-        myBookings={myBookings}
+        myBookings={againBookings}
         bookingsState={bookingsState}
         allCleaners={[...staticCleanerOrder, ...realCleaners]}
         cleanersReady={realCleaners.length > 0}

@@ -356,13 +356,13 @@ test('no screen has a player of its own, and each that shows a recording can pla
 
 // ── The booking's own chat, drawn ───────────────────────────────────────────
 
-function bookingChat(props) {
+function bookingChat({ block = 'none', ...props }) {
   const home = read('app/home.tsx');
   const src = cut(home, 'function InlineBookingChat({', '\n}\n', 'the chat of the booking');
   const plays = [];
   const rig = mount((hooks) => screenPart(src, 'InlineBookingChat', {
-    ...hooks, ...Object.fromEntries(['T', 'View', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ListNotLoaded', 'ChatPhotoViewer'].map((k) => [k, k])),
-    useLanguage: () => ({ t: he, isRTL: true }), useStickToEnd: () => ({}), useVoicePlayer: (id) => ({ playingId: plays.at(-1) ?? null, play: (m, k) => plays.push(k), id }),
+    ...hooks, ...Object.fromEntries(['T', 'View', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ListNotLoaded', 'ChatPhotoViewer', 'ChatBlockedLine'].map((k) => [k, k])),
+    useChatBlock: () => block, useLanguage: () => ({ t: he, isRTL: true }), useStickToEnd: () => ({}), useVoicePlayer: (id) => ({ playingId: plays.at(-1) ?? null, play: (m, k) => plays.push(k), id }),
     trNow, trLang: () => 'he', isRtlNow: () => true, chatLine, chatImageUri: (m) => m.imageBase64, CHAT_BTN: {}, CHAT_FIELD_RADIUS: 1, CHAT_TIME_ON_COLOR: {}, TRANSLATE_LAST: 5,
   }), { open: true, chatId: 'me_x', messages: [], text: '', clientUid: 'me', who: 'דנה', accentColor: 'a', bgColor: 'b', borderColor: 'c', load: 'ready', onAgain() {}, ...props });
   const all = (type) => rig.all().filter((e) => e.type === type);
@@ -409,13 +409,13 @@ test('the line for a list that did not load: the words, and "try again"', () => 
 });
 
 /** The chat window of the home screen, over `messages`; `rows`: what is drawn of them (lib/BitCard useBitCards). */
-function chatWindow(load, messages = [], rows = messages) {
+function chatWindow(load, messages = [], rows = messages, block = 'none') {
   const src = cut(read('app/home.tsx'), 'function ChatModal({', '\n}\n', 'the chat window');
   return mount((hooks) => screenPart(src, 'ChatModal', {
-    ...hooks, ...Object.fromEntries(['T', 'View', 'Modal', 'StatusBar', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ListNotLoaded', 'ChatPhotoViewer', 'BitCard', 'NoteToast', 'HeaderButton'].map((k) => [k, k])),
-    useLanguage: () => ({ t: he }), useAppColors: () => colors, createS: styles, useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Keyboard: { addListener: () => ({ remove() {} }) }, Platform: { OS: 'ios' },
+    ...hooks, ...Object.fromEntries(['T', 'View', 'Modal', 'StatusBar', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ListNotLoaded', 'ChatPhotoViewer', 'BitCard', 'NoteToast', 'HeaderButton', 'ChatMore', 'ChatBlockedLine'].map((k) => [k, k])),
+    useChatBlock: () => block, useLanguage: () => ({ t: he }), useAppColors: () => colors, createS: styles, useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Keyboard: { addListener: () => ({ remove() {} }) }, Platform: { OS: 'ios' },
     auth: signedIn.auth, useStickToEnd: () => ({}), useVoicePlayer: () => ({ playingId: null, play() {} }), useHoldToRecord: () => ({ recording: false }), useChatMessages: () => ({ messages, load, again() {} }),
-    useBitCards: () => ({ rows, jobOf() {}, sheet: null }), setActiveChat() {}, onCloseChats: () => () => {}, trNow, isRtlNow: () => true, chatLine, chatImageUri: (m) => m.imageBase64,
+    useBitCards: () => ({ rows, jobOf() {}, sheet: null }), setActiveChat() {}, onCloseChats: () => () => {}, trNow, isRtlNow: () => true, chatLine, chatImageUri: (m) => m.imageBase64, TRANSLATE_LAST: 5, CHAT_TIME_ON_COLOR: {},
   }), { cleaner: { uid: 'x', name: 'דנה' }, visible: true, onClose() {} });
 }
 
@@ -441,6 +441,30 @@ test('an open photo goes with its chat, when a push of another one closes it', (
   assert.equal(photo(), null, 'it came up over the next chat');
 });
 
+test('a block between the two: the writing line is gone from the chat windows of the home screen, and what was written is still read', () => {
+  const m = { id: '1', fromUid: 'x', text: 'שלום', createdAt: 'a' };
+  for (const rig of [bookingChat({ otherUid: 'x', messages: [m] }), chatWindow('ready', [m])]) {
+    assert.ok(rig.all().some((e) => e.type === 'ChatField') && !rig.all().some((e) => e.type === 'ChatBlockedLine'));
+  }
+  for (const [block, mine] of [['mine', true], ['other', false]]) {
+    for (const rig of [bookingChat({ block, otherUid: 'x', messages: [m] }), chatWindow('ready', [m], [m], block)]) {
+      assert.ok(!rig.all().some((e) => ['ChatField', 'ChatIcon'].includes(e.type)));
+      assert.deepEqual(rig.all().filter((e) => e.type === 'ChatBlockedLine').map((e) => [e.props.otherUid, e.props.mine]), [['x', mine]]);
+      assert.ok(rig.all().some((e) => e.type === 'IncomingText'));
+    }
+  }
+});
+
+test('the list: a conversation with no message is not there: a block made it', async () => {
+  const x = list();
+  const said = x.d.listeners[0];
+  said.next(answer([thread('a'), thread('b', { lastMessage: '', lastMessageAt: '', blockedBy: ['me'] })]));
+  await x.answered();
+  assert.ok(x.row('a').item);
+  assert.equal(x.all().find((e) => e.type === 'FlatList').props.data.length, 1);
+  assert.equal(x.all().find((e) => e.type === 'FlatList').props.ListFooterComponent.type, 'BlockedList');
+});
+
 // ── The list of conversations, drawn ────────────────────────────────────────
 
 const thread = (id, over = {}) => ({ id, participants: ['me', id], participantNames: { [id]: 'התמיכה של A&M Clean' }, lastMessage: 'שלום', lastMessageAt: '2026-12-20T10:00:00.000Z', unreadBy: [], deletedFor: [], ...over });
@@ -453,7 +477,7 @@ function list({ users = {}, params = {} } = {}) {
   const names = loadLib('lib/chatNames.ts', { 'firebase/firestore': d.firestore, './firebase': signedIn, './chatName': loadLib('lib/chatName.ts', { './bookingSlot': bookingSlot }), './logError': { logError() {} } });
   const rig = mount((hooks) => screenPart(src, 'MessagesScreen', {
     ...hooks, ...d.firestore, ...names, ...signedIn,
-    ...Object.fromEntries(['T', 'View', 'SafeAreaView', 'StatusBar', 'TouchableOpacity', 'ActivityIndicator', 'HeaderButton', 'ListNotLoaded', 'FlatList', 'InlineChatModal'].map((k) => [k, k])),
+    ...Object.fromEntries(['T', 'View', 'SafeAreaView', 'StatusBar', 'TouchableOpacity', 'ActivityIndicator', 'HeaderButton', 'ListNotLoaded', 'FlatList', 'InlineChatModal', 'BlockedList', 'NoteToast'].map((k) => [k, k])),
     useRouter: () => ({ canGoBack: () => true, back: () => { nav.back++; }, replace() {}, push() {}, dismissTo() {} }), useLocalSearchParams: () => p.params,
     useLanguage: () => ({ t: he, lang: 'he' }), useAppColors: () => colors, createS: styles, useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
     BackHandler: { addEventListener: () => ({ remove() {} }) }, listWatch: listLoad.listWatch, shapeChat, logError() {}, trNow, topInset: () => 0, TAB_BAR_CONTENT_HEIGHT: 0, UNREAD_GREEN: 'green', chatPreview: (x) => x,
@@ -586,15 +610,16 @@ const waiting = (rig) => rig.all().some((e) => e.type === 'ActivityIndicator');
 const lostLine = (rig) => rig.all().find((e) => e.type === 'ListNotLoaded');
 
 /** The board's own lines out of the home screen: what it holds, its listeners, and what stands in the place of an empty list. */
-function board() {
+function board(hidden = []) {
   const home = read('app/home.tsx');
-  const state = cut(home, 'const [openBookings, setOpenBookings] = useState', "? 'wait' : 'ready';", 'what the board holds');
+  const state = cut(home, 'const [boardBookings, setOpenBookings] = useState', "? 'wait' : 'ready';", 'what the board holds');
   const listen = cut(home, "useEffect(() => {\n    if (myRole !== 'cleaner') { setOpenBookings([]);", '}, [myRole, boardTries]);', 'its listeners');
   const empty = cut(home, 'ListEmptyComponent={visitor &&', '\n          )}\n', 'the empty list').replace('ListEmptyComponent={', '').replace(/\}\s*$/, '');
   const d = database();
   const EmptyBoard = loadLib('lib/EmptyBoard.tsx', { react: {}, 'react-native': parts(), './buttonStyles': {}, './jobSearch': {}, './LanguageContext': { T: 'T', useAppColors: () => colors, useLanguage: () => ({ t: he }) } }).EmptyBoard;
   const rig = mount((hooks) => screenPart(`function Board() { ${state} ${listen} return <View>{${empty}}</View>; }`, 'Board', {
     ...hooks, ...d.firestore, ...signedIn, ...Object.fromEntries(['View', 'T', 'ActivityIndicator', 'ListNotLoaded', 'VisitorListFailed'].map((k) => [k, k])),
+    React: { useMemo: (fn) => fn() }, useBlocks: () => ({ hidden: new Set(hidden) }),
     visitor: false, pub: { cleaners: [] }, whenOn: false, myRole: 'cleaner', t: he, s: styles(), C: colors, listWatch: listLoad.listWatch, shapeJob: (x) => x, releasedByMe: () => false, logError() {}, router: {}, trNow, emptyReasons: () => [], EmptyBoard, emptyBoard: { why: 'none', far: 0 }, myMaxKm: 30,
   }), {});
   return Object.assign(rig, lists(d), { d });
@@ -624,6 +649,16 @@ test('the job board: "no jobs" only once the server answered for both of its lis
   assert.deepEqual(seen(), [false, false, true]);
   rig.leave();
   assert.equal(rig.d.on().length, 0);
+  // A job, or a request, of a client with a block between the two is not on it.
+  for (const list of [JOBS, URGENT]) {
+    for (const [hidden, empty] of [[[], false], [['z'], true]]) {
+      const on = board(hidden);
+      on.say(list, answer([{ id: 'j', clientUid: 'z', createdAt: 'a' }]));
+      on.draw();
+      assert.equal(waiting(on), empty, list);
+      on.leave();
+    }
+  }
 });
 
 /** The whole diary screen. `d.line`: what a write waits for. */

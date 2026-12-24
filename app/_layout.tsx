@@ -14,7 +14,9 @@ import { openChatFor } from '../lib/openChat';
 import { logError } from '../lib/logError';
 import { loadDemoMode } from '../lib/demoMode';
 import { fetchDetailsWhenReadable } from '../lib/bookingDetails';
+import { putBlocks } from '../lib/chatBlock';
 import { shapeChat, shapeJob } from '../lib/docShape';
+import { tellBlocks } from '../lib/useBlocks';
 import { addBookingToCalendar, removeBookingFromCalendar, calendarSyncMessage, hasWarnedCalendar, markCalendarWarned, onCalendarGranted, onCalendarKept, tidyCalendar } from '../lib/calendarSync';
 // Imported for its side effect as well as the helper: the background task is
 // defined at module scope there, and a cold start triggered by a push must find
@@ -717,7 +719,7 @@ export default function RootLayout() {
             if (role === 'cleaner') noticeForCleaner(b, first, uid);
           });
           if (first) answered.add(role);
-          if (kind !== 'cache') tidy(work, uid, first);
+          if (kind !== 'cache') { tidy(work, uid, first); tellBlocks(role, lastDocs[role]); }
           if (role === 'cleaner' && first) tellMissed(lastDocs.cleaner, uid);
         },
         err => {
@@ -790,6 +792,7 @@ export default function RootLayout() {
     let inited = false;
     const unsubAuth = onAuthStateChanged(auth, user => {
       if (chatUnsub) { chatUnsub(); chatUnsub = undefined; }
+      putBlocks('', []);
       inited = false;
       Object.keys(stamps).forEach(k => delete stamps[k]);
       if (!user) return;
@@ -802,6 +805,8 @@ export default function RootLayout() {
         if (kind === 'same' || kind === 'cache') return;
         // Every field at its type (lib/docShape): any account can plant a thread.
         const docs = snap.docs.map(d => ({ ...shapeChat(d.data()), id: d.id }));
+        // For every list and every chat window (lib/chatBlock); a hidden thread too.
+        putBlocks(uid, docs);
         if (!inited) {
           docs.forEach((c: any) => { stamps[c.id] = c.lastMessageAt || ''; });
           inited = true;

@@ -68,7 +68,7 @@ test('the client\'s card: pay and rate by the shared rules, and no cancel once i
   assert.match(c, /\{!unanswered && \(forCleaner \? [^:\n]+ : b\.status === 'pending' \|\| \(b\.status === 'confirmed' && !pastDay && !overForClient\)\)/);
   assert.match(read('app/profile.tsx'), /const canCancel = \['pending','confirmed'\]\.includes\(b\.status\) && !jobOver\(b, new Date\(nowMs\)\);/);
   // The stars he gave show on any rated job; the "days left to review" countdown is gone.
-  assert.match(c, /\{!forCleaner && Number\(b\.cleanerRating\) > 0 && \(/);
+  assert.match(c, /\{!forCleaner && !b\.reviewRemovedAt && Number\(b\.cleanerRating\) > 0 && \(/);
   assert.doesNotMatch(c, /reviewDeadline|reviewRequired/);
 });
 
@@ -176,8 +176,9 @@ test('four or five stars from the bookings: "book her again?", once the window h
   const rated = job({ status: 'done' });
   const log = { offer: null, notes: [], went: [], asked: [] };
   const timers = [];
+  let block = 'none';
   const draw = (rateTarget, rebookOffer, bookings = [rated]) => run(`return [<>${jsx}</>].flatMap((x) => x.props.children).filter(Boolean);`, {
-    h, rateTarget, rebookOffer, bookings, liveJob, shouldOfferRebook, settleWords, lang: 'he', RateWindow: 'RateWindow', RebookOffer: 'RebookOffer',
+    h, rateTarget, rebookOffer, bookings, liveJob, shouldOfferRebook, blockWith: () => block, settleWords, lang: 'he', RateWindow: 'RateWindow', RebookOffer: 'RebookOffer',
     setRateTarget: () => {}, setBookings: () => {}, setNote: (x) => log.notes.push(x), setRebookOffer: (b) => { log.offer = b; },
     askRebook: (id) => log.asked.push(id), router: { dismissTo: (p) => log.went.push(p) }, setTimeout: (fn, ms) => timers.push([ms, fn]),
   });
@@ -198,6 +199,10 @@ test('four or five stars from the bookings: "book her again?", once the window h
   // Booked with her already: not asked.
   const booked = job({ id: 'b2', status: 'confirmed', bookingDate: '2099-01-01' });
   draw(rated, null, [rated, booked])[0].props.onDone(5);
+  assert.equal(timers.length, 0);
+  // Nor with a block between the two (24.12.2026).
+  block = 'mine';
+  draw(rated, null)[0].props.onDone(5);
   assert.equal(timers.length, 0);
 });
 

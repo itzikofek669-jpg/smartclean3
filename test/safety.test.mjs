@@ -146,3 +146,209 @@ test('a review that was taken off: the client\'s card says so instead of the sta
   assert.equal(he.reviewRemoved, 'הביקורת הוסרה על ידי הניהול.');
   assert.equal(docShape.shapeJob({ reviewRemovedAt: { toDate: () => new Date('2026-12-24T10:00:00.000Z') } }).reviewRemovedAt, '2026-12-24T10:00:00.000Z');
 });
+
+// ── A block between the two sides of a chat ─────────────────────────────────
+
+const chatBlock = await import('../.tsbuild/chatBlock.mjs');
+const thread = (other, blockedBy, names = {}) => ({ participants: ['me', other], participantNames: names, blockedBy });
+
+test('who is blocked: both ways round for the lists, and by whom for whoever can lift it', () => {
+  const { blockWith, blockedByMe, blocksNow, blocksUntold, blockTold, onBlocks, pairId, putBlocks } = chatBlock;
+  assert.deepEqual([pairId('b', 'a'), pairId('a', 'b')], ['a_b', 'a_b']);
+  let drawn = 0;
+  const off = onBlocks(() => { drawn++; });
+  putBlocks('me', []);
+  drawn = 0;
+  putBlocks('me', [thread('open', [])]);   // a new message, in a chat with no block
+  assert.equal(drawn, 0, 'no list is drawn again for it');
+  putBlocks('me', [thread('open', []), thread('a', ['me'], { a: 'דנה' }), thread('b', ['b']), thread('c', ['me', 'c'])]);
+  assert.equal(drawn, 1);
+  assert.deepEqual(['open', 'a', 'b', 'c', 'nobody'].map((u) => blockWith(u)), ['none', 'mine', 'other', 'mine', 'none']);
+  assert.deepEqual([...blocksNow().hidden], ['a', 'b', 'c']);
+  assert.deepEqual(blockedByMe(), [{ otherUid: 'a', stored: 'דנה' }, { otherUid: 'c', stored: '' }]);
+  // Said again to the server: one's own block, with a request still waiting, once a minute.
+  const rows = [{ status: 'pending', clientUid: 'a', cleanerId: 'me' }, { status: 'pending', clientUid: 'b', cleanerId: 'me' }, { status: 'confirmed', clientUid: 'me', cleanerId: 'c' }];
+  assert.deepEqual(blocksUntold(rows, 0), ['a_me']);
+  blockTold('a_me', 0);
+  assert.deepEqual([blocksUntold(rows, 59_000), blocksUntold(rows, 60_000)], [[], ['a_me']]);
+  // Another account on this phone: nobody of the last one's.
+  putBlocks('', []);
+  assert.deepEqual([blocksNow().hidden.size, blockWith('a')], [0, 'none']);
+  off();
+});
+
+/** One window of lib/ChatSafety, on `threads`; what it saved and said. */
+const safety = (name, props, threads, { fail = false, me = 'me' } = {}) => {
+  const did = { saved: [], said: [], closed: 0, fail };
+  chatBlock.putBlocks(me, threads);
+  const w = mount((hooks) => loadLib('lib/ChatSafety.tsx', world(hooks, {
+    './firebase': { auth: { currentUser: me ? { uid: me } : null } }, './chatBlock': chatBlock, './useBlocks': { useBlocks: () => chatBlock.blocksNow() },
+    './chatNames': { readChatName: async (uid, stored) => stored || uid }, './ReportSheet': { ReportSheet: 'ReportSheet' },
+    './HeaderButton': { __esModule: true, default: 'HeaderButton' },
+    './pairBlock': { setBlocked: async (...a) => { if (did.fail) throw new Error('no'); did.saved.push(a); } },
+  }))[name], { onSaid: (m) => did.said.push(m), ...props });
+  // Drawn afresh before it is read: a part with state of its own is read once a draw.
+  return { did, w, sees: (x) => w.draw().texts().includes(x), press: (x) => { w.draw(); w.press(x); }, open: () => { w.draw().all().find((e) => e.type === 'HeaderButton').props.onPress(); w.draw(); } };
+};
+
+test('"more" in the chat: a block is asked for in words, saved and said; one that was not saved is said and can be tried again', async () => {
+  const x = safety('ChatMore', { otherUid: 'a', name: 'דנה' }, []);
+  assert.equal(x.w.draw().all().find((e) => e.type === 'HeaderButton').props.label, 'עוד');
+  x.open();
+  assert.ok(x.sees('דיווח') && x.sees('חסימה'));
+  x.press('חסימה');
+  assert.ok(x.sees(fill('chatBlockAsk', { name: 'דנה' })));
+  assert.deepEqual(x.did.saved, [], 'not before the answer');
+  x.did.fail = true;
+  x.press('חסימה');
+  await x.w.answered();
+  assert.ok(x.sees('החסימה לא נשמרה. אפשר לנסות שוב.'));
+  assert.deepEqual(x.did.said, []);
+  x.did.fail = false;
+  x.press('חסימה');
+  await x.w.answered();
+  assert.deepEqual([x.did.saved, x.did.said], [[['me', 'a', true]], ['החסימה נשמרה.']]);
+  assert.ok(!x.sees('ביטול'), 'and the window goes');
+  // Once blocked: the same place lifts it, with nothing asked.
+  const lift = safety('ChatMore', { otherUid: 'a', name: 'דנה' }, [thread('a', ['me'])]);
+  lift.open();
+  lift.press('ביטול החסימה');
+  await lift.w.answered();
+  assert.deepEqual([lift.did.saved, lift.did.said], [[['me', 'a', false]], ['החסימה בוטלה.']]);
+  // Nobody to block: a demo provider, or a chat that is not there yet.
+  for (const otherUid of ['7', 'bot_12', '']) assert.ok(!safety('ChatMore', { otherUid, name: '' }, []).w.draw().all().some((e) => e.type === 'HeaderButton'), otherUid);
+});
+
+test('a report from the chat says which chat and whom, and offers the block after it', () => {
+  const x = safety('ChatMore', { otherUid: 'a', name: 'דנה' }, []);
+  x.open();
+  x.press('דיווח');
+  const report = () => x.w.draw().all().find((e) => e.type === 'ReportSheet');
+  const { about, onBlock } = report().props;
+  assert.deepEqual(about, { type: 'chat', target: 'דנה', targetUid: 'a', chatId: 'a_me' });
+  onBlock();
+  assert.ok(x.sees(fill('chatBlockAsk', { name: 'דנה' })));
+  // Already blocked: it is not offered again.
+  const y = safety('ChatMore', { otherUid: 'a', name: 'דנה' }, [thread('a', ['me'])]);
+  y.open(); y.press('דיווח');
+  assert.equal(y.w.draw().all().find((e) => e.type === 'ReportSheet').props.onBlock, undefined);
+  // The report window itself: the reasons of a chat, and that its last messages go with it.
+  const { w } = sheet({ about, onBlock });
+  for (const s of ['שפה פוגעת', 'הטרדה', 'ניסיון הונאה', 'אחר']) assert.ok(w.button(s), s);
+  assert.ok(w.says('דיווח על דנה') && w.says(he.repChatNote));
+});
+
+test('the line in place of the writing line: only whoever blocked is told so, and can lift it', async () => {
+  const mine = safety('ChatBlockedLine', { otherUid: 'a', mine: true }, []);
+  assert.ok(mine.sees('השיחה חסומה. אפשר לכתוב שוב אחרי ביטול החסימה.'));
+  mine.press('ביטול החסימה');
+  await mine.w.answered();
+  assert.deepEqual([mine.did.saved, mine.did.said], [[['me', 'a', false]], ['החסימה בוטלה.']]);
+  const other = safety('ChatBlockedLine', { otherUid: 'a', mine: false }, []);
+  assert.deepEqual(other.w.draw().texts(), ['אי אפשר לשלוח הודעות בשיחה הזאת.']);
+});
+
+test('under the conversations: whom this reader blocked, opened by a press; nothing when there is nobody', () => {
+  assert.deepEqual(safety('BlockedList', {}, [thread('b', ['b'])]).w.draw().texts(), [], 'blocked by the other side is not said');
+  const x = safety('BlockedList', {}, [thread('a', ['me']), thread('b', ['b']), thread('c', ['me'])]);
+  assert.deepEqual(x.w.draw().texts(), ['חסומים (2)']);
+  x.press('חסומים (2)');
+  assert.equal(x.w.draw().texts().filter((s) => s === 'ביטול החסימה').length, 2);
+  chatBlock.putBlocks('', []);
+});
+
+test('a block is kept on the thread, one that is not there yet too, and the server hears of it once it is saved', async () => {
+  const told = [];
+  const run = async (docs, on) => {
+    const wrote = [];
+    const store = {
+      doc: (_d, ...p) => p.join('/'), getDoc: async (p) => ({ data: () => docs[p] }), arrayUnion: (x) => `+${x}`, arrayRemove: (x) => `-${x}`,
+      runTransaction: async (_d, fn) => fn({ get: async (p) => ({ exists: () => p in docs, data: () => docs[p] }), update: (p, d) => wrote.push(['update', p, d]), set: (p, d) => wrote.push(['set', p, d]) }),
+    };
+    const lib = loadLib('lib/pairBlock.ts', {
+      'firebase/firestore': store, './chatBlock': chatBlock, './docShape': docShape, './firebase': { db: {} }, './notify': { notify: async (e) => { told.push([e, wrote.length]); } },
+      './sendChatLine': { threadNames: (n) => ({ participantNames: Object.fromEntries(Object.entries(n).filter(([, v]) => v)) }) },
+    });
+    if (on !== undefined) await lib.setBlocked('me', 'a', on);
+    return { wrote, lib, store };
+  };
+  assert.deepEqual((await run({ 'users/me': { name: 'אבי' } }, true)).wrote, [['set', 'chats/a_me', { participants: ['a', 'me'], participantNames: { me: 'אבי' }, blockedBy: ['me'] }]]);
+  assert.deepEqual((await run({ 'chats/a_me': {} }, true)).wrote, [['update', 'chats/a_me', { blockedBy: '+me' }]], 'and no other field: the rules take none on a blocked thread');
+  assert.deepEqual((await run({ 'chats/a_me': {} }, false)).wrote, [['update', 'chats/a_me', { blockedBy: '-me' }]]);
+  assert.deepEqual(told, [[{ event: 'pair_blocked', chatId: 'a_me' }, 1], [{ event: 'pair_blocked', chatId: 'a_me' }, 1]], 'saved first; a lifted one tells nobody');
+  // Inside the transaction that takes a job: the thread as it is now.
+  for (const [docs, refused] of [[{}, false], [{ 'chats/a_me': { blockedBy: [] } }, false], [{ 'chats/a_me': { blockedBy: ['a'] } }, true]]) {
+    const { lib, store } = await run(docs);
+    const press = store.runTransaction({}, (tx) => lib.needOpenPair(tx, 'me', 'a'));
+    if (refused) await assert.rejects(press, { name: 'PairBlockedError' }); else await press;
+  }
+});
+
+test('the server is told again of a block it may not have heard of, by the bookings the app listens to', () => {
+  const told = [];
+  chatBlock.putBlocks('', []);
+  const { tellBlocks } = loadLib('lib/useBlocks.ts', { react: {}, './chatBlock': chatBlock, './notify': { notify: async (e) => { told.push(e); } } });
+  tellBlocks('client', [{ status: 'pending', clientUid: 'me', cleanerId: 'z' }]);
+  assert.deepEqual(told, []);
+  chatBlock.putBlocks('me', [thread('z', ['me'])]);
+  assert.deepEqual(told, [{ event: 'pair_blocked', chatId: 'me_z' }], 'the block was heard after them');
+  tellBlocks('cleaner', []);
+  assert.equal(told.length, 1, 'once');
+  chatBlock.putBlocks('', []);
+  // Both listeners of the whole app, and no other place.
+  const layout = read('../app/_layout.tsx');
+  assert.match(layout, /tellBlocks\(role, lastDocs\[role\]\);/);
+  assert.match(layout, /putBlocks\(uid, docs\);/);
+  assert.match(layout, /putBlocks\('', \[\]\);/);
+});
+
+test('every place that writes a message in a chat, in both products where this repo can see them: a new one has to be added here, behind the block', () => {
+  const files = ['app', 'lib'].flatMap((d) => fs.readdirSync(new URL(`../${d}`, import.meta.url)).map((f) => `${d}/${f}`)).filter((f) => /\.tsx?$/.test(f));
+  const writes = Object.fromEntries(files.map((f) => {
+    const src = read(`../${f}`);
+    return [f, (src.match(/addDoc\(collection\(db, 'chats', [^)]+, 'messages'\)/g) ?? []).length + (src.match(/tx\.set\(message, /g) ?? []).length];
+  }).filter(([, n]) => n));
+  // home.tsx: three of the booking's chat, three of the chat window, and the answer of a demo card.
+  assert.deepEqual(writes, { 'app/home.tsx': 7, 'app/messages.tsx': 3, 'app/profile.tsx': 4, 'lib/sendChatLine.ts': 1 });
+  // Each line to write on has the block's line in its place, and each recorder stops with it.
+  for (const [f, n] of [['app/home.tsx', 2], ['app/messages.tsx', 1], ['app/profile.tsx', 2]]) {
+    const src = read(`../${f}`);
+    assert.equal(src.split('<ChatField').length - 1, n, f);
+    assert.equal((src.match(/[bB]lock !== 'none' \? <ChatBlockedLine /g) ?? []).length, n, f);
+    for (const at of src.split('<ChatField').slice(0, -1)) assert.ok(at.lastIndexOf('<ChatBlockedLine ') > at.length - 2600, `${f}: right before it`);
+    const recorders = src.match(/useHoldToRecord\([\s\S]*?\);/g) ?? [];
+    for (const r of recorders) assert.match(r, /[bB]lock === 'none'/, f);
+  }
+  // The two that write by themselves ask first (lib/tellApproved, lib/AskPaySheet).
+  for (const f of files.filter((x) => /sendChatLine\(\{/.test(read(`../${x}`)) && x !== 'lib/sendChatLine.ts')) assert.match(read(`../${f}`), /blockWith\(/, f);
+});
+
+test('the lists of the app leave out whoever has a block between the two', () => {
+  const home = read('../app/home.tsx'), profile = read('../app/profile.tsx');
+  assert.match(home, /realCleaners\.filter\(r => !blockedPeople\.has\(r\.id\)/, 'the providers, and the map with them');
+  assert.match(home, /myBookings=\{againBookings\}/, 'book again');
+  assert.match(home, /for \(const cd of cleanersSnap\.docs\) \{[^{}]*if \(blockWith\(cd\.id\) !== 'none'\) continue;/, 'an urgent request rings');
+  assert.match(home, /if \(blockWith\(cleaner\.id\) !== 'none'\) return Alert\.alert\('', trNow\('bookBlockedPair'\)\);/, 'a form left open');
+  assert.match(home, /!releasedByMe\(r, auth\.currentUser\?\.uid\) && blockWith\(String\(r\.clientUid \|\| ''\)\) === 'none'\)/, 'the window of a new request');
+  assert.match(profile, /!releasedByMe\(r, auth\.currentUser\?\.uid\) && !blockedPeople\.has\(String\(r\.clientUid \|\| ''\)\)/, 'her urgent requests');
+});
+
+test('a report about a chat, on the admin\'s card: whom it is about, the last messages folded, and the block', () => {
+  const users = [{ uid: 'c1', name: 'דנה', phone: '0501112222', email: 'dana@x.com' }, { uid: 'u1', name: 'אבי' }];
+  const card = (over = {}, all = users) => {
+    const did = [];
+    const report = docShape.shapeReport({ type: 'chat', target: 'דנה', targetUid: 'c1', reportedBy: 'u1', lines: [{ by: 'c1', at: '2026-12-24T10:00:00.000Z', text: 'שורה גסה' }, { by: 'u1', at: '', text: '[תמונה]' }], ...over });
+    const w = mount((hooks) => loadLib('lib/AdminChatReport.tsx', world(hooks)).AdminChatReport, { report, users: all, C: {}, onBlock: (u) => did.push(u.uid) });
+    return { w, did };
+  };
+  const { w, did } = card();
+  for (const s of ['על מי הדיווח: דנה', '0501112222', 'dana@x.com', 'ההודעות האחרונות (2)']) assert.ok(w.says(s), s);
+  assert.ok(!w.says('שורה גסה'), 'folded');
+  w.press('ההודעות האחרונות (2)');
+  assert.ok(w.says('שורה גסה') && w.says('[תמונה]') && w.says('אבי') && w.texts().some((x) => /^דנה · /.test(x)));
+  w.press('חסימת דנה');
+  assert.deepEqual(did, ['c1']);
+  assert.ok(card({ lines: undefined }).w.says('ההודעות לא צורפו.'));
+  assert.ok(card({}, [{ ...users[0], blocked: true }]).w.says('החשבון חסום.'));
+  assert.ok(card({}, [users[1]]).w.says(`על מי הדיווח: ${he.repGone}`));
+});

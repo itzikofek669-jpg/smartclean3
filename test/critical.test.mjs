@@ -1867,7 +1867,7 @@ test('the past-bookings banner shows only with a booking to repeat', () => {
   // have arrived. See test/whenDatePick.test.mjs.
   const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
   assert.match(home, /myRole === 'client' && hasRebookable \?/, 'the banner hangs on the list');
-  assert.match(home, /bookingsState !== 'loading' && rebookableBookings\(myBookings, new Set\(\)\)\.length > 0/, 'the rebook window\'s own list, once loaded');
+  assert.match(home, /bookingsState !== 'loading' && rebookableBookings\(againBookings, new Set\(\)\)\.length > 0/, 'the rebook window\'s own list, once loaded');
   // A request the cleaner turned down is not `status: 'declined'` — no booking
   // has that status — but `cancelled` with cancelledFrom 'pending' (declinedByCleaner).
   const declined = { id: 'z', status: 'cancelled', cancelledBy: 'cleaner', cancelledFrom: 'pending', cleanerId: 'c1' };

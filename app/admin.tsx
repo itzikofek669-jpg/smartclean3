@@ -24,6 +24,7 @@ import { fetchPrivateProfile } from '../lib/privateProfile';
 import { broadcast, notify } from '../lib/notify';
 import { setUserBlocked } from '../lib/adminActions';
 import { AdminBlockAsk } from '../lib/AdminBlockAsk';
+import { AdminChatReport } from '../lib/AdminChatReport';
 import { ReportedReview } from '../lib/AdminReview';
 import { REPORT_LABEL } from '../lib/reportKinds';
 import { AdminDeleteAsk } from '../lib/AdminDeleteAsk';
@@ -797,6 +798,7 @@ export default function AdminScreen() {
                   {/* תיאור */}
                   <T style={{ fontSize: 13, color: C_DEFAULT.text, lineHeight: 20, marginBottom: 10 }}>{r.description}</T>
                   {r.type === 'review' && <ReportedReview report={r} C={C} />}
+                  {r.type === 'chat' && <AdminChatReport report={r} users={users} C={C} onBlock={(u) => handleBlock(u.uid, u.name || 'המשתמש', false)} />}
                   {/* מדווח */}
                   <ReportedBy report={r} users={users} />
                   {/* כפתורים */}

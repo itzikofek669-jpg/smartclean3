@@ -80,6 +80,10 @@ import { formatJobDate } from '../lib/jobUtils';
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
 import { ChatField } from '../lib/ChatField';
+import { ChatBlockedLine, ChatMore, useChatBlock } from '../lib/ChatSafety';
+import { blockWith } from '../lib/chatBlock';
+import { needOpenPair } from '../lib/pairBlock';
+import { useBlocks } from '../lib/useBlocks';
 import ServiceInfoBtn from '../lib/ServiceInfoBtn';
 import { Lang } from '../lib/translations';
 import AccessibilityModal from '../lib/AccessibilityModal';
@@ -1632,6 +1636,8 @@ export default function ProfileScreen() {
   }, [uid, bksTries]);
 
   // ── בקשות דחופות — בזמן אמת (אחרי שהתפקיד ידוע) ──
+  // Not of a client with a block between them (lib/chatBlock): asked again when one is made or lifted.
+  const { hidden: blockedPeople } = useBlocks();
   useEffect(() => {
     if (!uid || !userRole) return;
     // ── בקשות דחופות — בזמן אמת ────────────────────────────────────────────
@@ -1652,7 +1658,7 @@ export default function ProfileScreen() {
             // ואת שלך אפשר גם לפנות — כי אחרת היא נשארת פתוחה, בלתי נראית,
             // וחוסמת אותך מלפרסם באותה שעה. ראה lib/urgentRequest.
             if (isUrgentRequestExpired(r, now)) expired.push(r);
-            return isUrgentRequestLive(r, now) && !releasedByMe(r, auth.currentUser?.uid);
+            return isUrgentRequestLive(r, now) && !releasedByMe(r, auth.currentUser?.uid) && !blockedPeople.has(String(r.clientUid || ''));
           });
         // מחק אוטומטית פניות שפג תוקפן — אבל רק כאלה שמותר לנו למחוק.
         //
@@ -1685,7 +1691,7 @@ export default function ProfileScreen() {
     );
 
     return () => urgentUnsub();
-  }, [uid, userRole]);
+  }, [uid, userRole, blockedPeople]);
 
   // ── פופאפ ניקוי דחוף — מטופל ע"י המודל המותאם ב-home.tsx (שמרונדר מעל הכל).
   // כאן רק עוקבים אחרי הספירה כדי לפתוח את לשונית הדחוף (בלי Alert כפול).
@@ -2296,8 +2302,10 @@ export default function ProfileScreen() {
     } catch (err) { logError('profile:chat', err); }
     void notify({ event: 'message', chatId });   // an image or a voice note rings like text
   };
+  const chatBlock = useChatBlock(chatClientUid);
+  const pendingBlock = useChatBlock(pendingTo);
   const cleanerVoice = useHoldToRecord(sendCleanerVoice, 'profile:chat',
-    chatOpen ? `chat:${chatClientUid}` : pendingConfirmBooking ? `confirm:${pendingConfirmBooking.id}` : '');
+    chatOpen ? (chatBlock === 'none' ? `chat:${chatClientUid}` : '') : pendingConfirmBooking && pendingBlock === 'none' ? `confirm:${pendingConfirmBooking.id}` : '');
 
   // ─── Cleaner: start cleaning ─────────────────────────────────────────────────
   const handleStartCleaning = async (b: any) => {
@@ -2813,6 +2821,7 @@ export default function ProfileScreen() {
           if (!fresh.exists() || fresh.data()?.status !== 'open') throw new Error('TAKEN');
           // Its hour passed while the window was open: not hers to take, as on the website (24.12.2026).
           if (!isUrgentRequestLive(fresh.data() as any)) throw new Error('JOB_PAST');
+          await needOpenPair(tx, uid, String(fresh.data()?.clientUid ?? ''));
           // takenBy וגם takenByUid. החוק דורש את שניהם מאז 704cb3f, והאפליקציה
           // כתבה רק את השני — כל קבלה של בקשה דחופה נדחתה והטרנזקציה כולה
           // בוטלה. האתר כותב את שניהם, ולכן שם זה עבד.
@@ -2867,9 +2876,9 @@ export default function ProfileScreen() {
         await ownSave(mark, work, () => { void notify({ event: 'urgent_claimed', requestId: req.id }); },
           async () => isHers((await getDocFromServer(reqRef)).data()));
       } catch (txErr: any) {
-        if (txErr?.message === 'TAKEN' || txErr?.message === 'JOB_PAST') {
+        if (txErr?.message === 'TAKEN' || txErr?.message === 'JOB_PAST' || txErr?.name === 'PairBlockedError') {
           CONFIRM_SENT.delete(req.id);
-          Alert.alert('', txErr.message === 'TAKEN' ? t.urgentAlreadyTaken : (t as any).urgentPastMsg);
+          Alert.alert('', txErr.message === 'TAKEN' ? t.urgentAlreadyTaken : (t as any)[txErr.message === 'JOB_PAST' ? 'urgentPastMsg' : 'boardBlockedPair']);
           setPendingConfirmBooking(null);
           return;
         }
@@ -3911,7 +3920,7 @@ export default function ProfileScreen() {
                 />
 
                 {/* ─── שורת קלט ─── */}
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.white, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 8, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
+                {pendingBlock !== 'none' ? <ChatBlockedLine otherUid={pendingTo} mine={pendingBlock === 'mine'} /> : <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.white, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 8, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
                   {cleanerVoice.recording && (
                     <View style={{ position: 'absolute', top: -30, start: 0, end: 0, alignItems: 'center' }}>
                       <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {cleanerVoice.clock}</T>
@@ -3945,7 +3954,7 @@ export default function ProfileScreen() {
                       <ChatIcon name="send" color={C.white} />
                     </TouchableOpacity>
                   )}
-                </View>
+                </View>}
 
                 {/* ─── כפתורים — אשר/דחה רק אם ההזמנה עדיין ממתינה; אחרת רק סגור ─── */}
                 {(() => {
@@ -4756,7 +4765,7 @@ export default function ProfileScreen() {
             setNote(settleWords(lang).rateSent);
             // `done` for the question alone: he may rate a job she has not closed yet.
             // Once the window has slid away: an iPhone shows one at a time.
-            if (shouldOfferRebook({ ...rated, status: 'done' }, stars, bookings)) setTimeout(() => setRebookOffer(rated), 400);
+            if (blockWith(rated.cleanerId) === 'none' && shouldOfferRebook({ ...rated, status: 'done' }, stars, bookings)) setTimeout(() => setRebookOffer(rated), 400);
           }}
         />
       )}
@@ -4783,7 +4792,7 @@ export default function ProfileScreen() {
             <View style={s.header}>
               <HeaderButton label={trNow('wordBack')} onPress={() => setChatOpen(false)} />
               <T style={s.headerTitle}>{chatClientName || t.clientWord}</T>
-              <View style={{ width: 72 }} />
+              <ChatMore otherUid={chatClientUid} name={chatClientName || t.clientWord} onSaid={setNote} />
             </View>
           </View>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
@@ -4848,7 +4857,7 @@ export default function ProfileScreen() {
             })}
           </ScrollView>
             <SafeAreaView edges={['bottom']} style={{ backgroundColor: C.white }}>
-              <View style={[s.chatInputRow, { alignItems: 'center', paddingVertical: 8, paddingHorizontal: 8 }]}>
+              {chatBlock !== 'none' ? <ChatBlockedLine otherUid={chatClientUid} mine={chatBlock === 'mine'} onSaid={setNote} /> : <View style={[s.chatInputRow, { alignItems: 'center', paddingVertical: 8, paddingHorizontal: 8 }]}>
                 {cleanerVoice.recording && (
                   <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
                     <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {cleanerVoice.clock}</T>
@@ -4871,9 +4880,11 @@ export default function ProfileScreen() {
                   onRecordEnd={cleanerVoice.stop}
                   recording={cleanerVoice.recording}
                 />
-              </View>
+              </View>}
             </SafeAreaView>
           </KeyboardAvoidingView>
+          {/* Of this window too: the screen's own is under it. */}
+          <NoteToast text={note} onGone={() => setNote('')} />
           <ChatPhotoViewer uri={chatViewerUri} onClose={() => setChatViewerUri(null)} />
         </View>
       </Modal>

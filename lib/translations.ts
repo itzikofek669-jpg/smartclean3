@@ -8182,6 +8182,7 @@ const SAFETY_TEXT: Record<string, Record<string, string>> = {
     chatUnblocked: "החסימה בוטלה.", chatUnblockFailed: "החסימה לא בוטלה. אפשר לנסות שוב.",
     chatBlockedMine: "השיחה חסומה. אפשר לכתוב שוב אחרי ביטול החסימה.", chatBlockedOther: "אי אפשר לשלוח הודעות בשיחה הזאת.",
     chatBlockedList: "חסומים ({n})",
+    payAskNoted: "הבקשה סומנה בהזמנה, והלקוח רואה אותה שם.",
     bookBlockedPair: "אי אפשר לשלוח הזמנה לנותן השירות הזה.", boardBlockedPair: "אי אפשר לקחת את העבודה הזאת.",
   },
   en: {
@@ -8198,6 +8199,7 @@ const SAFETY_TEXT: Record<string, Record<string, string>> = {
     chatUnblocked: "The block was removed.", chatUnblockFailed: "The block was not removed. You can try again.",
     chatBlockedMine: "This chat is blocked. You can write again after you unblock.", chatBlockedOther: "Messages cannot be sent in this chat.",
     chatBlockedList: "Blocked ({n})",
+    payAskNoted: "The request is marked on the booking, and the client sees it there.",
     bookBlockedPair: "A booking cannot be sent to this service provider.", boardBlockedPair: "This job cannot be taken.",
   },
   ru: {
@@ -8214,6 +8216,7 @@ const SAFETY_TEXT: Record<string, Record<string, string>> = {
     chatUnblocked: "Блокировка снята.", chatUnblockFailed: "Блокировка не снята. Можно попробовать ещё раз.",
     chatBlockedMine: "Чат заблокирован. Писать снова можно после разблокировки.", chatBlockedOther: "В этом чате нельзя отправлять сообщения.",
     chatBlockedList: "Заблокированные ({n})",
+    payAskNoted: "Запрос отмечен в заказе, и клиент видит его там.",
     bookBlockedPair: "Этому исполнителю нельзя отправить заказ.", boardBlockedPair: "Эту работу нельзя взять.",
   },
   ar: {
@@ -8230,6 +8233,7 @@ const SAFETY_TEXT: Record<string, Record<string, string>> = {
     chatUnblocked: "تم إلغاء الحظر.", chatUnblockFailed: "لم يُلغَ الحظر. يمكنك المحاولة مرة أخرى.",
     chatBlockedMine: "المحادثة محظورة. يمكن الكتابة مرة أخرى بعد إلغاء الحظر.", chatBlockedOther: "لا يمكن إرسال رسائل في هذه المحادثة.",
     chatBlockedList: "المحظورون ({n})",
+    payAskNoted: "سُجّل الطلب على الحجز، والعميل يراه هناك.",
     bookBlockedPair: "لا يمكن إرسال حجز إلى مقدم الخدمة هذا.", boardBlockedPair: "لا يمكن أخذ هذا العمل.",
   },
   fr: {
@@ -8246,6 +8250,7 @@ const SAFETY_TEXT: Record<string, Record<string, string>> = {
     chatUnblocked: "Le blocage est levé.", chatUnblockFailed: "Le blocage n’a pas été levé. Vous pouvez réessayer.",
     chatBlockedMine: "Cette discussion est bloquée. Vous pourrez écrire à nouveau après le déblocage.", chatBlockedOther: "Impossible d’envoyer des messages dans cette discussion.",
     chatBlockedList: "Bloqués ({n})",
+    payAskNoted: "La demande est notée sur la réservation, et le client la voit là.",
     bookBlockedPair: "Impossible d’envoyer une réservation à ce prestataire.", boardBlockedPair: "Impossible de prendre ce travail.",
   },
   hi: {
@@ -8262,6 +8267,7 @@ const SAFETY_TEXT: Record<string, Record<string, string>> = {
     chatUnblocked: "ब्लॉक हटा दिया गया।", chatUnblockFailed: "ब्लॉक नहीं हटा। आप फिर कोशिश कर सकते हैं।",
     chatBlockedMine: "यह बातचीत ब्लॉक है। ब्लॉक हटाने के बाद फिर लिखा जा सकता है।", chatBlockedOther: "इस बातचीत में संदेश नहीं भेजे जा सकते।",
     chatBlockedList: "ब्लॉक किए गए ({n})",
+    payAskNoted: "अनुरोध बुकिंग पर दर्ज हो गया है, और ग्राहक उसे वहाँ देखता है।",
     bookBlockedPair: "इस सेवा प्रदाता को बुकिंग नहीं भेजी जा सकती।", boardBlockedPair: "यह काम नहीं लिया जा सकता।",
   },
   uk: {
@@ -8278,6 +8284,7 @@ const SAFETY_TEXT: Record<string, Record<string, string>> = {
     chatUnblocked: "Блокування знято.", chatUnblockFailed: "Блокування не знято. Можна спробувати ще раз.",
     chatBlockedMine: "Чат заблоковано. Писати знову можна після розблокування.", chatBlockedOther: "У цьому чаті не можна надсилати повідомлення.",
     chatBlockedList: "Заблоковані ({n})",
+    payAskNoted: "Запит позначено в замовленні, і клієнт бачить його там.",
     bookBlockedPair: "Цьому виконавцю не можна надіслати замовлення.", boardBlockedPair: "Цю роботу не можна взяти.",
   },
 };
