@@ -19,28 +19,31 @@ test('a Bit payment line has no text: every chat that draws m.text draws the car
     assert.ok(bubbles > 0, f); assert.ok(cards >= bubbles, `${f}: ${bubbles} text bubbles, ${cards} Bit cards`);
   }
 });
-// 23.12.2026: "pay" on the card opened Bit's marketing page. It opens the payment
-// sheet of the card's booking now, as the banner and the booking's own card do.
-test('"pay" on the card: the payer\'s, on a booking that can be paid now, and it opens the payment sheet', () => {
-  const src = read('lib/BitCard.tsx');
-  // The booking is read only for the payer's own card, by an id that is one…
-  assert.match(src, /const jobId = mine && follow \? jobIdOf\(m\.bookingId\) : '';/);
-  assert.match(src, /typeof id === 'string' && \/\^\[\\w-\]\{1,200\}\$\/\.test\(id\) \? id : ''/);
-  assert.match(src, /if \(!jobId\) return;\s*return onSnapshot\(\s*doc\(db, 'bookings', jobId\),/);
-  assert.match(src, /err => \{ logError\('bitCard:booking', err\); setJob\(null\); \}/, 'a failed read is logged, and no button is left from before it');
-  // …and the button waits for it: this client's booking, payable now.
-  assert.match(src, /const pay = !!jobId && !!job && job\.id === jobId && job\.clientUid === auth\.currentUser\?\.uid && payOffered\(job, new Date\(nowMs\)\);/);
-  assert.match(src, /\{pay && \(\s*<TouchableOpacity [^>]*disabled=\{selecting\} onPress=\{\(\) => setPaying\(job\)\}>/);
-  assert.match(src, /\{paying && \(\s*<PaySheet\s*b=\{job\?\.id === paying\.id \? job : paying\}/, 'the live one');
-  // Nothing written on the card is opened: either side can write one, with any link.
-  assert.doesNotMatch(src, /Linking|openURL|m\.bitLink/);
+// 24.12.2026: a request paid with Bit put "₪240" in the chat the moment it was sent,
+// approved or not. Nothing writes the line any more, and the ones already there are
+// drawn by their booking (lib/bitLine: test/settle.test.mjs; the card itself, run and
+// pressed: test/settleWindows.test.mjs).
+test('nothing writes a Bit line; each chat draws the rows its bookings leave, with the sheet in its own window', () => {
+  const all = ['app', 'lib'].flatMap((d) => fs.readdirSync(new URL(`../${d}`, import.meta.url)).filter((f) => /\.tsx?$/.test(f)).map((f) => `${d}/${f}`));
+  for (const f of all) assert.doesNotMatch(read(f), /type: 'bit_payment'/, f);
+  // An older app writes them still, and either side can write one: nothing on it is opened.
+  assert.doesNotMatch(read('lib/BitCard.tsx'), /Linking|openURL|m\.bitLink|m\.amount/);
   for (const f of ['app/home.tsx', 'app/profile.tsx', 'app/messages.tsx', 'lib/BitCard.tsx']) assert.doesNotMatch(read(f), /bitpay\.co\.il\/\?/, f);
-  // In the chat it is a button of its own for a screen reader, and a pick while messages are picked.
   const chat = read('app/messages.tsx');
+  assert.match(chat, /const bits = useBitCards\(messages, setNote\);/);
+  assert.match(chat, /bits\.rows\.map\(/);
+  // In the chat it is a button of its own for a screen reader, and a pick while messages are picked.
   assert.match(chat, /accessible=\{isMe && m\.type !== 'bit_payment'\}/);
-  assert.match(chat, /<BitCard m=\{m\} mine=\{isMe\} follow=\{followedBits\.has\(m\.id\)\} selecting=\{msgSelecting\} onNote=\{setNote\} \/>/);
-  // "Marked as paid" is the chat's own line, wherever a client's own chat is drawn.
-  for (const f of ['app/home.tsx', 'app/messages.tsx']) assert.match(read(f), /<NoteToast text=\{note\} onGone=\{\(\) => setNote\(''\)\} \/>/, f);
+  assert.match(chat, /<BitCard m=\{m\} job=\{bits\.jobOf\(m\)\} selecting=\{msgSelecting\} onPay=\{isMe \? bits\.pay : undefined\} \/>/);
+  const home = read('app/home.tsx');
+  assert.match(home, /const bits = useBitCards\(messages, setNote\);/);
+  assert.match(home, /\{bits\.rows\.map\(/);
+  assert.match(home, /<BitCard m=\{m\} job=\{bits\.jobOf\(m\)\} onPay=\{m\.fromUid === clientUid \? bits\.pay : undefined\} \/>/);
+  // Inside the chat's window: beside it, iOS would not open the sheet over it.
+  for (const f of ['app/home.tsx', 'app/messages.tsx']) assert.match(read(f), /\{bits\.sheet\}\s*<NoteToast text=\{note\} onGone=\{\(\) => setNote\(''\)\} \/>/, f);
+  // Hers has the amount and no button.
+  const hers = [...read('app/profile.tsx').matchAll(/<BitCard [^>]*>/g)].map((x) => x[0]);
+  assert.ok(hers.length > 0 && hers.every((x) => /job=\{/.test(x) && !/onPay/.test(x)), hers.join());
 });
 
 test('no address of the bookings screen carries an amount', () => {

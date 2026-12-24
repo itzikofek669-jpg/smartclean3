@@ -15,7 +15,7 @@ import {
 } from './recurringSeries';
 import { busyWindowsOn } from './cleanerTraits';
 import { hoursToMoveTo, movedHour, openingMove, rescheduleDays, withinWorkingHours, slotsExcept, type DayChoice, type MoveFrom } from './reschedulePick';
-import { canAskOneOffMove, oneOffOpenRequest } from './rescheduleOneOff';
+import { canAskOneOffMove, oneOffOpenRequest, oneOffStartMs } from './rescheduleOneOff';
 import { useNow } from './useNow';
 import { termsBeforeExtension } from './bookingAmount';
 
@@ -50,10 +50,11 @@ function dayName(date: string): string {
   return String(pick(trLang()) ?? pick('he') ?? '');
 }
 
+/** Past midnight the clock goes on, as on the job's own card: four hours from 22:00 end at 02:00 and not at "24:00" (24.12.2026). */
 function endTime(startTime: string, hours: number): string {
   const s = minutesOfTime(startTime);
   if (s === null) return '';
-  const e = Math.min(24 * 60, s + Math.round((Number(hours) > 0 ? Number(hours) : 2) * 60));
+  const e = (s + Math.round((Number(hours) > 0 ? Number(hours) : 2) * 60)) % (24 * 60);
   return `${String(Math.floor(e / 60)).padStart(2, '0')}:${String(e % 60).padStart(2, '0')}`;
 }
 
@@ -160,6 +161,7 @@ export function SeriesApproveBox({ b, busy }: { b: any; busy: BusyWindow[] }) {
   return (
     <View style={box(C)}>
       <Heading text={`${trNow('serTitle')} · ${seriesHeadline(String(b.bookingDate), String(b.startTime), Number(b.hours) || 2, b.recurring)}`} />
+      {Number(b.total) > 0 && <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark, ...align }}>{`₪${Number(b.total)} ${trNow('serPerVisit')}`}</T>}
       {free > 0 && <T style={{ fontSize: 13, color: C.textDark, lineHeight: 20, ...align }}>{trNow('serApproveSub', { n: free })}</T>}
       <SeriesDateChips dates={dates} clashes={clashes} />
       {clashes.size > 0 && (
@@ -220,8 +222,13 @@ export function SeriesStrip({ first, rest, all: every, forCleaner, uid, inCard =
   // Every visit of the series, the ones with cards of their own above too:
   // the buttons act on the whole series.
   const all = every?.length ? every : [first, ...rest];
-  // One request at a time: while one waits, it is shown instead of the button.
-  const asked = all.find(v => v?.reschedule && typeof v.reschedule === 'object' && LIVE.includes(String(v.status)));
+  // One request at a time: while one waits, it is shown instead of the button. Until
+  // the visit's own hour, as the server takes an answer and as on a one-off booking:
+  // it stayed all day, and "approve" said the hour asked for was no longer free
+  // (24.12.2026).
+  const now = useNow();
+  const asked = all.find(v => v?.reschedule && typeof v.reschedule === 'object'
+    && (v.status === 'pending' || v.status === 'confirmed') && (oneOffStartMs(v) ?? Infinity) > now);
   // "Every <day> · <hours>" from the visits that keep the rhythm: the latest
   // one not moved on its own (a visit moved alone is off it).
   // A visit a "from now on" move wrote (rescheduleOne false) comes first: a
@@ -242,7 +249,7 @@ export function SeriesStrip({ first, rest, all: every, forCleaner, uid, inCard =
       <Heading text={trNow('serWith', { name })} />
       <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark, ...align }}>
         {seriesHeadline(String(rhythm.bookingDate), String(rhythm.startTime), Number(rhythmHours) || 2, rhythm.recurring)}
-        {agreed != null ? ` · ₪${String(agreed)}` : ''}
+        {agreed != null ? ` · ₪${String(agreed)} ${trNow('serPerVisit')}` : ''}
       </T>
       {dates.length > 0 && (
         <>

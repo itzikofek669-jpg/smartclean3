@@ -222,7 +222,7 @@ const he = {
   cameraPermDenied: 'גישה למצלמה נדחתה',
   imageReadError: 'שגיאה בקריאת התמונה',
   imageTooLargeTitle: 'תמונה גדולה מדי',
-  imageTooLargeMsg: 'התמונה גדולה מדי. בחר תמונה קטנה יותר.',
+  imageTooLargeMsg: 'התמונה גדולה מדי. אפשר לבחור תמונה קטנה יותר.',
   imageSendError: 'שגיאה בשליחת התמונה',
   saveImageError: 'שגיאה בשמירת התמונה',
   longPressDeletePhoto: 'לחיצה ארוכה למחיקת תמונה',
@@ -2391,7 +2391,7 @@ const ru: typeof he = {
   mapsAndWhatsappBtn: "Карты + WhatsApp",
   timeProposalMsg: "Предлагаю другое время:\nДата: {date}\nВремя: {time}\n\nВам подходит?",
   approvedMsgChanged: "Я подтвердил(а) заказ с другим временем:\n{date} {time}\nДо скорой встречи! Спасибо за заказ",
-  approvedMsg: "Я подтвердил(а) заказ!\n{date} {time}\nДо скорой встречи! Спасибо за заказ",
+  approvedMsg: "Заказ подтверждён!\n{date} {time}\nДо скорой встречи! Спасибо за заказ",
   notSignedIn: "Вы не вошли",
   actionFailed: "Действие не выполнено",
   daysCount: "дней: {n}",
@@ -6192,7 +6192,7 @@ const UK_APP: Record<string, string> = {
   mapsAndWhatsappBtn: "Карти + WhatsApp",
   timeProposalMsg: "Пропоную інший час:\nДата: {date}\nЧас: {time}\n\nВам підходить?",
   approvedMsgChanged: "Я підтвердив(ла) замовлення з іншим часом:\n{date} {time}\nДо зустрічі! Дякую за замовлення",
-  approvedMsg: "Я підтвердив(ла) замовлення!\n{date} {time}\nДо зустрічі! Дякую за замовлення",
+  approvedMsg: "Замовлення підтверджено!\n{date} {time}\nДо зустрічі! Дякую за замовлення",
   notSignedIn: "Ви не увійшли",
   actionFailed: "Дію не виконано",
   daysCount: "днів: {n}",
@@ -7055,6 +7055,47 @@ const SERIES_TEXT: Record<string, Record<string, string | string[]>> = {
   uk: {"serOneGone": "1 візит скасовано", "serNGone": "Скасовано візитів: {n}", "serWhoCancelled": "{name} скасував(ла):", "serFreedSub": "Ці години знову відкриті для замовлень. Решта візитів серії залишаються.", "serDoneMsg": "Візити скасовано", "serNoneToCancel": "Немає регулярних візитів для скасування", "serPickOne": "Позначте хоча б один візит", "serDays": ["неділя", "понеділок", "вівторок", "середа", "четвер", "пʼятниця", "субота"], "serWeekly": "Щотижня, {day} · {time}", "serMonthly": "Щомісяця, {day} · {time}", "serNext": "Наступні візити:", "serLater": "Далі:", "serCalAll": "Додати всі візити до календаря", "calAddBtn": "Додати в календар", "serExplain": "Виконавець підтверджує один раз, і всі візити призначаються заздалегідь для вас обох. Серія триває сама після кожного прибирання. Можна скасувати один візит, кілька або всю серію.", "serTitle": "Регулярне прибирання", "serBadge": "Регулярно", "serApproveSub": "Після підтвердження наступні візити ({n}) збережуться у вашому робочому щоденнику, а ці години буде заблоковано для інших клієнтів.", "serClash": "На {dates} у вас уже є робота в ці години. Ці візити не буде призначено.", "serApproveBtn": "Підтвердити всю серію", "serWith": "Регулярне прибирання з {name}", "serMore": "і ще {n}", "serHide": "Сховати", "serCancelBtn": "Скасувати візити", "serSheetTitle": "Які візити скасувати?", "serCancelOne": "Скасувати 1 візит", "serCancelN": "Скасувати візити: {n}", "serCancelAll": "Скасувати всю серію", "serAllConfirm": "Скасувати всі майбутні візити? Регулярне прибирання завершиться.", "serKeepQ": "Що зробити з цими годинами?", "serKeepYes": "Залишити заблокованими, я не працюю", "serKeepYesSub": "Збережеться в робочому щоденнику як блокування. Його можна зняти там будь-коли.", "serKeepNo": "Звільнити для інших замовлень", "serKeepNoSub": "Інші клієнти зможуть замовити вас на ці години.", "serFailed": "Скасування не вдалося. Перевірте підключення та спробуйте ще раз.", "serGoneTitle": "{name} не зможе прийти", "serGoneSub": "Ці візити не відбудуться. Решта візитів серії залишаються.", "serReplaceBtn": "Знайдіть мені іншого виконавця на ці дати", "serConfirmedSub": "Усі наступні візити призначено. Переглянути й скасувати їх можна в списку замовлень.", "serEndedFreedSub": "Регулярне прибирання завершено, і ці години знову відкриті для замовлень.", "serEndedGoneSub": "Регулярне прибирання завершено, ці візити не відбудуться."},
 };
 for (const L of Object.keys(SERIES_TEXT)) Object.assign((translations as any)[L], SERIES_TEXT[L]);
+
+// A request declined is not a booking called off, what a regular cleaning costs is
+// for one visit, and a service that is gone since the last booking (24.12.2026).
+const BOOKING_MORE_TEXT: Record<string, Record<string, string>> = {
+  he: {
+    declineAskMsg: 'לדחות את הבקשה? הלקוח יקבל הודעה ויוכל לבחור נותן שירות אחר.',
+    serPerVisit: 'לכל ביקור',
+    rebookServiceChanged: 'היה בהזמנה הקודמת וכבר לא מוצע: {svc}',
+  },
+  en: {
+    declineAskMsg: 'Decline the request? The client will be told and can choose another provider.',
+    serPerVisit: 'per visit',
+    rebookServiceChanged: 'In the previous booking and no longer offered: {svc}',
+  },
+  ru: {
+    declineAskMsg: 'Отклонить заявку? Клиент получит уведомление и сможет выбрать другого исполнителя.',
+    serPerVisit: 'за визит',
+    rebookServiceChanged: 'Было в прошлом заказе, но больше не предлагается: {svc}',
+  },
+  ar: {
+    declineAskMsg: 'رفض الطلب؟ سيصل إشعار إلى العميل ويمكنه اختيار مقدّم خدمة آخر.',
+    serPerVisit: 'لكل زيارة',
+    rebookServiceChanged: 'كان في الحجز السابق ولم يعد متاحًا: {svc}',
+  },
+  fr: {
+    declineAskMsg: 'Refuser la demande ? Le client sera prévenu et pourra choisir un autre prestataire.',
+    serPerVisit: 'par visite',
+    rebookServiceChanged: 'Dans la réservation précédente, mais plus proposé : {svc}',
+  },
+  hi: {
+    declineAskMsg: 'अनुरोध अस्वीकार करें? ग्राहक को सूचना मिलेगी और वह दूसरा सेवा प्रदाता चुन सकेगा।',
+    serPerVisit: 'प्रति विज़िट',
+    rebookServiceChanged: 'पिछली बुकिंग में था, अब उपलब्ध नहीं: {svc}',
+  },
+  uk: {
+    declineAskMsg: 'Відхилити запит? Клієнт отримає сповіщення і зможе обрати іншого виконавця.',
+    serPerVisit: 'за візит',
+    rebookServiceChanged: 'Було в попередньому замовленні, але більше не пропонується: {svc}',
+  },
+};
+for (const L of Object.keys(BOOKING_MORE_TEXT)) Object.assign((translations as any)[L], BOOKING_MORE_TEXT[L]);
 
 // A new time for a visit of a regular cleaning (17.12.2026): asked by either
 // side, approved by the other (lib/reschedulePick, worker reschedule_ask).

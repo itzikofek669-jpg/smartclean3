@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as statusPill from '../.tsbuild/statusPill.mjs';
+import { sidePhotosOf } from '../.tsbuild/jobPhotoRoom.mjs';
 import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
 import * as bookingActions from '../.tsbuild/bookingActions.mjs';
 import * as payWays from '../.tsbuild/payWays.mjs';
@@ -74,7 +75,7 @@ function card(b, { forCleaner = false, compact = false, lang = 'he' } = {}) {
   const tr = { ...translations.he, ...translations[lang] };
   const nothing = () => {};
   const tree = screenPart(DRAW, 'renderBookingCard', {
-    s: styles, C, t: tr, lang, isRTL: ['he', 'ar'].includes(lang), nowMs: +NOW, uid: 'p1', StatePill, statusLabel, T: 'T', ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', Image: 'Image',
+    s: styles, C, t: tr, lang, isRTL: ['he', 'ar'].includes(lang), nowMs: +NOW, uid: 'p1', StatePill, statusLabel, hoursOver: statusPill.hoursOver, sidePhotosOf, T: 'T', ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', Image: 'Image',
     View: 'View', TouchableOpacity: 'TouchableOpacity', ScrollView: 'ScrollView', LOCALE_MAP: { he: 'he-IL', ru: 'ru-RU' }, SERVICE_DETAIL: {}, flashId: '', calAccess: 'off', replacing: '',
     ...bookingSlot, ...payWays, ...jobBanner, ...amounts, unansweredPast: (x) => unansweredPast(x, NOW), settleWords, awaitsMyApproval: (x, me) => bookingActions.awaitsMyApproval(x, me, NOW), canReplace: () => false,
     pastAndOver: () => false, myWays: ['bit'], myPay: null, roomsTagOf: () => '3 חדרים', trLang: () => lang, isRtlNow: () => lang === 'he', addressText: (a) => a, cityOf: (_t, c) => c || '',
@@ -103,13 +104,46 @@ test('one pill, in one shape, on the card, in the history, in the details window
   assert.deepEqual([StatePill({ status: 'expired', words: 'x', said: true }).props.style].map((x) => [x.borderRadius, x.flexShrink]), [[12, 1]]);
   for (const f of ['app/profile.tsx', 'app/home.tsx']) assert.doesNotMatch(read(f), /statusColors/, `${f}: no colours of its own`);
   assert.equal(profile.match(/<StatePill status=/g).length, 6, 'the card, its history, its details window, and the money');
-  assert.equal(read('app/home.tsx').match(/<StatePill status=\{b\.status\} words=\{statusLabel\(b\.status, t\)\} \/>/g).length, 1);
+  assert.equal(read('app/home.tsx').match(/<StatePill status=/g).length, 1);
   for (const compact of [false, true]) {
     const pills = (b) => card(b, { compact }).all.filter((e) => e.type === StatePill).map((e) => e.props);
     assert.deepEqual(pills(job({ status: 'done', paymentStatus: 'paid', finishedAt: NOW.toISOString() })).map((p) => [p.status, p.words]), [['done', 'בוצע'], ['done', settleWords('he').paid]]);
     const late = pills(job({ status: 'expired', bookingDate: '2026-12-20' }))[0];
     assert.deepEqual([late.status, late.words, late.said], ['expired', he.reqExpired, true]);
   }
+});
+
+// 24.12.2026: a job nobody pressed "done" on read "approved" or "in progress" for days,
+// under a band of the home screen that said its hours had gone by.
+test('its hours have gone by and nobody closed it: the pill says so, everywhere', () => {
+  const words = Object.fromEntries(LANGS.map((L) => [L, settleWords(L).over]));
+  for (const status of ['confirmed', 'onway', 'active']) for (const over of [{ startTime: '06:00' }, { bookingDate: '2026-12-26' }]) {
+    for (const forCleaner of [false, true]) for (const compact of [false, true]) {
+      const [pill] = card(job({ status, ...over }), { forCleaner, compact }).all.filter((e) => e.type === StatePill).map((e) => e.props);
+      assert.deepEqual([pill.words, pill.said], [words.he, true], `${status} ${JSON.stringify(over)} ${forCleaner} ${compact}`);
+    }
+  }
+  assert.equal(new Set(Object.values(words)).size, LANGS.length, 'in the reader\'s language');
+  // Still running, not begun, or closed: its state as ever.
+  assert.equal(statusPill.hoursOver(job({ status: 'active' }), NOW), false);
+  assert.equal(statusPill.hoursOver(job({ startTime: '15:00' }), NOW), false);
+  assert.equal(statusPill.hoursOver(job({ status: 'done', startTime: '06:00' }), NOW), false);
+  for (const status of ['pending', 'cancelled']) assert.equal(statusPill.hoursOver(job({ status, startTime: '06:00' }), NOW), false, status);
+  assert.match(profile, /words=\{late \? settleWords\(lang\)\.over : statusLabel\(b\.status, t\)\} said=\{late\}/, 'the details window');
+  assert.match(read('app/home.tsx'), /<StatePill status=\{b\.status\} words=\{hoursOver\(b, now\) \? settleWords\(trLang\(\)\)\.over : statusLabel\(b\.status, t\)\} said=\{hoursOver\(b, now\)\} \/>/, 'the list of past bookings');
+});
+
+test('photos before and after: only pictures kept on the booking are drawn, never an address', () => {
+  const img = (n) => `data:image/jpeg;base64,${n}`;
+  const drawn = (b, forCleaner = false) => {
+    const c = card(job({ status: 'done', bookingDate: '2026-12-27', ...b }), { forCleaner });
+    return { uris: c.all.filter((e) => e.type === 'Image').map((e) => e.props.source.uri), words: c.words, title: c.says.includes(he.photosTitle) };
+  };
+  const both = drawn({ beforePhotos: [img(1), 'https://elsewhere.example/x.jpg'], afterPhotos: [img(2), img(3)] });
+  assert.deepEqual(both.uris, [img(1), img(2), img(3)]);
+  assert.ok(both.words.includes(`${he.viewPhotos} (3)`), both.words.join(' | '));
+  assert.deepEqual([drawn({ beforePhotos: ['https://elsewhere.example/x.jpg'] }).title, drawn({ afterPhotos: 'x' }).uris], [false, []], 'nothing to show: no heading');
+  assert.equal(drawn({}, true).title, true, 'hers has it, to add from');
 });
 
 test('the chips: hours, rooms, payment, regular, and the state last, white and round as on the website', () => {
@@ -144,15 +178,27 @@ test('who may call a job off: the client until "on my way", the provider up to i
   assert.deepEqual(both(true), ['confirmed', 'onway'], 'a waiting one she turns down');
   assert.equal(cancel('confirmed', false, { startTime: '06:00' }), false, 'its hours are over');
   // …and what the question says: a job off the board goes back to it.
+  // One she has not approved is turned down, not called off (24.12.2026).
+  const { declineAsk } = loadLib('lib/declineAsk.ts', { './bookingActions': bookingActions });
   const asked = (role, b) => {
-    let body;
+    let seen;
     screenPart(cut(profile, 'const handleCancelBooking = (b: any) => {', '\n  };\n', 'the cancel'), 'handleCancelBooking', {
-      Alert: { alert: (_t, msg) => { body = msg; } }, t: he, userRole: role, rejectionReleasesToBoard: bookingActions.rejectionReleasesToBoard,
+      Alert: { alert: (title, msg, keys) => { seen = [title, msg, ...keys.map((k) => k.text)]; } }, t: he, userRole: role, declineAsk,
     })(b);
-    return body;
+    return seen;
   };
   const board = job({ status: 'pending', origin: 'open' });
-  assert.deepEqual([asked('cleaner', board), asked('client', board), asked('cleaner', job({ status: 'pending' }))], [he.releaseToBoardMsg, he.cancelConfirmMsg, he.cancelConfirmMsg]);
+  const off = (msg) => [he.cancelConfirmTitle, msg, he.cancelKeepBooking, he.cancelConfirmBtn];
+  const down = [he.rejectBtn, he.declineAskMsg, he.wordBack, he.rejectBtn];
+  assert.deepEqual(asked('cleaner', board), off(he.releaseToBoardMsg));
+  assert.deepEqual(asked('client', board), off(he.cancelConfirmMsg));
+  assert.deepEqual(asked('client', job({ status: 'pending' })), off(he.cancelConfirmMsg));
+  assert.deepEqual(asked('cleaner', job({ status: 'confirmed' })), off(he.cancelConfirmMsg));
+  assert.deepEqual(asked('cleaner', job({ status: 'pending' })), down);
+  for (const L of LANGS) assert.ok(translations[L].declineAskMsg && translations[L].wordBack, L);
+  // …and so do the approval window and the strip in the chat.
+  assert.match(profile, /const ask = declineAsk\(pendingConfirmBooking, t\);\s*Alert\.alert\(\s*ask\.title,\s*ask\.text,\s*\[\s*\{ text: ask\.keep, style: 'cancel' \},\s*\{ text: ask\.yes,/);
+  assert.match(read('app/messages.tsx'), /const ask = declineAsk\(pendingBooking, t\);\s*Alert\.alert\(\s*ask\.title,\s*ask\.text,\s*\[\s*\{ text: ask\.keep, style: 'cancel' \},\s*\{ text: ask\.yes,/);
 });
 
 test('a job on the board that nobody took names nobody', () => {

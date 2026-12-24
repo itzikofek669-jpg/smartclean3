@@ -25,7 +25,7 @@ import { bookingBusyWindow, windowsOverlap } from '../lib/jobUtils';
 import { windowWithAskedHours } from '../lib/bookingAmount';
 import { addBookingToCalendar, removeBookingFromCalendar } from '../lib/calendarSync';
 import { logError } from '../lib/logError';
-import { BitCard } from '../lib/BitCard';
+import { BitCard, useBitCards } from '../lib/BitCard';
 import { NoteToast } from '../lib/NoteToast';
 import { notify } from '../lib/notify';
 import { SeriesApproveBox, useOwnBusyWindows } from '../lib/SeriesUI';
@@ -34,6 +34,8 @@ import { fetchDetailsWhenReadable } from '../lib/bookingDetails';
 import { shapeChat, shapeJob } from '../lib/docShape';
 import { topInset } from '../lib/topInset';
 import { threadNames } from '../lib/sendChatLine';
+import { tellApproved } from '../lib/tellApproved';
+import { declineAsk } from '../lib/declineAsk';
 import { roomsOf, roomsWords } from '../lib/rooms';
 import { settleWords } from '../lib/settleWords';
 // Firebase Storage לא נדרש — תמונות ואודיו נשמרים כ-base64 ב-Firestore
@@ -182,15 +184,12 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
     return () => { unsub(); setPendingBooking(null); };
   }, [visible, otherUid]);
 
-  /** Tell the client what just happened. Silence here is how somebody goes to bed not knowing whether they have a cleaner. */
+  /** Tell the client it was turned down (an approval: lib/tellApproved). Silence here is how somebody goes to bed not knowing whether they have a cleaner. */
   // Through the notification server, which reads the booking after the write
   // above and words the push itself (lib/notify).
-  const notifyClient = async (b: any, approved: boolean, released = false) => {
+  const notifyRejected = async (b: any, released: boolean) => {
     if (!b?.id) return;
-    await notify({
-      event: approved ? 'booking_confirmed' : released ? 'booking_released' : 'booking_cancelled',
-      bookingId: b.id,
-    });
+    await notify({ event: released ? 'booking_released' : 'booking_cancelled', bookingId: b.id });
   };
 
   // One approval after the other (lib/crossing); both buttons rest meanwhile.
@@ -237,11 +236,11 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
         // Saved, or an error: never "approved" on this phone alone (lib/bookingChange).
         const r = await changeBooking(b.id, toStatus(b, { status: 'confirmed' }), () => {
           // הלקוח חייב לדעת. בלי זה האישור קרה בשקט והלקוח לא ידע אם יש לו מנקה.
-          notifyClient(b, true).catch(err => logError('messages:notifyApprove', err));
+          void tellApproved(b);
         });
         if (r === 'busy') return;
-        // Approved already, by a press whose answer never came: the server drops a second push.
-        if (r === 'already') notifyClient(b, true).catch(err => logError('messages:notifyApprove', err));
+        // Approved already, by a press whose answer never came: the push and the line are one per booking.
+        if (r === 'already') void tellApproved(b);
         addBookingToCalendar({ ...b, status: 'confirmed' }, { role: 'cleaner' })
           .catch(err => logError('messages:calendarAdd', err));
       } else {
@@ -253,7 +252,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
           // claimable by nobody. The other two reject paths already did this;
           // only the chat bar did not.
           releaseUrgentRequest(b, 'cleaner').catch(err => logError('messages:releaseUrgent', err))
-            .finally(() => { notifyClient(b, false, released).catch(err => logError('messages:notifyReject', err)); });
+            .finally(() => { notifyRejected(b, released).catch(err => logError('messages:notifyReject', err)); });
         });
         if (r === 'busy') return;
         removeBookingFromCalendar(b.id, b).catch(() => {});
@@ -571,9 +570,8 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
   // BackHandler: with messages selected it closed the whole chat instead of
   // clearing the selection (review).
   const requestClose = () => { if (msgSelecting) cancelSelection(); else onClose(); };
-  // The Bit cards that follow their booking (lib/BitCard): the last ten, as on
-  // the website. Each is a read; an older booking is paid from "my bookings".
-  const followedBits = new Set(messages.filter((m: any) => m.type === 'bit_payment' && m.fromUid === myUid).slice(-10).map((m: any) => m.id));
+  // The Bit cards, each by its booking (lib/BitCard), as on the website.
+  const bits = useBitCards(messages, setNote);
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={requestClose}>
@@ -705,15 +703,13 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                   style={{ ...BTN, flex: 1, backgroundColor: '#FEE2E2', borderWidth: 1.5, borderColor: '#FCA5A5', opacity: deciding ? 0.6 : 1 }}
                   onPress={() => {
                     // עבודה מהלוח חוזרת ללוח ולא נמחקת — ההודעה אומרת מה יקרה.
-                    const backToBoard = rejectionReleasesToBoard(pendingBooking);
+                    const ask = declineAsk(pendingBooking, t);
                     Alert.alert(
-                      t.cancelConfirmTitle,
-                      backToBoard
-                        ? ((t as any).releaseToBoardMsg ?? 'העבודה תחזור ללוח ונותני שירות אחרים יוכלו לקחת אותה.')
-                        : t.cancelConfirmMsg,
+                      ask.title,
+                      ask.text,
                       [
-                        { text: t.cancelKeepBooking, style: 'cancel' },
-                        { text: t.cancelConfirmBtn, style: 'destructive', onPress: () => decide(false) },
+                        { text: ask.keep, style: 'cancel' },
+                        { text: ask.yes, style: 'destructive', onPress: () => decide(false) },
                       ],
                     );
                   }}
@@ -731,7 +727,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
             keyboardDismissMode="on-drag"
             {...stick}
           >
-            {messages.map((m, i) => {
+            {bits.rows.map((m, i) => {
               const isMe       = m.fromUid === myUid;
               const isSelected = selectedMsgs.has(m.id);
               return (
@@ -787,13 +783,13 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                       </T>
                     </TouchableOpacity>
                   ) : m.type === 'bit_payment' ? (
-                    <BitCard m={m} mine={isMe} follow={followedBits.has(m.id)} selecting={msgSelecting} onNote={setNote} />
+                    <BitCard m={m} job={bits.jobOf(m)} selecting={msgSelecting} onPay={isMe ? bits.pay : undefined} />
                   ) : (
                     <View style={[cs.bubble, isMe ? cs.bubbleMe : cs.bubbleOther]}>
                       {isMe ? (
                         <T style={{ color: C.textDark, fontSize: 14 }}>{m.text}</T>
                       ) : (
-                        <IncomingText chatId={shownId} messageId={m.id} text={m.text} recent={i >= messages.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} />
+                        <IncomingText chatId={shownId} messageId={m.id} text={m.text} recent={i >= bits.rows.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} />
                       )}
                     </View>
                   )}
@@ -851,6 +847,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
             </View>
           )}
         </KeyboardAvoidingView>
+        {bits.sheet}
         <NoteToast text={note} onGone={() => setNote('')} />
 
         {/* מציג תמונה במסך מלא */}

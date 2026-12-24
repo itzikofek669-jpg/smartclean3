@@ -25,7 +25,6 @@ export const PAY_DAYS = 90;
 
 export interface BannerFields extends PaidFields {
   seriesId?: unknown;
-  replacedBy?: unknown;
   recurring?: unknown;
   clientName?: unknown;
 }
@@ -65,12 +64,14 @@ export function inSettleWindow(b: BannerFields | null | undefined, now: Date = n
  * First what is happening now, then what waits for the client (the latest
  * first), then what is booked (the soonest first, one visit of each regular
  * cleaning). Not here: a request nobody approved yet, a cancelled job, one the
- * client said never took place, one whose provider deleted her account.
+ * client said never took place, one whose provider deleted her account. A
+ * `replacedBy` on a live job is no reason: an edit cancels the old job in the
+ * same write (lib/bookingOrigin), and any other mark hid a real cleaning.
  */
 export function bannerJobs<B extends BannerFields>(bookings: readonly B[] | null | undefined, now: Date = new Date()): BannerJob<B>[] {
   const rows: { job: BannerJob<B>; group: 0 | 1 | 2; at: number }[] = [];
   for (const b of bookings ?? []) {
-    if (!b || !b.cleanerId || b.replacedBy || b.clientNoShowAt || b.cleanerName === GONE_NAME) continue;
+    if (!b || !b.cleanerId || b.clientNoShowAt || b.cleanerName === GONE_NAME) continue;
     const stage = stageOf(b, now);
     const past = minutesPastEnd(b, now);
     if (!stage || past === null) continue;
@@ -122,7 +123,7 @@ export function ratePopupJob<B extends BannerFields>(bookings: readonly B[] | nu
   let best: B | null = null;
   let bestPast = Infinity;
   for (const b of bookings ?? []) {
-    if (!b || b.replacedBy || later.has(String(b.id ?? '')) || !canRateNow(b, now) || !inSettleWindow(b, now)) continue;
+    if (!b || later.has(String(b.id ?? '')) || !canRateNow(b, now) || !inSettleWindow(b, now)) continue;
     const past = minutesPastEnd(b, now) ?? Infinity;
     // Not in the client's face while she may still be there: three hours after
     // the booked end of a job she has not closed, whatever she pressed. One she

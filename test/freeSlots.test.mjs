@@ -34,6 +34,18 @@ test('a window is on offer until it is taken or over, and comes back when the bo
   assert.deepEqual(activeFreeSlots([{ id: 'x' }, 'nope', null, F('y', '2026-11-24', 600, 540)], [], [], now), []);
 });
 
+// 24.12.2026: a job of the evening before that ends at 02:00 left the first hours of the
+// next day on offer, and the client was refused at "book".
+test('a job that runs past midnight holds the first hours of the next day', () => {
+  const night = [{ date: '2026-11-24', s: 1320, e: 1560 }];                   // Tue 22:00 – Wed 02:00
+  assert.equal(freeSlotTaken(F('n', '2026-11-25', 0, 180), night), true);
+  assert.equal(freeSlotTaken(F('n', '2026-11-25', 60, 120), night), true);
+  assert.equal(freeSlotTaken(F('n', '2026-11-25', 120, 240), night), false, 'from the minute it ends');
+  assert.equal(freeSlotTaken(F('n', '2026-11-24', 1260, 1320), night), false);
+  assert.equal(freeSlotTaken(F('n', '2026-11-26', 0, 180), night), false, 'the next day only');
+  assert.deepEqual(activeFreeSlots([F('n', '2026-11-25', 0, 180)], night, [], now), []);
+});
+
 test('what may be put up: two at most, the coming week, whole hours, not past, not over work', () => {
   const ok = F('n', '2026-11-25', 540, 720);
   assert.equal(freeSlotProblem(ok, [], [], [], now), null);

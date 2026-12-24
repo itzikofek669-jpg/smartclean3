@@ -84,6 +84,7 @@
     "lib/jobPhotoRoom.ts",
     "lib/adminBlock.ts",
     "lib/alertQueue.ts",
-    "lib/statusPill.ts"
+    "lib/statusPill.ts",
+    "lib/bitLine.ts"
   ]
 }

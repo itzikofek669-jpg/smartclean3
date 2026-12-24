@@ -423,9 +423,33 @@ test('every active booking card mounts OneOffMove, for both sides', () => {
   }
 });
 
+// 24.12.2026: what a series says of itself.
+const strip = (b, forCleaner, rest = []) => card(b, forCleaner, { pick: 'SeriesStrip', props: { first: b, rest, all: undefined, uid: 'cleaner1', name: undefined, visits: undefined } });
+const visit = (over = {}) => booking({ recurring: 'weekly', seriesId: 'h1', seriesIndex: 1, total: 240, ...over });
+test('a visit that ends past midnight says its hour, not "24:00"; and the sum is one visit\'s', () => {
+  const c = strip(visit({ startTime: '22:00', hours: 4 }), false);
+  assert.match(said(c.tree()), /22:00.{1,5}02:00/);
+  assert.doesNotMatch(said(c.tree()), /24:00/);
+  assert.ok(said(c.tree()).includes(`₪240 ${RS('serPerVisit')}`), said(c.tree()));
+  assert.match(said(strip(visit({ startTime: '20:00', hours: 4 }), false).tree()), /20:00.{1,5}00:00/);
+  const asked = card(visit({ status: 'pending' }), true, { pick: 'SeriesApproveBox', props: { b: visit({ status: 'pending' }), busy: [] } });
+  assert.ok(said(asked.tree()).includes(`₪240 ${RS('serPerVisit')}`), said(asked.tree()));
+  const none = card(visit({ status: 'pending', total: 0 }), true, { pick: 'SeriesApproveBox', props: { b: visit({ status: 'pending', total: 0 }), busy: [] } });
+  assert.ok(!said(none.tree()).includes('₪'), 'no sum: nothing said');
+});
+
+test('a request to move a visit waits until the visit\'s own hour, and no longer', () => {
+  const at = (startTime, over = {}) => labels(strip(visit({ bookingDate: '2026-12-23', startTime, reschedule: request({ oldDate: '2026-12-23', oldTime: startTime }), ...over }), true, [visit({ id: 'b2', bookingDate: '2026-12-30' })]).tree());
+  const waits = at('13:00');                                    // now is 12:00
+  assert.ok(waits.includes(RS('rsApprove')) && !waits.includes(RS('rsBtn')), waits.join(' / '));
+  for (const gone of [at('11:00'), at('12:00'), at('13:00', { status: 'onway' })]) {
+    assert.ok(!gone.includes(RS('rsApprove')) && gone.includes(RS('rsBtn')), gone.join(' / '));
+  }
+});
+
 test('OneOffMove asks the shared rule, not its own; the sheet still sends its scope', () => {
   const ui = read('lib/SeriesUI.tsx');
-  assert.match(ui, /import \{ canAskOneOffMove, oneOffOpenRequest \} from '\.\/rescheduleOneOff';/);
+  assert.match(ui, /import \{ canAskOneOffMove, oneOffOpenRequest, oneOffStartMs \} from '\.\/rescheduleOneOff';/);
   const body = noComments(ui.slice(ui.indexOf('export function OneOffMove('), ui.indexOf('function cancellable(')));
   assert.ok(body.length > 200);
   assert.doesNotMatch(body, /status|seriesId|recurring|Date\.now/);

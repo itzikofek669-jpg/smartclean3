@@ -10,6 +10,8 @@ import * as words from '../.tsbuild/settleWords.mjs';
 import * as rooms from '../.tsbuild/rooms.mjs';
 import * as shape from '../.tsbuild/docShape.mjs';
 import * as live from '../.tsbuild/liveJob.mjs';
+import * as bit from '../.tsbuild/bitLine.mjs';
+import * as room from '../.tsbuild/jobPhotoRoom.mjs';
 
 // A January of its own, a year on from any release day (SETTLE_FROM moves).
 // 5.1.2028, Israel winter time (UTC+2).
@@ -192,7 +194,40 @@ test('the banner through a job’s life', () => {
   assert.deepEqual(pick(one({ status: 'done', paymentStatus: 'paid' }, il('14:00'))), ['finished', true, 'done', 'now']);
   assert.equal(one({ status: 'done', paymentStatus: 'paid', cleanerRating: 5 }, il('14:00')), null);
   assert.equal(one({ status: 'active', clientPaidAt: 'x', clientPaidAmount: 240, cleanerRating: 5 }, il('14:00')), null, 'both done, she never pressed "end"');
-  for (const o of [{ status: 'pending' }, { status: 'cancelled' }, { clientNoShowAt: 'x' }, { replacedBy: 'b2' }, { cleanerName: '—' }, { cleanerId: '' }, { startTime: '' }]) assert.equal(one(o, il('14:00')), null, JSON.stringify(o));
+  for (const o of [{ status: 'pending' }, { status: 'cancelled' }, { clientNoShowAt: 'x' }, { cleanerName: '—' }, { cleanerId: '' }, { startTime: '' }]) assert.equal(one(o, il('14:00')), null, JSON.stringify(o));
+  // An edit cancels the job it replaces, in one write. A live one with a mark on it is a
+  // cleaning that takes place, and was on no screen (24.12.2026).
+  assert.deepEqual(pick(one({ replacedBy: 'b2' }, il('09:00', '2028-01-02'))), ['booked', false, 'later', 'later']);
+  assert.equal(one({ replacedBy: 'b2', status: 'cancelled' }, il('14:00')), null);
+});
+
+// 24.12.2026: a request paid with Bit left "₪240" in the chat the moment it was sent,
+// and it stood there whether she turned it down or an hour was added.
+test('the Bit line of a chat: by its booking as it is now, or no line', () => {
+  const m = (o = {}) => ({ id: 'm1', type: 'bit_payment', amount: 240, bookingId: 'b1', fromUid: 'u1', ...o });
+  const says = (over, line) => bit.bitLineAmount(m(line), over && job(over));
+  assert.equal(says({ status: 'pending' }), null, 'nobody approved it');
+  for (const status of ['cancelled', 'expired']) assert.equal(says({ status }), null, status);
+  assert.equal(says(null), null, 'its booking is not here');
+  for (const status of ['confirmed', 'onway', 'active', 'done']) assert.equal(says({ status }), 240, status);
+  assert.equal(says({ total: 320 }), 320, 'as agreed since, not as written');
+  assert.equal(says({ status: 'done', paymentStatus: 'paid' }), 240, 'paid: what it came to');
+  assert.equal(says({}, { fromUid: 'c1' }), null, 'not written by the client of that booking');
+  assert.equal(says({ clientUid: '' }, { fromUid: '' }), null);
+  for (const id of ['', 'a/b', '../x', 7, undefined]) assert.equal(bit.bitJobOf(m({ bookingId: id })), '', String(id));
+  assert.equal(bit.bitJobOf(m({ type: 'text' })), '');
+  const rows = [{ id: 't', text: 'hi' }, m(), m({ id: 'm2', bookingId: 'b2' }), m({ id: 'm3', bookingId: undefined })];
+  const jobs = new Map([['b1', job()], ['b2', job({ id: 'b2', status: 'pending' })]]);
+  assert.deepEqual(bit.chatRows(rows, jobs).map((x) => x.id), ['t', 'm1']);
+  assert.deepEqual(bit.chatRows(rows, new Map()).map((x) => x.id), ['t'], 'not read yet: no empty bubble');
+  const many = Array.from({ length: 14 }, (_, i) => m({ bookingId: `j${i % 13}` }));
+  assert.deepEqual(bit.bitJobIds(many), Array.from({ length: 10 }, (_, i) => `j${i + 3}`), 'the last ten bookings, each once');
+});
+
+test('photos of a job: only pictures kept on it, of the side asked for', () => {
+  const img = 'data:image/jpeg;base64,AA';
+  assert.deepEqual(room.sidePhotosOf({ beforePhotos: [img, 'https://x.example/a.jpg', 'http://x', 7, 'javascript:1'], afterPhotos: [] }, 'beforePhotos'), [img]);
+  assert.deepEqual([room.sidePhotosOf({ afterPhotos: img }, 'afterPhotos'), room.sidePhotosOf(null, 'afterPhotos'), room.sidePhotosOf({}, 'beforePhotos')], [[], [], []]);
 });
 
 test('old jobs never greet anyone; thirty days, then history only', () => {

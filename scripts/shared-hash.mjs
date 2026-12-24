@@ -121,6 +121,8 @@ export const SHARED = [
   // the ways and the links (worker/notify.js payDetails).
   { name: 'payWays',        app: 'lib/payWays.ts',        web: 'src/lib/payWays.ts' },
   { name: 'jobBanner',      app: 'lib/jobBanner.ts',      web: 'src/lib/jobBanner.ts' },
+  { name: 'bitLine',        app: 'lib/bitLine.ts',        web: 'src/lib/bitLine.ts' },
+  { name: 'jobPhotoRoom',   app: 'lib/jobPhotoRoom.ts',   web: 'src/lib/jobPhotoRoom.ts' },
   { name: 'rateAsk',        app: 'lib/rateAsk.ts',        web: 'src/lib/rateAsk.ts' },
   { name: 'settleWords',    app: 'lib/settleWords.ts',    web: 'src/lib/settleWords.ts' },
   // Her own payment details as the edit form holds and saves them (24.12.2026): a copy in each product, compared by nothing until now.

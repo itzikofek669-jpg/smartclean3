@@ -17,7 +17,7 @@
  * Shared by the app and the website, byte for byte (scripts/shared-hash.mjs).
  */
 import { addDays, todayYmd } from './workDiary';
-import { workingHoursVerdict } from './cleanerTraits';
+import { busyWindowsOn, workingHoursVerdict } from './cleanerTraits';
 import { DEFAULT_BOOKING_HOURS } from './bookingSlot';
 
 /** How many windows she may have open at once. */
@@ -62,10 +62,14 @@ export function freeSlotOver(f: FreeSlot, now: Date = new Date()): boolean {
   return f.date < today || (f.date === today && Math.max(f.s, nextWholeHour(now)) >= f.e);
 }
 
-/** An hour inside it is held by a booking, or by hours she blocked in her work diary. */
+/**
+ * An hour inside it is held by a booking, or by hours she blocked in her work
+ * diary. A job of the evening before that runs past midnight holds the first
+ * hours of this day too: they stayed on offer, and the client was refused at
+ * "book" (24.12.2026).
+ */
 export function freeSlotTaken(f: FreeSlot, held: readonly (HeldSlot | null | undefined)[]): boolean {
-  return held.some((h) => !!h && h.date === f.date && typeof h.s === 'number' && typeof h.e === 'number'
-    && h.s < f.e && f.s < h.e);
+  return busyWindowsOn(held, f.date).some((w) => w.s < f.e && f.s < w.e);
 }
 
 /**
@@ -162,7 +166,7 @@ export function suggestFreeSlot(now: Date = new Date(), hours: FreeSlotHours = {
 /** A booking as the client's own list holds it. */
 interface ClientBooking {
   id?: unknown; status?: unknown; cancelledBy?: unknown; cleanerId?: unknown;
-  open?: unknown; releasedAt?: unknown; repostedFrom?: unknown; replacedBy?: unknown;
+  open?: unknown; releasedAt?: unknown; repostedFrom?: unknown;
   bookingDate?: unknown; dateStr?: unknown; startTime?: unknown; hours?: unknown;
 }
 
@@ -202,7 +206,7 @@ export function cancelledOnClient(bookings: unknown, now: Date = new Date()): Ca
     .map(bookingWindow)
     .filter((w): w is { date: string; s: number; e: number } => !!w);
   const givenUp = (id: string) => !!id && list.some((r) => r.repostedFrom === id
-    && ((r.status === 'cancelled' && r.cancelledBy === 'client') || !!r.replacedBy));
+    && r.status === 'cancelled' && r.cancelledBy === 'client');
   const today = todayYmd(now);
   const out: CancelledWindow[] = [];
   for (const b of list) {

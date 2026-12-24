@@ -11,6 +11,11 @@ export interface ChatLine {
   otherUid: string;
   otherName: string;
   text: string;
+  /**
+   * A line nobody typed, about something the other side is told of anyway
+   * (lib/tellApproved): it rings nobody, and "new message" is not raised for it.
+   */
+  auto?: boolean;
 }
 
 /** What was kept in place of a name: lib/docShape drops them when a thread is read. */
@@ -42,7 +47,7 @@ export const newLineId = (): string => doc(collection(db, 'chats')).id;
  *
  * `gaveUp` is asked just before the write: the screen has said "not sent" by then.
  */
-export async function sendChatLine({ id, myUid, myName, otherUid, otherName, text }: ChatLine, gaveUp: () => boolean = () => false): Promise<void> {
+export async function sendChatLine({ id, myUid, myName, otherUid, otherName, text, auto = false }: ChatLine, gaveUp: () => boolean = () => false): Promise<void> {
   if (!id || !myUid || !otherUid || !text) throw new Error('sendChatLine: nobody to send to');
   const participants = [myUid, otherUid].sort();
   const chatId = participants.join('_');
@@ -67,8 +72,12 @@ export async function sendChatLine({ id, myUid, myName, otherUid, otherName, tex
       unreadBy: arrayUnion(otherUid),
       // A new message brings the thread back to both, also to who had hidden it.
       deletedFor: [],
+      // This very message's own time, not `true`: nothing ever set that back, and after
+      // one approval no later message in the chat popped up (review 20.12.2026).
+      // app/_layout, and the website, skip only the message it stamps.
+      ...(auto ? { lastMessageAuto: now } : {}),
     }, { merge: true });
     return true;
   });
-  if (last) void notify({ event: 'message', chatId });
+  if (last && !auto) void notify({ event: 'message', chatId });
 }

@@ -127,6 +127,9 @@ const SHARED_PAIRS = [
   // The client's banner: pay, rate, and their words (23.12.2026).
   ['lib/payWays.ts', 'src/lib/payWays.ts'],
   ['lib/jobBanner.ts', 'src/lib/jobBanner.ts'],
+  // The Bit line of a chat, and the photos of a job, read the same in both products (24.12.2026).
+  ['lib/bitLine.ts', 'src/lib/bitLine.ts'],
+  ['lib/jobPhotoRoom.ts', 'src/lib/jobPhotoRoom.ts'],
   ['lib/rateAsk.ts', 'src/lib/rateAsk.ts'],
   ['lib/settleWords.ts', 'src/lib/settleWords.ts'],
   ['lib/payForm.ts', 'src/lib/payForm.ts'],

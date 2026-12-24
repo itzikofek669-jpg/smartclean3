@@ -84,7 +84,7 @@ import {
   MAX_ADDRESSES, upsertAddress, placeSavedAddresses, type SavedAddress,
 } from '../lib/savedAddresses';
 import { resolvePhoto, chatImageUri } from '../lib/photos';
-import { BitCard, BIT_URL } from '../lib/BitCard';
+import { BitCard, useBitCards } from '../lib/BitCard';
 import { useAvatar } from '../lib/useAvatar';
 import { fetchPortfolio } from '../lib/portfolio';
 import { demoCleanersEnabled } from '../lib/demoMode';
@@ -183,10 +183,10 @@ import { voiceNoteSource } from '../lib/voiceNotes';
 import { useHoldToRecord } from '../lib/useHoldToRecord';
 import { voiceFileName } from '../lib/voiceFile';
 import { logError } from '../lib/logError';
-import { pendingExtension, bookingAmount, termsBeforeExtension, windowWithAskedHours } from '../lib/bookingAmount';
+import { pendingExtension, bookingAmount, jobTotal, termsBeforeExtension, windowWithAskedHours } from '../lib/bookingAmount';
 import { ExtensionAskSheet } from '../lib/JobExtensionUI';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
-import { statusLabel } from '../lib/statusPill';
+import { hoursOver, statusLabel } from '../lib/statusPill';
 import { StatePill } from '../lib/StatePill';
 import { threadNames } from '../lib/sendChatLine';
 import { topInset } from '../lib/topInset';
@@ -1332,6 +1332,9 @@ function DrawerMenu({ visible, onClose, onProfile, onLogout, onMessages, unread 
 }
 
 // ─── Reviews modal ────────────────────────────────────────────────────────────
+/** Her average as the website shows it: "4.7", "5" for a round one, and a dash with none. It read "4.666666666666667", or 0 (24.12.2026). */
+const shownRating = (c: any): string => (Number(c?.rating) > 0 ? Number(c.rating).toFixed(1).replace(/\.0$/, '') : '—');
+
 function ReviewsModal({ cleaner, visible, onClose }: any) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const { t } = useLanguage();
@@ -1370,9 +1373,9 @@ function ReviewsModal({ cleaner, visible, onClose }: any) {
         </View>
         <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
           <View style={s.ratingBigCard}>
-            <T style={s.ratingBigNum}>{cleaner.rating}</T>
+            <T style={s.ratingBigNum}>{shownRating(cleaner)}</T>
             <Stars rating={cleaner.rating} size={24} />
-            <T style={s.ratingBigCount}>{loadedReviews.length > 0 ? loadedReviews.length : cleaner.reviews} {t.reviewsSuffix}</T>
+            <T style={s.ratingBigCount}>{cleaner.reviews || loadedReviews.length} {t.reviewsSuffix}</T>
           </View>
           {reviewsToShow.length === 0 && (
             <T style={{ fontSize: 13, color: C.textSub, textAlign: 'center' }}>
@@ -1600,7 +1603,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
                 earned one. The rating, review count and price below say the same
                 thing with numbers the client can check. */}
             <View style={s.statsRow}>
-              <View style={s.statBox}><T style={s.statVal}>{cleaner.rating}</T><T style={s.statLabel}>{t.ratingLabel}</T></View>
+              <View style={s.statBox}><T style={s.statVal}>{shownRating(cleaner)}</T><T style={s.statLabel}>{t.ratingLabel}</T></View>
               <View style={s.statDivider} />
               <View style={s.statBox}><T style={s.statVal}>{cleaner.reviews}</T><T style={s.statLabel}>{t.reviewsSuffix}</T></View>
               <View style={s.statDivider} />
@@ -1715,7 +1718,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
           {!visitor && (
           <View style={s.profileSection} onLayout={e => { reviewsY.current = e.nativeEvent.layout.y; }}>
             <View style={{ flexDirection: 'row-reverse', justifyContent: 'center', alignItems: 'center', marginBottom: 12, gap: 10 }}>
-              <T style={s.profileSectionTitle}>{t.reviewsSuffix} ({loadedReviews.length > 0 ? loadedReviews.length : cleaner.reviews})</T>
+              <T style={s.profileSectionTitle}>{t.reviewsSuffix} ({cleaner.reviews || loadedReviews.length})</T>
             </View>
             <Stars rating={cleaner.rating} size={20} />
             {reviewsToShow.length === 0 && (
@@ -2398,7 +2401,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
         // "שדרות ירושלים 5, חריש" פורסם בירושלים, והמנקות בחריש לא ראו אותו.
         addrCity: cityFromAddress(city, CITY_COORDS),
         pricePerHour: budget,
-        total: budget * hours,
+        total: jobTotal(budget, hours),
         photos,
         // The notes, for the cleaners deciding whether to take it: the form tells
         // the client they are visible to all. A copy — the private half keeps its own.
@@ -2716,6 +2719,16 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
           ) : tried && !!missing && (
             <T style={{ color: '#B45309', fontSize: 13, fontWeight: '800', textAlign: 'center' }}>{missing}</T>
           )}
+          {/* What it comes to, as the urgent form says it: an hour's price and the hours
+              were chosen apart, and the sum was nowhere (24.12.2026). */}
+          {budget > 0 && (
+            <View style={{ backgroundColor: C.blueLight, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8, flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
+              <T style={{ fontSize: 14, color: '#0C447C' }}>{t.estimatedTotal}</T>
+              <T style={{ fontSize: 20, fontWeight: '900', color: C.blue }}>
+                ₪{jobTotal(budget, hours)}{isRecurring(jobRecurring) ? <T style={{ fontSize: 13, fontWeight: '700', color: C.blue }}>{` ${trNow('serPerVisit')}`}</T> : null}
+              </T>
+            </View>
+          )}
           <TouchableOpacity disabled={busy || photoBusy} onPress={pressPublish} style={{ ...BTN, backgroundColor: !busy && !photoBusy ? C.green : C.grayBorder }}>
             <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{busy ? '…' : editJob?.id ? `${(t as any).saveChangesBtn ?? 'שמור שינויים'}` : `${(t as any).postJobBtn ?? 'פרסם עבודה'}`}</T>
           </TouchableOpacity>
@@ -2937,6 +2950,12 @@ function InlineBookingChat({ open, onToggle, chatId, messages, text, onChangeTex
 // profile screen and readable by the web. See lib/savedAddresses.ts.
 
 // ─────────────────────────────────────────────────────────────────────────────
+/** The services a booking was for: the list, or on an older one the joined line. */
+const bookedTypes = (b: any): string[] => (Array.isArray(b?.serviceTypes) && b.serviceTypes.length
+  ? b.serviceTypes : String(b?.serviceType || '').split(' + ').filter(Boolean));
+/** What a booking form opens on: a regular cleaning when she offers it, else her first. */
+const firstType = (offered: string[]): string[] => (offered.length ? [offered.includes('ניקיון רגיל') ? 'ניקיון רגיל' : offered[0]] : []);
+
 function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData, presetSlot }: any) {
   const { t, lang, isRTL }  = useLanguage();
   const C = useAppColors();
@@ -3101,9 +3120,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   if (typesKey && typesFor !== typesKey) {
     setTypesFor(typesKey);
     const offered: string[] = Array.isArray(cleaner?.types) ? cleaner.types : [];
-    if (serviceTypes.length === 0 && offered.length > 0) {
-      setServiceTypes([offered.includes('ניקיון רגיל') ? 'ניקיון רגיל' : offered[0]]);
-    }
+    if (serviceTypes.length === 0 && offered.length > 0) setServiceTypes(firstType(offered));
   }
   // "Book again": the cleaning booked last time comes back chosen, as on the
   // website (BookingModal repeatOf) — only types this provider still offers, so
@@ -3111,11 +3128,10 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   // and the client had to pick it again.
   useEffect(() => {
     if (!prebookData) return;
-    const was: string[] = Array.isArray(prebookData.serviceTypes) && prebookData.serviceTypes.length
-      ? prebookData.serviceTypes
-      : String(prebookData.serviceType || '').split(' + ').filter(Boolean);
     const offered: string[] = Array.isArray(cleaner?.types) ? cleaner.types : [];
-    setServiceTypes(was.filter(tp => offered.includes(tp)));
+    const still = bookedTypes(prebookData).filter(tp => offered.includes(tp));
+    // None of them any more: as a new booking opens, and what is gone is named.
+    setServiceTypes(still.length ? still : firstType(offered));
     // And as many hours as last time (the website: repeatOf.hours), when the
     // picker offers that number (whole hours, 1–12). As first agreed: time a
     // provider asked for on the day (an extension) was for that visit only,
@@ -3123,8 +3139,10 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     const h = Number(prebookData.origHours ?? prebookData.hours);
     if (Number.isInteger(h) && h >= 1 && h <= 12) setPickedHours(h);
   }, [prebookData, cleaner?.types]);
+  // Booked last time and no longer offered: named under the services, as on the website (24.12.2026).
+  const goneSince = prebookData && Array.isArray(cleaner?.types) ? bookedTypes(prebookData).filter(tp => !cleaner.types.includes(tp)) : [];
   const [showSuccess,   setShowSuccess]   = useState(false);
-  const [bookedDetails, setBookedDetails] = useState<{ name: string; hours: number; total: number; cleanerUid: string; startTime: string; dateStr: string; address: string } | null>(null);
+  const [bookedDetails, setBookedDetails] = useState<{ name: string; hours: number; total: number; cleanerUid: string; startTime: string; dateStr: string; address: string; perVisit: boolean } | null>(null);
   const [showWaiting,   setShowWaiting]   = useState(false);
   // From the press until the server has the booking (24.12.2026): 'sending',
   // then 'slow' with no answer in 15 seconds. The screen said "sent" before
@@ -3353,7 +3371,10 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     : 0;
   // She has set no price for what was chosen: nothing to book at (lib/providerPrice).
   const noPrice = !!cleaner && effectivePrice <= 0;
-  const total   = effectivePrice * hours;
+  // With no service chosen there is no price either, and that is what is said: "the
+  // provider has not set a price" came up about one who has (24.12.2026).
+  const noService = serviceTypes.length === 0 && (cleaner?.types?.length ?? 0) > 0;
+  const total   = jobTotal(effectivePrice, hours);
   const LOCALE_MAP: Record<string, string> = { he: 'he-IL', en: 'en-GB', ru: 'ru-RU', ar: 'ar-u-nu-latn', fr: 'fr-FR', hi: 'hi-IN', uk: 'uk-UA' };
   const fmtDate = (d: Date) => d.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\u200F/g, '');
 
@@ -3363,6 +3384,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       if (unsentRef.current) Alert.alert('', trNow(unsentRef.current === 'slow' ? 'bookNoNet' : 'bookStillSending'));
       return;
     }
+    if (noService) return Alert.alert('', trNow('pickServiceHint'));
     if (noPrice) return Alert.alert('', trNow('noPriceCantBook'));
     // אותה בדיקה לכתובת שנערכה ולכתובת שמורה (lib/addressLine addressGap): רחוב,
     // מספר, עיר, ובבניין גם קומה ודירה. שמורה שחסר בה פרט נפתחת לעריכה, עם הסבר.
@@ -3501,7 +3523,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     const stM = startHour % 1 === 0.5 ? '30' : '00';
     const startTimeStr = `${stH}:${stM}`;
     const dateStr = bookingDate.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { weekday: 'short', day: 'numeric', month: 'numeric' }).replace(/\u200F/g, '');
-    setBookedDetails({ name: cleaner.name, hours, total, cleanerUid, startTime: startTimeStr, dateStr, address });
+    setBookedDetails({ name: cleaner.name, hours, total, cleanerUid, startTime: startTimeStr, dateStr, address, perVisit: isRecurring(recurring) });
     const run = ++sendRun.current;
     let sent = false;
     let unsentId = '';
@@ -3639,28 +3661,6 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       // lastBusySlotsRef במאזין ההזמנות של המנקה.
       // ההתראה למנקה — דרך שרת ההתראות (lib/notify), שקורא את ההזמנה עצמה.
       void notify({ event: 'new_booking', bookingId: bookingRef.id });
-      // ── Bit payment message in chat ────────────────────────────────────
-      if (payment === 'bit') {
-        try {
-          const bitChatId = [clientUid, cleaner.uid || cleaner.id].sort().join('_');
-          await addDoc(collection(db, 'chats', bitChatId, 'messages'), {
-            type: 'bit_payment',
-            amount: total,
-            bitLink: BIT_URL,
-            senderUid: clientUid,
-            fromUid: clientUid,
-            from: 'client',
-            createdAt: new Date().toISOString(),
-            bookingId: bookingRef.id,
-          });
-          await setDoc(doc(db, 'chats', bitChatId), {
-            participants: [clientUid, cleaner.uid || cleaner.id],
-            // No words: the preview and its push reach a reader of any language (audit 22.11.2026).
-            lastMessage: `Bit ₪${total}`,
-            lastMessageAt: new Date().toISOString(),
-          }, { merge: true });
-        } catch (err) { logError('home:write', err); }
-      }
       // ── The day-before local reminder ───────────────────────────────────
       // Only the permission here: it is set once the provider approves, and
       // follows the booking from then on (lib/dayBeforeReminder, app/_layout.tsx sync).
@@ -3917,7 +3917,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               <View style={{ height: 1, backgroundColor: C.blueLight }} />
               <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
                 <T style={{ color: '#6B7280', fontSize: 13 }}>{t.totalLabel}</T>
-                <T style={{ fontWeight: '900', color: C.blue, fontSize: 17 }}>₪{bookedDetails.total}</T>
+                <T style={{ fontWeight: '900', color: C.blue, fontSize: 17 }}>₪{bookedDetails.total}{bookedDetails.perVisit ? ` ${trNow('serPerVisit')}` : ''}</T>
               </View>
               <View style={{ height: 1, backgroundColor: C.blueLight }} />
               <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
@@ -4017,7 +4017,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               <View style={{ height: 1, backgroundColor: '#D1FAE5' }} />
               <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
                 <T style={{ fontSize: 13, color: '#6B7280' }}>{t.totalLabel}</T>
-                <T style={{ fontSize: 17, fontWeight: '900', color: '#059669' }}>₪{bookedDetails.total}</T>
+                <T style={{ fontSize: 17, fontWeight: '900', color: '#059669' }}>₪{bookedDetails.total}{bookedDetails.perVisit ? ` ${trNow('serPerVisit')}` : ''}</T>
               </View>
             </View>
 
@@ -4104,7 +4104,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                   whole line read right to left — "hr/₪90 · שם". */}
               {isRtlNow() ? '' : '‎'}{cleaner.name}{isRtlNow() ? '' : '‎'} · {noPrice ? '—' : `₪${effectivePrice}${t.perHour}`}
             </T>
-            {noPrice && (
+            {noPrice && !noService && (
               <T style={{ fontSize: 13, lineHeight: 19, color: '#92400E', backgroundColor: '#FEF3C7', borderRadius: 10, padding: 10, textAlign: 'right', overflow: 'hidden' }}>
                 {trNow('noPriceCantBook')}
               </T>
@@ -4126,6 +4126,12 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                     );
                   })}
                 </View>
+                {noService && <T style={{ fontSize: 13, fontWeight: '700', color: '#DC2626', textAlign: 'right' }}>{trNow('pickServiceHint')}</T>}
+                {goneSince.length > 0 && (
+                  <T style={{ fontSize: 12.5, color: C.textSub, textAlign: 'right' }}>
+                    {trNow('rebookServiceChanged', { svc: goneSince.map((tp) => stripEmoji(t.types[tp] || tp)).join(' + ') })}
+                  </T>
+                )}
               </View>
             )}
 
@@ -4371,7 +4377,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               </View>
               <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', borderTopWidth: 1, borderStyle: 'dashed', borderTopColor: C.blueBorder, paddingTop: 8, marginTop: 2 }}>
                 <T style={{ fontSize: 16, fontWeight: '900', color: C.blue }}>{(t as any).totalSummaryLabel ?? 'סה״כ'}</T>
-                <T style={{ fontSize: 16, fontWeight: '900', color: C.blue }}>{noPrice ? '—' : `₪${total}`}</T>
+                <T style={{ fontSize: 16, fontWeight: '900', color: C.blue }}>{noPrice ? '—' : `₪${total}${isRecurring(recurring) ? ` ${trNow('serPerVisit')}` : ''}`}</T>
               </View>
               <T style={{ fontSize: 13.5, fontWeight: '700', color: C.textDark, textAlign: 'center', lineHeight: 19, marginTop: 4 }}>{(t as any).priceByBookedHours ?? 'המחיר לפי השעות שהוזמנו — גם אם הניקיון מסתיים מוקדם.'}</T>
             </View>
@@ -4426,6 +4432,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
     ? [clientUid, cleaner.uid || cleaner.id].sort().join('_')
     : '';
   const messages = loaded.chatId === chatId ? loaded.list : NO_MESSAGES;
+  const bits = useBitCards(messages, setNote);
   const stick = useStickToEnd(scrollRef, `${chatId}:${messages.length}`);
   // The line belongs to the partner on screen: what was typed to one was still
   // there with the next. Adjusted during render, as the clock of the booking form.
@@ -4622,18 +4629,18 @@ function ChatModal({ cleaner, visible, onClose }: any) {
         </View>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
           <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 8 }} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" {...stick}>
-            {messages.length === 0 && (
+            {bits.rows.length === 0 && (
               <View style={{ alignItems: 'flex-start' }}>
                 <View style={[s.bubble, s.bubbleCleaner]}>
                   <T style={{ color: C.white, fontSize: 14 }}>{t.greetingPrefix}{cleaner.name}{t.greetingSuffix}</T>
                 </View>
               </View>
             )}
-            {messages.map((m, i) => {
+            {bits.rows.map((m, i) => {
               if (m.type === 'bit_payment') {
                 return (
                   <View key={m.id} style={{ alignItems: m.fromUid === clientUid ? 'flex-end' : 'flex-start' }}>
-                    <BitCard m={m} mine={m.fromUid === clientUid} onNote={setNote} />
+                    <BitCard m={m} job={bits.jobOf(m)} onPay={m.fromUid === clientUid ? bits.pay : undefined} />
                   </View>
                 );
               }
@@ -4677,7 +4684,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
                   <View style={[s.bubble, m.fromUid === clientUid ? s.bubbleClient : s.bubbleCleaner]}>
                     {m.fromUid === clientUid
                       ? <T style={{ color: C.textDark, fontSize: 14 }}>{m.text}</T>
-                      : <IncomingText chatId={chatId} messageId={m.id} text={m.text} recent={i >= messages.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} />}
+                      : <IncomingText chatId={chatId} messageId={m.id} text={m.text} recent={i >= bits.rows.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} />}
                   </View>
                   <ChatWaiting pending={m.fromUid === clientUid && m.pending} createdAt={m.createdAt} />
                 </View>
@@ -4697,6 +4704,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
             </View>
           </View>
         </KeyboardAvoidingView>
+        {bits.sheet}
         <NoteToast text={note} onGone={() => setNote('')} />
 
         {/* מציג תמונה במסך מלא */}
@@ -4989,6 +4997,7 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
 
   const pastBookings = rebookableBookings(myBookings, hiddenIds);
+  const now = new Date(useNow());
 
   // The banner stood on a stored flag, so this screen could open before the lists
   // had arrived. Since 22.12.2026 it shows only once the bookings have loaded and
@@ -5075,7 +5084,7 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
                     <View style={{ flexDirection: row, flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                       <T style={{ fontSize: 16, fontWeight: '900', color: C.textDark, flexGrow: 1, flexShrink: 1, flexBasis: 100, textAlign: align }}>{b.cleanerName || t.cleanerLabel}</T>
                       <View style={{ flexDirection: row, alignItems: 'center', gap: 8 }}>
-                        <StatePill status={b.status} words={statusLabel(b.status, t)} />
+                        <StatePill status={b.status} words={hoursOver(b, now) ? settleWords(trLang()).over : statusLabel(b.status, t)} said={hoursOver(b, now)} />
                         {/* "Remove from the list", in the ordinary colours: in red it said "delete" about
                             a cleaning still ahead, which stayed booked (24.12.2026). */}
                         <TouchableOpacity
@@ -5633,8 +5642,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // a Hebrew name turned the English line round — "08:00 · 13/11 · דנה for
     // ניקיון רגיל".
     const ltrMark = isRtlNow() ? '' : '‎';
-    const svcKey = String(b.serviceType || '').split(' + ')[0];
-    const svcShown = svcKey ? String(tt.types?.[svcKey] || svcKey).replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, '').trim() : '';
+    // Every service of the job, as its card names them (24.12.2026).
+    const svcShown = (Array.isArray(b.serviceTypes) && b.serviceTypes.length ? b.serviceTypes : String(b.serviceType || '').split(' + ').filter(Boolean))
+      .map((k: string) => String(tt.types?.[k] || k).replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, '').trim()).join(' + ');
     const what = ltrMark + String(tt.endPopupJob ?? '{service} אצל {client} · {when}')
       .replace('{service}', svcShown || (tt.cleaningWord ?? 'ניקיון'))
       .replace('{client}', (b.clientName || (tt.clientWord ?? 'לקוח')) + ltrMark)
@@ -6623,7 +6633,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         paymentMethod: urgentPayment,
         maxPrice: urgentMaxPrice,
         pricePerHour: urgentMaxPrice,
-        total: urgentHours * urgentMaxPrice,
+        total: jobTotal(urgentMaxPrice, urgentHours),
         // On the broadcast itself, like a board job's photos: the cleaner decides
         // from them before taking it. Compressed in lib/JobPhotos.
         photos: urgentPhotos,
@@ -10680,7 +10690,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               const svc = svcKeys2.map((st: string) => t.types[st] || st).filter(Boolean).join(', ');
               const payMap: Record<string, string> = { cash: t.payCash || 'מזומן', bit: t.payBit || 'Bit', paybox: (t as any).payPaybox || 'Paybox', bank: t.payBank || 'העברה בנקאית', card: t.payCard || 'כרטיס', kochavit: (t as any).payKochavit || 'כוכבית' };
               const pay = payMap[b.payment] || b.payment || '';
-              const amount = b.total ?? (b.pricePerHour && b.hours ? b.pricePerHour * b.hours : null);
+              const amount = b.total ?? (b.pricePerHour && b.hours ? jobTotal(b.pricePerHour, b.hours) : null);
               return (
                 <View style={{ marginBottom: 18, gap: 5 }}>
                   {!!b.clientName && <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, textAlign: 'right' }}>{b.clientName}</T>}
@@ -11250,7 +11260,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               )}
               <View style={{ backgroundColor: '#EDE9FE', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 7, flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
                 <T style={{ fontSize: 13, color: '#5B21B6' }}>{t.estimatedTotal}</T>
-                <T style={{ fontSize: 17, fontWeight: '900', color: '#7C3AED' }}>₪{urgentHours * urgentMaxPrice}</T>
+                <T style={{ fontSize: 17, fontWeight: '900', color: '#7C3AED' }}>₪{jobTotal(urgentMaxPrice, urgentHours)}</T>
               </View>
               <TouchableOpacity
                 style={{ ...BTN, backgroundColor: (urgentSending || urgentPhotoBusy) ? '#94A3B8' : '#7C3AED', elevation: 4, shadowColor: '#7C3AED', shadowOpacity: 0.4, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } }}
