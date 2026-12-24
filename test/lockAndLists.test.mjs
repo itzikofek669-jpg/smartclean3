@@ -190,3 +190,49 @@ test('a count of an account\'s bookings says it is of the last 300 once the list
 test('discount codes are not in the admin screen, and nothing reads or writes them', () => {
   assert.doesNotMatch(read('app/admin.tsx'), /promo|קוד הנחה|קודי הנחה/i);
 });
+
+test('the oldest app allowed: nothing is saved before what is stored was read, and taking it off is asked about', async () => {
+  let stored = { minAndroidBuild: 1237, updateUrl: 'https://a.b/c' }; let up = false;
+  const wrote = []; const asked = [];
+  const open = () => mount((hooks) => loadLib('lib/AppVersionAdmin.tsx', {
+    react: { __esModule: true, default: {}, ...hooks },
+    'react-native': parts({ Alert: { alert: (...a) => asked.push(a) }, Platform: { OS: 'ios' } }),
+    'firebase/firestore': {
+      doc: () => 'settings/appVersion', setDoc: async (_r, d) => { wrote.push(d); },
+      // From the server alone: the device's own copy of nothing is not an answer.
+      getDocFromServer: async () => { if (!up) throw new Error('offline'); return { data: () => stored }; },
+    },
+    'expo-application': {}, './firebase': { db: {} }, './LanguageContext': { T: 'T' }, './DirTextInput': { __esModule: true, default: 'TextInput' },
+    './within': { within: (_ms, work) => work }, './statusChange': { SAVE_WAIT_MS: 15000 },
+  }).default, { s: {}, C: {} });
+  const field = (rig) => rig.all().find((e) => e.type === 'TextInput').props;
+  let rig = open();
+  await rig.answered(); await rig.answered();
+  assert.ok(rig.says('מה ששמור לא נטען, ולכן אי אפשר לשמור כאן כרגע.'), rig.texts().join(' | '));
+  assert.deepEqual([rig.button('שמירה').props.disabled, field(rig).editable], [true, false]);
+  rig.button('שמירה').props.onPress();
+  assert.deepEqual([wrote, asked], [[], []]);
+  // Read again, and it is as stored.
+  up = true;
+  rig.press('נסה שוב'); await rig.answered(); await rig.answered();
+  assert.deepEqual([field(rig).value, rig.button('שמירה').props.disabled, rig.button('נסה שוב')], ['1237', false, undefined]);
+  // Emptied, or lowered: asked first, with the number that goes.
+  for (const [typed, says, min] of [['', 'אף גרסה לא תיחסם', undefined], ['1200', 'ייחסמו רק גרסאות ישנות מ-1200', 1200]]) {
+    asked.length = 0; wrote.length = 0;
+    field(rig).onChangeText(typed); rig.draw();
+    rig.press('שמירה');
+    assert.deepEqual(wrote, []);
+    assert.ok(asked[0][1].startsWith('עכשיו נחסמות גרסאות ישנות מ-1237.') && asked[0][1].includes(says), asked[0][1]);
+    asked[0][2][1].onPress(); await rig.answered(); await rig.answered();
+    assert.deepEqual(wrote.map((d) => [d.minAndroidBuild, d.updateUrl]), [[min, 'https://a.b/c']]);
+    // Back up: today's own question.
+    field(rig).onChangeText('1237'); rig.draw(); rig.press('שמירה');
+    assert.match(asked[1][1], /^כל אנדרואיד עם בילד נמוך מ-1237/);
+    asked[1][2][1].onPress(); await rig.answered(); await rig.answered();
+  }
+  // Nothing was ever set: an empty form is saved without a question, as before.
+  stored = undefined; asked.length = 0; wrote.length = 0;
+  rig = open(); await rig.answered(); await rig.answered();
+  rig.press('שמירה'); await rig.answered();
+  assert.deepEqual([asked, wrote.map((d) => Object.keys(d))], [[], [['updatedAt']]]);
+});
