@@ -1,5 +1,11 @@
 import { townInHebrew } from '../lib/cityNames';
-import { ChatWaiting, hasNewFromThem } from '../lib/ChatWaiting';
+import { ChatWaiting } from '../lib/ChatWaiting';
+import { ChatTime, CHAT_TIME_ON_COLOR } from '../lib/ChatTime';
+import { ChatPhotoViewer } from '../lib/ChatPhotoViewer';
+import { ListNotLoaded } from '../lib/ListNotLoaded';
+import { useChatMessages } from '../lib/useChatMessages';
+import { useVoicePlayer } from '../lib/useVoicePlayer';
+import { onCloseChats } from '../lib/openChat';
 import { changeBooking, toStatus } from '../lib/bookingChange';
 import { BookingMovedError, SAVE_WAIT_MS, notSavedText } from '../lib/statusChange';
 import { within } from '../lib/within';
@@ -21,7 +27,7 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import DateTimePicker from '@react-native-community/datetimepicker';
 import {
   View, Text, StyleSheet, ScrollView, FlatList, TouchableOpacity,
-  StatusBar, ActivityIndicator, Alert, AppState, Modal, Share, Linking,
+  StatusBar, ActivityIndicator, Alert, Modal, Share, Linking,
    KeyboardAvoidingView, Platform, BackHandler, Keyboard,
 } from 'react-native';
 import TextInput from '../lib/DirTextInput';
@@ -32,7 +38,7 @@ import { useRouter, useLocalSearchParams, useIsFocused } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   doc, getDoc, getDocFromServer, setDoc, updateDoc, addDoc, deleteDoc, deleteField,
-  collection, query, where, getDocs, orderBy, arrayRemove, arrayUnion, onSnapshot, runTransaction, writeBatch,
+  collection, query, where, getDocs, arrayRemove, arrayUnion, onSnapshot, runTransaction, writeBatch,
 } from 'firebase/firestore';
 import { pushTokenRef } from '../lib/pushTokenStore';
 import { turnPushOn, pushPermission } from '../lib/pushSwitch';
@@ -61,12 +67,7 @@ import {
   LANGUAGE_CODES, LANGUAGE_FLAGS, normalizeLanguages, workingHoursVerdict,
 } from '../lib/cleanerTraits';
 import { setActiveChat, getActiveChat } from '../lib/chatPresence';
-import { voiceNoteSource } from '../lib/voiceNotes';
 import { useHoldToRecord } from '../lib/useHoldToRecord';
-import { voiceFileName } from '../lib/voiceFile';
-import * as FileSystem from 'expo-file-system/legacy';
-// expo-audio — הקלטה והשמעה של הודעות קוליות (SDK 54, מחליף את expo-av)
-import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
 import { bookingTabs, unansweredPast } from '../lib/bookingTabs';
 import { underWayNow, notOverYet, dayNotYet, pressedEarly, stampEarly, canRateNow, jobOver } from '../lib/bookingSlot';
@@ -893,60 +894,6 @@ export default function ProfileScreen() {
   const bookingsOnly = section === 'active' || section === 'history';
 
   // Pending booking confirmation modal (pendingConfirmBooking הוכרז למעלה, לפני האפקטים שמשתמשים בו)
-  const [confirmedBookingView,  setConfirmedBookingView]  = useState<any>(null);
-  const [confirmChatMsgs,       setConfirmChatMsgs]       = useState<any[]>([]);
-  const [confirmChatInput,      setConfirmChatInput]      = useState('');
-  const confirmChatScrollRef = useRef<FlatList>(null);
-  const confirmChatUnsubRef  = useRef<(() => void) | null>(null);
-
-  // צ'אט במסך הזמנה מאושרת
-  useEffect(() => {
-    if (confirmChatUnsubRef.current) { confirmChatUnsubRef.current(); confirmChatUnsubRef.current = null; }
-    if (!confirmedBookingView) { setConfirmChatMsgs([]); return; }
-    const myUid = uid;
-    const clientUid = confirmedBookingView.clientUid;
-    if (!myUid || !clientUid) return;
-    const chatId = [myUid, clientUid].sort().join('_');
-    const q = query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc'));
-    confirmChatUnsubRef.current = onSnapshot(q, snap => {
-      const msgs = snap.docs.map(d => ({ ...d.data(), id: d.id }));
-      setConfirmChatMsgs(msgs);
-      setTimeout(() => confirmChatScrollRef.current?.scrollToEnd({ animated: true }), 80);
-    }, () => {});
-    return () => { if (confirmChatUnsubRef.current) confirmChatUnsubRef.current(); };
-  }, [confirmedBookingView]);
-
-  const sendConfirmChat = async () => {
-    const msg = confirmChatInput.trim();
-    if (!msg || !confirmedBookingView) return;
-    const myUid = uid;
-    const clientUid = confirmedBookingView.clientUid;
-    const chatId = [myUid, clientUid].sort().join('_');
-    setConfirmChatInput('');
-    try {
-      await addDoc(collection(db, 'chats', chatId, 'messages'), {
-        text: msg, from: 'cleaner', fromUid: myUid,
-        createdAt: new Date().toISOString(),
-      });
-      // As every other send: sorted participants, the unread mark added rather
-      // than replacing the list, un-hidden for a client who had hidden the
-      // thread, and a push. Without the push "I'm 10 minutes late" from this
-      // screen reached nobody (review 20.12.2026).
-      await setDoc(doc(db, 'chats', chatId), {
-        participants: [myUid, clientUid].sort(),
-        lastMessage: msg, lastMessageAt: new Date().toISOString(),
-        lastSenderUid: myUid,
-        unreadBy: arrayUnion(clientUid), deletedFor: [],
-      }, { merge: true });
-      void notify({ event: 'message', chatId });
-    } catch (err) {
-      // Not sent: the text comes back and she is told, as in messages.tsx.
-      logError('profile:write', err);
-      setConfirmChatInput(msg);
-      Alert.alert('', trNow(notSavedText(err) || 'msgNotSent'));
-    }
-  };
-
 
   // ── מצב מקלדת (כדי לצמצם רווח מתחת לכפתורים כשהמקלדת פתוחה) ──
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -957,10 +904,12 @@ export default function ProfileScreen() {
   }, []);
 
   // ── צ'אט לפני אישור הזמנה ──
+  const pendingChatScrollRef   = useRef<FlatList>(null);
+  const pendingChatId = uid && pendingConfirmBooking?.clientUid ? [uid, pendingConfirmBooking.clientUid].sort().join('_') : '';
+  const pendingChat = useChatMessages(pendingChatId, () => { setTimeout(() => toEnd(pendingChatScrollRef.current), 80); });
   // With the client they came from: the next waiting booking opened on the
   // last client's messages for a moment, under its own chat id.
-  const [pendingChat,          setPendingChat]          = useState<{ clientUid: string; list: any[] }>({ clientUid: '', list: NO_MESSAGES });
-  const pendingChatMsgs = pendingChat.clientUid === (pendingConfirmBooking?.clientUid ?? '') ? pendingChat.list : NO_MESSAGES;
+  const pendingChatMsgs = pendingChat.shownId === pendingChatId ? pendingChat.messages : NO_MESSAGES;
   // What is being typed belongs to the client on screen: with the next one the
   // line is empty (24.12.2026). The same in the chat below.
   const [pendingDraft,         setPendingDraft]          = useState({ to: '', text: '' });
@@ -972,16 +921,12 @@ export default function ProfileScreen() {
   const [pendingPickerDate,    setPendingPickerDate]     = useState(new Date());
   const [showDatePicker,       setShowDatePicker]        = useState(false);
   const [showTimePicker,       setShowTimePicker]        = useState(false);
-  const pendingChatScrollRef   = useRef<FlatList>(null);
-  const pendingChatUnsubRef    = useRef<(() => void) | null>(null);
   const pendingStick = useStickToEnd(pendingChatScrollRef, `${pendingConfirmBooking?.clientUid ?? ''}:${pendingChatMsgs.length}`);
 
   useEffect(() => {
-    if (pendingChatUnsubRef.current) { pendingChatUnsubRef.current(); pendingChatUnsubRef.current = null; }
-    if (!pendingConfirmBooking) { setPendingChat({ clientUid: '', list: NO_MESSAGES }); setShowPendingTimeChange(false); return; }
+    if (!pendingConfirmBooking) { setShowPendingTimeChange(false); return; }
     const clientUid = pendingConfirmBooking.clientUid;
     if (!uid || !clientUid) return;
-    const chatId = [uid, clientUid].sort().join('_');
     // point the shared image/voice senders at this client so the modal's
     // 📷/🎤 buttons write to the same chat
     // A chat left open under this screen closes. It used to stay, quietly
@@ -990,16 +935,6 @@ export default function ProfileScreen() {
     setChatOpen(false);
     setChatClientUid(clientUid);
     setChatClientName(pendingConfirmBooking.clientName || '');
-    const q = query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc'));
-    let had = 0;
-    pendingChatUnsubRef.current = onSnapshot(q, { includeMetadataChanges: true }, snap => {
-      const msgs = snap.docs.map(d => ({ ...d.data(), id: d.id, pending: d.metadata.hasPendingWrites }));
-      setPendingChat({ clientUid, list: msgs });
-      // An answer that only says "it was sent" moves nothing (lib/ChatWaiting).
-      if (msgs.length > had) setTimeout(() => toEnd(pendingChatScrollRef.current), 80);
-      had = msgs.length;
-    }, () => {});
-    return () => { if (pendingChatUnsubRef.current) pendingChatUnsubRef.current(); };
   }, [pendingConfirmBooking]);
 
   const sendPendingChat = async (overrideText?: string) => {
@@ -1112,18 +1047,28 @@ export default function ProfileScreen() {
   const [chatClientUid, setChatClientUid] = useState('');
   // Her client's own name, '' when he has none: what is here is written into the shared thread.
   const [chatClientName,setChatClientName]= useState('');
-  const [chatMessages,  setChatMessages]  = useState<any[]>([]);
   const [chatDraft,     setChatDraft]     = useState({ to: '', text: '' });
   const chatInput = chatDraft.to === chatClientUid ? chatDraft.text : '';
   const setChatInput = (text: string) => setChatDraft({ to: chatClientUid, text });
   const [chatOpen,      setChatOpen]      = useState(false);
   const chatScrollRef = useRef<ScrollView>(null);
+  const clientChatId = uid && chatClientUid ? [uid, chatClientUid].sort().join('_') : '';
+  const clientChat = useChatMessages(chatOpen ? clientChatId : '',
+    () => { setTimeout(() => chatScrollRef.current?.scrollToEnd({ animated: true }), 100); });
+  const chatMessages = clientChat.shownId === clientChatId ? clientChat.messages : NO_MESSAGES;
   const chatStick = useStickToEnd(chatScrollRef, `${chatClientUid}:${chatMessages.length}`);
-  const chatUnsubRef  = useRef<(() => void) | null>(null);
-  // Voice recording (cleaner chat)
-  const [chatPlayingId,    setChatPlayingId]    = useState<string | null>(null);
+  // One player and one photo for the two windows that have a chat: the approval
+  // window and the chat with a client. Both end with the window.
+  const chatShown = pendingChatId || (chatOpen ? clientChatId : '');
+  const { playingId: chatPlayingId, play: playCleanerAudio } = useVoicePlayer(chatShown);
   const [chatViewerUri,    setChatViewerUri]    = useState<string | null>(null);
-  const chatSoundRef = useRef<any>(null);
+  useEffect(() => {
+    if (!chatShown) return;
+    // A push of another chat was tapped: these windows go first (lib/openChat).
+    // The booking keeps waiting in the list, as when it is closed by hand.
+    const off = onCloseChats(() => { setPendingConfirmBooking(null); setChatOpen(false); return true; });
+    return () => { off(); setChatViewerUri(null); };
+  }, [chatShown]);
 
   // Photo viewer
   const [photoViewerUris, setPhotoViewerUris] = useState<string[]>([]);
@@ -2135,35 +2080,12 @@ export default function ProfileScreen() {
   };
 
   // ─── Cleaner: open chat with client ─────────────────────────────────────────
-  // ה-subscription מנוהל ב-useEffect למטה — openCleanerChat רק מגדיר state
+  // The messages come by themselves with the state (useChatMessages above).
   const openCleanerChat = (b: any) => {
-    setChatMessages([]);
     setChatClientUid(b.clientUid);
     setChatClientName(b.clientName || '');
     setChatOpen(true);
   };
-
-  // subscription אוטומטי — מופעל בכל פעם שנפתח צ'אט (גם מ-confirmedBookingView)
-  useEffect(() => {
-    if (!chatOpen || !chatClientUid || !uid) return;
-    if (chatUnsubRef.current) chatUnsubRef.current();
-    const chatId = [uid, chatClientUid].sort().join('_');
-    // סמן כנקרא — הסר uid מ-unreadBy
-    const markRead = () => { updateDoc(doc(db, 'chats', chatId), { unreadBy: arrayRemove(uid) }).catch(() => {}); };
-    markRead();
-    const q = query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc'));
-    let had = 0;
-    chatUnsubRef.current = onSnapshot(q, { includeMetadataChanges: true }, snap => {
-      const msgs = snap.docs.map(d => ({ ...d.data(), id: d.id, pending: d.metadata.hasPendingWrites }));
-      setChatMessages(msgs);
-      // Read while on screen, with the app in front (the mark above is of the
-      // opening only). An answer that only says "it was sent" does nothing.
-      if (had > 0 && hasNewFromThem(snap, uid) && AppState.currentState === 'active') markRead();
-      if (msgs.length > had) setTimeout(() => chatScrollRef.current?.scrollToEnd({ animated: true }), 100);
-      had = msgs.length;
-    }, () => {});
-    return () => { if (chatUnsubRef.current) { chatUnsubRef.current(); chatUnsubRef.current = null; } };
-  }, [chatOpen, chatClientUid]);
 
   // The chat on screen — a booking's approval screen first, else the open chat
   // — so neither a popup nor a push comes for a message she is looking at. Set
@@ -2288,48 +2210,6 @@ export default function ProfileScreen() {
   };
   const cleanerVoice = useHoldToRecord(sendCleanerVoice, 'profile:chat',
     chatOpen ? `chat:${chatClientUid}` : pendingConfirmBooking ? `confirm:${pendingConfirmBooking.id}` : '');
-
-  // Takes the whole message: notes are inline now, but a few old ones may still
-  // carry a Storage URL. voiceNoteSource picks whichever is there.
-  const playCleanerAudio = async (m: { audioBase64?: string; audioUrl?: string }, msgId: string) => {
-    const src = voiceNoteSource(m);
-    if (!src) return;
-    if (chatSoundRef.current) {
-      try { chatSoundRef.current.remove(); } catch (_) {}
-      chatSoundRef.current = null;
-    }
-    if (chatPlayingId === msgId) { setChatPlayingId(null); return; }
-    try {
-      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
-      let playSrc = src;
-      // data URI → write to a temp file; Android's player is unreliable with
-      // inline data URIs. Same approach as app/messages.tsx.
-      if (src.startsWith('data:')) {
-        const base64 = src.substring(src.indexOf(',') + 1);
-        const path = (FileSystem.cacheDirectory || '') + voiceFileName(src, msgId);
-        await FileSystem.writeAsStringAsync(path, base64, { encoding: 'base64' as any });
-        playSrc = path;
-      }
-      const player = createAudioPlayer({ uri: playSrc });
-      chatSoundRef.current = player;
-      setChatPlayingId(msgId);
-      let started = false;
-      const startPlayback = () => {
-        if (started || !player.isLoaded) return;
-        started = true;
-        try { player.volume = 1.0; player.play(); } catch (_) {}
-      };
-      player.addListener('playbackStatusUpdate', (status: any) => {
-        if (status?.isLoaded) startPlayback();
-        if (status?.didJustFinish) {
-          setChatPlayingId(null);
-          try { player.remove(); } catch (_) {}
-          chatSoundRef.current = null;
-        }
-      });
-      startPlayback();
-    } catch (_) { Alert.alert(t.error, t.audioPlayError); }
-  };
 
   // ─── Cleaner: start cleaning ─────────────────────────────────────────────────
   const handleStartCleaning = async (b: any) => {
@@ -3067,7 +2947,7 @@ export default function ProfileScreen() {
   // the chat by then. It waits for every other window of the screen, and for the screen
   // itself, as they wait for it (askGone; lib/useGone).
   const askMay = useGone(!isFocused || askAside || editOpening || editOpen || chatOpen || a11yOpen || photoViewerOpen
-    || insuranceOpen || reportOpen || !!chatViewerUri || !!pendingConfirmBooking || !!confirmedBookingView
+    || insuranceOpen || reportOpen || !!chatViewerUri || !!pendingConfirmBooking
     || !!activeBookingDetail || !!payTarget || !!rateTarget || !!rebookOffer);
 
   // מגיעים מהתפריט הצדדי: ישר ללשוניות, לא לראש הפרופיל. פעם אחת, כי מעבר בין
@@ -3883,7 +3763,8 @@ export default function ProfileScreen() {
                   keyboardDismissMode="on-drag"
                   keyboardShouldPersistTaps="handled"
                   {...pendingStick}
-                  ListEmptyComponent={
+                  ListEmptyComponent={pendingChat.load === 'failed' ? <ListNotLoaded onAgain={pendingChat.again} />
+                    : pendingChat.load === 'wait' ? <ActivityIndicator color={C.blue} style={{ marginTop: 20 }} /> :
                     <View style={{ alignItems: 'center', paddingVertical: 20, gap: 6 }}>
                       <T style={{ fontSize: 12, color: C.textSub, textAlign: 'center' }}>{t.msgBeforeApproval}</T>
                     </View>
@@ -3892,7 +3773,6 @@ export default function ProfileScreen() {
                     // identify "mine" by sender uid so it stays in sync with the
                     // main chat (which sends only fromUid, no `from` field)
                     const isMe = item.fromUid ? item.fromUid === uid : item.from === 'cleaner';
-                    const timeLabel = item.createdAt ? new Date(item.createdAt).toLocaleTimeString(LOCALE_MAP[lang] || 'he-IL', { hour: '2-digit', minute: '2-digit' }) : '';
                     // הודעה קולית
                     if (item.type === 'audio') {
                       const isPlaying = chatPlayingId === item.id;
@@ -3903,9 +3783,9 @@ export default function ProfileScreen() {
                             style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6, backgroundColor: isMe ? C.blue : C.white, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10, maxWidth: '80%', borderWidth: isMe ? 0 : 1, borderColor: C.blueBorder, elevation: 1 }}
                           >
                             <ChatPlayIcon playing={isPlaying} />
-                            <T style={{ color: isMe ? '#fff' : C.textDark, fontSize: 13 }}>{isPlaying ? t.recordingAudio ?? trNow('voicePlaying') : trNow('voiceMessageLabel')}</T>
+                            <T style={{ color: isMe ? '#fff' : C.textDark, fontSize: 13 }}>{trNow(isPlaying ? 'voicePlaying' : 'voiceMessageLabel')}</T>
                           </TouchableOpacity>
-                          <T style={{ fontSize: 10, color: C.textSub, marginTop: 2 }}>{timeLabel}</T>
+                          <ChatTime at={item.createdAt} />
                           <ChatWaiting pending={isMe && item.pending} createdAt={item.createdAt} />
                         </View>
                       );
@@ -3918,14 +3798,14 @@ export default function ProfileScreen() {
                           <TouchableOpacity onPress={() => uri && setChatViewerUri(uri)} activeOpacity={0.85}>
                             <Image source={{ uri }} style={{ width: 180, height: 135, borderRadius: 12, borderWidth: 1, borderColor: C.blueBorder }} contentFit="cover" />
                           </TouchableOpacity>
-                          <T style={{ fontSize: 10, color: C.textSub, marginTop: 2 }}>{timeLabel}</T>
+                          <ChatTime at={item.createdAt} />
                           <ChatWaiting pending={isMe && item.pending} createdAt={item.createdAt} />
                         </View>
                       );
                     }
                     // תשלום בביט — בלי טקסט משלה, ולכן הופיעה כאן בועה ריקה
                     if (item.type === 'bit_payment') {
-                      return <View style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}><BitCard m={item} mine={isMe} /></View>;
+                      return <View style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}><BitCard m={item} mine={isMe} /><ChatTime at={item.createdAt} /></View>;
                     }
                     // טקסט
                     return (
@@ -3934,7 +3814,7 @@ export default function ProfileScreen() {
                           {isMe
                             ? <T style={{ fontSize: 14, color: '#fff', lineHeight: 20 }}>{item.text}</T>
                             : <IncomingText chatId={[uid, pendingConfirmBooking.clientUid].sort().join('_')} messageId={item.id} text={item.text} recent={index >= pendingChatMsgs.length - TRANSLATE_LAST} style={{ fontSize: 14, color: C.textDark, lineHeight: 20 }} />}
-                          <T style={{ fontSize: 10, color: isMe ? 'rgba(255,255,255,0.6)' : C.textSub, marginTop: 2 }}>{timeLabel}</T>
+                          <ChatTime at={item.createdAt} style={isMe && CHAT_TIME_ON_COLOR} />
                         </View>
                         <ChatWaiting pending={isMe && item.pending} createdAt={item.createdAt} />
                       </View>
@@ -4067,6 +3947,8 @@ export default function ProfileScreen() {
               </>
             )}
           </KeyboardAvoidingView>
+          {/* Inside this window: an iPhone shows none beside it (lib/ChatPhotoViewer). */}
+          <ChatPhotoViewer uri={chatViewerUri} onClose={() => setChatViewerUri(null)} />
         </SafeAreaView>
       </Modal>
 
@@ -4149,61 +4031,6 @@ export default function ProfileScreen() {
                 </>
               );
             })()}
-          </View>
-        </View>
-      </Modal>
-
-      {/* ── מודל הזמנה מאושרת ── */}
-      <Modal
-        visible={!!confirmedBookingView}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setConfirmedBookingView(null)}
-      >
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', paddingHorizontal: 20 }}>
-          <View style={{ backgroundColor: C.white, borderRadius: 24, padding: 24, gap: 16 }}>
-
-            {/* כותרת */}
-            <T style={{ fontSize: 19, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
-              {trNow('bookingApprovedBanner')}
-            </T>
-
-            {confirmedBookingView && (
-              <>
-                {/* כרטיס פרטים */}
-                <View style={{ backgroundColor: C.blueLight, borderRadius: 16, padding: 18, gap: 13 }}>
-                  <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
-                    <T style={{ fontSize: 18, fontWeight: '900', color: C.textDark }}>{confirmedBookingView.clientName || t.clientWord}</T>
-                  </View>
-                  <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
-                    <T style={{ fontSize: 16, color: C.textDark, flex: 1, lineHeight: 22 }}>{addressText(confirmedBookingView.address, trLang())}</T>
-                  </View>
-                  <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
-                    <T style={{ fontSize: 17, fontWeight: '700', color: C.textDark }}>{confirmedBookingView.bookingDate ? String(confirmedBookingView.bookingDate).split('-').reverse().join('/') : ''}</T>
-                    <T style={{ fontSize: 17, fontWeight: '700', color: C.textDark }}>{confirmedBookingView.startTime}</T>
-                  </View>
-                  <View style={{ flexDirection: 'row-reverse', gap: 20, flexWrap: 'wrap' }}>
-                    <T style={{ fontSize: 16, fontWeight: '700', color: C.textDark }}>{confirmedBookingView.hours ? settleWords(lang).hours(Number(confirmedBookingView.hours)) : '—'}</T>
-                    {!!roomsTagOf(confirmedBookingView) && <T style={{ fontSize: 16, fontWeight: '700', color: C.textDark }}>{roomsTagOf(confirmedBookingView)}</T>}
-                    <T style={{ fontSize: 16, fontWeight: '700', color: C.textDark }}>
-                      {confirmedBookingView.payment === 'bit' ? t.payBit : confirmedBookingView.payment === 'cash' ? t.payCash : confirmedBookingView.payment === 'paybox' ? t.payPaybox : confirmedBookingView.payment === 'bank' ? t.payBank : confirmedBookingView.payment === 'card' ? t.payCard : confirmedBookingView.payment}
-                    </T>
-                  </View>
-                  <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', borderTopWidth: 1.5, borderTopColor: C.blueBorder, paddingTop: 12, marginTop: 2 }}>
-                    <T style={{ fontSize: 15, fontWeight: '700', color: C.textSub }}>{t.totalLabel}</T>
-                    <T style={{ fontSize: 26, fontWeight: '900', color: C.blue }}>₪{confirmedBookingView.total}</T>
-                  </View>
-                </View>
-
-                {/* כפתור סגירה */}
-                <TouchableOpacity
-                  style={{ ...BTN, backgroundColor: C.blue }}
-                  onPress={() => setConfirmedBookingView(null)}
-                >
-                  <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{t.understoodClose}</T>
-                </TouchableOpacity>
-              </>
-            )}
           </View>
         </View>
       </Modal>
@@ -4857,19 +4684,24 @@ export default function ProfileScreen() {
       )}
 
       {/* Cleaner Chat Modal */}
-      <Modal visible={chatOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => { setChatOpen(false); if (chatUnsubRef.current) chatUnsubRef.current(); }}>
+      <Modal visible={chatOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setChatOpen(false)}>
         <View style={{ flex: 1, backgroundColor: C.bluePale }}>
           {/* safe-area-context insets are 0 inside a Modal, so use the screen's
               insets.top directly to clear the notch */}
           <View style={{ backgroundColor: C.blue, paddingTop: insets.top }}>
             <View style={s.header}>
-              <HeaderButton label={trNow('wordBack')} onPress={() => { setChatOpen(false); if (chatUnsubRef.current) chatUnsubRef.current(); }} />
+              <HeaderButton label={trNow('wordBack')} onPress={() => setChatOpen(false)} />
               <T style={s.headerTitle}>{chatClientName || t.clientWord}</T>
               <View style={{ width: 72 }} />
             </View>
           </View>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
           <ScrollView ref={chatScrollRef} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 8 }} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" {...chatStick}>
+            {chatMessages.length === 0 && !!clientChatId && (clientChat.load === 'failed'
+              ? <ListNotLoaded onAgain={clientChat.again} />
+              : clientChat.load === 'wait'
+                ? <ActivityIndicator color={C.blue} style={{ marginTop: 20 }} />
+                : <T style={{ fontSize: 13, color: C.textSub, textAlign: 'center', marginTop: 16 }}>{trNow('firstMsgPrompt')}</T>)}
             {chatMessages.map((m, i) => {
               const isMe = m.fromUid === uid;
               if (m.type === 'audio') {
@@ -4885,6 +4717,7 @@ export default function ProfileScreen() {
                         {isPlaying ? trNow('voicePlaying') : trNow('voiceMessageLabel')}
                       </T>
                     </TouchableOpacity>
+                    <ChatTime at={m.createdAt} />
                     <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                   </View>
                 );
@@ -4900,12 +4733,13 @@ export default function ProfileScreen() {
                         contentFit="cover"
                       />
                     </TouchableOpacity>
+                    <ChatTime at={m.createdAt} />
                     <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                   </View>
                 );
               }
               if (m.type === 'bit_payment') {
-                return <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}><BitCard m={m} mine={isMe} /></View>;
+                return <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}><BitCard m={m} mine={isMe} /><ChatTime at={m.createdAt} /></View>;
               }
               return (
                 <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
@@ -4913,6 +4747,7 @@ export default function ProfileScreen() {
                     {isMe
                       ? <T style={{ color: C.textDark, fontSize: 14 }}>{m.text}</T>
                       : <IncomingText chatId={[uid, chatClientUid].sort().join('_')} messageId={m.id} text={m.text} recent={i >= chatMessages.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} />}
+                    <ChatTime at={m.createdAt} style={!isMe && CHAT_TIME_ON_COLOR} />
                   </View>
                   <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                 </View>
@@ -4946,19 +4781,10 @@ export default function ProfileScreen() {
               </View>
             </SafeAreaView>
           </KeyboardAvoidingView>
+          <ChatPhotoViewer uri={chatViewerUri} onClose={() => setChatViewerUri(null)} />
         </View>
       </Modal>
       {/* end cleaner chat */}
-
-      {/* Chat Image Viewer */}
-      <Modal visible={!!chatViewerUri} transparent animationType="fade" onRequestClose={() => setChatViewerUri(null)}>
-        <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', alignItems: 'center', justifyContent: 'center' }} activeOpacity={1} onPress={() => setChatViewerUri(null)}>
-          <HeaderButton label={trNow('closeBtn')} onPress={() => setChatViewerUri(null)} style={{ position: 'absolute', top: 50, end: 20, zIndex: 10 }} />
-          {chatViewerUri && (
-            <Image source={{ uri: chatViewerUri }} style={{ width: '92%', height: '75%' }} contentFit="contain" />
-          )}
-        </TouchableOpacity>
-      </Modal>
 
       {/* Photo Viewer Modal */}
       <Modal visible={photoViewerOpen} transparent animationType="fade" onRequestClose={() => setPhotoViewerOpen(false)}>

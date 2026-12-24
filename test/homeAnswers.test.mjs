@@ -530,5 +530,6 @@ test('run: a booking in place of his urgent request — both or neither, and the
 
 test('both chats of the home screen say which message is still waiting', () => {
   assert.equal(home.split('<ChatWaiting pending=').length - 1 >= 2, true);
-  assert.equal((home.match(/pending: d\.metadata\.hasPendingWrites/g) ?? []).length, 2);
+  // The rows come from the one listener (lib/useChatMessages, test/chats.test.mjs).
+  assert.equal((home.match(/ = useChatMessages\(/g) ?? []).length, 2);
 });

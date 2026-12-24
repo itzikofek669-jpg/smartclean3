@@ -79,6 +79,7 @@
     "lib/homePlace.ts",
     "lib/urgentNews.ts",
     "lib/chatPending.ts",
+    "lib/listLoad.ts", "lib/bubbleTime.ts", "lib/chatName.ts",
     "lib/settingSaver.ts",
     "lib/profileEdit.ts",
     "lib/jobPhotoRoom.ts",

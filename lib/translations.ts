@@ -8021,6 +8021,47 @@ const NOT_SENT_TEXT: Record<string, Record<string, string>> = {
 };
 for (const L of Object.keys(NOT_SENT_TEXT)) if ((translations as any)[L]) Object.assign((translations as any)[L], NOT_SENT_TEXT[L]);
 
+// A list that did not load is not an empty one (lib/listLoad), and a save that
+// waits for a connection says so (24.12.2026). The same words in both products.
+const NOT_LOADED_TEXT: Record<string, { listNotLoaded: string; saveNoNet: string; firstMsgPrompt: string }> = {
+  he: {
+    listNotLoaded: 'לא הצלחנו לטעון. כדאי לבדוק את החיבור ולנסות שוב.',
+    saveNoNet: 'אין חיבור לאינטרנט. כדאי להשאיר את המסך הזה פתוח, והשמירה תושלם כשהחיבור יחזור.',
+    firstMsgPrompt: 'אפשר לשלוח את ההודעה הראשונה',
+  },
+  en: {
+    listNotLoaded: 'This could not be loaded. Check your connection and try again.',
+    saveNoNet: 'No internet connection. Leave this screen open, and it will be saved when the connection is back.',
+    firstMsgPrompt: 'Send the first message',
+  },
+  ru: {
+    listNotLoaded: 'Не удалось загрузить. Проверьте соединение и попробуйте снова.',
+    saveNoNet: 'Нет подключения к интернету. Не закрывайте этот экран, и всё сохранится, когда связь вернётся.',
+    firstMsgPrompt: 'Отправьте первое сообщение',
+  },
+  ar: {
+    listNotLoaded: 'تعذّر التحميل. يُستحسن التحقق من الاتصال والمحاولة مرة أخرى.',
+    saveNoNet: 'لا يوجد اتصال بالإنترنت. يُرجى ترك هذه الشاشة مفتوحة، وسيتم الحفظ عند عودة الاتصال.',
+    firstMsgPrompt: 'يمكنك إرسال الرسالة الأولى',
+  },
+  fr: {
+    listNotLoaded: 'Chargement impossible. Vérifiez votre connexion et réessayez.',
+    saveNoNet: 'Pas de connexion Internet. Laissez cet écran ouvert, et l’enregistrement se fera dès le retour de la connexion.',
+    firstMsgPrompt: 'Envoyez le premier message',
+  },
+  hi: {
+    listNotLoaded: 'यह लोड नहीं हो सका। कनेक्शन जाँचें और फिर कोशिश करें।',
+    saveNoNet: 'इंटरनेट कनेक्शन नहीं है। यह स्क्रीन खुली रखें, कनेक्शन लौटते ही यह सहेज लिया जाएगा।',
+    firstMsgPrompt: 'पहला संदेश भेजें',
+  },
+  uk: {
+    listNotLoaded: 'Не вдалося завантажити. Перевірте з’єднання та спробуйте ще раз.',
+    saveNoNet: 'Немає з’єднання з інтернетом. Не закривайте цей екран, і все збережеться, щойно зв’язок відновиться.',
+    firstMsgPrompt: 'Надішліть перше повідомлення',
+  },
+};
+for (const L of Object.keys(NOT_LOADED_TEXT)) if ((translations as any)[L]) Object.assign((translations as any)[L], NOT_LOADED_TEXT[L]);
+
 // One phone with the app and the website on it (24.12.2026): what the site shows
 // there in place of "add to calendar", and its offer once a cleaning that was put
 // into a calendar has moved.

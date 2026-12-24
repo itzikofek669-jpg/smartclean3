@@ -140,6 +140,11 @@ export const SHARED = [
   { name: 'missedCancels', app: 'lib/missedCancels.ts', web: 'src/lib/missedCancels.ts' },
   // A chat message that has not left the device (24.12.2026).
   { name: 'chatPending', app: 'lib/chatPending.ts', web: 'src/lib/chatPending.ts' },
+  // An empty list told from one that did not load, when a message was sent, and
+  // whose name stands over a chat (24.12.2026).
+  { name: 'listLoad', app: 'lib/listLoad.ts', web: 'src/lib/listLoad.ts' },
+  { name: 'bubbleTime', app: 'lib/bubbleTime.ts', web: 'src/lib/bubbleTime.ts' },
+  { name: 'chatName', app: 'lib/chatName.ts', web: 'src/lib/chatName.ts' },
   // A job a provider took and did not approve in time (24.12.2026).
   { name: 'heldReleased', app: 'lib/heldReleased.ts', web: 'src/lib/heldReleased.ts' },
   // Which place the distances on a client's home screen are from (24.12.2026).

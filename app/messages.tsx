@@ -5,7 +5,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity, 
   Modal, StatusBar, ActivityIndicator, Alert,
-  ScrollView, KeyboardAvoidingView, BackHandler, Keyboard, Platform, AppState,
+  ScrollView, KeyboardAvoidingView, BackHandler, Keyboard, Platform,
 } from 'react-native';
 import TextInput from '../lib/DirTextInput';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -34,19 +34,23 @@ import { fetchDetailsWhenReadable } from '../lib/bookingDetails';
 import { shapeChat, shapeJob } from '../lib/docShape';
 import { topInset } from '../lib/topInset';
 import { threadNames } from '../lib/sendChatLine';
+import { knownChatName, readChatName } from '../lib/chatNames';
 import { roomsOf, roomsWords } from '../lib/rooms';
 import { settleWords } from '../lib/settleWords';
 // Firebase Storage לא נדרש — תמונות ואודיו נשמרים כ-base64 ב-Firestore
 import { pickPhotoUri } from '../lib/JobPhotos';
 import * as ImageManipulator from 'expo-image-manipulator';
-import * as FileSystem from 'expo-file-system/legacy';
-import { voiceNoteSource } from '../lib/voiceNotes';
 import { useHoldToRecord } from '../lib/useHoldToRecord';
-import { ChatWaiting, hasNewFromThem } from '../lib/ChatWaiting';
+import { ChatWaiting } from '../lib/ChatWaiting';
+import { ChatTime, CHAT_TIME_ON_COLOR } from '../lib/ChatTime';
+import { ChatPhotoViewer } from '../lib/ChatPhotoViewer';
+import { ListNotLoaded } from '../lib/ListNotLoaded';
+import { useChatMessages } from '../lib/useChatMessages';
+import { useVoicePlayer } from '../lib/useVoicePlayer';
+import { listWatch, type ListLoad } from '../lib/listLoad';
 import { changeBooking, toStatus } from '../lib/bookingChange';
 import { notSavedText } from '../lib/statusChange';
 import { chatImageUri } from '../lib/photos';
-import { voiceFileName } from '../lib/voiceFile';
 import { Image } from 'expo-image';
 import { chatPreview } from '../lib/chatPreview';
 import { IncomingText } from '../lib/IncomingText';
@@ -56,9 +60,6 @@ import { useLanguage, T, useAppColors, AppColors } from '../lib/LanguageContext'
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
 import { ChatField } from '../lib/ChatField';
-
-// expo-audio — הקלטה והשמעה של הודעות קוליות (SDK 54, מחליף את expo-av)
-import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
 
 
@@ -74,6 +75,9 @@ function createCS(c: AppColors) {
     sendBtn:     { ...CHAT_BTN, backgroundColor: c.blue },
   });
 }
+
+/** A conversation with something new in it, as on the website (--c-accent). */
+const UNREAD_GREEN = '#10B981';
 
 function createS(c: AppColors) {
   return StyleSheet.create({
@@ -92,6 +96,8 @@ function createS(c: AppColors) {
     convName:    { fontSize: 15, fontWeight: '700', color: c.textDark, textAlign: 'right' },
     convLast:    { fontSize: 12, color: c.textSub, marginTop: 3, textAlign: 'right' },
     convTime:    { fontSize: 11, color: c.textSub },
+    convSide:    { alignItems: 'center', gap: 6 },
+    convDot:     { width: 9, height: 9, borderRadius: 5, backgroundColor: UNREAD_GREEN },
     // ה-✕ שמסתיר שיחה. שקט, כי כל שאר השורה פותחת אותה — הוא לא אמור
     // להתחרות בשם ובשורה האחרונה. כמו באתר (.conv-del).
     convDel:     { ...BTN_SM, minWidth: 56, backgroundColor: '#F3F6FA' },
@@ -103,19 +109,15 @@ function createS(c: AppColors) {
 /** "2026-12-28" as people write it: 28/12/2026. */
 const dmy = (d: unknown) => String(d || '').split('-').reverse().join('/') || '—';
 
-const NO_MESSAGES: any[] = [];
-
-function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDecided }: any) {
+function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose, onDecided }: any) {
   const { t, flipSide, isRTL } = useLanguage();
   const C = useAppColors();
   const cs = createCS(C);
   const insets = useSafeAreaInsets();
-  // With the chat they belong to: another conversation opened in the same
-  // window still held the last one's for a moment, under its own chat id.
-  const [loaded, setLoaded]           = useState<{ chatId: string; list: any[] }>({ chatId: '', list: NO_MESSAGES });
-  // While the window slides away it has no chat any more, and still shows the last one.
-  const shownId                       = chatId || loaded.chatId;
-  const messages                      = loaded.chatId === shownId ? loaded.list : NO_MESSAGES;
+  const scrollRef                     = useRef<ScrollView>(null);
+  // Live, with the chat they belong to (lib/useChatMessages).
+  const { shownId, messages, load, again } = useChatMessages(visible ? chatId : '',
+    () => { setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100); });
   // What is being typed belongs to the chat on screen: another conversation
   // opens on an empty line (24.12.2026).
   const [draft, setDraft]             = useState({ to: '', text: '' });
@@ -126,9 +128,8 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
   const [selectedMsgs, setSelectedMsgs] = useState<Set<string>>(new Set());
   const [msgSelecting, setMsgSelecting] = useState(false);
   const [deleting, setDeleting]       = useState(false);
-  const [playingId, setPlayingId]     = useState<string | null>(null);
+  const { playingId, play }           = useVoicePlayer(visible ? chatId : '');
   const [viewerUri, setViewerUri]     = useState<string | null>(null);
-  const playerRef                     = useRef<any>(null);
 
   // ── הזמנה שממתינה לאישור שלי מול האדם הזה ────────────────────────────────
   //
@@ -269,7 +270,6 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
     }
   };
 
-  const scrollRef                     = useRef<ScrollView>(null);
   const stick                         = useStickToEnd(scrollRef, `${shownId}:${messages.length}`);
   const myUid                         = auth.currentUser?.uid || '';
 
@@ -289,32 +289,12 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
   useEffect(() => {
     if (!chatId || !visible) { setActiveChat(null); return; }
     setActiveChat(chatId);   // המשתמש נמצא בצ'אט הזה — לא להקפיץ פופ-אפ עליו
-    const myUid = auth.currentUser?.uid;
-    if (myUid) {
-      updateDoc(doc(db, 'chats', chatId), { unreadBy: arrayRemove(myUid) }).catch(() => {});
-    }
-    const q = query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc'));
-    let had = 0;
-    const unsub = onSnapshot(q, { includeMetadataChanges: true }, snap => {
-      // The document's own id last: the other side writes the message, and two with
-      // one stored `id` broke the keyed list (23.12.2026, test/docIds.test.mjs).
-      setLoaded({ chatId, list: snap.docs.map(d => ({ ...d.data(), id: d.id, pending: d.metadata.hasPendingWrites })) });
-      // Read only with the app in front: Android keeps this listener running
-      // in the background, and a message that came then lost its unread mark
-      // and its badge (audit 22.11.2026). And only for a message of theirs: an
-      // answer that only says "yours was sent" changes nothing (lib/ChatWaiting).
-      if (myUid && hasNewFromThem(snap, myUid) && AppState.currentState === 'active') {
-        updateDoc(doc(db, 'chats', chatId), { unreadBy: arrayRemove(myUid) }).catch(() => {});
-      }
-      if (snap.size > had) setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
-      had = snap.size;
-    });
-    // Back in front with this chat open: what came meanwhile is read now.
-    const appSub = AppState.addEventListener('change', (st) => {
-      if (st === 'active' && myUid) updateDoc(doc(db, 'chats', chatId), { unreadBy: arrayRemove(myUid) }).catch(() => {});
-    });
-    return () => { unsub(); appSub.remove(); setActiveChat(null); };
+    return () => setActiveChat(null);
   }, [chatId, visible]);
+
+  // Another chat in the same window (a push for it, lib/openChat): what was
+  // picked in the last one, and its open photo, go with it.
+  useEffect(() => () => { setMsgSelecting(false); setSelectedMsgs(new Set()); setViewerUri(null); }, [chatId]);
 
   // איפוס מצב בחירה בסגירה
   useEffect(() => {
@@ -453,46 +433,6 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
   };
   const voice = useHoldToRecord(sendVoice, 'messages:chat', visible ? chatId : '');
 
-  const playAudio = async (audioBase64: string | undefined, audioUrl: string | undefined, msgId: string) => {
-    // Inline notes only (lib/voiceNotes voiceNoteSource): a URL could point anywhere.
-    const src = voiceNoteSource({ audioBase64, audioUrl });
-    if (!src) return;
-    if (playerRef.current) {
-      try { playerRef.current.remove(); } catch (_) {}
-      playerRef.current = null;
-    }
-    if (playingId === msgId) { setPlayingId(null); return; }
-    try {
-      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
-      let playSrc = src;
-      // data URI → כתוב לקובץ זמני להשמעה אמינה ב-Android
-      if (src.startsWith('data:')) {
-        const base64 = src.substring(src.indexOf(',') + 1);
-        const path = (FileSystem.cacheDirectory || '') + voiceFileName(src, msgId);
-        await FileSystem.writeAsStringAsync(path, base64, { encoding: 'base64' as any });
-        playSrc = path;
-      }
-      const player = createAudioPlayer({ uri: playSrc });
-      playerRef.current = player;
-      setPlayingId(msgId);
-      let started = false;
-      const startPlayback = () => {
-        if (started || !player.isLoaded) return;
-        started = true;
-        try { player.volume = 1.0; player.play(); } catch (_) {}
-      };
-      player.addListener('playbackStatusUpdate', (status: any) => {
-        if (status?.isLoaded) startPlayback();
-        if (status?.didJustFinish) {
-          setPlayingId(null);
-          try { player.remove(); } catch (_) {}
-          playerRef.current = null;
-        }
-      });
-      startPlayback();
-    } catch (_) { Alert.alert(t.error, t.audioPlayError); }
-  };
-
   // רק הודעות שאני כתבתי ניתנות לבחירה למחיקה.
   //
   // חוק המחיקה ב-firestore.rules התהדק ל-fromUid == uid(): הודעה שנשלחה היא
@@ -537,7 +477,9 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
       const last = remaining[remaining.length - 1];
       // התצוגה המקדימה בלבד. החזרת lastMessageAt אחורה נקראה אצל הצד השני
       // כחותמת שהשתנתה בשיחה לא נקראה — התראת "הודעה חדשה" על מחיקה.
-      await updateDoc(doc(db, 'chats', chatId), { lastMessage: last?.text || '' });
+      // A photo or a recording leaves its sign, as on the website: the row was left empty.
+      const lastMessage = last?.type === 'image' ? '📷' : last?.type === 'audio' ? '🎤' : (last?.text || '');
+      await updateDoc(doc(db, 'chats', chatId), { lastMessage });
     } catch (err) { logError('messages:deleteSelected', err); }
     setDeleting(false);
     cancelSelection();
@@ -552,20 +494,6 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
     });
     return () => sub.remove();
   }, [visible, msgSelecting]);
-
-  // A voice note still playing stops with the chat: nothing stopped it before,
-  // and it played on over whatever screen came next (review).
-  useEffect(() => {
-    if (visible) return;
-    if (playerRef.current) {
-      try { playerRef.current.remove(); } catch (_) {}
-      playerRef.current = null;
-    }
-    setPlayingId(null);
-  }, [visible]);
-  useEffect(() => () => {
-    if (playerRef.current) { try { playerRef.current.remove(); } catch (_) {} playerRef.current = null; }
-  }, []);
 
   // Android's back button inside an open Modal reaches onRequestClose, not
   // BackHandler: with messages selected it closed the whole chat instead of
@@ -597,7 +525,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
         ) : (
           <View style={[cs.header, flipSide && { flexDirection: 'row-reverse' }]}>
             <HeaderButton label={trNow('wordBack')} accessibilityLabel={t.a11yBack} onPress={onClose} />
-            <T style={cs.headerTitle}>{t.chatWithPrefix}{otherName || (t as any).defaultUserName || 'משתמש'}</T>
+            <T style={cs.headerTitle}>{t.chatWithPrefix}{title || (t as any).defaultUserName || 'משתמש'}</T>
             <View style={{ width: 72 }} />
           </View>
         )}
@@ -731,6 +659,12 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
             keyboardDismissMode="on-drag"
             {...stick}
           >
+            {/* Nothing here yet, on its way, or not loaded: three different things (lib/listLoad). */}
+            {messages.length === 0 && !!shownId && (load === 'failed'
+              ? <ListNotLoaded onAgain={again} />
+              : load === 'wait'
+                ? <ActivityIndicator color={C.blue} style={{ marginTop: 20 }} />
+                : <T style={{ fontSize: 13, color: C.textSub, textAlign: 'center', marginTop: 16 }}>{trNow('firstMsgPrompt')}</T>)}
             {messages.map((m, i) => {
               const isMe       = m.fromUid === myUid;
               const isSelected = selectedMsgs.has(m.id);
@@ -779,7 +713,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                         isMe ? cs.bubbleMe : cs.bubbleOther,
                         { flexDirection: 'row-reverse', alignItems: 'center', gap: 8, paddingVertical: 10 },
                       ]}
-                      onPress={() => playAudio(m.audioBase64, m.audioUrl, m.id)}
+                      onPress={() => play(m, m.id)}
                     >
                       <ChatPlayIcon playing={playingId === m.id} />
                       <T style={{ color: isMe ? C.textDark : C.white, fontSize: 13 }}>
@@ -795,8 +729,10 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
                       ) : (
                         <IncomingText chatId={shownId} messageId={m.id} text={m.text} recent={i >= messages.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} />
                       )}
+                      <ChatTime at={m.createdAt} style={!isMe && CHAT_TIME_ON_COLOR} />
                     </View>
                   )}
+                  {(m.type === 'image' || m.type === 'audio' || m.type === 'bit_payment') && <ChatTime at={m.createdAt} />}
                   <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                 </TouchableOpacity>
               );
@@ -854,14 +790,7 @@ function InlineChatModal({ chatId, otherUid, otherName, visible, onClose, onDeci
         <NoteToast text={note} onGone={() => setNote('')} />
 
         {/* מציג תמונה במסך מלא */}
-        <Modal visible={!!viewerUri} transparent animationType="fade" onRequestClose={() => setViewerUri(null)}>
-          <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', alignItems: 'center', justifyContent: 'center' }} activeOpacity={1} onPress={() => setViewerUri(null)}>
-            <HeaderButton label={trNow('closeBtn')} onPress={() => setViewerUri(null)} style={{ position: 'absolute', top: 50, end: 20, zIndex: 10 }} />
-            {viewerUri && (
-              <Image source={{ uri: viewerUri }} style={{ width: '92%', height: '75%' }} contentFit="contain" />
-            )}
-          </TouchableOpacity>
-        </Modal>
+        <ChatPhotoViewer uri={viewerUri} onClose={() => setViewerUri(null)} />
       </SafeAreaView>
     </Modal>
   );
@@ -880,10 +809,15 @@ export default function MessagesScreen() {
   const params = useLocalSearchParams();
 
   const [conversations,    setConversations]    = useState<any[]>([]);
-  const [loading,          setLoading]          = useState(true);
   const [activeChatId,     setActiveChatId]     = useState('');
   const [activeOtherUid,   setActiveOtherUid]   = useState('');
-  const [activeOtherName,  setActiveOtherName]  = useState('');
+  // The name a link brought with it: over the chat until the real one is read, and
+  // never written anywhere (lib/chatName).
+  const [linkName,         setLinkName]         = useState('');
+  // uid → the name in their profile; null: it was not read.
+  const [names,            setNames]            = useState<Record<string, string | null>>({});
+  const [load,             setLoad]             = useState<ListLoad>('wait');
+  const [tries,            setTries]            = useState(0);
 
   // ── מצב בחירת שיחות ──
   const [convSelecting,    setConvSelecting]    = useState(false);
@@ -903,60 +837,57 @@ export default function MessagesScreen() {
   }, [activeChatId, convSelecting]);
 
   useEffect(() => {
-    if (!uid) { setLoading(false); return; }
+    if (!uid) return;
     const q = query(
       collection(db, 'chats'),
       where('participants', 'array-contains', uid),
     );
-    const nameCache: Record<string, string> = {};
-    // Name lookups are awaited, so an older snapshot could finish after a newer
-    // one and put yesterday's last messages back on screen.
-    let seq = 0;
-    const unsub = onSnapshot(q, async snap => {
-      const my = ++seq;
+    setLoad('wait');
+    const watch = listWatch(setLoad);
+    // With the metadata: a server answer as empty as the phone's own copy never
+    // comes without it, and a new account was told "not loaded" for good.
+    const unsub = onSnapshot(q, { includeMetadataChanges: true }, snap => {
       // Every field at its type (lib/docShape): any account can open a thread
       // with anyone, and one with a number for its time or a map for who hid it
       // threw here, and the list stayed empty (security review, 21.12.2026).
-      const convs = snap.docs.map(d => ({ id: d.id, data: shapeChat(d.data()) })).filter(({ data }) => {
+      setConversations(snap.docs.map(d => ({ id: d.id, data: shapeChat(d.data()) })).filter(({ data }) => {
         // מה שהמשתמש הזה הסתיר. הסינון לכל קורא בנפרד — מסמך השיחה משותף.
         return !data.deletedFor.includes(uid);
       }).map(({ id, data }) => {
         // self-chat (participants are all the same uid) → fall back to own uid
-        const otherUid  = data.participants.find((p: string) => p !== uid) || uid;
-        const stored    = data.participantNames[otherUid];
-        const otherName = (stored && stored !== '?') ? stored : '';   // treat '?' as missing
+        const otherUid = data.participants.find((p: string) => p !== uid) || uid;
         return {
-          chatId: id, otherUid, otherName,
+          chatId: id, otherUid,
+          storedName:    data.participantNames[otherUid] || '',
           lastMessage:   data.lastMessage,
           lastMessageAt: data.lastMessageAt,
+          unread:        data.unreadBy.includes(uid),
         };
-      }).sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt));
-      // Fill in any missing names from the users collection (some chat docs are
-      // created by voice/image/confirm flows that don't write participantNames).
-      await Promise.all(convs.map(async c => {
-        if (c.otherName || !c.otherUid) return;
-        if (nameCache[c.otherUid]) { c.otherName = nameCache[c.otherUid]; return; }
-        try {
-          const us = await getDoc(doc(db, 'users', c.otherUid));
-          const d  = (us.data() as any) || {};
-          // Text only: the row prints it.
-          const txt = (v: unknown) => (typeof v === 'string' ? v : '');
-          const nm = txt(d.name) || txt(d.fullName) || txt(d.displayName) || txt(d.cleanerName) ||
-                     txt(d.email).split('@')[0];
-          if (nm) { nameCache[c.otherUid] = nm; c.otherName = nm; }
-        } catch (_) {}
-      }));
-      convs.forEach(c => { if (!c.otherName) c.otherName = '?'; });
-      if (my !== seq) return;
-      setConversations(convs);
-      setLoading(false);
-    }, () => setLoading(false));
-    return unsub;
-  }, [uid]);
+      }).sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt)));
+      watch.heard(snap);
+    }, err => { logError('messages:list', err); watch.lost(); });
+    return () => { watch.stop(); unsub(); };
+  }, [uid, tries]);
+
+  // Each name from its own profile, never the one kept in the thread: either side
+  // can write that one (lib/chatName, 24.12.2026). The list does not wait for them.
+  const readName = (ouid: string, stored?: string) => {
+    if (!ouid) return;
+    readChatName(ouid, stored).then(n => setNames(cur => (cur[ouid] === n ? cur : { ...cur, [ouid]: n })));
+  };
+  useEffect(() => {
+    for (const c of conversations) if (!names[c.otherUid]) readName(c.otherUid, c.storedName);
+    // Once for every change of the list; a name that arrives asks for nothing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversations]);
+  /** undefined while it is being read, null when it was not, '' when there is none. */
+  const nameOf = (ouid: string) => (names[ouid] === undefined ? knownChatName(ouid) : names[ouid]);
 
   // A conversation whose other side has no name anywhere: "משתמש", as the
   // website says, not a bare "?" (12.12.2026).
-  const shownName = (n?: string) => (n && n !== '?' ? n : ((t as any).defaultUserName || 'משתמש'));
+  // One still being read says nothing yet, rather than a word that changes under the eyes.
+  const shownName = (n?: string | null) => (n === undefined ? ' ' : n || (t as any).defaultUserName || 'משתמש');
+  const rows = conversations.map(c => ({ ...c, otherName: nameOf(c.otherUid) }));
 
   const openChat = (conv: any) => {
     if (convSelecting) {
@@ -966,10 +897,7 @@ export default function MessagesScreen() {
     openedFromLink.current = false;   // from this list: closing comes back to it
     setActiveChatId(conv.chatId);
     setActiveOtherUid(conv.otherUid);
-    // The raw name, never the placeholder: the chat writes it into the thread's
-    // participantNames, and a stored "משתמש" would read as her real name from
-    // then on (review 12.12.2026). The header shows the placeholder itself.
-    setActiveOtherName(conv.otherName && conv.otherName !== '?' ? conv.otherName : '');
+    setLinkName('');
   };
 
   // Opened from another screen (a card, a booking, a push) through the params:
@@ -988,21 +916,16 @@ export default function MessagesScreen() {
   // פתיחת צ'אט אוטומטית מתוך פופ-אפ "הודעה חדשה" (ניווט עם פרמטרים)
   useEffect(() => {
     const cid = String(params.openChatId || '');
-    if (cid) {
-      openedFromLink.current = true;
-      setActiveChatId(cid);
-      const ouid = String(params.openOtherUid || '');
-      setActiveOtherUid(ouid);
-      setActiveOtherName(String(params.openOtherName || ''));
-      // No name with the link (a push carries none): the real one, from the
-      // profile. An empty name is never written to the shared thread (above).
-      if (!params.openOtherName && ouid) {
-        getDoc(doc(db, 'users', ouid))
-          .then(snap => { const n = String(snap.data()?.name || ''); if (n) setActiveOtherName(cur => cur || n); })
-          .catch(() => {});
-      }
-    }
-  }, [params.openChatId]);
+    if (!cid) return;
+    // Over a chat, or the list, of this very screen (lib/openChat): closing goes
+    // where it would have gone before.
+    if (!params.openAt) openedFromLink.current = true;
+    setActiveChatId(cid);
+    const ouid = String(params.openOtherUid || '');
+    setActiveOtherUid(ouid);
+    setLinkName(String(params.openOtherName || ''));
+    readName(ouid);
+  }, [params.openChatId, params.openAt]);
 
   const handleLongPressConv = (chatId: string) => {
     setConvSelecting(true);
@@ -1088,9 +1011,11 @@ export default function MessagesScreen() {
       )}
 
       {/* ── תוכן ── */}
-      {loading ? (
+      {rows.length === 0 && load === 'wait' ? (
         <View style={s.center}><ActivityIndicator size="large" color={C.blue} /></View>
-      ) : conversations.length === 0 ? (
+      ) : rows.length === 0 && load === 'failed' ? (
+        <ListNotLoaded onAgain={() => setTries(n => n + 1)} style={{ flex: 1, justifyContent: 'center' }} />
+      ) : rows.length === 0 ? (
         <View style={s.empty}>
           <T style={s.emptyTitle}>{t.noMessagesYet}</T>
           <T style={s.emptySub}>{t.noMessagesSub}</T>
@@ -1119,7 +1044,7 @@ export default function MessagesScreen() {
           )}
 
           <FlatList
-            data={conversations}
+            data={rows}
             keyExtractor={item => item.chatId}
             contentContainerStyle={{ padding: 12, gap: 8, paddingBottom: insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16 }}
             renderItem={({ item }) => {
@@ -1145,14 +1070,18 @@ export default function MessagesScreen() {
                       
                     </View>
                   )}
-                  <View style={[s.convAvatar, isSelected && { backgroundColor: '#EF4444' }]}>
+                  <View style={[s.convAvatar, item.unread && { backgroundColor: UNREAD_GREEN }, isSelected && { backgroundColor: '#EF4444' }]}>
                     <T style={s.convAvatarText}>{shownName(item.otherName).charAt(0).toUpperCase()}</T>
                   </View>
                   <View style={{ flex: 1 }}>
                     <T style={s.convName}>{shownName(item.otherName)}</T>
                     <T style={s.convLast} numberOfLines={1}>{chatPreview(item.lastMessage, lang)}</T>
                   </View>
-                  <T style={s.convTime}>{fmtTime(item.lastMessageAt)}</T>
+                  <View style={s.convSide}>
+                    <T style={s.convTime}>{fmtTime(item.lastMessageAt)}</T>
+                    {/* Not read yet, as on the website (24.12.2026). */}
+                    {item.unread && <View accessible accessibilityLabel={trNow('newMsgTitle')} style={s.convDot} />}
+                  </View>
                   {/* ה-✕ נעלם במצב בחירה: שתי דרכים למחוק את אותה שורה בבת
                       אחת זו מלכודת. hitSlop כי הכפתור קטן בכוונה. */}
                   {!convSelecting && (
@@ -1195,7 +1124,9 @@ export default function MessagesScreen() {
       <InlineChatModal
         chatId={activeChatId}
         otherUid={activeOtherUid}
-        otherName={activeOtherName}
+        // The real one alone goes into the thread; the link's is for the header.
+        otherName={nameOf(activeOtherUid) || ''}
+        title={nameOf(activeOtherUid) ?? linkName}
         visible={!!activeChatId}
         onClose={closeChat}
         // Approved or rejected from the chat: out of the chat and back to the

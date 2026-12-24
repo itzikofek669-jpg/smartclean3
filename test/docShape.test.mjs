@@ -136,6 +136,16 @@ test('shapeChat: a well-formed thread keeps all it had', () => {
   assert.deepEqual(shapeChat({ participants: ['a', 'b'] }), { participants: ['a', 'b'], participantNames: {}, lastMessage: '', lastMessageAt: '', unreadBy: [], deletedFor: [] });
 });
 
+// Either side can write any text there: a date in 2099 held the top of the other's
+// list for good, and so did a word (24.12.2026).
+test('shapeChat: a time that is none, or days ahead, does not hold the top of the list', () => {
+  const now = Date.parse('2026-12-24T10:00:00.000Z');
+  const at = (v) => shapeChat({ participants: ['a', 'b'], lastMessageAt: v }, now).lastMessageAt;
+  for (const v of ['2099-01-01T00:00:00.000Z', '2026-12-26T10:00:00.000Z', 'zzzz', 'Wed, 23 Dec 2026 10:00:00 GMT', '2026-99-99T10:00:00.000Z']) assert.equal(at(v), '', v);
+  // A phone whose clock is some hours ahead is an honest one.
+  for (const v of ['2026-12-24T09:59:00.000Z', '2026-12-24T22:00:00.000Z', '2026-05-01']) assert.equal(at(v), v, v);
+});
+
 test('shapeReview: text as text, and one score from 1 to 5', () => {
   const r = shapeReview({ authorId: 'c', authorName: { a: 1 }, name: MAP, clientName: ['x'], text: { a: 'x' }, createdAt: MAP, date: 5, stars: 5, rating: 1 });
   for (const k of ['authorName', 'name', 'clientName', 'text', 'createdAt', 'date']) assert.equal(r[k], undefined, k);

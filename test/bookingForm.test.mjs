@@ -241,7 +241,7 @@ test('the chat after a booking shows how long it records, on both of its screens
 });
 
 test('a message that failed says that, and "no connection" only when there is none', () => {
-  for (const [file, n] of [['app/home.tsx', 2], ['app/messages.tsx', 1], ['app/profile.tsx', 3]]) {
+  for (const [file, n] of [['app/home.tsx', 2], ['app/messages.tsx', 1], ['app/profile.tsx', 2]]) {
     assert.ok([...read(file).matchAll(/Alert\.alert\('', trNow\(notSavedText\(err\) \|\| 'msgNotSent'\)\);/g)].length >= n, file);
     assert.doesNotMatch(read(file), /logError\('[^']*(?:send|image|chat|write)[^']*', err\);[^}]*errNoInternet/i, file);
   }

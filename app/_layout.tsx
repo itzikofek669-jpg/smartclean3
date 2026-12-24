@@ -9,6 +9,7 @@ import { doc, getDoc, collection, query, where, onSnapshot, runTransaction } fro
 import { keepPhoneToken, cannotRing, tellCalendar } from '../lib/pushTokenStore';
 import { auth, db } from '../lib/firebase';
 import { getActiveChat } from '../lib/chatPresence';
+import { openChatFor } from '../lib/openChat';
 import { logError } from '../lib/logError';
 import { loadDemoMode } from '../lib/demoMode';
 import { fetchDetailsWhenReadable } from '../lib/bookingDetails';
@@ -242,6 +243,11 @@ export default function RootLayout() {
     return true;
   };
 
+  // The screen in front, for the listeners that are set up once.
+  const topRef = useRef('');
+  topRef.current = String(segments[0] ?? '');
+  const openChat = (cid: string, other: string) => openChatFor(router, { path: topRef.current, onScreen: getActiveChat() }, cid, other);
+
   // ניווט לפי סוג ההתראה
   const navForNotification = (data: any) => {
     if (!data) return;
@@ -302,9 +308,10 @@ export default function RootLayout() {
       const cid = String(data.chatId || '');
       const other = cid.split('_').find(x => x && x !== me) || '';
       if (cid && other) {
-        // No name from the push: its title is "💬 <name>", built for display;
-        // the chat looks the name up from the profile (messages.tsx).
-        router.push({ pathname: '/messages', params: { openChatId: cid, openOtherUid: other } });
+        // Over whatever is on screen, another chat included (lib/openChat). No name
+        // from the push: its title is "💬 <name>", built for display; the chat
+        // looks the name up from the profile (messages.tsx).
+        openChat(cid, other);
       } else {
         router.push('/messages');
       }
@@ -816,12 +823,11 @@ export default function RootLayout() {
           if (forMe && fromOther) {
             popped = true;
             const otherUid  = (Array.isArray(c.participants) ? c.participants.find((p: string) => p !== uid) : '') || '';
-            const otherName = (c.participantNames && c.participantNames[otherUid]) || '';
             Alert.alert(trNow('newMsgTitle'), trNow('newMsgBody'), [
               { text: trNow('closeBtn'), style: 'cancel' },
               { text: trNow('openChatBtn'), onPress: () => {
                 if (!readyRef.current) return;
-                router.push({ pathname: '/messages', params: { openChatId: c.id, openOtherUid: otherUid, openOtherName: otherName } });
+                openChat(c.id, otherUid);
               } },
             ]);
           }
