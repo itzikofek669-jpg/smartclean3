@@ -20,7 +20,7 @@ import {
 } from './freeSlots';
 
 /** The feature's own colour: the logo's turquoise, apart from the board's blue and urgent's purple. */
-export const FREE_TEAL = '#0B8796';
+export const FREE_TEAL = '#0A7F8D';
 export const FREE_TEAL_BG = '#E0F4F6';
 export const FREE_TEAL_TEXT = '#075E69';
 
@@ -54,11 +54,11 @@ function Stepper({ value, onMinus, onPlus, C, label }: { value: string; onMinus:
   return (
     <View style={{ flex: 1, flexDirection: 'row', direction: 'ltr', alignItems: 'center', borderWidth: 1, borderColor: C.blueBorder, borderRadius: 12, overflow: 'hidden' }}>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${label} −`} onPress={onMinus} style={{ paddingHorizontal: 14, paddingVertical: 10, backgroundColor: FREE_TEAL_BG }}>
-        <T style={{ fontSize: 18, fontWeight: '900', color: FREE_TEAL, textAlign: 'center' }}>−</T>
+        <T style={{ fontSize: 18, fontWeight: '900', color: FREE_TEAL_TEXT, textAlign: 'center' }}>−</T>
       </TouchableOpacity>
       <T style={{ flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '800', color: C.textDark }}>{value}</T>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${label} +`} onPress={onPlus} style={{ paddingHorizontal: 14, paddingVertical: 10, backgroundColor: FREE_TEAL_BG }}>
-        <T style={{ fontSize: 18, fontWeight: '900', color: FREE_TEAL, textAlign: 'center' }}>+</T>
+        <T style={{ fontSize: 18, fontWeight: '900', color: FREE_TEAL_TEXT, textAlign: 'center' }}>+</T>
       </TouchableOpacity>
     </View>
   );

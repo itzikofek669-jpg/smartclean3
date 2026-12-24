@@ -5,6 +5,7 @@ import { PlainText as Text } from './PlainText';
 import { logError } from './logError';
 import { router } from 'expo-router';
 import { BTN } from './buttonStyles';
+import { TEXT } from './textColors';
 
 /**
  * Catches render-time crashes and shows a recoverable screen.
@@ -96,5 +97,5 @@ const s = StyleSheet.create({
   btn: { ...BTN, marginTop: 10, backgroundColor: '#0D4F96', paddingHorizontal: 28 },
   btnText: { color: '#fff', fontWeight: '800', fontSize: 15 },
   stackBox: { marginTop: 18, maxHeight: 200, alignSelf: 'stretch' },
-  stack: { fontSize: 10, color: '#999', writingDirection: 'ltr' },
+  stack: { fontSize: 10, color: TEXT.grey, writingDirection: 'ltr' },
 });

@@ -134,7 +134,7 @@ export function RateWindow({ b, onClose, onLater, onDone, onAlready, visible, on
           <TextInput
             style={{ borderWidth: 1.5, borderColor: C.blueBorder, borderRadius: 12, minHeight: 84, padding: 10, fontSize: 14, color: C.textDark, textAlignVertical: 'top', textAlign: 'right' }}
             placeholder={w.rateText}
-            placeholderTextColor="#64748B"
+            placeholderTextColor="#475569"
             accessibilityLabel={w.rateText}
             value={text}
             onChangeText={setText}

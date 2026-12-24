@@ -1,11 +1,12 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import * as SecureStore from 'expo-secure-store';
+import { TEXT } from './textColors';
 
 export const LIGHT = {
   bg:       '#F4F8FD',
   card:     '#FFFFFF',
   text:     '#042C53',
-  subtext:  '#6B9DC2',
+  subtext:  TEXT.lightBlue,
   border:   '#B5D4F4',
   primary:  '#185FA5',
   accent:   '#10B981',

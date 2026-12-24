@@ -2,6 +2,7 @@ import { trNow } from '../lib/trNow';
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon } from '../lib/ChatIcon';
 import { botDate, botReplyI18n, botWelcomeI18n, isBotLang, pickRelevantBooking } from '../lib/supportBotI18n';
+import { A11Y_WORDS, a11yHelp } from '../lib/accessibilityStatement';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, StyleSheet, StatusBar,
@@ -23,6 +24,7 @@ import { useRouter } from 'expo-router';
 import { useLanguage, T, rtlRows } from '../lib/LanguageContext';
 import { TAB_BAR_CONTENT_HEIGHT } from '../lib/BottomTabBar';
 import { BTN_SM } from '../lib/buttonStyles';
+import { TEXT } from '../lib/textColors';
 
 // ─── Palette ──────────────────────────────────────────────────────────────────
 const C_DEFAULT = {
@@ -33,7 +35,7 @@ const C_DEFAULT = {
   blueDark:  '#1E3A8A',
   blueLight: '#EFF6FF',
   text:      '#1A1A2E',
-  sub:       '#6B7280',
+  sub:       TEXT.grey,
   border:    '#E5E7EB',
   white:     '#FFFFFF',
   green:     '#10B981',
@@ -194,7 +196,10 @@ function getBotResponse(input: string, ctx: BotContext): BotResponse {
   }
 
   // ── ניתוב לפי תפקיד ───────────────────────────────────────────────────────
-  const resp = isCleaner
+  // הנגישות (החלטה 31) לפני "בעיה" ומילות התפריט, לשני התפקידים.
+  const resp = matchAny(msg, A11Y_WORDS)
+    ? { text: a11yHelp('he'), quickReplies: ['חזור לתפריט'] } as BotResponse
+    : isCleaner
     ? getCleanerResponse(msg, userName, allBookings)
     : getClientResponse(msg, userName, activeBooking, allBookings);
 
@@ -955,7 +960,7 @@ function getCleanerResponse(msg: string, userName: string, allBookings: any[]): 
   // ── כיצד מוצגים בתוצאות ──────────────────────────────────────────────────
   if (matchAny(msg, ['למעלה בתוצאות', 'בתוצאות', 'תוצאות', 'לעלות בחיפוש', 'rank', 'דירוג חיפוש', 'איך נראים', 'חשיפה'])) {
     return {
-      text: 'איך להופיע ראשון:\n\nדירוג גבוה (4.5+)\nתמונת פרופיל מקצועית\nהרבה ביקורות חיוביות\nזמינות רחבה\nאישור הזמנות מהיר\n\nכל אלה משפרים את המיקום שלך!',
+      text: 'הסדר ברשימה מתחלף בכל כניסה, ושווה לכולם. לקוחות רואים קודם את מי שמגיע אליהם, לכן כדאי לבדוק את העיר ואת מרחק ההגעה, להשאיר "זמין" דלוק ולהגדיר שעות עבודה.',
       quickReplies: ['דירוג וביקורות', 'עדכון זמינות', 'חזור לתפריט'],
     };
   }
