@@ -346,12 +346,6 @@ function createS(c: AppColors) {
     segBtnText:   { fontSize: 14, fontWeight: '700', color: c.textSub, textAlign: 'center' },
     segBtnTextOn: { color: c.blue },
 
-    // Insurance card
-    insuranceCard:        { backgroundColor: '#EFF6FF', borderRadius: 14, padding: 16, borderWidth: 1.5, borderColor: '#BFDBFE', alignItems: 'center' },
-    insuranceCardTitle:   { fontSize: 15, fontWeight: '800', color: '#1E3A8A', marginBottom: 4, textAlign: 'center' },
-    insuranceCardSub:     { fontSize: 13, color: '#3B82F6', marginBottom: 14, lineHeight: 20, textAlign: 'center' },
-    insuranceBtnLarge:    { ...BTN, backgroundColor: '#2563EB', width: '100%' },
-    insuranceBtnLargeText:{ fontSize: 15, fontWeight: '800', color: '#FFFFFF', textAlign: 'center' },
     areaBtnActive:    { backgroundColor: c.blue, borderColor: c.blue },
     areaBtnTextActive:{ color: c.white },
     langBtnActive:    { backgroundColor: c.blue, borderColor: c.blue },
@@ -1122,12 +1116,6 @@ export default function ProfileScreen() {
   const [reportDesc,    setReportDesc]    = useState('');
   const [reportSending, setReportSending] = useState(false);
 
-  // Insurance
-  const [insuranceOpen,    setInsuranceOpen]    = useState(false);
-  const [insuranceMsg,     setInsuranceMsg]     = useState('');
-  const [insuranceSending, setInsuranceSending] = useState(false);
-  const [insuranceSent,    setInsuranceSent]    = useState(false);
-
   // The support address, the one the terms give for reports (1.5, 15.5) —
   // not a private one: every report opened the user's mail app addressed to
   // the owner's own inbox (review 20.12.2026).
@@ -1165,34 +1153,6 @@ export default function ProfileScreen() {
       Alert.alert(t.error, t.reportSendError);
     } finally {
       setReportSending(false);
-    }
-  };
-
-  const handleInsuranceSubmit = async () => {
-    if (!insuranceMsg.trim()) return;
-    setInsuranceSending(true);
-    try {
-      const lastBooking = bookings[0];
-      // As text (23.12.2026): the rules take a claim only with text where the
-      // admin screen prints text (firestore.rules, insuranceRequests). A phone
-      // an older profile holds as a number, or a provider's name written as
-      // one on the booking, would have had the whole claim refused.
-      await sendOrSay(addDoc(collection(db, 'insuranceRequests'), {
-        clientUid: uid,
-        clientName: String(userName ?? ''),
-        clientPhone: String(userPhone ?? ''),
-        message: insuranceMsg.trim(),
-        bookingId: lastBooking?.id || '',
-        bookingDate: String(lastBooking?.bookingDate || ''),
-        cleanerName: String(lastBooking?.cleanerName || ''),
-        createdAt: new Date().toISOString(),
-        status: 'pending',
-      }));
-      setInsuranceSent(true);
-    } catch (_) {
-      Alert.alert(t.error, t.insuranceRequestError);
-    } finally {
-      setInsuranceSending(false);
     }
   };
 
@@ -3016,7 +2976,7 @@ export default function ProfileScreen() {
   // the chat by then. It waits for every other window of the screen, and for the screen
   // itself, as they wait for it (askGone; lib/useGone).
   const askMay = useGone(!isFocused || askAside || editOpening || editOpen || chatOpen || a11yOpen || photoViewerOpen
-    || insuranceOpen || reportOpen || !!chatViewerUri || !!pendingConfirmBooking
+    || reportOpen || !!chatViewerUri || !!pendingConfirmBooking
     || !!activeBookingDetail || !!payTarget || !!rateTarget || !!rebookOffer);
 
   // מגיעים מהתפריט הצדדי: ישר ללשוניות, לא לראש הפרופיל. פעם אחת, כי מעבר בין
@@ -4898,66 +4858,6 @@ export default function ProfileScreen() {
             </View>
           )}
         </View>
-      </Modal>
-
-      {/* Insurance Modal */}
-      <Modal visible={insuranceOpen} transparent animationType="slide" onRequestClose={() => setInsuranceOpen(false)}>
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
-            <View style={{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, padding: 24, gap: 16 }}>
-              <View style={{ alignItems: 'center' }}>
-                <T style={{ fontSize: 20, fontWeight: '900', color: '#1E3A8A', marginBottom: 4 }}>{t.insuranceFormTitle}</T>
-              </View>
-              {insuranceSent ? (
-                <View style={{ alignItems: 'center', paddingVertical: 24, gap: 12 }}>
-                  <T style={{ fontSize: 16, fontWeight: '700', color: C.green, textAlign: 'center' }}>{t.insuranceSentMsg}</T>
-                  <TouchableOpacity style={[s.insuranceBtnLarge, { marginTop: 8 }]} onPress={() => setInsuranceOpen(false)}>
-                    <T style={s.insuranceBtnLargeText}>{t.closeBtn}</T>
-                  </TouchableOpacity>
-                </View>
-              ) : (
-                <>
-                  <View style={{ gap: 6 }}>
-                    <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark }}>{t.insuranceNameLabel}: {userName}</T>
-                    <T style={{ fontSize: 13, color: C.textSub }}>{t.insurancePhoneLabel}: {userPhone || '—'}</T>
-                    {bookings[0] && (
-                      <T style={{ fontSize: 13, color: C.textSub }}>{t.insuranceBookingLabel}: {bookings[0].cleanerName || t.cleanerLabel} • {bookings[0].bookingDate ? String(bookings[0].bookingDate).split('-').reverse().join('/') : ''}</T>
-                    )}
-                  </View>
-                  <View style={{ gap: 6 }}>
-                    <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark }}>{t.insuranceMsgLabel}</T>
-                    <TextInput
-                      style={{ backgroundColor: C.bg, borderRadius: 12, padding: 13, fontSize: 14, color: C.textDark, borderWidth: 1, borderColor: C.blueBorder, textAlign: 'right', minHeight: 90, textAlignVertical: 'top' }}
-                      value={insuranceMsg}
-                      maxLength={4000}
-                      onChangeText={setInsuranceMsg}
-                      accessibilityLabel={t.insuranceMsgLabel}
-                      placeholder={t.insuranceMsgPlaceholder}
-                      placeholderTextColor={C.textSub}
-                      multiline
-                    />
-                  </View>
-                  <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
-                    <TouchableOpacity
-                      style={{ ...BTN, flex: 1, backgroundColor: C.grayBg, borderWidth: 1, borderColor: C.grayBorder }}
-                      onPress={() => setInsuranceOpen(false)}
-                    >
-                      <T style={{ fontWeight: '700', color: C.textSub, textAlign: 'center' }}>{t.cancel}</T>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[{ ...BTN, flex: 2 }, s.insuranceBtnLarge, (!insuranceMsg.trim() || insuranceSending) && { opacity: 0.5 }]}
-                      onPress={handleInsuranceSubmit}
-                      disabled={!insuranceMsg.trim() || insuranceSending}
-                    >
-                      <T style={s.insuranceBtnLargeText}>{insuranceSending ? t.insuranceSending : t.insuranceSubmitBtn}</T>
-                    </TouchableOpacity>
-                  </View>
-                  <View style={{ height: insets.bottom }} />
-                </>
-              )}
-            </View>
-          </View>
-        </KeyboardAvoidingView>
       </Modal>
 
       {/* ── מודל עריכת פרופיל מנקה ── */}

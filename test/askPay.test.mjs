@@ -544,7 +544,7 @@ function bookings(at = {}) {
     on, h, liveJob, AskPaySheet: 'AskPaySheet', incomingBks: [job()], uid: 'p1', userName: 'דנה', myWays: ['bank'], myPay: { bankAccount: '' }, setNote: (x) => log.notes.push(x),
     clientPhoneOf: async () => '', openCleanerChat: (b) => { log.chat.push(b.id); on.setChatOpen(true); },
     openEditProfile: async (toPay) => { assert.equal(toPay, true); log.forms++; on.setEditOpen(true); },
-    isFocused: true, ...Object.fromEntries(['editOpening', 'a11yOpen', 'photoViewerOpen', 'insuranceOpen', 'reportOpen', 'chatViewerUri', 'activeBookingDetail', 'payTarget', 'rateTarget', 'rebookOffer'].map((k) => [k, false])), ...at,
+    isFocused: true, ...Object.fromEntries(['editOpening', 'a11yOpen', 'photoViewerOpen', 'reportOpen', 'chatViewerUri', 'activeBookingDetail', 'payTarget', 'rateTarget', 'rebookOffer'].map((k) => [k, false])), ...at,
   };
   const rig = mount((hooks) => {
     const { useGone, MODAL_GONE_MS } = loadLib('lib/useGone.ts', { react: { __esModule: true, ...hooks } });
