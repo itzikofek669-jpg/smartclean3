@@ -124,7 +124,8 @@ import { askToRemind } from '../lib/dayBeforeReminder';
 import { isRecurring } from '../lib/recurringSeries';
 import { devicePosition } from '../lib/devicePosition';
 import { JobPhotosField, jobPhotosOf, pickPhotoUri } from '../lib/JobPhotos';
-import { normText, resolvePlace, searchCleaners, servicesAsked, suggestTowns } from '../lib/search';
+import { listFrom, normText, resolvePlace, searchCleaners, servicesAsked, suggestTowns } from '../lib/search';
+import { findTownPoint, jobPoint, townPoint, townsToFind } from '../lib/townPoints';
 import {
   CITY_COORDS, regionFromLat,
   cityNameOf, getCoordsForCleaner, getJobCoords, hasKnownPlace, isRegionGuess, spreadStacked,
@@ -5123,6 +5124,9 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
   );
 }
 
+/** The app names itself to the map services: both refuse the name Android's client gives (lib/townLookup). */
+const MAP_HEADERS = { 'User-Agent': 'A&M CleanApp/1.0' };
+
 // The town a search names. Working it out normalises every name of every town
 // (about 1,650 strings), and the screen asked on each render while a search was
 // active — every snapshot, every keystroke elsewhere. The last answer is kept
@@ -5444,6 +5448,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
 
   // Advanced filter
   const [filterVisible,  setFilterVisible]  = useState(false);
+  // Counts the towns the table does not list that were found meanwhile (lib/townPoints).
+  const [townsIn, setTownsIn] = useState(0);
   // The website's filter (FilterModal): centred titles, round pills, chosen = filled blue.
   const fLabel = { fontSize: 13, fontWeight: '800' as const, color: C.textDark, textAlign: 'center' as const, marginBottom: 8 };
   const fPills = { flexDirection: ('row-reverse') as 'row' | 'row-reverse', flexWrap: 'wrap' as const, justifyContent: 'center' as const, gap: 8 };
@@ -7497,7 +7503,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     maxDistance: c.maxDistance,
   });
   const nameHit = !!searchQ && ALL_CLEANERS.some(c => String(c.name || '').toLowerCase().includes(searchQ.toLowerCase()));
-  const searchPlace = searchPlaceOf(searchQ, lang, cityNameOf, !nameHit);
+  // A town the table does not list, once it was asked for (below, by townsAsked).
+  const searchPlace = searchPlaceOf(searchQ, lang, cityNameOf, !nameHit) ?? (nameHit ? null : townPoint(searchQ));
   // מי מהנשארים אומר/ת את הטקסט בעצמו/ה — הם ראשונים במיון.
   const searchTextHit = new Set<any>();
   if (searchQ) {
@@ -7518,11 +7525,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
 
   // 3. עיר ממודאל (עצמאי מהאזור) — אותו כלל כמו החיפוש: מי שגר/ה שם או
   // נוסע/ת לשם. בטקסט בלבד, סינון לחדרה עם כל המנקים בחריש החזיר ריק.
-  if (filterCity.trim()) {
-    const fq = filterCity.trim();
-    const place = resolvePlace(fq, CITY_COORDS, cityNameOf, true);
-    filtered = searchCleaners(filtered, fq, place, asSearchable, distKm).map(k => k.item);
-  }
+  const filterQ = filterCity.trim();
+  const filterPlace = filterQ ? resolvePlace(filterQ, CITY_COORDS, cityNameOf, true) ?? townPoint(filterQ) : null;
+  if (filterQ) filtered = searchCleaners(filtered, filterQ, filterPlace, asSearchable, distKm).map(k => k.item);
 
   // 5. מחיר מקסימלי
   if (filterMaxPrice < 999) {
@@ -7622,11 +7627,16 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   {
     // With a day chosen everyone left is free then, so "available right now"
     // says nothing; who set her hours comes before who never did (21.12.2026).
+    // From the town that was searched or filtered; from him when there is none
+    // (lib/search listFrom, 24.12.2026), as on the website.
+    const from = listFrom(searchPlace, filterPlace, userCoords);
+    const kmTo = (p: { lat: number; lng: number } | null, c: any): number | null =>
+      (p && typeof c.lat === 'number' && typeof c.lng === 'number' ? getDistanceKm(p.lat, p.lng, c.lat, c.lng) : null);
     const withDist = filtered.map(c => ({
       c,
-      distKm: userCoords && typeof c.lat === 'number' && typeof c.lng === 'number'
-        ? getDistanceKm(userCoords.lat, userCoords.lng, c.lat, c.lng)
-        : null,
+      distKm: kmTo(from, c),
+      // From himself, whatever he searched: a rescue is about his own home.
+      nearKm: kmTo(userCoords, c),
       shownAvailable: whenOn ? true : c.available,
       noHours: whenNoHours.has(c) ? 1 : 0,
     }));
@@ -7634,7 +7644,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // him (Ofek, 21.11.2026): she comes first, nearest first among them.
     // Not with a day chosen: her room is at another time (21.12.2026).
     const rescues = new Set(myRole === 'client' && cancelledWins.length && !whenOn
-      ? withDist.filter(x => (x.distKm == null || x.distKm <= NEARBY_KM)
+      ? withDist.filter(x => (x.nearKm == null || x.nearKm <= NEARBY_KM)
           && freeMeetsCancelled(x.c.freeActive, cancelledWins, String(x.c.id))).map(x => x.c)
       : []);
     withDist.sort((x, y) => {
@@ -7642,7 +7652,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         const rx = rescues.has(x.c) ? 0 : 1;
         const ry = rescues.has(y.c) ? 0 : 1;
         if (rx !== ry) return rx - ry;
-        if (rx === 0) return (x.distKm ?? Number.MAX_SAFE_INTEGER) - (y.distKm ?? Number.MAX_SAFE_INTEGER);
+        if (rx === 0) return (x.nearKm ?? Number.MAX_SAFE_INTEGER) - (y.nearKm ?? Number.MAX_SAFE_INTEGER);
       }
       // "התפנה מקום השבוע": nearest first, then the soonest window. Not with a
       // day chosen, where the windows are not shown (21.12.2026).
@@ -7669,12 +7679,42 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     filtered = withDist.map(x => x.c);
   }
 
+  // A town was typed that the table does not list, and the list came out empty:
+  // where it is, is asked for after a pause, once (lib/townPoints, 24.12.2026).
+  // Until it is found, or when it is not, the empty list and its reasons stay.
+  const townsAsked = myRole !== 'cleaner' && !whenLate && filtered.length === 0 && ALL_CLEANERS.length > 0
+    ? [searchPlace || nameHit ? '' : searchQ, filterPlace ? '' : filterQ].filter(Boolean).join('\n') : '';
+  useEffect(() => {
+    if (!townsAsked) return;
+    let on = true;
+    const id = setTimeout(() => {
+      for (const town of townsAsked.split('\n')) {
+        void findTownPoint(town, MAP_HEADERS).then(at => {
+          if (!at || !on) return;
+          setTownsIn(n => n + 1);
+          mapRef.current?.animateToRegion({ latitude: at.lat, longitude: at.lng, latitudeDelta: 0.18, longitudeDelta: 0.18 }, 650);
+        });
+      }
+    }, 700);
+    return () => { on = false; clearTimeout(id); };
+  }, [townsAsked]);
+
   // Count active filters for badge
   const activeFilterCount = (filterMinRating > 0 ? 1 : 0) + (filterMaxPrice < 999 ? 1 : 0) + (filterAvailOnly ? 1 : 0) + filterTypes.length + (region !== 'all' ? 1 : 0) + (filterCity.trim() ? 1 : 0) + (freeOnly ? 1 : 0);
 
+  // Providers of one town stand on one point, and only the top pin could be
+  // tapped: fanned out around it (spreadStacked), on the map alone, for everybody
+  // and not a visitor only (24.12.2026). The list keeps where they are.
+  const pins: any[] = spreadStacked(myRole === 'cleaner' ? [] : mapFiltered, (c: any) => (typeof c.lat === 'number' && typeof c.lng === 'number' ? { lat: c.lat, lng: c.lng } : null))
+    .map(p => (p.item.lat === p.lat && p.item.lng === p.lng ? p.item : { ...p.item, lat: p.lat, lng: p.lng }));
+  const pinsRef = useRef<any[]>([]);
+  useEffect(() => { pinsRef.current = pins; });
+
   useEffect(() => {
     if (!mapRef.current || !selected) return;
-    const c = (visitor ? pub.cleaners : [...CLEANERS, ...realCleaners]).find((x: any) => x.id === selected);
+    // To the pin itself; one that is not on the map now, to where she is.
+    const c = pinsRef.current.find((x: any) => x.id === selected)
+      ?? (visitor ? pub.cleaners : [...CLEANERS, ...realCleaners]).find((x: any) => x.id === selected);
     if (c) mapRef.current.animateToRegion({ latitude: c.lat, longitude: c.lng, latitudeDelta: 0.05, longitudeDelta: 0.05 }, 600);
   }, [selected, realCleaners, visitor, pub.cleaners]);
 
@@ -8261,6 +8301,19 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // The day, off the minute clock: "today" on the board moves at midnight
   // without waiting for something else on the board to change.
   const boardDay = todayYmd(new Date(nowMs));
+  // A job in a town the table does not list had no distance, and was on everybody's
+  // board (24.12.2026): its town is asked for once (lib/townPoints). Until it is
+  // found, or when it is not, the job is shown as before.
+  const unlistedTowns = React.useMemo(() => townsToFind([...openUrgent, ...openBookings], getJobCoords), [openUrgent, openBookings]);
+  useEffect(() => {
+    let on = true;
+    for (const town of unlistedTowns ? unlistedTowns.split('\n') : []) {
+      void findTownPoint(town, MAP_HEADERS).then(at => { if (at && on) setTownsIn(n => n + 1); });
+    }
+    return () => { on = false; };
+  }, [unlistedTowns]);
+  // Anew whenever a town was found, so that the list and the pins are too.
+  const placeOf = React.useMemo(() => { void townsIn; return (j: any) => jobPoint(j, getJobCoords); }, [townsIn]);
   const jobBoard = React.useMemo(() => {
     const withDist = (j: any) => {
       // עבודה מלפני addrCity לא מציינת שום מקום במסמך הציבורי — רק קואורדינטות.
@@ -8269,7 +8322,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       const _city = j.addrCity || j.address ? null : nearestCity(getJobCoords(j), CITY_COORDS);
       if (typeof j._distKm === 'number') return { ...j, _city };
       if (!myCleanerCoords) return { ...j, _distKm: null, _city };
-      const c = getJobCoords(j);   // null when the location can't be resolved
+      const c = placeOf(j);   // null when the location can't be resolved
       if (!c) return { ...j, _distKm: null, _city };
       return { ...j, _distKm: getDistanceKm(myCleanerCoords.lat, myCleanerCoords.lng, c.lat, c.lng), _city };
     };
@@ -8319,7 +8372,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       order(a),
       order(b),
     ));
-  }, [openUrgent, openBookings, botJobs, hiddenJobIds, myCleanerCoords, myMaxKm, cleanerBusy, search, t, boardDay, nowMs]);
+  }, [openUrgent, openBookings, botJobs, hiddenJobIds, myCleanerCoords, myMaxKm, cleanerBusy, search, t, boardDay, nowMs, placeOf]);
 
   // Her next job, on the minute clock: one that ends drops off by itself.
   const upNext = React.useMemo(
@@ -8343,11 +8396,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const focusJob = React.useCallback((j: any) => {
     setSelectedJobId(j._id);
     try {
-      const p = spreadStacked(jobBoardRef.current, getJobCoords).find(x => x.item._id === j._id);
-      const c = p ? { lat: p.lat, lng: p.lng } : getJobCoords(j);
+      const p = spreadStacked(jobBoardRef.current, placeOf).find(x => x.item._id === j._id);
+      const c = p ? { lat: p.lat, lng: p.lng } : placeOf(j);
       if (c) mapRef.current?.animateToRegion({ latitude: c.lat, longitude: c.lng, latitudeDelta: 0.05, longitudeDelta: 0.05 }, 600);
     } catch (_) {}
-  }, []);
+  }, [placeOf]);
   const pickJob = React.useCallback((id: string) => {
     setSelectedJobId(id);
     const idx = jobBoardRef.current.findIndex((x: any) => x._id === id);
@@ -9993,7 +10046,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               const padLng = (mapRegion?.longitudeDelta || 4) * 0.6;
               const cLat = mapRegion?.latitude  ?? REGION_DEFAULTS.all.latitude;
               const cLng = mapRegion?.longitude ?? REGION_DEFAULTS.all.longitude;
-              return spreadStacked(jobBoard, getJobCoords)
+              return spreadStacked(jobBoard, placeOf)
                 .filter(p => Math.abs(p.lat - cLat) <= padLat && Math.abs(p.lng - cLng) <= padLng)
                 .slice(0, 120);
             })().map(({ item: j, lat, lng }) => (
@@ -10013,11 +10066,6 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               const padLng = (mapRegion?.longitudeDelta || 4) * 0.6;
               const cLat = mapRegion?.latitude  ?? REGION_DEFAULTS.all.latitude;
               const cLng = mapRegion?.longitude ?? REGION_DEFAULTS.all.longitude;
-              // A visitor's providers sit on their town's centre: fanned out, as
-              // on the website, so each one can be tapped.
-              const pins = visitor
-                ? spreadStacked(mapFiltered, (c: any) => ({ lat: c.lat, lng: c.lng })).map(p => ({ ...p.item, lat: p.lat, lng: p.lng }))
-                : mapFiltered;
               return pins.filter((c: any) =>
                 Math.abs(c.lat - cLat) <= padLat && Math.abs(c.lng - cLng) <= padLng
               ).slice(0, 80);

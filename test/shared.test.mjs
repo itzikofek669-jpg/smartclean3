@@ -81,6 +81,7 @@ const SHARED_PAIRS = [
   ['lib/cityFromAddress.ts', 'src/lib/cityFromAddress.ts'],
   ['lib/homeTown.ts', 'src/lib/homeTown.ts'],
   ['lib/townName.ts', 'src/lib/townName.ts'],
+  ['lib/townPoints.ts', 'src/lib/townPoints.ts'],
   ['lib/urgentRequest.ts', 'src/lib/urgentRequest.ts'],
   ['lib/urgentReach.ts', 'src/lib/urgentReach.ts'],
   ['lib/townLookup.ts', 'src/lib/townLookup.ts'],

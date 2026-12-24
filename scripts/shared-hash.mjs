@@ -66,6 +66,8 @@ export const SHARED = [
   { name: 'homeTown',       app: 'lib/homeTown.ts',       web: 'src/lib/homeTown.ts' },
   // A town by one name, whatever it was written in (24.12.2026).
   { name: 'townName',       app: 'lib/townName.ts',       web: 'src/lib/townName.ts' },
+  // …and where one is that the towns table does not list.
+  { name: 'townPoints',     app: 'lib/townPoints.ts',     web: 'src/lib/townPoints.ts' },
   { name: 'jobSearch',      app: 'lib/jobSearch.ts',      web: 'src/lib/jobSearch.ts' },
   { name: 'search',         app: 'lib/search.ts',         web: 'src/lib/search.ts' },
   { name: 'terms',          app: 'lib/terms.ts',          web: 'src/lib/terms.ts' },

@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { busyAt, urgentReach } from '../.tsbuild/urgentReach.mjs';
 import { lookUpTown, lookUpStreet, lookUpAddress, inIsrael, STREET_MAX_KM } from '../.tsbuild/townLookup.mjs';
-import { getCoordsForCleaner, hasKnownPlace, isRegionGuess, CITY_COORDS } from '../.tsbuild/jobUtils.mjs';
+import { getCoordsForCleaner, getDistanceKm, getJobCoords, hasKnownPlace, isRegionGuess, CITY_COORDS } from '../.tsbuild/jobUtils.mjs';
+import { findTownPoint, jobPoint, sameName, townPoint, townsToFind } from '../.tsbuild/townPoints.mjs';
+import { filterBoard } from '../.tsbuild/jobSearch.mjs';
 import translations from '../.tsbuild/translations.mjs';
 
 // Whom an urgent request rings (Ofek, 22.12.2026): only those within the range
@@ -453,4 +455,57 @@ test('the app\'s profile form stores a position with the address: the shared loo
   const rule = readFileSync(new URL('../lib/phonePlace.ts', import.meta.url), 'utf8');
   assert.match(rule, /await placeOnSave\(\{\s*\.\.\.p, listed: listedAt\(p\.town\),\s*headers: \{ 'User-Agent': '[^']+' \},\s*also: \(\) => phonePlace\(p\.address, p\.town\),/);
   assert.match(rule, /if \(r\.place === 'clear'\) \{ fields\.lat = deleteField\(\); fields\.lng = deleteField\(\); \}\s+else if \(r\.place !== 'keep'\) \{ fields\.lat = r\.place\.lat; fields\.lng = r\.place\.lng; \}/);
+});
+
+// ── A town the table does not list (lib/townPoints, 24.12.2026) ─────────────
+const settlement = (name, lng, lat, value = 'village') => ({ properties: { countrycode: 'IL', osm_key: 'place', osm_value: value, name }, geometry: { coordinates: [lng, lat] } });
+const ASHKELON = CITY_COORDS['אשקלון'];
+const kmTo = (from, to) => getDistanceKm(from.lat, from.lng, to.lat, to.lng);
+
+test('a job in a town the table does not list: measured once the town is found, and found by its name as ever', async () => {
+  // Her home is in Ashkelon and she travels 30 km: the first town is some 90 km away, the second 10.
+  const jobs = [{ addrCity: 'בית הלל הקטנה' }, { addrCity: 'מושב כרמיה' }, { addrCity: 'אשקלון' }];
+  const board = (typed = '') => filterBoard(jobs.map((j) => {
+    const at = jobPoint(j, getJobCoords);
+    return { ...j, _distKm: at ? kmTo(ASHKELON, at) : null };
+  }), typed, 30).map((j) => j.addrCity);
+  assert.equal(townsToFind(jobs, getJobCoords), 'בית הלל הקטנה\nמושב כרמיה', 'only those the table has no point for');
+  assert.equal(board().length, 3, 'until there is an answer all are shown, as before');
+  const [, asked] = await withFetch({ photon: { features: [settlement('בית הלל הקטנה', 35.0, 32.45), settlement('כרמיה', 34.54, 31.6)] } },
+    () => Promise.all(townsToFind(jobs, getJobCoords).split('\n').map((x) => findTownPoint(x))));
+  assert.equal(asked.length, 2, 'one request a town');
+  assert.ok(asked[1].includes(encodeURIComponent('כרמיה')) && !asked[1].includes(encodeURIComponent('מושב')), 'by its name alone');
+  assert.deepEqual(board(), ['מושב כרמיה', 'אשקלון']);
+  assert.deepEqual(board('בית הלל'), ['בית הלל הקטנה'], 'typed by name, it is found however far');
+  // Known by now, with "מושב" and without it: nothing goes out again.
+  const [again, none] = await withFetch({}, () => findTownPoint('כרמיה'));
+  assert.deepEqual([again, none.length], [{ lat: 31.6, lng: 34.54 }, 0]);
+});
+
+test('a town by its very name only; one nobody knows is asked for once, and one with no answer again', async () => {
+  // The nearest name the service knows is another place.
+  const other = { photon: { features: [settlement('כרמיאל', 35.3, 32.9, 'city')] }, nominatim: [{ ...found(32.9, 35.3), name: 'כרמיאל' }] };
+  const [wrong, asked] = await withFetch(other, () => findTownPoint('כרמית הגדולה'));
+  assert.equal(wrong, null);
+  assert.equal(asked.length, 2, 'both services');
+  assert.equal((await withFetch(other, () => findTownPoint('כרמית הגדולה')))[1].length, 0, 'neither knows it: not asked for again');
+  assert.equal(townPoint('כרמית הגדולה'), null);
+  // A sign-up, a profile and an urgent request go on taking the first settlement there is.
+  assert.deepEqual((await withFetch(other, () => lookUpTown('כרמית הגדולה')))[0], { lat: 32.9, lng: 35.3 });
+  // No connection is no answer.
+  assert.equal((await withFetch({ photon: 'down', nominatim: 'down' }, () => findTownPoint('שדה חדש')))[0], null);
+  assert.deepEqual((await withFetch({ photon: { features: [] }, nominatim: [{ ...found(31.5, 34.6), name: 'שדה חדש' }] }, () => findTownPoint('שדה חדש')))[0], { lat: 31.5, lng: 34.6 });
+  // One of two joined names; not a woman's name one letter short of a town.
+  assert.ok(sameName('קדימה - צורן', 'צורן') && sameName('נווה-ים', 'קיבוץ נוה ים'));
+  assert.ok(!sameName('ריינה', 'רינה') && !sameName('כרמיאל', 'כרמי') && !sameName('', 'x'));
+  // The start of a word, and an address with a number, are not sent out.
+  for (const x of ['כר', 'מושב כר', 'הרצל 5', '', null]) assert.equal((await withFetch({}, () => findTownPoint(x)))[1].length, 0, String(x));
+});
+
+test('one town at a time, whoever asks: two at once are one request each, in turn', async () => {
+  let open = 0, most = 0;
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => { open++; most = Math.max(most, open); await new Promise((r) => setTimeout(r, 5)); open--; return { ok: true, json: async () => (String(url).includes('photon') ? { features: [] } : []) }; };
+  try { await Promise.all(['גבעת אלף', 'גבעת בית', 'גבעת אלף'].map((x) => findTownPoint(x))); } finally { globalThis.fetch = real; }
+  assert.equal(most, 1);
 });

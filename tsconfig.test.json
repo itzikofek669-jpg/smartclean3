@@ -24,6 +24,7 @@
     "lib/cityFromAddress.ts",
     "lib/homeTown.ts",
     "lib/townName.ts",
+    "lib/townPoints.ts",
     "lib/profileFields.ts",
     "lib/cleanerTraits.ts",
     "lib/recurringSeries.ts",
