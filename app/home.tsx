@@ -91,7 +91,7 @@ import { demoCleanersEnabled } from '../lib/demoMode';
 import { confirmLangChange } from '../lib/confirmLang';
 import { endJob } from '../lib/endJob';
 import { cityNamesFor } from '../lib/cityNames';
-import { sameTown, townShown } from '../lib/townName';
+import { townShown } from '../lib/townName';
 
 /**
  * A town in the language on screen, as the website's board shows it. The
@@ -134,7 +134,9 @@ import {
   getDistanceKm, getDistanceMeters,
   formatJobDate, bookingBusyWindow, windowsOverlap,
   stripEmoji, countWords, limitWords, buildFullAddress,
+  mapGoesTo,
 } from '../lib/jobUtils';
+import { phonePlace } from '../lib/phonePlace';
 import { busyUntilNow, compareCleaners, compareJobs, fixPlace, holdOff, holdReach, isAvailableNow, PLACE_WAIT_MS, rotationRank } from '../lib/displayOrder';
 import { useEntry } from '../lib/useEntry';
 import { isUrgentRequestLive, releasedByMe, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, hourOfTime, urgentEditContext, urgentPushPlan, urgentAlertedAfter, urgentAlertOutcome, urgentPushQuiet, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, israelNow, urgentExpiresAt, expiryOf, slotOf, urgentBackOut } from '../lib/urgentRequest';
@@ -7712,31 +7714,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   }, [selected]);
 
   useEffect(() => {
-    if (!mapRef.current) return;
-    const typed = normText(search);
-    if (typed.length < 2) return;
-    // חיפוש בתוצאות המסוננות — לפי כל שם וכתיב של העיר, וגם חלק משם
-    const exact   = filtered.find(c => sameTown(c.city, search));
-    const partial = filtered.find(c => normText(c.city).includes(typed) || normText(cityOf(t, c.city)).includes(typed));
-    const match   = exact || partial;
-    if (match) {
-      mapRef.current.animateToRegion(
-        { latitude: match.lat, longitude: match.lng, latitudeDelta: 0.3, longitudeDelta: 0.3 },
-        600,
-      );
-      return;
-    }
-    // Nothing matched among the cleaners — which is always the case for a
-    // cleaner, whose board holds jobs rather than people. Fall back to the
-    // city table so the map follows the search for both roles instead of
-    // sitting still while the list below it changes.
-    const coords = searchPlace;
-    if (coords) {
-      mapRef.current.animateToRegion(
-        { latitude: coords.lat, longitude: coords.lng, latitudeDelta: 0.3, longitudeDelta: 0.3 },
-        600,
-      );
-    }
+    // The town the list below is filtered by, for both roles (lib/jobUtils mapGoesTo).
+    const at = mapGoesTo(search, searchPlace, nameHit || searchQ === notPlace, filtered, c => cityOf(t, c));
+    if (at) mapRef.current?.animateToRegion({ latitude: at.lat, longitude: at.lng, latitudeDelta: 0.3, longitudeDelta: 0.3 }, 600);
   }, [search]);
 
   // Request location once on mount — auto-enable nearby mode
@@ -9179,20 +9159,22 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // persist back to Firestore only for the current user's own doc (rules).
       const myUid = auth.currentUser?.uid;
       snap.docs.forEach(async d => {
-        const data: any = d.data();
+        const data: any = shapeCleaner(d.data());
         const hasCoords = typeof data.lat === 'number' && typeof data.lng === 'number' && !isNaN(data.lat) && !isNaN(data.lng);
         const addr = data.cleanerAddress || data.address;
         if (hasCoords || !addr || _geocodedCleaners.has(d.id)) return;
         _geocodedCleaners.add(d.id);
         try {
-          const results = await Location.geocodeAsync(String(addr));
-          const r = results && results[0];
-          if (r && typeof r.latitude === 'number') {
-            setRealCleaners(prev => prev.map(c => c.id === d.id ? { ...c, lat: r.latitude, lng: r.longitude } : c));
+          // Only an answer in her own town (lib/phonePlace): the phone gives the first
+          // hit there is, and a "הרצל 5" of חריש stood in Ness Ziona, and was saved
+          // there. No town known, or an answer elsewhere: she stays on her town.
+          const r = await phonePlace(String(addr), cityFromAddress(String(addr), CITY_COORDS) || String(data.city || ''));
+          if (r) {
+            setRealCleaners(prev => prev.map(c => c.id === d.id ? { ...c, lat: r.lat, lng: r.lng } : c));
             if (myUid && d.id === myUid) {
               // Rounded, like every other write of a cleaner's public position.
               // See lib/privateProfile.
-              await updateDoc(doc(db, 'users', d.id), { lat: publicCoord(r.latitude), lng: publicCoord(r.longitude) });
+              await updateDoc(doc(db, 'users', d.id), { lat: publicCoord(r.lat), lng: publicCoord(r.lng) });
             }
           }
         } catch (err) { logError('home:write', err); }

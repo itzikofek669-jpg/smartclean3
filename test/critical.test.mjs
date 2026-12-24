@@ -22,7 +22,7 @@ import { readCalendarRemoval, readCalendarRemovals, extractPushData } from '../.
 import { delivered } from './calendarPhone.mjs';
 import { isUrgentRequestLive, isUrgentRequestExpired, expiryOf, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, hourOfTime, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, urgentEditContext, urgentPushPlan, urgentAlertedAfter, urgentAlertOutcome, urgentPushQuiet, israelNow, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, urgentExpiresAt, URGENT_TTL_MS } from '../.tsbuild/urgentRequest.mjs';
 import { splitFields, reconcile, pendingMove, publicCoord, privateKeysFor } from '../.tsbuild/profileFields.mjs';
-import { getCoordsForCleaner, getDistanceKm, isRegionGuess, spreadStacked } from '../.tsbuild/jobUtils.mjs';
+import { CITY_COORDS, getCoordsForCleaner, getDistanceKm, isRegionGuess, mapGoesTo, spreadStacked } from '../.tsbuild/jobUtils.mjs';
 import { pushSilence } from '../.tsbuild/pushState.mjs';
 import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../.tsbuild/rebookList.mjs';
 import { matchJob, jobOnBoard, jobCityOf, nearestCity, filterBoard, emptyBoardReason, boardForHer } from '../.tsbuild/jobSearch.mjs';
@@ -2853,6 +2853,23 @@ test('the lines under the search box: towns, providers and services, each kind w
   // A person called איילת is not every town spelled nearly so.
   assert.deepEqual(has('איילת', { names: ['אילת כהן', 'איילת לוי'] }), ['name איילת לוי']);
   assert.deepEqual(has('  ', { names, services }), []);
+});
+
+test('the map goes to the town that was typed, whoever stands first on the list, and nowhere for a person\'s name', () => {
+  const RAMAT_YISHAI = { city: 'רמת ישי', lat: 32.7, lng: 35.17 }, PARDES = { city: 'פרדס חנה-כרכור', lat: 32.471, lng: 34.968 };
+  const ramat = resolvePlace('רמת', CITY_COORDS);
+  assert.equal(ramat.city, 'רמת גן');
+  const at = { lat: ramat.lat, lng: ramat.lng };
+  for (const list of [[], [RAMAT_YISHAI], [PARDES, RAMAT_YISHAI]]) assert.deepEqual(mapGoesTo('רמת', ramat, false, list), at);
+  assert.deepEqual(mapGoesTo('עומר', ramat, true, []), at, 'a name that is a town\'s in full: the town the list shows as well');
+  assert.equal(mapGoesTo('חנה', null, true, [PARDES]), null, 'חנה is on the list: the map stays');
+  // A town the table does not hold: whoever lives there says where it is.
+  const village = { city: 'מושב כרמיה', lat: 31.6, lng: 34.54 };
+  assert.deepEqual(mapGoesTo('כרמיה', null, false, [PARDES, village]), { lat: 31.6, lng: 34.54 });
+  assert.deepEqual(mapGoesTo('karm', null, false, [village], () => 'Karmia'), { lat: 31.6, lng: 34.54 });
+  assert.equal(mapGoesTo('כ', null, false, [village]), null);
+  assert.equal(mapGoesTo('כרמיה', null, false, [{ city: 'כרמיה' }]), null);
+  assert.match(HOME_SRC, /const at = mapGoesTo\(search, searchPlace, nameHit \|\| searchQ === notPlace, filtered, c => cityOf\(t, c\)\);/);
 });
 
 test('the search box: a client is offered providers in the shuffled order of the entry, a provider nobody; what was picked as a person is no town', () => {
