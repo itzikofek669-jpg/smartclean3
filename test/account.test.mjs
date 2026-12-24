@@ -7,13 +7,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cut } from './miniReact.mjs';
 import { loadLib, mount, parts, screenPart } from './drawn.mjs';
-import * as authRoute from '../.tsbuild/authRoute.mjs';
+import * as statusChange from '../.tsbuild/statusChange.mjs';
+import * as validate from '../.tsbuild/validate.mjs';
+import * as withinLib from '../.tsbuild/within.mjs';
+import { mustVerifyEmail } from '../.tsbuild/verifyRule.mjs';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 /** Every text is its own name. */
 const words = new Proxy({ types: {}, cities: {} }, { get: (o, k) => (k in o ? o[k] : String(k)) });
 const COLORS = new Proxy({}, { get: (_o, k) => String(k) });
-const no = (code) => Object.assign(new Error(code), { code });
+const no = (code) => Object.assign(new Error(`Firebase: Error (${code}).`), { code });
 
 /** What the phone keeps. */
 const keeps = (first = {}) => {
@@ -94,4 +97,177 @@ test('signing out leaves the address, by every way out; deleting the account tak
     });
     assert.equal(await used(), true, name);
   }
+});
+
+// ── An address typed wrong at sign-up ───────────────────────────────────────
+const TYPO = 'dana@gmial.com', RIGHT = 'dana@gmail.com';
+/**
+ * The verification screen of an account signed up with a wrong address. `server`:
+ * what /fix-email does. The sign-in service knows the addresses of `accounts`; an
+ * account whose address was changed has a session that is over, and asked again the
+ * SDK signs it out.
+ */
+function atTheDoor(t, server = {}) {
+  const told = [];
+  const world = { server, line: '', confirmed: '', noMail: false, accounts: { [TYPO]: { uid: 'u1', password: 'abcdef12' } }, wrote: [] };
+  const auth = { currentUser: null };
+  const line = () => { if (world.line) throw no(world.line); };
+  const session = (email) => {
+    const me = { uid: 'u1', email, emailVerified: false, metadata: { creationTime: new Date().toISOString() }, getIdToken: async () => 'x',
+      reload: async () => { told.push('reload'); line(); if (world.accounts[email]?.uid !== 'u1') { if (auth.currentUser === me) { told.push('out'); auth.currentUser = null; } throw no('auth/user-token-expired'); } me.emailVerified = world.confirmed === email; } };
+    return me;
+  };
+  auth.currentUser = session(TYPO);
+  const enter = (email, password) => { line(); if (world.accounts[email]?.password !== password) throw no('auth/invalid-credential'); };
+  const sdk = {
+    EmailAuthProvider: { credential: (email, password) => ({ email, password }) },
+    reauthenticateWithCredential: async (_u, c) => enter(c.email, c.password),
+    signInWithEmailAndPassword: async (_a, email, password) => { enter(email, password); told.push('in'); auth.currentUser = session(email); return { user: auth.currentUser }; },
+    onAuthStateChanged: () => () => {},
+  };
+  const real = { fetch: globalThis.fetch, setInterval: globalThis.setInterval, clearInterval: globalThis.clearInterval };
+  const turns = new Set();
+  Object.assign(globalThis, {
+    fetch: async (url, o) => {
+      const now = world.server; const { email } = JSON.parse(o.body);
+      told.push(`${url.split('/').pop()}: ${email}`);
+      if (now.waits) await new Promise((go) => { world.answer = go; });
+      if (!now.status) { const [old] = Object.entries(world.accounts).find(([, a]) => a.uid === 'u1'); const a = world.accounts[old]; delete world.accounts[old]; world.accounts[email] = a; }
+      if (now.drops) world.line = 'auth/network-request-failed';
+      if (now.lost) throw new TypeError('Network request failed');
+      return { status: now.status ?? 200, json: async () => ({ error: now.error }) };
+    },
+    setInterval: (f) => { turns.add(f); return f; }, clearInterval: (f) => { turns.delete(f); },
+  });
+  t.after(() => Object.assign(globalThis, real));
+  const store = keeps({ remember_email: TYPO });
+  let back = () => {};
+  const fixEmail = loadLib('lib/fixEmail.ts', { 'firebase/auth': sdk, './firebase': { auth }, './notify': { NOTIFY_URL: 'https://server.test' }, './validate': validate, './within': withinLib });
+  const rig = mount((hooks) => loadLib('lib/EmailVerifyGate.tsx', {
+    react: reactOn(hooks), 'react-native': native({ AppState: { addEventListener: (_e, f) => { back = f; return { remove() {} }; } }, Linking: {} }), 'firebase/auth': sdk, 'expo-secure-store': store,
+    'firebase/firestore': { doc: (_db, ...p) => p.join('/'), updateDoc: async (p, d) => { world.wrote.push([p, d]); } }, './firebase': { auth, db: {} },
+    './signOutDevice': { signOutOfDevice: async () => { told.push('out'); } }, './emailVerification': { mustVerifyEmail, sendVerificationEmail: async (u) => { if (world.noMail) throw no('auth/too-many-requests'); told.push(`mail: ${u.email}${u === auth.currentUser ? '' : ' (the old session)'}`); } },
+    './LanguageContext': { useLanguage: () => ({ t: words, lang: 'he', isRTL: true }), T: 'T', useAppColors: () => COLORS }, './BackIcon': {}, './logError': { logError() {} }, './buttonStyles': LOOKS['./buttonStyles'],
+    './screenCover': { useCoverScreen() {} }, './authRoute': { setSignedOutTo: (to) => told.push(`to ${to}`) }, './signUpHold': { useSignUpHeld: () => false }, './fixEmail': fixEmail, './statusChange': statusChange, './DirTextInput': { __esModule: true, default: 'TextInput' },
+  }).default, {});
+  const settle = async () => { for (let n = 0; n < 40; n++) await new Promise((go) => setImmediate(go)); return rig.draw(); };
+  return {
+    rig, told, world, store, auth, settle,
+    /** The app is come back to, and the clock turns. */
+    comeBack: () => { back('active'); for (const f of turns) f(); return settle(); },
+    async fixTo(email = RIGHT, password = 'abcdef12') {
+      if (!field(rig, 'fixEmailLabel')) rig.press('fixEmailLink');
+      type(rig, 'fixEmailLabel', email); type(rig, 'fixEmailPassLabel', password);
+      rig.press('fixEmailBtn');
+      return settle();
+    },
+  };
+}
+
+test('a wrong address is put right on the same account: the new one is shown, mailed, and lets in by itself', async (t) => {
+  const it = atTheDoor(t);
+  assert.ok(it.rig.says(TYPO));
+  it.rig.press('fixEmailLink');
+  const box = field(it.rig, 'fixEmailLabel').props;
+  assert.deepEqual([box.value, box.keyboardType, box.autoCapitalize, box.autoCorrect], [TYPO, 'email-address', 'none', false], 'a typo is one letter: the address is there to correct');
+  assert.equal(field(it.rig, 'fixEmailPassLabel').props.secureTextEntry, true);
+  // Over the keyboard, and pressed with it open.
+  assert.ok(it.rig.all().some((e) => e.type === 'KeyboardAvoidingView') && it.rig.all().some((e) => e.type === 'ScrollView' && e.props.keyboardShouldPersistTaps === 'handled'));
+  await it.fixTo('  Dana@Gmail.com ');
+  assert.ok(it.rig.says(RIGHT) && it.rig.says('fixEmailDone') && !it.rig.says(TYPO), it.rig.texts().join(' | '));
+  assert.deepEqual(it.told, [`fix-email: ${RIGHT}`, 'in', `mail: ${RIGHT}`]);
+  assert.equal(it.store.has.remember_email, RIGHT, 'the sign-in form opens with it from now on');
+  await it.comeBack();
+  assert.ok(it.rig.says(RIGHT), 'let in before the mail was opened');
+  it.world.confirmed = RIGHT;
+  await it.comeBack();
+  assert.deepEqual([it.rig.texts(), it.told.includes('out')], [[], false], 'in, with no sign-in form');
+  assert.deepEqual(it.world.wrote[0], ['users/u1', { emailVerified: true }]);
+});
+
+test('fixing an address: a wrong password, and each answer of the server, say their own words', async (t) => {
+  const it = atTheDoor(t, { status: 409, error: 'taken' });
+  for (const [email, password, says] of [[RIGHT, 'nope1234', 'errWrongPassword'], [RIGHT, '', 'loginFillBoth'], ['dana@gmail', 'abcdef12', 'regErrInvalidEmail']]) {
+    await it.fixTo(email, password);
+    assert.ok(it.rig.says(says), `${says}: ${it.rig.texts().join(' | ')}`);
+  }
+  assert.deepEqual(it.told, [], 'the server is not asked, and nobody is signed out');
+  for (const [status, error, says] of [[409, 'taken', 'fixEmailTaken'], [429, 'too many', 'fixEmailTooMany'], [502, 'server error', 'fixEmailFailed'], [403, 'account blocked', 'fixEmailFailed'], [400, 'email', 'regErrInvalidEmail']]) {
+    it.world.server = { status, error };
+    await it.fixTo();
+    assert.ok(it.rig.says(says), `${status} ${says}: ${it.rig.texts().join(' | ')}`);
+  }
+  for (const [code, says] of [['auth/too-many-requests', 'loginErrTooMany'], ['auth/network-request-failed', 'stNoNet']]) {
+    it.world.line = code;
+    await it.fixTo();
+    assert.ok(it.rig.says(says), says);
+  }
+  it.world.line = '';
+  it.rig.press('cancel');
+  assert.ok(it.rig.says(TYPO) && !it.told.includes('out'));
+  // The same address: the mail again. Confirmed by now: in.
+  await it.fixTo(TYPO);
+  assert.ok(it.rig.says('verifyEmailResent') && it.told.at(-1) === `mail: ${TYPO}`);
+  it.world.server = { status: 409, error: 'verified' }; it.world.confirmed = TYPO;
+  await it.fixTo();
+  assert.deepEqual(it.rig.texts(), []);
+});
+
+test('fixing an address: the server\'s answer lost on the way is asked of the sign-in, and nothing signs her out meanwhile', async (t) => {
+  const it = atTheDoor(t, { lost: true });
+  await it.fixTo();
+  assert.ok(it.rig.says('fixEmailDone') && it.rig.says(RIGHT));
+  // The line gone for the sign-in too: said, and coming back to the app does not end the session.
+  const two = atTheDoor(t, { lost: true, drops: true });
+  await two.fixTo();
+  assert.ok(two.rig.says('stNoNet'));
+  two.world.line = '';
+  await two.comeBack();
+  assert.deepEqual(two.told, [`fix-email: ${RIGHT}`]);
+  // Pressed again: the old address is nobody's by now, and it is not "wrong password".
+  await two.fixTo();
+  assert.ok(two.rig.says('fixEmailDone'), two.rig.texts().join(' | '));
+  assert.deepEqual(two.told, [`fix-email: ${RIGHT}`, 'in', `mail: ${RIGHT}`]);
+  // While it runs nothing is asked of the account either.
+  const three = atTheDoor(t, { waits: true });
+  await three.fixTo();
+  await three.comeBack();
+  assert.equal(three.rig.button('…').props.disabled, true);
+  three.world.answer();
+  await three.settle();
+  assert.deepEqual([three.told, three.rig.says('fixEmailDone')], [[`fix-email: ${RIGHT}`, 'in', `mail: ${RIGHT}`], true]);
+});
+
+test('fixing an address: a mail that did not go is said, and a sign-in that did not go through ends at the form with the new address', async (t) => {
+  const it = atTheDoor(t);
+  it.world.noMail = true;
+  await it.fixTo();
+  assert.ok(it.rig.says('fixEmailNotSent') && it.rig.says(RIGHT));
+  const two = atTheDoor(t, { drops: true });
+  await two.fixTo();
+  assert.ok(two.rig.says('fixEmailSignIn') && two.rig.says(RIGHT) && !two.rig.says('verifyEmailResend'), two.rig.texts().join(' | '));
+  two.world.line = '';
+  await two.comeBack();
+  assert.deepEqual(two.told, [`fix-email: ${RIGHT}`], 'asked again, the session that is over would only sign her out');
+  two.rig.press('backToLogin');
+  await two.settle();
+  assert.deepEqual([two.told.slice(1), two.store.has.remember_email], [['to /login', 'out'], RIGHT]);
+});
+
+test('"I have verified" answers: "not yet", or that there is no connection; the clock says nothing', async (t) => {
+  const it = atTheDoor(t);
+  await it.comeBack();
+  assert.ok(!it.rig.says('verifyEmailNotYet'));
+  it.rig.press('verifyEmailContinue');
+  assert.equal(it.rig.button('verifyEmailContinue').props.disabled, true, 'busy');
+  await it.settle();
+  assert.ok(it.rig.says('verifyEmailNotYet'));
+  it.world.line = 'auth/network-request-failed';
+  it.rig.press('verifyEmailContinue');
+  await it.settle();
+  assert.ok(it.rig.says('stNoNet') && !it.rig.says('verifyEmailNotYet'));
+  it.world.line = ''; it.world.confirmed = TYPO;
+  it.rig.press('verifyEmailContinue');
+  await it.settle();
+  assert.deepEqual(it.rig.texts(), []);
 });

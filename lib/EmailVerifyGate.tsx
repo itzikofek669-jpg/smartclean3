@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { signOutOfDevice } from './signOutDevice';
-import { AppState, Linking, Platform, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { AppState, KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import * as SecureStore from 'expo-secure-store';
 import { doc, updateDoc } from 'firebase/firestore';
@@ -13,6 +13,9 @@ import { BTN } from './buttonStyles';
 import { useCoverScreen } from './screenCover';
 import { setSignedOutTo } from './authRoute';
 import { useSignUpHeld } from './signUpHold';
+import { fixEmail } from './fixEmail';
+import { notSavedText } from './statusChange';
+import TextInput from './DirTextInput';
 
 /**
  * מחזיק חשבון שלא אומת בפתח — בלי לנתק אותו.
@@ -39,21 +42,41 @@ export default function EmailVerifyGate() {
   const blocked = !useSignUpHeld() && unverified;
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
+  // "The address is wrong? Fix it" (lib/fixEmail, 24.12.2026), under the address.
+  const [fixOpen, setFixOpen] = useState(false);
+  const [newEmail, setNewEmail] = useState('');
+  const [pass, setPass] = useState('');
+  const [showPass, setShowPass] = useState(false);
+  const [fixErr, setFixErr] = useState('');
+  // Changed, and the sign-in after it did not go through: the way on is the sign-in form.
+  const [signInWith, setSignInWith] = useState('');
+  // While it runs nothing reloads the user: the change ends the session, and a reload of
+  // an ended one signs the person out in the middle. Held on after an unclear answer too.
+  const fixing = useRef(false);
+  const reloading = useRef<Promise<unknown> | null>(null);
+  const passRef = useRef<any>(null);
 
   useEffect(() => onAuthStateChanged(auth, u => {
     setUser(u);
     setBlocked(!!u && mustVerifyEmail(u));
     setNote('');
+    // Another account, or none: nothing of the one before it stays on this screen.
+    fixing.current = false;
+    setFixOpen(false); setPass(''); setFixErr(''); setSignInWith('');
   }), []);
 
-  /** אימות נעשה בדפדפן, מחוץ לאפליקציה — לכן בודקים מחדש בכל חזרה לחזית. */
-  const recheck = useCallback(async () => {
+  /**
+   * אימות נעשה בדפדפן, מחוץ לאפליקציה — לכן בודקים מחדש בכל חזרה לחזית.
+   * `asked`: the button was pressed, and it answers; the button looked dead (24.12.2026).
+   */
+  const recheck = useCallback(async (asked = false) => {
     const u = auth.currentUser;
-    if (!u) return;
+    if (!u || fixing.current) return;
     const wasBlocked = mustVerifyEmail(u);
+    if (asked) { setBusy(true); setNote(''); }
     try {
       // הדגל צרוב באסימון, ולכן לחיצה על הקישור בדפדפן לא משנה כאן דבר עד רענון.
-      await u.reload();
+      await (reloading.current = u.reload());
       const still = mustVerifyEmail(u);
       setBlocked(still);
       // Flip the profile flag here, the instant verification is detected.
@@ -81,7 +104,11 @@ export default function EmailVerifyGate() {
       // and a message that reappears on its own reads as a repeating failure.
       // The explicit button reports; the poll just waits.
       if (!still) setNote('');
-    } catch (err) { logError('EmailVerifyGate/reload', err); }
+      else if (asked) setNote((t as any).verifyEmailNotYet);
+    } catch (err) {
+      logError('EmailVerifyGate/reload', err);
+      if (asked) setNote((t as any)[notSavedText(err) || 'verifyEmailNotYet']);
+    } finally { if (asked) setBusy(false); }
   }, [t]);
 
   useEffect(() => {
@@ -151,13 +178,132 @@ export default function EmailVerifyGate() {
     } finally { setBusy(false); }
   };
 
+  const closeFix = () => { fixing.current = false; setFixOpen(false); setPass(''); setFixErr(''); };
+  const openFix = () => { setNewEmail(user.email ?? ''); setShowPass(false); setNote(''); setFixErr(''); setFixOpen(true); };
+
+  const fix = async () => {
+    if (busy) return;
+    if (!newEmail.trim() || !pass) { setFixErr(tt.loginFillBoth); return; }
+    const email = newEmail.trim().toLowerCase();
+    setBusy(true); setFixErr('');
+    fixing.current = true;
+    await reloading.current?.catch(() => {});
+    const r = await fixEmail(email, pass).catch(() => 'failed' as const);
+    // The one the sign-in form opens with from now on.
+    if (r === 'done' || r === 'signIn') await SecureStore.setItemAsync('remember_email', email).catch(() => {});
+    if (r === 'done') {
+      // The same account, and a new object of it: Auth does not say so (lib/fixEmail).
+      setUser(auth.currentUser);
+      closeFix();
+      try {
+        await sendVerificationEmail(auth.currentUser!, lang);
+        setNote(tt.fixEmailDone);
+      } catch (err) {
+        logError('EmailVerifyGate/fixSend', err);
+        setNote(tt.fixEmailNotSent);
+      }
+      setBusy(false);
+      return;
+    }
+    setBusy(false);
+    if (r === 'same') { closeFix(); void resend(); return; }
+    if (r === 'verified') { closeFix(); void recheck(true); return; }
+    if (r === 'signIn') { setFixOpen(false); setPass(''); setSignInWith(email); return; }
+    fixing.current = r === 'offline' || r === 'failed';
+    setFixErr(r === 'invalid' ? tt.regErrInvalidEmail
+      : r === 'password' ? tt.errWrongPassword
+      : r === 'tooManyTries' ? tt.loginErrTooMany
+      : tt[r === 'taken' ? 'fixEmailTaken' : r === 'tooMany' ? 'fixEmailTooMany' : r === 'offline' ? 'stNoNet' : 'fixEmailFailed']);
+  };
+
+  // The way out. Before the address could be put right here, a typo — yosi@gmial.com —
+  // left a person facing a screen whose only actions all send mail to an inbox nobody
+  // owns; and this overlay covers every screen, on each launch.
+  const wayOut = (
+    <TouchableOpacity style={s.linkBtn} disabled={busy && fixOpen} onPress={leave}>
+      <T style={[s.linkText, { color: C.blue }]}>{tt.backToLogin || 'חזרה להתחברות'}</T>
+    </TouchableOpacity>
+  );
+
+  if (signInWith) {
+    return (
+      <View style={[s.overlay, { backgroundColor: C.white }]}>
+        <T style={[s.title, { color: C.textDark }]}>{tt.verifyEmailTitle || 'אימות כתובת המייל'}</T>
+        <T style={[s.body, { color: C.textSub, marginBottom: 4 }]} accessibilityLiveRegion="polite">{tt.fixEmailSignIn}</T>
+        <T style={[s.email, { color: C.textDark }]}>{signInWith}</T>
+        {wayOut}
+      </View>
+    );
+  }
+
+  if (fixOpen) {
+    const input = [s.input, { backgroundColor: C.blueLight, borderColor: C.blueBorder, color: C.textDark }];
+    return (
+      <View style={[s.overlay, { backgroundColor: C.white, padding: 0, alignItems: 'stretch' }]}>
+        <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+          <ScrollView contentContainerStyle={s.form} keyboardShouldPersistTaps="handled">
+            <T style={[s.title, { color: C.textDark }]}>{tt.verifyEmailTitle || 'אימות כתובת המייל'}</T>
+            <T style={[s.label, { color: C.textDark }]}>{tt.fixEmailLabel}</T>
+            <TextInput
+              style={input}
+              accessibilityLabel={tt.fixEmailLabel}
+              value={newEmail}
+              onChangeText={setNewEmail}
+              maxLength={200}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              textContentType="username"
+              autoComplete="email"
+              textAlign={isRTL ? 'right' : 'left'}
+              returnKeyType="next"
+              onSubmitEditing={() => passRef.current?.focus()}
+            />
+            <T style={[s.label, { color: C.textDark }]}>{tt.fixEmailPassLabel}</T>
+            <View style={{ justifyContent: 'center' }}>
+              <TextInput
+                ref={passRef}
+                style={[...input, { paddingStart: 84 }]}
+                accessibilityLabel={tt.fixEmailPassLabel}
+                value={pass}
+                onChangeText={setPass}
+                secureTextEntry={!showPass}
+                autoCapitalize="none"
+                autoCorrect={false}
+                textContentType="password"
+                autoComplete="current-password"
+                textAlign={isRTL ? 'right' : 'left'}
+                returnKeyType="go"
+                onSubmitEditing={() => { void fix(); }}
+              />
+              <TouchableOpacity style={s.eye} onPress={() => setShowPass(v => !v)} accessibilityRole="button">
+                <T style={{ fontSize: 13, fontWeight: '800', color: C.blue }}>{showPass ? tt.wordHide : tt.wordShow}</T>
+              </TouchableOpacity>
+            </View>
+            {!!fixErr && <T style={[s.note, { color: '#DC2626', marginTop: 14, marginBottom: 0 }]} accessibilityLiveRegion="assertive">{fixErr}</T>}
+            <TouchableOpacity style={[s.btn, { backgroundColor: C.blue, marginTop: 18, opacity: busy ? 0.6 : 1 }]} disabled={busy} onPress={() => { void fix(); }}>
+              <T style={s.btnText}>{busy ? '…' : tt.fixEmailBtn}</T>
+            </TouchableOpacity>
+            <TouchableOpacity style={s.linkBtn} disabled={busy} onPress={closeFix}>
+              <T style={[s.linkText, { color: C.textSub }]}>{t.cancel}</T>
+            </TouchableOpacity>
+            {wayOut}
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </View>
+    );
+  }
+
   return (
     <View style={[s.overlay, { backgroundColor: C.white }]}>
       <T style={[s.title, { color: C.textDark }]}>{tt.verifyEmailTitle || 'אימות כתובת המייל'}</T>
       <T style={[s.body, { color: C.textSub, marginBottom: 4 }]}>
         {tt.verifyEmailSentTo || 'שלחנו קישור אימות לכתובת:'}
       </T>
-      <T style={[s.email, { color: C.textDark }]}>{user.email}</T>
+      <T style={[s.email, { color: C.textDark, marginBottom: 0 }]}>{user.email}</T>
+      <TouchableOpacity style={{ padding: 6, marginBottom: 10 }} disabled={busy} onPress={openFix}>
+        <T style={[s.linkText, { color: C.blue, fontSize: 14 }]}>{tt.fixEmailLink}</T>
+      </TouchableOpacity>
       <T style={[s.body, { color: C.textSub }]}>
         {tt.verifyEmailInstructions
           || 'יש לפתוח את הקישור שבמייל ואז להתחבר. אם המייל לא הגיע תוך כמה דקות, בדקו גם בתיקיית הספאם.'}
@@ -169,7 +315,7 @@ export default function EmailVerifyGate() {
       {!!note && <T style={[s.note, { color: C.blue }]}>{note}</T>}
 
       <TouchableOpacity style={[s.btn, { backgroundColor: C.blue, opacity: busy ? 0.6 : 1 }]}
-                        disabled={busy} onPress={() => { void recheck(); }}>
+                        disabled={busy} onPress={() => { void recheck(true); }}>
         <T style={s.btnText}>{tt.verifyEmailContinue || 'אימתתי — המשך'}</T>
       </TouchableOpacity>
       <TouchableOpacity style={s.linkBtn} disabled={busy} onPress={resend}>
@@ -179,16 +325,7 @@ export default function EmailVerifyGate() {
         <T style={[s.linkText, { color: C.textSub }]}>{tt.openMailApp || 'פתיחת אפליקציית המייל'}</T>
       </TouchableOpacity>
 
-      {/* The way out. Every control above acts on the address that was typed,
-          so a typo — yosi@gmial.com — leaves a person facing a screen whose
-          only actions all send mail to an inbox nobody owns. This overlay
-          covers every screen and the session is restored on each launch, so
-          without this the app is finished for them short of clearing its data
-          — and the address is taken, so registering again with the real one is
-          refused too. */}
-      <TouchableOpacity style={s.linkBtn} onPress={leave}>
-        <T style={[s.linkText, { color: C.blue }]}>{tt.backToLogin || 'חזרה להתחברות'}</T>
-      </TouchableOpacity>
+      {wayOut}
     </View>
   );
 }
@@ -207,4 +344,8 @@ const s = StyleSheet.create({
   btnText:  { color: '#fff', fontSize: 15, fontWeight: '800', textAlign: 'center' },
   linkBtn:  { marginTop: 14, padding: 6 },
   linkText: { fontSize: 15, fontWeight: '700', textAlign: 'center' },
+  form:     { flexGrow: 1, justifyContent: 'center', padding: 32 },
+  label:    { fontSize: 13, fontWeight: '700', marginBottom: 8, marginTop: 12, textAlign: 'right' },
+  input:    { borderWidth: 1, borderRadius: 12, padding: 14, fontSize: 15 },
+  eye:      { position: 'absolute', start: 8, top: 0, bottom: 0, justifyContent: 'center', paddingHorizontal: 8 },
 });
