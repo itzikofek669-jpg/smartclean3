@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   View,  TouchableOpacity, StyleSheet,
-  StatusBar, Platform,
+  StatusBar, Platform, Linking,
   Alert, ScrollView, Modal, ActivityIndicator, Animated, Keyboard,
  Image as RNImage } from 'react-native';
 import { PlainText as Text, TEXT_FACE } from '../lib/PlainText';
@@ -1322,7 +1322,8 @@ export default function RegisterScreen() {
             />
             <Checkbox
               checked={privacyOk} onPress={() => setPrivacyOk(v => !v)}
-              label={t.privacyConsent}
+              label={t.privacyConsent} linkLabel={(t as any).privacyLink}
+              onLinkPress={() => { Linking.openURL(`https://smartclean1-db1fb.web.app/privacy?lang=${lang}`).catch(() => {}); }}
               error={missPriv}
             />
           </View>
