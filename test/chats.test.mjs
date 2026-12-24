@@ -470,11 +470,18 @@ const nameOn = (row) => wordsOf(row.all.find((e) => e.props.style?.is === 'convN
 test('the list: a dot on a conversation with something new, and it says so to a screen reader', async () => {
   const rig = list({ users: { a: { name: 'דנה' }, b: { name: 'אבי' } } });
   rig.d.on()[0].next(answer([thread('a', { unreadBy: ['me'] }), thread('b', { unreadBy: ['b'] })]));
+  rig.draw();
   await rig.answered();
   const dot = (id) => rig.row(id).all.filter((e) => e.props.style?.is === 'convDot');
   assert.equal(dot('a').length, 1);
-  assert.equal(dot('a')[0].props.accessibilityLabel, he.newMsgTitle);
   assert.equal(dot('b').length, 0);
+  // Said with the name, and "delete" is a button of its own beside it, not one inside the other.
+  const buttons = (id) => rig.row(id).all.filter((e) => e.props.onPress).map((e) => e.props.accessibilityLabel);
+  assert.match(buttons('a')[0], new RegExp(`^דנה, ${he.newMsgTitle}, שלום, `));
+  assert.match(buttons('b')[0], /^אבי, שלום, /);
+  assert.equal(buttons('a')[1], he.deleteConvAria);
+  const open = rig.row('a').all.find((e) => e.props.onPress);
+  assert.ok(![...elements(open.props.children)].some((e) => e.props.onPress), 'a button inside the button');
 });
 
 test('the list: the name of the profile, never the one either side can write into the thread', async () => {
@@ -486,7 +493,7 @@ test('the list: the name of the profile, never the one either side can write int
   assert.equal(nameOn(rig.row('a')), 'דנה');
   for (const id of ['nameless', 'gone']) assert.equal(nameOn(rig.row(id)), he.defaultUserName, id);
   // Opened from the list, that is the name the chat may write into the thread.
-  rig.row('a').all[0].props.onPress();
+  rig.row('a').all.find((e) => e.props.onPress).props.onPress();
   rig.draw();
   assert.deepEqual([rig.chat().otherName, rig.chat().title, rig.chat().chatId], ['דנה', 'דנה', 'a']);
 });

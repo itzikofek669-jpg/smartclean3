@@ -979,7 +979,8 @@ function alertNoPosition(t: any) {
 // סמן מנקה על המפה — עוקב קצרות כדי להצטייר, ואז מפסיק (חוסך זיכרון, מונע קריסה)
 // `free`: a day is chosen, and only who is free then is on the map — red or blue is
 // about now, and stood beside a green card one can book (24.12.2026).
-function CleanerMapMarker({ c, free, isSel, onPress }: { c: any; free: boolean; isSel: boolean; onPress: () => void }) {
+// `label`: his name and price, as on the website's pin.
+function CleanerMapMarker({ c, free, isSel, label, onPress }: { c: any; free: boolean; isSel: boolean; label?: string; onPress: () => void }) {
   const C = useAppColors();
   const dotColor = !free && !c.available ? '#EF4444' : C.blue;
   const dotSize  = isSel ? 18 : 13;
@@ -997,6 +998,7 @@ function CleanerMapMarker({ c, free, isSel, onPress }: { c: any; free: boolean; 
       coordinate={{ latitude: c.lat, longitude: c.lng }}
       tracksViewChanges={track || isSel}
       onPress={onPress}
+      accessibilityLabel={label}
       anchor={{ x: 0.5, y: 0.5 }}
     >
       <View style={{ width: dotSize, height: dotSize, borderRadius: dotSize / 2, backgroundColor: dotColor, borderWidth: 2, borderColor: C.white, elevation: 4, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.3, shadowRadius: 2 }} />
@@ -1014,13 +1016,19 @@ function CleanerMapMarker({ c, free, isSel, onPress }: { c: any; free: boolean; 
 const JOB_SELECTED = '#185FA5';
 const JOB_SELECTED_HALO = 'rgba(24,95,165,0.25)';
 
+/** A job on the map in words, as its card has them: the town, never the address, and what it pays (24.12.2026). */
+function jobPinLabel(j: any): string {
+  const pay = j.total ?? j.maxPrice ?? j.pricePerHour;
+  return [cityShown(cityFromAddress(j.addrCity || j.city || j.address || j._city || '', CITY_COORDS), trLang()), pay == null ? '' : `₪${pay}`].filter(Boolean).join(' · ');
+}
+
 // סמן עבודה על מפת המנקה — סגול לדחופה, כחול לעבודה מהלוח, כמו באתר. הנבחרת
 // גדולה יותר, עם טבעת כחולה והילה — אותו סימון שהכרטיס שלה מקבל ברשימה.
 // Keyed by selection at the call site, so a change remounts it and it tracks
 // long enough to redraw at its new size — a marker that has stopped tracking
 // keeps its old picture on Android.
 // Memoised with a stable onPick, so panning the map does not re-render every pin.
-const JobMapMarker = React.memo(function JobMapMarker({ id, lat, lng, urgent, isSel, onPick }: { id: string; lat: number; lng: number; urgent: boolean; isSel: boolean; onPick: (id: string) => void }) {
+const JobMapMarker = React.memo(function JobMapMarker({ id, lat, lng, urgent, isSel, label, onPick }: { id: string; lat: number; lng: number; urgent: boolean; isSel: boolean; label?: string; onPick: (id: string) => void }) {
   const [track, setTrack] = React.useState(true);
   React.useEffect(() => {
     const id = setTimeout(() => setTrack(false), 900);
@@ -1032,6 +1040,7 @@ const JobMapMarker = React.memo(function JobMapMarker({ id, lat, lng, urgent, is
       coordinate={{ latitude: lat, longitude: lng }}
       tracksViewChanges={track}
       onPress={() => onPick(id)}
+      accessibilityLabel={label}
       anchor={{ x: 0.5, y: 0.5 }}
       zIndex={isSel ? 998 : urgent ? 2 : 1}
     >
@@ -10073,6 +10082,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 lng={lng}
                 urgent={j._kind === 'urgent'}
                 isSel={pickedJobId === j._id}
+                label={jobPinLabel(j)}
                 onPick={pickJob}
               />
             ))}
@@ -10091,6 +10101,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 c={c}
                 free={whenOn}
                 isSel={selected === c.id}
+                label={`${c.name || t.cleanerLabel} · ${shownPrice(c) === null ? '—' : `₪${shownPrice(c)}${t.perHour}`}`}
                 onPress={() => { setSelected(c.id); const idx = filtered.findIndex((x: any) => x.id === c.id); if (idx >= 0) setTimeout(() => { try { flatListRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.15 }); } catch (_) {} }, 60); }}
               />
             ))}
@@ -10305,7 +10316,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                       {jobPhotosOf(j.photos).length > 0 && (
                         <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
                           {jobPhotosOf(j.photos).map((uri: string, pi: number) => (
-                            <TouchableOpacity key={pi} onPress={() => setEnlargedPhoto(uri)}>
+                            <TouchableOpacity key={pi} onPress={() => setEnlargedPhoto(uri)} accessibilityRole="button" accessibilityLabel={`${t.viewPhotos} ${pi + 1}`}>
                               <Image source={{ uri }} style={{ width: 64, height: 64, borderRadius: 8 }} contentFit="cover" />
                             </TouchableOpacity>
                           ))}
