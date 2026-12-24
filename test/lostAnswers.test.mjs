@@ -393,6 +393,30 @@ test('an urgent request he took is his and the client hears of it once, also whe
   assert.deepEqual([x.log, hers(x)], [['error'], [[], undefined, 0]]);
 });
 
+// 24.12.2026: "the client was told" stood there with the client's alerts off, or the server silent.
+test('"on my way": the client was told only when it is known; else that it is marked, and the save is not held up', async () => {
+  const src = handler('app/profile.tsx', 'confirmOnWay');
+  const go = async (answer, refused = false) => {
+    const log = [], live = { status: 'confirmed', cleanerId: 'p' };
+    // As lib/bookingChange does (its own tests are elsewhere): told of only once it is saved.
+    const changeBooking = async (_id, step, tell) => { const w = step(live); if (refused) throw denied(); Object.assign(live, w); tell(); return 'written'; };
+    const work = run(`${src}\n return confirmOnWay;`, {
+      onWayBusyRef: { current: false }, toStatus: (_b, w) => () => w, changeBooking, dayNotYet: () => false, within: (ms, w) => { assert.equal(ms, 4000); return within(30, w); },
+      notify: (e) => { log.push(`${e.event}, ${live.status}`); return answer; }, setIncomingBks: () => log.push('card'),
+      tellDayNotYet: () => {}, logError: () => {}, sayNotSaved: () => log.push('not saved'), getDoc: async () => ({ data: () => ({}) }), doc: () => ({}), db: {}, clientPhoneOf: async () => '501234567',
+      trNow: (k) => k, t: { onWayBtn: '' }, Alert: { alert: (_h, text) => log.push(text) }, Linking: {},
+    })({ id: 'b', clientUid: 'c', address: 'הרצל 5, חיפה', status: 'confirmed' });
+    await work;
+    return log;
+  };
+  for (const [answer, says] of [
+    [{ ok: true, sent: 1 }, 'onWaySentMsg'], [{ ok: true, sent: 0, duplicate: true }, 'onWaySentMsg'],
+    [{ ok: true, sent: 0, skipped: 1 }, 'onWayMarkedMsg'], [{ ok: false, sent: 0 }, 'onWayMarkedMsg'],
+  ]) assert.deepEqual(await go(Promise.resolve(answer)), ['onway, onway', 'card', says], JSON.stringify(answer));
+  assert.deepEqual(await go(new Promise(() => {})), ['onway, onway', 'card', 'onWayMarkedMsg'], 'no answer: marked, and not for ever');
+  assert.deepEqual(await go(Promise.resolve({ sent: 1 }), true), ['not saved']);
+});
+
 test('her own booking of the urgent request she is approving is not another job at that hour', async () => {
   const src = handler('app/profile.tsx', 'approveBooking');
   const day = ymd(new Date(Date.now() + 2 * 86400000));

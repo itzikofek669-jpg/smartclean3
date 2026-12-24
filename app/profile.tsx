@@ -2122,6 +2122,9 @@ export default function ProfileScreen() {
     if (onWayBusyRef.current) return;
     onWayBusyRef.current = true;
     let later: any = null;
+    // Whether the client's phone was told: said only when it is known (24.12.2026).
+    // With their alerts off, or no answer, "the client was told" was not so.
+    let told: Promise<boolean> = Promise.resolve(false);
     try {
       const now = new Date().toISOString();
       const step = toStatus(b, { status: 'onway', onwayAt: now });
@@ -2133,7 +2136,7 @@ export default function ProfileScreen() {
         const cur = { ...b, ...live, id: b.id };
         if (write && dayNotYet(cur)) { later = cur; throw new Error('DAY_NOT_YET'); }
         return write;
-      }, () => { void notify({ event: 'onway', bookingId: b.id }); });
+      }, () => { told = notify({ event: 'onway', bookingId: b.id }).then(x => x.sent > 0 || x.duplicate === true); });
       if (r !== 'written') return;
       setIncomingBks(prev => prev.map(x => x.id === b.id ? { ...x, status: 'onway', onwayAt: now } : x));
     } catch (err) {
@@ -2164,7 +2167,8 @@ export default function ProfileScreen() {
         onPress: () => { Linking.openURL(mapsUrl); setTimeout(() => Linking.openURL(waUrl!), 600); },
       });
 
-      Alert.alert(t.onWayBtn, trNow('onWaySentMsg'), buttons);
+      const knows = await told;
+      Alert.alert(t.onWayBtn, trNow(knows ? 'onWaySentMsg' : 'onWayMarkedMsg'), buttons);
     } catch (_) {}
   };
 
