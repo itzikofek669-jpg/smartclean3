@@ -1,7 +1,7 @@
 /**
  * Whom to write to when something is hard to use, and what is there today
  * (decision 31, 24.12.2026): the public page /accessibility, the end of the
- * app's accessibility window and the help bot. The name and the address are
+ * accessibility window of both products and the help bot. The name and the address are
  * written here and nowhere else.
  *
  * It names no standard and no level: none was tested.
@@ -28,7 +28,7 @@ export const ACCESSIBILITY: Record<'he' | 'en' | 'ru' | 'ar' | 'fr' | 'hi' | 'uk
     title: 'הצהרת נגישות',
     intro: 'אנחנו רוצים שלכולם יהיה נוח להשתמש באתר ובאפליקציה של A&M Clean.',
     sections: [
-      { h: 'מה יש היום', p: ['באפליקציה, בתפריט "נגישות": גודל טקסט, ניגודיות גבוהה ומצב שמאלי.', 'באתר: אפשר להגדיל את הטקסט בדפדפן ולהשתמש במקלדת.', 'בשניהם: שבע שפות.'] },
+      { h: 'מה יש היום', p: ['באפליקציה, בתפריט "נגישות": גודל טקסט, ניגודיות גבוהה ומצב שמאלי.', 'באתר, בתפריט "נגישות": גודל טקסט וניגודיות גבוהה. אפשר גם להשתמש במקלדת.', 'בשניהם: שבע שפות.'] },
       { h: 'מה עוד לא מושלם', p: ['חלק מהמסכים עוד בהתאמה, וייתכן שקורא מסך לא יקריא בהם הכול.'] },
       { h: 'משהו לא נגיש?', p: ['אפשר לכתוב לנו מה קרה, באיזה מסך ובאיזה מכשיר, ונטפל בזה.'] },
     ],
@@ -38,7 +38,7 @@ export const ACCESSIBILITY: Record<'he' | 'en' | 'ru' | 'ar' | 'fr' | 'hi' | 'uk
     title: 'Accessibility statement',
     intro: 'We want the A&M Clean website and app to be easy for everyone to use.',
     sections: [
-      { h: 'What there is today', p: ['In the app, in the "Accessibility" menu: text size, high contrast and left-handed mode.', 'On the website: you can enlarge the text in the browser and use the keyboard.', 'In both: seven languages.'] },
+      { h: 'What there is today', p: ['In the app, in the "Accessibility" menu: text size, high contrast and left-handed mode.', 'On the website, in the "Accessibility" menu: text size and high contrast. You can also use the keyboard.', 'In both: seven languages.'] },
       { h: 'What is not perfect yet', p: ['Some screens are still being adapted, and a screen reader may not read everything on them.'] },
       { h: 'Something is not accessible?', p: ['Write to us what happened, on which screen and on which device, and we will take care of it.'] },
     ],
@@ -48,7 +48,7 @@ export const ACCESSIBILITY: Record<'he' | 'en' | 'ru' | 'ar' | 'fr' | 'hi' | 'uk
     title: 'Заявление о доступности',
     intro: 'Мы хотим, чтобы сайтом и приложением A&M Clean было удобно пользоваться всем.',
     sections: [
-      { h: 'Что есть сегодня', p: ['В приложении, в меню «Доступность»: размер текста, высокий контраст и режим для левшей.', 'На сайте: можно увеличить текст в браузере и пользоваться клавиатурой.', 'И там, и там: семь языков.'] },
+      { h: 'Что есть сегодня', p: ['В приложении, в меню «Доступность»: размер текста, высокий контраст и режим для левшей.', 'На сайте, в меню «Доступность»: размер текста и высокий контраст. Можно также пользоваться клавиатурой.', 'И там, и там: семь языков.'] },
       { h: 'Что ещё не идеально', p: ['Некоторые экраны ещё дорабатываются, и программа чтения с экрана может прочитать на них не всё.'] },
       { h: 'Что-то недоступно?', p: ['Напишите нам, что произошло, на каком экране и на каком устройстве, и мы это исправим.'] },
     ],
@@ -58,7 +58,7 @@ export const ACCESSIBILITY: Record<'he' | 'en' | 'ru' | 'ar' | 'fr' | 'hi' | 'uk
     title: 'بيان إمكانية الوصول',
     intro: 'نريد أن يكون استخدام موقع وتطبيق A&M Clean مريحًا للجميع.',
     sections: [
-      { h: 'ما الموجود اليوم', p: ['في التطبيق، في قائمة "إمكانية الوصول": حجم النص، تباين عالٍ ووضع اليد اليسرى.', 'في الموقع: يمكن تكبير النص في المتصفح واستخدام لوحة المفاتيح.', 'في كليهما: سبع لغات.'] },
+      { h: 'ما الموجود اليوم', p: ['في التطبيق، في قائمة "إمكانية الوصول": حجم النص، تباين عالٍ ووضع اليد اليسرى.', 'في الموقع، في قائمة "إمكانية الوصول": حجم النص وتباين عالٍ. ويمكن أيضًا استخدام لوحة المفاتيح.', 'في كليهما: سبع لغات.'] },
       { h: 'ما الذي لم يكتمل بعد', p: ['بعض الشاشات ما زالت قيد الملاءمة، وقد لا يقرأ قارئ الشاشة كل ما فيها.'] },
       { h: 'هل هناك شيء يصعب الوصول إليه؟', p: ['يمكن أن تكتبوا لنا ماذا حدث، في أي شاشة وعلى أي جهاز، وسنعالج الأمر.'] },
     ],
@@ -68,7 +68,7 @@ export const ACCESSIBILITY: Record<'he' | 'en' | 'ru' | 'ar' | 'fr' | 'hi' | 'uk
     title: 'Déclaration d’accessibilité',
     intro: 'Nous voulons que le site et l’application A&M Clean soient faciles à utiliser pour tout le monde.',
     sections: [
-      { h: 'Ce qui existe aujourd’hui', p: ['Dans l’application, dans le menu « Accessibilité » : taille du texte, contraste élevé et mode gaucher.', 'Sur le site : vous pouvez agrandir le texte dans le navigateur et utiliser le clavier.', 'Dans les deux : sept langues.'] },
+      { h: 'Ce qui existe aujourd’hui', p: ['Dans l’application, dans le menu « Accessibilité » : taille du texte, contraste élevé et mode gaucher.', 'Sur le site, dans le menu « Accessibilité » : taille du texte et contraste élevé. Vous pouvez aussi utiliser le clavier.', 'Dans les deux : sept langues.'] },
       { h: 'Ce qui n’est pas encore parfait', p: ['Certains écrans sont encore en cours d’adaptation, et un lecteur d’écran peut ne pas tout y lire.'] },
       { h: 'Quelque chose n’est pas accessible ?', p: ['Écrivez-nous ce qui s’est passé, sur quel écran et sur quel appareil, et nous nous en occuperons.'] },
     ],
@@ -78,7 +78,7 @@ export const ACCESSIBILITY: Record<'he' | 'en' | 'ru' | 'ar' | 'fr' | 'hi' | 'uk
     title: 'सुलभता विवरण',
     intro: 'हम चाहते हैं कि A&M Clean की वेबसाइट और ऐप सभी के लिए इस्तेमाल में आसान हों।',
     sections: [
-      { h: 'आज क्या उपलब्ध है', p: ['ऐप में, "सुलभता" मेनू में: टेक्स्ट आकार, उच्च कंट्रास्ट और बाएं हाथ का मोड।', 'वेबसाइट पर: ब्राउज़र में टेक्स्ट बड़ा किया जा सकता है और कीबोर्ड से काम किया जा सकता है।', 'दोनों में: सात भाषाएँ।'] },
+      { h: 'आज क्या उपलब्ध है', p: ['ऐप में, "सुलभता" मेनू में: टेक्स्ट आकार, उच्च कंट्रास्ट और बाएं हाथ का मोड।', 'वेबसाइट पर, "सुलभता" मेनू में: टेक्स्ट आकार और उच्च कंट्रास्ट। कीबोर्ड से भी काम किया जा सकता है।', 'दोनों में: सात भाषाएँ।'] },
       { h: 'अभी क्या पूरा नहीं है', p: ['कुछ स्क्रीन पर अभी काम चल रहा है, और हो सकता है कि स्क्रीन रीडर उन पर सब कुछ न पढ़े।'] },
       { h: 'कुछ इस्तेमाल करने में दिक्कत है?', p: ['हमें लिखें कि क्या हुआ, किस स्क्रीन पर और किस डिवाइस पर, और हम इसे ठीक करेंगे।'] },
     ],
@@ -88,7 +88,7 @@ export const ACCESSIBILITY: Record<'he' | 'en' | 'ru' | 'ar' | 'fr' | 'hi' | 'uk
     title: 'Заява про доступність',
     intro: 'Ми хочемо, щоб сайтом і застосунком A&M Clean було зручно користуватися всім.',
     sections: [
-      { h: 'Що є сьогодні', p: ['У застосунку, у меню «Доступність»: розмір тексту, високий контраст і режим для лівші.', 'На сайті: можна збільшити текст у браузері й користуватися клавіатурою.', 'І там, і там: сім мов.'] },
+      { h: 'Що є сьогодні', p: ['У застосунку, у меню «Доступність»: розмір тексту, високий контраст і режим для лівші.', 'На сайті, у меню «Доступність»: розмір тексту й високий контраст. Можна також користуватися клавіатурою.', 'І там, і там: сім мов.'] },
       { h: 'Що ще не ідеально', p: ['Деякі екрани ще допрацьовуються, і програма читання з екрана може прочитати на них не все.'] },
       { h: 'Щось недоступно?', p: ['Напишіть нам, що сталося, на якому екрані й на якому пристрої, і ми це виправимо.'] },
     ],

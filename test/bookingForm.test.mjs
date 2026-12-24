@@ -276,3 +276,20 @@ test('nobody took it, and another hour is chosen: the form is as it was sent', a
   const note = home.slice(home.indexOf("trNow('urgentNobody')"), home.indexOf("trNow('urgentPickHour')"));
   assert.match(note, /urgentAgainRef\.current = true;/);
 });
+
+test('the form opens on the last way he paid only if this provider takes it, and a repeat on its own', async () => {
+  const opens = async (takes, last, prebookData = null) => {
+    let way = 'cash';
+    const src = cut(home, "  const cleanerId = cleaner?.uid || cleaner?.id;\n  useEffect(() => {\n    if (!visible) return;", '}, [visible, cleanerId, prebookData]);', 'the way to pay it opens on');
+    run(src, { cleaner: { id: 'c1', payment: takes }, visible: true, prebookData, useEffect: (fn) => fn(), SecureStore: { getItemAsync: async () => last }, setPayment: (w) => { way = w; } });
+    await soon();
+    return way;
+  };
+  assert.equal(await opens(['cash', 'bit'], 'bit'), 'bit');
+  // One she does not take lit no button, and "book" was refused.
+  assert.equal(await opens(['bank', 'cash'], 'bit'), 'bank');
+  assert.equal(await opens(['bit'], null), 'bit');
+  assert.equal(await opens(undefined, 'bit'), 'cash');
+  assert.equal(await opens(['cash', 'bit'], 'bit', { payment: 'cash' }), 'cash');
+  assert.equal(await opens(['cash', 'bit'], 'bit', { payment: 'bank' }), 'bit');
+});

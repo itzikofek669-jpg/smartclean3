@@ -110,7 +110,7 @@ const he = {
   drawerProfile: 'הפרופיל שלי',
   drawerLogout: 'התנתקות',
   drawerLanguage: 'שינוי שפה',
-  logoutMsg: 'בטוח שתרצה לצאת?',
+  logoutMsg: 'לצאת מהחשבון?',
   logoutConfirm: 'יציאה',
   cancel: 'ביטול',
   error: 'שגיאה',
@@ -839,8 +839,8 @@ const he = {
   a11ySupport: "תמיכה",
   a11yPrev: "הקודם",
   a11yNext: "הבא",
-  a11yDecrease: "הפחת",
-  a11yIncrease: "הוסף",
+  a11yDecrease: "הפחתה",
+  a11yIncrease: "הוספה",
   a11yHide: "הסתר",
   a11yMessages: "הודעות",
   a11yMessagesUnread: "הודעות — {n} חדשות",
@@ -901,7 +901,7 @@ const he = {
   vErrNameShort: "השם קצר מדי",
   vErrNameLong: "השם ארוך מדי",
   addressAfterApproval: 'הכתובת המלאה והטלפון יופיעו אחרי שתאשר/י את ההזמנה',
-  loadBookingsError: 'לא הצלחנו לטעון את ההזמנות — בדוק/י את החיבור ונסה/י שוב.',
+  loadBookingsError: 'לא הצלחנו לטעון את ההזמנות. כדאי לבדוק את החיבור ולנסות שוב.',
   prevBookingsShort: 'הזמנות קודמות',
   filterByRegion: 'סינון לפי אזור',
   searchByCity: 'חיפוש לפי עיר',
@@ -8153,13 +8153,13 @@ for (const L of Object.keys(PHONE_CALENDAR_TEXT)) {
 // Screens (24.12.2026): what is asked before typed text is thrown away, the name on
 // a job nobody took yet, and who wrote a message, for a screen reader.
 const SCREENS_TEXT: Record<string, Record<string, string>> = {
-  he: { leaveAsk: 'לצאת בלי לשמור?', leaveBtn: 'לצאת', stayBtn: 'להישאר', waitsProvider: 'מחכה לנותן שירות', a11yYou: 'ממך' },
-  en: { leaveAsk: 'Leave without saving?', leaveBtn: 'Leave', stayBtn: 'Stay', waitsProvider: 'Waiting for a provider', a11yYou: 'You' },
-  ru: { leaveAsk: 'Выйти без сохранения?', leaveBtn: 'Выйти', stayBtn: 'Остаться', waitsProvider: 'Ждёт исполнителя', a11yYou: 'Вы' },
-  ar: { leaveAsk: 'الخروج بدون حفظ؟', leaveBtn: 'خروج', stayBtn: 'البقاء', waitsProvider: 'بانتظار مقدّم خدمة', a11yYou: 'أنت' },
-  fr: { leaveAsk: 'Quitter sans enregistrer ?', leaveBtn: 'Quitter', stayBtn: 'Rester', waitsProvider: 'En attente d’un prestataire', a11yYou: 'Vous' },
-  hi: { leaveAsk: 'बिना सहेजे बाहर जाएँ?', leaveBtn: 'बाहर जाएँ', stayBtn: 'यहीं रहें', waitsProvider: 'सेवा प्रदाता का इंतज़ार', a11yYou: 'आप' },
-  uk: { leaveAsk: 'Вийти без збереження?', leaveBtn: 'Вийти', stayBtn: 'Залишитися', waitsProvider: 'Чекає на виконавця', a11yYou: 'Ви' },
+  he: { leaveAsk: 'לצאת בלי לשמור?', leaveBtn: 'לצאת', stayBtn: 'להישאר', waitsProvider: 'מחכה לנותן שירות', a11yYou: 'ממך', pressToRecord: 'לחיצה אחת מתחילה להקליט, ולחיצה נוספת שולחת' },
+  en: { leaveAsk: 'Leave without saving?', leaveBtn: 'Leave', stayBtn: 'Stay', waitsProvider: 'Waiting for a provider', a11yYou: 'You', pressToRecord: 'One press starts recording, another press sends it' },
+  ru: { leaveAsk: 'Выйти без сохранения?', leaveBtn: 'Выйти', stayBtn: 'Остаться', waitsProvider: 'Ждёт исполнителя', a11yYou: 'Вы', pressToRecord: 'Одно нажатие начинает запись, ещё одно — отправляет' },
+  ar: { leaveAsk: 'الخروج بدون حفظ؟', leaveBtn: 'خروج', stayBtn: 'البقاء', waitsProvider: 'بانتظار مقدّم خدمة', a11yYou: 'أنت', pressToRecord: 'ضغطة واحدة تبدأ التسجيل، وضغطة أخرى ترسله' },
+  fr: { leaveAsk: 'Quitter sans enregistrer ?', leaveBtn: 'Quitter', stayBtn: 'Rester', waitsProvider: 'En attente d’un prestataire', a11yYou: 'Vous', pressToRecord: 'Un appui lance l\'enregistrement, un autre l\'envoie' },
+  hi: { leaveAsk: 'बिना सहेजे बाहर जाएँ?', leaveBtn: 'बाहर जाएँ', stayBtn: 'यहीं रहें', waitsProvider: 'सेवा प्रदाता का इंतज़ार', a11yYou: 'आप', pressToRecord: 'एक बार दबाने से रिकॉर्डिंग शुरू होती है, दोबारा दबाने से भेजी जाती है' },
+  uk: { leaveAsk: 'Вийти без збереження?', leaveBtn: 'Вийти', stayBtn: 'Залишитися', waitsProvider: 'Чекає на виконавця', a11yYou: 'Ви', pressToRecord: 'Одне натискання починає запис, ще одне — надсилає' },
 };
 for (const L of Object.keys(SCREENS_TEXT)) {
   if ((translations as any)[L]) Object.assign((translations as any)[L], SCREENS_TEXT[L]);

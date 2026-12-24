@@ -905,7 +905,8 @@ test('the website picks and names the request the same way', crossRepo, () => {
     assert.match(src, /String\(t\.whenDayOn \?\? 'ביום \{wd\}׳ \{dm\}'\)/);
   }
   // The website's row: the same colours and the same three texts.
-  const css = fs.readFileSync(path.join(SITE, 'src/styles/global.css'), 'utf8');
+  // The colours as they are without high contrast.
+  const css = fs.readFileSync(path.join(SITE, 'src/styles/global.css'), 'utf8').replace(/var\(--k-\w+, (#\w+)\)/g, '$1');
   assert.match(css, /\.booking-card\.bk-rich\.bk-urgent-wait \{ background: #F5F3FF; border-color: #DDD6FE; border-inline-start-color: #7C3AED; \}/);
   assert.match(css, /\.bk-urgent-wait \.bk-who b \{ font-size: 15px; font-weight: 900; line-height: 1\.3; color: #5B21B6; \}/);
   assert.match(css, /\.bk-urgent-wait \.bk-who small \{ font-size: 12px; font-weight: 600; color: #6D28D9; \}/);

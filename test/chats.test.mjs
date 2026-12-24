@@ -472,11 +472,18 @@ const nameOn = (row) => wordsOf(row.all.find((e) => e.props.style?.is === 'convN
 test('the list: a dot on a conversation with something new, and it says so to a screen reader', async () => {
   const rig = list({ users: { a: { name: 'דנה' }, b: { name: 'אבי' } } });
   rig.d.on()[0].next(answer([thread('a', { unreadBy: ['me'] }), thread('b', { unreadBy: ['b'] })]));
+  rig.draw();
   await rig.answered();
   const dot = (id) => rig.row(id).all.filter((e) => e.props.style?.is === 'convDot');
   assert.equal(dot('a').length, 1);
-  assert.equal(dot('a')[0].props.accessibilityLabel, he.newMsgTitle);
   assert.equal(dot('b').length, 0);
+  // Said with the name, and "delete" is a button of its own beside it, not one inside the other.
+  const buttons = (id) => rig.row(id).all.filter((e) => e.props.onPress).map((e) => e.props.accessibilityLabel);
+  assert.match(buttons('a')[0], new RegExp(`^דנה, ${he.newMsgTitle}, שלום, `));
+  assert.match(buttons('b')[0], /^אבי, שלום, /);
+  assert.equal(buttons('a')[1], he.deleteConvAria);
+  const open = rig.row('a').all.find((e) => e.props.onPress);
+  assert.ok(![...elements(open.props.children)].some((e) => e.props.onPress), 'a button inside the button');
 });
 
 test('the list: the name of the profile, never the one either side can write into the thread', async () => {
@@ -488,7 +495,7 @@ test('the list: the name of the profile, never the one either side can write int
   assert.equal(nameOn(rig.row('a')), 'דנה');
   for (const id of ['nameless', 'gone']) assert.equal(nameOn(rig.row(id)), he.defaultUserName, id);
   // Opened from the list, that is the name the chat may write into the thread.
-  rig.row('a').all[0].props.onPress();
+  rig.row('a').all.find((e) => e.props.onPress).props.onPress();
   rig.draw();
   assert.deepEqual([rig.chat().otherName, rig.chat().title, rig.chat().chatId], ['דנה', 'דנה', 'a']);
 });
@@ -891,4 +898,30 @@ test('a regular cleaning called off, her hours kept: blocks that got no answer a
   ctx.mock.timers.tick(SAVE_WAIT_MS);
   await settle();
   assert.equal(out, false);
+});
+
+test('the diary: a day says to a screen reader what its dots mean, with no money, and today says it is today', () => {
+  const today = workDiary.todayYmd();
+  const job = (id, startTime, status) => ({ id, cleanerId: 'me', clientUid: 'c1', clientName: 'אבי', status, bookingDate: today, startTime, hours: 2, total: 160, serviceType: 'חלונות' });
+  const rig = diary();
+  rig.say(BLOCKS, answer([{ id: 'd1', date: today, startTime: '16:00', hours: 3, repeat: 'once', clientName: '—' }]));
+  rig.say(JOBS, answer([job('b1', '08:00', 'confirmed'), job('b2', '11:00', 'confirmed'), job('b3', '13:30', 'pending')]));
+  const held = '2 עבודות, אחת ממתינה לאישורך, 3 שעות חסומות';
+  const days = () => { rig.draw(); return rig.all().map((e) => e.props.accessibilityLabel).filter((x) => / \d+\.\d+(,|$)/.test(String(x))); };
+  const pick = (words) => rig.all().find((e) => e.props.onPress && wordsOf(e) === words).props.onPress();
+  const check = (labels, full) => {
+    const now = labels.filter((x) => x.startsWith(`${he.diaryToday ?? 'היום'}, `));
+    assert.equal(now.filter((x) => x.endsWith(`, ${held}`)).length, full, JSON.stringify(now));
+    for (const x of labels.filter((l) => !now.includes(l))) assert.match(x, /^[^,₪]+ \d+\.\d+$/);
+    for (const x of now) assert.doesNotMatch(x, /₪/);
+    return now.length;
+  };
+  assert.equal(days().length, 7);
+  assert.equal(check(days(), 1), 1);
+  pick('שבוע');
+  assert.equal(days().length, 14, 'the head and the column');
+  assert.equal(check(days(), 1), 2, 'what it holds is on the column alone');
+  pick('חודש');
+  assert.equal(check(days(), 1), 1);
+  rig.leave();
 });

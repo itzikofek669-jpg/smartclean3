@@ -101,6 +101,8 @@ function createS(c: AppColors) {
     convLast:    { fontSize: 12, color: c.textSub, marginTop: 3, textAlign: 'right' },
     convTime:    { fontSize: 11, color: c.textSub },
     convSide:    { alignItems: 'center', gap: 6 },
+    // The whole row but its "delete": the padding of the row is pressed with it.
+    convOpen:    { flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 12, margin: -14, padding: 14 },
     convDot:     { width: 9, height: 9, borderRadius: 5, backgroundColor: UNREAD_GREEN },
     // ה-✕ שמסתיר שיחה. שקט, כי כל שאר השורה פותחת אותה — הוא לא אמור
     // להתחרות בשם ובשורה האחרונה. כמו באתר (.conv-del).
@@ -1053,12 +1055,20 @@ export default function MessagesScreen() {
             contentContainerStyle={{ padding: 12, gap: 8, paddingBottom: insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16 }}
             renderItem={({ item }) => {
               const isSelected = selectedConvs.has(item.chatId);
+              // The conversation and its "delete" stand side by side: as one button inside
+              // the other, a screen reader on an iPhone never reached "delete" (24.12.2026).
               return (
-                <TouchableOpacity
+                <View
                   style={[
                     s.convRow,
                     isSelected && { backgroundColor: '#FEE2E2', borderColor: '#FCA5A5' },
                   ]}
+                >
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={convSelecting ? { selected: isSelected } : undefined}
+                  accessibilityLabel={[shownName(item.otherName), item.unread ? trNow('newMsgTitle') : '', chatPreview(item.lastMessage, lang), fmtTime(item.lastMessageAt)].filter((x) => x.trim()).join(', ')}
+                  style={s.convOpen}
                   onPress={() => openChat(item)}
                   onLongPress={() => handleLongPressConv(item.chatId)}
                   delayLongPress={350}
@@ -1084,8 +1094,9 @@ export default function MessagesScreen() {
                   <View style={s.convSide}>
                     <T style={s.convTime}>{fmtTime(item.lastMessageAt)}</T>
                     {/* Not read yet, as on the website (24.12.2026). */}
-                    {item.unread && <View accessible accessibilityLabel={trNow('newMsgTitle')} style={s.convDot} />}
+                    {item.unread && <View style={s.convDot} />}
                   </View>
+                </TouchableOpacity>
                   {/* ה-✕ נעלם במצב בחירה: שתי דרכים למחוק את אותה שורה בבת
                       אחת זו מלכודת. hitSlop כי הכפתור קטן בכוונה. */}
                   {!convSelecting && (
@@ -1102,7 +1113,7 @@ export default function MessagesScreen() {
                         : <T style={s.convDelText}>{trNow('deleteBtn')}</T>}
                     </TouchableOpacity>
                   )}
-                </TouchableOpacity>
+                </View>
               );
             }}
           />

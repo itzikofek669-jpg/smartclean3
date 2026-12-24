@@ -17,7 +17,6 @@ import {
   Alert, Dimensions, useWindowDimensions, Animated, Platform, Linking, Switch,
   KeyboardAvoidingView, ActivityIndicator, BackHandler, Keyboard, AppState, Pressable,
 } from 'react-native';
-import { PlainText as Text } from '../lib/PlainText';
 import TextInput from '../lib/DirTextInput';
 import { useAnimatedValue } from '../lib/useAnimatedValue';
 import { useNow } from '../lib/useNow';
@@ -965,7 +964,8 @@ function alertNoPosition(t: any) {
 // סמן מנקה על המפה — עוקב קצרות כדי להצטייר, ואז מפסיק (חוסך זיכרון, מונע קריסה)
 // `free`: a day is chosen, and only who is free then is on the map — red or blue is
 // about now, and stood beside a green card one can book (24.12.2026).
-function CleanerMapMarker({ c, free, isSel, onPress }: { c: any; free: boolean; isSel: boolean; onPress: () => void }) {
+// `label`: his name and price, as on the website's pin.
+function CleanerMapMarker({ c, free, isSel, label, onPress }: { c: any; free: boolean; isSel: boolean; label?: string; onPress: () => void }) {
   const C = useAppColors();
   const dotColor = !free && !c.available ? '#EF4444' : C.blue;
   const dotSize  = isSel ? 18 : 13;
@@ -983,6 +983,7 @@ function CleanerMapMarker({ c, free, isSel, onPress }: { c: any; free: boolean; 
       coordinate={{ latitude: c.lat, longitude: c.lng }}
       tracksViewChanges={track || isSel}
       onPress={onPress}
+      accessibilityLabel={label}
       anchor={{ x: 0.5, y: 0.5 }}
     >
       <View style={{ width: dotSize, height: dotSize, borderRadius: dotSize / 2, backgroundColor: dotColor, borderWidth: 2, borderColor: C.white, elevation: 4, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.3, shadowRadius: 2 }} />
@@ -1000,13 +1001,19 @@ function CleanerMapMarker({ c, free, isSel, onPress }: { c: any; free: boolean; 
 const JOB_SELECTED = '#185FA5';
 const JOB_SELECTED_HALO = 'rgba(24,95,165,0.25)';
 
+/** A job on the map in words, as its card has them: the town, never the address, and what it pays (24.12.2026). */
+function jobPinLabel(j: any): string {
+  const pay = j.total ?? j.maxPrice ?? j.pricePerHour;
+  return [cityShown(cityFromAddress(j.addrCity || j.city || j.address || j._city || '', CITY_COORDS), trLang()), pay == null ? '' : `₪${pay}`].filter(Boolean).join(' · ');
+}
+
 // סמן עבודה על מפת המנקה — סגול לדחופה, כחול לעבודה מהלוח, כמו באתר. הנבחרת
 // גדולה יותר, עם טבעת כחולה והילה — אותו סימון שהכרטיס שלה מקבל ברשימה.
 // Keyed by selection at the call site, so a change remounts it and it tracks
 // long enough to redraw at its new size — a marker that has stopped tracking
 // keeps its old picture on Android.
 // Memoised with a stable onPick, so panning the map does not re-render every pin.
-const JobMapMarker = React.memo(function JobMapMarker({ id, lat, lng, urgent, isSel, onPick }: { id: string; lat: number; lng: number; urgent: boolean; isSel: boolean; onPick: (id: string) => void }) {
+const JobMapMarker = React.memo(function JobMapMarker({ id, lat, lng, urgent, isSel, label, onPick }: { id: string; lat: number; lng: number; urgent: boolean; isSel: boolean; label?: string; onPick: (id: string) => void }) {
   const [track, setTrack] = React.useState(true);
   React.useEffect(() => {
     const id = setTimeout(() => setTrack(false), 900);
@@ -1018,6 +1025,7 @@ const JobMapMarker = React.memo(function JobMapMarker({ id, lat, lng, urgent, is
       coordinate={{ latitude: lat, longitude: lng }}
       tracksViewChanges={track}
       onPress={() => onPick(id)}
+      accessibilityLabel={label}
       anchor={{ x: 0.5, y: 0.5 }}
       zIndex={isSel ? 998 : urgent ? 2 : 1}
     >
@@ -1042,6 +1050,10 @@ function Stars({ rating, size = 13 }: { rating: number; size?: number }) {
     </View>
   );
 }
+
+/** The windows "approved" and "called off": with large text they are longer than a small screen, and scroll (24.12.2026). */
+const NEWS_SHEET = (C: AppColors) => ({ flexGrow: 0, maxHeight: '94%', backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28 } as const);
+const NEWS_INSIDE = { padding: 28, paddingBottom: 40, alignItems: 'center', gap: 14 } as const;
 
 // ─── BackHandler בתוך Modal ───────────────────────────────────────────────────
 function ModalBackHandler({ onBack }: { onBack: () => void }) {
@@ -2760,7 +2772,7 @@ function SpinnerPicker({ value, onChange, values, display, compact, accent = '#7
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yDecrease')} onPress={dec} disabled={idx === 0} style={{ paddingHorizontal: 8, paddingVertical: 8 }}>
           <T style={{ fontSize: 18, color: idx === 0 ? '#CBD5E1' : accent, textAlign: 'center' }}>−</T>
         </TouchableOpacity>
-        <T numberOfLines={1} maxFontSizeMultiplier={1.2} style={{ fontSize: 14, fontWeight: '800', color: C.textDark }}>{label}</T>
+        <T accessibilityLiveRegion="polite" numberOfLines={1} maxFontSizeMultiplier={1.2} style={{ fontSize: 14, fontWeight: '800', color: C.textDark }}>{label}</T>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yIncrease')} onPress={inc} disabled={idx === values.length - 1} style={{ paddingHorizontal: 8, paddingVertical: 8 }}>
           <T style={{ fontSize: 18, color: idx === values.length - 1 ? '#CBD5E1' : accent, textAlign: 'center' }}>+</T>
         </TouchableOpacity>
@@ -2775,7 +2787,7 @@ function SpinnerPicker({ value, onChange, values, display, compact, accent = '#7
         <T style={{ fontSize: 22, fontWeight: '900', color: idx === 0 ? '#CBD5E1' : '#7C3AED', textAlign: 'center' }}>−</T>
       </TouchableOpacity>
       <View style={{ paddingHorizontal: 28, paddingVertical: 14, backgroundColor: '#fff', minWidth: 90, alignItems: 'center' }}>
-        <T style={{ fontSize: 26, fontWeight: '900', color: '#2563EB' }}>{label}</T>
+        <T accessibilityLiveRegion="polite" style={{ fontSize: 26, fontWeight: '900', color: '#2563EB' }}>{label}</T>
       </View>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yIncrease')} onPress={inc} disabled={idx === values.length - 1}
         style={{ paddingHorizontal: 20, paddingVertical: 14, backgroundColor: idx === values.length - 1 ? '#E2E8F0' : '#EDE9FE' }}>
@@ -3109,10 +3121,23 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
         if (primary) setAddrEditMode(fillFromSaved(primary));
         else setAddrEditMode(true);
       }
-
-      SecureStore.getItemAsync('last_payment_method').then(p => { if (p) setPayment(p); }).catch(() => {});
     }).catch(() => {});
   }, [prebookData]);
+  // On the way to pay of the booking being repeated, else the last one chosen — each
+  // only if this provider takes it, else the first of hers, as on the website
+  // (24.12.2026). The last one opened with nobody's button lit, and "book" was refused.
+  const cleanerId = cleaner?.uid || cleaner?.id;
+  useEffect(() => {
+    if (!visible) return;
+    let on = true;
+    const takes: string[] = Array.isArray(cleaner?.payment) ? cleaner.payment : [];
+    SecureStore.getItemAsync('last_payment_method').catch(() => null).then((last) => {
+      if (on) setPayment([prebookData?.payment, last].find((w) => !!w && takes.includes(w)) ?? takes[0] ?? 'cash');
+    });
+    return () => { on = false; };
+    // As it opens, for whom it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, cleanerId, prebookData]);
   const [bookingDate,   setBookingDate]   = useState<Date>(new Date());
   const [showDatePicker,setShowDatePicker]= useState(false);
   const [startHour,     setStartHour]     = useState(9);
@@ -3997,7 +4022,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               style={{ ...BTN, backgroundColor: '#fff', width: '100%', borderWidth: 1, borderColor: '#D1D5DB', flexDirection: 'row', gap: 8 }}
               onPress={handleClose}
             >
-              <Text style={{ fontSize: 15, fontWeight: '700', color: '#374151' }}>{t.backToHome || 'חזור למסך הבית'}</Text>
+              <T style={{ fontSize: 15, fontWeight: '700', color: '#374151', textAlign: 'center' }}>{t.backToHome || 'חזור למסך הבית'}</T>
             </TouchableOpacity>
           </View>
         </SafeAreaView>
@@ -4697,7 +4722,6 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
   const { t, flipSide, highContrast, textScale, isRTL } = useLanguage();
   const C = useAppColors();
   const s = createS(C);
-  const fs = (base: number) => Math.round(base * textScale);
   // The dot beside the photo: green until her day ends, red after, green again
   // when the next one starts. Worked out on the clock for the whole list in
   // HomeScreen (ALL_CLEANERS), so it moves without reloading.
@@ -4763,11 +4787,11 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               {cleaner.identityVerified && (
                 <T style={{ fontSize: 11, fontWeight: '800', color: C.blue }}>{(t as any).wordVerified ?? trNow('wordVerified')}</T>
               )}
-              <T style={[s.cardName, { fontSize: fs(16), color: highContrast ? HC.blue : C.blue }]}>{cleaner.name}</T>
+              <T style={[s.cardName, { fontSize: 16, color: highContrast ? HC.blue : C.blue }]}>{cleaner.name}</T>
             </TouchableOpacity>
             {/* From the reading start: town, level, free place, star, as on the website (.cc-line). */}
             <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-start' }}>
-              <T style={[s.cardCity, { fontSize: fs(12), color: highContrast ? HC.sub : C.textSub }]}>{cityOf(t, cityNameOf(cleaner))}</T>
+              <T style={[s.cardCity, { fontSize: 12, color: highContrast ? HC.sub : C.textSub }]}>{cityOf(t, cityNameOf(cleaner))}</T>
               {/* Her level — earned by rated jobs through the app only, and
                   explained on her profile (lib/retention cleanerLevel). Nothing
                   shows for a cleaner without one. */}
@@ -4775,7 +4799,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
                 const lv = cleanerLevel(cleaner);
                 if (!lv) return null;
                 return (
-                  <T style={{ fontSize: fs(11), fontWeight: '800', overflow: 'hidden', borderRadius: 999, paddingHorizontal: 7, paddingVertical: 1,
+                  <T style={{ fontSize: 11, fontWeight: '800', overflow: 'hidden', borderRadius: 999, paddingHorizontal: 7, paddingVertical: 1,
                     color: LEVEL_COLORS[lv].fg, backgroundColor: LEVEL_COLORS[lv].bg }}>
                     {levelName(lv, trLang())}
                   </T>
@@ -4784,7 +4808,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               {/* "התפנה מקום" — her soonest opening this week (lib/freeSlots). */}
               {freeFirst && (
                 <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 3, borderRadius: 999, paddingHorizontal: 7, paddingVertical: 1, backgroundColor: FREE_TEAL_BG, borderWidth: 1, borderColor: FREE_TEAL }}>
-                  <T style={{ fontSize: fs(11), fontWeight: '800', color: FREE_TEAL_TEXT }}>
+                  <T style={{ fontSize: 11, fontWeight: '800', color: FREE_TEAL_TEXT }}>
                     {String((t as any).freeTag ?? 'פנוי {when}').replace('{when}', `${freeDayLabel(t, freeFirst.date, false)} ${hhmm(freeFirst.s)}`)}
                   </T>
                 </View>
@@ -4801,7 +4825,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
                   // not the star's. A hitSlop's left and right do not turn over with the mirrored root.
                   hitSlop={{ top: 2, bottom: 12, ...(isRTL ? { left: 12, right: 4 } : { left: 4, right: 12 }) }} accessibilityRole="button"
                   accessibilityLabel={String((t as any).a11yOpenReviews).replace('{rating}', Number(cleaner.rating).toFixed(1)).replace('{n}', String(cleaner.reviews))}>
-                  <T style={{ fontSize: fs(12), fontWeight: '800', color: highContrast ? HC.text : C.textDark }}>
+                  <T style={{ fontSize: 12, fontWeight: '800', color: highContrast ? HC.text : C.textDark }}>
                     {'\u200E'}★ {Number(cleaner.rating).toFixed(1)} <T style={{ fontWeight: '600', color: highContrast ? HC.sub : C.textSub, textDecorationLine: 'underline' }}>({cleaner.reviews})</T>
                   </T>
                 </TouchableOpacity>
@@ -4832,7 +4856,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               serviceKey={tp}
               inlinePill
               pillStyle={[s.typePill, { paddingVertical: 5, paddingHorizontal: 10, borderRadius: 9 }]}
-              pillTextStyle={{ fontSize: fs(10), fontWeight: '600', color: C.blue }}
+              pillTextStyle={{ fontSize: 10, fontWeight: '600', color: C.blue }}
               label={String(t.types[tp] || tp).replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu, '').replace(/\s+/g, ' ').trim()}
               hideInfo
               onPressOverride={!isSel ? () => { onShowOnMap?.(cleaner); onSelect(cleaner.id); } : undefined}
@@ -4844,7 +4868,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               onPress={() => { onShowOnMap?.(cleaner); onSelect(cleaner.id); }}
               style={{ paddingVertical: 5, paddingHorizontal: 10, borderRadius: 9, borderWidth: 1, borderColor: C.blueBorder }}
             >
-              <T style={{ fontSize: fs(10), fontWeight: '700', color: C.textSub, textAlign: 'center' }}>
+              <T style={{ fontSize: 10, fontWeight: '700', color: C.textSub, textAlign: 'center' }}>
                 {String((t as any).freeMore ?? '+{n} שירותים').replace('{n}', String(cleaner.types.length - 2))}
               </T>
             </TouchableOpacity>
@@ -4865,7 +4889,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               "להזמין", small and in a row rather than stacked). */}
           {freeList.length > 0 && (
             <View style={{ marginBottom: 10 }}>
-              <T style={{ fontSize: fs(12), fontWeight: '800', color: FREE_TEAL_TEXT, textAlign: 'right', marginBottom: 5 }}>
+              <T style={{ fontSize: 12, fontWeight: '800', color: FREE_TEAL_TEXT, textAlign: 'right', marginBottom: 5 }}>
                 {String((t as any).freeRow ?? 'התפנה מקום: {when}').replace('{when}', '').trim()}
               </T>
               <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6 }}>
@@ -4877,7 +4901,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
                     onPress={() => onBookSlot?.(cleaner, f)}
                     style={{ borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: FREE_TEAL_BG, borderWidth: 1, borderColor: FREE_TEAL }}
                   >
-                    <T style={{ fontSize: fs(12), fontWeight: '800', color: FREE_TEAL_TEXT, textAlign: 'center' }} numberOfLines={1}>{freeWhen(t, f as any)}</T>
+                    <T style={{ fontSize: 12, fontWeight: '800', color: FREE_TEAL_TEXT, textAlign: 'center' }} numberOfLines={1}>{freeWhen(t, f as any)}</T>
                   </TouchableOpacity>
                 ))}
               </View>
@@ -4893,7 +4917,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               accessibilityRole="button"
               accessibilityLabel={trNow('a11yProfileOf', { name: cleaner.name })}
             >
-              <T style={[s.actionBtnText, { fontSize: fs(14), color: highContrast ? HC.blue : C.blue }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{t.profileBtn}</T>
+              <T style={[s.actionBtnText, { fontSize: 14, color: highContrast ? HC.blue : C.blue }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{t.profileBtn}</T>
             </TouchableOpacity>
             <TouchableOpacity
               style={s.actionBtn}
@@ -4901,7 +4925,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               accessibilityRole="button"
               accessibilityLabel={trNow('a11yChatWith', { name: cleaner.name })}
             >
-              <T style={[s.actionBtnText, { fontSize: fs(14), color: highContrast ? HC.blue : C.blue }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{t.chatBtnShort}</T>
+              <T style={[s.actionBtnText, { fontSize: 14, color: highContrast ? HC.blue : C.blue }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{t.chatBtnShort}</T>
             </TouchableOpacity>
             <TouchableOpacity
               style={[s.actionBtnPrimary, !bookable && !busyNow && { backgroundColor: '#94A3B8' }]}
@@ -4918,7 +4942,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
           </View>
           {busyNote && busyNow && (
             <View accessibilityRole="summary" style={{ marginTop: 8, paddingVertical: 6, paddingHorizontal: 9, flexDirection: flipSide ? 'row-reverse' : 'row', alignItems: 'center', gap: 8, backgroundColor: '#F3F7FC', borderWidth: 1, borderColor: '#D6E4F5', borderRadius: 10 }}>
-              <T style={{ flex: 1, fontSize: fs(12.5), lineHeight: fs(18), color: '#4A6385', textAlign: 'right' }}>
+              <T style={{ flex: 1, fontSize: 13, lineHeight: 18 * textScale, color: '#4A6385', textAlign: 'right' }}>
                 <T style={{ fontWeight: '800', color: '#1F3F66' }}>
                   {String(cleaner.busyUntil ? ((t as any).busyNoteTitle ?? '{name} תפוס/ה עד {time}.') : ((t as any).busyNoteNow ?? '{name} תפוס/ה כרגע.'))
                     // The name isolated (FSI…PDI): a Latin name first set the whole Hebrew
@@ -4929,10 +4953,10 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               </T>
               <TouchableOpacity accessibilityRole="button" onPress={() => { setBusyNote(false); onBook(cleaner); }}
                 style={{ paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8, backgroundColor: C.blue }}>
-                <T style={{ fontSize: fs(12), fontWeight: '800', color: '#fff', textAlign: 'center' }} numberOfLines={1}>{(t as any).bookLaterBtn ?? 'הזמנה למועד אחר'}</T>
+                <T style={{ fontSize: 12, fontWeight: '800', color: '#fff', textAlign: 'center' }} numberOfLines={1}>{(t as any).bookLaterBtn ?? 'הזמנה למועד אחר'}</T>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).closeBtn ?? 'סגור'} onPress={() => setBusyNote(false)} hitSlop={8} style={{ paddingHorizontal: 2 }}>
-                <T style={{ fontSize: fs(13), color: TEXT.lightBlue, textAlign: 'center' }}>✕</T>
+                <T style={{ fontSize: 13, color: TEXT.lightBlue, textAlign: 'center' }}>✕</T>
               </TouchableOpacity>
             </View>
           )}
@@ -10013,6 +10037,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 lng={lng}
                 urgent={j._kind === 'urgent'}
                 isSel={pickedJobId === j._id}
+                label={jobPinLabel(j)}
                 onPick={pickJob}
               />
             ))}
@@ -10031,6 +10056,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 c={c}
                 free={whenOn}
                 isSel={selected === c.id}
+                label={`${c.name || t.cleanerLabel} · ${shownPrice(c) === null ? '—' : `₪${shownPrice(c)}${t.perHour}`}`}
                 onPress={() => { setSelected(c.id); const idx = filtered.findIndex((x: any) => x.id === c.id); if (idx >= 0) setTimeout(() => { try { flatListRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.15 }); } catch (_) {} }, 60); }}
               />
             ))}
@@ -10245,7 +10271,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                       {jobPhotosOf(j.photos).length > 0 && (
                         <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
                           {jobPhotosOf(j.photos).map((uri: string, pi: number) => (
-                            <TouchableOpacity key={pi} onPress={() => setEnlargedPhoto(uri)}>
+                            <TouchableOpacity key={pi} onPress={() => setEnlargedPhoto(uri)} accessibilityRole="button" accessibilityLabel={`${t.viewPhotos} ${pi + 1}`}>
                               <Image source={{ uri }} style={{ width: 64, height: 64, borderRadius: 8 }} contentFit="cover" />
                             </TouchableOpacity>
                           ))}
@@ -10763,40 +10789,40 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       {/* ── פופאפ: הזמנה אושרה ── */}
       <Modal visible={shownWindow === 'confirmed'} onShow={() => windowShown('confirmed')} transparent animationType="slide" onRequestClose={() => setConfirmedPopup(null)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' }}>
-          <View style={{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, padding: 28, paddingBottom: 40, alignItems: 'center', gap: 14 }}>
-            <Text style={{ fontSize: 22, fontWeight: '900', color: '#065F46', textAlign: 'center' }}>
+          <ScrollView style={NEWS_SHEET(C)} contentContainerStyle={NEWS_INSIDE} bounces={false}>
+            <T style={{ fontSize: 22, fontWeight: '900', color: '#065F46', textAlign: 'center' }}>
               {t.bookingConfirmedPopupTitle || 'ההזמנה אושרה!'}
-            </Text>
-            <Text style={{ fontSize: 14, color: '#6B7280', textAlign: 'center', lineHeight: 22 }}>
+            </T>
+            <T style={{ fontSize: 14, color: '#6B7280', textAlign: 'center', lineHeight: 22 * textScale }}>
               {t.bookingConfirmedPopupSub || 'נותן השירות אישר את הגעתו — ההזמנה מאושרת ומוכנה'}
-            </Text>
+            </T>
             {/* כרטיס פרטים */}
             {confirmedPopup && (
               <View style={{ backgroundColor: '#F0FDF4', borderRadius: 16, padding: 16, width: '100%', gap: 10, borderWidth: 1, borderColor: '#A7F3D0' }}>
                 <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                  <Text style={{ fontSize: 13, color: '#6B7280' }}>{t.cleanerLabel || 'נותן שירות'}</Text>
-                  <Text style={{ fontSize: 13, fontWeight: '800', color: '#065F46' }}>{confirmedPopup.cleanerName || t.cleanerLabel}</Text>
+                  <T style={{ fontSize: 13, color: '#6B7280' }}>{t.cleanerLabel || 'נותן שירות'}</T>
+                  <T style={{ fontSize: 13, fontWeight: '800', color: '#065F46', flexShrink: 1, textAlign: 'left' }}>{confirmedPopup.cleanerName || t.cleanerLabel}</T>
                 </View>
                 {confirmedPopup.bookingDate ? (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: '#6B7280' }}>{t.dateLabel || 'תאריך'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#065F46' }}>{formatJobDate(String(confirmedPopup.bookingDate))}  {confirmedPopup.startTime || ''}</Text>
+                    <T style={{ fontSize: 13, color: '#6B7280' }}>{t.dateLabel || 'תאריך'}</T>
+                    <T style={{ fontSize: 13, fontWeight: '700', color: '#065F46' }}>{formatJobDate(String(confirmedPopup.bookingDate))}  {confirmedPopup.startTime || ''}</T>
                   </View>
                 ) : null}
                 {confirmedPopup.hours ? (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: '#6B7280' }}>{t.hoursLabel || 'שעות'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#065F46' }}>{settleWords(lang).hours(Number(confirmedPopup.hours))}</Text>
+                    <T style={{ fontSize: 13, color: '#6B7280' }}>{t.hoursLabel || 'שעות'}</T>
+                    <T style={{ fontSize: 13, fontWeight: '700', color: '#065F46' }}>{settleWords(lang).hours(Number(confirmedPopup.hours))}</T>
                   </View>
                 ) : null}
               </View>
             )}
             {confirmedPopup && isRecurring(confirmedPopup.recurring) && !confirmedPopup.seriesIndex ? (
               <View style={{ backgroundColor: '#EFF6FF', borderRadius: 14, padding: 12, width: '100%', gap: 4, borderWidth: 1, borderColor: '#BFDBFE' }}>
-                <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#1D4ED8', textAlign: 'center' }}>
+                <T style={{ fontSize: 13.5, fontWeight: '800', color: '#1D4ED8', textAlign: 'center' }}>
                   🔁 {trNow('serTitle')} · {seriesHeadline(String(confirmedPopup.bookingDate || ''), String(confirmedPopup.startTime || ''), Number(confirmedPopup.hours) || 0, confirmedPopup.recurring)}
-                </Text>
-                <Text style={{ fontSize: 12.5, color: '#1E40AF', lineHeight: 18, textAlign: 'center' }}>{trNow('serConfirmedSub')}</Text>
+                </T>
+                <T style={{ fontSize: 12.5, color: '#1E40AF', lineHeight: 18 * textScale, textAlign: 'center' }}>{trNow('serConfirmedSub')}</T>
               </View>
             ) : null}
             {/* כפתורים */}
@@ -10804,15 +10830,15 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               style={{ ...BTN, backgroundColor: '#2563EB', width: '100%' }}
               onPress={() => { setConfirmedPopup(null); pushAfterSheet(router, '/profile'); }}
             >
-              <Text style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>{t.viewMyBookings || 'ההזמנות שלי'}</Text>
+              <T style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>{t.viewMyBookings || 'ההזמנות שלי'}</T>
             </TouchableOpacity>
             <TouchableOpacity
               style={{ paddingVertical: 10, width: '100%', alignItems: 'center' }}
               onPress={() => setConfirmedPopup(null)}
             >
-              <Text style={{ fontSize: 14, color: TEXT.grey, fontWeight: '600' }}>{t.closeBtn || 'סגור'}</Text>
+              <T style={{ fontSize: 14, color: TEXT.grey, fontWeight: '600', textAlign: 'center' }}>{t.closeBtn || 'סגור'}</T>
             </TouchableOpacity>
-          </View>
+          </ScrollView>
         </View>
       </Modal>
 
@@ -10822,16 +10848,16 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           {/* Visits of a regular cleaning she called off together: one window,
               every date, and one button to find someone else for all of them. */}
           {Array.isArray(cancelledPopup?.seriesGroup) ? (
-          <View style={{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, padding: 28, paddingBottom: 40, alignItems: 'center', gap: 14 }}>
-            <Text style={{ fontSize: 22, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
+          <ScrollView style={NEWS_SHEET(C)} contentContainerStyle={NEWS_INSIDE} bounces={false}>
+            <T style={{ fontSize: 22, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
               {cancelledByAdmin ? cancelledAdminTitle : trNow('serGoneTitle', { name: cancelledPopup.cleanerName || trNow('providerWord') })}
-            </Text>
+            </T>
             <View style={{ width: '100%', backgroundColor: C.blueLight, borderWidth: 1.5, borderColor: C.blueBorder, borderRadius: 16, padding: 14, gap: 10 }}>
               <SeriesDateChips
                 dates={[...cancelledPopup.seriesGroup].map((v: any) => String(v.bookingDate)).sort()}
                 clashes={new Set(cancelledPopup.seriesGroup.map((v: any) => String(v.bookingDate)))}
               />
-              <Text style={{ fontSize: 14, color: C.textDark, lineHeight: 21, textAlign: 'right' }}>{trNow(cancelledPopup.seriesGroup.some((v: any) => v.seriesCancelAll === true) ? 'serEndedGoneSub' : 'serGoneSub')}</Text>
+              <T style={{ fontSize: 14, color: C.textDark, lineHeight: 21 * textScale, textAlign: 'right' }}>{trNow(cancelledPopup.seriesGroup.some((v: any) => v.seriesCancelAll === true) ? 'serEndedGoneSub' : 'serGoneSub')}</T>
             </View>
             {cancelledPopup.seriesGroup.some((v: any) => new Date(`${v.bookingDate || ''}T${v.startTime || ''}`).getTime() > Date.now()) && (
               <TouchableOpacity
@@ -10839,26 +10865,26 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 disabled={reposting}
                 onPress={() => repostSeriesGroup(cancelledPopup)}
               >
-                <Text style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>{reposting ? '…' : trNow('serReplaceBtn')}</Text>
+                <T style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>{reposting ? '…' : trNow('serReplaceBtn')}</T>
               </TouchableOpacity>
             )}
             <TouchableOpacity
               style={{ ...BTN, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue, width: '100%' }}
               onPress={closeCancelledPopup}
             >
-              <Text style={{ fontSize: 15, fontWeight: '900', color: C.blue }}>{(t as any).okBtn ?? 'אישור'}</Text>
+              <T style={{ fontSize: 15, fontWeight: '900', color: C.blue, textAlign: 'center' }}>{(t as any).okBtn ?? 'אישור'}</T>
             </TouchableOpacity>
-          </View>
+          </ScrollView>
           ) : (
-          <View style={{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, padding: 28, paddingBottom: 40, alignItems: 'center', gap: 14 }}>
-            <Text style={{ fontSize: 22, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
+          <ScrollView style={NEWS_SHEET(C)} contentContainerStyle={NEWS_INSIDE} bounces={false}>
+            <T style={{ fontSize: 22, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
               {cancelledByAdmin ? cancelledAdminTitle : declinedByCleaner(cancelledPopup)
                 ? ((t as any).bookingRejectedPopupTitle ?? 'ההזמנה נדחתה')
                 : ((t as any).bookingCancelledPopupTitle ?? 'ההזמנה בוטלה')}
-            </Text>
-            {!!cancelledSub && <Text style={{ fontSize: 14, color: '#6B7280', textAlign: 'center', lineHeight: 22 }}>
+            </T>
+            {!!cancelledSub && <T style={{ fontSize: 14, color: '#6B7280', textAlign: 'center', lineHeight: 22 * textScale }}>
               {cancelledSub}
-            </Text>}
+            </T>}
 
             {/* Back out by itself: big and plain, in the app's blue (Ofek, 16.12.2026). */}
             {cancelledBack && (
@@ -10869,14 +10895,14 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 <View style={{ flex: 1 }}>
                   {/* An urgent request goes out again, and the providers are rung again
                       (worker/notify.js, 24.12.2026): it is a request, not an ad. */}
-                  <Text style={{ fontSize: 19, fontWeight: '900', color: C.blue, textAlign: 'right' }}>
+                  <T style={{ fontSize: 19, fontWeight: '900', color: C.blue, textAlign: 'right' }}>
                     {cancelledUrgentOut ? trNow('urgentBackOut') : ((t as any).repostedTitle ?? 'המודעה פורסמה מחדש')}
-                  </Text>
-                  {!cancelledUrgentOut && <Text style={{ fontSize: 14, fontWeight: '600', color: C.textDark, lineHeight: 21, marginTop: 3, textAlign: 'right' }}>
+                  </T>
+                  {!cancelledUrgentOut && <T style={{ fontSize: 14, fontWeight: '600', color: C.textDark, lineHeight: 21 * textScale, marginTop: 3, textAlign: 'right' }}>
                     {cancelledBackEntry && !cancelledBackEntry.open
                       ? ((t as any).repostedTakenSub ?? 'נותן שירות אחר כבר לקח אותה.')
                       : ((t as any).repostedSub ?? 'נותני שירות אחרים באזור יכולים לקחת אותה עכשיו — אין צורך לעשות דבר.')}
-                  </Text>}
+                  </T>}
                 </View>
               </View>
             )}
@@ -10886,42 +10912,42 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               <View style={{ backgroundColor: C.grayBg, borderRadius: 16, padding: 16, width: '100%', gap: 10, borderWidth: 1, borderColor: C.blueBorder }}>
                 {!!cancelledPopup.cleanerName && (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: C.textSub }}>{t.cleanerLabel || 'נותן שירות'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '800', color: C.textDark }}>{cancelledPopup.cleanerName}</Text>
+                    <T style={{ fontSize: 13, color: C.textSub }}>{t.cleanerLabel || 'נותן שירות'}</T>
+                    <T style={{ fontSize: 13, fontWeight: '800', color: C.textDark, flexShrink: 1, textAlign: 'left' }}>{cancelledPopup.cleanerName}</T>
                   </View>
                 )}
                 {!!cancelledPopup.serviceType && (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: C.textSub }}>{(t as any).serviceTypeLabel ?? t.servicesLabel ?? 'סוג שירות'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: C.textDark, flexShrink: 1, textAlign: 'left' }} numberOfLines={2}>
+                    <T style={{ fontSize: 13, color: C.textSub }}>{(t as any).serviceTypeLabel ?? t.servicesLabel ?? 'סוג שירות'}</T>
+                    <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark, flexShrink: 1, textAlign: 'left' }} numberOfLines={2}>
                       {String(cancelledPopup.serviceType).split(' + ').map((k: string) => t.types?.[k] || k).join(', ')}
-                    </Text>
+                    </T>
                   </View>
                 )}
                 {!!cancelledPopup.bookingDate && (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: C.textSub }}>{t.dateLabel || 'תאריך'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: C.textDark }}>
+                    <T style={{ fontSize: 13, color: C.textSub }}>{t.dateLabel || 'תאריך'}</T>
+                    <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark }}>
                       {formatJobDate(cancelledPopup.bookingDate)} {(t as any).atHour ?? 'בשעה'} {cancelledPopup.startTime || ''}
-                    </Text>
+                    </T>
                   </View>
                 )}
                 {!!cancelledPopup.hours && (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: C.textSub }}>{t.hoursLabel || 'שעות'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: C.textDark }}>{settleWords(lang).hours(Number(cancelledPopup.hours))}</Text>
+                    <T style={{ fontSize: 13, color: C.textSub }}>{t.hoursLabel || 'שעות'}</T>
+                    <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark }}>{settleWords(lang).hours(Number(cancelledPopup.hours))}</T>
                   </View>
                 )}
                 {!!cancelledPopup.address && (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: C.textSub }}>{t.addressLabel || 'כתובת'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: C.textDark, flexShrink: 1, textAlign: 'left' }} numberOfLines={2}>{addressText(cancelledPopup.address, trLang())}</Text>
+                    <T style={{ fontSize: 13, color: C.textSub }}>{t.addressLabel || 'כתובת'}</T>
+                    <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark, flexShrink: 1, textAlign: 'left' }} numberOfLines={2}>{addressText(cancelledPopup.address, trLang())}</T>
                   </View>
                 )}
                 {cancelledPopup.total != null && (
                   <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: C.textSub }}>{(t as any).totalShort ?? 'סה"כ'}</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '800', color: C.textDark }}>₪{cancelledPopup.total}</Text>
+                    <T style={{ fontSize: 13, color: C.textSub }}>{(t as any).totalShort ?? 'סה"כ'}</T>
+                    <T style={{ fontSize: 13, fontWeight: '800', color: C.textDark }}>₪{cancelledPopup.total}</T>
                   </View>
                 )}
               </View>
@@ -10939,12 +10965,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             {cancelledUrgentOut && (
               <TouchableOpacity style={{ ...BTN, backgroundColor: C.blue, width: '100%' }}
                 onPress={() => { closeCancelledPopup(); setUrgentAsk({ at: Date.now(), read: false }); }}>
-                <Text style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>{trNow('urgentMyRequest')}</Text>
+                <T style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>{trNow('urgentMyRequest')}</T>
               </TouchableOpacity>
             )}
             {cancelledBack && (
               <TouchableOpacity style={{ ...BTN, backgroundColor: cancelledUrgentOut ? C.white : C.blue, borderWidth: cancelledUrgentOut ? 1.5 : 0, borderColor: C.blue, width: '100%' }} onPress={closeCancelledPopup}>
-                <Text style={{ fontSize: 15, fontWeight: '900', color: cancelledUrgentOut ? C.blue : '#fff' }}>{(t as any).okBtn ?? 'אישור'}</Text>
+                <T style={{ fontSize: 15, fontWeight: '900', color: cancelledUrgentOut ? C.blue : '#fff', textAlign: 'center' }}>{(t as any).okBtn ?? 'אישור'}</T>
               </TouchableOpacity>
             )}
             {canCancelPosting && (
@@ -10953,9 +10979,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 disabled={removingBack}
                 onPress={removeBoardBack}
               >
-                <Text style={{ fontSize: 15, fontWeight: '900', color: C.blue }}>
+                <T style={{ fontSize: 15, fontWeight: '900', color: C.blue, textAlign: 'center' }}>
                   {removingBack ? '…' : ((t as any).removeFromBoardBtn ?? 'בטל פרסום')}
-                </Text>
+                </T>
               </TouchableOpacity>
             )}
             {canRepost(cancelledPopup) && !(cancelledPopup && boardBack[cancelledPopup.id]) && (
@@ -10964,17 +10990,17 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 disabled={reposting}
                 onPress={() => cancelledPopup && repostCancelledBooking(cancelledPopup)}
               >
-                <Text style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>
+                <T style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>
                   {reposting ? '…' : bookingOrigin(cancelledPopup) === 'direct'
                     ? `${(t as any).replaceBtn ?? 'מצאו לי נותן שירות אחר לאותה שעה'}`
                     : `${(t as any).repostBtn ?? 'פרסם מחדש וחפש נותן שירות אחר'}`}
-                </Text>
+                </T>
               </TouchableOpacity>
             )}
             {bookOther && (
               <TouchableOpacity style={{ ...BTN, backgroundColor: C.blue, width: '100%' }}
                 onPress={() => { closeCancelledPopup(); setTimeout(openNewPostJob, SHEET_EXIT_MS); }}>
-                <Text style={{ fontSize: 15, fontWeight: '900', color: '#fff' }}>{trNow('bookLaterBtn')}</Text>
+                <T style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>{trNow('bookLaterBtn')}</T>
               </TouchableOpacity>
             )}
             {!cancelledBack && (
@@ -10982,10 +11008,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 style={{ paddingVertical: 10, width: '100%', alignItems: 'center' }}
                 onPress={closeCancelledPopup}
               >
-                <Text style={{ fontSize: 14, color: TEXT.grey, fontWeight: '600' }}>{t.closeBtn || 'סגור'}</Text>
+                <T style={{ fontSize: 14, color: TEXT.grey, fontWeight: '600', textAlign: 'center' }}>{t.closeBtn || 'סגור'}</T>
               </TouchableOpacity>
             )}
-          </View>
+          </ScrollView>
           )}
         </View>
       </Modal>

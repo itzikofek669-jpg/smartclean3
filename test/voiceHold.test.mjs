@@ -5,6 +5,7 @@ import path from 'node:path';
 import url from 'node:url';
 import ts from 'typescript';
 import * as voiceHold from '../.tsbuild/voiceHold.mjs';
+import { elements, loadLib, parts } from './drawn.mjs';
 
 const { MIN_VOICE_MS, heldLongEnough, stopFailed, failureCode, secondsHeld, voiceClock } = voiceHold;
 const APP = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
@@ -15,7 +16,7 @@ const MAX = Number(/export const MAX_VOICE_SECONDS = (\d+);/.exec(read('lib/voic
  * The hook every chat records with (lib/useHoldToRecord), run as it is on a
  * recorder that only counts. Its timers and its clock are node's own mocks.
  */
-function holding(t) {
+function holding(t, { reader = false } = {}) {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 });
   const cells = []; let i = 0; let effects = [];
   const cell = (init) => { if (!(i in cells)) cells[i] = init(); i += 1; return cells[i - 1]; };
@@ -40,6 +41,7 @@ function holding(t) {
     },
     './voiceNotes': { MAX_VOICE_SECONDS: MAX, VOICE_RECORDING: {}, readVoiceNote: async (uri) => `note:${uri}` },
     './voiceHold': voiceHold, './trNow': { trNow: (k) => k }, './logError': { logError: () => {} },
+    './useScreenReader': { useScreenReader: () => reader },
   };
   const js = ts.transpileModule(read('lib/useHoldToRecord.ts'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const module = { exports: {} };
@@ -138,4 +140,51 @@ test('the alert ends with the reason, short', () => {
   assert.equal(failureCode(undefined), '');
   assert.equal(failureCode({}), '');
   assert.equal(failureCode('boom'), ' (boom)');
+});
+
+// ── With VoiceOver or TalkBack on (24.12.2026) ───────────────────────────────
+test('with a screen reader on the record button is pressed and pressed again; without one it is held, as before', async (t) => {
+  const texts = { recordingAudio: 'מקליט שמע...', sendBtn: 'שלח', a11yRecordVoice: 'הקלט הודעה קולית', pressToRecord: 'לחיצה אחת' };
+  const button = (reader, recording) => {
+    const { ChatField } = loadLib('lib/ChatField.tsx', {
+      react: parts(), 'react-native': parts(), './ChatIcon': parts(), './HeaderButton': { CHAT_BTN: { height: 40 } },
+      './trNow': { trNow: (k) => texts[k] ?? k }, './useScreenReader': { useScreenReader: () => reader },
+    });
+    const calls = [];
+    const all = [...elements(ChatField({ onRecordStart: () => calls.push('start'), onRecordEnd: () => calls.push('stop'), recording }))];
+    return { calls, ...all.find((e) => e.type === 'TouchableOpacity').props };
+  };
+  const idle = button(true, false), busy = button(true, true);
+  idle.onPress(); busy.onPress();
+  assert.deepEqual([idle.calls, busy.calls], [['start'], ['stop']]);
+  assert.deepEqual([idle.onPressIn, idle.onPressOut], [undefined, undefined], 'its double tap is a touch down and up on an iPhone: not a hold as well');
+  assert.deepEqual([idle.accessibilityLabel, idle.accessibilityHint, busy.accessibilityLabel], ['הקלט הודעה קולית', 'לחיצה אחת', 'מקליט שמע... שלח']);
+  const finger = button(false, false);
+  finger.onPressIn(); finger.onPressOut();
+  assert.deepEqual([finger.calls, finger.onPress, finger.accessibilityHint], [['start', 'stop'], undefined, undefined]);
+  // The recorder behind it: seconds between the two presses, and one note.
+  const h = holding(t, { reader: true });
+  await h.press();
+  await h.wait(5000);
+  await h.lift();
+  assert.equal(h.sent.length, 1);
+  // The second one too soon: told of the presses, not of holding.
+  await h.press();
+  await h.lift();
+  assert.deepEqual([h.sent.length, h.alerts], [1, [['pressToRecord']]]);
+});
+
+test('the reader is asked of the phone, and followed when it is switched', async () => {
+  let tell; let off = 0; let set;
+  const { useScreenReader } = loadLib('lib/useScreenReader.ts', {
+    react: { useState: (v) => [v, (n) => { set = n; }], useEffect: (f) => { useScreenReader.off = f(); } },
+    'react-native': { AccessibilityInfo: { isScreenReaderEnabled: async () => true, addEventListener: (e, f) => { assert.equal(e, 'screenReaderChanged'); tell = f; return { remove: () => { off += 1; } }; } } },
+  });
+  assert.equal(useScreenReader(), false);
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(set, true);
+  tell(false);
+  assert.equal(set, false);
+  useScreenReader.off();
+  assert.equal(off, 1);
 });

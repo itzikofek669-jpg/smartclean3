@@ -156,6 +156,9 @@ test('accessibility: seven languages with the name and the address, and the butt
     assert.ok(x.name && x.contact && x.title && x.sections.length === 3 && x.sections.every((s) => s.h && s.p.every(Boolean)), lang);
     const said = x.sections[0].p[0].toLowerCase();
     for (const k of ['accessibilityTitle', 'textSizeLabel', 'highContrastLabel']) assert.ok(said.includes(translations[lang][k].toLowerCase()), `${lang}: ${translations[lang][k]}`);
+    // The website has the same window (24.12.2026), and the statement says so.
+    const site = x.sections[0].p[1].toLowerCase();
+    for (const k of ['accessibilityTitle', 'textSizeLabel', 'highContrastLabel']) assert.ok(site.includes(translations[lang][k].toLowerCase()), `${lang}, the website: ${translations[lang][k]}`);
     assert.doesNotMatch(JSON.stringify(x), /WCAG|5568|\bAA\b|05\d/, `${lang}: a standard or a phone`);
     assert.equal(statement.a11yHelp(lang), `${x.ask}: ${x.name}${lang === 'ar' ? '،' : ','} ${A11Y_EMAIL}.`);
   }

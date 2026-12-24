@@ -74,11 +74,11 @@ const job = (over = {}) => ({
   hours: 3, rooms: '3', total: 240, payment: 'bit', paymentStatus: 'pending', serviceType: 'חלונות', address: 'הרצל 5, נתניה', createdAt: '2026-12-20T10:00:00Z', ...over,
 });
 /** `forCleaner`, `compact` (the history) and the language, as the screen draws it. */
-function card(b, { forCleaner = false, compact = false, lang = 'he' } = {}) {
+function card(b, { forCleaner = false, compact = false, lang = 'he', highContrast = false } = {}) {
   const tr = { ...translations.he, ...translations[lang] };
   const nothing = () => {};
   const tree = screenPart(DRAW, 'renderBookingCard', {
-    s: styles, C, t: tr, lang, isRTL: ['he', 'ar'].includes(lang), nowMs: +NOW, uid: 'p1', StatePill, statusLabel, hoursOver: statusPill.hoursOver, sidePhotosOf, T: 'T', BookingPhotos: 'BookingPhotos', ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', Image: 'Image',
+    s: styles, C, t: tr, lang, highContrast, isRTL: ['he', 'ar'].includes(lang), nowMs: +NOW, uid: 'p1', StatePill, statusLabel, hoursOver: statusPill.hoursOver, sidePhotosOf, T: 'T', BookingPhotos: 'BookingPhotos', ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', Image: 'Image',
     View: 'View', TouchableOpacity: 'TouchableOpacity', Pressable: 'Pressable', setActiveBookingDetail: (x) => { card.opened = x; }, ScrollView: 'ScrollView', LOCALE_MAP: { he: 'he-IL', ru: 'ru-RU' }, SERVICE_DETAIL: {}, flashId: '', calAccess: 'off', replacing: '',
     ...bookingSlot, ...payWays, ...jobBanner, ...amounts, unansweredPast: (x) => unansweredPast(x, NOW), settleWords, awaitsMyApproval: (x, me) => bookingActions.awaitsMyApproval(x, me, NOW), canReplace: () => false,
     pastAndOver: () => false, myWays: ['bit'], myPay: null, roomsTagOf: () => '3 חדרים', trLang: () => lang, isRtlNow: () => lang === 'he', addressText: (a) => a, cityOf: (_t, c) => c || '',
@@ -369,4 +369,15 @@ test('the client’s photos stay with whoever took the job: a board job’s at o
   assert.equal(card(job(), { compact: true }).all.some((e) => e.type === 'BookingPhotos'), false);
   assert.match(profile, /<BookingPhotos key=\{pendingConfirmBooking\.id\} b=\{pendingConfirmBooking\} \/>/);
   assert.match(profile, /photos: jobPhotosOf\(req\.photos\), photoCount: jobPhotosOf\(req\.photos\)\.length,/);
+});
+
+test('the stars a client gave: in high contrast the empty ones are outlines, and a screen reader says the number', () => {
+  const stars = (highContrast) => {
+    const c = card(job({ status: 'done', paymentStatus: 'paid', cleanerRating: 3 }), { highContrast });
+    const row = c.all.find((e) => e.props.style === styles.ratedRow);
+    assert.deepEqual([row.props.accessible, row.props.accessibilityLabel], [true, `${he.ratedLabel}: ★ 3`]);
+    return [...elements(row)].filter((e) => e.type === 'T').map((e) => wordsOf(e)).filter((x) => /^[★☆]$/.test(x)).join('');
+  };
+  assert.equal(stars(true), '★★★☆☆');
+  assert.equal(stars(false), '★★★★★');
 });

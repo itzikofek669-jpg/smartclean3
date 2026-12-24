@@ -50,6 +50,27 @@ test('a provider\'s pin: blue for everyone while a day is chosen, and drawn agai
   assert.match(home, /<CleanerMapMarker\s+key=\{c\.id\}\s+c=\{c\}\s+free=\{whenOn\}/);
 });
 
+test('a pin on the map is named: a provider by name and price, a job by its town and pay, never its address', () => {
+  const home = read('app/home.tsx');
+  const drawn = (name, props) => {
+    const src = name === 'JobMapMarker' ? cut(home, 'const JobMapMarker = React.memo(', '\n});\n', name) : cut(home, `function ${name}(`, '\n}\n', name);
+    const pin = mount((hooks) => new Function('React', 'useAppColors', 'Marker', 'View', 'setTimeout', 'clearTimeout', 'h', 'JOB_SELECTED', 'JOB_SELECTED_HALO', `${compileTsx(src, ts.ModuleKind.ESNext)} return ${name};`)(
+      { ...hooks, memo: (f) => f }, () => ({}), 'Marker', 'View', () => 1, () => {}, h, '', '',
+    ), props);
+    return pin.all().find((e) => e.type === 'Marker').props.accessibilityLabel;
+  };
+  assert.equal(drawn('CleanerMapMarker', { c: { lat: 1, lng: 2 }, free: true, isSel: false, label: 'דנה · ₪70/שעה', onPress() {} }), 'דנה · ₪70/שעה');
+  assert.equal(drawn('JobMapMarker', { id: 'j', lat: 1, lng: 2, urgent: false, isSel: false, label: 'חיפה · ₪300', onPick() {} }), 'חיפה · ₪300');
+  const jobPinLabel = new Function('cityShown', 'cityFromAddress', 'CITY_COORDS', 'trLang', `${compileTsx(cut(home, 'function jobPinLabel(', '\n}\n', 'the words'), ts.ModuleKind.ESNext)} return jobPinLabel;`)(
+    (x) => x, (x) => x.split(', ').pop(), {}, () => 'he');
+  assert.equal(jobPinLabel({ address: 'הרצל 5, חיפה', total: 300, pricePerHour: 75 }), 'חיפה · ₪300');
+  assert.equal(jobPinLabel({ addrCity: 'חיפה', maxPrice: 80 }), 'חיפה · ₪80');
+  // Both are given theirs where the map is drawn, and the pictures of a job have a name each.
+  assert.match(cut(home, '<JobMapMarker', '/>', 'the pin'), /label=\{jobPinLabel\(j\)\}/);
+  assert.match(cut(home, '<CleanerMapMarker', '/>', 'the pin'), /label=\{`\$\{c\.name/);
+  assert.match(home, /onPress=\{\(\) => setEnlargedPhoto\(uri\)\} accessibilityRole="button" accessibilityLabel=\{`\$\{t\.viewPhotos\} \$\{pi \+ 1\}`\}/);
+});
+
 test('the channels ring with the phone\'s own sound: none is named, and none is silent', () => {
   const made = {};
   loadLib('lib/notifChannels.ts', {

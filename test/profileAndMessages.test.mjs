@@ -23,6 +23,8 @@ import { cut } from './miniReact.mjs';
 import { elements, loadLib, parts, screenPart } from './drawn.mjs';
 import { chatLine, chatNews } from '../.tsbuild/chatAria.mjs';
 import { setTrLang } from '../.tsbuild/trNow.mjs';
+import * as accessibilityStatement from '../.tsbuild/accessibilityStatement.mjs';
+import * as textColors from '../.tsbuild/textColors.mjs';
 import translations from '../.tsbuild/translations.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -582,4 +584,71 @@ test('the line an approval leaves in the chat: the date as people write it, not 
     assert.match(wrote[0].text, /29\/12\/2026 10:00/, lang);
     assert.doesNotMatch(wrote[0].text, /\d{4}-\d{2}-\d{2}/, lang);
   }
+});
+
+test('an address with no house number is not saved from the profile, and a report opens no mail program', async () => {
+  const src = read('app/profile.tsx');
+  const add = async (typed) => {
+    const log = [];
+    const js = ts.transpileModule(cut(src, 'const handleAddAddr = async () => {', '\n  };\n', 'adding an address'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+    await new Function('newAddrInput', 'Alert', 't', 'savedAddrs', 'setNewAddrInput', 'upsertAddress', 'addrNotSaved', 'loadAddrs', `${js}\nreturn handleAddAddr();`)(
+      typed, { alert: (_t, m) => { log.push(m); } }, translations.he, [], () => {}, async (a) => { log.push(['saved', a]); return true; }, () => {}, async () => {},
+    );
+    return log;
+  };
+  assert.deepEqual(await add('הרצל חיפה'), [translations.he.addressNoNumber]);
+  assert.deepEqual(await add('הרצל 5, חיפה'), [['saved', 'הרצל 5, חיפה']]);
+  const report = cut(src, 'const handleSendReport = async () => {', '\n  };\n', 'the report');
+  assert.match(report, /report_filed/);
+  assert.doesNotMatch(report, /mailto|openURL/);
+});
+
+test('the steppers of an hour: − and + say what they do, and the new value is said', () => {
+  const seen = (tree) => {
+    const all = [...elements(tree)];
+    return [all.filter((e) => e.props.onPress).map((e) => [e.props.accessibilityRole, e.props.accessibilityLabel]), all.filter((e) => e.props.accessibilityLiveRegion === 'polite').length];
+  };
+  const env = { T: 'T', View: 'View', TouchableOpacity: 'TouchableOpacity', trNow: (k) => k, useAppColors: () => ({}) };
+  const right = [[['button', 'a11yDecrease'], ['button', 'a11yIncrease']], 1];
+  const inDiary = screenPart(cut(read('app/diary.tsx'), 'function Stepper(', '\n}\n', 'the stepper'), 'Stepper', env);
+  assert.deepEqual(seen(inDiary({ C: {}, value: '08:00', onMinus() {}, onPlus() {} })), right);
+  const atHome = screenPart(cut(read('app/home.tsx'), 'function SpinnerPicker(', '\n}\n', 'the picker'), 'SpinnerPicker', env);
+  for (const compact of [true, false]) assert.deepEqual(seen(atHome({ value: 8, onChange() {}, values: [7, 8, 9], compact })), right, String(compact));
+  const profile = read('app/profile.tsx');
+  assert.equal(profile.split('<T accessibilityLiveRegion="polite" style={s.hourVal}>').length, 3, 'the hours of a working day');
+});
+
+test('the accessibility window: every switch and size has a name, it holds the reader and lets him out', () => {
+  const set = [];
+  const window_ = (o = {}) => loadLib('lib/AccessibilityModal.tsx', {
+    react: { __esModule: true, default: {} }, 'react-native': parts({ StyleSheet: { create: (x) => x } }), 'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
+    './LanguageContext': { T: 'T', HC: {}, useLanguage: () => ({ t: translations.he, flipSide: false, setFlipSide: (v) => set.push(['flip', v]), textScale: 1, setTextScale: (v) => set.push(['size', v]), highContrast: false, setHighContrast: (v) => set.push(['contrast', v]), ...o }) },
+    './buttonStyles': { BTN: {}, BTN_SM: {} }, './textColors': textColors, './accessibilityStatement': accessibilityStatement, './trNow': { trLang: () => 'he' },
+  }).default({ visible: true, onClose: () => set.push(['closed']) });
+  const all = [...elements(window_())];
+  const said = (role) => all.filter((e) => e.props.accessibilityRole === role).map((e) => e.props.accessibilityLabel);
+  assert.deepEqual(said('switch'), ['מצב שמאלי — הפוך צד', translations.he.highContrastLabel]);
+  assert.deepEqual(said('radio'), [100, 115, 130].map((n) => `${translations.he.textSizeLabel} ${n}%`));
+  assert.equal(said('button').length, 1, 'the way out');
+  const pressable = all.filter((e) => e.props.onPress);
+  assert.deepEqual(pressable.filter((e) => e.props.accessibilityRole === undefined).map((e) => e.props.accessible), [false], 'the dimmed screen is no nameless button');
+  const sheet = all.find((e) => e.props.accessibilityViewIsModal);
+  sheet.props.onAccessibilityEscape();
+  all.find((e) => e.props.accessibilityLabel === translations.he.highContrastLabel).props.onPress();
+  assert.deepEqual(set, [['closed'], ['contrast', true]]);
+  // Its switches are lines of the window and not components of its own, which were new with every drawing.
+  assert.ok(!all.some((e) => typeof e.type === 'function'));
+});
+
+test('large text: grown once and everywhere, by T alone', () => {
+  for (const f of ['app/home.tsx', 'app/register.tsx', 'lib/AccessibilityModal.tsx']) {
+    const src = read(f);
+    assert.doesNotMatch(src, /fontSize: (fs\(|[^,}]*\* textScale)/, `${f}: T multiplies by itself`);
+    assert.doesNotMatch(src, /<Text[ >]|PlainText as Text/, `${f}: a text that does not grow`);
+  }
+  // A line of a fixed height does not grow with T: it has to be told.
+  const news = cut(read('app/home.tsx'), 'visible={shownWindow === \'confirmed\'}', 'RebookOffer', 'the two windows');
+  assert.ok([...news.matchAll(/lineHeight: ([^,}]+)/g)].length >= 4);
+  assert.doesNotMatch(news, /lineHeight: \d+\b(?! \* textScale)/);
+  assert.equal(news.split('<ScrollView style={NEWS_SHEET(C)}').length, 4, 'longer than the screen: they scroll');
 });

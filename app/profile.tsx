@@ -566,7 +566,7 @@ export default function ProfileScreen() {
     ]);
   };
   const { tab, requestId, section, acceptReqId, confirmBookingId, openBookingId, edit } = useLocalSearchParams<{ tab?: string; requestId?: string; section?: string; acceptReqId?: string; confirmBookingId?: string; openBookingId?: string; edit?: string }>();
-  const { t, lang, setLang, flipSide, isRTL } = useLanguage();
+  const { t, lang, setLang, flipSide, isRTL, highContrast } = useLanguage();
   const C = useAppColors();
   // How many rooms the home has, beside the hours wherever a job's facts are
   // shown (lib/rooms, 21.12.2026). Empty for a job without it.
@@ -699,6 +699,8 @@ export default function ProfileScreen() {
   const handleAddAddr = async () => {
     const trimmed = newAddrInput.trim();
     if (!trimmed || trimmed.length < 5) return Alert.alert(t.error, t.addressTooShort);
+    // A street needs its house number, as on the website and in the forms (24.12.2026).
+    if (!/\d/.test(trimmed)) return Alert.alert(t.error, t.addressNoNumber);
     if (savedAddrs.length >= 5) return Alert.alert('', t.maxAddressesReached);
     const exists = savedAddrs.find(a => a.address === trimmed);
     if (exists) { setNewAddrInput(''); return; }
@@ -1128,11 +1130,6 @@ export default function ProfileScreen() {
   const [insuranceSending, setInsuranceSending] = useState(false);
   const [insuranceSent,    setInsuranceSent]    = useState(false);
 
-  // The support address, the one the terms give for reports (1.5, 15.5) —
-  // not a private one: every report opened the user's mail app addressed to
-  // the owner's own inbox (review 20.12.2026).
-  const ADMIN_EMAIL = 'cleantouchapp@gmail.com';
-
   const handleSendReport = async () => {
     if (!reportDesc.trim()) return;
     setReportSending(true);
@@ -1148,14 +1145,6 @@ export default function ProfileScreen() {
       }));
       // The admins are told that one is waiting (24.12.2026).
       void notify({ event: 'report_filed', reportId: sent.id });
-
-      // שליחת אימייל לאדמין
-      const typeLabel = reportType === 'bug' ? 'באג' : reportType === 'cleaner' ? 'דיווח על נותן שירות' : 'דיווח על לקוח';
-      const subject = encodeURIComponent(`דיווח חדש — ${typeLabel}`);
-      const body = encodeURIComponent(
-        `סוג: ${typeLabel}\nיעד: ${reportTarget.trim() || 'לא צוין'}\nתיאור: ${reportDesc.trim()}\n\nמשתמש: ${uid}\nתאריך: ${new Date().toLocaleString(LOCALE_MAP[lang] || 'he-IL')}`
-      );
-      Linking.openURL(`mailto:${ADMIN_EMAIL}?subject=${subject}&body=${body}`).catch(() => {});
 
       Alert.alert('', t.reportSuccess);
       setReportOpen(false);
@@ -3508,10 +3497,11 @@ export default function ProfileScreen() {
           )}
           {/* The stars the client gave, after what was said of the money, as on the website. */}
           {!forCleaner && Number(b.cleanerRating) > 0 && (
-            <View style={s.ratedRow}>
+            <View style={s.ratedRow} accessible accessibilityLabel={`${t.ratedLabel}: ★ ${Number(b.cleanerRating)}`}>
               <T style={s.ratedLabel}>{t.ratedLabel}: </T>
+              {/* High contrast: the empty ones as outlines, as on the home screen — by colour alone all five looked full. */}
               {[1,2,3,4,5].map(i => (
-                <T key={i} style={{ color: i <= b.cleanerRating ? C.gold : C.blueBorder, fontSize: 14 }}>★</T>
+                <T key={i} style={{ color: i <= b.cleanerRating ? C.gold : C.blueBorder, fontSize: 14 }}>{highContrast && i > Number(b.cleanerRating) ? '☆' : '★'}</T>
               ))}
             </View>
           )}
@@ -5376,13 +5366,13 @@ export default function ProfileScreen() {
                           <View style={[s.hoursRow, { flexDirection: 'row-reverse' }]}>
                             <View style={s.hourCtrl}>
                               <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${DAYS_LABELS[i]} ${t.availFromShort} -1`} onPress={() => updateDayHours(day, 'start', -1)} style={s.hourArrow}><T style={s.hourArrowText}>−</T></TouchableOpacity>
-                              <T style={s.hourVal}>{String(d.start).padStart(2,'0')}:00</T>
+                              <T accessibilityLiveRegion="polite" style={s.hourVal}>{String(d.start).padStart(2,'0')}:00</T>
                               <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${DAYS_LABELS[i]} ${t.availFromShort} +1`} onPress={() => updateDayHours(day, 'start', 1)} style={s.hourArrow}><T style={s.hourArrowText}>+</T></TouchableOpacity>
                             </View>
                             <T style={s.hourDash}>—</T>
                             <View style={s.hourCtrl}>
                               <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${DAYS_LABELS[i]} ${t.availUntilShort} -1`} onPress={() => updateDayHours(day, 'end', -1)} style={s.hourArrow}><T style={s.hourArrowText}>−</T></TouchableOpacity>
-                              <T style={s.hourVal}>{String(d.end).padStart(2,'0')}:00</T>
+                              <T accessibilityLiveRegion="polite" style={s.hourVal}>{String(d.end).padStart(2,'0')}:00</T>
                               <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${DAYS_LABELS[i]} ${t.availUntilShort} +1`} onPress={() => updateDayHours(day, 'end', 1)} style={s.hourArrow}><T style={s.hourArrowText}>+</T></TouchableOpacity>
                             </View>
                           </View>
