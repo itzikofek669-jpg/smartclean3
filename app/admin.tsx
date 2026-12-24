@@ -5,7 +5,7 @@ import { signOutOfDevice } from '../lib/signOutDevice';
 import {
   View, ScrollView, TouchableOpacity, TextInput,
   Alert, StyleSheet, StatusBar, ActivityIndicator,
-  Animated, Switch, Linking,
+  Animated, Switch, Linking, Image,
 } from 'react-native';
 import {
   collection, onSnapshot, query, orderBy, limit,
@@ -22,7 +22,7 @@ import { demoModeStored, setDemoMode } from '../lib/demoMode';
 import { releaseUrgentRequest } from '../lib/urgentRelease';
 import { fetchPrivateProfile } from '../lib/privateProfile';
 import { broadcast, notify } from '../lib/notify';
-import { setUserBlocked } from '../lib/adminActions';
+import { fetchIdPhoto, reviewIdentity, setUserBlocked } from '../lib/adminActions';
 import { AdminBlockAsk } from '../lib/AdminBlockAsk';
 import { adminFinds } from '../lib/adminBlock';
 import { payWordKey } from '../lib/payWays';
@@ -285,6 +285,18 @@ export default function AdminScreen() {
       { text: 'ביטול', style: 'cancel' },
       { text: 'לשחרר', onPress: async () => {
         try { await setUserBlocked(uid, false); } catch (e) { actionFailed(e); }
+      }},
+    ]);
+  };
+
+  // An ID photo that waits: approved, or turned down so that another can be sent.
+  // As on the website's admin page; it could be done only there (24.12.2026).
+  const handleReviewId = (u: any, approve: boolean) => {
+    const name = u.name || 'נותן השירות';
+    Alert.alert(approve ? 'אישור תעודה' : 'דחיית תעודה', approve ? `לאשר את הזהות של ${name}?` : `לדחות את התמונה של ${name}? אפשר יהיה להעלות תמונה חדשה.`, [
+      { text: 'ביטול', style: 'cancel' },
+      { text: approve ? 'לאשר' : 'לדחות', onPress: async () => {
+        try { await reviewIdentity(u.uid, approve, String(u.idSubmittedAt ?? '')); } catch (e) { actionFailed(e); }
       }},
     ]);
   };
@@ -665,6 +677,7 @@ export default function AdminScreen() {
                   isCleaner
                   onBlock={() => handleBlock(c.uid, c.name || 'נותן שירות', !!c.blocked)}
                   onDelete={() => handleDeleteUser(c.uid, c.name || 'נותן שירות', 'cleaner')}
+                  onReviewId={(ok) => handleReviewId(c, ok)}
                   extraBookings={bookings.filter(b => (b.cleanerId || b.cleanerUid) === c.uid).length}
                   bookingsCut={bookingsCut}
                 />
@@ -974,11 +987,25 @@ function StatCard({ icon, label, value, color }: {
   );
 }
 
-function UserCard({ user, isCleaner, onBlock, onDelete, extraBookings, bookingsCut }: {
-  user: any; isCleaner?: boolean; onBlock?: () => void; onDelete?: () => void; extraBookings?: number; bookingsCut?: boolean;
+function UserCard({ user, isCleaner, onBlock, onDelete, onReviewId, extraBookings, bookingsCut }: {
+  user: any; isCleaner?: boolean; onBlock?: () => void; onDelete?: () => void; onReviewId?: (approve: boolean) => void; extraBookings?: number; bookingsCut?: boolean;
 }) {
   const { C, s } = useAdminColors();
   const { isRTL } = useLanguage();
+  // The photo is fetched when asked for, each time afresh, and "אשר" waits for it:
+  // an ID nobody has looked at is never approved. As on the website.
+  const idPending = !!user.idSubmittedAt && user.identityVerified !== true;
+  const [idShown, setIdShown] = useState<'' | 'loading' | 'missing' | 'shown'>('');
+  const [idPhoto, setIdPhoto] = useState('');
+  const toggleId = async () => {
+    setIdPhoto('');
+    if (idShown) { setIdShown(''); return; }
+    setIdShown('loading');
+    // Where a photo sent by an older build is kept, when it has no document of its own.
+    const url = await fetchIdPhoto(user.uid).catch(() => null) || user.idPhotoB64 || '';
+    setIdPhoto(url);
+    setIdShown(url ? 'shown' : 'missing');
+  };
   return (
     <View style={[s.userCard, user.blocked && { borderColor: C.red, borderWidth: 1.5 }]}>
       <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', gap: 12, flex: 1 }}>
@@ -995,6 +1022,11 @@ function UserCard({ user, isCleaner, onBlock, onDelete, extraBookings, bookingsC
                 <T style={s.blockedBadgeText}>חסום</T>
               </View>
             )}
+            {isCleaner && (user.identityVerified === true || idPending) && (
+              <View style={[s.blockedBadge, { backgroundColor: idPending ? C.orangeBg : C.greenBg }]}>
+                <T style={[s.blockedBadgeText, { color: C.text }]}>{idPending ? 'ממתין לאימות' : 'מאומת'}</T>
+              </View>
+            )}
           </View>
           <T style={s.userSub}>{user.email}</T>
           {user.phone ? <T style={s.userSub}>{user.phone}</T> : null}
@@ -1009,6 +1041,24 @@ function UserCard({ user, isCleaner, onBlock, onDelete, extraBookings, bookingsC
           )}
           {extraBookings !== undefined && (
             <T style={s.userSub}>{extraBookings} הזמנות{bookingsCut ? ` מתוך ${BOOKINGS_LIMIT} האחרונות` : ''}</T>
+          )}
+          {idPending && onReviewId && (
+            <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+              <TouchableOpacity style={[s.blockBtn, s.idBtn]} accessibilityRole="button" onPress={toggleId}>
+                <T style={[s.blockBtnText, { color: C.blue }]}>{idShown ? 'הסתר תעודה' : 'הצג תעודה'}</T>
+              </TouchableOpacity>
+              <TouchableOpacity style={[s.blockBtn, s.unblockBtn, !idPhoto && { opacity: 0.4 }]} accessibilityRole="button" accessibilityState={{ disabled: !idPhoto }} disabled={!idPhoto} onPress={() => onReviewId(true)}>
+                <T style={[s.blockBtnText, s.unblockBtnText]}>אשר</T>
+              </TouchableOpacity>
+              <TouchableOpacity style={s.blockBtn} accessibilityRole="button" onPress={() => onReviewId(false)}>
+                <T style={s.blockBtnText}>דחה</T>
+              </TouchableOpacity>
+            </View>
+          )}
+          {idPending && idShown === 'loading' && <T style={s.userSub}>טוען…</T>}
+          {idPending && idShown === 'missing' && <T style={s.userSub}>לא נמצאה תמונה</T>}
+          {idPending && !!idPhoto && (
+            <Image source={{ uri: idPhoto }} accessibilityLabel="תעודה מזהה" resizeMode="contain" style={{ width: '100%', height: 220, marginTop: 8, borderRadius: 8 }} />
           )}
         </View>
       </View>
@@ -1153,6 +1203,7 @@ function createS(c: typeof C_DEFAULT) { return StyleSheet.create({
   blockedBadgeText: { fontSize: 11, fontWeight: '700', color: c.red },
   blockBtn:         { ...BTN_SM, backgroundColor: c.redBg, paddingHorizontal: 12, borderWidth: 1.5, borderColor: c.red },
   blockBtnText:     { fontSize: 13, fontWeight: '800', color: c.red, textAlign: 'center' },
+  idBtn:            { backgroundColor: c.blueLight, borderColor: c.blue },
   unblockBtn:       { backgroundColor: c.greenBg, borderColor: c.green },
   unblockBtnText:   { color: c.green },
   deleteBtn:        { ...BTN_SM, backgroundColor: c.red, paddingHorizontal: 12 },

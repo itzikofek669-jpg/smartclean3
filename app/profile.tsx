@@ -2025,6 +2025,8 @@ export default function ProfileScreen() {
       batch.set(idPhotoRef(uid), { dataUrl: `data:image/jpeg;base64,${out.base64}`, submittedAt: now });
       batch.set(doc(db, 'users', uid), { idSubmittedAt: now }, { merge: true });
       await sendOrSay(batch.commit());
+      // The admins are told that one waits (24.12.2026).
+      void notify({ event: 'id_submitted' });
       setIdSubmitted(true);
       Alert.alert('', (t as any).idVerifySubmitted ?? 'התמונה נשלחה לבדיקה. התג יופיע בפרופיל אחרי אישור.');
     } catch (err) {
