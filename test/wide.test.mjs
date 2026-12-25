@@ -100,7 +100,8 @@ test('the same numbers as the website\'s own stylesheet', { skip: fs.existsSync(
 // ── Read as it is now, never once ───────────────────────────────────────────
 
 test('no file reads the window once, when it is loaded', () => {
-  for (const f of FILES) assert.doesNotMatch(read(f), /Dimensions\.get\(|\bDimensions\b(?=[,\s]*[^}]*\} from 'react-native')/, f);
+  // The one file whose work is to correct it, at every layout.
+  for (const f of FILES.filter((x) => x !== 'lib/realWindow.ts')) assert.doesNotMatch(read(f), /Dimensions\.get\(|\bDimensions\b(?=[,\s]*[^}]*\} from 'react-native')/, f);
 });
 
 test('the menu stands at the window\'s edge also after an iPad is turned', () => {
@@ -126,18 +127,50 @@ test('the menu stands at the window\'s edge also after an iPad is turned', () =>
   assert.equal((menu.draw(), at()), 0);
 });
 
+test('an iPad turned while an alert closes: the width that was laid out is the one every screen hears', async () => {
+  const room = (OS = 'ios', state = 'active') => {
+    let win = { width: 834, height: 1194, scale: 2, fontScale: 1 };
+    const sets = [];
+    const Dimensions = { get: (k) => (k === 'window' ? win : { width: 834, height: 1194, screen: true }), set: (d) => { sets.push(d); win = d.window; } };
+    const app = { currentState: state };
+    const rig = mount((hooks) => {
+      const { useRealWindow } = loadLib('lib/realWindow.ts', { react: { __esModule: true, default: {}, ...hooks }, 'react-native': { AppState: app, Dimensions, Platform: { OS }, useWindowDimensions: () => win } });
+      return () => h('Root', { onLayout: useRealWindow() });
+    }, {});
+    const laid = (width, height) => rig.all()[0].props.onLayout({ nativeEvent: { layout: { width, height } } });
+    return { rig, sets, laid, app, late: (w) => { win = { ...win, width: w }; rig.draw(); }, now: () => win };
+  };
+  const it = room();
+  it.laid(834, 1194);
+  assert.equal(it.sets.length, 0, 'they agree: nothing is said');
+  it.laid(1194, 834);
+  assert.deepEqual(it.now(), { width: 1194, height: 834, scale: 2, fontScale: 1 }, 'turned and not heard: told, with the scale and the text size as they were');
+  // The old width once more, late, after the layout.
+  it.late(834);
+  await new Promise((r) => setTimeout(r, 450));
+  assert.equal(it.now().width, 1194, 'a late old word does not stay');
+  const android = room('android');
+  android.laid(1194, 834);
+  assert.equal(android.sets.length, 0, 'Android hears the turn, and its root also shrinks for the keyboard');
+  const away = room('ios', 'background');
+  away.laid(1194, 834);
+  assert.equal(away.sets.length, 0, 'the pictures iOS takes in the background are not a turn');
+});
+
 // ── The column of the screens ───────────────────────────────────────────────
 
 test('the screens stand in a column, in the same two views at every width: nothing is drawn anew when an iPad turns', () => {
   const layout = read('app/_layout.tsx');
   let width = 375, highContrast = false;
+  const heard = () => {};
   const styles = run(`{${layout.match(/\n(  around: [^\n]*\n  column: [^\n]*\n)/)[1]}}`, {});
   const rig = mount(() => screenPart(cut(layout, 'function Column(', '\n}\n', 'the column'), 'Column', {
-    ...wide, useWindowDimensions: () => ({ width, height: 800 }), useLanguage: () => ({ highContrast }), useAppColors: () => COLORS, View: 'View', ls: styles,
+    ...wide, useWindowDimensions: () => ({ width, height: 800 }), useLanguage: () => ({ highContrast }), useAppColors: () => COLORS, View: 'View', ls: styles, useRealWindow: () => heard,
   }), { children: h('Stack', {}) });
   const seen = (w) => { width = w; rig.draw(); const all = rig.all(); return { tree: all.map((e) => [e.type, e.key, e.props.collapsable]), outer: flat(all[0].props.style), inner: flat(all[1].props.style) }; };
   const phone = seen(375);
   assert.deepEqual(phone.outer, { flex: 1 });
+  assert.equal(rig.all()[0].props.onLayout, heard, 'the root view tells its real width (lib/realWindow)');
   assert.deepEqual(phone.inner, { flex: 1, width: '100%', alignSelf: 'center' }, 'the whole window, and no line');
   assert.deepEqual(phone.tree, [['View', null, false], ['View', null, false], ['Stack', null, undefined]]);
   for (const [w, col] of [[559, undefined], [560, 540], [820, 540], [1023, 540], [1024, 1024], [1180, 1080]]) {
@@ -231,7 +264,7 @@ test('the open card of three reaches over the row below: that row under it, and 
 function card(props, { highContrast = false } = {}) {
   const blank = new Proxy({}, { get: () => ({}) });
   const own = cut(home, 'function createS(c: AppColors) {', '\n}\n', 'the styles');
-  const S = new Proxy(run(`{${[...own.matchAll(/\n( {2}(?:card|cardSel|cardExpanded|cardDrawer): [^\n]*)/g)].map((m) => m[1]).join('\n')}}`, { c: COLORS }), { get: (o, k) => o[k] ?? {} });
+  const S = new Proxy(run(`{${[...own.matchAll(/\n( {2}(?:card|cardSel|cardExpanded|cardEdge|cardDrawer): [^\n]*)/g)].map((m) => m[1]).join('\n')}}`, { c: COLORS }), { get: (o, k) => o[k] ?? {} });
   const rig = mount((hooks) => screenPart(cut(home, 'function CleanerCardInner(', '\n}\n', 'the card'), 'CleanerCardInner', {
     ...retention, ...providerPrice, ...traits, ...hooks, useAvatar: () => null, cityNameOf: (x) => x.city, stripEmoji, trNow, trLang: () => 'he', cityOf: (_t, x) => x, shownRating: (c) => String(c.rating), servicesAsked: () => [],
     useLanguage: () => ({ t: translations.he, lang: 'he', isRTL: true, flipSide: true, highContrast, textScale: 1 }), useAppColors: () => COLORS, createS: () => S, TEXT: blank, HC: { card: '#000', border: '#fff' },
@@ -240,7 +273,7 @@ function card(props, { highContrast = false } = {}) {
   }), { cleaner: { id: 'c1', uid: 'c1', name: 'דנה לוי', initials: 'דל', city: 'חיפה', types: ['ניקיון רגיל'], price: 90, rating: 5, reviews: 3, available: true, languages: [], payment: [] }, onSelect() {}, ...props });
   const all = rig.all();
   const at = all.find((e) => [e.props.style].flat(9).includes(S.cardExpanded));
-  return { rig, box: flat(all[0].props.style), S, open: at && flat(at.props.style), openEl: at };
+  return { rig, box: flat(all[0].props.style), S, open: at && flat(at.props.style), openEl: at, edge: all.find((e) => [e.props.style].flat(9).includes(S.cardEdge)) };
 }
 
 test('the provider\'s card: on a phone as it was, open and closed; one of three opens as a drawer under itself', () => {
@@ -251,13 +284,17 @@ test('the provider\'s card: on a phone as it was, open and closed; one of three 
     if (isSel) {
       assert.deepEqual(it.open, { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderColor: 'c.blueBorder' }, 'the lower part, as it was');
       assert.equal(it.openEl.props.onLayout, undefined);
+      assert.equal(it.edge, undefined, 'nothing around it on a phone');
     }
   }
   let told = 0;
   const three = card({ isSel: true, wide: true, onDrawer: (n) => { told = n; } });
   assert.equal(three.box.flexGrow, 1, 'as high as its neighbours');
   assert.deepEqual([three.box.borderBottomStartRadius, three.box.borderBottomEndRadius], [0, 0], 'one shape with the drawer');
-  assert.deepEqual([three.open.position, three.open.top, three.open.start, three.open.end, three.open.borderTopWidth, three.open.borderColor], ['absolute', '100%', -1.5, -1.5, 0, 'c.blue']);
+  assert.deepEqual([three.open.position, three.open.top, three.open.start, three.open.end, three.open.borderTopWidth, three.open.borderColor], ['absolute', 0, -1.5, -1.5, 0, 'c.blue']);
+  // A percent would be of the card without its padding, and cover the services (an iPad, 25.12.2026).
+  assert.deepEqual(flat(three.edge.props.style), { position: 'absolute', bottom: 0, start: 0, end: 0, height: 0 }, 'it hangs from the bottom edge of the card');
+  assert.equal(three.edge.props.children, three.openEl);
   three.openEl.props.onLayout({ nativeEvent: { layout: { height: 171.6 } } });
   assert.equal(told, 172, 'the list learns how far it reaches');
   assert.equal(card({ isSel: false, wide: true }).open, undefined);

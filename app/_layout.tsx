@@ -27,6 +27,7 @@ import { registerCalendarPushTask } from '../lib/calendarTask';
 import { followDayBefore, dropDayBefore } from '../lib/dayBeforeReminder';
 import { LanguageProvider, useAppColors, useLanguage, useStartPrefsReady } from '../lib/LanguageContext';
 import { columnWidth, MID } from '../lib/wide';
+import { useRealWindow } from '../lib/realWindow';
 import { ThemeProvider } from '../lib/ThemeContext';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts, NotoSansDevanagari_400Regular } from '@expo-google-fonts/noto-sans-devanagari';
@@ -956,8 +957,9 @@ function Column({ children }: { children: React.ReactNode }) {
   const { highContrast } = useLanguage();
   const c = useAppColors();
   const sides = w >= MID;
+  const onWindow = useRealWindow();
   return (
-    <View collapsable={false} style={[ls.around, sides && { backgroundColor: highContrast ? c.bg : '#CBDFF2' }]}>
+    <View collapsable={false} onLayout={onWindow} style={[ls.around, sides && { backgroundColor: highContrast ? c.bg : '#CBDFF2' }]}>
       <View
         collapsable={false}
         style={[ls.column, sides && {
