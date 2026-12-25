@@ -9,7 +9,7 @@ function PhoneLine({ phone }: { phone: string }) {
   const { isRTL } = useLanguage();
   const C = useAppColors();
   return (
-    <TouchableOpacity onPress={() => Linking.openURL(`tel:${phone.replace(/[^\d+]/g, '')}`).catch(() => {})} accessibilityRole="link">
+    <TouchableOpacity hitSlop={8} onPress={() => Linking.openURL(`tel:${phone.replace(/[^\d+]/g, '')}`).catch(() => {})} accessibilityRole="link">
       <T style={{ fontSize: 13, color: C.blue, textDecorationLine: 'underline', textAlign: 'right' }}>{isRTL ? '' : '\u200E'}{phone}</T>
     </TouchableOpacity>
   );
@@ -42,7 +42,7 @@ export function ProviderPhone({ bookingId }: { bookingId: string }) {
   if (phone === '') return <T style={{ fontSize: 13, color: C.textSub, textAlign: 'right' }}>{t.phoneNone}</T>;
   return (
     <View style={{ gap: 2 }}>
-      <TouchableOpacity accessibilityRole="button" disabled={state === 'wait'} onPress={show} style={{ paddingVertical: 4 }}>
+      <TouchableOpacity hitSlop={6} accessibilityRole="button" disabled={state === 'wait'} onPress={show} style={{ paddingVertical: 4 }}>
         <T style={{ fontSize: 13, fontWeight: '800', color: C.blue, textDecorationLine: 'underline', textAlign: 'right' }}>{state === 'wait' ? '…' : t.phoneShow}</T>
       </TouchableOpacity>
       {state === 'failed' && <T accessibilityLiveRegion="polite" style={{ fontSize: 12, color: '#B91C1C', textAlign: 'right' }}>{t.phoneShowFailed}</T>}
