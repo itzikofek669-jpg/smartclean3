@@ -132,8 +132,9 @@ test('shapeChat: the lists\' own code runs over a poisoned thread, in any positi
 
 test('shapeChat: a well-formed thread keeps all it had', () => {
   const good = { participants: ['a', 'b'], participantNames: { a: 'A', b: 'B' }, lastMessage: 'hi', lastMessageAt: '2026-12-21T10:00:00.000Z', lastSenderUid: 'a', unreadBy: ['b'], deletedFor: [], lastMessageAuto: '2026-12-21T10:00:00.000Z' };
-  assert.deepEqual(shapeChat(good), good);
-  assert.deepEqual(shapeChat({ participants: ['a', 'b'] }), { participants: ['a', 'b'], participantNames: {}, lastMessage: '', lastMessageAt: '', unreadBy: [], deletedFor: [] });
+  assert.deepEqual(shapeChat(good), { ...good, blockedBy: [] });
+  assert.deepEqual(shapeChat({ ...good, blockedBy: ['a', 7, MAP] }).blockedBy, ['a']);
+  assert.deepEqual(shapeChat({ participants: ['a', 'b'] }), { participants: ['a', 'b'], participantNames: {}, lastMessage: '', lastMessageAt: '', unreadBy: [], deletedFor: [], blockedBy: [] });
 });
 
 // Either side can write any text there: a date in 2099 held the top of the other's
@@ -206,7 +207,7 @@ test('the readers go through the shapes, in both products where this repo can se
   assert.match(read('app/messages.tsx'), /snap\.docs\.map\(d => \(\{ id: d\.id, data: shapeChat\(d\.data\(\)\) \}\)\)/);
   assert.match(read('app/home.tsx'), /const x = shapeChat\(d\.data\(\)\);/);
   assert.match(read('app/_layout.tsx'), /\.\.\.shapeChat\(d\.data\(\)\), id: d\.id/);
-  assert.equal((read('app/home.tsx').match(/snap\.docs\.map\(d => shapeReview\(d\.data\(\)\) as any\)/g) ?? []).length, 2, 'both review lists');
+  assert.equal((read('app/home.tsx').match(/snap\.docs\.map\(d => \(\{ \.\.\.\(shapeReview\(d\.data\(\)\) as any\), id: d\.id \}\)\)/g) ?? []).length, 2, 'both review lists');
   assert.match(read('lib/bookingDetails.ts'), /const d: BookingDetails = shapeDetails\(snap\.data\(\)\);\n    cache\.set/);
   assert.match(read('lib/bookingDetails.ts'), /const d: BookingDetails = shapeDetails\(snap\.data\(\)\);\n    urgentCache\.set/);
   assert.match(read('app/admin.tsx'), /\.\.\.shapePrivateProfile\(privateByUid\.get\(u\.uid\)\)/);
@@ -275,8 +276,8 @@ test('the admin screen\'s own code runs over a poisoned report, wherever it sort
   // What a React Native text node takes: text, a number, or nothing.
   const printable = (v) => v == null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
   // The screen's own list of kinds, as app/admin.tsx builds it.
-  const decl = read('app/admin.tsx').match(/const REPORT_TYPE_LABEL: Record<string, string> = (Object\.assign\(Object\.create\(null\), \{[^}]*\}\));/);
-  assert.ok(decl, 'REPORT_TYPE_LABEL is built on Object.create(null)');
+  const decl = read('lib/reportKinds.ts').match(/const REPORT_LABEL: Record<string, string> = (Object\.assign\(Object\.create\(null\), \{[^}]*\}\));/);
+  assert.ok(decl, 'REPORT_LABEL is built on Object.create(null)');
   const LABEL = new Function(`return ${decl[1]};`)();
   for (const order of [[report, ...bombs.map((b) => ({ ...report, ...b }))], [...bombs.map((b) => ({ ...report, ...b })), report]]) {
     // As app/admin.tsx reads them.
@@ -296,8 +297,8 @@ test('a report\'s kind is looked up in a list with no prototype', () => {
   // The kind is whatever the reporter wrote. On a plain object "__proto__"
   // finds Object.prototype: an object where a label is printed, which throws.
   const src = read('app/admin.tsx');
-  const decl = src.match(/const REPORT_TYPE_LABEL: Record<string, string> = (Object\.assign\(Object\.create\(null\), \{[^}]*\}\));/);
-  assert.ok(decl, 'REPORT_TYPE_LABEL is built on Object.create(null)');
+  const decl = read('lib/reportKinds.ts').match(/const REPORT_LABEL: Record<string, string> = (Object\.assign\(Object\.create\(null\), \{[^}]*\}\));/);
+  assert.ok(decl, 'REPORT_LABEL is built on Object.create(null)');
   const labels = new Function(`return ${decl[1]};`)();
   assert.equal(labels.bug, 'באג');
   assert.equal(labels.cleaner, 'דיווח על נותן שירות');
@@ -309,7 +310,7 @@ test('a report\'s kind is looked up in a list with no prototype', () => {
   }
   // On a plain object the same lookup hands back an object: what the screen printed.
   assert.equal(typeof ({ bug: 'באג' })['__proto__'], 'object');
-  assert.match(src, /\{REPORT_TYPE_LABEL\[r\.type \|\| ''\] \|\| r\.type \|\| 'דיווח'\}/);
+  assert.match(src, /\{REPORT_LABEL\[r\.type \|\| ''\] \|\| r\.type \|\| 'דיווח'\}/);
 });
 
 test('the admin screen reads reports through the shape, and the app has no insurance form', () => {

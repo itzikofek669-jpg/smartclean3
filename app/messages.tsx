@@ -5,7 +5,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity, 
   Modal, StatusBar, ActivityIndicator, Alert,
-  ScrollView, KeyboardAvoidingView, BackHandler, Keyboard, Platform,
+  ScrollView, KeyboardAvoidingView, BackHandler, Keyboard, Platform, Clipboard,
 } from 'react-native';
 import TextInput from '../lib/DirTextInput';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -37,6 +37,7 @@ import { threadNames } from '../lib/sendChatLine';
 import { tellApproved } from '../lib/tellApproved';
 import { declineAsk } from '../lib/declineAsk';
 import { knownChatName, readChatName } from '../lib/chatNames';
+import { resolveRole, type Role } from '../lib/resolveRole';
 import { roomsOf, roomsWords } from '../lib/rooms';
 import { settleWords } from '../lib/settleWords';
 // Firebase Storage לא נדרש — תמונות ואודיו נשמרים כ-base64 ב-Firestore
@@ -60,12 +61,14 @@ import { Image } from 'expo-image';
 import { chatPreview } from '../lib/chatPreview';
 import { chatLine } from '../lib/chatAria';
 import { IncomingText } from '../lib/IncomingText';
+import { ChatGone, ChatText } from '../lib/ChatText';
 import { TRANSLATE_LAST } from '../lib/chatTranslate';
 import { useStickToEnd } from '../lib/useStickToEnd';
 import { useLanguage, T, useAppColors, AppColors } from '../lib/LanguageContext';
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
 import { ChatField } from '../lib/ChatField';
+import { BlockedList, ChatBlockedLine, ChatMore, useChatBlock } from '../lib/ChatSafety';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
 import { TEXT } from '../lib/textColors';
 
@@ -129,7 +132,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
   // The other side by name, as the header writes it.
   const who                           = String(title || (t as any).defaultUserName || 'משתמש');
   // Live, with the chat they belong to (lib/useChatMessages).
-  const { shownId, messages, load, again } = useChatMessages(visible ? chatId : '', who,
+  const { shownId, messages, load, again, gone } = useChatMessages(visible ? chatId : '', who,
     () => { setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100); });
   // What is being typed belongs to the chat on screen: another conversation
   // opens on an empty line (24.12.2026).
@@ -142,6 +145,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
   const [msgSelecting, setMsgSelecting] = useState(false);
   const [deleting, setDeleting]       = useState(false);
   const { playingId, play }           = useVoicePlayer(visible ? chatId : '');
+  const block                         = useChatBlock(otherUid);
   const [viewerUri, setViewerUri]     = useState<string | null>(null);
 
   // ── הזמנה שממתינה לאישור שלי מול האדם הזה ────────────────────────────────
@@ -449,19 +453,22 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
     } catch (err) { logError('messages:chat', err); }
     void notify({ event: 'message', chatId });   // an image or a voice note rings like text
   };
-  const voice = useHoldToRecord(sendVoice, 'messages:chat', visible ? chatId : '');
+  const voice = useHoldToRecord(sendVoice, 'messages:chat', visible && block === 'none' ? chatId : '');
 
-  // רק הודעות שאני כתבתי ניתנות לבחירה למחיקה.
+  // רק הודעות שאני כתבתי ניתנות למחיקה. להעתקה — כל הודעה כתובה, של שני הצדדים
+  // (24.12.2026), כמו באתר.
   //
   // חוק המחיקה ב-firestore.rules התהדק ל-fromUid == uid(): הודעה שנשלחה היא
   // רשומה, ודיווחים נשפטים בדיוק מול השרשור הזה, אז אסור שצד אחד ימחק את
   // ההודעות של השני. בלי הסינון כאן ה-UI היה מציע פעולה שהשרת דוחה.
   const isMine = (msgId: string) =>
     messages.find(m => m.id === msgId)?.fromUid === myUid;
+  const canCopy = (m: any) => !!m.text && (m.type ?? 'text') === 'text';
+  const canPick = (msgId: string) => isMine(msgId) || messages.some(m => m.id === msgId && canCopy(m));
 
   // לחיצה ארוכה — כניסה למצב בחירה
   const handleLongPress = (msgId: string) => {
-    if (!isMine(msgId)) return;
+    if (!canPick(msgId)) return;
     setMsgSelecting(true);
     setSelectedMsgs(new Set([msgId]));
   };
@@ -469,7 +476,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
   // לחיצה רגילה במצב בחירה — טוגל
   const handleTap = (msgId: string) => {
     if (!msgSelecting) return;
-    if (!isMine(msgId)) return;
+    if (!canPick(msgId)) return;
     setSelectedMsgs(prev => {
       const next = new Set(prev);
       next.has(msgId) ? next.delete(msgId) : next.add(msgId);
@@ -480,6 +487,16 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
   const cancelSelection = () => {
     setMsgSelecting(false);
     setSelectedMsgs(new Set());
+  };
+
+  const picked = messages.filter(m => selectedMsgs.has(m.id));
+  const allMine = picked.every(m => m.fromUid === myUid);
+  const toCopy = picked.filter(canCopy);
+  /** As they were written, not as translated, in the order of the chat. */
+  const copySelected = () => {
+    Clipboard.setString(toCopy.map(m => m.text).join('\n'));
+    cancelSelection();
+    setNote(settleWords(trLang()).copied);
   };
 
   // מחיקת ההודעות הנבחרות — מיד, בלי לשאול (החלטה של אופק, כמו ה-✕ על שורת שיחה).
@@ -532,18 +549,18 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
           <View style={[cs.header, { backgroundColor: '#1E293B' }, flipSide && { flexDirection: 'row-reverse' }]}>
             <HeaderButton label={trNow('closeBtn')} onPress={cancelSelection} />
             <T style={cs.headerTitle}>{t.selectedCount.replace('{n}', String(selectedMsgs.size))}</T>
-            <HeaderButton
+            {allMine ? <HeaderButton
               label={deleting ? '…' : trNow('deleteBtn')}
               onPress={deleteSelected}
               disabled={deleting || selectedMsgs.size === 0}
               tint={selectedMsgs.size > 0 ? '#EF4444' : undefined}
-            />
+            /> : <View style={{ width: 72 }} />}
           </View>
         ) : (
           <View style={[cs.header, flipSide && { flexDirection: 'row-reverse' }]}>
             <HeaderButton label={trNow('wordBack')} accessibilityLabel={t.a11yBack} onPress={onClose} />
             <T style={cs.headerTitle}>{t.chatWithPrefix}{who}</T>
-            <View style={{ width: 72 }} />
+            <ChatMore otherUid={otherUid} name={who} onSaid={setNote} />
           </View>
         )}
 
@@ -743,9 +760,9 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
                   ) : (
                     <View style={[cs.bubble, isMe ? cs.bubbleMe : cs.bubbleOther]}>
                       {isMe ? (
-                        <T style={{ color: C.textDark, fontSize: 14 }} accessibilityLabel={chatLine(m, true, who)}>{m.text}</T>
+                        <ChatText text={m.text} style={{ color: C.textDark, fontSize: 14 }} onHold={() => handleLongPress(m.id)} onTap={msgSelecting ? () => handleTap(m.id) : undefined} accessibilityLabel={chatLine(m, true, who)} />
                       ) : (
-                        <IncomingText chatId={shownId} messageId={m.id} text={m.text} recent={i >= bits.rows.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} spoken={(shown) => chatLine(m, false, who, shown)} />
+                        <IncomingText chatId={shownId} messageId={m.id} text={m.text} recent={i >= bits.rows.length - TRANSLATE_LAST} style={{ color: C.white, fontSize: 14 }} onHold={() => handleLongPress(m.id)} onTap={msgSelecting ? () => handleTap(m.id) : undefined} spoken={(shown) => chatLine(m, false, who, shown)} />
                       )}
                       <ChatTime at={m.createdAt} style={!isMe && CHAT_TIME_ON_COLOR} />
                     </View>
@@ -763,10 +780,15 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
               <TouchableOpacity onPress={cancelSelection} style={{ ...BTN_SM, paddingHorizontal: 16, backgroundColor: '#fff', borderWidth: 1, borderColor: '#FCA5A5' }}>
                 <T style={{ color: TEXT.grey, fontWeight: '800', fontSize: 13, textAlign: 'center' }}>{t.cancel}</T>
               </TouchableOpacity>
-              <T style={{ color: TEXT.grey, fontSize: 13, fontWeight: '600' }}>
+              {/* How many is in the header too. */}
+              {toCopy.length > 0 ? (
+                <TouchableOpacity accessibilityRole="button" onPress={copySelected} style={{ ...BTN_SM, paddingHorizontal: 16, backgroundColor: '#fff', borderWidth: 1, borderColor: C.blueBorder }}>
+                  <T style={{ color: C.blue, fontWeight: '800', fontSize: 13, textAlign: 'center' }}>{settleWords(trLang()).copy}</T>
+                </TouchableOpacity>
+              ) : <T style={{ color: TEXT.grey, fontSize: 13, fontWeight: '600' }}>
                 {selectedMsgs.size > 0 ? t.msgsSelected.replace('{n}', String(selectedMsgs.size)) : t.tapToSelectMsg}
-              </T>
-              <TouchableOpacity
+              </T>}
+              {allMine && <TouchableOpacity
                 onPress={deleteSelected}
                 disabled={deleting || selectedMsgs.size === 0}
                 style={{ ...BTN_SM, backgroundColor: selectedMsgs.size > 0 ? '#EF4444' : '#E2E8F0',
@@ -776,9 +798,9 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
                   ? <ActivityIndicator size="small" color="#fff" />
                   : <T style={{ color: selectedMsgs.size > 0 ? '#fff' : '#94A3B8', fontWeight: '800', fontSize: 13 }}>{t.deleteBtn}</T>
                 }
-              </TouchableOpacity>
+              </TouchableOpacity>}
             </View>
-          ) : blocked ? <BlockedStrip onOpen={onClose} /> : (
+          ) : blocked ? <BlockedStrip onOpen={onClose} /> : gone ? <View style={{ backgroundColor: C.white }}><ChatGone /></View> : block !== 'none' ? <ChatBlockedLine otherUid={otherUid} mine={block === 'mine'} onSaid={setNote} /> : (
             <View style={cs.inputRow}>
               {voice.recording && (
                 <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
@@ -844,6 +866,7 @@ export default function MessagesScreen() {
   const [convDeleting,     setConvDeleting]     = useState(false);
   // השיחה שמוסתרת כרגע, כדי שה-✕ שלה לא ייענה פעמיים.
   const [removingConv,     setRemovingConv]     = useState('');
+  const [note,             setNote]             = useState('');
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -871,7 +894,8 @@ export default function MessagesScreen() {
       // threw here, and the list stayed empty (security review, 21.12.2026).
       setConversations(snap.docs.map(d => ({ id: d.id, data: shapeChat(d.data()) })).filter(({ data }) => {
         // מה שהמשתמש הזה הסתיר. הסינון לכל קורא בנפרד — מסמך השיחה משותף.
-        return !data.deletedFor.includes(uid);
+        // Nor one that never had a message: a block made it.
+        return !data.deletedFor.includes(uid) && (!!data.lastMessageAt || !!data.lastMessage);
       }).map(({ id, data }) => {
         // self-chat (participants are all the same uid) → fall back to own uid
         const otherUid = data.participants.find((p: string) => p !== uid) || uid;
@@ -887,6 +911,14 @@ export default function MessagesScreen() {
     }, err => { logError('messages:list', err); watch.lost(); });
     return () => { watch.stop(); unsub(); };
   }, [uid, tries]);
+
+  // A provider with no conversations was told to look for one on the map (24.12.2026).
+  const [role, setRole] = useState<Role | null>(null);
+  const none = load === 'ready' && conversations.length === 0;
+  useEffect(() => {
+    if (!uid || !none) return;
+    getDoc(doc(db, 'users', uid)).then(d => setRole(resolveRole({ exists: d.exists(), data: d.data() })), () => {});
+  }, [uid, none]);
 
   // Each name from its own profile, never the one kept in the thread: either side
   // can write that one (lib/chatName, 24.12.2026). The list does not wait for them.
@@ -1037,10 +1069,12 @@ export default function MessagesScreen() {
       ) : rows.length === 0 ? (
         <View style={s.empty}>
           <T style={s.emptyTitle}>{t.noMessagesYet}</T>
-          <T style={s.emptySub}>{t.noMessagesSub}</T>
+          {/* Nothing while it is not known yet which of the two this is. */}
+          {!!role && <T style={s.emptySub}>{role === 'cleaner' ? trNow('noConvsSubPro') : t.noMessagesSub}</T>}
           <TouchableOpacity style={s.goHomeBtn} onPress={() => router.push('/home')}>
             <T style={s.goHomeBtnText}>{t.nearbyBtn}</T>
           </TouchableOpacity>
+          <BlockedList onSaid={setNote} />
         </View>
       ) : (
         <>
@@ -1066,6 +1100,7 @@ export default function MessagesScreen() {
             data={rows}
             keyExtractor={item => item.chatId}
             contentContainerStyle={{ padding: 12, gap: 8, paddingBottom: insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16 }}
+            ListFooterComponent={convSelecting ? null : <BlockedList onSaid={setNote} />}
             renderItem={({ item }) => {
               const isSelected = selectedConvs.has(item.chatId);
               // The conversation and its "delete" stand side by side: as one button inside
@@ -1164,6 +1199,7 @@ export default function MessagesScreen() {
         // is still up can strand the sheet on iOS.
         onDecided={() => { setActiveChatId(''); setTimeout(() => router.dismissTo('/home'), 350); }}
       />
+      <NoteToast text={note} onGone={() => setNote('')} />
 
     </SafeAreaView>
   );

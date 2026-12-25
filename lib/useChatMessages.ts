@@ -4,6 +4,7 @@ import { arrayRemove, collection, doc, onSnapshot, orderBy, query, updateDoc } f
 import { auth, db } from './firebase';
 import { hasNewFromThem } from './ChatWaiting';
 import { chatNews } from './chatAria';
+import { chatSideGone } from './chatNames';
 import { isAnswer, listWatch, type ListLoad } from './listLoad';
 import { logError } from './logError';
 
@@ -29,6 +30,9 @@ const NONE: any[] = [];
  * `who`: the other side, as the screen names them. A message of theirs that comes
  * while the chat is on screen is said aloud with it, to whoever uses a screen
  * reader (lib/chatAria).
+ *
+ * `gone`: the other side's account was deleted, and nobody will read what is written
+ * here (lib/chatNames chatSideGone).
  */
 export function useChatMessages(chatId: string, who: string, onMore?: () => void) {
   // With the chat they belong to: another one opened in the same window still
@@ -36,6 +40,7 @@ export function useChatMessages(chatId: string, who: string, onMore?: () => void
   const [got, setGot] = useState<{ chatId: string; list: any[] }>({ chatId: '', list: NONE });
   const [load, setLoad] = useState<{ chatId: string; state: ListLoad }>({ chatId: '', state: 'wait' });
   const [tries, setTries] = useState(0);
+  const [gone, setGone] = useState('');
   const more = useRef(onMore);
   const name = useRef(who);
   useEffect(() => { more.current = onMore; name.current = who; });
@@ -67,11 +72,20 @@ export function useChatMessages(chatId: string, who: string, onMore?: () => void
     return () => { watch.stop(); unsub(); front.remove(); };
   }, [chatId, tries]);
 
+  useEffect(() => {
+    const myUid = auth.currentUser?.uid;
+    if (!chatId || !myUid) return;
+    let on = true;
+    void chatSideGone(chatId, myUid).then((is) => { if (on && is) setGone(chatId); });
+    return () => { on = false; };
+  }, [chatId]);
+
   const shownId = chatId || got.chatId;
   return {
     shownId,
     messages: got.chatId === shownId ? got.list : NONE,
     load: load.chatId === shownId ? load.state : ('wait' as ListLoad),
     again: () => setTries((n) => n + 1),
+    gone: !!shownId && gone === shownId,
   };
 }

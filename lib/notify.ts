@@ -36,6 +36,9 @@ export type NotifyEvent =
   | { event: 'urgent'; requestId: string; recipients: string[] }
   | { event: 'urgent_claimed'; requestId: string }
   | { event: 'message'; chatId: string }
+  // Blocked the other side of a chat (lib/pairBlock): the server ends what still waits
+  // for an answer between the two. Safe to repeat (lib/chatBlock blocksUntold).
+  | { event: 'pair_blocked'; chatId: string }
   // A review was written: the server counts her 1–2 star reviews and tells the admins at 3 and 5.
   | { event: 'review_posted'; cleanerId: string; bookingId: string }
   | { event: 'admin_broadcast'; title: string; body: string; recipients: string[] }
@@ -44,6 +47,9 @@ export type NotifyEvent =
   // `cancelBookings` it also calls off that account's coming cleanings and
   // tells each other side; the answer says how many (24.12.2026).
   | { event: 'admin_block'; uid: string; cancelBookings?: boolean }
+  // An admin deletes an account, or lets one that was deleted sign up again
+  // (24.12.2026): the server does all of it. `wiped`: nothing is left to do.
+  | { event: 'admin_delete' | 'admin_unban'; uid: string }
   // A report was sent from the menu: the admins are told one is waiting.
   | { event: 'report_filed'; reportId: string }
   // A photo of an ID was sent (rings the admins), and an admin approved it or turned
@@ -51,6 +57,9 @@ export type NotifyEvent =
   // profile. `submittedAt`: the photo that was looked at, so that it rings once.
   | { event: 'id_submitted' }
   | { event: 'id_reviewed'; cleanerId: string; submittedAt: string }
+  // An admin deletes a review: the server works the rating, the count and the level
+  // out again, and closes the report it came from. The answer: `rating`, `count`.
+  | { event: 'admin_review_delete'; cleanerId: string; bookingId: string; reportId?: string }
   // Visits of a regular cleaning called off, some or all (lib/recurringSeries):
   // the server cancels them, frees her hours unless she keeps them, and rings
   // the other side once. `key` makes a retry the same request.
@@ -71,7 +80,7 @@ export type NotifyEvent =
  * were skipped. Never throws: whatever happened already happened, whether or
  * not a phone buzzes about it.
  */
-export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: number; ok?: boolean; status?: number; why?: string; note?: string; quiet?: boolean; offHours?: boolean; asked?: number; reached?: string[]; cancelled?: number }> {
+export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: number; ok?: boolean; status?: number; why?: string; note?: string; quiet?: boolean; offHours?: boolean; asked?: number; reached?: string[]; cancelled?: number; wiped?: boolean; rating?: number; count?: number; left?: string[]; duplicate?: boolean }> {
   // `ok`: the server took the request — for an event that does something
   // (series_cancel), whether it was done.
   const none = { sent: 0, skipped: 0, ok: false };
@@ -86,12 +95,15 @@ export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: n
     // a confirmation or cancellation push was otherwise lost for good (audit
     // 22.11.2026). A 4xx is an answer, not a failure, and is not repeated.
     // At most 25 seconds a try, as on the website: with no limit, a connection
-    // that hung kept whoever waits for the answer waiting for minutes.
+    // that hung kept whoever waits for the answer waiting for minutes. The words of
+    // an answer have a limit of their own: they can stop coming half way, and by
+    // then its number has said already whether it was done.
     const send = () => within(25_000, fetch(`${NOTIFY_URL}/notify`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
       body: JSON.stringify(e),
     }));
+    const read = (r: Response) => within(10_000, r.json()).catch(() => null);
     let res: Response;
     try {
       res = await send();
@@ -109,15 +121,17 @@ export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: n
     if (!res.ok) {
       logError('notify', new Error(`${e.event}: ${res.status}`));
       // `why`: the server's own word for a refusal — "busy" or something changed.
-      const why = (await res.json().catch(() => null))?.error;
+      const why = (await read(res))?.error;
       return { ...none, status: res.status, ...(typeof why === 'string' ? { why } : {}) };
     }
-    const body = await res.json().catch(() => null);
+    const body = await read(res);
     // `quiet`: an urgent request sent between 20:00 and 08:00 Israel time —
     // the server rang nobody on purpose (lib/urgentRequest urgentPushQuiet).
     // `offHours`: everyone asked for is off duty right now, so nobody was rung.
     // `reached`: for an urgent request, who the server actually rang; `asked`:
     // how many it meant to — those asked for, less the busy, far or off duty.
+    // `left`: of a broadcast, who was not rung for want of room in one call.
+    // `duplicate`: it was told of this before, and rang then.
     return {
       ok: true,
       sent: Number(body?.sent) || 0,
@@ -127,7 +141,11 @@ export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: n
       ...(typeof body?.note === 'string' ? { note: body.note } : {}),
       ...(typeof body?.asked === 'number' ? { asked: body.asked } : {}),
       ...(typeof body?.cancelled === 'number' ? { cancelled: body.cancelled } : {}),
+      ...(body?.wiped === true ? { wiped: true } : {}),
+      ...(typeof body?.count === 'number' ? { count: body.count, rating: Number(body.rating) || 0 } : {}),
       ...(Array.isArray(body?.reached) ? { reached: body.reached.filter((u: unknown): u is string => typeof u === 'string') } : {}),
+      ...(Array.isArray(body?.left) ? { left: body.left.filter((u: unknown): u is string => typeof u === 'string') } : {}),
+      ...(body?.duplicate === true ? { duplicate: true } : {}),
     };
   } catch (err) {
     logError('notify', err);
@@ -213,6 +231,11 @@ const BROADCAST_CHUNK = 400;
 /**
  * An admin broadcast to `uids`, in as many requests as it takes. The server
  * looks up who has a phone registered; those who do not come back as skipped.
+ *
+ * One request rings only so many browsers (worker/notify.js MAX_WEB_PUSH), and
+ * names those it had no room for (`left`): the same words go again to them alone,
+ * for as long as there are fewer of them each time (24.12.2026). They were told
+ * nothing, and the admin that they were "skipped".
  */
 export async function broadcast(title: string, body: string, uids: string[]): Promise<{ sent: number; skipped: number }> {
   // The lengths the server keeps. Cut here too: the server checks the request's
@@ -222,9 +245,16 @@ export async function broadcast(title: string, body: string, uids: string[]): Pr
   const all = Array.from(new Set(uids.filter(Boolean)));
   const total = { sent: 0, skipped: 0 };
   for (let i = 0; i < all.length; i += BROADCAST_CHUNK) {
-    const r = await notify({ event: 'admin_broadcast', title: t, body: b, recipients: all.slice(i, i + BROADCAST_CHUNK) });
-    total.sent += r.sent;
-    total.skipped += r.skipped;
+    let to = all.slice(i, i + BROADCAST_CHUNK);
+    let again = 0;   // how many of `skipped` this request is for: with no answer they stay there
+    while (to.length) {
+      const r = await notify({ event: 'admin_broadcast', title: t, body: b, recipients: to });
+      total.sent += r.sent;
+      if (r.ok) total.skipped += r.skipped - again;
+      const left = r.left ?? [];
+      again = left.length;
+      to = left.length < to.length ? left : [];
+    }
   }
   return total;
 }

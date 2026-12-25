@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import {
   collection, onSnapshot, query, orderBy, limit,
-  updateDoc, doc, getDocs, where, deleteDoc, writeBatch,
+  updateDoc, doc, where, deleteDoc,
 } from 'firebase/firestore';
 
 import * as SecureStore from 'expo-secure-store';
@@ -26,6 +26,10 @@ import { fetchIdPhoto, reviewIdentity, setUserBlocked } from '../lib/adminAction
 import { AdminBlockAsk } from '../lib/AdminBlockAsk';
 import { adminFinds } from '../lib/adminBlock';
 import { payWordKey } from '../lib/payWays';
+import { AdminChatReport } from '../lib/AdminChatReport';
+import { ReportedReview } from '../lib/AdminReview';
+import { REPORT_LABEL } from '../lib/reportKinds';
+import { AdminDeleteAsk } from '../lib/AdminDeleteAsk';
 import { changeBooking } from '../lib/bookingChange';
 import { BookingMovedError, notSavedText } from '../lib/statusChange';
 import { cityFromAddress } from '../lib/cityFromAddress';
@@ -301,6 +305,11 @@ export default function AdminScreen() {
     ]);
   };
 
+  // …and so does a deletion, which the server does whole (lib/AdminDeleteAsk): the
+  // phone wrote it all itself, and left the cleanings ahead standing, the sign-in
+  // account open and the name on every booking (24.12.2026).
+  const [deleting, setDeleting] = useState<{ uid: string; name: string } | null>(null);
+
   // An ID photo that waits: approved, or turned down so that another can be sent.
   // As on the website's admin page; it could be done only there (24.12.2026).
   const handleReviewId = (u: any, approve: boolean) => {
@@ -311,43 +320,6 @@ export default function AdminScreen() {
         try { await reviewIdentity(u.uid, approve, String(u.idSubmittedAt ?? '')); } catch (e) { actionFailed(e); }
       }},
     ]);
-  };
-
-  const handleDeleteUser = (uid: string, name: string, role: string) => {
-    const roleLabel = role === 'cleaner' ? 'נותן השירות' : 'הלקוח';
-    Alert.alert(
-      `מחיקת ${roleLabel}`,
-      `למחוק לצמיתות את ${name || roleLabel}?\n\nהפעולה אינה הפיכה — הפרופיל והפרטים האישיים יוסרו, והחשבון ייחסם מלהזמין, לקחת עבודות או לפתוח פרופיל חדש.`,
-      [
-        { text: 'ביטול', style: 'cancel' },
-        { text: 'מחק', style: 'destructive', onPress: async () => {
-          try {
-            // One write: the profile, its private half and ID photo, and a ban.
-            // Deleting the profile alone left the sign-in account able to write
-            // a fresh, unblocked one — the rules read a missing profile as "not
-            // blocked" — and left the bank details and ID photo behind.
-            // Their phone's index entry too, and the photos, gallery and push
-            // token: left behind, the number read as "already registered" to
-            // everyone for good, the photo stayed readable, and the phone kept
-            // ringing (review 20.12.2026). The account's own deletion
-            // (worker/notify.js deleteAccount) removes the same.
-            const phones = await getDocs(query(collection(db, 'phoneIndex'), where('uid', '==', uid))).catch(() => null);
-            const batch = writeBatch(db);
-            phones?.docs.forEach(d => batch.delete(d.ref));
-            batch.delete(doc(db, 'userPhotos', uid));
-            batch.delete(doc(db, 'userPortfolios', uid));
-            batch.delete(doc(db, 'pushTokens', uid));
-            batch.delete(doc(db, 'users', uid));
-            batch.delete(doc(db, 'users', uid, 'private', 'profile'));
-            batch.delete(doc(db, 'users', uid, 'private', 'idPhoto'));
-            batch.set(doc(db, 'bans', uid), { bannedAt: new Date().toISOString(), name: name || '', role: role || '' });
-            await batch.commit();
-          } catch (e) {
-            Alert.alert('שגיאה', 'מחיקה נכשלה — נסה שוב');
-          }
-        }},
-      ]
-    );
   };
 
   const handleCancelBooking = (bookingId: string) => {
@@ -428,16 +400,6 @@ export default function AdminScreen() {
       }},
     ]);
   };
-
-  // With no prototype: the type is whatever the account that filed the report
-  // wrote, and on a plain object the type "__proto__" looked up Object.prototype
-  // — an object where a label is printed, which threw the whole screen
-  // (23.12.2026). A type this list does not know is printed as it is.
-  const REPORT_TYPE_LABEL: Record<string, string> = Object.assign(Object.create(null), {
-    bug: 'באג',
-    cleaner: 'דיווח על נותן שירות',
-    client: 'דיווח על לקוח',
-  });
 
   const handleLogout = () => {
     Alert.alert('התנתקות', 'להתנתק מחשבון המנהל?', [
@@ -690,7 +652,7 @@ export default function AdminScreen() {
                   isCleaner
                   cameBack={cameBack.has(c.uid)}
                   onBlock={() => handleBlock(c.uid, c.name || 'נותן שירות', !!c.blocked)}
-                  onDelete={() => handleDeleteUser(c.uid, c.name || 'נותן שירות', 'cleaner')}
+                  onDelete={() => setDeleting({ uid: c.uid, name: c.name || 'נותן שירות' })}
                   onReviewId={(ok) => handleReviewId(c, ok)}
                   extraBookings={bookings.filter(b => (b.cleanerId || b.cleanerUid) === c.uid).length}
                   bookingsCut={bookingsCut}
@@ -719,7 +681,7 @@ export default function AdminScreen() {
                   user={c}
                   cameBack={cameBack.has(c.uid)}
                   onBlock={() => handleBlock(c.uid, c.name || 'לקוח', !!c.blocked)}
-                  onDelete={() => handleDeleteUser(c.uid, c.name || 'לקוח', 'client')}
+                  onDelete={() => setDeleting({ uid: c.uid, name: c.name || 'לקוח' })}
                   extraBookings={bookings.filter(b => b.clientUid === c.uid).length}
                   bookingsCut={bookingsCut}
                 />
@@ -814,7 +776,7 @@ export default function AdminScreen() {
                   <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                     <View style={{ backgroundColor: r.type === 'bug' ? C_DEFAULT.orangeBg : C_DEFAULT.redBg, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 }}>
                       <T style={{ fontSize: 12, fontWeight: '800', color: r.type === 'bug' ? C_DEFAULT.orange : C_DEFAULT.red }}>
-                        {REPORT_TYPE_LABEL[r.type || ''] || r.type || 'דיווח'}
+                        {REPORT_LABEL[r.type || ''] || r.type || 'דיווח'}
                       </T>
                     </View>
                     <T style={{ fontSize: 11, color: C_DEFAULT.sub }}>
@@ -829,6 +791,8 @@ export default function AdminScreen() {
                   )}
                   {/* תיאור */}
                   <T style={{ fontSize: 13, color: C_DEFAULT.text, lineHeight: 20, marginBottom: 10 }}>{r.description}</T>
+                  {r.type === 'review' && <ReportedReview report={r} C={C} />}
+                  {r.type === 'chat' && <AdminChatReport report={r} users={users} C={C} onBlock={(u) => handleBlock(u.uid, u.name || 'המשתמש', false)} />}
                   {/* מדווח */}
                   <ReportedBy report={r} users={users} />
                   {/* כפתורים */}
@@ -959,6 +923,7 @@ export default function AdminScreen() {
           onFailed={actionFailed}
         />
       )}
+      {deleting && <AdminDeleteAsk uid={deleting.uid} name={deleting.name} C={C} onClose={() => setDeleting(null)} />}
     </SafeAreaView>
   );
 }

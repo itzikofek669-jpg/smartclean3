@@ -1,4 +1,5 @@
 import { auth } from './firebase';
+import { blockWith } from './chatBlock';
 import { formatJobDate } from './jobUtils';
 import { logError } from './logError';
 import { notify } from './notify';
@@ -17,7 +18,8 @@ export async function tellApproved(b: any): Promise<void> {
   // The server reads the booking after the write, so the day and hour in the push
   // are the ones that were saved; it drops a second one for the same booking.
   void notify({ event: 'booking_confirmed', bookingId: b.id });
-  if (!b.clientUid) return;
+  // Nothing is written between two with a block between them (lib/chatBlock): the push is the word.
+  if (!b.clientUid || blockWith(b.clientUid) !== 'none') return;
   try {
     // One line for an approval, however often it is told: at a fixed id.
     await sendChatLine({

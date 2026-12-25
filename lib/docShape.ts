@@ -158,6 +158,8 @@ const JOB: Shape = {
     'createdAt', 'onwayAt', 'startedAt', 'finishedAt', 'busyFrom', 'busyUntil', 'reviewDeadline',
     'cancelledAt', 'takenAt', 'expiresAt', 'clientPaidAt', 'clientNoShowAt',
     'payAskedAt',
+    // An admin took the review off (worker/notify.js admin_review_delete).
+    'reviewRemovedAt',
   ],
   texts: [
     'cleanerName', 'clientName', 'notes', 'publicNotes', 'payment', 'addrStreet', 'addrFloor',
@@ -266,12 +268,14 @@ export interface ChatThread {
   lastMessageAt: string;
   unreadBy: string[];
   deletedFor: string[];
+  /** Who of the two has blocked the other (lib/chatBlock). */
+  blockedBy: string[];
 }
 
 const CHAT: Shape = {
   strings: ['lastMessage', 'lastSenderUid'],
   times: ['lastMessageAt'],
-  stringLists: ['participants', 'unreadBy', 'deletedFor'],
+  stringLists: ['participants', 'unreadBy', 'deletedFor', 'blockedBy'],
   maps: ['participantNames'],
 };
 
@@ -308,6 +312,7 @@ export function shapeChat(raw: unknown, nowMs: number = Date.now()): Doc & ChatT
     lastMessageAt: chatTimeOf(d.lastMessageAt, nowMs),
     unreadBy: list(d.unreadBy),
     deletedFor: list(d.deletedFor),
+    blockedBy: list(d.blockedBy),
   };
 }
 
@@ -473,7 +478,16 @@ function textFields(d: Doc, keys: readonly string[]): void {
 }
 
 /** What the admin screens print of a report (collection `reports`), all of it text. */
-const REPORT_TEXT = ['type', 'target', 'description', 'reportedBy', 'createdAt'] as const;
+const REPORT_TEXT = [
+  'type', 'target', 'description', 'reportedBy', 'createdAt',
+  // A review or a chat (lib/reportKinds): whom it is about, and which.
+  'targetUid', 'cleanerId', 'reviewId', 'chatId',
+] as const;
+
+/** One of the last messages of a chat, as the server copied it onto a report. */
+export interface ReportLine { by: string; at: string; text: string }
+/** A review an admin took off, as the server kept it on the report. */
+export interface RemovedReview { stars: number; text: string; authorName: string; at: string }
 
 /**
  * A report, as the account that filed it wrote it, for the admin screens.
@@ -493,6 +507,15 @@ export function shapeReport<T extends object>(raw: T): T {
   const d: Doc = isPlain(raw) ? { ...raw } : {};
   textFields(d, REPORT_TEXT);
   if (d.resolved != null && typeof d.resolved !== 'boolean') delete d.resolved;
+  // Both are the server's alone (firestore.rules), and printed all the same.
+  const word = (v: unknown) => (typeof v === 'string' ? v : '');
+  if (Array.isArray(d.lines)) {
+    d.lines = d.lines.filter(isPlain).map((l): ReportLine => ({ by: word(l.by), at: word(l.at), text: word(l.text) }));
+  } else delete d.lines;
+  if (isPlain(d.removedReview)) {
+    const r = d.removedReview;
+    d.removedReview = { stars: starsOf(r.stars) ?? 0, text: word(r.text), authorName: word(r.authorName), at: word(r.at) } satisfies RemovedReview;
+  } else delete d.removedReview;
   return d as T;
 }
 

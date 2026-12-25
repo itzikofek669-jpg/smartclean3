@@ -35,6 +35,13 @@ const tokKey = (uid: string) => `push_tok_${uid}`;
 const SEEN_EVERY_MS = 12 * 3600e3;
 const saidLately = (seen: unknown): boolean => { const ago = Date.now() - Date.parse(String(seen ?? '')); return ago >= 0 && ago < SEEN_EVERY_MS; };
 
+/**
+ * Now, as `appSeen` holds it. On an iPhone the same moment with "+00:00" for its
+ * "Z": by that the notification server knows a build that takes the number off its
+ * icon (lib/iconBadge). An older one never does, and is sent none (worker/notify.js).
+ */
+const seenNow = (): string => { const at = new Date().toISOString(); return Platform.OS === 'ios' ? at.replace('Z', '+00:00') : at; };
+
 // One at a time: a launch and a return to the app can both be at it, and one
 // that takes the token out must not run over one that has just put it in. But
 // not for ever: a save begun as the line fell, of an account signed out since,
@@ -70,7 +77,7 @@ export const keepPhoneToken = (uid: string, token: string): Promise<void> => inT
   try {
     await SecureStore.setItemAsync(tokKey(uid), token);
     if (!(await alertsAreHeard().catch(() => false))) await takeSeenBack(uid, { token });
-    else if (cur?.token !== token || !saidLately(cur?.appSeen)) await setDoc(ref, { appSeen: new Date().toISOString() }, { merge: true });
+    else if (cur?.token !== token || !saidLately(cur?.appSeen)) await setDoc(ref, { appSeen: seenNow() }, { merge: true });
   } catch (err) {
     logError('pushTokenStore:seen', err);
   }
@@ -142,7 +149,7 @@ export const tellCalendar = (uid: string, on: boolean): Promise<void> => inTurn(
   const cur = (await getDoc(ref)).data();
   const ours = on || said === '1' || !cur?.token || cur.platform === Platform.OS;
   const seen = on && !cur?.token && !saidLately(cur?.appSeen);
-  if (seen || (ours && (on ? cur?.calendar !== true : cur?.calendar === true))) await setDoc(ref, { calendar: on, ...(seen ? { appSeen: new Date().toISOString() } : {}) }, { merge: true });
+  if (seen || (ours && (on ? cur?.calendar !== true : cur?.calendar === true))) await setDoc(ref, { calendar: on, ...(seen ? { appSeen: seenNow() } : {}) }, { merge: true });
   await SecureStore.setItemAsync(calKey(uid), on ? '1' : '0');
 });
 

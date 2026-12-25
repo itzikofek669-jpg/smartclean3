@@ -160,8 +160,7 @@ export function urgentFirstSlot(now: Date = new Date(), leadMinutes = 0): number
  * Is today already past the last urgent start?
  *
  * The first slot a form can offer is "now", rounded up to the next half hour,
- * plus whatever lead time that form adds (`leadMinutes` — the website keeps a
- * 30-minute buffer, the app none). When that first slot is later than 22:00
+ * plus the lead time of a form (`leadMinutes`: 30 in both products). When that first slot is later than 22:00
  * there is nothing left to pick today, and the form must move to tomorrow
  * rather than offer an empty wheel or a time that will be refused.
  */

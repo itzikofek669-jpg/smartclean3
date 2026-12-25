@@ -186,6 +186,14 @@ service cloud.firestore {
             || get(/databases/$(database)/documents/users/$(uid())).data.get('blocked', false) != true);
     }
 
+    // Neither the caller nor `other` has blocked the other in the chat
+    // (24.12.2026): `blockedBy`, on the pair's own thread. No new job between
+    // them; one that stands goes on.
+    function pairIsOpen(other) {
+      let thread = /databases/$(database)/documents/chats/$(uid() < other ? uid() + '_' + other : other + '_' + uid());
+      return !exists(thread) || get(thread).data.get('blockedBy', []).size() == 0;
+    }
+
     // Which top-level keys is this write touching?
     function changed() {
       return request.resource.data.diff(resource.data).affectedKeys();
@@ -639,6 +647,9 @@ service cloud.firestore {
           && getAfter(/databases/$(database)/documents/bookings/$(reviewId)).data.get('cleanerRating', null) == request.resource.data.stars
           && get(/databases/$(database)/documents/bookings/$(reviewId)).data.get('clientUid', '') == uid()
           && get(/databases/$(database)/documents/bookings/$(reviewId)).data.get('cleanerId', '') == userId
+          // One the management removed is not written again: the score stays on
+          // the job (worker/notify.js admin_review_delete).
+          && get(/databases/$(database)/documents/bookings/$(reviewId)).data.get('reviewRemovedAt', '') == ''
           && request.resource.data.get('text', '').size() <= 2000
           && request.resource.data.stars is number
           && request.resource.data.stars >= 1
@@ -1053,6 +1064,7 @@ service cloud.firestore {
           // good, since bookings cannot be deleted. getAfter sees the claim the
           // transaction is making; a standalone create sees none.
           && getAfter(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data.get('takenByUid', '') == uid()
+          && pairIsOpen(request.resource.data.get('clientUid', ''))
           && isTheUrgentJobAsked(request.resource.data,
                get(/databases/$(database)/documents/urgentRequests/$(request.resource.data.urgentRequestId)).data))
 
@@ -1111,7 +1123,7 @@ service cloud.firestore {
           // an admin has not blocked: "book again" on the website sent the job to a
           // blocked provider, who is on no list (24.12.2026).
           && (d.get('cleanerId', '') == ''
-              || (asksHer(d) && bookableProvider(get(/databases/$(database)/documents/users/$(d.cleanerId)).data)))
+              || (asksHer(d) && bookableProvider(get(/databases/$(database)/documents/users/$(d.cleanerId)).data) && pairIsOpen(d.cleanerId)))
           // An urgent booking points at the client's OWN request. Pointing at
           // another client's let a sock-puppet cleaner test guesses of that
           // client's address against the copy rule below.
@@ -1141,6 +1153,8 @@ service cloud.firestore {
           // A text too long to pass ratingIsDue(), planted here, refused the
           // client's rating for good (23.12.2026).
           'cleanerReviewText', 'reviewedAt',
+          // Nor that the review was removed: the server's word (24.12.2026).
+          'reviewRemovedAt',
           // Not under way: her presses, on a booking that stands (hers too,
           // 24.12.2026: a claim and a next visit were born started).
           'onwayAt', 'startedAt',
@@ -1379,7 +1393,8 @@ service cloud.firestore {
           // …and the server's word that a payment was asked for (askForPayment,
           // 24.12.2026): it moves the client's banner to a sum and an account.
           'urgentRequestId', 'urgent', 'repostedFrom', 'source', 'region', 'payment', 'recurring', 'recurringDates', 'price',
-          'confirmedAt', 'beforePhotos', 'afterPhotos',
+          // …and that the management removed the review (24.12.2026).
+          'confirmedAt', 'beforePhotos', 'afterPhotos', 'reviewRemovedAt',
           'payAskedBy', 'payAskedWith', 'payAskedAt', 'payAskedAmount',
           'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'seriesCancelAll', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne', 'movedFromDate', 'movedFromTime']);
       }
@@ -1966,10 +1981,11 @@ service cloud.firestore {
       // before what a write touches was worked out once and handed on), her
       // "end" about 260, a client's whole edit of a waiting request 249, an old
       // build's cancellation 296, a rating of a job still open 340, that
-      // approval 350, her other steps over 430. Creating: a job put back on the
-      // board 172, a new one 215, the next visit 205, an urgent claim 272; from
-      // an account that never confirmed its address about 17 less, and at the
-      // tightest 155. A provider's whole profile (users) about 140.
+      // approval 350, her other steps over 430, taking a job off the board 455.
+      // Creating, with a look at the pair's thread (pairIsOpen, about 40): a job
+      // put back on the board 170, a new one 230, the next visit 180, an urgent
+      // claim 200; from an account that never confirmed its address about 17 less.
+      // A provider's whole profile (users) about 140.
       // So: `changed()` is worked out once, a document is read once and handed
       // to a function, and test/rules.test.mjs holds the heaviest writes to 100
       // spare. The website's test/load/repro-expression-limit.mjs prints what
@@ -1991,7 +2007,9 @@ service cloud.firestore {
             && request.resource.data.get('cleanerId', '') == uid()
             && request.resource.data.get('status', '') == 'pending'
             && request.resource.data.get('open', false) == false
-            && heldTextSane())
+            && heldTextSane()
+            // Taking a job opens the home's address, to an old build too.
+            && pairIsOpen(resource.data.get('clientUid', '')))
         // The holder putting a board job back.
         || (releasesBoardJob() && bookingClientUnchanged() && bookingMoneyUnchanged());
 
@@ -2171,7 +2189,17 @@ service cloud.firestore {
       // automatic "approved" message (still written) and a reply's date (5.2026).
       function onlyThreadFields(keys) {
         return keys.hasOnly(['participants', 'participantNames', 'lastMessage', 'lastMessageAt',
-                             'lastSenderUid', 'unreadBy', 'deletedFor', 'lastMessageAuto', 'lastAutoReplyDate']);
+                             'lastSenderUid', 'unreadBy', 'deletedFor', 'blockedBy', 'lastMessageAuto', 'lastAutoReplyDate']);
+      }
+
+      // Who of the two blocked the other (24.12.2026): each puts in and takes out
+      // only themselves. While it holds anybody, a participant changes nothing else
+      // but reading and hiding: text could still be put in the preview, and rung.
+      function blocksOnlyForSelf() {
+        let before = resource.data.get('blockedBy', []).toSet();
+        let after = request.resource.data.get('blockedBy', []);
+        return after is list && after.size() <= 2
+          && after.toSet().difference(before).union(before.difference(after.toSet())).hasOnly([uid()]);
       }
 
       allow read: if isParticipant() || inChatId() || isAdmin();
@@ -2255,14 +2283,18 @@ service cloud.firestore {
         && onlyThreadFields(request.resource.data.keys())
         && threadFieldsSane(request.resource.data.keys(), {})
         // Hidden from nobody but the caller, from the first write on.
-        && request.resource.data.get('deletedFor', []).hasOnly([uid()]));
+        && request.resource.data.get('deletedFor', []).hasOnly([uid()])
+        && request.resource.data.get('blockedBy', []).size() <= 1
+        && request.resource.data.get('blockedBy', []).hasOnly([uid()]));
       allow update: if isAdmin()
         || (inChatId() && hidesOnlyForSelf()
             && (!changed().hasAny(['participants']) || bothParticipants())
             && onlyThreadFields(changed())
             // A blocked account may still hide a thread for itself, nothing more.
             && (callerNotBlocked() || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deletedFor']))
-            && threadFieldsSane(changed(), resource.data));
+            && threadFieldsSane(changed(), resource.data)
+            && (!changed().hasAny(['blockedBy']) || blocksOnlyForSelf())
+            && (resource.data.get('blockedBy', []).size() == 0 || changed().hasOnly(['blockedBy', 'unreadBy', 'deletedFor'])));
       // Admin only. Deleting the document removed the thread from BOTH people's
       // lists — the other party saw no conversation while its messages stayed —
       // which undoes "hide only for yourself" above. Neither product deletes it.
@@ -2279,6 +2311,10 @@ service cloud.firestore {
         // nothing. 4000 characters is far more than any real message.
         allow create: if inChatId()
           && callerNotBlocked()
+          // Neither side has blocked the other (24.12.2026). The management may
+          // still write to one who blocked it.
+          && (isAdmin() || !exists(/databases/$(database)/documents/chats/$(chatId))
+              || get(/databases/$(database)/documents/chats/$(chatId)).data.get('blockedBy', []).size() == 0)
           && request.resource.data.get('fromUid', '') == uid()
           // A string: a list holding one 900 KB string passed size() <= 4000,
           // since size() then counts the list (audit 22.11.2026).
@@ -2608,7 +2644,17 @@ service cloud.firestore {
         && request.resource.data.get('type', '').size() <= 80
         && request.resource.data.get('createdAt', '').size() <= 40
         && request.resource.data.get('description', '').size() <= 4000
-        && request.resource.data.get('target', '').size() <= 200;
+        && request.resource.data.get('target', '').size() <= 200
+        // The kinds the admin screens know, whom and what it is about, and nothing
+        // that only the server writes: the copy of the chat, the review it removed
+        // (24.12.2026). No closed list of fields: the app sends `resolved: false`.
+        && request.resource.data.get('type', '') in ['', 'bug', 'cleaner', 'client', 'review', 'chat']
+        && !request.resource.data.keys().hasAny(['lines', 'removedReview'])
+        && shortText(request.resource.data.get('targetUid', null), 128)
+        && shortText(request.resource.data.get('cleanerId', null), 128)
+        && shortText(request.resource.data.get('reviewId', null), 128)
+        && shortText(request.resource.data.get('bookingId', null), 128)
+        && shortText(request.resource.data.get('chatId', null), 260);
       allow update, delete: if isAdmin();
     }
 

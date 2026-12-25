@@ -273,7 +273,7 @@ test('a street: the floor, the flat and the entrance are not sent', async () => 
 test('the app sends by the rule, and its full-screen window opens only on "ring"', () => {
   const src = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
   const send = src.slice(src.indexOf("const slot = { dateStr: r.dateStr, startTime: r.startTime, hours: r.hours, maxPrice: r.maxPrice };"));
-  assert.match(send.slice(0, 900), /const reach = urgentReach\(cData, km, slot, nowIL\);\s+if \(reach === 'no'\) continue;\s+notified\.push\(cd\.id\);\s+if \(reach === 'ring'\) ring\.push\(cd\.id\);/);
+  assert.match(send.slice(0, 1100), /const reach = urgentReach\(cData, km, slot, nowIL\);\s+if \(reach === 'no'\) continue;\s+notified\.push\(cd\.id\);\s+if \(reach === 'ring'\) ring\.push\(cd\.id\);/);
   // A provider whose place is a guess (the middle of her region) has no distance: km is null, and the rule says no.
   assert.match(src, /const at = getCoordsForCleaner\(cData\);\s+(?:\/\/[^\n]*\n\s*)*const km = jobAt && hasKnownPlace\(cData\) \? getDistanceKm\(jobAt\.lat, jobAt\.lng, at\.lat, at\.lng\) : null;\s+const reach = urgentReach\(cData, km, slot, nowIL\);/);
   // The stored point is the measured one.
@@ -339,7 +339,7 @@ test('her own window has no place to measure from when hers is a guess', () => {
   // through the shape every other reader of her profile uses (lib/docShape,
   // 23.12.2026), with nothing of her private half folded in: a town named only
   // in her private address places her for nobody.
-  assert.match(src, /const unsubUserDoc = onSnapshot\(doc\(db, 'users', uid\), snap => \{\s+(?:if \(!roleSetupRef\.current\) [^\n]+\n\s+)?if \(snap\.exists\(\)\) \{\s+const raw = snap\.data\(\);/);
+  assert.match(src, /const unsubUserDoc = onSnapshot\(doc\(db, 'users', uid\), snap => \{\s+(?:if \(!roleSetupRef\.current\) \{\n(?:[^\n]+\n)+?      \}\n\s+)?if \(snap\.exists\(\)\) \{\s+const raw = snap\.data\(\);/);
   assert.match(src, /\n\s+const data = shapeOwnProfile\(raw, \{\}\) as Record<string, any>;\n/);
   assert.equal(src.match(/const data = shapeOwnProfile\(/g).length, 1);
   assert.match(src, /try \{ coords = getCoordsForCleaner\(data\); setMyCleanerCoords\(coords\); \} catch \(_\) \{\}\s+(?:\/\/[^\n]*\n\s*)*const placed = !!coords && hasKnownPlace\(data\);\s+setMyPlaceUnknown\(!placed\);\s+const myPrice = shownPrice\(data\);\s+setMyPriceMissing\(myPrice === null\);\s+myUrgentProfileRef\.current = \{/);

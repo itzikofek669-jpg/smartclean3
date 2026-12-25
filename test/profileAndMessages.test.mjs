@@ -475,10 +475,10 @@ test('a message to a screen reader: who wrote it and what it says, in seven lang
   assert.equal(chatLine({}, false, 'דנה'), 'דנה: ');
   // What the other side wrote is drawn by lib/IncomingText: the words on screen are the words said.
   const incoming = (note) => loadLib('lib/IncomingText.tsx', {
-    react: {}, 'react-native': parts(), './LanguageContext': { T: 'T', useLanguage: () => ({ t: translations.he, lang: 'he' }) }, './translateMessage': { translator: {} },
+    react: {}, 'react-native': parts(), './LanguageContext': { T: 'T', useLanguage: () => ({ t: translations.he, lang: 'he' }) }, './ChatText': { ChatText: 'ChatText' }, './translateMessage': { translator: {} },
     './chatTranslate': { wantsTranslation: () => true, useAutoTranslation: () => ({ shown: 'שלום', note, press: () => {} }) }, './translateConsent': { useTranslateConsent: () => true, setTranslateConsent: () => {} },
   }).IncomingText({ chatId: 'c', messageId: 'm', text: 'hello', recent: true, style: {}, spoken: (s) => `דנה: ${s}` });
-  for (const note of ['', 'ask']) assert.ok([...elements(incoming(note))].some((e) => e.type === 'T' && e.props.accessibilityLabel === 'דנה: שלום'), `note "${note}"`);
+  for (const note of ['', 'ask']) assert.ok([...elements(incoming(note))].some((e) => e.type === 'ChatText' && e.props.accessibilityLabel === 'דנה: שלום'), `note "${note}"`);
 });
 
 test('every bubble of every chat says who wrote it, and what can be opened in it is a button', () => {
@@ -486,7 +486,7 @@ test('every bubble of every chat says who wrote it, and what can be opened in it
     const src = read(f);
     assert.equal(src.match(/<IncomingText /g).length, chats, f);
     assert.equal(src.match(/<IncomingText [^\n]*spoken=\{\(shown\) => chatLine\(\w+, false, who, shown\)\} \/>/g)?.length, chats, `${f}: the other side's`);
-    assert.equal(src.match(/<T style=\{\{[^\n]*accessibilityLabel=\{chatLine\(\w+, (true|isMe), who\)\}>/g)?.length, chats, `${f}: one's own`);
+    assert.equal(src.match(/<ChatText [^\n]*accessibilityLabel=\{chatLine\(\w+, true, who\)\} \/>/g)?.length, chats, `${f}: one's own`);
     // A photo and a recording open by a press: a button, with the same words.
     const plays = src.match(/onPress=\{\(\) => (play|playCleanerAudio)\([^\n]*\n\s*accessibilityRole="button" accessibilityLabel=\{chatLine\(/g)?.length ?? 0;
     const opens = src.match(/<TouchableOpacity onPress=\{\(\) => (uri && set\w*ViewerUri|\{ const u = chatImageUri)[^\n]*accessibilityRole="button" accessibilityLabel=\{chatLine\(/g)?.length ?? 0;
@@ -560,9 +560,10 @@ test('an approval: the push, and one line in the client\'s chat that rings nobod
   const store = { ...d.store, arrayUnion: (x) => [x], runTransaction: async (...a) => { if (refuse) throw new Error('refused'); return d.store.runTransaction(...a); } };
   const notify = async (e) => { told.push(e); };
   const me = { currentUser: { uid: 'p1' } };
+  let block = 'none';
   const line = load('sendChatLine.ts', { 'firebase/firestore': store, './firebase': { db: {} }, './notify': { notify } });
   const { tellApproved } = load('tellApproved.ts', {
-    './firebase': { auth: me }, './jobUtils': jobUtils, './logError': { logError: (w) => errors.push(w) }, './notify': { notify }, './sendChatLine': line, './trNow': { trNow: (k, v) => [k, v.date, v.time].join('|') },
+    './firebase': { auth: me }, './chatBlock': { blockWith: () => block }, './jobUtils': jobUtils, './logError': { logError: (w) => errors.push(w) }, './notify': { notify }, './sendChatLine': line, './trNow': { trNow: (k, v) => [k, v.date, v.time].join('|') },
   });
   const b = { id: 'b1', clientUid: 'c1', bookingDate: '2026-12-28', startTime: '10:00' };
   await tellApproved(b);
@@ -584,6 +585,10 @@ test('an approval: the push, and one line in the client\'s chat that rings nobod
   await tellApproved({ id: 'b3' });
   await tellApproved(null);
   assert.equal(told.filter((e) => e.bookingId === 'b3').length, 1, 'no client on it: the push alone');
+  // A block between the two of them (24.12.2026): the push alone too.
+  block = 'other';
+  await tellApproved({ ...b, id: 'b4' });
+  assert.deepEqual([told.at(-1).bookingId, errors.length], ['b4', 1]);
   assert.equal(Object.keys(docs).filter((p) => p.includes('/messages/')).length, 1);
   // Every approval goes through it, and none sends its own.
   const [bookings, chat] = [read('app/profile.tsx'), read('app/messages.tsx')];
@@ -599,7 +604,7 @@ test('the line an approval leaves in the chat: the date as people write it, not 
   for (const lang of ['he', 'en', 'ru']) {
     const wrote = [];
     const { tellApproved } = load('tellApproved.ts', {
-      './firebase': { auth: { currentUser: { uid: 'p' } } }, './jobUtils': jobUtils, './logError': { logError: (at, err) => assert.fail(`${at}: ${err}`) },
+      './firebase': { auth: { currentUser: { uid: 'p' } } }, './chatBlock': { blockWith: () => 'none' }, './jobUtils': jobUtils, './logError': { logError: (at, err) => assert.fail(`${at}: ${err}`) },
       './notify': { notify() {} }, './sendChatLine': { sendChatLine: async (x) => { wrote.push(x); } },
       './trNow': { trNow: (k, put) => Object.entries(put).reduce((t, [n, v]) => t.replace(`{${n}}`, v), translations[lang][k]) },
     });

@@ -6,6 +6,7 @@ import { newestReviews, reviewDate, shapeReview } from './docShape';
 import { AppColors, T, useAppColors, useLanguage } from './LanguageContext';
 import { BTN_SM } from './buttonStyles';
 import { logError } from './logError';
+import { ReportReview } from './ReportSheet';
 
 const SHOWN = 3;
 
@@ -15,7 +16,7 @@ const SHOWN = 3;
  * with the number clients see; a tap opens the reviews, newest first. The
  * website's twin is components/MyReviews.
  */
-export function MyReviews({ uid, rating, count }: { uid: string; rating: number; count: number }) {
+export function MyReviews({ uid, name, rating, count }: { uid: string; name: string; rating: number; count: number }) {
   const { t: tBase, highContrast } = useLanguage();
   const t = tBase as any;
   const C = useAppColors();
@@ -84,6 +85,7 @@ export function MyReviews({ uid, rating, count }: { uid: string; rating: number;
                   {[1, 2, 3, 4, 5].map((i) => <T key={i} style={{ fontSize: 12, color: i <= Math.round(Number(r.stars) || 0) ? C.gold : C.grayBorder }}>{highContrast && i > Math.round(Number(r.stars) || 0) ? '☆' : '★'}</T>)}
                 </View>
                 {!!r.text && <T style={s.text}>{r.text}</T>}
+                <ReportReview r={r} cleanerId={uid} cleanerName={name} />
               </View>
             );
           })}

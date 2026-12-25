@@ -111,7 +111,7 @@ test('the "when" card is a filled blue card with white chips', () => {
 });
 
 test('the past-bookings band shows only with something to book again, once loaded', () => {
-  assert.match(home, /const hasRebookable = React\.useMemo\(\n\s+\(\) => bookingsState !== 'loading' && rebookableBookings\(myBookings, new Set\(\)\)\.length > 0,/,
+  assert.match(home, /const hasRebookable = React\.useMemo\(\n\s+\(\) => bookingsState !== 'loading' && rebookableBookings\(againBookings, new Set\(\)\)\.length > 0,/,
     'the same list the rebook window opens on');
   assert.match(home, /\{!whenOn && myRole === 'client' && hasRebookable \? \(/);
   const band = between("{!whenOn && myRole === 'client' && hasRebookable ? (", ') : null}');

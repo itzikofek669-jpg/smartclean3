@@ -310,6 +310,21 @@ test('the server’s answers to asking: changed closes the sheet, taken and fail
   }
 });
 
+test('pressed again when no answer came it is the same request; another day or hour is another one', async () => {
+  // 24.12.2026: each press had a key of its own, so the other side was asked twice for one move.
+  const c = card(booking(), false, { answers: [{ ok: false, status: 0 }, { ok: false, status: 0 }, { ok: false, status: 0 }, { ok: true }] });
+  await c.press(RS('rsBtn'));
+  const send = () => c.press(RS('rsSendFor', { name: 'דנה' }));
+  c.pick('rsNewHour', '11:00'); await send(); await send();
+  c.pick('rsNewHour', '12:00'); await send();
+  c.pick('rsNewDay', ' 31/12'); await send();
+  const keys = c.sent.map((e) => e.key);
+  assert.equal(keys.length, 4);
+  assert.equal(keys[0], keys[1]);
+  assert.equal(new Set(keys).size, 3, keys.join(' '));
+  assert.equal(sheets(c.tree()).length, 0, 'answered: the sheet closes');
+});
+
 test('an hour of today that goes off the list while the sheet is open is not the one sent', async () => {
   // Today at 18:00. It is 12:00, so the hours on offer begin at 13:00, and he picks that one.
   const c = card(booking({ bookingDate: '2026-12-23', startTime: '18:00' }), false);
@@ -459,7 +474,7 @@ test('OneOffMove asks the shared rule, not its own; the sheet still sends its sc
   assert.doesNotMatch(body, /status|seriesId|recurring|Date\.now/);
   assert.match(body, /onStartShouldSetResponder=\{\(\) => true\}/);
   assert.match(ui, /\{!counter && !single && <View accessibilityRole="radiogroup"/);
-  assert.match(ui, /notify\(\{ event: 'reschedule_ask', bookingId: visit\.id, scope, date, time, key: rsKey\(\)/);
+  assert.match(ui, /notify\(\{ event: 'reschedule_ask', bookingId: visit\.id, scope, date, time, key: askKey\(visit\.id, scope, date, time, counter\?\.key\)/);
 });
 
 // ── The day-before reminder ─────────────────────────────────────────────────
@@ -490,6 +505,7 @@ function phone({ optedOut = false, permission = 'granted' } = {}) {
       getPermissionsAsync: async () => { did.push('permission?'); return { status: state.permission }; },
       requestPermissionsAsync: async () => { did.push('ask permission'); return { status: state.permission }; },
       getExpoPushTokenAsync: async () => ({ data: 'ExponentPushToken[x]' }),
+      dismissAllNotificationsAsync: async () => { did.push('off the screen'); },
     },
     'firebase/firestore': {
       doc: (_db, ...p) => p.join('/'),
@@ -505,7 +521,7 @@ function phone({ optedOut = false, permission = 'granted' } = {}) {
     './logError': { logError: (where, err) => errors.push(err) },
     './pushTokenStore': { clearPhoneToken: async () => {}, keepPhoneToken: async () => {}, tokenPutHere: async () => '' },
     './phoneUnlink': { leftOn: async () => {}, unlinkPhone: async () => {}, phoneIsMine: async () => {} },
-    './translateMessage': { translator: { forget: async () => {} } },
+    './translateMessage': { translator: { forget: async () => {} } }, './iconBadge': { iconBadge: async () => {} },
   };
   const lib = load('lib/dayBeforeReminder.ts', mods);
   mods['./dayBeforeReminder'] = lib;
@@ -672,6 +688,7 @@ test('signed out: none of this account’s reminders is left, and the next accou
   await load('lib/signOutDevice.ts', p.mods).signOutOfDevice();
   assert.equal(p.pending.size, 0);
   assert.ok(p.did.indexOf('cancel all') < p.did.indexOf('signed out'), 'while the account is still here');
+  assert.ok(p.did.includes('off the screen') && p.did.indexOf('off the screen') < p.did.indexOf('signed out'), 'what rang for this account is not left on the screen');
   p.state.uid = 'client2';
   await tell(p, { id: 'c1', cleanerName: 'קרן' }, 'ויצמן 1, חריש');
   assert.deepEqual([...p.pending.keys()], ['daybefore-c1'], 'nothing of the first account’s comes back with it');

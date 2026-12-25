@@ -610,6 +610,20 @@ function PickList<V>({ rows, chosen, onPick }: {
 const rsKey = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 /**
+ * The key of a request, the same for as long as the same visit, scope, day and hour
+ * are asked for: pressed again when no answer came, it is the same request to the
+ * server, and not a second one (24.12.2026).
+ */
+const useAskKey = () => {
+  const made = useRef({ of: '', key: '' });
+  return (...asked: unknown[]) => {
+    const of = asked.join('|');
+    if (made.current.of !== of) made.current = { of, key: rsKey() };
+    return made.current.key;
+  };
+};
+
+/**
  * Ask for a new time, all on one page (Ofek, 20.12.2026): which visit, whether
  * only it or it and every one after it, the day and the hour — only her working
  * days, a busy hour shown and never pickable — and send. Nothing moves until
@@ -638,6 +652,7 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, co
   const [openList, setOpenList] = useState<'visit' | 'day' | 'hour' | null>(null);
   const [prof, setProf] = useState<{ availability: unknown; availabilitySet: boolean; slots: unknown[] } | null>(null);
   const [sending, setSending] = useState(false);
+  const askKey = useAskKey();
   const [reload, setReload] = useState(0);
   // An offer is for the visit that was asked about, never another one.
   const visit = ahead.find(v => v.id === visitId) ?? (counter ? undefined : ahead[0]);
@@ -756,7 +771,7 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, co
     if (!visit || sending || !ready) return;
     setSending(true);
     try {
-      const r = await notify({ event: 'reschedule_ask', bookingId: visit.id, scope, date, time, key: rsKey(), ...(counter ? { counter: String(counter.key || '') } : {}) });
+      const r = await notify({ event: 'reschedule_ask', bookingId: visit.id, scope, date, time, key: askKey(visit.id, scope, date, time, counter?.key), ...(counter ? { counter: String(counter.key || '') } : {}) });
       if (r.ok) { onClose(); return; }
       if (r.status === 409 && r.why && r.why !== 'busy' && r.why !== 'client busy') {
         // The visit or the request changed meanwhile: the card shows what is true now.

@@ -152,6 +152,8 @@ export const SHARED = [
   // whose name stands over a chat (24.12.2026).
   { name: 'listLoad', app: 'lib/listLoad.ts', web: 'src/lib/listLoad.ts' },
   { name: 'bubbleTime', app: 'lib/bubbleTime.ts', web: 'src/lib/bubbleTime.ts' },
+  // A link and a phone number in a chat message, to be pressed (24.12.2026).
+  { name: 'chatLinks', app: 'lib/chatLinks.ts', web: 'src/lib/chatLinks.ts' },
   { name: 'chatName', app: 'lib/chatName.ts', web: 'src/lib/chatName.ts' },
   // A job a provider took and did not approve in time (24.12.2026).
   { name: 'heldReleased', app: 'lib/heldReleased.ts', web: 'src/lib/heldReleased.ts' },
@@ -161,6 +163,8 @@ export const SHARED = [
   { name: 'detailsMove', app: 'lib/detailsMove.ts', web: 'src/lib/detailsMove.ts' },
   // What blocking an account calls off, and what the management is told (24.12.2026).
   { name: 'adminBlock', app: 'lib/adminBlock.ts', web: 'src/lib/adminBlock.ts' },
+  { name: 'reportKinds', app: 'lib/reportKinds.ts', web: 'src/lib/reportKinds.ts' },
+  { name: 'chatBlock', app: 'lib/chatBlock.ts', web: 'src/lib/chatBlock.ts' },
   // A change of a booking that is saved or said, a lost answer included (24.12.2026).
   { name: 'bookingChange', app: 'lib/bookingChange.ts', web: 'src/lib/bookingChange.ts' },
   // A save whose answer never came, and the three presses that go by it: the end of

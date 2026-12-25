@@ -27,6 +27,7 @@ import * as profileFields from '../.tsbuild/profileFields.mjs';
 import * as within from '../.tsbuild/within.mjs';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
 import translations from '../.tsbuild/translations.mjs';
+import { bookingRoute } from '../.tsbuild/pushRoute.mjs';
 import { cut, miniReact } from './miniReact.mjs';
 import { elements, loadLib, mount, parts, screenPart, wordsOf } from './drawn.mjs';
 
@@ -90,6 +91,14 @@ test('home before the role is known: a circle for a while, then which of the two
   assert.equal(noRoleState(true, { exists: false, fromCache: true }), 'noNet', 'the phone has no copy: that is no answer');
   assert.equal(noRoleState(true, { exists: false, fromCache: false }), 'noProfile');
   assert.equal(noRoleState(true, { exists: true, fromCache: false }), 'noNet', 'a profile with no role: not "no profile"');
+  // Closed by the management: only once the server said that a ban is there.
+  assert.equal(noRoleState(true, { exists: false, fromCache: false, banned: true }), 'closed');
+  assert.equal(noRoleState(true, { exists: false, fromCache: false, banned: false }), 'noProfile');
+  assert.equal(noRoleState(true, { exists: true, fromCache: false, banned: true }), 'noNet');
+  assert.equal(noRoleState(false, { exists: false, fromCache: false, banned: true }), 'wait');
+  const home = fs.readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
+  assert.match(home, /if \(answer\.exists \|\| answer\.fromCache\) setRoleAnswer\(answer\);\s*(?:\/\/[^\n]*\s*)?else void getDocFromServer\(doc\(db, 'bans', uid\)\)\.then\(b => b\.exists\(\), \(\) => false\)/);
+  assert.match(home, /why === 'closed' \? 'loginErrDisabled'/);
   for (const k of ['profileMissing', 'noProfile', 'bookNoNet']) for (const [L, w] of Object.entries(translations)) assert.ok(w[k], `${k} in ${L}`);
 });
 
@@ -136,7 +145,7 @@ function global_({ kept = {}, hold = false, unsent = [] } = {}) {
     onAuthStateChanged: (_a, fn) => { signed = fn; return () => {}; }, onCalendarGranted: () => () => {},
     collection: () => 'bookings', where: (f) => f, query: (_c, f) => f, onSnapshot: (field, opts, ok) => { assert.deepEqual(opts, { includeMetadataChanges: true }); lists[field] = ok; return () => {}; },
     addBookingToCalendar: async (b) => { log.added.push(b.id); return 'added'; }, removeBookingFromCalendar: async (id, b, o) => { log.removed.push([id, o.sweep, b.cancelledFrom]); },
-    fetchDetailsWhenReadable: async () => ({}), followDayBefore: async () => {}, dropDayBefore: async () => {}, calendarSyncMessage: () => '', hasWarnedCalendar: async () => false, markCalendarWarned: async () => {}, tidyCalendar: async () => {},
+    fetchDetailsWhenReadable: async () => ({}), followDayBefore: async () => {}, dropDayBefore: async () => {}, calendarSyncMessage: () => '', hasWarnedCalendar: async () => false, markCalendarWarned: async () => {}, tidyCalendar: async () => {}, tellBlocks() {},
   });
   signed(auth.currentUser);
   return { log, phone, auth, leave, signed, her: async (s) => { lists.cleanerId(s); await later(); }, client: async (s) => { lists.clientUid(s); await later(); }, tick: () => { timers.splice(0).forEach((fn) => fn()); } };
@@ -219,8 +228,7 @@ test('a booking that never left the phone is told at the next opening, and dropp
 });
 
 test('a push about one booking opens the profile with the name the profile reads', () => {
-  const push = cut(layout, "data.type === 'booking_no_answer'", "} else if (data.type === 'urgent_wait'", 'the push');
-  const sent = [...push.matchAll(/(\w+): (?:String\(data\.bookingId|data\.type)/g)].map((m) => m[1]);
+  const sent = Object.keys(bookingRoute({ type: 'booking_no_answer', bookingId: 'b1' }).params);
   assert.deepEqual(sent.sort(), ['openBookingId', 'section']);
   const reads = read('app/profile.tsx').match(/const \{([^}]*)\} = useLocalSearchParams/)[1].split(',').map((x) => x.trim());
   for (const name of sent) assert.ok(reads.includes(name), name);

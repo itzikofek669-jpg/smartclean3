@@ -21,7 +21,7 @@ test('the texts are there in all seven languages', () => {
 
 test('the provider profile: their own card, only for a provider and only once the profile answered', () => {
   const src = read('../app/profile.tsx');
-  assert.match(src, /\{isCleaner && myRating !== null && !!auth\.currentUser\?\.uid && \(\s*<MyReviews uid=\{auth\.currentUser\.uid\} rating=\{myRating\.rating\} count=\{myRating\.count\} \/>/);
+  assert.match(src, /\{isCleaner && myRating !== null && !!auth\.currentUser\?\.uid && \(\s*<MyReviews uid=\{auth\.currentUser\.uid\} name=\{String\(userName \|\| ''\)\} rating=\{myRating\.rating\} count=\{myRating\.count\} \/>/);
   // The count as every other screen reads it.
   assert.match(src, /setMyRating\(\{ rating: Number\(d\.rating\) \|\| 0, count: Number\(d\.reviewCount \?\? d\.reviewsCount \?\? d\.reviews \?\? 0\) \|\| 0 \}\);/);
   const card = read('../lib/MyReviews.tsx');

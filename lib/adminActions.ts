@@ -2,7 +2,8 @@ import { collection, deleteField, doc, getDoc, getDocsFromServer, query, updateD
 import { db } from './firebase';
 import { idPhotoRef } from './privateProfile';
 import { notify } from './notify';
-import { COMING_STATUSES, comingBookings } from './adminBlock';
+import { COMING_STATUSES, comingBookings, deletedOf, type Deleted } from './adminBlock';
+import { reviewGoneOf, type ReviewGone } from './reportKinds';
 import { israelWall } from './bookingSlot';
 import { SAVE_WAIT_MS } from './statusChange';
 import { within } from './within';
@@ -77,4 +78,14 @@ export async function countComing(uid: string): Promise<number> {
 export async function cancelComing(uid: string): Promise<number | null> {
   const r = await notify({ event: 'admin_block', uid, cancelBookings: true }).catch(() => null);
   return r?.ok && typeof r.cancelled === 'number' ? r.cancelled : null;
+}
+
+/** Delete an account: the server does all of it, and says what came of it (lib/adminBlock Deleted). */
+export async function deleteUser(uid: string): Promise<Deleted> {
+  return deletedOf(await notify({ event: 'admin_delete', uid }).catch(() => null));
+}
+
+/** Delete a review: the server does it, and answers with the rating and the count that are left (lib/reportKinds ReviewGone). */
+export async function deleteReview(r: { cleanerId: string; reviewId: string; reportId?: string }): Promise<ReviewGone> {
+  return reviewGoneOf(await notify({ event: 'admin_review_delete', cleanerId: r.cleanerId, bookingId: r.reviewId, ...(r.reportId ? { reportId: r.reportId } : {}) }).catch(() => null));
 }

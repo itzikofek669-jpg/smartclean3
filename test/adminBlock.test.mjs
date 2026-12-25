@@ -14,6 +14,7 @@ import path from 'node:path';
 import url from 'node:url';
 import ts from 'typescript';
 import * as adminBlock from '../.tsbuild/adminBlock.mjs';
+import * as reportKinds from '../.tsbuild/reportKinds.mjs';
 import { within } from '../.tsbuild/within.mjs';
 import { cut } from './miniReact.mjs';
 import { mount, parts, screenPart } from './drawn.mjs';
@@ -53,7 +54,7 @@ function loadAdminActions({ refuse = false, hang = false, rows = {}, answer = { 
     },
     './firebase': { db: {} }, './privateProfile': { idPhotoRef: (uid) => `users/${uid}/private/idPhoto` },
     './notify': { notify: (e) => { log.push(['notify', e]); return answer === 'throws' ? Promise.reject(new Error('offline')) : Promise.resolve(answer); } },
-    './adminBlock': adminBlock, './bookingSlot': { israelWall: () => ({ date: '2026-12-24', time: '10:00' }) },
+    './adminBlock': adminBlock, './reportKinds': reportKinds, './bookingSlot': { israelWall: () => ({ date: '2026-12-24', time: '10:00' }) },
     './statusChange': { SAVE_WAIT_MS: 30 }, './within': { within },
   };
   const js = ts.transpileModule(read('lib/adminActions.ts'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -147,7 +148,7 @@ test('calling them off: how many the server cancelled, or that it did not answer
 });
 
 /** The window itself (lib/AdminBlockAsk), drawn and pressed. */
-function askWindow(actions) {
+function askWindow(actions, name = 'AdminBlockAsk') {
   const cells = []; let i = 0; let effects = [];
   const cell = (init) => { if (!(i in cells)) cells[i] = init(); i += 1; return cells[i - 1]; };
   const react = {
@@ -160,16 +161,16 @@ function askWindow(actions) {
   const mods = {
     react, 'react-native': { ActivityIndicator: 'Busy', Modal: 'Modal', TouchableOpacity: 'Button', View: 'View' },
     './LanguageContext': { T: 'T' }, './buttonStyles': { BTN: {}, BTN_TEXT: {} },
-    './adminActions': actions, './logError': { logError: () => {} }, './trNow': { trNow: (k, v) => (v ? `${k}(${v.n})` : k) },
+    './adminActions': actions, './adminBlock': adminBlock, './logError': { logError: () => {} }, './trNow': { trNow: (k, v) => (v ? `${k}(${v.n})` : k) },
   };
-  const js = ts.transpileModule(read('lib/AdminBlockAsk.tsx'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+  const js = ts.transpileModule(read(`lib/${name}.tsx`), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
   const out = {};
   new Function('require', 'exports', js)((n) => { assert.ok(n in mods, n); return mods[n]; }, out);
   const w = { closed: 0, failed: [], buttons: [], text: '' };
   const C = { card: '', text: '', sub: '', blue: '', border: '', red: '' };
   const draw = () => {
     i = 0; effects = [];
-    const tree = out.AdminBlockAsk({ uid: 'x', name: 'דנה', C, onClose: () => { w.closed += 1; }, onFailed: (e) => w.failed.push(e.message) });
+    const tree = out[name]({ uid: 'x', name: 'דנה', C, onClose: () => { w.closed += 1; }, onFailed: (e) => w.failed.push(e.message) });
     w.buttons = []; w.text = '';
     const words = (n) => (typeof n === 'string' ? n : (n?.kids ?? []).map(words).join(''));
     const walk = (n) => { if (!n?.type) return; if (n.type === 'Button') { w.buttons.push([words(n), n.props.onPress]); return; } if (n.type === 'T') w.text = words(n); n.kids.forEach(walk); };
@@ -234,11 +235,47 @@ test('could not count, could not block, could not cancel: each is said, and can 
   assert.deepEqual([no.failed, no.closed, did], [['refused'], 1, ['block']], 'nothing is cancelled for a block that was not written');
 });
 
+test('deleting an account: the server is asked, and what came of it is said in one of five ways', async () => {
+  const said = async (answer) => { const a = loadAdminActions({ answer }); const r = await a.deleteUser('x'); assert.deepEqual(a.log, [['notify', { event: 'admin_delete', uid: 'x' }]]); return [r.state, adminBlock.deletedText(r)]; };
+  assert.deepEqual(await said({ ok: true, cancelled: 0, wiped: true }), ['wiped', 'החשבון נמחק.']);
+  assert.deepEqual(await said({ ok: true, cancelled: 3 }), ['closing', 'החשבון נסגר, ו-3 ניקיונות בוטלו. הפרטים האישיים יימחקו תוך חצי שעה.']);
+  assert.deepEqual(await said({ ok: true, cancelled: 1 }), ['closing', 'החשבון נסגר, וניקיון אחד בוטל. הפרטים האישיים יימחקו תוך חצי שעה.']);
+  assert.deepEqual(await said({ ok: true, cancelled: 0 }), ['closing', 'החשבון נסגר. הפרטים האישיים יימחקו תוך חצי שעה.']);
+  assert.deepEqual(await said({ ok: false, status: 409, why: 'working' }), ['working', 'יש עכשיו ניקיון שמתקיים. אפשר למחוק אחרי שיסתיים.']);
+  assert.deepEqual(await said({ ok: false, status: 409, why: 'admin' }), ['admin', 'אי אפשר למחוק חשבון ניהול.']);
+  for (const answer of [{ ok: false }, { ok: true }, { ok: false, status: 409, why: 'toString' }, 'throws']) assert.deepEqual(await said(answer), ['failed', 'המחיקה לא הושלמה. אפשר ללחוץ שוב.']);
+});
+
+test('the window before a deletion: how many cleanings go with it; not closed while it is done, and tried again', async () => {
+  let up = false; const did = []; let go;
+  const answers = [adminBlock.deletedOf({ ok: false }), adminBlock.deletedOf({ ok: true, cancelled: 2 })];
+  const w = askWindow({ countComing: async () => { if (!up) throw new Error('offline'); return 2; }, deleteUser: (u) => { did.push(u); return new Promise((r) => { go = () => r(answers.shift()); }); } }, 'AdminDeleteAsk');
+  await w.settle();
+  assert.deepEqual([w.text, w.labels()], ['blockCountFailed', ['tryAgainBtn', 'cancel']]);
+  up = true;
+  await w.press('tryAgainBtn');
+  assert.deepEqual([w.text, w.labels()], ['ל-דנה יש 2 ניקיונות קרובים. הם יבוטלו, והצד השני יקבל הודעה. למחוק? אי אפשר לבטל.', ['מחיקה', 'cancel']]);
+  await w.press('מחיקה');
+  assert.deepEqual(w.labels(), [], 'nothing to press while it is done');
+  go(); await w.settle();
+  assert.deepEqual([w.text, w.labels()], ['המחיקה לא הושלמה. אפשר ללחוץ שוב.', ['tryAgainBtn', 'closeBtn']]);
+  await w.press('tryAgainBtn');
+  go(); await w.settle();
+  assert.deepEqual([w.text, w.labels(), did], ['החשבון נסגר, ו-2 ניקיונות בוטלו. הפרטים האישיים יימחקו תוך חצי שעה.', ['closeBtn'], ['x', 'x']]);
+  assert.equal(adminBlock.deleteAskText('דנה', 1), 'ל-דנה יש ניקיון קרוב אחד. הוא יבוטל, והצד השני יקבל הודעה. למחוק? אי אפשר לבטל.');
+  assert.equal(adminBlock.deleteAskText('דנה', 0), 'למחוק את דנה? הפרטים האישיים יימחקו, ואי אפשר יהיה להיכנס לחשבון. אי אפשר לבטל.');
+  // The screen: no write of its own any more.
+  const admin = read('app/admin.tsx');
+  assert.doesNotMatch(admin, /writeBatch|'bans'|'phoneIndex'/);
+  assert.equal(admin.match(/onDelete=\{\(\) => setDeleting\(\{ uid: c\.uid, name: c\.name \|\| '[^']+' \}\)\}/g)?.length, 2);
+  assert.match(admin, /\{deleting && <AdminDeleteAsk uid=\{deleting\.uid\} name=\{deleting\.name\}/);
+});
+
 test('the admin screen blocks through the window, and nothing on it writes the flag past it', () => {
   const admin = read('app/admin.tsx');
   assert.match(admin, /import \{[^}]* setUserBlocked \} from '\.\.\/lib\/adminActions';/);
   const from = admin.indexOf('const handleBlock = ');
-  const block = admin.slice(from, admin.indexOf('const handleDeleteUser', from));
+  const block = admin.slice(from, admin.indexOf('const [deleting', from));
   assert.match(block, /if \(!currentlyBlocked\) \{ setBlocking\(\{ uid, name \}\); return; \}/);
   assert.match(block, /try \{ await setUserBlocked\(uid, false\); \} catch \(e\) \{ actionFailed\(e\); \}/);
   assert.match(admin, /\{blocking && \(\s*<AdminBlockAsk/);
@@ -256,7 +293,7 @@ test('the admin screen blocks through the window, and nothing on it writes the f
 
 test('the website sends the same event, and its server answers it for admins only', crossRepo, () => {
   const site = (p) => fs.readFileSync(path.join(SITE, p), 'utf8');
-  assert.match(site('src/lib/notify.ts'), /\| \{ event: 'admin_block'; uid: string; cancelBookings\?: boolean \}/);
+  for (const re of [/\| \{ event: 'admin_block'; uid: string; cancelBookings\?: boolean \}/, /\| \{ event: 'admin_delete' \| 'admin_unban'; uid: string \}/]) { assert.match(site('src/lib/notify.ts'), re); assert.match(read('lib/notify.ts'), re); }
   assert.match(site('src/lib/adminActions.ts'), /await within\(SAVE_WAIT_MS, updateDoc\(doc\(db, 'users', uid\), \{ blocked \}\)\);/);
   assert.equal(read('lib/adminBlock.ts'), site('src/lib/adminBlock.ts'), 'the same cleanings are counted');
   const worker = site('worker/notify.js');

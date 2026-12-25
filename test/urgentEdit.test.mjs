@@ -113,7 +113,7 @@ function screen(docs, { looks = '[]', on } = {}) {
     function Home() {
       ${cut(home, 'const urgentUnsubRef = useRef<null | (() => void)>(null);', '\n  }, []);', 'the listener of the request')}
       const [urgentOpen, setUrgentOpen] = useState(false);
-      ${cut(home, "const [urgentDate,      setUrgentDate]      = useState<'today'|'tomorrow'>('today');", '\n  const handleCancelUrgent = async () => {', 'the form').replace(/const handleCancelUrgent = async \(\) => \{$/, '')}
+      ${cut(home, 'const [urgentEditing, setUrgentEditing] = useState(false);', '\n  const handleCancelUrgent = async () => {', 'the form').replace(/const handleCancelUrgent = async \(\) => \{$/, '')}
       ${cut(home, 'const handleCancelUrgent = async () => {', '\n  };\n', 'the cancel')}
       ${cut(home, 'const urgentWaitShown = ', ';', 'the waiting line')}
       return { urgentOpen, setUrgentOpen, urgentWaitShown, urgentWaitSlot, urgentRequestId, urgentEnded, urgentEdit,
@@ -135,7 +135,7 @@ function screen(docs, { looks = '[]', on } = {}) {
     BackHandler: { addEventListener: (_e, fn) => { back.current = fn; return { remove: nothing }; }, exitApp: nothing },
     ...Object.fromEntries(['guestAsk', 'showSearchSugg', 'drawer', 'profile', 'booking', 'chatWith', 'filterVisible', 'photoViewerOpen', 'reportOpen'].map((k) => [k, false])), search: '',
     lookUpTown: async () => null, lookUpStreet: async () => { const go = S.meanwhile; S.meanwhile = null; await go?.(); for (let n = 0; n < 12; n++) await null; return null; }, publicCoord: (x) => x, ownPhone: async () => '050', keepUnsent: async () => {}, dropUnsent: async () => {},
-    getCoordsForCleaner: () => ({ lat: 32.8, lng: 35 }), hasKnownPlace: () => true, getDistanceKm: () => 1, urgentReach: () => 'ring', shapeJob: (x) => x,
+    getCoordsForCleaner: () => ({ lat: 32.8, lng: 35 }), hasKnownPlace: () => true, getDistanceKm: () => 1, urgentReach: () => 'ring', blockWith: () => 'none', shapeJob: (x) => x,
     urgentWaitOf: (rows) => rows.filter((r) => urgentRequest.isUrgentRequestLive(r)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null,
     takeUrgentWaitAsk: () => 0, takeUrgentNews: () => '', onUrgentNews: () => nothing, URGENT_WAIT_ASK_MS: 1000,
     notify: async (e) => { log.rung.push([e.requestId, ...e.recipients]); return { sent: e.recipients.length, asked: e.recipients.length, skipped: 0, reached: e.recipients }; },
@@ -172,6 +172,17 @@ function screen(docs, { looks = '[]', on } = {}) {
     },
     async pick(tag, prop, value) { all().find((e) => e.type === tag).props[prop](value); return rig.settle(); },
     hour: (x) => rig.pick('TimeWheelPicker', 'onChange', x),
+    all,
+    /** Drawn again as the minute turns. */
+    tick: () => { now = R.flush(Home); return rig.settle(); },
+    /** "Today" or "tomorrow". */
+    chip: (label) => { const b = all().find((e) => e.type === 'TouchableOpacity' && words(e.props.children) === label); assert.ok(!b.props.disabled, label); b.props.onPress(); return rig.settle(); },
+    /** The one service, off the list. */
+    async type(tp) {
+      const open = all().find((e) => e.props.onPress && words(e.props.children).includes(he.selectServiceTypeMulti ?? 'בחר סוג שירות')); open.props.onPress(); await rig.settle();
+      all().find((e) => e.type === 'TouchableOpacity' && words(e.props.children).includes(tp)).props.onPress();
+      return rig.settle();
+    },
     get form() {
       const of = (tag) => all().find((e) => e.type === tag)?.props;
       return [of('TimeWheelPicker').value, of('HoursWheelPicker').value, of('RoomsRow').value, of('AddressAutocomplete').value, of('JobPhotosField').photos.length, of('TextInput').value];
@@ -705,6 +716,102 @@ test('over while the form is up — its hour, or another phone: the form stays, 
   rig.S.put('urgentRequests/r', { status: 'cancelled' });
   await rig.hour(14); await rig.press(SEND);
   assert.deepEqual([rig.boards.length, rig.log.said, rig.log.rung[0].slice(1), rig.shows], [1, [], ['p1', 'p2', 'p3'], 'home']);
+  rig.leave();
+});
+
+// ── The day and the hour (24.12.2026) ───────────────────────────────────────
+/** The phone's clock, set to an hour of a day in January, and moved. */
+function clock(t) {
+  const Real = globalThis.Date;
+  let by = 0;
+  globalThis.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + by); } static now() { return Real.now() + by; } };
+  t.after(() => { globalThis.Date = Real; });
+  return (day, h, m = 0) => { by = new Real(2027, 0, day, h, m).getTime() - Real.now(); };
+}
+const TODAY = he.urgentToday, NEXT = he.urgentTomorrow;
+/** The day that is lit, and whether today can be pressed. */
+const days = (rig) => {
+  const chip = (label) => { const [b] = rig.all().filter((e) => e.type === 'TouchableOpacity' && [e.props.children].flat().some((c) => c?.props?.children === label)); return b.props; };
+  return [chip(TODAY).style.backgroundColor === '#7C3AED' ? 'today' : 'tomorrow', !chip(TODAY).disabled];
+};
+const first = (rig) => rig.all().find((e) => e.type === 'TimeWheelPicker').props.minHour;
+const saved = (rig) => Object.entries(rig.S.docs).filter(([p]) => /^urgentRequests\/[^/]+$/.test(p)).map(([, d]) => `${d.date} ${d.dateStr} ${d.startTime}`);
+/** The form opened with no request out, whole but for the day and the hour. */
+async function blank() {
+  const rig = await screen({});
+  await rig.open();
+  await rig.pick('AddressAutocomplete', 'onChange', ADDRESS);
+  await rig.type('ניקיון רגיל');
+  return rig;
+}
+
+test('half an hour ahead, as on the website: at 21:45 today is closed, and the hour of the request being edited is still its own', async (t) => {
+  const at = clock(t);
+  at(5, 21, 25);
+  let rig = await blank();
+  assert.deepEqual([days(rig), rig.form[0], first(rig)], [['today', true], 22, 22]);
+  rig.leave();
+  at(5, 21, 45);
+  rig = await blank();
+  assert.deepEqual([days(rig), rig.form[0]], [['tomorrow', false], 8]);
+  rig.leave();
+  at(5, 13, 45);
+  rig = await blank();
+  assert.deepEqual([rig.form[0], first(rig)], [14.5, 14.5]);
+  rig.leave();
+  // Out for 22:00 tonight: the hour is there, and with it a correction goes out; another day's request does not open today.
+  at(5, 21, 45);
+  const tonight = { date: 'today', dateStr: '2027-01-05', startTime: '22:00', createdAt: new Date().toISOString(), expiresAt: new Date(2027, 0, 5, 22).toISOString() };
+  rig = await editing(tonight);
+  assert.deepEqual([days(rig), rig.form[0], first(rig)], [['today', true], 22, 22]);
+  await rig.pick('HoursWheelPicker', 'onChange', 2);
+  await rig.press(SEND);
+  assert.deepEqual([rig.log.said, rig.shows, saved(rig)], [[], 'home', ['today 2027-01-05 22:00']]);
+  rig.leave();
+  rig = await editing({ dateStr: '2027-01-06', createdAt: new Date().toISOString(), expiresAt: new Date(2027, 0, 6, 10).toISOString() });
+  assert.deepEqual(days(rig), ['tomorrow', false]);
+  rig.leave();
+});
+
+test('open over midnight: "tomorrow" stays the day that was picked, "today" is the new one, and a slot that has begun is never written', async (t) => {
+  const at = clock(t);
+  const cases = [
+    // [opened, picked then, moved to, picked then, what is written]
+    [[5, 22, 30], NEXT, 8, [6, 0, 10], null, ['today 2027-01-06 08:00']],   // over an hour: it was the day after it
+    [[5, 23, 50], NEXT, 8, [6, 0, 10], null, ['today 2027-01-06 08:00']],
+    [[5, 23, 50], NEXT, 8, [6, 0, 10], TODAY, ['today 2027-01-06 08:00']],  // it was yesterday, which nobody sees
+    [[5, 23, 50], NEXT, 8, [6, 0, 10], NEXT, ['tomorrow 2027-01-07 08:00']],
+    [[5, 20, 50], TODAY, 21.5, [6, 0, 10], null, ['today 2027-01-06 21:30']],
+    [[5, 12, 0], NEXT, 8, [5, 12, 5], null, ['tomorrow 2027-01-06 08:00']],
+  ];
+  for (const [opened, day, hour, later, again, want] of cases) {
+    at(...opened);
+    const rig = await blank();
+    if (day === NEXT || days(rig)[1]) await rig.chip(day);
+    await rig.hour(hour);
+    at(...later);
+    if (again) { await rig.tick(); await rig.chip(again); }
+    await rig.press(SEND);
+    assert.deepEqual([rig.log.said, saved(rig)], [[], want], JSON.stringify([opened, later, again]));
+    rig.leave();
+  }
+  // The day that is lit follows the date.
+  at(5, 23, 50);
+  const lit = await blank();
+  assert.deepEqual(days(lit), ['tomorrow', false]);
+  at(6, 0, 10); await lit.tick();
+  assert.deepEqual(days(lit), ['today', true]);
+  lit.leave();
+  // Left open till the hour itself has gone: said, nothing goes out, and the button is alive.
+  at(5, 23, 50);
+  const rig = await blank();
+  await rig.chip(NEXT); await rig.hour(8);
+  at(6, 9, 0);
+  await rig.press(SEND);
+  assert.deepEqual([rig.log.said, saved(rig), rig.shows], [[he.urgentPastTime], [], 'form']);
+  await rig.hour(12);
+  await rig.press(SEND);
+  assert.deepEqual([rig.log.said.length, saved(rig), rig.shows], [1, ['today 2027-01-06 12:00'], 'home']);
   rig.leave();
 });
 

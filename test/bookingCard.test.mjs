@@ -419,8 +419,8 @@ test('the screens of a blocked account: the strip in place of the home list and 
   assert.match(home, /\{!blocked && <View style=\{\{ zIndex: 999, elevation: 999 \}\}>/, 'the search');
   for (const open of ['postJobOpen', '!!booking', '!!profile', '!!chatWith', 'quickRebookOpen']) assert.ok(home.includes(`visible={${open} && !blocked}`), open);
   assert.match(profile, /<\/>\)\}\s*\{blocked && <BlockedStrip \/>\}\s*\{!bookingsOnly && \(<>/, 'over "my bookings" too');
-  assert.match(profile, /\{blocked \? <BlockedStrip onOpen=\{\(\) => setChatOpen\(false\)\} \/> : <View style=\{\[s\.chatInputRow/);
-  assert.match(read('app/messages.tsx'), /\) : blocked \? <BlockedStrip onOpen=\{onClose\} \/> : \(\s*<View style=\{cs\.inputRow\}>/);
+  assert.match(profile, /\{blocked \? <BlockedStrip onOpen=\{\(\) => setChatOpen\(false\)\} \/> : clientChat\.gone [^\n]* : <View style=\{\[s\.chatInputRow/);
+  assert.match(read('app/messages.tsx'), /\) : blocked \? <BlockedStrip onOpen=\{onClose\} \/> : gone [^\n]* : \(\s*<View style=\{cs\.inputRow\}>/);
   // What opens by itself on the home screen, and ends in a refusal, does not wait there for its turn.
   const calls = [];
   const set = (n) => (v) => calls.push([n, v]);
