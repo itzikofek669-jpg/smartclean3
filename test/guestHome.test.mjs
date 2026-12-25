@@ -758,6 +758,8 @@ test('map: the visitor\'s map moves once, and never after they put it somewhere'
   // The screen: every way of putting the map somewhere counts, a gesture latches, the step decides.
   const home = read('app/home.tsx');
   assert.ok(home.includes("moved: nearbyMode || !!search.trim() || !!filterCity.trim() || !!selected,"));
+  // A place that came before the map was drawn moves it once the map is there (an iPhone, 25.12.2026).
+  assert.ok(home.includes('}, [nearbyMode, userCoords, mapReady]);'));
   assert.ok(home.includes('if (step.latch) visitorMapFitted.current = true;'));
   assert.ok(home.includes('if (step.region) mapRef.current?.animateToRegion(step.region, 0);'));
   assert.ok(home.includes('if (d?.isGesture) visitorMapFitted.current = true;'));

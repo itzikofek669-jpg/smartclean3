@@ -9069,7 +9069,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         700,
       );
     }
-  }, [nearbyMode, userCoords]);
+    // Again once the map is there: a place found before it was drawn moved nothing on
+    // an iPhone, and the home stayed on a map from Cairo to Damascus (25.12.2026).
+  }, [nearbyMode, userCoords, mapReady]);
 
   const handleNearby = () => {
     if (!userCoords) {
