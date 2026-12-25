@@ -21,8 +21,53 @@ export interface BookingSlot {
 /** Hours to assume when a booking does not say how long it runs. */
 export const DEFAULT_BOOKING_HOURS = 2;
 
+let ilClock: Intl.DateTimeFormat | undefined;
+
 /**
- * Parse the stored date + time into a real local Date, or null if unusable.
+ * What Israel's clocks show at an instant: year, month (1-12), day, hour, minute.
+ * The device's own where Intl cannot say. One formatter for good: building one
+ * is the dear part, and a list asks this of every booking it draws.
+ */
+function israelFields(d: Date): number[] {
+  try {
+    ilClock ??= new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Jerusalem', hourCycle: 'h23',
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    });
+    const parts = ilClock.formatToParts(d);
+    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+    const il = [get('year'), get('month'), get('day'), get('hour') % 24, get('minute')];
+    if (il.every(Number.isFinite)) return il;
+  } catch {
+    // The device's clock, as before.
+  }
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()];
+}
+
+const instants = new Map<number, number>();
+
+/**
+ * When Israel's clocks show a day and an hour (`wall`: the two as Date.UTC reads
+ * them), in ms: three hours before in summer, two in winter.
+ *
+ * The hour they show twice, on the night they go back, is the first of the two,
+ * and the one they skip, on the night they go forward, an hour later — as a
+ * phone in Israel reads them. lib/urgentRequest has the same: neither may import
+ * the other, for the server's tests run both under plain Node (25.12.2026).
+ */
+export function israelInstant(wall: number): number {
+  const known = instants.get(wall);
+  if (known !== undefined) return known;
+  const summer = wall - 3 * 3600000;
+  const [y, mo, d, h, mi] = israelFields(new Date(summer));
+  const at = Date.UTC(y, mo - 1, d, h, mi) === wall ? summer : wall - 2 * 3600000;
+  if (instants.size > 2000) instants.clear();
+  instants.set(wall, at);
+  return at;
+}
+
+/**
+ * The stored date + time as Date.UTC reads them, or null if unusable.
  *
  * The regexes check shape, not range, and that distinction is the whole bug
  * this function exists to prevent: '24:30' matches `HH:mm` perfectly, and
@@ -36,19 +81,31 @@ export const DEFAULT_BOOKING_HOURS = 2;
  * the input was not a real instant and the caller gets null — which surfaces
  * as 'bad-slot' and gets logged, instead of landing quietly on another day.
  */
-export function startDateOf(b: BookingSlot): Date | null {
+function wallOf(b: BookingSlot): number | null {
   const date = String(b?.bookingDate || '').trim();
   const time = String(b?.startTime || '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{1,2}:\d{2}$/.test(time)) return null;
   const [y, mo, d] = date.split('-').map(Number);
   const [h, mi] = time.split(':').map(Number);
-  const dt = new Date(y, mo - 1, d, h, mi, 0, 0);
-  if (isNaN(dt.getTime())) return null;
+  const dt = new Date(Date.UTC(y, mo - 1, d, h, mi));
   if (
-    dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d
-    || dt.getHours() !== h || dt.getMinutes() !== mi
+    dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d
+    || dt.getUTCHours() !== h || dt.getUTCMinutes() !== mi
   ) return null;
-  return dt;
+  return dt.getTime();
+}
+
+/**
+ * When the booking starts, or null when its date and time cannot be read.
+ *
+ * They are Israel's, on any phone: read on the phone's own clock, a cleaning at
+ * 10:00 went into the calendar of one set to New York seven hours late, and its
+ * hours were published so (25.12.2026). An instant, so: its own getHours() is
+ * the device's — for the hour in Israel, israelWall.
+ */
+export function startDateOf(b: BookingSlot): Date | null {
+  const wall = wallOf(b);
+  return wall === null ? null : new Date(israelInstant(wall));
 }
 
 /**
@@ -64,22 +121,21 @@ export function bookingHours(b: BookingSlot): number {
 
 /** The end of the booking, or null when the start or the length could not be read. */
 export function endDateOf(b: BookingSlot): Date | null {
-  const start = startDateOf(b);
-  if (!start) return null;
+  const start = wallOf(b);
+  if (start === null) return null;
   // Wall-clock hours, not absolute milliseconds.
   //
   // A two-hour job starting 01:00 on the night the clocks go back was written
   // as 01:00–02:00 rather than 01:00–03:00, because that stretch of wall clock
   // really does contain three hours of elapsed time. The window came out one
   // hour short and the last hour was bookable by somebody else. One hour a
-  // year, Israel included. setHours moves the calendar field and lets the
-  // runtime resolve the offset for the resulting instant.
+  // year, Israel included. So the hours are added to the clock's hour, and only
+  // then is it asked when that is.
   //
-  // In minutes, because setHours truncates: a 2.5-hour job ended at 12:00 rather
-  // than 12:30 and a half-hour one had no length at all — short calendar events
-  // and short busy windows. setMinutes resolves the wall clock the same way.
-  const end = new Date(start.getTime());
-  end.setMinutes(end.getMinutes() + Math.round(bookingHours(b) * 60));
+  // In minutes: whole hours ended a 2.5-hour job at 12:00 rather than 12:30 and
+  // gave a half-hour one no length at all — short calendar events and short busy
+  // windows.
+  const end = new Date(israelInstant(start + Math.round(bookingHours(b) * 60) * 60000));
   // 1e308 hours are a number, and no date (24.12.2026).
   return isNaN(end.getTime()) ? null : end;
 }
@@ -513,8 +569,8 @@ let lastWall: { t: number; at: Readonly<{ date: string; min: number }> } | null 
  * only where Intl cannot say (as lib/urgentRequest israelNow).
  *
  * The last instant's answer is kept: a screen asks about one `now` for every
- * booking it holds, several times each, and Intl builds a formatter per call —
- * 1,414 of them for the banner over 300 bookings, every minute (23.12.2026).
+ * booking it holds, several times each — 1,414 for the banner over 300 bookings,
+ * every minute (23.12.2026).
  */
 export function israelWall(d: Date): Readonly<{ date: string; min: number }> {
   const t = d.getTime();
@@ -524,18 +580,7 @@ export function israelWall(d: Date): Readonly<{ date: string; min: number }> {
 }
 
 function readWall(d: Date): { date: string; min: number } {
-  let v = [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()];
-  try {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone: 'Asia/Jerusalem', hourCycle: 'h23',
-      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-    }).formatToParts(d);
-    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
-    const il = [get('year'), get('month'), get('day'), get('hour') % 24, get('minute')];
-    if (il.every(Number.isFinite)) v = il;
-  } catch {
-    // The device's clock, as before.
-  }
+  const v = israelFields(d);
   const pad = (n: number) => String(n).padStart(2, '0');
   return { date: `${v[0]}-${pad(v[1])}-${pad(v[2])}`, min: v[3] * 60 + v[4] };
 }

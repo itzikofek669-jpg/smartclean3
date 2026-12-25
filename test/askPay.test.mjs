@@ -14,6 +14,7 @@ import * as payWays from '../.tsbuild/payWays.mjs';
 import * as within from '../.tsbuild/within.mjs';
 import { settleWords, SETTLE_LANGS } from '../.tsbuild/settleWords.mjs';
 import { liveJob } from '../.tsbuild/liveJob.mjs';
+import { todayYmd } from '../.tsbuild/workDiary.mjs';
 import translations from '../.tsbuild/translations.mjs';
 import { compileTsx, h, loadLib, mount, parts } from './drawn.mjs';
 import { cut } from './miniReact.mjs';
@@ -618,8 +619,8 @@ test('a new booking\'s window, which opens by itself, waits until this one has g
   const shown = new Set();
   const rig = mount((hooks) => {
     const { useGone } = loadLib('lib/useGone.ts', { react: { __esModule: true, ...hooks } });
-    return ({ incomingBks, confirmBookingId }) => new Function('useState', 'useRef', 'useEffect', 'useGone', 'on', 'userRole', 'incomingBks', 'confirmBookingId', 'SHOWN_PENDING', 'setPendingConfirmBooking', 'setActiveTab', 'fetchBookingDetails', 'logError', code)(
-      hooks.useState, hooks.useRef, hooks.useEffect, useGone, on, 'cleaner', incomingBks, confirmBookingId, shown, (b) => { if (typeof b === 'object') opened.push(b.id); }, () => {}, assert.fail, assert.fail,
+    return ({ incomingBks, confirmBookingId }) => new Function('useState', 'useRef', 'useEffect', 'useGone', 'on', 'userRole', 'incomingBks', 'confirmBookingId', 'SHOWN_PENDING', 'setPendingConfirmBooking', 'setActiveTab', 'fetchBookingDetails', 'logError', 'todayYmd', code)(
+      hooks.useState, hooks.useRef, hooks.useEffect, useGone, on, 'cleaner', incomingBks, confirmBookingId, shown, (b) => { if (typeof b === 'object') opened.push(b.id); }, () => {}, assert.fail, assert.fail, todayYmd,
     );
   }, { incomingBks: [], confirmBookingId: undefined });
   const asked = (id) => ({ id, status: 'pending', address: 'x', createdAt: new Date().toISOString() });

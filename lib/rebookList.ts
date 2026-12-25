@@ -8,6 +8,7 @@
 import { bookingOrigin } from './bookingOrigin';
 import { seriesIdOf } from './recurringSeries';
 import { sameTown } from './townName';
+import { israelNow } from './urgentRequest';
 
 type PastBooking = {
   id?: string; status?: string; cleanerId?: string; hiddenFromRebook?: boolean;
@@ -77,7 +78,7 @@ export function rebookableBookings<T extends PastBooking>(
   return out.slice(0, 10);
 }
 
-function localYmd(d = new Date()): string {
+function localYmd(d = israelNow()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 

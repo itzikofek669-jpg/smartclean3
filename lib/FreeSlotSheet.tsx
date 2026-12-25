@@ -15,6 +15,7 @@ import { logError } from './logError';
 import { sendOrSay } from './sendOrSay';
 import { useLanguage, useAppColors, T } from './LanguageContext';
 import { BTN } from './buttonStyles';
+import { israelNow } from './urgentRequest';
 import {
   activeFreeSlots, freeSlotDays, freeSlotProblem, suggestFreeSlot, FREE_SLOT_MAX, hhmm, type FreeSlot,
 } from './freeSlots';
@@ -74,9 +75,9 @@ export default function FreeSlotSheet({ visible, onClose, uid, mine }: {
   const tt = t as any;
   const C = useAppColors();
   const insets = useSafeAreaInsets();
-  const now = new Date();
+  const now = israelNow();
   const active = useMemo(
-    () => activeFreeSlots(mine?.freeSlots, mine?.busySlots, mine?.pendingSlots, new Date()),
+    () => activeFreeSlots(mine?.freeSlots, mine?.busySlots, mine?.pendingSlots, israelNow()),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [mine?.freeSlots, mine?.busySlots, mine?.pendingSlots, visible],
   );
@@ -113,7 +114,7 @@ export default function FreeSlotSheet({ visible, onClose, uid, mine }: {
       createdAt: editing.createdAt || new Date().toISOString(),
     };
     const others = active.filter((f) => f.id !== slot.id);
-    const problem = freeSlotProblem(slot, others, mine?.busySlots, mine?.pendingSlots, new Date(),
+    const problem = freeSlotProblem(slot, others, mine?.busySlots, mine?.pendingSlots, israelNow(),
       { availability: mine?.availability, availabilitySet: mine?.availabilitySet });
     if (problem) { setError(problemText[problem]); return; }
     setSaving(true);
@@ -173,7 +174,7 @@ export default function FreeSlotSheet({ visible, onClose, uid, mine }: {
         key={`empty${n}`}
         accessibilityRole="button"
         disabled={n !== active.length}
-        onPress={() => { setError(''); setDraft({ id: '', ...defaultDraft(new Date(), mine) }); }}
+        onPress={() => { setError(''); setDraft({ id: '', ...defaultDraft(israelNow(), mine) }); }}
         style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 10, borderRadius: 12, borderWidth: 1.5, borderStyle: 'dashed', borderColor: isOpen ? FREE_TEAL : C.blueBorder, opacity: n === active.length ? 1 : 0.5 }}
       >
         <T style={{ fontSize: 12, fontWeight: '900', color: C.textSub, backgroundColor: C.grayBg, borderRadius: 10, paddingHorizontal: 7, overflow: 'hidden' }}>{n + 1}</T>

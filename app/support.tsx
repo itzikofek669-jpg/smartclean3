@@ -17,6 +17,7 @@ import { db, auth } from '../lib/firebase';
 import { resolveRole } from '../lib/resolveRole';
 import { logError } from '../lib/logError';
 import { bookingAmount, closedAsDone, countsAsDoneWork, didNotHappen } from '../lib/bookingAmount';
+import { todayYmd } from '../lib/workDiary';
 import { settleWords } from '../lib/settleWords';
 import { shapeJob } from '../lib/docShape';
 import { topInset } from '../lib/topInset';
@@ -727,8 +728,7 @@ function getCleanerResponse(msg: string, userName: string, allBookings: any[]): 
   // Done as her profile counts it (lib/bookingAmount countsAsDoneWork): a job of
   // yesterday nobody closed is in her earnings there, and was missing here. Such a
   // job is not one still ahead, so it is not among the approved as well.
-  const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const today = todayYmd();
   const work      = allBookings.filter(b => countsAsDoneWork(b, today));
   const confirmed = allBookings.filter(b => b.status === 'confirmed' && !didNotHappen(b) && !countsAsDoneWork(b, today)).length;
   const done      = work.length;

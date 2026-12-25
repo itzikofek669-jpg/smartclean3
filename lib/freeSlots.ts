@@ -19,6 +19,7 @@
 import { addDays, todayYmd } from './workDiary';
 import { busyWindowsOn, workingHoursVerdict } from './cleanerTraits';
 import { DEFAULT_BOOKING_HOURS } from './bookingSlot';
+import { israelNow } from './urgentRequest';
 
 /** How many windows she may have open at once. */
 export const FREE_SLOT_MAX = 2;
@@ -44,6 +45,7 @@ interface HeldSlot { date?: unknown; s?: unknown; e?: unknown }
 
 const DATE_RE = /^20\d{2}-[01]\d-[0-3]\d$/;
 
+// `now` here and below is Israel's clock (israelNow), as the days and hours are.
 const minutesNow = (now: Date) => now.getHours() * 60 + now.getMinutes();
 
 /** A stored window that can be read at all. */
@@ -57,7 +59,7 @@ export function isFreeSlot(x: unknown): x is FreeSlot {
 const nextWholeHour = (now: Date) => (now.getHours() + 1) * 60;
 
 /** No whole hour of it is left to book. */
-export function freeSlotOver(f: FreeSlot, now: Date = new Date()): boolean {
+export function freeSlotOver(f: FreeSlot, now: Date = israelNow()): boolean {
   const today = todayYmd(now);
   return f.date < today || (f.date === today && Math.max(f.s, nextWholeHour(now)) >= f.e);
 }
@@ -80,7 +82,7 @@ export function activeFreeSlots(
   stored: unknown,
   busy: unknown,
   pending: unknown,
-  now: Date = new Date(),
+  now: Date = israelNow(),
 ): FreeSlot[] {
   const held = [
     ...(Array.isArray(busy) ? busy : []),
@@ -98,7 +100,7 @@ export function activeFreeSlots(
 }
 
 /** The days she may offer, today first. */
-export function freeSlotDays(now: Date = new Date()): string[] {
+export function freeSlotDays(now: Date = israelNow()): string[] {
   const today = todayYmd(now);
   return Array.from({ length: FREE_SLOT_DAYS }, (_, i) => addDays(today, i));
 }
@@ -117,7 +119,7 @@ export function freeSlotProblem(
   others: readonly FreeSlot[],
   busy: unknown,
   pending: unknown,
-  now: Date = new Date(),
+  now: Date = israelNow(),
   hours: FreeSlotHours = {},
 ): 'full' | 'day' | 'time' | 'past' | 'overlap' | 'busy' | 'dayOff' | 'offHours' | null {
   if (others.length >= FREE_SLOT_MAX) return 'full';
@@ -143,7 +145,7 @@ export function freeSlotProblem(
  * her hours were, so a cleaner who works 8–18 was refused her own default at
  * 16:00 in every language (audit 22.11.2026).
  */
-export function suggestFreeSlot(now: Date = new Date(), hours: FreeSlotHours = {}): { date: string; s: number; e: number } {
+export function suggestFreeSlot(now: Date = israelNow(), hours: FreeSlotHours = {}): { date: string; s: number; e: number } {
   const days = freeSlotDays(now);
   const set = hours.availabilitySet === true;
   for (const date of days) {
@@ -199,7 +201,7 @@ const HOLDING = ['pending', 'confirmed', 'onway', 'active'];
  * still leaves him without one; one he put back up and then cancelled or
  * replaced himself means he gave those hours up.
  */
-export function cancelledOnClient(bookings: unknown, now: Date = new Date()): CancelledWindow[] {
+export function cancelledOnClient(bookings: unknown, now: Date = israelNow()): CancelledWindow[] {
   const list = (Array.isArray(bookings) ? bookings : []).filter((b) => !!b && typeof b === 'object') as ClientBooking[];
   const held = list
     .filter((b) => HOLDING.includes(String(b.status)) && !!b.cleanerId)

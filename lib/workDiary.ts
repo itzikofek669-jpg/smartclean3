@@ -22,6 +22,7 @@
  */
 import { busySlotOf } from './bookingActions';
 import { bookingAmount } from './bookingAmount';
+import { israelNow } from './urgentRequest';
 
 export type DiaryRepeat = 'once' | 'weekly' | 'biweekly';
 
@@ -117,8 +118,8 @@ export function prunedSkip(skip: readonly string[] | null | undefined, today: st
   return [...out].sort().slice(-DIARY_LIMITS.skip);
 }
 
-/** Today as YYYY-MM-DD on the device's own calendar. */
-export function todayYmd(now: Date = new Date()): string {
+/** Today in Israel as YYYY-MM-DD; with `now` given, by its own local fields (lib/urgentRequest israelNow). */
+export function todayYmd(now: Date = israelNow()): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
@@ -247,11 +248,12 @@ export function diaryBusySlots(
  * follow it — for the one line above her active bookings (20.12.2026): a block
  * that repeats is easy to forget, and all that time no client can book her.
  * `days` counts today, so a weekday's name is never two different dates. A
- * block already over today is not ahead. Null when there is none.
+ * block already over today is not ahead. Null when there is none. `now` is
+ * Israel's clock (israelNow), as the hours themselves are.
  */
 export function blocksAhead(
   entries: readonly (DiaryEntry | null | undefined)[],
-  now: Date = new Date(),
+  now: Date = israelNow(),
   days: number = 7,
 ): { next: DiaryVisit; more: number } | null {
   const today = todayYmd(now);

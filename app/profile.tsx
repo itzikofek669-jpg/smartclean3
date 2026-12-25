@@ -74,7 +74,7 @@ import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/Languag
 import { bookingTabs, unansweredPast } from '../lib/bookingTabs';
 import { urgentForHer, type HerPlaces } from '../lib/urgentForHer';
 import { useTownsFound } from '../lib/useTownsFound';
-import { underWayNow, notOverYet, dayNotYet, pressedEarly, stampEarly, canRateNow, jobOver } from '../lib/bookingSlot';
+import { underWayNow, notOverYet, dayNotYet, pressedEarly, stampEarly, canRateNow, jobOver, startDateOf } from '../lib/bookingSlot';
 import { formatJobDate } from '../lib/jobUtils';
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
@@ -120,7 +120,8 @@ import { firstError, validateName, validatePhone, validatePrice, validateAge, va
 import { trNow, isRtlNow, trLang } from '../lib/trNow';
 import { serviceLinesFor } from '../lib/serviceLines';
 import { claimPhone, releasePhone } from '../lib/accountChecks';
-import { isUrgentRequestLive, isUrgentRequestExpired, releasedByMe, urgentBookingId } from '../lib/urgentRequest';
+import { isUrgentRequestLive, isUrgentRequestExpired, israelNow, releasedByMe, urgentBookingId } from '../lib/urgentRequest';
+import { todayYmd } from '../lib/workDiary';
 import { rejectionUpdate, occupiesCleanerTime, awaitsMyApproval, rejectionReleasesToBoard, busyFieldsOf, isBoardJobOfferable, requestsItDeclines } from '../lib/bookingActions';
 import { cityFromAddress } from '../lib/cityFromAddress';
 import { homeAddress, homeTown } from '../lib/homeTown';
@@ -501,6 +502,10 @@ function dateOnly(value: string): Date {
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(value);
 }
 
+/** The day a booking is on; one with no date is under the day it was made. */
+const dayOfBooking = (b: { bookingDate?: string; createdAt?: string }): Date =>
+  (b.bookingDate ? dateOnly(b.bookingDate) : new Date(b.createdAt ?? ''));
+
 function formatDate(iso: string, lang = 'he') {
   const d = dateOnly(iso);
   return d.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\u200F/g, '');
@@ -524,9 +529,10 @@ function durationText(totalMins: number): string {
 }
 
 // ─── Main Screen ──────────────────────────────────────────────────────────────
-/** Has this date and time (local, YYYY-MM-DD and HH:MM) already gone by? */
+/** Has this date and time (Israel's, YYYY-MM-DD and HH:MM) already gone by? */
 function slotIsPast(date: string, time: string): boolean {
-  return new Date(`${date}T${time}`).getTime() <= Date.now();
+  const start = startDateOf({ bookingDate: date, startTime: time });
+  return !!start && start.getTime() <= Date.now();
 }
 
 export default function ProfileScreen() {
@@ -745,7 +751,7 @@ export default function ProfileScreen() {
   const heldNewRef = useRef(new Set<string>());
   useEffect(() => {
     if (!userRole || userRole !== 'cleaner') return;
-    const todayStr = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; })();
+    const todayStr = todayYmd();
     const nowMs = Date.now();
     const pendingBks = incomingBks.filter((b: any) => b.status === 'pending' && (!b.bookingDate || b.bookingDate >= todayStr));
     // מסמנים את כל הממתינות כ"הוצגו" כדי שלא יקפצו שוב; קופצים אוטומטית רק להזמנה חדשה ממש (נוצרה ב-5 הדקות האחרונות)
@@ -2451,7 +2457,7 @@ export default function ProfileScreen() {
   // was agreed — jobs closed before 7.11.2026 recorded "₪1" for a few minutes.
   // Only work that happened (lib/bookingAmount countsAsDoneWork) — not a
   // request nobody answered, not one still ahead.
-  const todayStr    = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+  const todayStr    = todayYmd();
   const isWork      = (b: any) => countsAsDoneWork(b, todayStr);
   const totalSpent  = bookings.filter(isWork).reduce((sum, b) => sum + bookingAmount(b), 0);
   // מה שנגבה בפועל כשהשעות השתנו, כמו באתר ובסיכום העסקי.
@@ -2467,12 +2473,12 @@ export default function ProfileScreen() {
   const DAYS_LABELS = [t.availSun, t.availMon, t.availTue, t.availWed, t.availThu, t.availFri, t.availSat];
 
   // Business dashboard stats
-  const nowDate = new Date();
+  const nowDate = israelNow();
   // הזמנה שתאריכה עבר נחשבת כהושלמה (גם אם התשלום לא אושר) — למעט מבוטלות
   const isPastBooking = (b: any) => {
     if (!b.bookingDate) return false;
     const d = dateOnly(b.bookingDate); d.setHours(0, 0, 0, 0);
-    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const today = israelNow(); today.setHours(0, 0, 0, 0);
     return d < today;
   };
   // Still being cleaned past midnight (lib/bookingSlot underWayNow): under
@@ -2502,7 +2508,9 @@ export default function ProfileScreen() {
 
   // Weekly schedule
   const weekStart = (() => { const d = new Date(nowDate); d.setDate(d.getDate() - d.getDay()); d.setHours(0,0,0,0); return d; })();
-  const weekBookings = incomingBks.filter(b => { if (b.status === 'cancelled' || b.status === 'expired') return false; const d = new Date(b.bookingDate || b.createdAt); return d >= weekStart && d < new Date(weekStart.getTime() + 7*24*60*60*1000); });
+  // The calendar's next Sunday, not seven times 24 hours: the clocks change on a night in between.
+  const weekEnd = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + 7);
+  const weekBookings = incomingBks.filter(b => { if (b.status === 'cancelled' || b.status === 'expired') return false; const d = dayOfBooking(b); return d >= weekStart && d < weekEnd; });
 
   // Bar chart — last 6 months earnings
   const last6Months = Array.from({ length: 6 }, (_, i) => {
@@ -4063,7 +4071,7 @@ export default function ProfileScreen() {
                     {/* תאריך + שעה */}
                     <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <T style={{ fontSize: 15, fontWeight: '700', color: C.textDark }}>
-                        {b.bookingDate ? new Date(b.bookingDate).toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { weekday: 'long', day: '2-digit', month: '2-digit', year: '2-digit' }).replace(/\u200F/g, '') : b.bookingDate}
+                        {b.bookingDate ? dateOnly(b.bookingDate).toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { weekday: 'long', day: '2-digit', month: '2-digit', year: '2-digit' }).replace(/\u200F/g, '') : b.bookingDate}
                       </T>
                       {b.startTime ? <T style={{ fontSize: 15, fontWeight: '700', color: C.textDark }}>{b.startTime}</T> : null}
                     </View>
@@ -4263,7 +4271,7 @@ export default function ProfileScreen() {
                 {waitRows.map(w => (
                   <View key={w.id} style={[s.bookingCard, { borderEndWidth: 4, borderEndColor: '#7C3AED', borderRadius: 16, padding: 14, gap: 10, backgroundColor: '#F5F3FF', borderColor: '#DDD6FE' }]}>
                     <View>
-                      <T style={{ fontSize: 15, fontWeight: '900', color: '#5B21B6', textAlign: 'right' }}>{urgentWaitTitle(w, new Date(nowMs), t as any)}</T>
+                      <T style={{ fontSize: 15, fontWeight: '900', color: '#5B21B6', textAlign: 'right' }}>{urgentWaitTitle(w, israelNow(new Date(nowMs)), t as any)}</T>
                       <T style={{ fontSize: 12, fontWeight: '600', color: '#6D28D9', textAlign: 'right', marginTop: 1 }}>{(t as any).whenUrgentWaitSub ?? 'הבקשה ממתינה לאישור נותן שירות'}</T>
                     </View>
                     <View style={[cardActions, { justifyContent: 'flex-end' }]}>
@@ -4410,12 +4418,12 @@ export default function ProfileScreen() {
                     // word stored when the request was sent, so one sent at 23:30
                     // for "tomorrow" still read "tomorrow" after midnight.
                     const urgentDayLabel = (r: any) => {
-                      const ymd = (ms: number) => { const x = new Date(ms); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
-                      if (r.dateStr === ymd(nowMs)) return t.urgentToday;
+                      const nx = israelNow(new Date(nowMs));
+                      if (r.dateStr === todayYmd(nx)) return t.urgentToday;
                       // The calendar's next day, not now + 24 h: on the night the clocks
                       // go forward that was two days on (review 20.12.2026).
-                      const nx = new Date(nowMs); nx.setDate(nx.getDate() + 1);
-                      if (r.dateStr === ymd(nx.getTime())) return t.urgentTomorrow;
+                      nx.setDate(nx.getDate() + 1);
+                      if (r.dateStr === todayYmd(nx)) return t.urgentTomorrow;
                       const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(r.dateStr || ''));
                       return m ? `${m[3]}/${m[2]}` : (r.date === 'today' ? t.urgentToday : t.urgentTomorrow);
                     };
@@ -4522,7 +4530,7 @@ export default function ProfileScreen() {
                   dayDate.setDate(weekStart.getDate() + di);
                   // By the hour, as on the website: they stood in the order they were booked in (24.12.2026).
                   const dayBks = weekBookings.filter(b => {
-                    const bd = new Date(b.bookingDate || b.createdAt);
+                    const bd = dayOfBooking(b);
                     return bd.getDate() === dayDate.getDate() && bd.getMonth() === dayDate.getMonth();
                   }).sort((a, b) => String(a.startTime ?? '').localeCompare(String(b.startTime ?? '')));
                   const isToday = dayDate.toDateString() === nowDate.toDateString();

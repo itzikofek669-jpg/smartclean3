@@ -13,6 +13,7 @@ import { readBookingMoves, extractPushData } from '../.tsbuild/calendarPush.mjs'
 import translations from '../.tsbuild/translations.mjs';
 import { phone, start, wake, settled, load, delivered, clock } from './calendarPhone.mjs';
 import { cut } from './miniReact.mjs';
+import { onEveryClock } from './clocks.mjs';
 
 const ADDR = 'הרצל 5, חריש';
 const TITLE = 'ניקיון משרדים + ניקוי חדר מדרגות — יצחק';
@@ -48,6 +49,24 @@ const eachOnce = (p, rows, say) => {
   for (const e of p.events.values()) assert.deepEqual([e.location, e.alarms.map((a) => a.relativeOffset)], [ADDR, [-60]], say);
 };
 const others = (p, ids) => ids.map((id) => ({ ...p.events.get(id) }));
+
+// 25.12.2026: on a phone set to New York the event of a cleaning of 12:00 stood at
+// 19:00 in Israel. One written so is put right by itself, once, at the next opening.
+test('the event is at the hour in Israel, on a phone set to any clock; one that is not is put right once', () => onEveryClock(async (tz) => {
+  const wants = series().map((r) => Date.parse(`${r.bookingDate}T10:00:00Z`));   // 12:00 in winter
+  const starts = (p) => [...p.events.values()].map((e) => e.start).sort((a, b) => a - b);
+  const p = phone();
+  await start(p, 'C', o).listen().hear(series());
+  assert.deepEqual(starts(p), wants, tz);
+  // As the version of before left it: by the phone's own clock.
+  const q = phone();
+  from259(q, 'C', series());
+  await start(q, 'C', o).listen().hear(series());
+  assert.deepEqual([starts(q), q.events.size], [wants, 4], `${tz}: the same four, on their hour`);
+  const done = q.updates.length;
+  await start(q, 'C', o).listen().hear(series());
+  assert.equal(q.updates.length, done, `${tz}: and left alone after`);
+}));
 
 for (const os of ['android', 'ios']) {
   for (const [who, uid] of [['its provider', 'P'], ['its client', 'C']]) {

@@ -22,6 +22,7 @@ import * as voiceFile from '../.tsbuild/voiceFile.mjs';
 import * as workDiary from '../.tsbuild/workDiary.mjs';
 import * as retention from '../.tsbuild/retention.mjs';
 import * as freeSlots from '../.tsbuild/freeSlots.mjs';
+import * as urgentRequest from '../.tsbuild/urgentRequest.mjs';
 import * as docShape from '../.tsbuild/docShape.mjs';
 import * as rooms from '../.tsbuild/rooms.mjs';
 import * as settleWords from '../.tsbuild/settleWords.mjs';
@@ -862,7 +863,7 @@ function diary(users = {}) {
       '../lib/HeaderButton': { __esModule: true, default: 'HeaderButton' }, '../lib/DirTextInput': { __esModule: true, default: 'TextInput' }, '../lib/logError': { logError() {} },
       '../lib/listLoad': listLoad, '../lib/ListNotLoaded': { ListNotLoaded: 'ListNotLoaded' }, '../lib/sendOrSay': sendOrSay(Alert),
       '../lib/LanguageContext': { T: 'T', useLanguage: () => ({ t: he, lang: 'he', textScale: 1 }), useAppColors: () => colors }, '../lib/trNow': { trNow, trLang: () => 'he' },
-      '../lib/jobUtils': { formatJobDate: (x) => x }, '../lib/useNow': { useNow: () => Date.now() }, '../lib/workDiary': workDiary, '../lib/retention': retention, '../lib/freeSlots': freeSlots, '../lib/docShape': docShape,
+      '../lib/jobUtils': { formatJobDate: (x) => x }, '../lib/useNow': { useNow: () => Date.now() }, '../lib/workDiary': workDiary, '../lib/urgentRequest': urgentRequest, '../lib/retention': retention, '../lib/freeSlots': freeSlots, '../lib/docShape': docShape,
       '../lib/settleWords': settleWords, '../lib/topInset': { topInset: () => 0 }, '../lib/rooms': rooms, '../lib/FreeSlotSheet': {}, '../lib/buttonStyles': { BTN: {} },
     }).default;
   }, {});
@@ -905,7 +906,7 @@ function bookingsTabs(isCleaner, urgentWaits = [], opened = []) {
     ...hooks, ...d.firestore, db: {}, uid: 'me', isCleaner, listWatch: listLoad.listWatch, shapeJob: (x) => x, replacedByEdit: () => false, logError() {},
     withBookingDetails: async (x) => { details.push(x.length); return x; }, migrateOpenJobDetails: async () => {}, healJobTown: async () => {}, needsPhoneBackfill: () => false,
     bookingTabs: (all) => ({ active: all.filter((b) => b.status !== 'done'), history: all.filter((b) => b.status === 'done') }), pastAndOver: () => false, unansweredPast: () => false,
-    bookingsTab: 'active', setBookingsTab() {}, collapseSeries: (x) => ({ shown: x, strips: new Map() }), urgentWaits, urgentWaitTitle: (w) => `דחוף ${w.startTime}`, nowMs: Date.now(), cardActions: {}, cardBtn: (label, onPress) => ({ type: 'CardBtn', props: { label, onPress } }), openUrgentWait: (id) => opened.push(id), jumpToBookings() {}, showWanted() {}, setActiveBookingDetail() {}, renderBookingCard: (b) => ({ type: 'Card', props: { id: b.id } }),
+    bookingsTab: 'active', setBookingsTab() {}, collapseSeries: (x) => ({ shown: x, strips: new Map() }), urgentWaits, urgentWaitTitle: (w) => `דחוף ${w.startTime}`, israelNow: urgentRequest.israelNow, nowMs: Date.now(), cardActions: {}, cardBtn: (label, onPress) => ({ type: 'CardBtn', props: { label, onPress } }), openUrgentWait: (id) => opened.push(id), jumpToBookings() {}, showWanted() {}, setActiveBookingDetail() {}, renderBookingCard: (b) => ({ type: 'Card', props: { id: b.id } }),
     ...Object.fromEntries(['View', 'T', 'TouchableOpacity', 'ActivityIndicator', 'ListNotLoaded', 'BlockedHoursLine'].map((k) => [k, k])), React: { Fragment: 'Fragment' }, s: styles(), t: he, C: colors, openBookingId: '',
   }), {});
   return Object.assign(rig, lists(d), { d, details });
@@ -1036,7 +1037,7 @@ test('free hours: said once, the button off until it is saved', async (ctx) => {
   const rig = mount((hooks) => loadLib('lib/FreeSlotSheet.tsx', {
     react: { __esModule: true, default: {}, ...hooks, useMemo: (f) => f() }, 'react-native': parts({ Alert }), 'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
     'firebase/firestore': d.firestore, './firebase': signedIn, './HeaderButton': { __esModule: true, default: 'HeaderButton' }, './trNow': { isRtlNow: () => true }, './logError': { logError() {} }, './sendOrSay': sendOrSay(Alert),
-    './LanguageContext': { T: 'T', useLanguage: () => ({ t: he }), useAppColors: () => colors }, './buttonStyles': { BTN: {} }, './freeSlots': freeSlots,
+    './LanguageContext': { T: 'T', useLanguage: () => ({ t: he }), useAppColors: () => colors }, './buttonStyles': { BTN: {} }, './freeSlots': freeSlots, './urgentRequest': urgentRequest,
   }).default, { visible: true, onClose() {}, uid: 'me', mine: null });
   const publish = he.freePublish.replace('{n}', '1');
   const go = d.hold();

@@ -14,6 +14,7 @@
 import { bookingAmount, countsAsDoneWork } from './bookingAmount';
 import { settleWords } from './settleWords';
 import { a11yHelp } from './accessibilityStatement';
+import { israelNow } from './urgentRequest';
 
 export type BotLang = 'en' | 'ru' | 'ar' | 'fr' | 'hi' | 'uk';
 export const BOT_LANGS: BotLang[] = ['en', 'ru', 'ar', 'fr', 'hi', 'uk'];
@@ -674,7 +675,7 @@ const LIVE = ['pending', 'confirmed', 'onway', 'active'];
  */
 export function pickRelevantBooking<B extends { status?: string; bookingDate?: string; date?: string; startTime?: string }>(
   bookings: B[] | null | undefined,
-  now: Date = new Date(),
+  now: Date = israelNow(),
 ): B | null {
   const pad = (n: number) => String(n).padStart(2, '0');
   const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
@@ -753,7 +754,7 @@ function replyFor(input: string, ctx: I18nBotCtx, lang: BotLang): I18nBotResp {
       case 'myBookings': {
         // Today and on, not a job from last month nobody closed: the oldest live
         // booking came first and was shown as her next job (audit 22.11.2026).
-        const now0 = new Date();
+        const now0 = israelNow();
         const todayStr = `${now0.getFullYear()}-${String(now0.getMonth() + 1).padStart(2, '0')}-${String(now0.getDate()).padStart(2, '0')}`;
         const upcoming = mine.filter((b) => LIVE.includes(b.status) && (!dateOf(b) || dateOf(b) >= todayStr))
           .sort((a, b) => `${dateOf(a)} ${a.startTime || ''}`.localeCompare(`${dateOf(b)} ${b.startTime || ''}`));
@@ -766,9 +767,9 @@ function replyFor(input: string, ctx: I18nBotCtx, lang: BotLang): I18nBotResp {
         };
       }
       case 'earnings': {
-        // This month on the device's calendar: toISOString is UTC, which in
-        // Israel still said last month until 02:00–03:00 on the 1st.
-        const nowM = new Date();
+        // This month on Israel's calendar: toISOString is UTC, which still said
+        // last month until 02:00–03:00 there on the 1st.
+        const nowM = israelNow();
         const ym = `${nowM.getFullYear()}-${String(nowM.getMonth() + 1).padStart(2, '0')}`;
         const today = `${ym}-${String(nowM.getDate()).padStart(2, '0')}`;
         // Done as her profile counts it: a job of yesterday nobody closed is in her

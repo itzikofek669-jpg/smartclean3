@@ -1,6 +1,7 @@
 import { arrayUnion, deleteField, doc, updateDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { logError } from './logError';
+import { startDateOf } from './bookingSlot';
 
 /**
  * הזמנה שבוטלה לא תשאיר את הבקשה הדחופה שממנה נולדה נעולה.
@@ -32,9 +33,7 @@ export async function releaseUrgentRequest(
   // expiresAt נקבע לשעתיים מרגע *היצירה*. בקשה שנוצרה ב-09:00 למחר ב-10:00 פגה
   // כבר ב-11:00 היום, ולכן החזרתה ל-open מחר בבוקר החזירה כרטיס פג — וכל לוח
   // מסנן אותו החוצה מיד. השחרור עבד על הנייר ולא הופיע אצל אף מנקה.
-  const slot = booking?.bookingDate && booking?.startTime
-    ? new Date(`${booking.bookingDate}T${booking.startTime}`)
-    : null;
+  const slot = startDateOf(booking);
   // A cleaner may only ever put a request BACK. Cancelling belongs to the
   // owner: anyone can become the holder by claiming, so letting a holder cancel
   // meant two legal writes emptied the whole board. A request whose slot has

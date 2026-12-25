@@ -19,7 +19,7 @@ import * as missed from '../.tsbuild/missedCancels.mjs';
 import { alertQueue } from '../.tsbuild/alertQueue.mjs';
 import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
 import { bookingOrigin, canRepost } from '../.tsbuild/bookingOrigin.mjs';
-import { declinedByCleaner } from '../.tsbuild/bookingActions.mjs';
+import { busyFieldsOf, declinedByCleaner } from '../.tsbuild/bookingActions.mjs';
 import { isRecurring } from '../.tsbuild/recurringSeries.mjs';
 import { jobTotal } from '../.tsbuild/bookingAmount.mjs';
 import { stripEmoji } from '../.tsbuild/jobUtils.mjs';
@@ -29,6 +29,7 @@ import * as statusChange from '../.tsbuild/statusChange.mjs';
 import translations from '../.tsbuild/translations.mjs';
 import { bookingRoute } from '../.tsbuild/pushRoute.mjs';
 import { cut, miniReact } from './miniReact.mjs';
+import { onEveryClock } from './clocks.mjs';
 import { elements, loadLib, mount, parts, screenPart, wordsOf } from './drawn.mjs';
 
 const APP = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
@@ -265,7 +266,7 @@ function clientHome({ kept = {}, held = [] } = {}) {
     uid: 'c1', SecureStore: store(kept), db: {}, collection: () => 'b', where: () => 'w', query: () => 'q', listAnswer, logError: assert.fail,
     onSnapshot: (_q, opts, ok) => { assert.deepEqual(opts, { includeMetadataChanges: true }); answer = ok; return nothing; },
     clientDocsRef: given.ref = ref([]), seenConfirmedRef: ref(new Set()), seenCancelledRef: ref(new Set()), confirmedQueueRef: ref([]), cancelledStillNewsRef: ref(null),
-    setCancelledWins: nothing, cancelledOnClient: () => [], setClientDocs: (l) => { given.docs = l; }, shapeJob, setMyOpenJobs: (l) => log.open.push(l.length), setExtensionAsks: (l) => { given.asks = l; }, pendingExtension: (b) => b.extRequest ?? null,
+    setCancelledWins: nothing, cancelledOnClient: () => [], setClientDocs: (l) => { given.docs = l; }, shapeJob, startDateOf: bookingSlot.startDateOf, setMyOpenJobs: (l) => log.open.push(l.length), setExtensionAsks: (l) => { given.asks = l; }, pendingExtension: (b) => b.extRequest ?? null,
     setMyBookings: (f) => { given.held = f(given.held); }, detailsOf: () => ({}), setBoardBack: nothing, wasAnnounced: () => false, setConfirmedPopup: popup(log.confirmed), raiseCancelled: (b) => { log.raised.push(b.id); given.raised = b; }, markCancelledSeen: (ids) => log.seen.push(...ids),
   });
   return { log, given, async hears(s) { answer(s); await later(); } };
@@ -475,7 +476,7 @@ function sending({ wait = 15, insteadOf = [], reqs = {}, line = () => {}, starts
   const ref = (v) => ({ current: v });
   const env = {
     cleaner: { id: 'p1', name: 'שרה' }, startHour: 10, bookingDate: new Date(2027, 0, 5), LOCALE_MAP: {}, lang: 'he', hours: 3, total: 240, address: 'הרצל 5, חריש', placeForCleaner: 'חריש',
-    payment: 'cash', addrPrivate: true, addrStreet: 'הרצל 5', addrFloor: '', addrApt: '', addrCity: 'חריש', recurring: 'none', serviceTypes: ['a'], rooms: 3, effectivePrice: 80, t: he, isRecurring,
+    busyFieldsOf, payment: 'cash', addrPrivate: true, addrStreet: 'הרצל 5', addrFloor: '', addrApt: '', addrCity: 'חריש', recurring: 'none', serviceTypes: ['a'], rooms: 3, effectivePrice: 80, t: he, isRecurring,
     insteadOf, trNow: (k) => k, localDateStr: '2027-01-05', selectedDateTime: new Date(Date.now() + startsIn), whyNotSaved: statusChange.whyNotSaved, notSavedText: statusChange.notSavedText,
     goneIfRefused: run(`${cut(home, 'function goneIfRefused(', '\n}\n', 'not there')} return goneIfRefused;`, {}), removeUrgentRequest: async (id) => { log.removed.push(id); },
     setTimeout: (fn, ms) => setTimeout(fn, ms === 5000 ? 5 : ms),
@@ -494,7 +495,7 @@ function sending({ wait = 15, insteadOf = [], reqs = {}, line = () => {}, starts
     sendRun: ref(0), unsentRef: ref(''), bookingLock: ref(true), unsubBookingRef: ref(null), SAVE_WAIT_MS: wait, withSlowNotice,
     setBookedDetails: set('details'), setSending: set('sending'), setShowWaiting: set('waiting'), setSaving: set('saving'), setPendingBookingId: set('id'), setShowSuccess: set('success'),
     auth: { currentUser: { uid: 'c1' } }, db: {}, getDoc: async () => ({ data: () => ({ name: 'דנה' }) }), doc: (_d, ...p) => (p.length ? { path: p.join('/'), id: p[1] } : { path: 'bookings/b1', id: 'b1' }), collection: () => 'c', addDoc: async () => {}, setDoc: async () => {},
-    writeBatch: () => ({ set() {}, commit: () => server }), awaitingState: () => 'pending', roomsField: () => ({}), ownPhone: async () => '', markHasBooked: () => {}, setAnnouncedBooking: () => {},
+    writeBatch: () => ({ set: (_r, x) => { log.set = [...(log.set ?? []), x]; }, commit: () => server }), awaitingState: () => 'pending', roomsField: () => ({}), ownPhone: async () => '', markHasBooked: () => {}, setAnnouncedBooking: () => {},
     onBookingCreated: (id, b) => { if (b) log.created.push(b.id); }, onSnapshot: () => { log.listening++; return () => {}; }, notify: async (e) => { log.notified.push(e.event); }, askToRemind: async () => {},
     logError: () => {}, Alert: { alert: (_t, m) => log.alerts.push(m) },
   };
@@ -518,6 +519,17 @@ test('run: no reception — "sending", then that it has not left; "sent" only on
   assert.deepEqual([s.log.created, s.log.notified, s.log.listening], [['b1'], ['new_booking'], 1]);
   assert.deepEqual(s.log.alerts, []);
 });
+
+// 25.12.2026: `busyFrom` was 10:00 on the phone's own clock, so a client in New York
+// held the provider's hours of 17:00–20:00 in Israel.
+test('run: the booking holds the hours it is for in Israel, sent from a phone set to any clock', () => onEveryClock(async (tz) => {
+  const s = sending();
+  await later();
+  s.ok();
+  await s.done;
+  const b = s.log.set.find((x) => x.bookingDate);
+  assert.deepEqual([b.bookingDate, b.startTime, b.hours, b.busyFrom, b.busyUntil], ['2027-01-05', '10:00', 3, '2027-01-05T08:00:00.000Z', '2027-01-05T11:00:00.000Z'], tz);
+}));
 
 test('run: refused — back to the form with what was filled; and an answer that comes after the window was closed sets no screens', async () => {
   const s = sending();

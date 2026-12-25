@@ -19,6 +19,8 @@ import url from 'node:url';
 import ts from 'typescript';
 import * as rescheduleOneOff from '../.tsbuild/rescheduleOneOff.mjs';
 import * as reschedulePick from '../.tsbuild/reschedulePick.mjs';
+import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
+import * as urgentRequest from '../.tsbuild/urgentRequest.mjs';
 import * as recurringSeries from '../.tsbuild/recurringSeries.mjs';
 import * as cleanerTraits from '../.tsbuild/cleanerTraits.mjs';
 import * as bookingAmount from '../.tsbuild/bookingAmount.mjs';
@@ -155,7 +157,7 @@ function card(b, forCleaner, { answers = [], busySlots = [], hers = { availabili
     './notify': { notify: async (p) => { sent.push(p); return answers.shift() ?? { ok: true, status: 200 }; } },
     './buttonStyles': load('lib/buttonStyles.ts', {}),
     './workDiary': workDiary, './recurringSeries': recurringSeries, './cleanerTraits': cleanerTraits,
-    './reschedulePick': reschedulePick, './rescheduleOneOff': rescheduleOneOff, './bookingAmount': bookingAmount,
+    './reschedulePick': reschedulePick, './rescheduleOneOff': rescheduleOneOff, './bookingSlot': bookingSlot, './urgentRequest': urgentRequest, './bookingAmount': bookingAmount,
     './tellApproved': { tellOffered: async (b, ...a) => { lines.push(['offered', b.id, ...a]); }, tellApproved: async (b) => { lines.push(['approved', b.id, b.bookingDate, b.startTime]); } },
     './useNow': { useNow: () => clock.now }, './useBlocked': { useBlocked: () => blocked }, './within': withinMod, './statusChange': { SAVE_WAIT_MS },
   });
@@ -517,7 +519,7 @@ test('a request to move a visit waits until the visit\'s own hour, and no longer
 
 test('OneOffMove asks the shared rule, not its own; the sheet still sends its scope', () => {
   const ui = read('lib/SeriesUI.tsx');
-  assert.match(ui, /import \{ canAskOneOffMove, canOfferHour, oneOffOpenRequest, oneOffStartMs \} from '\.\/rescheduleOneOff';/);
+  assert.match(ui, /import \{ canAskOneOffMove, canOfferHour, oneOffOpenRequest \} from '\.\/rescheduleOneOff';/);
   const body = noComments(ui.slice(ui.indexOf('export function OneOffMove('), ui.indexOf('function cancellable(')));
   assert.ok(body.length > 200);
   assert.doesNotMatch(body, /status|seriesId|recurring|Date\.now/);

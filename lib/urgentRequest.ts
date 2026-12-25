@@ -26,18 +26,53 @@
 export interface ExpirableRequest {
   /** ISO 8601. Written by both products since urgent requests existed. */
   expiresAt?: string | null;
-  /** The slot the client asked for, local time: YYYY-MM-DD and HH:MM. */
+  /** The slot the client asked for, Israel's time: YYYY-MM-DD and HH:MM. */
   dateStr?: string | null;
   startTime?: string | null;
 }
 
-/** When the requested slot starts, or null when it cannot be read. */
+let ilClock: Intl.DateTimeFormat | undefined;
+
+/** What Israel's clocks show at an instant, second included, as Date.UTC reads it; the device's own where Intl cannot say. */
+function israelShows(d: Date): number {
+  try {
+    ilClock ??= new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Jerusalem', hourCycle: 'h23',
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    });
+    const parts = ilClock.formatToParts(d);
+    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+    const at = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour') % 24, get('minute'), get('second'));
+    if (!Number.isNaN(at)) return at;
+  } catch {
+    // The device's clock, as before.
+  }
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds());
+}
+
+/**
+ * When Israel's clocks show a day and an hour (`wall`: the two as Date.UTC reads
+ * them), in ms. The same as lib/bookingSlot israelInstant, which says why it is
+ * here twice; a test holds the two alike (25.12.2026).
+ */
+export function israelInstant(wall: number): number {
+  const summer = wall - 3 * 3600000;
+  return israelShows(new Date(summer)) === wall ? summer : wall - 2 * 3600000;
+}
+
+/**
+ * When the requested slot starts, or null when it cannot be read. On Israel's
+ * clock whatever the device's is: `expiresAt` is written by it, and a request
+ * sent from a phone on India's time left the boards three and a half hours
+ * before its hour (25.12.2026).
+ */
 export function slotOf(r: ExpirableRequest | null | undefined): number | null {
   const d = typeof r?.dateStr === 'string' ? r.dateStr : '';
   const s = typeof r?.startTime === 'string' ? r.startTime : '';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !/^\d{2}:\d{2}$/.test(s)) return null;
-  const t = new Date(`${d}T${s}`).getTime();
-  return Number.isNaN(t) ? null : t;
+  const wall = Date.parse(`${d}T${s}:00Z`);
+  // 30 February rolls over to a real day of March in some engines.
+  return Number.isNaN(wall) || new Date(wall).toISOString().slice(0, 16) !== `${d}T${s}` ? null : israelInstant(wall);
 }
 
 /** Milliseconds since the epoch, or null when the value is not a real instant. */
@@ -151,7 +186,7 @@ export function urgentStartAllowed(hour: number): boolean {
  * The first hour a form may offer for an urgent cleaning today: now plus the
  * form's lead time, rounded up to the half hour, and never before 07:00.
  */
-export function urgentFirstSlot(now: Date = new Date(), leadMinutes = 0): number {
+export function urgentFirstSlot(now: Date = israelNow(), leadMinutes = 0): number {
   const mins = now.getHours() * 60 + now.getMinutes() + leadMinutes;
   return Math.max(URGENT_FIRST_START_HOUR, Math.ceil(mins / 30) * 30 / 60);
 }
@@ -164,7 +199,7 @@ export function urgentFirstSlot(now: Date = new Date(), leadMinutes = 0): number
  * there is nothing left to pick today, and the form must move to tomorrow
  * rather than offer an empty wheel or a time that will be refused.
  */
-export function urgentTodayClosed(now: Date = new Date(), leadMinutes = 0): boolean {
+export function urgentTodayClosed(now: Date = israelNow(), leadMinutes = 0): boolean {
   return urgentFirstSlot(now, leadMinutes) > URGENT_LAST_START_HOUR;
 }
 
@@ -191,7 +226,7 @@ export const URGENT_PUSH_FIRST_HOUR = 8;
 export const URGENT_PUSH_LAST_HOUR = 20;
 
 /** Is it the quiet part of the day, when an urgent request rings no phone? */
-export function urgentPushQuiet(now: Date = new Date()): boolean {
+export function urgentPushQuiet(now: Date = israelNow()): boolean {
   const h = now.getHours() + now.getMinutes() / 60;
   return !(h >= URGENT_PUSH_FIRST_HOUR && h < URGENT_PUSH_LAST_HOUR);
 }
@@ -378,17 +413,14 @@ export function urgentBookingId(requestId: string, cleanerUid: string): string {
  * quiet-hours check. The device's own clock answered it, so a phone set to
  * another time zone decided 08:30 in Israel was 06:30, never called the server
  * and rang nobody (audit 22.11.2026). The server checks Israel time as well.
+ *
+ * And for every "today", "tomorrow" and "this hour has passed" beside a job
+ * (25.12.2026): its day and hour are Israel's. Only its fields are read; as an
+ * instant it is off by the difference between the two clocks, so it is never
+ * compared with startDateOf, nor stored.
  */
 export function israelNow(d: Date = new Date()): Date {
-  try {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone: 'Asia/Jerusalem', hourCycle: 'h23',
-      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
-    }).formatToParts(d);
-    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
-    const r = new Date(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
-    return Number.isNaN(r.getTime()) ? d : r;
-  } catch {
-    return d;
-  }
+  const at = new Date(israelShows(d));
+  if (Number.isNaN(at.getTime())) return d;
+  return new Date(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate(), at.getUTCHours(), at.getUTCMinutes(), at.getUTCSeconds());
 }

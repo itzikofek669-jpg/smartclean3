@@ -59,13 +59,11 @@ const shown = (mine, job, diary = []) => keepOf(
 // bookings read for the request's day and the days beside it.
 const look = find((n) => ts.isExpressionStatement(n) && /^mine\.forEach\(/.test(n.getText())
   && n.getText().includes('skip = true'), "the urgent window's look at her bookings");
-const skips = new Function('mine', 'req', 'us', 'ue', 'occupiesCleanerTime', 'windowWithAskedHours',
+const wantsOf = compiled(find((n) => ts.isVariableDeclaration(n) && n.name.getText() === 'wants', 'the hours the request wants').initializer, 'req', 'bookingBusyWindow');
+const skips = new Function('mine', 'req', 'wants', 'occupiesCleanerTime', 'bookingBusyWindow', 'windowsOverlap', 'windowWithAskedHours',
   `let skip = false;\n${js(look.getText())}\nreturn skip;`);
-const popsUp = (mine, req) => {
-  const us = new Date(`${req.dateStr}T${req.startTime}`);
-  const ue = new Date(us.getTime() + (Number(req.hours) || 1) * 3600000);
-  return !skips(mine.map((b) => ({ id: b.id, data: () => b })), req, us, ue, occupiesCleanerTime, windowWithAskedHours);
-};
+const popsUp = (mine, req) => !skips(mine.map((b) => ({ id: b.id, data: () => b })), req, wantsOf(req, bookingBusyWindow),
+  occupiesCleanerTime, bookingBusyWindow, windowsOverlap, windowWithAskedHours);
 
 const D = '2026-12-23';
 /** Her job, 10:00–13:00, under way. */

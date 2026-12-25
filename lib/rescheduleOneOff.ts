@@ -60,8 +60,9 @@ export function isOneOff(b: OneOffLike | null | undefined): boolean {
  * each side, and no "more time" waiting on it: its length is about to change,
  * and the move would be checked against the wrong one.
  *
- * The clock is not asked here: the server reads it in Israel's time, a device
- * in its own (canAskOneOffMove, oneOffOpenRequest).
+ * The clock is not asked here, but in canAskOneOffMove and oneOffOpenRequest:
+ * `nowMs` there is Israel's clock as this device counts it, lib/urgentRequest
+ * israelNow().getTime(), and not Date.now() (25.12.2026).
  */
 export function oneOffMovable(b: OneOffLike | null | undefined): boolean {
   return !!b && isOneOff(b) && b.status === 'confirmed' && isText(b.cleanerId) && isText(b.clientUid)
@@ -86,7 +87,7 @@ export function hourMovable(b: OneOffLike | null | undefined): boolean {
   return oneOffMovable(b) || requestMovable(b);
 }
 
-/** When it starts, on this device's clock; null when that cannot be read. */
+/** When it starts, as this device counts Israel's clock (israelNow); null when that cannot be read. */
 export function oneOffStartMs(b: OneOffLike | null | undefined): number | null {
   const s = b ? slotOf(b) : null;
   return s ? new Date(s[0], s[1] - 1, s[2], s[3], s[4]).getTime() : null;
