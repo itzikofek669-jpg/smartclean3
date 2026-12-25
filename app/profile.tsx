@@ -15,6 +15,9 @@ import { settingSaver } from '../lib/settingSaver';
 import { clientHome, editFields, editPatch, emptied, type EditForm } from '../lib/profileEdit';
 import { openedPrices, priceEdit, pricesToSave, unpricedService } from '../lib/providerPrice';
 import { photoRoom, sidePhotosOf, withPhoto } from '../lib/jobPhotoRoom';
+import { openDay, photosGo } from '../lib/afterJob';
+import { ClosedContacts, ProviderPhone } from '../lib/ContactLines';
+import { PhotoNote } from '../lib/PhotoNote';
 import { markSent, ownSave } from '../lib/ownSave';
 import { canReplace, replaceRequest } from '../lib/replaceRequest';
 import { heldGone, heldJobs, isBackOnBoard, type HeldJob } from '../lib/heldReleased';
@@ -74,7 +77,7 @@ import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/Languag
 import { bookingTabs, unansweredPast } from '../lib/bookingTabs';
 import { urgentForHer, type HerPlaces } from '../lib/urgentForHer';
 import { useTownsFound } from '../lib/useTownsFound';
-import { underWayNow, notOverYet, dayNotYet, pressedEarly, stampEarly, canRateNow, jobOver } from '../lib/bookingSlot';
+import { underWayNow, notOverYet, dayNotYet, pressedEarly, stampEarly, canRateNow, daysFromToday, jobOver } from '../lib/bookingSlot';
 import { formatJobDate } from '../lib/jobUtils';
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
@@ -87,7 +90,7 @@ import ServiceInfoBtn from '../lib/ServiceInfoBtn';
 import { Lang } from '../lib/translations';
 import AccessibilityModal from '../lib/AccessibilityModal';
 import { TAB_BAR_CONTENT_HEIGHT } from '../lib/BottomTabBar';
-import { addBookingToCalendar, removeBookingFromCalendar, calendarSyncMessage, useCalendarAccess, enableCalendarSync } from '../lib/calendarSync';
+import { addBookingToCalendar, closeCalendarPlaces, removeBookingFromCalendar, calendarSyncMessage, useCalendarAccess, enableCalendarSync } from '../lib/calendarSync';
 import { logError } from '../lib/logError';
 import { notify } from '../lib/notify';
 import { useBlocked } from '../lib/useBlocked';
@@ -110,7 +113,7 @@ import { liveJob } from '../lib/liveJob';
 import { shouldOfferRebook } from '../lib/retention';
 import { PayDetailsFields } from '../lib/PayDetailsFields';
 import { changedPayFields, linkProblem, payFormOf, storedPayField, type PayForm } from '../lib/payForm';
-import { askOffered, payOffered } from '../lib/jobBanner';
+import { askOffered, payOffered, phoneOffered } from '../lib/jobBanner';
 import { amountDue, amountMarked, askWaysOf, detailsMissing, gotAmount, gotMark, gotUndone, mayUndoGot, moneyState, paidWith, payDone, payWaysOf, PAY_WAYS, type PayWay } from '../lib/payWays';
 import { settleWords } from '../lib/settleWords';
 import { urgentWaitsOf, urgentWaitTitle, askUrgentWait } from '../lib/urgentWait';
@@ -1610,7 +1613,11 @@ export default function ProfileScreen() {
         // אותו מיזוג בצד המנקה: ברגע שהעבודה שלה, הכתובת נטענת אליה.
         const myCleanerSeq = ++detailsSeqRef.current.cleaner;
         withBookingDetails(docs as any)
-          .then(rows => { if (myCleanerSeq === detailsSeqRef.current.cleaner) setIncomingBks(rows as any); })
+          .then(rows => {
+            // Closed to her: out of her phone's calendar too (lib/calendarSync).
+            void closeCalendarPlaces(rows as any);
+            if (myCleanerSeq === detailsSeqRef.current.cleaner) setIncomingBks(rows as any);
+          })
           .catch(err => logError('profile:cleanerDetails', err));
       },
       (err) => { logError('profile:cleanerBookings', err); watchHers.lost(); },
@@ -3211,6 +3218,8 @@ export default function ProfileScreen() {
     // Only pictures kept on the booking, never an address the other side wrote (lib/jobPhotoRoom).
     const before = sidePhotosOf(b, 'beforePhotos');
     const after = sidePhotosOf(b, 'afterPhotos');
+    // Deleted three days after the cleaning (lib/afterJob): from then on there is nothing to add to.
+    const canAddPhotos = forCleaner && (!photosGo(b.bookingDate) || openDay(daysFromToday(b, now)));
     // What the client said, until she says the money is here: then it is as it was.
     // Hers also when more time was added after it — how much was marked and what is
     // left; his own button asks him for the rest.
@@ -3268,7 +3277,9 @@ export default function ProfileScreen() {
               <T style={{ fontSize: 13, color: C.textSub, textAlign: align, writingDirection: isRTL ? 'rtl' : 'ltr' }}>
                 {b.bookingDate ? formatJobDate(String(b.bookingDate)) : '—'} {(t as any).atHour ?? 'בשעה'} {b.startTime || '--:--'}   {hours ? settleWords(lang).hours(Number(hours)) : '—'}{roomsTagOf(b) ? `   ${roomsTagOf(b)}` : ''}
               </T>
-              {b.address ? <T style={{ fontSize: 13, color: C.textSub, textAlign: align, writingDirection: isRTL ? 'rtl' : 'ltr' }}>{addressText(b.address, trLang())}</T> : null}
+              {b.address ? <T style={{ fontSize: 13, color: C.textSub, textAlign: align, writingDirection: isRTL ? 'rtl' : 'ltr' }}>{addressText(b.address, trLang())}</T>
+                : b.addrCity ? <T style={{ fontSize: 13, color: C.textSub, textAlign: align }}>{cityOf(t, b.addrCity)}</T> : null}
+              {forCleaner ? <ClosedContacts b={b} phone /> : phoneOffered(b, now) && <ProviderPhone bookingId={b.id} />}
               <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, textAlign: align }}>₪{total}</T>
               {(money === 'paid' || (money === 'open' && !saidPaid)) && (
                 <View style={{ flexDirection: row, alignItems: 'center', gap: 10 }}>
@@ -3468,6 +3479,9 @@ export default function ProfileScreen() {
               <T style={[s.addressText, { fontSize: 13, marginTop: 0, color: C.blue, textDecorationLine: 'underline' }]}>{isRtlNow() ? '' : '\u200E'}{b.phone}</T>
             </TouchableOpacity>
           ) : null}
+          {forCleaner && <ClosedContacts b={b} />}
+          {/* …and hers, for the client, once she has approved (24.12.2026). */}
+          {!forCleaner && phoneOffered(b, now) && <ProviderPhone bookingId={b.id} />}
 
           {/* What the client wrote about the job — from the private half once she holds it,
               or the public copy an urgent request or a board job carries. */}
@@ -3505,10 +3519,10 @@ export default function ProfileScreen() {
           )}
 
           {/* Before / After photos — לקוח בלי תמונות לא צריך כותרת ריקה */}
-          {isDone && (forCleaner || before.length > 0 || after.length > 0) && (
+          {isDone && (canAddPhotos || before.length > 0 || after.length > 0) && (
             <View>
               <T style={{ fontSize: 11, fontWeight: '700', color: C.textSub, marginBottom: 6, textAlign: 'right' }}>{t.photosTitle}</T>
-              {forCleaner && (
+              {canAddPhotos && (
                 <View style={{ flexDirection: 'row-reverse', gap: 8, flexWrap: 'wrap' }}>
                   <TouchableOpacity style={s.photoBtn} onPress={() => uploadJobPhoto(b.id, 'before')}>
                     <T style={s.photoBtnText}>{t.beforePhotosLabel}</T>
@@ -3544,6 +3558,7 @@ export default function ProfileScreen() {
                   ))}
                 </ScrollView>
               )}
+              {photosGo(b.bookingDate) && <T style={{ fontSize: 12, lineHeight: 17, color: C.textSub, textAlign: 'right', marginTop: 6 }}>{(t as any).jobPhotosDeleteNote}</T>}
             </View>
           )}
 
@@ -3872,6 +3887,7 @@ export default function ProfileScreen() {
                           <TouchableOpacity onPress={() => uri && setChatViewerUri(uri)} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={chatLine(item, isMe, who)}>
                             <Image source={{ uri }} style={{ width: 180, height: 135, borderRadius: 12, borderWidth: 1, borderColor: C.blueBorder }} contentFit="cover" />
                           </TouchableOpacity>
+                          <PhotoNote at={item.createdAt} />
                           <ChatTime at={item.createdAt} />
                           <ChatWaiting pending={isMe && item.pending} createdAt={item.createdAt} />
                         </View>
@@ -4825,6 +4841,7 @@ export default function ProfileScreen() {
                         contentFit="cover"
                       />
                     </TouchableOpacity>
+                    <PhotoNote at={m.createdAt} />
                     <ChatTime at={m.createdAt} />
                     <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                   </View>
@@ -4932,6 +4949,7 @@ export default function ProfileScreen() {
               <View>
                 <T style={ep.label}>{t.editFullNameLabel}</T>
                 <TextInput style={ep.input} value={editName} onChangeText={setEditName} accessibilityLabel={t.editFullNameLabel} placeholder={t.editFullNameLabel} placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} />
+                {!isCleaner && <T style={{ fontSize: 12, color: C.textSub, marginTop: 4, textAlign: 'right' }}>{(t as any).nameFirstOnlyNote}</T>}
               </View>
 
               {/* כתובת מלאה — לקוח בלבד */}
@@ -5033,6 +5051,7 @@ export default function ProfileScreen() {
               <View>
                 <T style={ep.label}>{t.editPhoneLabel}</T>
                 <TextInput style={ep.input} value={editPhone} onChangeText={setEditPhone} accessibilityLabel={t.editPhoneLabel} placeholder="05X-XXXXXXX" keyboardType="phone-pad" placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} />
+                {isCleaner && <T style={{ fontSize: 12, color: C.textSub, marginTop: 4, textAlign: 'right' }}>{(t as any).phoneWhoSees}</T>}
               </View>
 
               {/* שדות מנקה בלבד */}

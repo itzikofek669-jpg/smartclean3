@@ -5,8 +5,10 @@ import { auth, db } from './firebase';
 import { hasNewFromThem } from './ChatWaiting';
 import { chatNews } from './chatAria';
 import { chatSideGone } from './chatNames';
+import { chatText } from './chatPhoto';
 import { isAnswer, listWatch, type ListLoad } from './listLoad';
 import { logError } from './logError';
+import { trNow } from './trNow';
 
 const NONE: any[] = [];
 
@@ -58,7 +60,11 @@ export function useChatMessages(chatId: string, who: string, onMore?: () => void
     const unsub = onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
       // The document's own id last: the other side writes the message, and two with
       // one stored `id` broke the keyed list (23.12.2026, test/docIds.test.mjs).
-      const list = snap.docs.map((d) => ({ ...d.data(), id: d.id, pending: d.metadata.hasPendingWrites }));
+      const list = snap.docs.map((d) => {
+        const m: any = d.data();
+        // A picture deleted since: said in words, here for every chat of the app.
+        return { ...m, ...(m.photoGone === true ? { text: chatText(m, trNow('photoGone')) } : {}), id: d.id, pending: d.metadata.hasPendingWrites };
+      });
       setGot({ chatId, list });
       watch.heard(snap);
       // Not from the phone's own empty copy: the whole thread would come after it as news.

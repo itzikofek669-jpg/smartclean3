@@ -1128,6 +1128,42 @@ export function removeBookingFromCalendar(
   }).catch((err) => logError('calendarSync:remove', err));
 }
 
+/** Closed cleanings whose event was seen to since the app started. */
+const placeClosed = new Set<string>();
+
+/**
+ * The client's address goes out of the provider's own calendar as well, once the
+ * server has closed it to her, three days after the cleaning (24.12.2026): the
+ * event stays, with everything its owner wrote on it, and without the place. Only
+ * an event this app wrote for that cleaning. Hers alone: a client keeps his own.
+ */
+export async function closeCalendarPlaces(rows: readonly (CalendarBooking & { closedAt?: string })[]): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return;
+  for (const b of rows) {
+    if (!b?.closedAt || b.cleanerId !== uid || placeClosed.has(b.id)) continue;
+    placeClosed.add(b.id);
+    const key = evtKey(b.id, uid);
+    try {
+      // Most have none here, or were seen to on an earlier day: one look in the store, and no queue.
+      const kept = await readStore(key);
+      if (!kept || await readStore(`${key}_shut`)) continue;
+      if ((await Calendar.getCalendarPermissionsAsync()).status !== 'granted') { placeClosed.delete(b.id); return; }
+      await inTurn(async () => {
+        const e = await readEvent(kept);
+        if (e?.ours && (!e.tag || e.tag === b.id) && e.location) {
+          const c: Spot = { id: b.id, uid, key, start: e.start, end: e.end, role: 'cleaner' };
+          await Calendar.updateEventAsync(kept, { ...wordsOf(e, c, true), location: '' });
+        }
+        await SecureStore.setItemAsync(`${key}_shut`, '1');
+      });
+    } catch (err) {
+      placeClosed.delete(b.id);
+      logError('calendarSync:place', err);
+    }
+  }
+}
+
 // ─── Calendar access, as the booking cards show it (Ofek 18.12.2026) ─────────
 //
 // With access, every confirmed booking goes into the phone's calendar by itself

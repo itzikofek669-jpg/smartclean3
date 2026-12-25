@@ -45,7 +45,7 @@ import { toFront } from '../lib/authRoute';
 import { usePublicProviders, usePublicFree } from '../lib/publicProviders';
 import { visitorMapStep } from '../lib/publicData';
 import { saveIntent, clearIntent, takeIntent, hasIntent, resumeGate, resumeAction, type IntentKind, type IntentWhen, type GuestIntent } from '../lib/guestIntent';
-import { withBookingDetails, migrateOpenJobDetails, healJobTown, fetchBookingDetails, readBookingDetails, urgentDetailsRef, DETAIL_KEYS } from '../lib/bookingDetails';
+import { withBookingDetails, migrateOpenJobDetails, healJobTown, fetchBookingDetails, readBookingDetails, storedDetails, urgentDetailsRef, DETAIL_KEYS } from '../lib/bookingDetails';
 
 /**
  * The slots a cleaner's document holds against the ones just worked out, field
@@ -129,7 +129,8 @@ import { SeriesPreview, SeriesDateChips, seriesHeadline } from '../lib/SeriesUI'
 import { askToRemind } from '../lib/dayBeforeReminder';
 import { isRecurring } from '../lib/recurringSeries';
 import { devicePosition } from '../lib/devicePosition';
-import { JobPhotosField, jobPhotosOf, pickPhotoUri } from '../lib/JobPhotos';
+import { JobPhotosField, JobPhotosNote, jobPhotosOf, pickPhotoUri } from '../lib/JobPhotos';
+import { PhotoNote } from '../lib/PhotoNote';
 import { normText, resolvePlace, searchCleaners, searchHints, servesPlace, servicesAsked, suggestTowns, type SearchHint } from '../lib/search';
 import { findTownPoint, jobPoint, townPoint } from '../lib/townPoints';
 import { MAP_HEADERS, useTownsFound } from '../lib/useTownsFound';
@@ -1586,18 +1587,14 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
           )}
 
           {/* Phone */}
-          {!visitor && (cleaner.phone || cleaner.isReal) && (
+          {/* No number here, only where it will be (24.12.2026): it is given with an
+              approved booking (lib/ContactLines). */}
+          {!visitor && cleaner.isReal && (
             <View style={s.profileSection}>
               <T style={s.profileSectionTitle}>{t.phoneLabel}</T>
-              {cleaner.phone && cleaner.showPhone !== false ? (
-                <View style={s.phonePill}>
-                  <T style={s.phonePillText}>{cleaner.phone}</T>
-                </View>
-              ) : (
-                <View style={[s.phonePill, { backgroundColor: '#F1F5F9', borderColor: '#CBD5E1' }]}>
-                  <T style={[s.phonePillText, { color: TEXT.grey }]}>{t.phoneHiddenLabel}</T>
-                </View>
-              )}
+              <View style={[s.phonePill, { backgroundColor: '#F1F5F9', borderColor: '#CBD5E1' }]}>
+                <T style={[s.phonePillText, { color: TEXT.grey }]}>{(t as any).phoneInBooking}</T>
+              </View>
             </View>
           )}
 
@@ -2602,7 +2599,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
               </View>
             )}
             {/* So that nobody is afraid to write the street. */}
-            <T style={{ fontSize: 12, lineHeight: 17, color: C.textSub, textAlign: 'right' }}>{trNow('boardTownOnly')}</T>
+            <T style={{ fontSize: 12, lineHeight: 17, color: C.textSub, textAlign: 'right' }}>{trNow('boardTownOnly')} {trNow('addressPrivateNote')}</T>
           </View>
 
           <View style={{ gap: 6 }}>
@@ -2621,6 +2618,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
             <T style={[fieldLabel, { flex: 1 }]}>{(t as any).jobPhotosLabel ?? 'תמונות (לא חובה)'}</T>
             <JobPhotosField photos={photos} onChange={setPhotos} onBusy={setPhotoBusy} />
           </View>
+          <JobPhotosNote date={dateStr} />
         </ScrollView>
 
         {/* הכפתור קבוע בתחתית, ומה שחסר נאמר לידו. באייפון SafeAreaView כבר מרחיק
@@ -2809,6 +2807,7 @@ function InlineBookingChat({ open, onToggle, otherUid, chatId, messages, text, o
                       <TouchableOpacity onPress={() => uri && setViewerUri(uri)} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={chatLine(m, isMe, who)}>
                         <Image source={{ uri }} style={{ width: 150, height: 112, borderRadius: 12, borderWidth: 1, borderColor: '#E5E7EB' }} contentFit="cover" />
                       </TouchableOpacity>
+                      <PhotoNote at={m.createdAt} />
                       <ChatTime at={m.createdAt} />
                       <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                     </View>
@@ -4318,7 +4317,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               )}
             </View>
             </>)}
-
+            <T style={{ fontSize: 12, lineHeight: 17, color: C.textSub, textAlign: 'right' }}>{(t as any).addressPrivateNote}</T>
 
             {/* אמצעי תשלום */}
             <View style={{ gap: 8 }}>
@@ -4560,6 +4559,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
                         contentFit="cover"
                       />
                     </TouchableOpacity>
+                    <PhotoNote at={m.createdAt} />
                     <ChatTime at={m.createdAt} />
                     <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                   </View>
@@ -4919,11 +4919,11 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
     }
     rebooking.current = true;
     try {
-      const details = (await getDoc(doc(db, 'bookings', b.id, 'private', 'details'))).data();
+      const details = await storedDetails(b.id);
       if (!stillOpen.current) return;
       onClose();
       // As text (lib/docShape): a series' next visit carries details its provider copied in.
-      onBook(cleaner, details ? { ...b, ...shapeDetails(details) } : b);
+      onBook(cleaner, { ...b, ...details });
     } catch (err) {
       logError('home:rebook', err);
       Alert.alert('', t.rebookLoadError);
@@ -7317,11 +7317,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     if (blockWith(b.cleanerId) !== 'none') { setRebookOffer(null); Alert.alert('', trNow('bookBlockedPair')); return; }
     rebookOfferBusy.current = true;
     try {
-      const details = (await getDoc(doc(db, 'bookings', b.id, 'private', 'details'))).data();
+      const details = await storedDetails(b.id);
       if (!wanted()) return;
       setRebookOffer(null);
       // As text (lib/docShape): a series' next visit carries details its provider copied in.
-      setPrebookData(details ? { ...b, ...shapeDetails(details) } : b);
+      setPrebookData({ ...b, ...details });
       // Opened while this window was still closing, iOS refused the booking
       // sheet and every "book" button stayed dead (review, 13.12.2026).
       setTimeout(() => setBooking(cleaner), SHEET_EXIT_MS);
@@ -9038,8 +9038,6 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           lat:        coords.lat,
           lng:        coords.lng,
           bio:        data.bio         || '',
-          phone:            data.phone             || '',
-          showPhone:        data.showPhone        !== false,
           portfolio:        data.portfolio         || [],
           // Per-day availability the profile screen writes. The service-details
           // card derives the working days from it — see workDaysFromAvailability.
@@ -11139,6 +11137,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                     onFocus={() => setTimeout(() => urgentScrollRef.current?.scrollTo({ y: Math.max(0, urgentAddrYRef.current - 8), animated: true }), 300)}
                     error={urgentTried && !urgentAddrOk}
                   />
+                  <T style={{ fontSize: 12, lineHeight: 17, color: C.textSub, textAlign: 'right' }}>{(t as any).addressPrivateNote}</T>
                 </View>
 
                 {/* תמונות (לא חובה) */}
@@ -11146,6 +11145,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                   <T style={[s.fieldLabel, { flex: 1 }]}>{(t as any).jobPhotosLabel ?? 'תמונות (לא חובה)'}</T>
                   <JobPhotosField photos={urgentPhotos} onChange={setUrgentPhotos} onBusy={setUrgentPhotoBusy} />
                 </View>
+                <JobPhotosNote date={urgentDay > ymdOf(new Date()) ? urgentDay : ymdOf(new Date())} />
 
                 {/* הערות (לא חובה) — גלויות לכל נותני השירות בכרטיס הדחוף */}
                 <View style={{ gap: 6 }} onLayout={e => { urgentNotesYRef.current = e.nativeEvent.layout.y; }}>

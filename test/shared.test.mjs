@@ -135,6 +135,7 @@ const SHARED_PAIRS = [
   ['lib/firstName.ts', 'src/lib/firstName.ts'],
   ['lib/profileSplit.ts', 'src/lib/profileSplit.ts'],
   ['lib/afterJob.ts', 'src/lib/afterJob.ts'],
+  ['lib/chatPhoto.ts', 'src/lib/chatPhoto.ts'],
   // The Bit line of a chat, and the photos of a job, read the same in both products (24.12.2026).
   ['lib/bitLine.ts', 'src/lib/bitLine.ts'],
   ['lib/jobPhotoRoom.ts', 'src/lib/jobPhotoRoom.ts'],

@@ -29,6 +29,8 @@ export interface BookingDetails {
   addrApt?: string;
   notes?: string;
   phone?: string;
+  /** Closed to the provider, three days after the cleaning (worker/notify.js closeBookings): when. */
+  closedAt?: string;
 }
 
 // One attempt per booking per app session, whatever the outcome.
@@ -36,7 +38,7 @@ const attempted = new Set<string>();
 
 /** The fields a booking's private half adds to it (see withBookingDetails). */
 export const DETAIL_KEYS: (keyof BookingDetails)[] =
-  ['address', 'addrStreet', 'addrFloor', 'addrApt', 'notes', 'phone'];
+  ['address', 'addrStreet', 'addrFloor', 'addrApt', 'notes', 'phone', 'closedAt'];
 
 
 export async function writeBookingDetails(bookingId: string, details: BookingDetails): Promise<void> {
@@ -58,25 +60,36 @@ const LIVE_FOR_CLEANER = ['confirmed', 'onway', 'active', 'done'];
 const copyWaited = new Set<string>();
 
 /**
+ * The private half as it is stored now. Three days after a cleaning the server
+ * closes it to the provider (24.12.2026): what is left there is `closedAt`, and the
+ * phone while something is to be paid. The details themselves are then in the
+ * client's own copy, which only they and the management may read, so it is asked
+ * for only by one of them. `owner`: the client's uid; '' asks for no copy. Throws
+ * when either of the two did not come.
+ */
+export async function storedDetails(bookingId: string, owner: string | undefined = auth.currentUser?.uid): Promise<BookingDetails> {
+  // Its six fields as text, and nothing else (lib/docShape): the client
+  // writes it, also after the job is done, and a map in the notes threw the
+  // provider's whole bookings screen (security review, 21.12.2026).
+  const d: BookingDetails = shapeDetails((await getDoc(doc(db, 'bookings', bookingId, 'private', 'details'))).data());
+  if (!d.closedAt || !owner) return d;
+  return { ...d, ...shapeDetails((await getDoc(doc(db, 'users', owner, 'private', `place_${bookingId}`))).data()) };
+}
+
+/**
  * For what is about to be written from it, a copy of the job or its next visit:
  * with no connection it throws. "No address" was the answer then, and the next
  * visit of a regular cleaning was booked with none (24.12.2026).
  */
-export async function readBookingDetails(bookingId: string): Promise<BookingDetails> {
+export async function readBookingDetails(bookingId: string, owner?: string): Promise<BookingDetails> {
   const hit = cache.get(bookingId);
   if (hit) return hit;
   try {
-    const snap = await getDoc(doc(db, 'bookings', bookingId, 'private', 'details'));
-    if (!snap.exists()) {
-      // Not cached. A client's own snapshot fires on the local post before the
-      // details are written, and caching that miss hid the address until the
-      // app restarted.
-      return {};
-    }
-    // Its six fields as text, and nothing else (lib/docShape): the client
-    // writes it, also after the job is done, and a map in the notes threw the
-    // provider's whole bookings screen (security review, 21.12.2026).
-    const d: BookingDetails = shapeDetails(snap.data());
+    const d = await storedDetails(bookingId, owner);
+    // Nothing there is not cached. A client's own snapshot fires on the local
+    // post before the details are written, and caching that miss hid the address
+    // for as long as the page, or the app, stayed open.
+    if (!Object.keys(d).length) return d;
     cache.set(bookingId, d);
     return d;
   } catch (err) {
@@ -88,11 +101,11 @@ export async function readBookingDetails(bookingId: string): Promise<BookingDeta
   }
 }
 
-export async function fetchBookingDetails(bookingId: string): Promise<BookingDetails> {
+export async function fetchBookingDetails(bookingId: string, owner?: string): Promise<BookingDetails> {
   // Offline: the caller renders what it has rather than failing the screen — a
   // missing street is a worse day than a blank one, but a blank list is worse
   // than both.
-  return readBookingDetails(bookingId).catch((err) => { logError('bookingDetails/fetch', err); return {}; });
+  return readBookingDetails(bookingId, owner).catch((err) => { logError('bookingDetails/fetch', err); return {}; });
 }
 
 // Once per booking per app session.
@@ -125,7 +138,8 @@ export async function backfillClientPhone(
     phoneBackfilled.add(b.id);
     try {
       const d = await fetchBookingDetails(b.id);
-      if (!d.phone) await writeBookingDetails(b.id, { phone });
+      // A closed one takes nothing more.
+      if (!d.phone && !d.closedAt) await writeBookingDetails(b.id, { phone });
     } catch (err) {
       phoneBackfilled.delete(b.id);
       logError('bookingDetails/backfillPhone', err);
@@ -209,8 +223,10 @@ export async function fetchDetailsWhenReadable(b: { id: string; status?: string;
   // answer (load test, 14.11.2026). Nothing to show until then anyway.
   const me = auth.currentUser?.uid;
   if (me && me === b.cleanerId && me !== b.clientUid && !LIVE_FOR_CLEANER.includes(String(b.status))) return {};
+  // The client's own copy of a closed one is not hers to read.
+  const owner = me && me === b.cleanerId && me !== b.clientUid ? '' : b.clientUid;
   deniedAt.delete(b.id);
-  let d = await fetchBookingDetails(b.id);
+  let d = await fetchBookingDetails(b.id, owner);
   // An urgent booking's address reaches its cleaner a moment after she
   // confirms: the notification server copies it in (copyUrgentAddress). Waited
   // for once per booking per session, and only while the job is ahead — an old
@@ -219,10 +235,11 @@ export async function fetchDetailsWhenReadable(b: { id: string; status?: string;
     && ['confirmed', 'onway', 'active'].includes(String(b.status)) && !copyWaited.has(b.id);
   if (awaitingCopy) copyWaited.add(b.id);
   for (const wait of [1500, 3000, 6000]) {
-    if (d.address || !(deniedAt.has(b.id) || awaitingCopy) || !LIVE_FOR_CLEANER.includes(String(b.status))) break;
+    // Closed: there is nothing to wait for.
+    if (d.address || d.closedAt || !(deniedAt.has(b.id) || awaitingCopy) || !LIVE_FOR_CLEANER.includes(String(b.status))) break;
     await new Promise((r) => setTimeout(r, wait));
     deniedAt.delete(b.id);
-    d = await fetchBookingDetails(b.id);
+    d = await fetchBookingDetails(b.id, owner);
   }
   return d;
 }
@@ -234,7 +251,7 @@ export async function withBookingDetails<T extends { id: string; address?: strin
     if (b.address) return b;
     const d = await fetchDetailsWhenReadable(b);
     const rid = (b as { urgentRequestId?: string }).urgentRequestId;
-    if (d.address || !rid) return { ...b, ...d };
+    if (d.address || d.closedAt || !rid) return { ...b, ...d };
     // The request's private half is the client's alone (11.11.2026): its
     // cleaner gets the address on the booking, copied in once she confirms.
     const st = String((b as { status?: string }).status);

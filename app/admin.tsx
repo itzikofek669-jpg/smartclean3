@@ -28,7 +28,8 @@ import { adminFinds } from '../lib/adminBlock';
 import { payWordKey } from '../lib/payWays';
 import { AdminChatReport } from '../lib/AdminChatReport';
 import { ReportedReview } from '../lib/AdminReview';
-import { REPORT_LABEL } from '../lib/reportKinds';
+import { REPORT_LABEL, reportKeeps } from '../lib/reportKinds';
+import { AdminReportPhotos } from '../lib/AdminReportPhotos';
 import { AdminDeleteAsk } from '../lib/AdminDeleteAsk';
 import { changeBooking, settleNoShow } from '../lib/bookingChange';
 import { BookingMovedError, notSavedText } from '../lib/statusChange';
@@ -833,6 +834,7 @@ export default function AdminScreen() {
                   <T style={{ fontSize: 13, color: C_DEFAULT.text, lineHeight: 20, marginBottom: 10 }}>{r.description}</T>
                   {r.type === 'review' && <ReportedReview report={r} C={C} />}
                   {r.type === 'chat' && <AdminChatReport report={r} users={users} C={C} onBlock={(u) => handleBlock(u.uid, u.name || 'המשתמש', false)} />}
+                  {reportKeeps(r) && <AdminReportPhotos report={r} C={C_DEFAULT} />}
                   {/* מדווח */}
                   <ReportedBy report={r} users={users} />
                   {/* כפתורים */}

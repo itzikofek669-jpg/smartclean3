@@ -689,6 +689,9 @@ service cloud.firestore {
       // on its own so it does not ride along with every read of the profile.
       // Any name and any number were accepted, so an account could park
       // megabytes under itself.
+      // Beside the profile and the ID photo: place_{bookingId}, the address of a
+      // cleaning that is over, moved here from the booking by the server three
+      // days after it (worker/notify.js afterJobRun). Written by nobody else.
       match /private/{docId} {
         allow read: if isAdmin() || (signedIn() && uid() == userId);
         allow delete: if isAdmin();
@@ -714,6 +717,8 @@ service cloud.firestore {
           let d = request.resource.data;
           return d.keys().size() <= 40
             && (!keys.hasAny(['email']) || (d.get('email', '') is string && d.get('email', '').size() <= 200))
+            // A client's whole name (24.12.2026): the public half has the first one.
+            && (!keys.hasAny(['name']) || (d.get('name', '') is string && d.get('name', '').size() <= 300))
             && (!keys.hasAny(['bitPhone']) || (d.get('bitPhone', '') is string && d.get('bitPhone', '').size() <= 40))
             && (!keys.hasAny(['payboxLink']) || (d.get('payboxLink', '') is string && d.get('payboxLink', '').size() <= 300))
             && (!keys.hasAny(['bitLink']) || (d.get('bitLink', '') is string && d.get('bitLink', '').size() <= 300))
@@ -2325,7 +2330,9 @@ service cloud.firestore {
           // Content inline only, and bounded like the clients bound it. An
           // image or voice URL could point at any host, and a "pay with Bit"
           // card at any page — either side could write one (audit 22.11.2026).
-          && !request.resource.data.keys().hasAny(['imageUrl', 'audioUrl'])
+          // The last two say when a picture is deleted, and that it was: the
+          // server's alone to write (worker/notify.js chatPictures, 24.12.2026).
+          && !request.resource.data.keys().hasAny(['imageUrl', 'audioUrl', 'photoUntil', 'photoGone'])
           && (!('bitLink' in request.resource.data)
               || (request.resource.data.bitLink is string
                   && request.resource.data.bitLink.matches('https://(www[.])?bitpay[.]co[.]il/.*')))
