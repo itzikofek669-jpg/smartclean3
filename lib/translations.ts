@@ -1031,7 +1031,7 @@ const en: typeof he = {
   locationLockNoAddress: 'No address was found on your profile. Add one there and the account opens — or allow location in settings.',
   // ── Location gate (cleaners) ──────────────────────────────────────────
   locationLockTitle: 'Location access required',
-  locationLockBody: 'Service providers and clients see each other by distance, so a service provider account needs an address on the profile or access to your location. Until then the account stays locked.',
+  locationLockBody: 'Service providers and clients are shown to each other by distance, so a service provider account needs an address on the profile or access to your location. Until then the account stays locked.',
   locationLockRecheck: 'I turned it on — check again',
   locationLockOpenSettings: 'Open settings',
   // ── Email verification (registration) ─────────────────────────────────
@@ -1053,7 +1053,7 @@ const en: typeof he = {
   freeBannerTitle:   'A&M Clean',
   freeBannerSub:     '0% commission for service providers · ₪0 service fee for clients',
   freeCommissionBadge: '0% Commission',
-  freeCleanerPromo:  'Join for free — keep 100% of your earnings',
+  freeCleanerPromo:  'Join for free — get 100% of the payment',
   freeClientPromo:   'Completely free — ₪0 service fee',
 
   availSuffix: 'available',
@@ -1813,7 +1813,7 @@ const ru: typeof he = {
   locationLockNoAddress: 'В вашем профиле нет адреса. Добавьте его — и аккаунт откроется, либо разрешите геолокацию в настройках.',
   // ── Location gate (cleaners) ──────────────────────────────────────────
   locationLockTitle: 'Требуется доступ к геолокации',
-  locationLockBody: 'Исполнители и клиенты видят друг друга по расстоянию, поэтому аккаунту исполнителя нужен адрес в профиле или доступ к геолокации. До тех пор аккаунт останется заблокированным.',
+  locationLockBody: 'Исполнители и клиенты показываются друг другу с учётом расстояния, поэтому аккаунту исполнителя нужен адрес в профиле или доступ к геолокации. До тех пор аккаунт останется заблокированным.',
   locationLockRecheck: 'Включено — проверить снова',
   locationLockOpenSettings: 'Открыть настройки',
   // ── Email verification (registration) ─────────────────────────────────
@@ -1835,7 +1835,7 @@ const ru: typeof he = {
   freeBannerTitle:   'A&M Clean',
   freeBannerSub:     '0% комиссии для исполнителей · ₪0 сервисный сбор для клиентов',
   freeCommissionBadge: '0% комиссии',
-  freeCleanerPromo:  'Присоединяйтесь бесплатно — 100% заработка',
+  freeCleanerPromo:  'Присоединяйтесь бесплатно — 100% оплаты получаете вы',
   freeClientPromo:   'Полностью бесплатно — ₪0 сервисного сбора',
 
   availSuffix: 'доступно',
@@ -2299,7 +2299,7 @@ const ru: typeof he = {
   aptLabel: 'Номер квартиры',
   regErrAddress: 'Введите полный адрес',
   locationRequiredTitle: 'Требуется доступ к геолокации',
-  locationRequiredMsg:  'Приложение показывает клиентов и исполнителей по расстоянию, поэтому регистрация требует доступа к местоположению. Разрешите сейчас или измените в настройках устройства и повторите.',
+  locationRequiredMsg:  'Приложение показывает клиентов и исполнителей с учётом расстояния, поэтому регистрация требует доступа к местоположению. Разрешите сейчас или измените в настройках устройства и повторите.',
   locationFailedTitle:  'Не удалось определить местоположение',
   locationFailedMsg:    'Проверьте, включена ли геолокация на устройстве, и попробуйте снова.',
   addressPrivateNote: 'Полный адрес, с этажом и квартирой, виден только исполнителю, с которым вы договорились о работе, и не дольше 3 дней после уборки.',
@@ -2616,7 +2616,7 @@ const ar: typeof he = {
   freeBannerTitle:   'A&M Clean',
   freeBannerSub:     'عمولة 0% لمقدمي الخدمة · رسوم خدمة ₪0 للعملاء',
   freeCommissionBadge: 'عمولة 0%',
-  freeCleanerPromo:  'انضم مجاناً — احتفظ بـ 100% من أرباحك',
+  freeCleanerPromo:  'انضم مجاناً — احصل على 100% من المبلغ المدفوع',
   freeClientPromo:   'مجاني تماماً — رسوم خدمة ₪0',
 
   availSuffix: 'متاح',
@@ -3375,7 +3375,7 @@ const fr: typeof he = {
   locationLockNoAddress: 'Aucune adresse dans votre profil. Ajoutez-en une et le compte s’ouvre — ou autorisez la localisation dans les réglages.',
   // ── Location gate (cleaners) ──────────────────────────────────────────
   locationLockTitle: 'Autorisation de localisation requise',
-  locationLockBody: 'Les prestataires et les clients se voient selon la distance : un compte prestataire a donc besoin d’une adresse dans le profil ou de l’accès à la localisation. D’ici là, le compte reste verrouillé.',
+  locationLockBody: 'Les prestataires et les clients s’affichent les uns aux autres selon la distance : un compte prestataire a donc besoin d’une adresse dans le profil ou de l’accès à la localisation. D’ici là, le compte reste verrouillé.',
   locationLockRecheck: 'C’est activé — vérifier à nouveau',
   locationLockOpenSettings: 'Ouvrir les réglages',
   // ── Email verification (registration) ─────────────────────────────────
@@ -3393,7 +3393,7 @@ const fr: typeof he = {
   freeBannerTitle:   'A&M Clean',
   freeBannerSub:     '0% commission pour les prestataires · ₪0 frais de service pour les clients',
   freeCommissionBadge: '0% Commission',
-  freeCleanerPromo:  'Rejoignez gratuitement — gardez 100% de vos gains',
+  freeCleanerPromo:  'Inscrivez-vous gratuitement — recevez 100% du paiement',
   freeClientPromo:   'Entièrement gratuit — ₪0 de frais de service',
 
   availSuffix: 'disponibles', searchPlaceholder: 'Rechercher ville, nom, service...',
@@ -3553,7 +3553,7 @@ const fr: typeof he = {
   bioFallback: 'Utiliser le mot de passe', bioFailed: 'Échec, réessayez',
   loginTitle: 'Connexion', emailLabel: 'E-mail', passwordLabel: 'Mot de passe',
   passwordHint: '8+ lettres et chiffres', loginBtn: 'Se connecter', loggingIn: 'Connexion...',
-  registerLink: 'Nouvelle inscription', 
+  registerLink: 'Nouvelle inscription',
   orDivider: 'ou', loginGoogle: 'Continuer avec Google', loginFacebook: 'Continuer avec Facebook', joinTitle: 'Rejoindre A&M Clean', createAccountTitle: 'Créer un compte',
   iAmLabel: 'Je suis...', fullNameLabel: 'Nom complet', namePlaceholder: 'Jean Dupont',
   lookingForCleaner: 'Je cherche un prestataire', offeringService: 'Je cherche des missions de ménage',
@@ -4115,7 +4115,7 @@ const hi: typeof he = {
   freeBannerTitle:   'A&M Clean',
   freeBannerSub:     'सेवा प्रदाताओं के लिए 0% कमीशन · ग्राहकों के लिए ₪0 सेवा शुल्क',
   freeCommissionBadge: '0% कमीशन',
-  freeCleanerPromo:  'मुफ़्त जुड़ें — 100% कमाई रखें',
+  freeCleanerPromo:  'मुफ़्त जुड़ें — भुगतान का 100% पाएँ',
   freeClientPromo:   'पूरी तरह मुफ़्त — ₪0 सेवा शुल्क',
 
   availSuffix: 'उपलब्ध', searchPlaceholder: 'शहर, नाम, सेवा खोजें...',
@@ -4275,7 +4275,7 @@ const hi: typeof he = {
   bioFallback: 'पासवर्ड का उपयोग करें', bioFailed: 'प्रमाणीकरण विफल, पुनः प्रयास करें',
   loginTitle: 'लॉगिन', emailLabel: 'ईमेल', passwordLabel: 'पासवर्ड',
   passwordHint: '8+ अक्षर और अंक', loginBtn: 'लॉगिन', loggingIn: 'लॉगिन हो रहा है...',
-  registerLink: 'नया रजिस्ट्रेशन', 
+  registerLink: 'नया रजिस्ट्रेशन',
   orDivider: 'या', loginGoogle: 'Google से जारी रखें', loginFacebook: 'Facebook से जारी रखें', joinTitle: 'A&M Clean में शामिल हों', createAccountTitle: 'नया खाता बनाएं',
   iAmLabel: 'मैं हूं...', fullNameLabel: 'पूरा नाम', namePlaceholder: 'राहुल शर्मा',
   lookingForCleaner: 'सेवा प्रदाता चाहिए', offeringService: 'सफ़ाई का काम चाहिए',
@@ -6285,7 +6285,7 @@ const UK_APP: Record<string, string> = {
 
   locationLockNoAddress: 'У вашому профілі немає адреси. Додайте її — і акаунт відкриється, або дозвольте геолокацію в налаштуваннях.',
   locationLockTitle: 'Потрібен доступ до геолокації',
-  locationLockBody: 'Виконавці й клієнти бачать одне одного за відстанню, тому акаунту виконавця потрібна адреса в профілі або доступ до геолокації. До того часу акаунт залишатиметься заблокованим.',
+  locationLockBody: 'Виконавці й клієнти показуються одне одному з урахуванням відстані, тому акаунту виконавця потрібна адреса в профілі або доступ до геолокації. До того часу акаунт залишатиметься заблокованим.',
   locationLockRecheck: 'Увімкнено — перевірити ще раз',
   locationLockOpenSettings: 'Відкрити налаштування',
   verifyEmailTitle: 'Підтвердьте адресу ел. пошти',
@@ -6298,7 +6298,7 @@ const UK_APP: Record<string, string> = {
   urgentTooLate: 'Термінове прибирання можна почати з 07:00 до 22:00. Оберіть інший час.',
   urgentTodayClosed: 'На сьогодні вже пізно — термінове прибирання можна почати не пізніше 22:00. Можна замовити на завтра.',
   locationRequiredTitle: 'Потрібен доступ до геолокації',
-  locationRequiredMsg: 'Застосунок показує клієнтів і виконавців за відстанню, тому реєстрація потребує доступу до місцезнаходження. Дозвольте його зараз або змініть у налаштуваннях пристрою та спробуйте ще раз.',
+  locationRequiredMsg: 'Застосунок показує клієнтів і виконавців з урахуванням відстані, тому реєстрація потребує доступу до місцезнаходження. Дозвольте його зараз або змініть у налаштуваннях пристрою та спробуйте ще раз.',
   locationFailedTitle: 'Не вдалося визначити місцезнаходження',
   locationFailedMsg: 'Перевірте, чи ввімкнено геолокацію на пристрої, і спробуйте ще раз.',
   overlapCheckFailed: 'Зараз не вдається перевірити перетин замовлень. Спробуйте, коли буде зв’язок.',

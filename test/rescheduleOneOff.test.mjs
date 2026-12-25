@@ -172,7 +172,7 @@ test('support, in Hebrew: an agreed booking is moved with the button, not cancel
   const src = fs.readFileSync(new URL('../app/support.tsx', import.meta.url), 'utf8');
   const engine = src.slice(src.indexOf('const HEB_FINALS'), src.indexOf('function TypingDots('));
   const js = ts.transpile(engine, { target: ts.ScriptTarget.ES2022 });
-  const reply = new Function('bookingAmount', 'botDate', 'A11Y_WORDS', 'DUES_HE', `${js}\nreturn getBotResponse;`)(() => 0, (d) => d, [], { words: [] });
+  const reply = new Function('bookingAmount', 'botDate', 'A11Y_WORDS', 'DANGER_HE', 'DUES_HE', `${js}\nreturn getBotResponse;`)(() => 0, (d) => d, [], [], { words: [] });
   const ask = (q) => reply(q, { userName: 'נועה', role: 'client', activeBooking: null, allBookings: [] });
   for (const q of ['אני רוצה לשנות תאריך', 'שינוי מועד', 'אפשר לשנות מועד?', 'לשנות שעה']) {
     const r = ask(q);

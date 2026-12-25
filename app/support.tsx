@@ -1,7 +1,7 @@
 import { trNow } from '../lib/trNow';
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon } from '../lib/ChatIcon';
-import { botDate, DUES_HE, MONEY_HE, botReplyI18n, botWelcomeI18n, isBotLang, pickRelevantBooking } from '../lib/supportBotI18n';
+import { botDate, DANGER_HE, DUES_HE, MONEY_HE, botReplyI18n, botWelcomeI18n, isBotLang, pickRelevantBooking } from '../lib/supportBotI18n';
 import { A11Y_WORDS, a11yHelp } from '../lib/accessibilityStatement';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -196,8 +196,11 @@ function getBotResponse(input: string, ctx: BotContext): BotResponse {
   }
 
   // ── ניתוב לפי תפקיד ───────────────────────────────────────────────────────
-  // הנגישות (החלטה 31) לפני "בעיה" ומילות התפריט, לשני התפקידים.
-  const resp: BotResponse = matchAny(msg, A11Y_WORDS)
+  // סכנה, גניבה ואלימות לפני הכל: המשטרה עומדת בתשובה.
+  const resp: BotResponse = matchAny(msg, DANGER_HE)
+    ? { text: MONEY_HE.trouble, quickReplies: ['צור קשר', 'חזור לתפריט'] }
+    // הנגישות (החלטה 31) לפני "בעיה" ומילות התפריט, לשני התפקידים.
+    : matchAny(msg, A11Y_WORDS)
     ? { text: a11yHelp('he'), quickReplies: ['חזור לתפריט'] }
     // Taxes, National Insurance, who employs whom: the same answer to both roles.
     : matchAny(msg, DUES_HE.words)
@@ -504,7 +507,7 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
   }
 
   // ── תלונה / בעיה ─────────────────────────────────────────────────────────
-  if (matchAny(msg, ['תלונה', 'בעיה', 'לא מרוצה', 'גרוע', 'גרועה', 'להתלונן', 'פגם', 'נזק', 'גניבה', 'גנבו', 'אלימות'])) {
+  if (matchAny(msg, ['תלונה', 'בעיה', 'לא מרוצה', 'גרוע', 'גרועה', 'להתלונן', 'פגם', 'נזק'])) {
     return {
       text: MONEY_HE.trouble,
       quickReplies: ['הפרופיל שלי', 'צור קשר', 'חזור לתפריט'],
@@ -844,7 +847,7 @@ function getCleanerResponse(msg: string, userName: string, allBookings: any[]): 
   // Not 'לדחות': from her it is turning a request down, answered above.
   if (matchAny(msg, MOVE)) {
     return {
-      text: 'שינוי מועד:\n\nהזמנה שאושרה (גם ניקיון קבוע) — כנס לפרופיל ולחץ "שינוי מועד" בהזמנה. הלקוח מאשר, ועד אז המועד לא משתנה.\nהזמנה שעוד לא אישרת — כדאי לתאם עם הלקוח בצ׳אט לפני האישור.',
+      text: 'שינוי מועד:\n\nהזמנה שאושרה (גם ניקיון קבוע) — בפרופיל, בהזמנה, לוחצים "שינוי מועד". הלקוח מאשר, ועד אז המועד לא משתנה.\nהזמנה שעוד לא אישרת — בפרופיל, בהזמנה, לוחצים "להציע מועד אחר". אם הלקוח מאשר, ההזמנה נסגרת במועד החדש.',
       quickReplies: ['ההזמנות שלי', 'הפרופיל שלי', 'חזור לתפריט'],
     };
   }

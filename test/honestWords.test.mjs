@@ -93,6 +93,8 @@ test('what is said outside: the head of the website, its shortcut and the page o
     assert.doesNotMatch(page, /מתווך|middleman|מאומת(?!ת)(?!,)|מהירה אם|quick replacement/);
     assert.doesNotMatch(page, CLAIMS.he);
     assert.ok(page.includes('"הוצגה תעודה"'));
+    // The phone's own question about the place: near you and by distance, and nobody is matched.
+    for (const l of ['ru', 'ar', 'fr', 'hi', 'uk']) for (const [k, v] of Object.entries(JSON.parse(read(`locales/${l}.json`)).ios)) assert.doesNotMatch(v, /mettre en relation|المطابقة|للمطابقة|मिलान|подбира|підбира/, `${l} ${k}`);
     for (const f of ['tutorial_script.html', 'MARKETING_VIDEOS.md']) assert.doesNotMatch(read(f), /(מנקים|מנקה|ניקיון|נותני שירות) מקצועי(ים)?[ .]|המחברת/, f);
     return;
   }

@@ -152,19 +152,21 @@ const KW: Record<string, Record<BotLang, string[]>> = {
     ar: ['فاتورة', 'إيصال'],
     fr: ['facture', 'reçu'],
     // Not the bare "чек": it is inside "чекаю" ("I am waiting").
-    hi: ['चालान', 'रसीद'],
+    hi: ['चालान', 'इनवॉइस', ' बिल ', 'रसीद'],
     uk: ['рахунок', ' чек '],
   },
   // Who employs whom and who pays what (24.12.2026): asked first — "National Insurance"
   // got the answer about damage and insurance, "do I pay tax" the one about paying her.
-  // Answered as an invoice question is. Not the bare "कर" (tax): it is inside "करें" ("do").
+  // Answered as an invoice question is. Not the bare "कर" (tax): it is inside "करें" ("do");
+  // " ндс ", " авраа " and " رب عمل" as words: "голландский", "Авраам" and "قرب عمل" ("near
+  // work") hold them; "कर्मचारी" (employee) with "am I" only: "सफाई कर्मचारी" is a cleaner.
   dues: {
-    en: [' tax ', ' taxes ', 'national insurance', 'bituach leumi', 'bituah leumi', 'employ', 'pension', 'social contribution'],
-    ru: ['налог', 'битуах', 'национальное страхование', 'национального страхования', 'работодател', 'пенси', 'отчислени'],
-    ar: ['ضريبة', 'ضرائب', 'التأمين الوطني', 'بيتواح', 'صاحب عمل', 'رب عمل', 'تقاعد'],
-    fr: ['impôt', 'taxe', 'assurance nationale', 'bituah', 'retraite', 'cotisation'],
-    hi: ['टैक्स', 'आयकर', 'राष्ट्रीय बीमा', 'नियोक्ता', 'पेंशन', 'अंशदान'],
-    uk: ['податк', 'бітуах', 'національне страхування', 'національного страхування', 'роботодав', 'пенсі', 'відрахуван'],
+    en: [' tax ', ' taxes ', ' vat ', 'national insurance', 'health insurance', 'bituach leumi', 'bituah leumi', 'employ', 'pension', 'severance', 'sick leave', 'sick pay', 'vacation pay', 'holiday pay', 'recuperation', 'payslip', 'social contribution'],
+    ru: ['налог', ' ндс ', 'битуах', 'национальное страхование', 'национального страхования', 'медицинское страхование', 'медицинского страхования', 'медицинская страховка', 'медицинскую страховку', 'работодател', 'самозанят', 'квитанц', 'пенси', 'пособи', 'больничн', 'отпускн', ' авраа ', 'отчислени'],
+    ar: ['ضريبة', 'ضرائب', 'تأمين الوطني', 'تأمين وطني', 'تامين الوطني', 'تأمين الصحي', 'تأمين صحي', 'بيتواح', 'صاحب عمل', 'صاحب العمل', ' رب عمل', ' رب العمل', 'مشغل', 'مشغّل', 'عامل مستقل', 'تقاعد', 'نقاهة', 'تعويضات الفصل'],
+    fr: ['impôt', 'impot', 'taxe', ' tva ', 'fiscal', 'assurance nationale', 'assurance maladie', 'sécurité sociale', 'securite sociale', 'bituah', 'salarié', 'travailleur indépendant', 'suis indépendant', 'auto-entrepreneur', 'licenciement', 'congés payés', 'arrêt maladie', 'retraite', 'cotisation'],
+    hi: ['टैक्स', 'आयकर', 'वैट', 'राष्ट्रीय बीमा', 'स्वास्थ्य बीमा', 'बितुआ', 'नियोक्ता', 'कर्मचारी हूँ', 'कर्मचारी हूं', 'आपके कर्मचारी हैं', 'स्वरोज', 'पेंशन', 'अंशदान'],
+    uk: ['податк', ' пдв ', 'бітуах', 'національне страхування', 'національного страхування', 'медичне страхування', 'медичного страхування', 'медична страховка', 'медичну страховку', 'роботодав', 'самозайнят', 'квитанц', 'пенсі', 'вихідна допомога', 'вихідну допомогу', 'вихідної допомоги', 'лікарнян', 'відпускн', ' авраа ', 'відрахуван'],
   },
   status: {
     en: ['status', 'where is', 'when will', 'arrive', 'coming', 'on the way'],
@@ -245,6 +247,18 @@ const KW: Record<string, Record<BotLang, string[]>> = {
     fr: ['dommage', 'assurance', 'cassé', 'volé', 'plainte', 'problème', 'impoli'],
     hi: ['नुकसान', 'बीमा', 'टूट', 'चोरी', 'शिकायत', 'समस्या', 'बदतमीज़'],
     uk: ['шкод', 'страху', 'злама', 'розбил', 'вкра', 'скарг', 'проблем', 'груб'],
+  },
+  // Theft, violence, danger (25.12.2026): the same answer, for the police stands in
+  // it, and asked first — "the cleaner stole my ring" got the provider's details, "cleaner"
+  // coming earlier. " опасн" as a word's beginning: "безопасно" ("safe") holds it; not the
+  // bare "насил", which is in "насилу" ("barely").
+  danger: {
+    en: ['theft', 'thief', 'stole', 'robbed', 'violen', 'harass', 'danger'],
+    ru: ['краж', 'украл', 'обокра', 'насили', 'домога', ' опасн', 'ударил'],
+    ar: ['سرق', 'عنف', 'عنيف', 'تحرش', 'خطر', 'اعتداء', 'اعتدى'],
+    fr: [' vol ', 'volé', 'voleu', 'harcel', 'harcèl', 'agression', 'agressé'],
+    hi: ['चोरी', 'चुरा', 'हिंसा', 'उत्पी', 'खतर', 'ख़तर', 'मारपीट'],
+    uk: ['краді', 'вкрав', 'вкрал', 'украв', 'украл', 'обікра', 'насиль', 'насилл', 'домага', 'небезпе', 'вдарив', 'вдарил', 'ударив', 'ударил'],
   },
   account: {
     en: ['password', 'log in', 'login', 'sign in', 'account', 'email'],
@@ -369,11 +383,11 @@ const A: Record<string, L> = {
   },
   cancel: {
     en: 'Cancelling a booking:\n\nOpen the booking in your profile and tap "Cancel booking".\n\nThe money never goes through A&M Clean. Under the terms:\n• You cancel up to 24 hours before — you pay nothing, and what you paid in advance is returned in full\n• You cancel later, or are not there without notice — what was paid in advance is not returned\n• The provider cancels or does not come — you pay nothing, and what you paid in advance is returned in full\n\nThe provider is the one who returns it: arrange it with them in your messages. Your rights under the Consumer Protection Law stay in place.',
-    ru: 'Отмена заказа:\n\nОткройте заказ в профиле и нажмите «Отменить».\n\nДеньги не проходят через A&M Clean. По условиям:\n• Вы отменили не позднее чем за 24 часа — вы не платите, а внесённая заранее сумма возвращается полностью\n• Вы отменили позже или вас не было на месте без предупреждения — внесённая заранее сумма не возвращается\n• Исполнитель отменил или не пришёл — вы не платите, а внесённая заранее сумма возвращается полностью\n\nВозвращает её исполнитель: договоритесь с ним в сообщениях. Ваши права по Закону о защите прав потребителей сохраняются.',
+    ru: 'Отмена заказа:\n\nОткройте заказ в профиле и нажмите «Отменить».\n\nДеньги не проходят через A&M Clean. По условиям:\n• Вы отменили не позднее чем за 24 часа — вы не платите, а внесённая заранее сумма возвращается полностью\n• Вы отменили позже или вас не было на месте и вы не предупредили — внесённая заранее сумма не возвращается\n• Исполнитель отменил или не пришёл — вы не платите, а внесённая заранее сумма возвращается полностью\n\nВозвращает её исполнитель: договоритесь с ним в сообщениях. Ваши права по Закону о защите прав потребителей сохраняются.',
     ar: 'إلغاء حجز:\n\nافتح الحجز في ملفك الشخصي واضغط "إلغاء الحجز".\n\nلا يمر المال عبر A&M Clean. وفق الشروط:\n• ألغيت قبل 24 ساعة على الأقل من الموعد — لا تدفع شيئًا، ويُعاد إليك كامل ما دفعته مسبقًا\n• ألغيت بعد ذلك، أو لم تكن في المكان ولم تُبلغ — لا يُعاد ما دُفع مسبقًا\n• ألغى مقدم الخدمة أو لم يحضر — لا تدفع شيئًا، ويُعاد إليك كامل ما دفعته مسبقًا\n\nمن يعيد المال هو مقدم الخدمة: رتّب ذلك معه في الرسائل. حقوقك بموجب قانون حماية المستهلك محفوظة.',
     fr: "Annuler une réservation :\n\nOuvrez la réservation dans votre profil et touchez « Annuler ».\n\nL'argent ne passe jamais par A&M Clean. Selon les conditions :\n• Vous annulez au moins 24 h avant — vous ne payez rien, et ce que vous avez payé d'avance vous est rendu en totalité\n• Vous annulez plus tard, ou il n'y a personne sur place et vous n'avez pas prévenu — ce qui a été payé d'avance n'est pas rendu\n• Le prestataire annule ou ne vient pas — vous ne payez rien, et ce que vous avez payé d'avance vous est rendu en totalité\n\nC'est le prestataire qui rend l'argent : voyez-le avec lui dans les messages. Vos droits selon la loi sur la protection du consommateur restent entiers.",
     hi: 'बुकिंग रद्द करना:\n\nप्रोफ़ाइल में बुकिंग खोलें और "बुकिंग रद्द करें" दबाएँ।\n\nपैसा A&M Clean से होकर नहीं जाता। शर्तों के अनुसार:\n• आपने 24 घंटे पहले तक रद्द किया — आपको कुछ नहीं देना, और पहले से दी गई पूरी राशि लौटाई जाती है\n• आपने उसके बाद रद्द किया, या बिना बताए वहाँ नहीं थे — पहले से दी गई राशि नहीं लौटाई जाती\n• सेवा प्रदाता ने रद्द किया या नहीं आया — आपको कुछ नहीं देना, और पहले से दी गई पूरी राशि लौटाई जाती है\n\nराशि सेवा प्रदाता लौटाता है: संदेशों में उससे तय कर लें। उपभोक्ता संरक्षण कानून के तहत आपके अधिकार बने रहते हैं।',
-    uk: 'Скасування замовлення:\n\nВідкрийте замовлення в профілі й натисніть «Скасувати замовлення».\n\nГроші не проходять через A&M Clean. За умовами:\n• Ви скасували не пізніше ніж за 24 години — ви не платите, а сплачена наперед сума повертається повністю\n• Ви скасували пізніше або вас не було на місці без попередження — сплачена наперед сума не повертається\n• Виконавець скасував або не прийшов — ви не платите, а сплачена наперед сума повертається повністю\n\nПовертає її виконавець: домовтеся з ним у повідомленнях. Ваші права за Законом про захист прав споживачів зберігаються.',
+    uk: 'Скасування замовлення:\n\nВідкрийте замовлення в профілі й натисніть «Скасувати замовлення».\n\nГроші не проходять через A&M Clean. За умовами:\n• Ви скасували не пізніше ніж за 24 години — ви не платите, а сплачена наперед сума повертається повністю\n• Ви скасували пізніше або вас не було на місці й ви не попередили — сплачена наперед сума не повертається\n• Виконавець скасував або не прийшов — ви не платите, а сплачена наперед сума повертається повністю\n\nПовертає її виконавець: домовтеся з ним у повідомленнях. Ваші права за Законом про захист прав споживачів зберігаються.',
   },
   price: {
     en: 'Prices:\n\nIn a direct booking each provider sets their own hourly rate — you see it on their card before booking. On the job board and in an urgent request you offer the price, and the provider decides whether to accept it. A&M Clean charges no commission: 100% goes to the provider.',
@@ -469,12 +483,12 @@ const A: Record<string, L> = {
     uk: 'Перенесення замовлення:\n\n• Підтверджене замовлення, зокрема регулярне прибирання — відкрийте його в профілі й натисніть «Змінити час». Інша сторона підтверджує, а до того нічого не змінюється.\n• Замовлення, опубліковане на дошці — у профілі натисніть «Редагувати оголошення».\n• Ще не підтверджене замовлення — скасуйте його й замовте знову на потрібну дату.\n\nЯкщо скасувати не пізніше ніж за 24 години, платити не потрібно.',
   },
   safety: {
-    en: 'Something went wrong?\n\nWrite to the other side in the chat, the same day if you can. A&M Clean is a platform where clients and providers find each other, and is not a party to the booking: damage, a complaint or a payment is settled directly between the two sides.\n\nTo tell us about a problem or a person, use "Report" in the menu. An account that broke the terms may be warned or blocked.\n\nTheft, violence or danger? Call the police: 100.',
-    ru: 'Что-то пошло не так?\n\nНапишите другой стороне в чате, по возможности в тот же день. A&M Clean — это платформа, где клиенты и исполнители находят друг друга, и она не является стороной заказа: ущерб, претензии и оплата решаются напрямую между сторонами.\n\nЧтобы сообщить нам о проблеме или человеке, нажмите «Жалоба» в меню. Аккаунт, нарушивший условия, может получить предупреждение или быть заблокирован.\n\nКража, насилие или опасность? Звоните в полицию: 100.',
-    ar: 'حدث خطأ ما؟\n\nاكتب إلى الطرف الآخر في المحادثة، في اليوم نفسه إن أمكن. A&M Clean منصة يجد فيها العملاء ومقدمو الخدمة بعضهم بعضًا، وليست طرفًا في الحجز: يُسوّى الضرر أو الشكوى أو الدفع مباشرة بين الطرفين.\n\nلإبلاغنا بمشكلة أو بشخص، استخدم "إبلاغ" في القائمة. الحساب الذي يخالف الشروط قد يتلقى تحذيرًا أو يُحظر.\n\nسرقة أو عنف أو خطر؟ اتصل بالشرطة: 100.',
-    fr: "Un souci ?\n\nÉcrivez à l'autre partie dans la discussion, si possible le jour même. A&M Clean est une plateforme où clients et prestataires se trouvent, et n'est pas partie à la réservation : un dommage, une réclamation ou un paiement se règle directement entre les deux.\n\nPour nous signaler un problème ou une personne, touchez « Signaler » dans le menu. Un compte qui a enfreint les conditions peut recevoir un avertissement ou être bloqué.\n\nVol, violence ou danger ? Appelez la police : 100.",
-    hi: 'कुछ गलत हुआ?\n\nहो सके तो उसी दिन चैट में दूसरे पक्ष को लिखें। A&M Clean एक प्लेटफ़ॉर्म है जहाँ ग्राहक और सेवा प्रदाता एक-दूसरे को ढूँढते हैं, और वह बुकिंग का पक्ष नहीं है: नुकसान, शिकायत या भुगतान दोनों पक्षों के बीच सीधे सुलझाया जाता है।\n\nकिसी समस्या या व्यक्ति के बारे में हमें बताने के लिए मेनू में "रिपोर्ट" दबाएँ। शर्तें तोड़ने वाले खाते को चेतावनी मिल सकती है या उसे ब्लॉक किया जा सकता है।\n\nचोरी, हिंसा या खतरा? पुलिस को 100 पर फ़ोन करें।',
-    uk: 'Щось пішло не так?\n\nНапишіть іншій стороні в чаті, за можливості того самого дня. A&M Clean — це платформа, де клієнти й виконавці знаходять одне одного, і вона не є стороною замовлення: шкода, претензії та оплата вирішуються напряму між сторонами.\n\nЩоб повідомити нам про проблему чи людину, натисніть «Поскаржитися» в меню. Обліковий запис, який порушив умови, може отримати попередження або бути заблокований.\n\nКрадіжка, насильство чи небезпека? Телефонуйте до поліції: 100.',
+    en: 'Something went wrong?\n\nFirst write to the other side in the chat, the same day if you can. A&M Clean is a platform where clients and providers find each other, and is not a party to the booking: damage, a complaint or a payment is settled directly between the two sides.\n\nTo tell us about a problem or a person, use "Report" in the menu. An account that broke the terms may be warned or blocked.\n\nTheft, violence or danger? Call the police first: 100.',
+    ru: 'Что-то пошло не так?\n\nСначала напишите другой стороне в чате, по возможности в тот же день. A&M Clean — это платформа, где клиенты и исполнители находят друг друга, и она не является стороной заказа: вопросы об ущербе, претензиях и оплате стороны решают напрямую между собой.\n\nЧтобы сообщить нам о проблеме или человеке, нажмите «Жалоба» в меню. Аккаунт, нарушивший условия, может получить предупреждение или быть заблокирован.\n\nКража, насилие или опасность? Сначала звоните в полицию: 100.',
+    ar: 'حدث خطأ ما؟\n\nاكتب أولًا إلى الطرف الآخر في المحادثة، في اليوم نفسه إن أمكن. A&M Clean منصة يجد فيها العملاء ومقدمو الخدمة بعضهم بعضًا، وليست طرفًا في الحجز: يُسوّى الضرر أو الشكوى أو الدفع مباشرة بين الطرفين.\n\nلإبلاغنا بمشكلة أو بشخص، استخدم "إبلاغ" في القائمة. الحساب الذي يخالف الشروط قد يتلقى تحذيرًا أو يُحظر.\n\nسرقة أو عنف أو خطر؟ اتصل أولًا بالشرطة: 100.',
+    fr: "Un souci ?\n\nÉcrivez d'abord à l'autre partie dans la discussion, si possible le jour même. A&M Clean est une plateforme où clients et prestataires se rencontrent, et n'est pas partie à la réservation : un dommage, une réclamation ou un paiement se règle directement entre les deux.\n\nPour nous signaler un problème ou une personne, touchez « Signaler » dans le menu. Un compte qui a enfreint les conditions peut recevoir un avertissement ou être bloqué.\n\nVol, violence ou danger ? Appelez d'abord la police : 100.",
+    hi: 'कुछ गलत हुआ?\n\nपहले चैट में दूसरे पक्ष को लिखें, हो सके तो उसी दिन। A&M Clean एक प्लेटफ़ॉर्म है जहाँ ग्राहक और सेवा प्रदाता एक-दूसरे को ढूँढते हैं, और वह बुकिंग का पक्ष नहीं है: नुकसान, शिकायत या भुगतान दोनों पक्षों के बीच सीधे सुलझाया जाता है।\n\nकिसी समस्या या व्यक्ति के बारे में हमें बताने के लिए मेनू में "रिपोर्ट" दबाएँ। शर्तें तोड़ने वाले खाते को चेतावनी मिल सकती है या उसे ब्लॉक किया जा सकता है।\n\nचोरी, हिंसा या खतरा? पहले पुलिस को 100 पर फ़ोन करें।',
+    uk: 'Щось пішло не так?\n\nСпершу напишіть іншій стороні в чаті, за можливості того самого дня. A&M Clean — це платформа, де клієнти й виконавці знаходять одне одного, і вона не є стороною замовлення: питання шкоди, претензій та оплати сторони вирішують напряму між собою.\n\nЩоб повідомити нам про проблему чи людину, натисніть «Поскаржитися» в меню. Обліковий запис, який порушив умови, може отримати попередження або бути заблокований.\n\nКрадіжка, насильство чи небезпека? Спершу телефонуйте до поліції: 100.',
   },
   account: {
     en: 'Your account:\n\nForgot your password? On the sign-in screen tap "Forgot password" and we will e-mail you a reset link. Your name, phone and address can be changed in your profile under "Edit profile".',
@@ -493,12 +507,12 @@ const A: Record<string, L> = {
     uk: 'Що входить:\n\nДля кожної послуги вказано, що до неї входить — натисніть «Докладніше» біля послуги. Виконавець у профілі зазначає, чи приносить власні засоби й інвентар.',
   },
   join: {
-    en: 'Working with us:\n\nLog out, tap "New Registration" and choose "Service provider". Fill in your services, prices, area and working hours — clients will find you, and the job board shows work near you.',
-    ru: 'Работа с нами:\n\nВыйдите из аккаунта, нажмите «Новая регистрация» и выберите «Исполнитель». Укажите услуги, цены, район и часы работы — клиенты найдут вас, а на доске появятся заказы рядом.',
-    ar: 'العمل معنا:\n\nسجّل الخروج، اضغط "تسجيل جديد" واختر "مقدم خدمة". املأ خدماتك وأسعارك ومنطقتك وساعات عملك — سيجدك العملاء، وتعرض لوحة الأعمال الطلبات القريبة منك.',
-    fr: "Travailler avec nous :\n\nDéconnectez-vous, touchez « Nouvelle inscription » et choisissez « Prestataire ». Indiquez vos services, tarifs, zone et horaires — les clients vous trouveront, et le tableau affiche les missions près de chez vous.",
-    hi: 'हमारे साथ काम:\n\nलॉगआउट करें, "नया रजिस्ट्रेशन" दबाएँ और "सेवा प्रदाता" चुनें। अपनी सेवाएँ, कीमतें, क्षेत्र और काम के घंटे भरें — ग्राहक आपको ढूँढेंगे और बोर्ड पर पास के काम दिखेंगे।',
-    uk: 'Робота з нами:\n\nВийдіть з облікового запису, натисніть «Реєстрація» й оберіть «Виконавець». Вкажіть послуги, ціни, район і години роботи — клієнти знайдуть вас, а на дошці з’являться замовлення поруч.',
+    en: 'Joining as a service provider:\n\nLog out, tap "New Registration" and choose "Service provider". Fill in your services, prices, area and working hours — clients will find you, and the job board shows work near you.',
+    ru: 'Как стать исполнителем:\n\nВыйдите из аккаунта, нажмите «Новая регистрация» и выберите «Исполнитель». Укажите услуги, цены, район и часы работы — клиенты найдут вас, а на доске появятся заказы рядом.',
+    ar: 'التسجيل كمقدم خدمة:\n\nسجّل الخروج، اضغط "تسجيل جديد" واختر "مقدم خدمة". املأ خدماتك وأسعارك ومنطقتك وساعات عملك — سيجدك العملاء، وتعرض لوحة الأعمال الطلبات القريبة منك.',
+    fr: "S'inscrire comme prestataire :\n\nDéconnectez-vous, touchez « Nouvelle inscription » et choisissez « Prestataire ». Indiquez vos services, tarifs, zone et horaires — les clients vous trouveront, et le tableau affiche les missions près de chez vous.",
+    hi: 'सेवा प्रदाता के रूप में रजिस्टर करना:\n\nलॉगआउट करें, "नया रजिस्ट्रेशन" दबाएँ और "सेवा प्रदाता" चुनें। अपनी सेवाएँ, कीमतें, क्षेत्र और काम के घंटे भरें — ग्राहक आपको ढूँढेंगे और बोर्ड पर पास के काम दिखेंगे।',
+    uk: 'Як стати виконавцем:\n\nВийдіть з облікового запису, натисніть «Реєстрація» й оберіть «Виконавець». Вкажіть послуги, ціни, район і години роботи — клієнти знайдуть вас, а на дошці з’являться замовлення поруч.',
   },
   language: {
     en: 'Language:\n\nOpen the menu and tap "Change language". The whole app — screens, messages and notifications — switches to it.',
@@ -549,12 +563,12 @@ const A: Record<string, L> = {
     en: 'You have {n} upcoming job(s). Next:', ru: 'Предстоящих работ: {n}. Ближайшая:', ar: 'لديك {n} من الأعمال القادمة. الأقرب:', fr: 'Vous avez {n} mission(s) à venir. La prochaine :', hi: 'आपके {n} आगामी काम हैं। अगला:', uk: 'Майбутніх робіт: {n}. Найближча:',
   },
   earnings: {
-    en: 'Your earnings:\n\nThis month: ₪{month} ({monthJobs} job(s))\nIn total: ₪{total} ({jobs} job(s))\n\nA&M Clean takes no commission — it is all yours.',
-    ru: 'Ваш заработок:\n\nВ этом месяце: ₪{month} (работ: {monthJobs})\nВсего: ₪{total} (работ: {jobs})\n\nA&M Clean не берёт комиссию — всё ваше.',
-    ar: 'أرباحك:\n\nهذا الشهر: ₪{month} ({monthJobs} من الأعمال)\nالإجمالي: ₪{total} ({jobs} من الأعمال)\n\nلا تأخذ A&M Clean أي عمولة — كل المبلغ لك.',
-    fr: "Vos gains :\n\nCe mois-ci : ₪{month} ({monthJobs} mission(s))\nAu total : ₪{total} ({jobs} mission(s))\n\nA&M Clean ne prend aucune commission — tout est pour vous.",
-    hi: 'आपकी कमाई:\n\nइस महीने: ₪{month} ({monthJobs} काम)\nकुल: ₪{total} ({jobs} काम)\n\nA&M Clean कोई कमीशन नहीं लेता — सब आपका है।',
-    uk: 'Ваш заробіток:\n\nЦього місяця: ₪{month} (робіт: {monthJobs})\nУсього: ₪{total} (робіт: {jobs})\n\nA&M Clean не бере комісії — усе ваше.',
+    en: 'Your earnings:\n\nThis month: ₪{month} ({monthJobs} job(s))\nIn total: ₪{total} ({jobs} job(s))\n\nA&M Clean takes no commission — 100% of what the client pays goes to you.',
+    ru: 'Ваш заработок:\n\nВ этом месяце: ₪{month} (работ: {monthJobs})\nВсего: ₪{total} (работ: {jobs})\n\nA&M Clean не берёт комиссию — 100% оплаты клиента получаете вы.',
+    ar: 'أرباحك:\n\nهذا الشهر: ₪{month} ({monthJobs} من الأعمال)\nالإجمالي: ₪{total} ({jobs} من الأعمال)\n\nلا تأخذ A&M Clean أي عمولة — 100% مما يدفعه العميل يذهب إليك.',
+    fr: "Vos gains :\n\nCe mois-ci : ₪{month} ({monthJobs} mission(s))\nAu total : ₪{total} ({jobs} mission(s))\n\nA&M Clean ne prend aucune commission — 100 % de ce que paie le client vous revient.",
+    hi: 'आपकी कमाई:\n\nइस महीने: ₪{month} ({monthJobs} काम)\nकुल: ₪{total} ({jobs} काम)\n\nA&M Clean कोई कमीशन नहीं लेता — ग्राहक जो देता है उसका 100% आपको मिलता है।',
+    uk: 'Ваш заробіток:\n\nЦього місяця: ₪{month} (робіт: {monthJobs})\nУсього: ₪{total} (робіт: {jobs})\n\nA&M Clean не бере комісії — 100% оплати клієнта отримуєте ви.',
   },
   gettingPaid: {
     en: 'Getting paid:\n\nCash — the client pays you at the end of the cleaning\nBit — an instant transfer to your phone\nPayBox — the client pays through PayBox\nBank transfer — straight to your account\n\nWhen the job ends you can send the client a payment request from the booking card.',
@@ -597,12 +611,12 @@ const A: Record<string, L> = {
     uk: 'Більше замовлень:\n\n• Тримайте доступність і район роботи актуальними\n• Додайте фото й короткий опис — клієнти обирають тих, кого бачать\n• Переглядайте дошку на головному екрані й беріть замовлення поруч\n• Не вимикайте сповіщення: термінові запити дістаються першому\n• Добрі оцінки допомагають клієнтам обрати вас',
   },
   rescheduleJob: {
-    en: 'Changing the date:\n\n• A confirmed job, a regular cleaning too — open it in your profile and tap "Change time". The client approves, and until then nothing changes.\n• A request you have not approved yet — better to agree on it with the client in the chat before you approve.',
-    ru: 'Перенос заказа:\n\n• Подтверждённый заказ, в том числе регулярная уборка — откройте его в профиле и нажмите «Изменить время». Клиент подтверждает, а до этого ничего не меняется.\n• Запрос, который вы ещё не подтвердили — лучше договоритесь с клиентом в чате до подтверждения.',
-    ar: 'تغيير الموعد:\n\n• عمل مؤكد، وكذلك التنظيف الدوري — افتحه في ملفك الشخصي واضغط "تغيير الموعد". يوافق العميل، وحتى ذلك الحين لا يتغير شيء.\n• طلب لم توافق عليه بعد — من الأفضل الاتفاق مع العميل في المحادثة قبل الموافقة.',
-    fr: "Changer la date :\n\n• Une mission confirmée, même un ménage régulier — ouvrez-la dans votre profil et touchez « Changer l’horaire ». Le client accepte ; d'ici là, rien ne change.\n• Une demande que vous n'avez pas encore acceptée — mieux vaut vous mettre d'accord avec le client dans la discussion avant d'accepter.",
-    hi: 'तारीख़ बदलना:\n\n• पुष्टि हो चुका काम, नियमित सफ़ाई भी — प्रोफ़ाइल में उसे खोलें और "समय बदलें" दबाएँ। ग्राहक मंज़ूरी देता है, तब तक कुछ नहीं बदलता।\n• जिस अनुरोध को आपने अभी मंज़ूर नहीं किया — बेहतर है मंज़ूरी से पहले चैट में ग्राहक से तय कर लें।',
-    uk: 'Перенесення замовлення:\n\n• Підтверджене замовлення, зокрема регулярне прибирання — відкрийте його в профілі й натисніть «Змінити час». Клієнт підтверджує, а до того нічого не змінюється.\n• Запит, який ви ще не підтвердили — краще домовтеся з клієнтом у чаті до підтвердження.',
+    en: 'Changing the date:\n\n• A confirmed job, a regular cleaning too — open it in your profile and tap "Change time". The client approves, and until then nothing changes.\n• A request you have not approved yet — open it in your profile and tap "Offer another time". If the client approves, the booking is confirmed at the new time.',
+    ru: 'Перенос заказа:\n\n• Подтверждённый заказ, в том числе регулярная уборка — откройте его в профиле и нажмите «Изменить время». Клиент подтверждает, а до этого ничего не меняется.\n• Запрос, который вы ещё не подтвердили — откройте его в профиле и нажмите «Предложить другое время». Если клиент согласится, заказ будет подтверждён на новое время.',
+    ar: 'تغيير الموعد:\n\n• عمل مؤكد، وكذلك التنظيف الدوري — افتحه في ملفك الشخصي واضغط "تغيير الموعد". يوافق العميل، وحتى ذلك الحين لا يتغير شيء.\n• طلب لم توافق عليه بعد — افتحه في ملفك الشخصي واضغط "اقتراح موعد آخر". إذا وافق العميل، يتأكد الحجز في الموعد الجديد.',
+    fr: "Changer la date :\n\n• Une mission confirmée, même un ménage régulier — ouvrez-la dans votre profil et touchez « Changer l’horaire ». Le client accepte ; d'ici là, rien ne change.\n• Une demande que vous n'avez pas encore acceptée — ouvrez-la dans votre profil et touchez « Proposer un autre horaire ». Si le client accepte, la réservation est confirmée au nouvel horaire.",
+    hi: 'तारीख़ बदलना:\n\n• पुष्टि हो चुका काम, नियमित सफ़ाई भी — प्रोफ़ाइल में उसे खोलें और "समय बदलें" दबाएँ। ग्राहक मंज़ूरी देता है, तब तक कुछ नहीं बदलता।\n• जिस अनुरोध को आपने अभी मंज़ूर नहीं किया — प्रोफ़ाइल में उसे खोलें और "दूसरा समय सुझाएँ" दबाएँ। ग्राहक मंज़ूरी दे, तो बुकिंग नए समय पर पक्की हो जाती है।',
+    uk: 'Перенесення замовлення:\n\n• Підтверджене замовлення, зокрема регулярне прибирання — відкрийте його в профілі й натисніть «Змінити час». Клієнт підтверджує, а до того нічого не змінюється.\n• Запит, який ви ще не підтвердили — відкрийте його в профілі й натисніть «Запропонувати інший час». Якщо клієнт погодиться, замовлення буде підтверджено на новий час.',
   },
   cancelJob: {
     en: "Can't make it to a job?\n\nOpen the booking in your profile and cancel it as early as you can — a job the client posted goes back to the board for another provider. Please write to the client in the chat too. If the client paid in advance, return the full amount.",
@@ -619,7 +633,7 @@ const A: Record<string, L> = {
     ru: 'Налоги, национальное страхование и счета:\n\nA&M Clean не нанимает исполнителей и не рассчитывает, не удерживает и не платит за стороны налоги и взносы национального страхования. Каждая сторона отвечает за свои обязанности перед Институтом национального страхования (Битуах Леуми) и налоговыми органами, включая отчётность, квитанции и счета.\n\nРегулярная уборка может сделать клиента работодателем. Тогда клиент может быть обязан зарегистрироваться в Институте национального страхования и платить взносы. Проверьте это до начала работы — на сайте Института (www.btl.gov.il) или у бухгалтера.\n\nОплата идёт напрямую от клиента исполнителю, без комиссии.',
     ar: 'الضرائب والتأمين الوطني والفواتير:\n\nلا تشغّل A&M Clean مقدمي الخدمة، ولا تحسب الضرائب ورسوم التأمين الوطني ولا تقتطعها ولا تدفعها نيابة عن الطرفين. كل طرف مسؤول عن التزاماته تجاه مؤسسة التأمين الوطني (بيتواح لئومي) وسلطات الضرائب، بما في ذلك الإقرارات والإيصالات والفواتير.\n\nالتنظيف الدوري قد يجعل العميل صاحب عمل. عندها قد يكون على العميل التسجيل لدى مؤسسة التأمين الوطني ودفع رسوم التأمين. تحقق قبل البدء، في موقع المؤسسة (www.btl.gov.il) أو لدى مدقق حسابات.\n\nينتقل الدفع مباشرة من العميل إلى مقدم الخدمة، دون عمولة.',
     fr: "Impôts, assurance nationale et factures :\n\nA&M Clean n'emploie pas les prestataires, et ne calcule pas, ne retient pas et ne paie pas les impôts ou l'assurance nationale à la place des parties. Chaque partie est responsable de ses obligations envers l'assurance nationale (Bituah Leumi) et l'administration fiscale, y compris les déclarations, les reçus et les factures.\n\nUn ménage régulier peut faire du client un employeur. Le client peut alors devoir s'inscrire auprès de l'Institut national d'assurance et payer des cotisations. Vérifiez avant de commencer, sur le site de l'Institut (www.btl.gov.il) ou auprès d'un comptable.\n\nLe paiement va directement du client au prestataire, sans commission.",
-    hi: 'टैक्स, राष्ट्रीय बीमा और चालान:\n\nA&M Clean सेवा प्रदाताओं का नियोक्ता नहीं है, और पक्षों की ओर से टैक्स या राष्ट्रीय बीमा की गणना, कटौती या भुगतान नहीं करता। राष्ट्रीय बीमा (बितुआख़ लेउमी) और कर विभाग के प्रति अपने दायित्वों के लिए हर पक्ष स्वयं ज़िम्मेदार है, रिपोर्ट, रसीदों और चालान सहित।\n\nनियमित सफ़ाई ग्राहक को नियोक्ता बना सकती है। तब ग्राहक को राष्ट्रीय बीमा संस्थान में पंजीकरण कराना और अंशदान देना पड़ सकता है। शुरू करने से पहले संस्थान की वेबसाइट (www.btl.gov.il) पर या अकाउंटेंट से जाँच लें।\n\nभुगतान सीधे ग्राहक से सेवा प्रदाता को जाता है, बिना कमीशन।',
+    hi: 'टैक्स, राष्ट्रीय बीमा और इनवॉइस:\n\nA&M Clean सेवा प्रदाताओं का नियोक्ता नहीं है, और पक्षों की ओर से टैक्स या राष्ट्रीय बीमा की गणना, कटौती या भुगतान नहीं करता। राष्ट्रीय बीमा (बितुआख़ लेउमी) और कर विभाग के प्रति अपने दायित्वों के लिए हर पक्ष स्वयं ज़िम्मेदार है, रिपोर्ट, रसीदों और बिल (इनवॉइस) सहित।\n\nनियमित सफ़ाई ग्राहक को नियोक्ता बना सकती है। तब ग्राहक को राष्ट्रीय बीमा संस्थान में पंजीकरण कराना और अंशदान देना पड़ सकता है। शुरू करने से पहले संस्थान की वेबसाइट (www.btl.gov.il) पर या अकाउंटेंट से जाँच लें।\n\nभुगतान सीधे ग्राहक से सेवा प्रदाता को जाता है, बिना कमीशन।',
     uk: 'Податки, національне страхування та рахунки:\n\nA&M Clean не є роботодавцем виконавців і не розраховує, не утримує й не сплачує за сторони податки та внески національного страхування. Кожна сторона відповідає за свої обов’язки перед Інститутом національного страхування (Бітуах Леумі) та податковими органами, зокрема за звітність, квитанції та рахунки.\n\nРегулярне прибирання може зробити клієнта роботодавцем. Тоді клієнт може бути зобов’язаний зареєструватися в Інституті національного страхування та сплачувати внески. Перевірте це до початку роботи — на сайті Інституту (www.btl.gov.il) або в бухгалтера.\n\nОплата йде напряму від клієнта виконавцю, без комісії.',
   },
   ratingCleaner: {
@@ -745,6 +759,13 @@ export const MONEY_HE = {
   pay: 'שיטות תשלום מקובלות:\n\nמזומן — בסיום העבודה\nBit — העברה מיידית\nPayBox — תשלום מהיר באפליקציית PayBox\nהעברה בנקאית — לחשבון נותן השירות\n\nמשלמים ישירות לנותן השירות, לא דרך A&M Clean. את שיטת התשלום בוחרים בהזמנה.',
 };
 
+/**
+ * Theft, violence, danger, in Hebrew: `MONEY_HE.trouble`, where the police stands, to both
+ * roles and before anything else, as `danger` is in the six languages. A provider who wrote
+ * "אלימות" was told "I didn't understand", and so was a client who wrote "המנקה גנבה לי".
+ */
+export const DANGER_HE = ['גניבה', 'גנב', 'גנבה', 'גנבו', 'נגנב', 'אלימות', 'אלים', 'הטרדה', 'הטריד', 'מטריד', 'סכנה'];
+
 export function isBotLang(lang: string): lang is BotLang {
   return (BOT_LANGS as string[]).includes(lang);
 }
@@ -790,8 +811,8 @@ function replyFor(input: string, ctx: I18nBotCtx, lang: BotLang): I18nBotResp {
   // "إلغاء الحساب", before "cancel"; another date before "availability" (its
   // "schedule"), "cancel", "book" and "my bookings".
   const order = isCleaner
-    ? ['deleteAccount', 'dues', 'reschedule', 'listOrder', 'earnings', 'gettingPaid', 'commission', 'availability', 'accessibility', 'getJobs', 'invoices', 'myBookings', 'cancel', 'rating', 'safety', 'account', 'language', 'contact', 'thanks', 'greet', 'payment', 'urgent']
-    : ['accessibility', 'deleteAccount', 'dues', 'reschedule', 'status', 'myBookings', 'cancel', 'urgent', 'price', 'provider', 'gettingPaid', 'payment', 'join', 'book', 'rating', 'included', 'invoices', 'safety', 'account', 'language', 'contact', 'thanks', 'greet'];
+    ? ['danger', 'deleteAccount', 'dues', 'reschedule', 'listOrder', 'earnings', 'gettingPaid', 'commission', 'availability', 'accessibility', 'getJobs', 'invoices', 'myBookings', 'cancel', 'rating', 'safety', 'account', 'language', 'contact', 'thanks', 'greet', 'payment', 'urgent']
+    : ['danger', 'accessibility', 'deleteAccount', 'dues', 'reschedule', 'status', 'myBookings', 'cancel', 'urgent', 'price', 'provider', 'gettingPaid', 'payment', 'join', 'book', 'rating', 'included', 'invoices', 'safety', 'account', 'language', 'contact', 'thanks', 'greet'];
   const topic = quickTopic(input) ?? topicOf(msg, lang, order);
   if (topic === 'accessibility') return { text: a11yHelp(lang), quickReplies: menu };
   if (topic === 'menu') return { text: t('menu', lang), quickReplies: menu };
@@ -855,6 +876,7 @@ function replyFor(input: string, ctx: I18nBotCtx, lang: BotLang): I18nBotResp {
         return { text: t('deleteAccount', lang), quickReplies: q(lang, 'menu') };
       case 'rating':
         return { text: t('ratingCleaner', lang), quickReplies: q(lang, 'getJobs', 'menu') };
+      case 'danger':
       case 'safety':
         return { text: t('safety', lang), quickReplies: q(lang, 'contact', 'menu') };
       case 'account':
@@ -920,6 +942,7 @@ function replyFor(input: string, ctx: I18nBotCtx, lang: BotLang): I18nBotResp {
     case 'dues':
     case 'invoices':
       return { text: t('invoices', lang), quickReplies: q(lang, 'contact', 'menu') };
+    case 'danger':
     case 'safety':
       return { text: t('safety', lang), quickReplies: q(lang, 'contact', 'menu') };
     case 'account':

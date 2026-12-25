@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import translations from '../.tsbuild/translations.mjs';
 import { bookingAmount, closedAsDone, countsAsDoneWork, didNotHappen } from '../.tsbuild/bookingAmount.mjs';
 import { settleWords } from '../.tsbuild/settleWords.mjs';
-import { botDate, botReplyI18n, DUES_HE, MONEY_HE } from '../.tsbuild/supportBotI18n.mjs';
+import { botDate, botReplyI18n, DANGER_HE, DUES_HE, MONEY_HE } from '../.tsbuild/supportBotI18n.mjs';
 import { cut } from './miniReact.mjs';
 import { elements, loadLib, parts, screenPart, wordsOf } from './drawn.mjs';
 import * as statement from '../.tsbuild/accessibilityStatement.mjs';
@@ -68,7 +68,7 @@ test('support: a provider hears her own jobs from her side', async () => {
 // ── What the Hebrew assistant answers, and what it promises (24.12.2026). The
 // website's is asked the same (A-M-Clean test/supportBot.test.mjs).
 const support = fs.readFileSync(new URL('../app/support.tsx', import.meta.url), 'utf8');
-const answer = screenPart(cut(support, 'const HEB_FINALS', '// ─── Typing indicator', 'the Hebrew assistant'), 'getBotResponse', { bookingAmount, closedAsDone, countsAsDoneWork, didNotHappen, settleWords, botDate, DUES_HE, MONEY_HE, ...statement });
+const answer = screenPart(cut(support, 'const HEB_FINALS', '// ─── Typing indicator', 'the Hebrew assistant'), 'getBotResponse', { bookingAmount, closedAsDone, countsAsDoneWork, didNotHappen, settleWords, botDate, DANGER_HE, DUES_HE, MONEY_HE, ...statement });
 const whole = (text, role, more = {}) => answer(text, { userName: 'יוסי', role, activeBooking: null, allBookings: [], ...more });
 const bot = (text, role, more) => whole(text, role, more).text;
 const six = (text, role, lang) => botReplyI18n(text, { userName: 'C', role, activeBooking: null, allBookings: [] }, lang).text;
@@ -269,5 +269,75 @@ test('tax, National Insurance, employment: one answer, in Hebrew and in the six 
     const say = (x) => botReplyI18n(x, { userName: 'C', role, activeBooking: null, allBookings: [] }, lang).text;
     for (const x of asks) { assert.match(say(x), says[lang], `${lang} ${role}: ${x}`); assert.doesNotMatch(say(x), ONLY_IN_NEW_TERMS, `${lang}: ${x}`); }
     if (NOT[lang]) assert.doesNotMatch(say(NOT[lang]), says[lang], `${lang} ${role}: ${NOT[lang]}`);
+  }
+});
+
+// Taxes and danger, asked in a person's own words (25.12.2026): "do I need to pay VAT" was
+// told how to pay, "theft" was not understood. "Are you a broker" waits with the new terms:
+// the answer about taxes does not speak of it.
+const TAX_SIX = {
+  en: { yes: ['Do I need to pay VAT?', 'severance', 'health insurance', 'sick pay'], no: ['are you a broker?', 'is the payment safe?', 'the cleaner broke my vase'] },
+  ru: { yes: ['нужно ли платить НДС', 'я самозанятый', 'нужна ли квитанция', 'медицинское страхование', 'выходное пособие', 'дмей авраа'], no: ['Где Авраам?', 'голландский сыр'] },
+  ar: { yes: ['هل يجب أن أدفع للتأمين الوطني؟', 'من هو صاحب العمل؟', 'التأمين الصحي'], no: ['هل أنتم وسطاء؟', 'منظف قرب عملي', 'أنا مشغول'] },
+  fr: { yes: ['dois je payer un impot', 'TVA', 'sécurité sociale', 'je suis salarié ?', 'indemnités de licenciement'], no: ['nettoyer une maison indépendante'] },
+  hi: { yes: ['बितुआख़ लेउमी', 'क्या मैं आपका कर्मचारी हूँ', 'वैट', 'इनवॉइस'], no: ['क्या आप बिचौलिया हैं', 'सफाई कर्मचारी कब आएगा?', 'बिल्कुल'] },
+  uk: { yes: ['чи треба платити ПДВ', 'я самозайнята', 'квитанція', 'медичне страхування', 'вихідна допомога'], no: ['Де Авраам?', 'чекаю на прибирання'] },
+};
+test('six languages: every duty people name gets the answer about taxes, and a word that only looks like one does not', () => {
+  for (const [lang, { yes, no }] of Object.entries(TAX_SIX)) for (const role of ['client', 'cleaner']) {
+    for (const ask of yes) assert.match(six(ask, role, lang), /www\.btl\.gov\.il/, `${lang} ${role}: ${ask}`);
+    for (const ask of no) assert.doesNotMatch(six(ask, role, lang), /www\.btl\.gov\.il/, `${lang} ${role}: ${ask}`);
+  }
+});
+
+test('theft, violence, harassment, danger: the police first, to both roles and in every language', () => {
+  const ASK = {
+    he: ['גניבה', 'המנקה גנבה לי טבעת', 'אלימות', 'הטרדה', 'הלקוח הטריד אותי', 'אני בסכנה', 'יש לי בעיה בנגישות ואלימות', 'איך מבטלים? גנבו לי', 'מי משלם מס על גניבה'],
+    en: ['theft', 'the cleaner stole my ring', 'violence', 'the client harassed me', 'danger'],
+    ru: ['кража', 'исполнитель украл кольцо', 'насилие', 'домогательства', 'клиент домогался меня', 'в опасности'],
+    ar: ['سرقة', 'مقدم الخدمة سرق خاتمي', 'عنف', 'تحرش', 'خطر'],
+    fr: ['vol', 'le prestataire a volé ma bague', 'violence', 'harcèlement', 'danger'],
+    hi: ['चोरी', 'सेवा प्रदाता ने अंगूठी चुराई', 'हिंसा', 'उत्पीड़न', 'खतरा'],
+    uk: ['крадіжка', 'виконавець вкрав каблучку', 'насильство', 'домагання', 'небезпека'],
+  };
+  // "First" stands twice: the other side is written to first, and here the police is called first.
+  const FIRST = { he: 'קודם', en: 'first', ru: 'сначала', ar: 'أولًا', fr: "d'abord", hi: 'पहले', uk: 'спершу' };
+  const NOT = { en: ['is the payment safe?'], ru: ['безопасно ли платить картой'], fr: ['produits agressifs'], uk: ['безпечно платити карткою?', 'ледве, насилу прибрали'] };
+  const say = (ask, role, lang) => (lang === 'he' ? bot(ask, role) : six(ask, role, lang));
+  for (const [lang, asks] of Object.entries(ASK)) for (const role of ['client', 'cleaner']) {
+    for (const ask of asks) {
+      const text = say(ask, role, lang);
+      assert.match(text, /100/, `${lang} ${role}: ${ask}`);
+      assert.equal(text.toLowerCase().split(FIRST[lang]).length - 1, 2, `${lang} ${role}: ${text}`);
+    }
+    for (const ask of NOT[lang] ?? []) assert.doesNotMatch(say(ask, role, lang), /100[.।]/, `${lang} ${role}: ${ask}`);
+  }
+});
+
+test('no commission is not "all of it is yours": what the client pays goes to her, and the tax on it is hers', () => {
+  const ASK = { en: 'How much did I earn?', ru: 'Сколько я заработал?', ar: 'كم ربحت؟', fr: "Combien ai-je gagné ?", hi: 'मैंने कितना कमाया?', uk: 'Скільки я заробив?' };
+  const FEE = { en: 'commission', ru: 'комиссия', ar: 'عمولة', fr: 'commission', hi: 'कमीशन', uk: 'комісія' };
+  // "Keep 100% of your earnings", on the sign-up screen beside the box about taxes.
+  const GAINS = /earning|заработ|أرباح|gains|कमाई|заробіт/i;
+  for (const lang of Object.keys(ASK)) {
+    const share = six(FEE[lang], 'cleaner', lang).split('— ')[1];
+    assert.match(share, /100 ?%/, lang);
+    assert.ok(six(ASK[lang], 'cleaner', lang).endsWith(`— ${share}`), `${lang}: ${six(ASK[lang], 'cleaner', lang)}`);
+    assert.match(words[lang].freeCleanerPromo, /100%/, lang);
+    assert.doesNotMatch(words[lang].freeCleanerPromo, GAINS, lang);
+  }
+});
+
+// A request she has not answered has a button of its own, "להציע מועד אחר" (24.12.2026). The
+// assistant sent her to the chat instead, and a yes after it booked the old hour.
+test('another hour for a request not yet approved: the provider is told of the button, by its own name, in all seven languages', () => {
+  const ASK = { he: 'שינוי מועד', en: 'How do I reschedule my booking?', ru: 'Как перенести заказ?', ar: 'كيف يمكنني تغيير موعد الحجز؟', fr: 'Comment reporter ma réservation ?', hi: 'बुकिंग का समय बदलना है', uk: 'Як перенести замовлення?' };
+  const CHAT = /צ.אט|in the chat|в чате|المحادثة|la discussion|चैट|у чаті/;
+  for (const [lang, ask] of Object.entries(ASK)) {
+    const say = (role) => (lang === 'he' ? bot(ask, role) : six(ask, role, lang));
+    for (const key of ['rsBtn', 'rsCounter']) assert.ok(say('cleaner').includes(words[lang][key]), `${lang} ${key}: ${say('cleaner')}`);
+    assert.doesNotMatch(say('cleaner'), CHAT, lang);
+    // The client asked for the hour it is at: that button is not on her card.
+    assert.ok(!say('client').includes(words[lang].rsCounter), `${lang}: ${say('client')}`);
   }
 });
