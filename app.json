@@ -105,9 +105,9 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "המיקום משמש להצגת נותני שירות ועבודות בקרבתך, ולהתאמה ביניכם לפי מרחק.\nYour location is used to show service providers and jobs near you and to match you by distance.",
-          "locationAlwaysAndWhenInUsePermission": "המיקום משמש להצגת נותני שירות ועבודות בקרבתך, ולהתאמה ביניכם לפי מרחק.\nYour location is used to show service providers and jobs near you and to match you by distance.",
-          "locationAlwaysPermission": "המיקום משמש להצגת נותני שירות ועבודות בקרבתך, ולהתאמה ביניכם לפי מרחק.\nYour location is used to show service providers and jobs near you and to match you by distance.",
+          "locationWhenInUsePermission": "המיקום משמש להצגת נותני שירות ועבודות בקרבתך, לפי מרחק.\nYour location is used to show service providers and jobs near you, by distance.",
+          "locationAlwaysAndWhenInUsePermission": "המיקום משמש להצגת נותני שירות ועבודות בקרבתך, לפי מרחק.\nYour location is used to show service providers and jobs near you, by distance.",
+          "locationAlwaysPermission": "המיקום משמש להצגת נותני שירות ועבודות בקרבתך, לפי מרחק.\nYour location is used to show service providers and jobs near you, by distance.",
           "motionUsagePermission": "זיהוי התנועה משמש לדיוק המיקום שלך.\nMotion activity is used to make your location more accurate."
         }
       ],

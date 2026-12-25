@@ -140,6 +140,7 @@ function card(b, forCleaner, { answers = [], busySlots = [], hers = { availabili
     react: r.react,
     'react-native': {
       ActivityIndicator: 'ActivityIndicator', Modal: 'Modal', ScrollView: 'ScrollView', TouchableOpacity: 'TouchableOpacity', View: 'View',
+      Linking: { openURL: async (u) => { asked.push(u); } },
       Alert: { alert: (title, text) => alerts.push(text) },
     },
     '@expo/vector-icons': { MaterialIcons: 'Icon' },
@@ -853,4 +854,16 @@ test('the reschedule texts are the same table in both products', crossRepo, () =
   assert.deepEqual(app, table(site('src/lib/translations.ts')));
   // Said to the side that asks as well, who was answering nothing (23.12.2026).
   assert.equal(app.ru.rsChangedOne, 'Заказ тем временем изменился. Попробуйте ещё раз.');
+});
+
+test('the booking form: a regular cleaning says the client may become an employer, with the authority\'s page, day chosen or not', async () => {
+  const line = 'ניקיון קבוע עשוי להפוך את הלקוח למעסיק. כל צד אחראי לחובות שלו מול הביטוח הלאומי ורשויות המס.';
+  for (const [recurring, date, shown] of [['weekly', '2026-12-30', true], ['monthly', '', true], ['once', '2026-12-30', false]]) {
+    const it = card(booking(), false, { pick: 'SeriesPreview', props: { date, startTime: '10:00', hours: 2, recurring } });
+    assert.equal(words(it.tree()).includes(line), shown, `${recurring} ${date}: ${said(it.tree())}`);
+    if (!shown) continue;
+    all(it.tree(), (n) => n.props.accessibilityRole === 'link')[0].props.onPress();
+    assert.deepEqual(it.asked, [recurringSeries.EMPLOYER_INFO_URL]);
+  }
+  assert.match(recurringSeries.EMPLOYER_INFO_URL, /^https:\/\/www\.btl\.gov\.il\//);
 });

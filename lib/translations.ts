@@ -90,7 +90,7 @@ const he = {
   locationLockNoAddress: 'לא נמצאה כתובת בפרופיל שלך. הוסיפו כתובת בפרופיל והחשבון ייפתח — או אשרו מיקום בהגדרות.',
   // ── Location gate (cleaners) ──────────────────────────────────────────
   locationLockTitle: 'נדרשת הרשאת מיקום',
-  locationLockBody: 'ההתאמה בין נותני שירות ללקוחות מבוססת על מרחק, ולכן חשבון נותן שירות צריך כתובת בפרופיל או גישה למיקום. עד אז החשבון יישאר נעול.',
+  locationLockBody: 'נותני שירות ולקוחות רואים זה את זה לפי מרחק, ולכן חשבון נותן שירות צריך כתובת בפרופיל או גישה למיקום. עד אז החשבון יישאר נעול.',
   locationLockRecheck: 'הפעלתי — בדקו שוב',
   locationLockOpenSettings: 'פתיחת ההגדרות',
   // ── Email verification (registration) ─────────────────────────────────
@@ -747,7 +747,7 @@ const he = {
   aptLabel: 'מספר דירה',
   regErrAddress: 'יש להזין כתובת מלאה',
   locationRequiredTitle: 'נדרשת הרשאת מיקום',
-  locationRequiredMsg:  'האפליקציה מתאימה בין לקוחות לנותני שירות לפי מרחק, ולכן ההרשמה דורשת גישה למיקום. אפשר לאשר עכשיו, או לשנות בהגדרות המכשיר ולנסות שוב.',
+  locationRequiredMsg:  'האפליקציה מציגה לקוחות ונותני שירות לפי מרחק, ולכן ההרשמה דורשת גישה למיקום. אפשר לאשר עכשיו, או לשנות בהגדרות המכשיר ולנסות שוב.',
   locationFailedTitle:  'לא הצלחנו לקבוע מיקום',
   locationFailedMsg:    'בדוק/י שהמיקום מופעל במכשיר ונסה/י שוב.',
   addressPrivateNote: 'הכתובת המלאה, עם הקומה והדירה, מוצגת רק לנותן השירות שסוגרים איתו עבודה, ועד 3 ימים אחרי הניקיון.',
@@ -1047,7 +1047,7 @@ const en: typeof he = {
   locationLockNoAddress: 'No address was found on your profile. Add one there and the account opens — or allow location in settings.',
   // ── Location gate (cleaners) ──────────────────────────────────────────
   locationLockTitle: 'Location access required',
-  locationLockBody: 'Service providers and clients are matched by distance, so a service provider account needs an address on the profile or access to your location. Until then the account stays locked.',
+  locationLockBody: 'Service providers and clients see each other by distance, so a service provider account needs an address on the profile or access to your location. Until then the account stays locked.',
   locationLockRecheck: 'I turned it on — check again',
   locationLockOpenSettings: 'Open settings',
   // ── Email verification (registration) ─────────────────────────────────
@@ -1542,7 +1542,7 @@ const en: typeof he = {
   aptLabel: 'Apartment number',
   regErrAddress: 'Please enter a full address',
   locationRequiredTitle: 'Location permission required',
-  locationRequiredMsg:  'The app matches clients and service providers by distance, so signing up needs access to your location. Allow it now, or change it in your device settings and try again.',
+  locationRequiredMsg:  'The app shows clients and service providers by distance, so signing up needs access to your location. Allow it now, or change it in your device settings and try again.',
   locationFailedTitle:  'Couldn\'t determine your location',
   locationFailedMsg:    'Check that location is switched on for your device and try again.',
   addressPrivateNote: 'Your full address, with the floor and flat, is shown only to the service provider you close a job with, up to 3 days after the cleaning.',
@@ -1842,7 +1842,7 @@ const ru: typeof he = {
   locationLockNoAddress: 'В вашем профиле нет адреса. Добавьте его — и аккаунт откроется, либо разрешите геолокацию в настройках.',
   // ── Location gate (cleaners) ──────────────────────────────────────────
   locationLockTitle: 'Требуется доступ к геолокации',
-  locationLockBody: 'Исполнители и клиенты подбираются по расстоянию, поэтому аккаунту исполнителя нужен адрес в профиле или доступ к геолокации. До тех пор аккаунт останется заблокированным.',
+  locationLockBody: 'Исполнители и клиенты видят друг друга по расстоянию, поэтому аккаунту исполнителя нужен адрес в профиле или доступ к геолокации. До тех пор аккаунт останется заблокированным.',
   locationLockRecheck: 'Включено — проверить снова',
   locationLockOpenSettings: 'Открыть настройки',
   // ── Email verification (registration) ─────────────────────────────────
@@ -2336,7 +2336,7 @@ const ru: typeof he = {
   aptLabel: 'Номер квартиры',
   regErrAddress: 'Введите полный адрес',
   locationRequiredTitle: 'Требуется доступ к геолокации',
-  locationRequiredMsg:  'Приложение подбирает клиентов и исполнителей по расстоянию, поэтому регистрация требует доступа к местоположению. Разрешите сейчас или измените в настройках устройства и повторите.',
+  locationRequiredMsg:  'Приложение показывает клиентов и исполнителей по расстоянию, поэтому регистрация требует доступа к местоположению. Разрешите сейчас или измените в настройках устройства и повторите.',
   locationFailedTitle:  'Не удалось определить местоположение',
   locationFailedMsg:    'Проверьте, включена ли геолокация на устройстве, и попробуйте снова.',
   addressPrivateNote: 'Полный адрес, с этажом и квартирой, виден только исполнителю, с которым вы договорились о работе, и не дольше 3 дней после уборки.',
@@ -2636,7 +2636,7 @@ const ar: typeof he = {
   locationLockNoAddress: 'لا يوجد عنوان في ملفك الشخصي. أضف عنواناً وسيُفتح الحساب — أو اسمح بالموقع من الإعدادات.',
   // ── Location gate (cleaners) ──────────────────────────────────────────
   locationLockTitle: 'مطلوب إذن الوصول إلى الموقع',
-  locationLockBody: 'تتم المطابقة بين مقدمي الخدمة والعملاء حسب المسافة، ولذلك يحتاج حساب مقدم الخدمة إلى عنوان في الملف الشخصي أو إلى إذن الوصول إلى الموقع. وحتى ذلك الحين سيبقى الحساب مقفلاً.',
+  locationLockBody: 'يرى مقدمو الخدمة والعملاء بعضهم بعضًا حسب المسافة، ولذلك يحتاج حساب مقدم الخدمة إلى عنوان في الملف الشخصي أو إلى إذن الوصول إلى الموقع. وحتى ذلك الحين سيبقى الحساب مقفلاً.',
   locationLockRecheck: 'فعّلته — تحقّق مرة أخرى',
   locationLockOpenSettings: 'فتح الإعدادات',
   // ── Email verification (registration) ─────────────────────────────────
@@ -3130,7 +3130,7 @@ const ar: typeof he = {
   aptLabel: 'رقم الشقة',
   regErrAddress: 'يرجى إدخال عنوان كامل',
   locationRequiredTitle: 'مطلوب إذن الموقع',
-  locationRequiredMsg:  'يوفّق التطبيق بين العملاء ومقدمي الخدمة حسب المسافة، لذا يتطلب التسجيل الوصول إلى موقعك. اسمح الآن أو غيّر ذلك من إعدادات جهازك وحاول مرة أخرى.',
+  locationRequiredMsg:  'يعرض التطبيق العملاء ومقدمي الخدمة حسب المسافة، لذا يتطلب التسجيل الوصول إلى موقعك. اسمح الآن أو غيّر ذلك من إعدادات جهازك وحاول مرة أخرى.',
   locationFailedTitle:  'تعذّر تحديد موقعك',
   locationFailedMsg:    'تأكد من تفعيل الموقع على جهازك وحاول مرة أخرى.',
   addressPrivateNote: 'العنوان الكامل، مع الطابق والشقة، يظهر فقط لمقدم الخدمة الذي تم الاتفاق معه على العمل، وحتى 3 أيام بعد التنظيف.',
@@ -3430,7 +3430,7 @@ const fr: typeof he = {
   locationLockNoAddress: 'Aucune adresse dans votre profil. Ajoutez-en une et le compte s’ouvre — ou autorisez la localisation dans les réglages.',
   // ── Location gate (cleaners) ──────────────────────────────────────────
   locationLockTitle: 'Autorisation de localisation requise',
-  locationLockBody: 'Les prestataires et les clients sont mis en relation selon la distance : un compte prestataire a donc besoin d’une adresse dans le profil ou de l’accès à la localisation. D’ici là, le compte reste verrouillé.',
+  locationLockBody: 'Les prestataires et les clients se voient selon la distance : un compte prestataire a donc besoin d’une adresse dans le profil ou de l’accès à la localisation. D’ici là, le compte reste verrouillé.',
   locationLockRecheck: 'C’est activé — vérifier à nouveau',
   locationLockOpenSettings: 'Ouvrir les réglages',
   // ── Email verification (registration) ─────────────────────────────────
@@ -3864,7 +3864,7 @@ const fr: typeof he = {
   aptLabel: "Numéro d’appartement",
   regErrAddress: 'Veuillez saisir une adresse complète',
   locationRequiredTitle: 'Autorisation de localisation requise',
-  locationRequiredMsg:  'L\'application met en relation clients et prestataires selon la distance ; l\'inscription nécessite donc l\'accès à votre position. Autorisez maintenant, ou modifiez-le dans les réglages de votre appareil et réessayez.',
+  locationRequiredMsg:  'L\'application affiche clients et prestataires selon la distance ; l\'inscription nécessite donc l\'accès à votre position. Autorisez maintenant, ou modifiez-le dans les réglages de votre appareil et réessayez.',
   locationFailedTitle:  'Impossible de déterminer votre position',
   locationFailedMsg:    'Vérifiez que la localisation est activée sur votre appareil et réessayez.',
   addressPrivateNote: 'Votre adresse complète, avec l’étage et l’appartement, n’est visible que par le prestataire avec qui vous convenez d’un travail, et jusqu’à 3 jours après le ménage.',
@@ -4164,7 +4164,7 @@ const hi: typeof he = {
   locationLockNoAddress: 'आपकी प्रोफ़ाइल में कोई पता नहीं मिला। पता जोड़ें और खाता खुल जाएगा — या सेटिंग्स में स्थान की अनुमति दें।',
   // ── Location gate (cleaners) ──────────────────────────────────────────
   locationLockTitle: 'स्थान की अनुमति आवश्यक है',
-  locationLockBody: 'सेवा प्रदाता और ग्राहक दूरी के आधार पर जोड़े जाते हैं, इसलिए सेवा प्रदाता खाते के लिए प्रोफ़ाइल में पता या स्थान की अनुमति ज़रूरी है। तब तक खाता लॉक रहेगा।',
+  locationLockBody: 'सेवा प्रदाता और ग्राहक एक-दूसरे को दूरी के आधार पर देखते हैं, इसलिए सेवा प्रदाता खाते के लिए प्रोफ़ाइल में पता या स्थान की अनुमति ज़रूरी है। तब तक खाता लॉक रहेगा।',
   locationLockRecheck: 'मैंने चालू कर दिया — फिर से जाँचें',
   locationLockOpenSettings: 'सेटिंग्स खोलें',
   // ── Email verification (registration) ─────────────────────────────────
@@ -4598,7 +4598,7 @@ const hi: typeof he = {
   aptLabel: 'फ़्लैट नंबर',
   regErrAddress: 'कृपया पूरा पता दर्ज करें',
   locationRequiredTitle: 'स्थान की अनुमति आवश्यक है',
-  locationRequiredMsg:  'ऐप ग्राहकों और सेवा प्रदाताओं का मिलान दूरी के आधार पर करता है, इसलिए रजिस्टर करने के लिए आपके स्थान की अनुमति ज़रूरी है। अभी अनुमति दें, या डिवाइस सेटिंग्स में बदलकर दोबारा प्रयास करें।',
+  locationRequiredMsg:  'ऐप ग्राहकों और सेवा प्रदाताओं को दूरी के आधार पर दिखाता है, इसलिए रजिस्टर करने के लिए आपके स्थान की अनुमति ज़रूरी है। अभी अनुमति दें, या डिवाइस सेटिंग्स में बदलकर दोबारा प्रयास करें।',
   locationFailedTitle:  'आपका स्थान निर्धारित नहीं हो सका',
   locationFailedMsg:    'जाँचें कि आपके डिवाइस पर स्थान चालू है और फिर से प्रयास करें।',
   addressPrivateNote: 'आपका पूरा पता, मंज़िल और फ़्लैट के साथ, केवल उसी सेवा प्रदाता को दिखता है जिससे काम तय होता है, और सफ़ाई के 3 दिन बाद तक।',
@@ -6370,7 +6370,7 @@ const UK_APP: Record<string, string> = {
 
   locationLockNoAddress: 'У вашому профілі немає адреси. Додайте її — і акаунт відкриється, або дозвольте геолокацію в налаштуваннях.',
   locationLockTitle: 'Потрібен доступ до геолокації',
-  locationLockBody: 'Виконавців і клієнтів підбирають за відстанню, тому акаунту виконавця потрібна адреса в профілі або доступ до геолокації. До того часу акаунт залишатиметься заблокованим.',
+  locationLockBody: 'Виконавці й клієнти бачать одне одного за відстанню, тому акаунту виконавця потрібна адреса в профілі або доступ до геолокації. До того часу акаунт залишатиметься заблокованим.',
   locationLockRecheck: 'Увімкнено — перевірити ще раз',
   locationLockOpenSettings: 'Відкрити налаштування',
   verifyEmailTitle: 'Підтвердьте адресу ел. пошти',
@@ -6383,7 +6383,7 @@ const UK_APP: Record<string, string> = {
   urgentTooLate: 'Термінове прибирання можна почати з 07:00 до 22:00. Оберіть інший час.',
   urgentTodayClosed: 'На сьогодні вже пізно — термінове прибирання можна почати не пізніше 22:00. Можна замовити на завтра.',
   locationRequiredTitle: 'Потрібен доступ до геолокації',
-  locationRequiredMsg: 'Застосунок підбирає клієнтів і виконавців за відстанню, тому реєстрація потребує доступу до місцезнаходження. Дозвольте його зараз або змініть у налаштуваннях пристрою та спробуйте ще раз.',
+  locationRequiredMsg: 'Застосунок показує клієнтів і виконавців за відстанню, тому реєстрація потребує доступу до місцезнаходження. Дозвольте його зараз або змініть у налаштуваннях пристрою та спробуйте ще раз.',
   locationFailedTitle: 'Не вдалося визначити місцезнаходження',
   locationFailedMsg: 'Перевірте, чи ввімкнено геолокацію на пристрої, і спробуйте ще раз.',
   overlapCheckFailed: 'Зараз не вдається перевірити перетин замовлень. Спробуйте, коли буде зв’язок.',
@@ -8434,3 +8434,16 @@ const CHAT_URGENT_TEXT: Record<string, Record<string, string>> = {
 for (const L of Object.keys(CHAT_URGENT_TEXT)) {
   if ((translations as any)[L]) Object.assign((translations as any)[L], CHAT_URGENT_TEXT[L]);
 }
+
+// A regular cleaning may make the client an employer: the line and the link under it
+// in the booking form (25.12.2026; EMPLOYER_INFO_URL in lib/recurringSeries).
+const EMPLOYER_TEXT: Record<string, { serEmployer: string; serEmployerLink: string }> = {
+  he: { serEmployer: 'ניקיון קבוע עשוי להפוך את הלקוח למעסיק. כל צד אחראי לחובות שלו מול הביטוח הלאומי ורשויות המס.', serEmployerLink: 'לאתר הביטוח הלאומי' },
+  en: { serEmployer: 'A regular cleaning may make the client an employer. Each party is responsible for its own obligations to National Insurance (Bituach Leumi) and the tax authorities.', serEmployerLink: 'National Insurance website (in Hebrew)' },
+  ru: { serEmployer: 'Регулярная уборка может сделать клиента работодателем. Каждая сторона отвечает за свои обязанности перед Институтом национального страхования (Битуах Леуми) и налоговыми органами.', serEmployerLink: 'Сайт Битуах Леуми (на иврите)' },
+  ar: { serEmployer: 'التنظيف الدوري قد يجعل العميل صاحب عمل. كل طرف مسؤول عن التزاماته تجاه مؤسسة التأمين الوطني (بيتواح لئومي) وسلطات الضرائب.', serEmployerLink: 'موقع التأمين الوطني (بالعبرية)' },
+  fr: { serEmployer: 'Un ménage régulier peut faire du client un employeur. Chaque partie est responsable de ses obligations envers l’assurance nationale (Bituah Leumi) et l’administration fiscale.', serEmployerLink: 'Site de Bituah Leumi (en hébreu)' },
+  hi: { serEmployer: 'नियमित सफ़ाई ग्राहक को नियोक्ता बना सकती है। राष्ट्रीय बीमा (बितुआख़ लेउमी) और कर विभाग के प्रति अपने दायित्वों के लिए हर पक्ष स्वयं ज़िम्मेदार है।', serEmployerLink: 'बितुआख़ लेउमी की वेबसाइट (हिब्रू में)' },
+  uk: { serEmployer: 'Регулярне прибирання може зробити клієнта роботодавцем. Кожна сторона відповідає за свої обов’язки перед Інститутом національного страхування (Бітуах Леумі) та податковими органами.', serEmployerLink: 'Сайт Бітуах Леумі (івритом)' },
+};
+for (const L of Object.keys(EMPLOYER_TEXT)) if ((translations as any)[L]) Object.assign((translations as any)[L], EMPLOYER_TEXT[L]);

@@ -26,6 +26,13 @@ export type Recurring = 'once' | 'weekly' | 'monthly';
 /** How many visits after the first one are booked ahead. */
 export const SERIES_AHEAD: Record<'weekly' | 'monthly', number> = { weekly: 8, monthly: 3 };
 
+/**
+ * The National Insurance Institute on employing a worker at home: a regular
+ * cleaning may make the client an employer, and the booking form says so before
+ * it is sent (25.12.2026). In Hebrew: the page the authority keeps up to date.
+ */
+export const EMPLOYER_INFO_URL = 'https://www.btl.gov.il/Insurance/National%20Insurance/type_list/House_keeper/Pages/default.aspx';
+
 /** Is this a regular cleaning at all? */
 export function isRecurring(r: unknown): r is 'weekly' | 'monthly' {
   return r === 'weekly' || r === 'monthly';

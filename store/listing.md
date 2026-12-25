@@ -1,6 +1,6 @@
 # A&M Clean — חומרים לחנויות (App Store + Google Play)
 
-עודכן: 8.12.2026. כל מה שמדביקים בקונסולות של Apple ו-Google, במקום אחד.
+עודכן: 24.12.2026. כל מה שמדביקים בקונסולות של Apple ו-Google, במקום אחד.
 
 ## קישורים
 
@@ -21,7 +21,7 @@
 | שם האפליקציה | A&M Clean |
 | Bundle ID / Package | com.itzik669.cleantouch |
 | קטגוריה | Lifestyle (Apple) / House & Home (Play) |
-| גיל | 18+ בתנאים; דירוג תוכן: 4+ / Everyone (אין תוכן בעייתי, יש צ'אט בין משתמשים) |
+| גיל | 18+, כמו בתקנון. Apple: בדירוג הגיל בוחרים 18+ (גם אם השאלון נותן דירוג נמוך יותר). Google Play: ב-Target audience בוחרים רק 18 ומעלה. בשאלוני התוכן עונים כמו שזה: יש צ'אט, תמונות והקלטות בין משתמשים |
 | מחיר | חינם, בלי רכישות בתוך האפליקציה |
 | שפות | עברית (ראשית), אנגלית, רוסית, ערבית, צרפתית, הינדי, אוקראינית |
 
@@ -34,7 +34,7 @@
 מוצאים נותן שירות ניקיון לפי אזור, מחיר ודירוג, ומזמינים ישירות — 0% עמלה.
 
 **תיאור מלא:**
-A&M Clean מחברת בין לקוחות לנותני שירותי ניקיון באזור שלכם — בלי עמלה ובלי מתווך.
+ב-A&M Clean לקוחות ונותני שירותי ניקיון באזור שלכם מוצאים זה את זה — בלי עמלה ובלי מתווך.
 
 ללקוחות:
 • מפה ורשימה של נותני שירות קרובים, עם מחיר לשעה, שירותים, ימי עבודה ודירוג
@@ -66,7 +66,7 @@ Home & office cleaning, 0% fee
 Find a cleaner nearby by area, price and rating, and book directly — 0% fee.
 
 **Full description:**
-A&M Clean connects clients with cleaning service providers near them — no commission, no middleman.
+On A&M Clean, clients and cleaning service providers near them find each other — no commission, no middleman.
 
 For clients:
 • A map and list of nearby providers, with hourly price, services, working days and rating
@@ -114,14 +114,14 @@ cleaning,cleaner,house cleaning,office cleaning,maid,housekeeper,urgent cleaning
 | Voice or sound recordings | כן (הודעות קוליות) | App functionality | כן |
 | Messages → Other in-app messages | כן (צ'אט) | App functionality | לא |
 | Other user-generated content | כן (ביקורות) | App functionality | כן |
-| Government ID (Personal info → Other) | כן (נותני שירות, לאימות) | Fraud prevention, security | לא לנותני שירות |
+| Government ID (Personal info → Other) | כן (נותני שירות שבחרו להעלות צילום, לתג "מאומת") | Fraud prevention, security | כן |
 | Financial info → Other (ביט/פייבוקס/בנק שנותן שירות מציג) | כן | App functionality | כן |
 | Device or other IDs (push token) | כן | App functionality | לא |
 | App activity / Analytics | לא באפליקציה (Google Analytics רק באתר) | — | — |
 
 ## Apple — App Privacy ("Data Linked to You", בלי Tracking)
 
-Contact Info (Name, Email, Phone, Physical Address) · Location (Precise, Coarse) · User Content (Photos, Audio, Other: chat, reviews) · Identifiers (User ID, Device ID for push) · Sensitive Info: Government ID (providers). כולם: App Functionality. Tracking: **No**.
+Contact Info (Name, Email, Phone, Physical Address) · Location (Precise, Coarse) · User Content (Photos, Audio, Other: chat, reviews) · Identifiers (User ID, Device ID for push) · Sensitive Info: Government ID (providers, optional). כולם: App Functionality. Tracking: **No**.
 
 ## צילומי מסך — מוכנים (9.12.2026)
 
