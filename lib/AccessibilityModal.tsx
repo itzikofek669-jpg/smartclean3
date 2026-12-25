@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   Linking, Modal, View, TouchableOpacity,
-  StyleSheet, ScrollView,
+  StyleSheet, ScrollView, useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLanguage, TextScale, HC, T } from './LanguageContext';
@@ -9,6 +9,7 @@ import { BTN, BTN_SM } from './buttonStyles';
 import { TEXT } from './textColors';
 import { A11Y_EMAIL, ACCESSIBILITY } from './accessibilityStatement';
 import { trLang } from './trNow';
+import { MID, sheetBox } from './wide';
 
 interface Props {
   visible: boolean;
@@ -18,6 +19,7 @@ interface Props {
 export default function AccessibilityModal({ visible, onClose }: Props) {
   const { t, flipSide, setFlipSide, textScale, setTextScale, highContrast, setHighContrast, isRTL } = useLanguage();
   const insets = useSafeAreaInsets();
+  const { width: winW } = useWindowDimensions();
 
   // צבעים דינמיים — מגיבים לניגודיות גבוהה
   const bg    = highContrast ? HC.card    : '#FFFFFF';
@@ -58,7 +60,7 @@ export default function AccessibilityModal({ visible, onClose }: Props) {
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <TouchableOpacity style={ms.backdrop} activeOpacity={1} onPress={onClose} accessible={false} />
-      <View accessibilityViewIsModal onAccessibilityEscape={onClose} style={[ms.sheet, { backgroundColor: bg, borderColor: border, borderTopWidth: highContrast ? 2 : 0, paddingBottom: insets.bottom + 16 }]}>
+      <View accessibilityViewIsModal onAccessibilityEscape={onClose} style={[ms.sheet, { backgroundColor: bg, borderColor: border, borderTopWidth: highContrast ? 2 : 0, paddingBottom: insets.bottom + 16 }, winW >= MID && [ms.inMiddle, highContrast && { borderWidth: 2 }], sheetBox(winW)]}>
         {/* handle */}
         <View style={[ms.handle, { backgroundColor: border }]} />
 
@@ -143,6 +145,8 @@ export default function AccessibilityModal({ visible, onClose }: Props) {
 const ms = StyleSheet.create({
   backdrop:     { position: 'absolute', top: 0, start: 0, end: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.45)' },
   sheet:        { position: 'absolute', bottom: 0, start: 0, end: 0, borderTopStartRadius: 24, borderTopEndRadius: 24, paddingHorizontal: 20, elevation: 20, maxHeight: '80%' },
+  // From 560 a card in the middle (lib/wide): in the flow of the window, with the room shared above and under it.
+  inMiddle:     { position: 'relative', marginVertical: 'auto' },
   handle:       { width: 40, height: 4, borderRadius: 2, alignSelf: 'center', marginTop: 12, marginBottom: 4 },
   title:        { fontSize: 18, fontWeight: '800', textAlign: 'center', marginVertical: 14 },
   row:          { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 14, marginBottom: 10, borderWidth: 1 },

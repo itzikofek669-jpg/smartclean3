@@ -5,7 +5,7 @@ import { botDate, botReplyI18n, botWelcomeI18n, isBotLang, pickRelevantBooking }
 import { A11Y_WORDS, a11yHelp } from '../lib/accessibilityStatement';
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  View, StyleSheet, StatusBar,
+  View, StyleSheet,
   TouchableOpacity,  FlatList, KeyboardAvoidingView,
   Platform, Animated, Keyboard, Linking, BackHandler,
 } from 'react-native';
@@ -20,6 +20,8 @@ import { bookingAmount, closedAsDone, countsAsDoneWork, didNotHappen } from '../
 import { settleWords } from '../lib/settleWords';
 import { shapeJob } from '../lib/docShape';
 import { topInset } from '../lib/topInset';
+import HeaderClock from '../lib/HeaderClock';
+import { PAGE_COL } from '../lib/wide';
 import { useRouter } from 'expo-router';
 import { useLanguage, T, rtlRows } from '../lib/LanguageContext';
 import { TAB_BAR_CONTENT_HEIGHT } from '../lib/BottomTabBar';
@@ -1378,7 +1380,7 @@ export default function SupportScreen() {
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
     <View style={s.root}>
-      <StatusBar barStyle="light-content" backgroundColor={C.blueDark} />
+      <HeaderClock color={C.blueDark} />
       {/* The strip under the clock in the header's blue: on the page's light
           background the white clock and battery were invisible (25.11.2026). */}
       <View style={{ height: topInset(insets), backgroundColor: C.blueDark }} />
@@ -1399,7 +1401,8 @@ export default function SupportScreen() {
       </View>
 
       <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: C.bg }}
+        // The page's column is here and not on the list: the writing line is in it too.
+        style={{ ...PAGE_COL, flex: 1, backgroundColor: C.bg }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={0}
       >

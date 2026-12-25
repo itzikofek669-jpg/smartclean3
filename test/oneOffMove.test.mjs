@@ -30,6 +30,7 @@ import * as trNowMod from '../.tsbuild/trNow.mjs';
 import * as withinMod from '../.tsbuild/within.mjs';
 import { SAVE_WAIT_MS } from '../.tsbuild/statusChange.mjs';
 import translations from '../.tsbuild/translations.mjs';
+import { PHONE, wide } from './drawn.mjs';
 
 const { trNow, setTrLang } = trNowMod;
 const APP = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
@@ -140,8 +141,9 @@ function card(b, forCleaner, { answers = [], busySlots = [], hers = { availabili
     react: r.react,
     'react-native': {
       ActivityIndicator: 'ActivityIndicator', Modal: 'Modal', ScrollView: 'ScrollView', TouchableOpacity: 'TouchableOpacity', View: 'View',
-      Alert: { alert: (title, text) => alerts.push(text) },
+      Alert: { alert: (title, text) => alerts.push(text) }, useWindowDimensions: () => PHONE,
     },
+    './wide': wide,
     '@expo/vector-icons': { MaterialIcons: 'Icon' },
     'firebase/firestore': {
       doc: (_db, ...p) => p.join('/'),

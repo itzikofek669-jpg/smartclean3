@@ -29,7 +29,7 @@ import * as providerPrice from '../.tsbuild/providerPrice.mjs';
 import * as traits from '../.tsbuild/cleanerTraits.mjs';
 import { trNow } from '../.tsbuild/trNow.mjs';
 import { cut } from './miniReact.mjs';
-import { loadLib, mount, parts, screenPart, wordsOf } from './drawn.mjs';
+import { loadLib, mount, parts, screenPart, windowParts, wordsOf } from './drawn.mjs';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const mkStore = () => {
@@ -229,7 +229,7 @@ test('on the screen: her name and her town, with no photo and no address: card, 
   const draw = (name, props) => mount((hooks) => {
     const { useAvatar } = loadLib('lib/useAvatar.ts', { react: hooks, './photos': { fetchAvatar: async (uid) => { asked.push(uid); return SECRET; }, resolvePhoto: (d) => d?.photoUrl || d?.photo || d?.photoB64 || '' } });
     const env = {
-      ...retention, ...providerPrice, ...traits, ...hooks, React: { ...hooks, memo: (x) => x }, useAvatar, cityNameOf, stripEmoji, addressText, trNow, trLang: () => 'he',
+      ...windowParts, ...retention, ...providerPrice, ...traits, ...hooks, React: { ...hooks, memo: (x) => x }, useAvatar, cityNameOf, stripEmoji, addressText, trNow, trLang: () => 'he',
       cityOf: (t, x) => townShown(x), shownRating: (c) => String(c.rating), servicesAsked: () => [], shapeReview: (x) => x, newestReviews: (x) => x, reviewDate: () => null,
       useLanguage: () => ({ t: translations.he, lang: 'he', isRTL: true, flipSide: true, highContrast: false, textScale: 1 }),
       useAppColors: () => style, createS: () => style, rtlRows: (s) => s, modalTop: () => ({}), useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
@@ -685,7 +685,7 @@ test('screens: the visitor\'s home reads nothing that needs an account', () => {
   assert.ok(home.includes('if (resumeVisit.current) return;'), 'no help over a resumed order');
   assert.ok(home.includes('if (myRole === null && !visitor) {'), 'a visitor has no role and gets no spinner');
   // The windows only a signed-in user can use are never mounted for a visitor.
-  for (const sheet of ['<PostJobModal\n', '<BookingModal\n', '<QuickRebookModal\n', '<Modal visible={urgentOpen}']) {
+  for (const sheet of ['<PostJobModal\n', '<BookingModal\n', '<QuickRebookModal\n', '<AppWindow visible={urgentOpen}']) {
     const at = home.indexOf(sheet);
     assert.ok(at > 0, sheet);
     assert.equal(home.indexOf(sheet, at + 1), -1, `${sheet.trim()} is drawn in one place`);

@@ -1,0 +1,418 @@
+// A window wider than a phone (Ofek's decision 43, 25.12.2026: iPhone, iPad and
+// computer): lib/wide, the app's own window (lib/AppWindow), and the lines of the
+// screens that go by them, run as they are. Under 560 all of it is the phone's
+// layout of before: said here as it was written then, number by number.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import url from 'node:url';
+import ts from 'typescript';
+import * as retention from '../.tsbuild/retention.mjs';
+import * as providerPrice from '../.tsbuild/providerPrice.mjs';
+import * as traits from '../.tsbuild/cleanerTraits.mjs';
+import * as wide from '../.tsbuild/wide.mjs';
+import * as textColors from '../.tsbuild/textColors.mjs';
+import * as accessibilityStatement from '../.tsbuild/accessibilityStatement.mjs';
+import { stripEmoji } from '../.tsbuild/jobUtils.mjs';
+import { trNow } from '../.tsbuild/trNow.mjs';
+import translations from '../.tsbuild/translations.mjs';
+import { cut } from './miniReact.mjs';
+import { elements, h, loadLib, mount, parts, screenPart } from './drawn.mjs';
+
+const APP = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
+const SITE = process.env.SITE_REPO ?? path.resolve(APP, '..', 'A-M-Clean');
+const read = (p) => fs.readFileSync(path.join(APP, p), 'utf8');
+const FILES = ['app', 'lib'].flatMap((d) => fs.readdirSync(path.join(APP, d), { recursive: true }).filter((f) => /\.tsx?$/.test(f)).map((f) => `${d}/${f}`));
+const home = read('app/home.tsx');
+const profile = read('app/profile.tsx');
+const flat = (s) => Object.assign({}, ...[s].flat(9).filter(Boolean));
+const PHONES = [320, 360, 375, 393, 440, 559];
+const INSETS = { top: 59, bottom: 34, left: 0, right: 0 };
+const COLORS = new Proxy({}, { get: (_t, k) => `c.${String(k)}` });
+
+/** An expression of a screen, on `env`. */
+const run = (code, env) => new Function(...Object.keys(env), ts.transpileModule(`const out = (${code}\n);`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText + 'return out;')(...Object.values(env));
+/** The opening of every <tag> in a file, and what its `name` is given. */
+function* openings(file, tag) {
+  const src = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const walk = function* (n) { if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && n.tagName.getText() === tag) yield n; for (const c of n.getChildren()) yield* walk(c); };
+  yield* walk(src);
+}
+const attr = (open, name) => {
+  const a = open.attributes.properties.find((p) => p.name?.getText() === name);
+  return a && (a.initializer ? a.initializer.getText().replace(/^\{([\s\S]*)\}$/, '$1') : 'true');
+};
+
+// ── The numbers ─────────────────────────────────────────────────────────────
+
+test('the numbers: a phone has the whole window, a tablet one column, a wide window three cards', () => {
+  const at = (w, height = 1000) => [wide.columnWidth(w), wide.windowColumn(w), wide.cardColumns(w), wide.mapHeight(w, height, false), wide.mapHeight(w, height, true)];
+  assert.deepEqual(Object.fromEntries([320, 375, 440, 559, 560, 744, 820, 1023, 1024, 1180, 1376].map((w) => [w, at(w)])), {
+    320: [320, 320, 1, 205, 205], 375: [375, 375, 1, 205, 205], 440: [440, 440, 1, 205, 205], 559: [559, 559, 1, 205, 205],
+    560: [540, 540, 1, 205, 205], 744: [540, 540, 1, 205, 205], 820: [540, 540, 1, 205, 205], 1023: [540, 540, 1, 205, 205],
+    1024: [1024, 760, 3, 240, 200], 1180: [1080, 760, 3, 240, 200], 1376: [1080, 760, 3, 240, 200],
+  });
+  assert.deepEqual([wide.mapHeight(1180, 820, false), wide.mapHeight(1180, 820, true)], [820 * 0.26, 820 * 0.24], 'a low window: a share of it');
+  for (const w of PHONES) for (const height of [568, 667, 844, 932]) assert.equal(wide.mapHeight(w, height, false), height * 0.205, 'as it was: H * 0.205');
+  // Three cards, the two gaps and the edges fill the column and never pass it, or the row would wrap.
+  for (const w of [1024, 1100, 1180, 1376]) {
+    const row = 3 * wide.cardWidth(w) + 2 * wide.CARD_GAP + 2 * wide.LIST_EDGE;
+    assert.ok(row <= wide.columnWidth(w) && row > wide.columnWidth(w) - 3, `${w}: ${row}`);
+  }
+});
+
+test('under 560 a phone\'s sheet, form and card are given nothing', () => {
+  for (const w of PHONES) {
+    assert.deepEqual([wide.sheetBox(w), wide.formCol(w), wide.smallCard(w)], [null, null, null], String(w));
+    assert.deepEqual([wide.sheetHost(w), wide.sheetAway(w)], [{ justifyContent: 'flex-end' }, { flex: 1 }], 'as they were written in each sheet');
+  }
+  // The pages' column is there on every width: 100% of a phone, and no margin of its own.
+  assert.deepEqual(wide.PAGE_COL, { width: '100%', maxWidth: 760, alignSelf: 'center' });
+  assert.deepEqual(wide.sheetHost(560), { justifyContent: 'center' });
+  assert.equal(wide.sheetBox(560).maxWidth, 480);
+  // Every corner by its name: a sheet names its two upper ones, and a named corner wins over `borderRadius`.
+  assert.deepEqual(Object.entries(wide.sheetBox(820)).filter(([k]) => /Radius/.test(k)), ['TopStart', 'TopEnd', 'BottomStart', 'BottomEnd'].map((k) => [`border${k}Radius`, 24]));
+});
+
+test('the same numbers as the website\'s own stylesheet', { skip: fs.existsSync(path.join(SITE, 'package.json')) ? false : `website repo not found at ${SITE}` }, () => {
+  const css = fs.readFileSync(path.join(SITE, 'src/styles/global.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  /** What `selector` says of `prop` inside a rule that starts so. */
+  const says = (media, selector, prop) => {
+    const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const found = [...css.matchAll(new RegExp(`${esc(media)} \\{([\\s\\S]*?)\\n\\}|${esc(media)} \\{([^\\n]*)\\}\\n`, 'g'))].map((m) => m[1] ?? m[2])
+      .flatMap((body) => [...body.matchAll(new RegExp(`(?:^|[\\s,}])${esc(selector)}(?:,[^{]*)? \\{([^}]*)\\}`, 'g'))].map((m) => m[1].match(new RegExp(`(?:^|[;\\s])${prop}: ([^;]+)`))?.[1])).filter(Boolean);
+    return found[0];
+  };
+  const mid = `@media (min-width: ${wide.MID}px)`, big = `@media (min-width: ${wide.WIDE}px)`;
+  assert.equal(says(mid, '.app-content', 'max-width'), `${wide.columnWidth(820)}px`);
+  assert.equal(says(big, '.app-content', 'max-width'), `${wide.columnWidth(1376)}px`);
+  assert.equal(says(big, '.home-map', 'height'), 'min(26vh, 240px)');
+  assert.equal(says(big, '.jobs-map', 'height'), 'min(24vh, 200px)');
+  assert.equal(says(`${big} and (not (pointer: coarse))`, '.cprof-scroll > .cprof-card', 'max-width'), `${wide.windowColumn(1376)}px`);
+  assert.equal(css.match(/\.profile-stats, \.profile-body \{ max-width: (\d+)px/)?.[1], String(wide.PAGE_COL.maxWidth));
+  assert.equal(css.match(/\n\.sheet \{[^}]*max-width: (\d+)px/)?.[1], String(wide.sheetBox(820).maxWidth));
+  assert.equal(css.match(/max-width: 460px/g)?.length > 0 && wide.FORM_COL.maxWidth, 460);
+  assert.equal(says(mid, '.app-content', 'border-inline') ?? css.match(/border-inline: (1px solid #\w+)/)?.[1], '1px solid #B9D2EA');
+  assert.match(css, /#CBDFF2/i, 'the colour beside the column');
+});
+
+// ── Read as it is now, never once ───────────────────────────────────────────
+
+test('no file reads the window once, when it is loaded', () => {
+  for (const f of FILES) assert.doesNotMatch(read(f), /Dimensions\.get\(|\bDimensions\b(?=[,\s]*[^}]*\} from 'react-native')/, f);
+});
+
+test('the menu stands at the window\'s edge also after an iPad is turned', () => {
+  let win = { width: 1180, height: 820 };
+  let flipSide = false;
+  const src = cut(home, 'function DrawerMenu(', '\n}\n', 'the menu');
+  const style = new Proxy({}, { get: (_t, k) => ({ at: String(k) }) });
+  const names = ['Modal', 'ModalBackHandler', 'TouchableOpacity', 'View', 'T', 'Image', 'ScrollView', 'MaterialIcons', 'SoundToggle', 'AlertsSwitch'];
+  const env = {
+    PANEL_W: Number(home.match(/const PANEL_W = (\d+);/)[1]), useWindowDimensions: () => win, Animated: { View: 'Animated.View', spring: () => ({ start() {} }), timing: () => ({ start() {} }) },
+    useAnimatedValue: () => ({ setValue() {} }), useLanguage: () => ({ t: translations.he, lang: 'he', setLang() {}, flipSide, setFlipSide() {}, isRTL: true }),
+    useAppColors: () => COLORS, createS: () => style, createDS: () => style, rtlRows: (x) => x, useSafeAreaInsets: () => INSETS, Platform: { OS: 'ios' }, trNow: (k) => k, require: () => 1,
+    ...Object.fromEntries(names.map((n) => [n, n])),
+  };
+  const menu = mount((hooks) => screenPart(src, 'DrawerMenu', { ...env, ...hooks }), { visible: true, onClose() {}, visitor: true });
+  const at = () => flat(menu.all().find((e) => e.type === 'Animated.View').props.style).start;
+  assert.equal(at(), 910);
+  win = { width: 820, height: 1180 };
+  menu.draw();
+  assert.equal(at(), 550, 'turned');
+  for (const w of PHONES) { win = { width: w, height: 800 }; menu.draw(); assert.equal(at(), w - 270, 'a phone: W - PANEL_W, as it was'); }
+  flipSide = true;
+  assert.equal((menu.draw(), at()), 0);
+});
+
+// ── The column of the screens ───────────────────────────────────────────────
+
+test('the screens stand in a column, in the same two views at every width: nothing is drawn anew when an iPad turns', () => {
+  const layout = read('app/_layout.tsx');
+  let width = 375, highContrast = false;
+  const styles = run(`{${layout.match(/\n(  around: [^\n]*\n  column: [^\n]*\n)/)[1]}}`, {});
+  const rig = mount(() => screenPart(cut(layout, 'function Column(', '\n}\n', 'the column'), 'Column', {
+    ...wide, useWindowDimensions: () => ({ width, height: 800 }), useLanguage: () => ({ highContrast }), useAppColors: () => COLORS, View: 'View', ls: styles,
+  }), { children: h('Stack', {}) });
+  const seen = (w) => { width = w; rig.draw(); const all = rig.all(); return { tree: all.map((e) => [e.type, e.key, e.props.collapsable]), outer: flat(all[0].props.style), inner: flat(all[1].props.style) }; };
+  const phone = seen(375);
+  assert.deepEqual(phone.outer, { flex: 1 });
+  assert.deepEqual(phone.inner, { flex: 1, width: '100%', alignSelf: 'center' }, 'the whole window, and no line');
+  assert.deepEqual(phone.tree, [['View', null, false], ['View', null, false], ['Stack', null, undefined]]);
+  for (const [w, col] of [[559, undefined], [560, 540], [820, 540], [1023, 540], [1024, 1024], [1180, 1080]]) {
+    const it = seen(w);
+    assert.deepEqual(it.tree, phone.tree, `${w}: the same views`);
+    assert.equal(it.inner.maxWidth, col, String(w));
+    assert.equal(it.outer.backgroundColor, col && '#CBDFF2');
+    assert.equal(Object.keys(it.inner).some((k) => /^(border|padding|margin)/.test(k)), false, 'nothing that takes from the width');
+  }
+  highContrast = true;
+  const dark = seen(1180);
+  assert.deepEqual([dark.outer.backgroundColor, dark.inner.outlineColor], ['c.bg', 'c.blueBorder']);
+  // Around the screens alone: the locks after it cover the whole window.
+  assert.match(layout, /<Column>\s*<Stack screenOptions=\{\{ headerShown: false \}\} \/>\s*<\/Column>/);
+  for (const gate of ['LocationGate', 'EmailVerifyGate', 'VersionGate']) assert.ok(layout.indexOf(`<${gate}`) > layout.indexOf('</Column>'), gate);
+});
+
+test('the clock is white over a phone\'s blue header, and dark over the pale sides of a column', () => {
+  let width = 375;
+  const clock = mount(() => loadLib('lib/HeaderClock.tsx', { react: {}, 'react-native': parts({ useWindowDimensions: () => ({ width, height: 800 }) }) }).default, { color: 'blue' });
+  const at = (w) => { width = w; clock.draw(); const { children: _c, ...p } = clock.all()[0].props; return p; };
+  for (const w of [...PHONES, 1024, 1080]) assert.deepEqual(at(w), { barStyle: 'light-content', backgroundColor: 'blue' }, String(w));
+  for (const w of [560, 820, 1180, 1376]) assert.equal(at(w).barStyle, 'dark-content', String(w));
+  for (const f of ['profile', 'messages', 'diary', 'support', 'admin']) assert.match(read(`app/${f}.tsx`), /<HeaderClock color=\{C\.blueDark\} \/>/, f);
+});
+
+// ── The home list ───────────────────────────────────────────────────────────
+
+const LIST = [...openings('app/home.tsx', 'FlatList')].find((o) => attr(o, 'ref') === 'flatListRef');
+const listAt = (cols, over = {}) => {
+  const env = { cols, CARD_GAP: wide.CARD_GAP, LIST_EDGE: wide.LIST_EDGE, CardRow: 'CardRow', drawerRoom: 0, visitor: false, insets: INSETS, TAB_BAR_CONTENT_HEIGHT: 60, ...over };
+  return Object.fromEntries(['key', 'numColumns', 'columnWrapperStyle', 'CellRendererComponent', 'contentContainerStyle', 'removeClippedSubviews'].map((k) => [k, run(attr(LIST, k), env)]));
+};
+
+test('the list: one card in a row as it was; three from 1024, on a new list, with their rows not clipped', () => {
+  const { key, ...one } = listAt(1);
+  assert.deepEqual(one, {
+    numColumns: 1, columnWrapperStyle: undefined, CellRendererComponent: undefined, removeClippedSubviews: true,
+    contentContainerStyle: { padding: 10, gap: 10, paddingBottom: 34 + 60 + 16 },
+  }, 'as it was');
+  const three = listAt(3, { drawerRoom: 200 });
+  assert.notEqual(three.key, key, 'react-native throws when the number of columns changes on a live list');
+  assert.deepEqual([three.numColumns, three.CellRendererComponent, three.removeClippedSubviews], [3, 'CardRow', false]);
+  assert.deepEqual(three.columnWrapperStyle, { flexDirection: 'row-reverse', gap: 14 }, 'the first card right in Hebrew');
+  assert.equal(three.contentContainerStyle.paddingBottom, 200 + 34 + 60 + 16);
+  // A card is its own width in the row, also alone in the last one.
+  const inRow = (cols, winW) => run(cut(home, 'const inRow = ', ';\n', 'a card in its row').replace('const inRow = ', '').replace(/;\s*$/, '').replace(/<View style=\{\{ width: cardWidth\(winW\) \}\}>\{card\}<\/View>/, "h('View', { style: { width: cardWidth(winW) } }, card)"), { cols, winW, h, cardWidth: wide.cardWidth });
+  const card = h('Card', {});
+  assert.equal(inRow(1, 375)(card), card, 'a phone: the card itself, in no view of ours');
+  assert.deepEqual(inRow(3, 1180)(card).props.style, { width: Math.floor((1080 - 20 - 28) / 3) });
+  assert.match(home, /const cols = cardColumns\(winW\);/);
+});
+
+test('a card is scrolled to by its row, everywhere, and a row that is gone does not throw', () => {
+  const asked = [];
+  const list = { scrollToIndex: (x) => { asked.push(x); if (x.index > 9) throw new Error('scrollToIndex out of range'); } };
+  const src = `function Lines() { ${cut(home, 'const scrollToRow = ', '}, []);', 'the row')} ${cut(home, 'const scrollToCard = ', '\n', 'the card')} keep({ scrollToRow, scrollToCard }); return null; }`;
+  const lines = (cols) => {
+    let out;
+    mount((hooks) => screenPart(src, 'Lines', { React: hooks, cols, flatListRef: { current: list }, keep: (x) => { out = x; } }), {});
+    return out;
+  };
+  lines(3).scrollToCard(20, 0.15);
+  assert.deepEqual(asked.pop(), { index: 6, animated: true, viewPosition: 0.15 });
+  lines(1).scrollToCard(7, 0);
+  assert.deepEqual(asked.pop(), { index: 7, animated: true, viewPosition: 0 }, 'a phone: the card is the row');
+  lines(1).scrollToCard(20, 0);
+  assert.equal(asked.length, 1, 'past the end: asked, and nothing falls');
+  assert.equal(home.split('scrollToIndex(').length, 2, 'nobody else asks for a place by itself');
+  assert.equal(home.match(/scrollToCard\((?:idx)/g).length, 3, 'the chosen card, the chosen job, the pin');
+  // The failure says a row already.
+  assert.match(attr(LIST, 'onScrollToIndexFailed'), /scrollToRow\(info\.index, 0\.15\)/);
+});
+
+test('the open card of three reaches over the row below: that row under it, and room under the last ones', () => {
+  let open = 'c4';
+  const row = (item) => mount(() => screenPart(cut(home, 'function CardRow(', '\n}\n', 'a row'), 'CardRow', { React: { useContext: () => open }, OpenCard: {}, View: 'View' }), { item, cellKey: 'k', index: 1, style: { gap: 1 }, onLayout: 'l', children: 'x' });
+  const above = (item) => flat(row(item).all()[0].props.style).zIndex;
+  assert.equal(above([{ id: 'c3' }, { id: 'c4' }]), 1);
+  assert.equal(above([{ id: 'c5' }]), undefined);
+  assert.equal(row([{ id: 'c5' }]).all()[0].props.onLayout, 'l', 'what the list measures by is passed on');
+  open = null;
+  assert.equal(above([{ _id: 'job' }]), undefined, 'a job has no id, and none is open');
+  const room = (cols, selected, n, myRole = 'client') => screenPart(`function Room() { ${cut(home, 'const openRow = ', ';', 'its row')} ${cut(home, 'const drawerRoom = ', ';', 'the room')} return drawerRoom; }`, 'Room',
+    { cols, selected, myRole, filtered: Array.from({ length: n }, (_, i) => ({ id: `c${i}` })), drawerH: 180, CARD_GAP: 14 })();
+  assert.deepEqual([room(3, 'c8', 9), room(3, 'c4', 9), room(3, 'c0', 9), room(3, null, 9), room(3, 'gone', 9)], [194, 194, 0, 0, 0], 'the last row and the one before it');
+  assert.deepEqual([room(1, 'c8', 9), room(3, 'c8', 9, 'cleaner')], [0, 0], 'a phone, and the board of jobs: none');
+});
+
+/** The provider's card, with the styles the screen itself gives it. */
+function card(props, { highContrast = false } = {}) {
+  const blank = new Proxy({}, { get: () => ({}) });
+  const own = cut(home, 'function createS(c: AppColors) {', '\n}\n', 'the styles');
+  const S = new Proxy(run(`{${[...own.matchAll(/\n( {2}(?:card|cardSel|cardExpanded|cardDrawer): [^\n]*)/g)].map((m) => m[1]).join('\n')}}`, { c: COLORS }), { get: (o, k) => o[k] ?? {} });
+  const rig = mount((hooks) => screenPart(cut(home, 'function CleanerCardInner(', '\n}\n', 'the card'), 'CleanerCardInner', {
+    ...retention, ...providerPrice, ...traits, ...hooks, useAvatar: () => null, cityNameOf: (x) => x.city, stripEmoji, trNow, trLang: () => 'he', cityOf: (_t, x) => x, shownRating: (c) => String(c.rating), servicesAsked: () => [],
+    useLanguage: () => ({ t: translations.he, lang: 'he', isRTL: true, flipSide: true, highContrast, textScale: 1 }), useAppColors: () => COLORS, createS: () => S, TEXT: blank, HC: { card: '#000', border: '#fff' },
+    FREE_TEAL: '', FREE_TEAL_BG: '', FREE_TEAL_TEXT: '', NO_TYPES: [],
+    ...Object.fromEntries(['View', 'T', 'TouchableOpacity', 'LinearGradient', 'Image', 'ServiceInfoBtn', 'HeaderButton', 'Stars'].map((x) => [x, x])),
+  }), { cleaner: { id: 'c1', uid: 'c1', name: 'דנה לוי', initials: 'דל', city: 'חיפה', types: ['ניקיון רגיל'], price: 90, rating: 5, reviews: 3, available: true, languages: [], payment: [] }, onSelect() {}, ...props });
+  const all = rig.all();
+  const at = all.find((e) => [e.props.style].flat(9).includes(S.cardExpanded));
+  return { rig, box: flat(all[0].props.style), S, open: at && flat(at.props.style), openEl: at };
+}
+
+test('the provider\'s card: on a phone as it was, open and closed; one of three opens as a drawer under itself', () => {
+  for (const isSel of [false, true]) {
+    const it = card({ isSel });
+    assert.deepEqual(it.box, { ...it.S.card, ...(isSel ? it.S.cardSel : {}) }, 'its own two styles and nothing else');
+    assert.equal(!!it.open, isSel);
+    if (isSel) {
+      assert.deepEqual(it.open, { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderColor: 'c.blueBorder' }, 'the lower part, as it was');
+      assert.equal(it.openEl.props.onLayout, undefined);
+    }
+  }
+  let told = 0;
+  const three = card({ isSel: true, wide: true, onDrawer: (n) => { told = n; } });
+  assert.equal(three.box.flexGrow, 1, 'as high as its neighbours');
+  assert.deepEqual([three.box.borderBottomStartRadius, three.box.borderBottomEndRadius], [0, 0], 'one shape with the drawer');
+  assert.deepEqual([three.open.position, three.open.top, three.open.start, three.open.end, three.open.borderTopWidth, three.open.borderColor], ['absolute', '100%', -1.5, -1.5, 0, 'c.blue']);
+  three.openEl.props.onLayout({ nativeEvent: { layout: { height: 171.6 } } });
+  assert.equal(told, 172, 'the list learns how far it reaches');
+  assert.equal(card({ isSel: false, wide: true }).open, undefined);
+  const dark = card({ isSel: true, wide: true }, { highContrast: true });
+  assert.deepEqual([dark.open.backgroundColor, dark.open.borderColor, dark.open.borderWidth, dark.box.borderWidth], ['#000', '#fff', 2, 2], 'high contrast: the drawer as its card');
+});
+
+// ── A window of the app's own ───────────────────────────────────────────────
+
+const AREA = { useSafeAreaInsets: () => INSETS, SafeAreaView: 'SafeAreaViewCtx' };
+function appWindow(props, width, OS = 'ios') {
+  const win = { width, height: 900 };
+  const native = parts({ Platform: { OS }, useWindowDimensions: () => win, StatusBar: 'StatusBar' });
+  const topOf = { modalTop: (i) => (OS === 'android' ? { paddingTop: i.top } : null) };
+  const rig = mount((hooks) => loadLib('lib/AppWindow.tsx', {
+    react: { __esModule: true, default: {}, ...hooks, createContext: () => ({ Provider: 'Provider' }), useContext: () => 0 }, 'react-native': native, 'react-native-safe-area-context': AREA, './modalTop': topOf,
+  }).AppWindow, { visible: true, color: 'ground', onRequestClose() {}, children: h('Content', {}), over: h('Over', {}), ...props });
+  const seen = () => {
+    const all = rig.all();
+    const modal = all.find((e) => e.type === 'Modal'), kb = all.find((e) => e.type === 'Provider');
+    const frame = kb.props.children[0];
+    return { style: modal.props.presentationStyle, sides: modal.props.backdropColor, slide: modal.props.animationType, kb: kb.props.value, frame: frame.type, box: flat(frame.props.style), inside: [...elements(frame.props.children)].map((e) => e.type), clock: all.find((e) => e.type === 'StatusBar')?.props.barStyle, after: kb.props.children.filter(Boolean).slice(1).map((e) => e.type) };
+  };
+  return { rig, now: seen, to(w) { win.width = w; rig.draw(); return seen(); } };
+}
+
+test('a full window on a phone is the one it was: a sheet under the clock on an iPhone, the whole of an Android', () => {
+  for (const w of PHONES) {
+    assert.deepEqual(appWindow({}, w).now(), { style: 'pageSheet', sides: undefined, slide: 'slide', kb: 59, frame: 'SafeAreaView', box: { flex: 1, backgroundColor: 'ground' }, inside: ['Content'], clock: undefined, after: ['Over'] }, String(w));
+    assert.deepEqual(appWindow({}, w, 'android').now().box, { flex: 1, backgroundColor: 'ground', paddingTop: 59 });
+    assert.equal(appWindow({}, w, 'android').now().kb, 0);
+    const own = appWindow({ frame: 'SafeAreaViewCtx' }, w, 'android').now();
+    assert.deepEqual([own.frame, own.box], ['SafeAreaViewCtx', { flex: 1, backgroundColor: 'ground' }], 'that view pads by itself');
+    const chat = appWindow({ kind: 'fullScreen' }, w).now();
+    assert.deepEqual([chat.style, chat.kb, chat.frame, chat.clock, chat.box], ['fullScreen', 0, 'View', undefined, { flex: 1, backgroundColor: 'ground' }]);
+  }
+});
+
+test('from 560 it is a whole window with its content in a column, and the keyboard is measured from the top of it', () => {
+  const it = appWindow({}, 820).now();
+  assert.deepEqual([it.style, it.sides, it.kb, it.frame, it.clock], ['fullScreen', 'ground', 0, 'SafeAreaView', 'dark-content']);
+  assert.deepEqual(it.box, { flex: 1, backgroundColor: 'ground', width: '100%', maxWidth: 540, alignSelf: 'center' });
+  assert.deepEqual(it.after, ['StatusBar', 'Over'], 'another window stands beside the column, not in it');
+  assert.equal(appWindow({}, 1180).now().box.maxWidth, 760);
+  assert.equal(appWindow({}, 820, 'android').now().box.paddingTop, 59, 'the clock\'s room on Android');
+  assert.equal(appWindow({ kind: 'fullScreen' }, 1180).now().box.maxWidth, 760);
+});
+
+test('sheet or whole is decided when it opens, and stays while it is up', () => {
+  const it = appWindow({}, 820);
+  assert.deepEqual([it.to(400).style, it.to(400).kb, it.to(400).box.maxWidth], ['fullScreen', 0, 400], 'split in two under it');
+  it.rig.set({ visible: false });
+  assert.equal(it.now().style, 'fullScreen', 'also on its way out');
+  it.rig.set({ visible: true });
+  assert.deepEqual([it.now().style, it.now().kb], ['pageSheet', 59], 'opened again: by the window as it is now');
+  const phone = appWindow({}, 400);
+  assert.deepEqual([phone.to(820).style, phone.to(820).kb, phone.to(820).sides], ['pageSheet', 59, undefined]);
+});
+
+test('every full window goes through it, and what the keyboard pushes is measured by it', () => {
+  for (const f of FILES) if (f !== 'lib/AppWindow.tsx') assert.doesNotMatch(read(f), /presentationStyle|pageSheet"/, f);
+  const windows = ['app/home.tsx', 'app/profile.tsx', 'app/messages.tsx', 'app/register.tsx'].flatMap((f) => [...openings(f, 'AppWindow')].map((o) => [f, attr(o, 'kind')?.replace(/["']/g, '') ?? 'sheet']));
+  assert.equal(windows.filter(([, k]) => k === 'sheet').length, 13);
+  assert.equal(windows.filter(([, k]) => k === 'fullScreen').length, 3);
+  for (const f of ['app/home.tsx', 'app/messages.tsx']) {
+    const src = read(f);
+    // Under an iPhone's sheet the offset is the inset, in a whole window it is 0: only the window knows which.
+    assert.doesNotMatch(src, /keyboardVerticalOffset=\{[^}]*insets/, f);
+    assert.match(src, /<WindowKeys /, f);
+  }
+  const keys = mount(() => loadLib('lib/AppWindow.tsx', { react: { __esModule: true, default: {}, createContext: () => ({ Provider: 'P' }), useContext: () => 59, useState: () => [] }, 'react-native': parts(), 'react-native-safe-area-context': AREA, './modalTop': {} }).WindowKeys, { behavior: 'padding', children: 'x' });
+  assert.deepEqual(keys.all()[0].props, { behavior: 'padding', keyboardVerticalOffset: 59, children: 'x' });
+});
+
+// ── The sheets, the pages and the forms ─────────────────────────────────────
+
+test('every sheet that slides up from below is a card in the middle from 560', () => {
+  const sheets = [];
+  for (const f of FILES.filter((x) => x.endsWith('.tsx'))) {
+    for (const o of openings(f, 'Modal')) {
+      if (!attr(o, 'transparent') || !/slide/.test(attr(o, 'animationType') ?? '')) continue;
+      const body = o.parent.getText();
+      assert.match(body, /sheetBox\(winW\)\]/, `${f}: ${attr(o, 'visible')}`);
+      if (f !== 'lib/AccessibilityModal.tsx') assert.match(body, /\.\.\.sheetHost\(winW\)/, `${f}: ${attr(o, 'visible')}`);
+      assert.doesNotMatch(body, /justifyContent: 'flex-end', backgroundColor: 'rgba|'rgba\(0,0,0,0\.\d+\)', justifyContent: 'flex-end'/, f);
+      sheets.push(f);
+    }
+  }
+  assert.equal(sheets.length, 12, sheets.join());
+});
+
+test('the accessibility window: at the bottom of a phone, in the middle from 560, framed all round in high contrast', () => {
+  const at = (width, highContrast) => {
+    const rig = mount((hooks) => loadLib('lib/AccessibilityModal.tsx', {
+      react: { __esModule: true, default: {}, ...hooks }, 'react-native': parts({ StyleSheet: { create: (x) => x }, useWindowDimensions: () => ({ width, height: 900 }) }), 'react-native-safe-area-context': AREA,
+      './LanguageContext': { T: 'T', HC: {}, useLanguage: () => ({ t: translations.he, flipSide: false, setFlipSide() {}, highContrast, setHighContrast() {}, textScale: 1, setTextScale() {} }) },
+      './trNow': { trLang: () => 'he' }, './buttonStyles': { BTN: {}, BTN_SM: {} }, './textColors': textColors, './accessibilityStatement': accessibilityStatement,
+    }).default, { visible: true, onClose() {} });
+    return flat(rig.all().find((e) => e.props.accessibilityViewIsModal).props.style);
+  };
+  const phone = at(375, false);
+  assert.deepEqual([phone.position, phone.bottom, phone.start, phone.end, phone.maxHeight, phone.maxWidth, phone.marginVertical, phone.borderBottomStartRadius, phone.borderWidth], ['absolute', 0, 0, 0, '80%', undefined, undefined, undefined, undefined]);
+  assert.equal(at(375, true).borderTopWidth, 2);
+  const mid = at(820, false);
+  assert.deepEqual([mid.position, mid.marginVertical, mid.maxWidth, mid.alignSelf, mid.borderBottomStartRadius], ['relative', 'auto', 480, 'center', 24]);
+  assert.equal(at(820, true).borderWidth, 2);
+});
+
+test('pages of 760 and forms of 460; and a booking is still scrolled to from the top of the page', () => {
+  for (const f of ['messages', 'diary', 'admin']) assert.match(read(`app/${f}.tsx`), /contentContainerStyle=\{\{ \.\.\.PAGE_COL, /, f);
+  assert.match(read('app/support.tsx'), /<KeyboardAvoidingView[\s\S]{0,200}style=\{\{ \.\.\.PAGE_COL, flex: 1/, 'the writing line too');
+  for (const f of ['app/login.tsx', 'app/register.tsx', 'app/onboarding.tsx']) assert.match(read(f), /formCol\(winW\)/, f);
+  for (const f of ['LocationGate', 'EmailVerifyGate', 'VersionGate']) {
+    const src = read(`lib/${f}.tsx`);
+    assert.match(src, /const col = formCol\(useWindowDimensions\(\)\.width\);/, f);
+    assert.ok(src.indexOf('const col = ') < src.search(/\n {2}if \([^\n]*return null;/), `${f}: read before any way out`);
+  }
+  // The profile's page starts under the blue: what is measured inside it is counted from there.
+  const lines = cut(profile, 'const pageTopRef = useRef(0);', 'animated: false });', 'the way to a booking');
+  assert.equal((lines.match(/pageTopRef\.current \+ /g) ?? []).length, 2);
+  assert.match(profile, /<View style=\{PAGE_COL\} onLayout=\{e => \{ pageTopRef\.current = e\.nativeEvent\.layout\.y; \}\}>/);
+});
+
+test('sign-in: the logo makes room only with the keyboard up on a window wider than it is tall', () => {
+  const login = read('app/login.tsx');
+  const [hero] = [...openings('app/login.tsx', 'View')].filter((o) => attr(o, 'style')?.startsWith('[s.hero'));
+  const logo = [...openings('app/login.tsx', 'Image')].map((o) => attr(o, 'style')).find((x) => x.includes('noLogo'));
+  const at = (kbOpen, winW, winH) => {
+    const noLogo = run(cut(login, 'const noLogo = ', ';', 'when').slice(15, -1), { kbOpen, winW, winH });
+    return [flat(run(attr(hero, 'style'), { s: { hero: { minHeight: 'own' } }, noLogo })).minHeight, run(logo, { noLogo })];
+  };
+  const as = ['own', { width: 300, height: 300, marginBottom: -45 }];
+  assert.deepEqual(at(false, 375, 812), as);
+  assert.deepEqual(at(true, 375, 812), as, 'a phone: as it was, with the keyboard too');
+  assert.deepEqual(at(false, 1180, 820), as);
+  assert.deepEqual(at(true, 820, 1180), as);
+  assert.deepEqual(at(true, 1180, 820), [64, { width: 0, height: 0 }]);
+});
+
+// ── A computer with no camera ───────────────────────────────────────────────
+
+test('the camera is opened in one place, and where there is none it is said and nothing falls', async () => {
+  assert.deepEqual(FILES.filter((f) => read(f).includes('launchCameraAsync(')), ['lib/JobPhotos.tsx']);
+  assert.equal(read('lib/JobPhotos.tsx').split('launchCameraAsync(').length, 2);
+  assert.equal(['app/profile.tsx', 'app/register.tsx', 'lib/JobPhotos.tsx'].map((f) => read(f).match(/await takePhoto\(/g)?.length).join(), '3,1,2');
+  const said = [], logged = [], got = [];
+  let camera = async (opts) => { got.push(opts); return { canceled: false, assets: [{ uri: 'x' }] }; };
+  const { takePhoto } = loadLib('lib/JobPhotos.tsx', {
+    react: {}, 'react-native': parts({ Alert: { alert: (...a) => said.push(a) } }), 'react-native-safe-area-context': {}, 'expo-image': {}, './trNow': { trNow: (k) => translations.he[k] },
+    './logError': { logError: (w) => logged.push(w) }, 'expo-image-picker': { launchCameraAsync: (o) => camera(o) }, 'expo-image-manipulator': {}, './jobPhotoRoom': {}, './LanguageContext': {},
+  });
+  assert.equal((await takePhoto({ quality: 1 })).assets[0].uri, 'x');
+  assert.deepEqual([got, said], [[{ quality: 1 }], []]);
+  camera = async () => { throw new Error('Camera not available'); };
+  assert.deepEqual(await takePhoto({}), { canceled: true, assets: null }, 'as if it was cancelled');
+  assert.deepEqual([said, logged], [[[translations.he.error, 'לא נמצאה מצלמה במכשיר הזה. אפשר לבחור תמונה מהגלריה.']], ['takePhoto']]);
+  for (const lang of ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk']) assert.ok(translations[lang].noCamera, lang);
+});

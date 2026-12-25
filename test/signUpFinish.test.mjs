@@ -176,8 +176,8 @@ test('leaving the profile\'s form with something not saved asks first; with noth
   assert.deepEqual(leave({ name: 'x' }, {}, 'leaveBtn'), [1, 1]);
   assert.deepEqual(leave({ name: 'x' }, { editSaving: true }), [0, 0], 'while it is being saved');
   // Its button, Android's Back and the pull down on an iPhone: one way out.
-  const modal = p.slice(p.indexOf('<Modal visible={editOpen}')).split('\n').slice(0, 9).join('\n');
-  assert.match(modal, /^<Modal visible=\{editOpen\} [^\n]*onRequestClose=\{closeEdit\}>/);
+  const modal = p.slice(p.indexOf('<AppWindow visible={editOpen}')).split('\n').slice(0, 9).join('\n');
+  assert.match(modal, /^<AppWindow visible=\{editOpen\} onRequestClose=\{closeEdit\} /);
   assert.match(modal, /<HeaderButton label=\{trNow\('closeBtn'\)\} onPress=\{closeEdit\} \/>/);
 });
 

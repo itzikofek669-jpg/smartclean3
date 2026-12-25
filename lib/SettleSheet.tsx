@@ -7,6 +7,7 @@ import React from 'react';
 import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppColors, useLanguage } from './LanguageContext';
+import { sheetBox, sheetHost } from './wide';
 
 export function SettleSheet({ visible = true, onShow, onBack, onBackdrop, children }: {
   visible?: boolean;
@@ -21,14 +22,14 @@ export function SettleSheet({ visible = true, onShow, onBack, onBackdrop, childr
   const C = useAppColors();
   const { t } = useLanguage();
   const insets = useSafeAreaInsets();
-  const winH = useWindowDimensions().height;
+  const { width: winW, height: winH } = useWindowDimensions();
   return (
     <Modal visible={visible} transparent animationType="slide" onShow={onShow} onRequestClose={onBack}>
       <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' }}>
-        <KeyboardAvoidingView style={{ flex: 1, justifyContent: 'flex-end' }} behavior="padding">
+        <KeyboardAvoidingView style={{ flex: 1, ...sheetHost(winW) }} behavior="padding">
           {/* Beside the sheet, not around it: a ScrollView inside a touchable does not scroll on Android. */}
           <Pressable style={StyleSheet.absoluteFill} onPress={onBackdrop} accessible={false} />
-          <View accessibilityViewIsModal onAccessibilityEscape={onBack} style={{ backgroundColor: C.white, borderTopStartRadius: 24, borderTopEndRadius: 24, maxHeight: winH * 0.9, flexShrink: 1 }}>
+          <View accessibilityViewIsModal onAccessibilityEscape={onBack} style={[{ backgroundColor: C.white, borderTopStartRadius: 24, borderTopEndRadius: 24, maxHeight: winH * 0.9, flexShrink: 1 }, sheetBox(winW)]}>
             {/* The handle is also the way out for a screen reader: the dimmed screen is
                 out of its reach here, and an iPhone has no back button (24.12.2026). */}
             <Pressable accessible={!!onBackdrop} accessibilityRole="button" accessibilityLabel={t.closeBtn} onPress={onBackdrop}

@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, ScrollView, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, ScrollView, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { collection, doc, getDoc, getDocs, limit, query, where, writeBatch } from 'firebase/firestore';
 import { db } from './firebase';
 import { T, useAppColors } from './LanguageContext';
+import { sheetBox, sheetHost } from './wide';
 import { trNow, trLang } from './trNow';
 import translations from './translations';
 import { logError } from './logError';
@@ -443,6 +444,7 @@ export function SeriesCancelSheet({ visible, visits, forCleaner, uid, onClose }:
   visible: boolean; visits: any[]; forCleaner: boolean; uid?: string; onClose: () => void;
 }) {
   const C = useAppColors();
+  const { width: winW } = useWindowDimensions();
   const list = useMemo(() => cancellable(visits), [visits]);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [keep, setKeep] = useState(true);
@@ -486,8 +488,8 @@ export function SeriesCancelSheet({ visible, visits, forCleaner, uid, onClose }:
   const n = picked.size;
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' }}>
-        <View style={{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, padding: 22, paddingBottom: 36, gap: 12, maxHeight: '88%' }}>
+      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', ...sheetHost(winW) }}>
+        <View style={[{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, padding: 22, paddingBottom: 36, gap: 12, maxHeight: '88%' }, sheetBox(winW)]}>
           <T style={{ fontSize: 20, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>{trNow('serSheetTitle')}</T>
           {list.length === 0 ? (
             <T style={{ fontSize: 14, color: C.textSub, textAlign: 'center' }}>{trNow('serNoneToCancel')}</T>
@@ -645,6 +647,7 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, co
   visits: any[]; forCleaner: boolean; name: string; onClose: () => void; counter?: any; counterId?: string; single?: boolean;
 }) {
   const C = useAppColors();
+  const { width: winW } = useWindowDimensions();
   const align = { textAlign: 'right' } as const;
   const ahead = useMemo(() => cancellable(visits), [visits]);
   const [visitId, setVisitId] = useState<string>(counterId ?? ahead[0]?.id ?? '');
@@ -830,8 +833,8 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, co
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' }}>
-        <View style={{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, padding: 22, paddingBottom: 36, gap: 12, maxHeight: '90%' }}>
+      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', ...sheetHost(winW) }}>
+        <View style={[{ backgroundColor: C.white, borderTopStartRadius: 28, borderTopEndRadius: 28, padding: 22, paddingBottom: 36, gap: 12, maxHeight: '90%' }, sheetBox(winW)]}>
           {!visit ? (
             <>
               <T style={{ fontSize: 15, color: C.textSub, textAlign: 'center' }}>{trNow(single ? 'rsChangedOne' : 'rsNoneAhead')}</T>

@@ -16,8 +16,8 @@ import * as NavigationBar from 'expo-navigation-bar';
 import { useSafeAreaInsets , SafeAreaView as SafeAreaViewCtx } from 'react-native-safe-area-context';
 import {
   View, StyleSheet, FlatList, TouchableOpacity,
-   ScrollView, Modal, SafeAreaView, StatusBar,
-  Alert, Dimensions, useWindowDimensions, Animated, Platform, Linking, Switch,
+   ScrollView, Modal, StatusBar,
+  Alert, useWindowDimensions, Animated, Platform, Linking, Switch,
   KeyboardAvoidingView, ActivityIndicator, BackHandler, Keyboard, AppState, Pressable,
 } from 'react-native';
 import TextInput from '../lib/DirTextInput';
@@ -151,7 +151,8 @@ import { occupiesCleanerTime, pendingSlotMissed, pendingSlotExpired, expiryUpdat
 import { daysAround, diaryBusySlots, todayYmd, type DiaryEntry } from '../lib/workDiary';
 import { myBookingsAround } from '../lib/bookingsAround';
 import { nextJob, dayWord } from '../lib/nextJob';
-import { modalTop } from '../lib/modalTop';
+import { AppWindow, WindowKeys } from '../lib/AppWindow';
+import { cardColumns, cardWidth, CARD_GAP, columnWidth, LIST_EDGE, mapHeight, sheetAway, sheetBox, sheetHost, windowColumn } from '../lib/wide';
 import { ChatWaiting } from '../lib/ChatWaiting';
 import { ChatTime, CHAT_TIME_ON_COLOR } from '../lib/ChatTime';
 import { ChatPhotoViewer } from '../lib/ChatPhotoViewer';
@@ -233,9 +234,6 @@ function townTyped(line: string): { head: string; tail: string } {
 }
 
 
-
-const W = Dimensions.get('window').width;
-const H = Dimensions.get('window').height;
 
 const REGION_DEFAULTS: Record<string, { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number }> = {
   all:    { latitude: 31.8,  longitude: 34.9,  latitudeDelta: 4.0, longitudeDelta: 4.0 },
@@ -993,11 +991,13 @@ function DrawerMenu({ visible, onClose, onProfile, onLogout, onMessages, unread 
   const ds = rtlRows(createDS(C), isRTL, ['langItem']);
   const [showLangs, setShowLangs] = useState(false);
   const insets = useSafeAreaInsets();
+  // Read as it is now: on an iPad that was turned, a width read once put the panel in mid-screen.
+  const { width: winW } = useWindowDimensions();
 
   // ─── מיקום פיזי בפיקסלים — עוקף לגמרי את RTL right/left ───────────────────
-  // flipSide=false → פאנל בצד ימין פיזי:  left = W - PANEL_W
+  // flipSide=false → פאנל בצד ימין פיזי:  left = winW - PANEL_W
   // flipSide=true  → פאנל בצד שמאל פיזי: left = 0
-  const panelLeft = flipSide ? 0 : W - PANEL_W;
+  const panelLeft = flipSide ? 0 : winW - PANEL_W;
   // כיוון אנימציה: יוצא מחוץ למסך ואז נכנס ל-0. translateX פיזי, ו-start
   // מתהפך עם השורש בשפות משמאל לימין — שם הפאנל בצד השמאלי ויוצא שמאלה.
   const onLeft = isRTL ? flipSide : !flipSide;
@@ -1260,7 +1260,6 @@ function ReviewsModal({ cleaner, visible, onClose }: any) {
   const { t } = useLanguage();
   const C = useAppColors();
   const s = createS(C);
-  const insets = useSafeAreaInsets();
   const [loadedReviews, setLoadedReviews] = React.useState<any[]>([]);
   const [state, setState] = React.useState<'loading' | 'ready' | 'failed'>('loading');
   const [attempt, setAttempt] = React.useState(0);
@@ -1284,8 +1283,7 @@ function ReviewsModal({ cleaner, visible, onClose }: any) {
   if (!cleaner) return null;
   const reviewsToShow = loadedReviews.length > 0 ? loadedReviews : (cleaner.reviewsList || []);
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView style={[{ flex: 1, backgroundColor: C.bluePale }, modalTop(insets)]}>
+    <AppWindow visible={visible} onRequestClose={onClose} color={C.bluePale}>
         <View style={s.modalHeader}>
           <HeaderButton label={trNow('closeBtn')} onPress={onClose} />
           <T style={s.modalTitle}>{t.reviewsSuffix} — {cleaner.name}</T>
@@ -1327,8 +1325,7 @@ function ReviewsModal({ cleaner, visible, onClose }: any) {
             );
           })}
         </ScrollView>
-      </SafeAreaView>
-    </Modal>
+    </AppWindow>
   );
 }
 
@@ -1479,8 +1476,13 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
   if (!cleaner) return null;
   const reviewsToShow = loadedReviews.length > 0 ? loadedReviews : (cleaner.reviewsList || []);
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={askNode ? onAskBack : onClose}>
-      <SafeAreaView style={[{ flex: 1, backgroundColor: C.bluePale }, modalTop(insets)]}>
+    <AppWindow
+      visible={visible} onRequestClose={askNode ? onAskBack : onClose} color={C.bluePale}
+      over={<>
+        {askNode}
+        <ReviewsModal cleaner={cleaner} visible={showReviews} onClose={() => setShowReviews(false)} />
+      </>}
+    >
         <View style={s.profileHeader}>
           <HeaderButton label={trNow('wordBack')} accessibilityLabel={trNow('a11yBack')} onPress={onClose} />
           <T style={s.profileHeaderTitle}>{t.cleanerProfileTitle}</T>
@@ -1726,10 +1728,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
               : cleaner.busyNow ? ((t as any).bookLaterBtn ?? 'הזמנה למועד אחר') : t.notAvailBtn}</T>
           </TouchableOpacity>
         </View>
-      </SafeAreaView>
-      {askNode}
-      <ReviewsModal cleaner={cleaner} visible={showReviews} onClose={() => setShowReviews(false)} />
-    </Modal>
+    </AppWindow>
   );
 }
 
@@ -2403,8 +2402,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   const fieldLabel = { fontSize: 13, fontWeight: '700', color: C.textDark, textAlign: 'right' } as const;
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView style={[{ flex: 1, backgroundColor: C.bluePale }, modalTop(insets)]}>
+    <AppWindow visible={visible} onRequestClose={onClose} color={C.bluePale}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: C.blueDark, padding: 16 }}>
           <HeaderButton label={trNow('closeBtn')} onPress={onClose} />
           <T style={{ fontSize: 17, fontWeight: '900', color: '#fff', flex: 1, marginHorizontal: 8, textAlign: 'center' }} numberOfLines={2}>{editJob?.id ? `${(t as any).editJobTitle ?? 'עריכת מודעה'}` : `${(t as any).postJobTitle ?? 'פרסם עבודה פתוחה'}`}</T>
@@ -2441,7 +2439,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
             </View>
           </ScrollView>
         ) : (
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}>
+        <WindowKeys style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView ref={formScrollRef} contentContainerStyle={{ padding: 16, gap: 14 }} keyboardShouldPersistTaps="handled">
 
           {/* תאריך, שעה ומספר שעות — שורה אחת. התאריך פותח את החודש בלוח שנה.
@@ -2645,12 +2643,11 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
             <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }}>{busy ? '…' : editJob?.id ? `${(t as any).saveChangesBtn ?? 'שמור שינויים'}` : `${(t as any).postJobBtn ?? 'פרסם עבודה'}`}</T>
           </TouchableOpacity>
         </View>
-        </KeyboardAvoidingView>
+        </WindowKeys>
         )}
         {/* key: נפתח תמיד על החודש של התאריך שנבחר */}
         <CalendarPicker key={calOpen ? `open-${dateStr}` : 'closed'} visible={calOpen} value={date} onChange={d => { const nd = new Date(d); nd.setHours(Math.floor(hour), 0, 0, 0); setDate(nd); }} onClose={() => setCalOpen(false)} />
-      </SafeAreaView>
-    </Modal>
+    </AppWindow>
   );
 }
 
@@ -3828,8 +3825,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   // ── מסך המתנה לאישור ──
   if (showWaiting && bookedDetails) {
     return (
-      <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}>
-        <SafeAreaView style={[{ flex: 1, backgroundColor: C.bg }, modalTop(insets)]}>
+      <AppWindow visible={visible} onRequestClose={handleClose} color={C.bg}>
           <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 16, gap: 12 }}>
 
             {/* אנימציית המתנה */}
@@ -3940,16 +3936,14 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               <T style={{ fontSize: 15, fontWeight: '700', color: '#374151', textAlign: 'center' }}>{t.backToHome || 'חזור למסך הבית'}</T>
             </TouchableOpacity>
           </View>
-        </SafeAreaView>
-      </Modal>
+      </AppWindow>
     );
   }
 
   // ── מסך הצלחה ──
   if (showSuccess && bookedDetails) {
     return (
-      <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}>
-        <SafeAreaView style={[{ flex: 1, backgroundColor: '#F0FDF4' }, modalTop(insets)]}>
+      <AppWindow visible={visible} onRequestClose={handleClose} color="#F0FDF4">
           <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 16, gap: 12 }}>
             <T style={{ fontSize: 20, fontWeight: '900', color: '#065F46', textAlign: 'center' }}>
               {t.confirmedTitle}
@@ -4036,8 +4030,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               <T style={{ fontSize: 15, fontWeight: '800', color: '#6B7280', textAlign: 'center' }}>{t.closeBtn}</T>
             </TouchableOpacity>
           </View>
-        </SafeAreaView>
-      </Modal>
+      </AppWindow>
     );
   }
 
@@ -4050,8 +4043,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const sectionLabel = { fontSize: 13, fontWeight: '800' as const, color: C.textSub, textAlign: 'right' as const };
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}>
-      <SafeAreaView style={[{ flex: 1, backgroundColor: C.bluePale }, modalTop(insets)]}>
+    <AppWindow visible={visible} onRequestClose={handleClose} color={C.bluePale}>
         <View style={s.modalHeader}>
           <HeaderButton label={trNow('closeBtn')} onPress={handleClose} />
           <T style={s.modalTitle}>{(t as any).bookingCleaningTitle ?? 'הזמנת ניקיון'}</T>
@@ -4361,8 +4353,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
             </View>
           </ScrollView>
         </KeyboardAvoidingView>
-      </SafeAreaView>
-    </Modal>
+    </AppWindow>
   );
 }
 
@@ -4388,6 +4379,8 @@ function ChatModal({ cleaner, visible, onClose }: any) {
   const scrollRef = useRef<ScrollView>(null);
   const clientUid = auth.currentUser?.uid || '';
   const [viewerUri,    setViewerUri]    = useState<string | null>(null);
+
+  const { width: winW } = useWindowDimensions();
 
   const chatId = cleaner
     ? [clientUid, cleaner.uid || cleaner.id].sort().join('_')
@@ -4517,8 +4510,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
 
   if (!cleaner) return null;
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: C.bluePale }}>
+    <AppWindow kind="fullScreen" visible={visible} onRequestClose={onClose} color={C.bluePale}>
         {/* White clock and battery on this blue header: home's dark ones were hard to see on it. */}
         <StatusBar barStyle="light-content" />
         {/* safe-area-context insets are 0 inside a Modal — use insets.top directly */}
@@ -4569,7 +4561,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
                 return (
                   <View key={m.id} style={{ alignItems: isMe ? 'flex-end' : 'flex-start' }}>
                     <TouchableOpacity
-                      style={[s.audioBubble, isMe ? s.audioBubbleClient : s.audioBubbleCleaner]}
+                      style={[s.audioBubble, { maxWidth: windowColumn(winW) * 0.65 }, isMe ? s.audioBubbleClient : s.audioBubbleCleaner]}
                       onPress={() => play(m, m.id)}
                       accessibilityRole="button" accessibilityLabel={chatLine(m, isMe, who, isPlaying ? trNow('voicePlaying') : undefined)}
                     >
@@ -4613,8 +4605,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
         <NoteToast text={note} onGone={() => setNote('')} />
 
         <ChatPhotoViewer uri={viewerUri} onClose={() => setViewerUri(null)} />
-      </View>
-    </Modal>
+    </AppWindow>
   );
 }
 
@@ -4622,7 +4613,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
 /** One empty list for every card, so the memo below is not broken by a new [] each render. */
 const NO_TYPES: string[] = [];
 const NO_MESSAGES: any[] = [];
-function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat, isPending, onShowOnMap, onEnlarge, onReviews, onBookSlot, askedQuery = '', askedTypes = NO_TYPES, atChosenTime = false }: any) {
+function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat, isPending, onShowOnMap, onEnlarge, onReviews, onBookSlot, askedQuery = '', askedTypes = NO_TYPES, atChosenTime = false, wide = false, onDrawer }: any) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const { t, flipSide, highContrast, textScale, isRTL } = useLanguage();
   const C = useAppColors();
@@ -4662,7 +4653,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
   const photoUri = useAvatar(cleaner.uid || cleaner.id, cleaner) || null;
   return (
     <TouchableOpacity
-      style={[s.card, isSel && s.cardSel, highContrast && { backgroundColor: HC.card, borderColor: HC.border, borderWidth: 2 }]}
+      style={[s.card, wide && { flexGrow: 1 }, isSel && s.cardSel, isSel && wide && { borderBottomStartRadius: 0, borderBottomEndRadius: 0 }, highContrast && { backgroundColor: HC.card, borderColor: HC.border, borderWidth: 2 }]}
       onPress={() => { onShowOnMap?.(cleaner); onSelect(cleaner.id); }}
       onLongPress={() => onProfile(cleaner)}
       activeOpacity={0.85}
@@ -4788,7 +4779,11 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
             the cleaner's profile, where there is room to explain them. */}
       </View>
       {isSel && (
-        <View style={s.cardExpanded}>
+        <View
+          style={[s.cardExpanded, wide && s.cardDrawer, wide && highContrast && { backgroundColor: HC.card, borderColor: HC.border, borderWidth: 2, borderTopWidth: 0, start: -2, end: -2 }]}
+          onLayout={wide ? e => onDrawer?.(Math.round(e.nativeEvent.layout.height)) : undefined}
+        >
+          {wide && <View style={{ height: 1, backgroundColor: highContrast ? HC.border : C.blueBorder, marginBottom: 12 }} />}
           {/* Each opening she has this week, side by side under one label: a
               tap books straight into it (Ofek, 21.11.2026: no icon, no
               "להזמין", small and in a row rather than stacked). */}
@@ -4872,6 +4867,15 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
 }
 const CleanerCard = React.memo(CleanerCardInner);
 
+/** The provider's card that is open, for the row it is in. */
+const OpenCard = React.createContext<string | null>(null);
+/** A row of three cards: the one with the open card is drawn above the rows after it, which its lower part covers. */
+function CardRow({ item, cellKey: _key, index: _at, style, children, ...rest }: any) {
+  const open = React.useContext(OpenCard);
+  const up = !!open && Array.isArray(item) && item.some((c: any) => c?.id === open);
+  return <View {...rest} style={[style, up && { zIndex: 1 }]}>{children}</View>;
+}
+
 // ─── Quick Rebook Modal ───────────────────────────────────────────────────────
 function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allCleaners, cleanersReady, onBook, onHistory }: {
   visible: boolean;
@@ -4941,8 +4945,7 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
   };
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView style={[{ flex: 1, backgroundColor: C.bluePale }, modalTop(insets)]}>
+    <AppWindow visible={visible} onRequestClose={onClose} color={C.bluePale}>
         {/* Header */}
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#1E5FA8', padding: 16 }}>
           <HeaderButton label={trNow('closeBtn')} onPress={onClose} />
@@ -5027,8 +5030,7 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
             </>
           )}
         </ScrollView>
-      </SafeAreaView>
-    </Modal>
+    </AppWindow>
   );
 }
 
@@ -5248,9 +5250,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const router   = useRouter();
   const navParams = useLocalSearchParams<{ editJobId?: string }>();
   const { t, lang, setLang, flipSide, isRTL, textScale } = useLanguage();
-  // Not W: a change of the phone's display size draws the screen again in the
-  // same run, and W was read once.
-  const winW = useWindowDimensions().width;
+  // As they are now: a change of the phone's display size draws the screen again
+  // in the same run, and an iPad is turned and split (lib/wide).
+  const { width: winW, height: winH } = useWindowDimensions();
+  const cols = cardColumns(winW);
   const C = useAppColors();
   const s = rtlRows(createS(C), isRTL, ['searchSuggItem']);
   const ds = createDS(C);
@@ -5261,6 +5264,15 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const { dark: themeDark } = useTheme();
   const mapRef      = useRef<MapView>(null);
   const flatListRef = useRef<FlatList>(null);
+  // The list counts rows, and from 1024 a row is three cards (lib/wide): a card asked
+  // for by its own place was a row past the end, which throws. A row not drawn yet
+  // comes back through onScrollToIndexFailed.
+  const scrollToRow = React.useCallback((row: number, viewPosition: number) => {
+    try { flatListRef.current?.scrollToIndex({ index: row, animated: true, viewPosition }); } catch { /* past the end: the list has changed meanwhile */ }
+  }, []);
+  const scrollToCard = React.useCallback((i: number, viewPosition: number) => scrollToRow(Math.floor(i / cols), viewPosition), [scrollToRow, cols]);
+  /** How far down a pressed card's lower part reaches, over the row below (three in a row alone). */
+  const [drawerH, setDrawerH] = useState(160);
   const handleSelectCleaner = React.useCallback((id: string) => setSelected(prev => prev === id ? null : id), []);
   const [enlargedPhoto, setEnlargedPhoto] = useState<string | null>(null);
   // The "הסבר" window beside the search — the board legend, or for a client
@@ -7698,7 +7710,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     const idx = filtered.findIndex(x => x.id === selected);
     if (idx >= 0) {
       setTimeout(() => {
-        flatListRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0 });
+        scrollToCard(idx, 0);
       }, 100);
     }
   }, [selected]);
@@ -8344,8 +8356,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const pickJob = React.useCallback((id: string) => {
     setSelectedJobId(id);
     const idx = jobBoardRef.current.findIndex((x: any) => x._id === id);
-    if (idx >= 0) setTimeout(() => { try { flatListRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.15 }); } catch { /* onScrollToIndexFailed retries */ } }, 60);
-  }, []);
+    if (idx >= 0) setTimeout(() => scrollToCard(idx, 0.15), 60);
+  }, [scrollToCard]);
 
   // ── תפיסת עבודה מהלוח ──────────────────────────────────────────────────────
   // צ'אט מנקה↔לקוח דרך מסך ההודעות הכללי (ניטרלי לתפקיד, ללא בוט תגובה אוטומטית)
@@ -9218,9 +9230,14 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const slimHead = myRole === 'cleaner' || myRole === 'client';
   // The visitor's row has four labels; how large they may be on this screen,
   // in this language (lib/visitorHeader.ts).
-  const visHdr = visitor ? visitorHeaderText(lang, winW, textScale, activeFilterCount > 0) : null;
+  const visHdr = visitor ? visitorHeaderText(lang, columnWidth(winW), textScale, activeFilterCount > 0) : null;
   const visHdrText = visHdr && { alignSelf: 'stretch' as const, fontSize: visHdr.fontSize };
   const visHdrMax = visHdr ? visHdr.maxFontSizeMultiplier : 1.2;
+  // Three cards in a row (lib/wide): each as wide as the next, also when the last row has one…
+  const inRow = (card: React.ReactElement) => (cols > 1 ? <View style={{ width: cardWidth(winW) }}>{card}</View> : card);
+  // …and under the last rows, room for the open card's lower part: nothing stands below them to be covered.
+  const openRow = cols > 1 && selected && myRole !== 'cleaner' ? Math.floor(filtered.findIndex((c: any) => c.id === selected) / cols) : -1;
+  const drawerRoom = openRow >= 0 && openRow >= Math.ceil(filtered.length / cols) - 2 ? drawerH + CARD_GAP : 0;
   const tw = t as any;
   // "הזמן" while a day is chosen: the booking form on that day, hour and length.
   const bookAtChosen = (cl: any) => {
@@ -9881,7 +9898,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             </View>
           </TouchableOpacity>
         )}
-        <View style={s.mapWrap}>
+        <View style={[s.mapWrap, { height: mapHeight(winW, winH, myRole === 'cleaner') }]}>
           <MapView ref={mapRef} style={s.map}
             provider={(Platform.OS === 'ios' && Constants.appOwnership === 'expo') ? undefined : PROVIDER_GOOGLE}
             // Follows the app's theme, not the phone's. See lib/mapStyle.
@@ -9959,7 +9976,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 free={whenOn}
                 isSel={selected === c.id}
                 label={`${c.name || t.cleanerLabel} · ${shownPrice(c) === null ? '—' : `₪${shownPrice(c)}${t.perHour}`}`}
-                onPress={() => { setSelected(c.id); const idx = filtered.findIndex((x: any) => x.id === c.id); if (idx >= 0) setTimeout(() => { try { flatListRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.15 }); } catch (_) {} }, 60); }}
+                onPress={() => { setSelected(c.id); const idx = filtered.findIndex((x: any) => x.id === c.id); if (idx >= 0) setTimeout(() => scrollToCard(idx, 0.15), 60); }}
               />
             ))}
           </MapView>
@@ -9980,24 +9997,31 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             <MaterialIcons name="my-location" size={24} color="#fff" />
           </TouchableOpacity>
         </View>
+        <OpenCard.Provider value={selected}>
         <FlatList
+          // React Native changes the number of columns only on a new list.
+          key={`list${cols}`}
+          numColumns={cols}
+          columnWrapperStyle={cols > 1 ? { flexDirection: 'row-reverse', gap: CARD_GAP } : undefined}
+          CellRendererComponent={cols > 1 ? CardRow : undefined}
           ref={flatListRef}
           style={s.list} data={myRole === 'cleaner' ? jobBoard : orderWaits ? [] : filtered} keyExtractor={i => i._id || i.id}
           // The ring on the card picked on the map lives outside `data`.
           // The visitor's cards dim while "who is free" is on its way.
           extraData={visitor ? `${pickedJobId}|${pubFree.pending}` : pickedJobId}
           // A visitor's last card clears the language button (LangFab).
-          contentContainerStyle={{ padding: 10, gap: 10, paddingBottom: visitor ? Math.max(insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16, insets.bottom + 72) : insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16 }}
+          contentContainerStyle={{ padding: LIST_EDGE, gap: cols > 1 ? CARD_GAP : 10, paddingBottom: drawerRoom + (visitor ? Math.max(insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16, insets.bottom + 72) : insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16) }}
           showsVerticalScrollIndicator={false}
           initialNumToRender={6}
           maxToRenderPerBatch={5}
           windowSize={7}
           updateCellsBatchingPeriod={60}
-          removeClippedSubviews={true}
+          // Not with three in a row: the open part of a card reaches out of its own row.
+          removeClippedSubviews={cols === 1}
           onScrollToIndexFailed={(info) => {
             // גלילה משוערת ואז ניסיון חוזר (כרטיסים בגובה משתנה)
             flatListRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: true });
-            setTimeout(() => { try { flatListRef.current?.scrollToIndex({ index: info.index, animated: true, viewPosition: 0.15 }); } catch (_) {} }, 200);
+            setTimeout(() => scrollToRow(info.index, 0.15), 200); // a row already
           }}
           ListHeaderComponent={myRole === 'cleaner' ? (
             <View style={{ marginBottom: 6 }}>
@@ -10102,11 +10126,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                   : (Number(j.total) > 0 && Number(j.hours) > 0 ? Math.round(Number(j.total) / Number(j.hours)) : null);
                 const isUrgent = j._kind === 'urgent';
                 const isPicked = pickedJobId === j._id;
-                return (
+                return inRow(
                   // accessible={false}: as one element for VoiceOver it would hide
                   // the buttons inside it.
                   <TouchableOpacity activeOpacity={0.85} accessible={false} onPress={() => focusJob(j)} style={[
                     s.jobCard,
+                    cols > 1 && { flexGrow: 1 },
                     isUrgent && { borderColor: '#7C3AED', borderWidth: 3, backgroundColor: '#EDE9FE', shadowColor: '#7C3AED', shadowOpacity: 0.3, shadowRadius: 8, elevation: 5 },
                     // Picked on the map: ringed in the pin's colour and a little larger.
                     isPicked && { borderColor: JOB_SELECTED, borderWidth: 3, transform: [{ scale: 1.03 }], shadowColor: JOB_SELECTED, shadowOpacity: 0.45, shadowRadius: 10, elevation: 8, marginVertical: 4 },
@@ -10180,7 +10205,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                         </View>
                       )}
                     </View>
-                    <View style={{ flexDirection: 'row-reverse', gap: 6, marginTop: 9 }}>
+                    {/* Three in a row: at the foot of the card, so a row's buttons stand in one line. */}
+                    <View style={[{ flexDirection: 'row-reverse', gap: 6, marginTop: 9 }, cols > 1 && { marginTop: 'auto', paddingTop: 9 }]}>
                       <TouchableOpacity style={[s.jobBtn, s.jobBtnPrimary]} onPress={() => claimJob(j)}>
                         <T style={s.jobBtnPrimaryText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{(t as any).claimJobBtn ?? 'קח את העבודה'}</T>
                       </TouchableOpacity>
@@ -10207,12 +10233,14 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               onShowOnMap={handleShowOnMap} onEnlarge={setEnlargedPhoto}
               onBookSlot={visitor ? visitorBook : (cl: any, f: { date: string; s: number; e: number }) => { setPrebookData(null); setBookingPreset({ date: f.date, s: f.s, e: f.e }); setBooking(cl); }}
               askedQuery={searchQ} askedTypes={filterTypes}
+              wide={cols > 1} onDrawer={setDrawerH}
             />
             );
             // While the visitor's "who is free" is on its way: the last answer, dimmed.
-            return visitor && whenOn && !whenLate && pubFree.pending ? <View style={{ opacity: 0.55 }}>{card}</View> : card;
+            return inRow(visitor && whenOn && !whenLate && pubFree.pending ? <View style={{ opacity: 0.55, ...(cols > 1 && { flexGrow: 1 }) }}>{card}</View> : card);
           }}
         />
+        </OpenCard.Provider>
         </>)}
       </View>
       {visitor && <LangFab />}
@@ -10409,9 +10437,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           pills (chosen = filled blue), the count and "הצג". */}
       <Modal visible={filterVisible} transparent animationType="slide" onRequestClose={() => setFilterVisible(false)}>
         <ModalBackHandler onBack={() => setFilterVisible(false)} />
-        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.4)' }}>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.closeBtn} activeOpacity={1} style={{ flex: 1 }} onPress={() => setFilterVisible(false)} />
-          <View style={{ maxHeight: '92%', backgroundColor: C.white, borderTopStartRadius: 24, borderTopEndRadius: 24, paddingTop: 16, paddingBottom: insets.bottom }}>
+        <View style={{ flex: 1, ...sheetHost(winW), backgroundColor: 'rgba(0,0,0,0.4)' }}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.closeBtn} activeOpacity={1} style={sheetAway(winW)} onPress={() => setFilterVisible(false)} />
+          <View style={[{ maxHeight: '92%', backgroundColor: C.white, borderTopStartRadius: 24, borderTopEndRadius: 24, paddingTop: 16, paddingBottom: insets.bottom }, sheetBox(winW)]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, marginBottom: 6 }}>
               <HeaderButton label={trNow('closeBtn')} accessibilityLabel={t.closeBtn} onDark={false} onPress={() => setFilterVisible(false)} />
               <T style={{ flex: 1, marginHorizontal: 8, fontSize: 18, fontWeight: '900', color: C.blue, textAlign: 'center' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{t.filterTitle}</T>
@@ -10691,8 +10719,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
 
       {/* ── פופאפ: הזמנה אושרה ── */}
       <Modal visible={shownWindow === 'confirmed'} onShow={() => windowShown('confirmed')} transparent animationType="slide" onRequestClose={() => setConfirmedPopup(null)}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' }}>
-          <ScrollView style={NEWS_SHEET(C)} contentContainerStyle={NEWS_INSIDE} bounces={false}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', ...sheetHost(winW) }}>
+          <ScrollView style={[NEWS_SHEET(C), sheetBox(winW)]} contentContainerStyle={NEWS_INSIDE} bounces={false}>
             <T style={{ fontSize: 22, fontWeight: '900', color: '#065F46', textAlign: 'center' }}>
               {t.bookingConfirmedPopupTitle || 'ההזמנה אושרה!'}
             </T>
@@ -10747,11 +10775,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
 
       {/* ── פופאפ: המנקה ביטל הזמנה מאושרת ─────────────────────────────────── */}
       <Modal visible={shownWindow === 'cancelled'} onShow={() => windowShown('cancelled')} transparent animationType="slide" onRequestClose={closeCancelledPopup}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' }}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', ...sheetHost(winW) }}>
           {/* Visits of a regular cleaning she called off together: one window,
               every date, and one button to find someone else for all of them. */}
           {Array.isArray(cancelledPopup?.seriesGroup) ? (
-          <ScrollView style={NEWS_SHEET(C)} contentContainerStyle={NEWS_INSIDE} bounces={false}>
+          <ScrollView style={[NEWS_SHEET(C), sheetBox(winW)]} contentContainerStyle={NEWS_INSIDE} bounces={false}>
             <T style={{ fontSize: 22, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
               {cancelledByAdmin ? cancelledAdminTitle : trNow('serGoneTitle', { name: cancelledPopup.cleanerName || trNow('providerWord') })}
             </T>
@@ -10779,7 +10807,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             </TouchableOpacity>
           </ScrollView>
           ) : (
-          <ScrollView style={NEWS_SHEET(C)} contentContainerStyle={NEWS_INSIDE} bounces={false}>
+          <ScrollView style={[NEWS_SHEET(C), sheetBox(winW)]} contentContainerStyle={NEWS_INSIDE} bounces={false}>
             <T style={{ fontSize: 22, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
               {cancelledByAdmin ? cancelledAdminTitle : declinedByCleaner(cancelledPopup)
                 ? ((t as any).bookingRejectedPopupTitle ?? 'ההזמנה נדחתה')
@@ -10948,8 +10976,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
 
       {/* ── מודל ניקוי דחוף ── */}
       {!visitor && (
-      <Modal visible={urgentOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={closeUrgentSheet}>
-        <SafeAreaView style={[{ flex: 1, backgroundColor: C.bluePale }, modalTop(insets)]}>
+      <AppWindow visible={urgentOpen} onRequestClose={closeUrgentSheet} color={C.bluePale}>
           {/* Header */}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#7C3AED', padding: 16 }}>
             {/* ✕ תמיד, גם כשהבקשה ממתינה: הסגירה לא נוגעת בבקשה, היא נשארת בחוץ */}
@@ -10958,7 +10985,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             <View style={{ width: 72 }} />
           </View>
 
-          <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}>
+          <WindowKeys style={{ flex: 1 }} behavior="padding">
           <ScrollView ref={urgentScrollRef} contentContainerStyle={{ padding: 16, gap: 14 }} keyboardShouldPersistTaps="handled">
 
             {/* ── מצב המתנה ── */}
@@ -11213,14 +11240,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               </TouchableOpacity>
             </View>
           )}
-          </KeyboardAvoidingView>
-        </SafeAreaView>
-      </Modal>
+          </WindowKeys>
+      </AppWindow>
       )}
 
       {/* ── מודל דיווח ── */}
-      <Modal visible={reportOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setReportOpen(false)}>
-        <SafeAreaView style={[{ flex: 1, backgroundColor: C.bluePale }, modalTop(insets)]}>
+      <AppWindow visible={reportOpen} onRequestClose={() => setReportOpen(false)} color={C.bluePale}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: C.blueDark, padding: 16 }}>
             <HeaderButton label={trNow('closeBtn')} onPress={() => setReportOpen(false)} />
             <T style={{ fontSize: 16, fontWeight: '800', color: C.white, flex: 1, marginHorizontal: 8, textAlign: 'center' }} numberOfLines={2}>{t.reportTitle}</T>
@@ -11274,8 +11299,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>{reportSending ? '...' : t.reportSubmit}</T>
             </TouchableOpacity>
           </ScrollView>
-        </SafeAreaView>
-      </Modal>
+      </AppWindow>
 
 
     </SafeAreaViewCtx>
@@ -11338,7 +11362,7 @@ function createS(c: AppColors) {
   tabText:      { fontSize: 12, fontWeight: '600', color: 'rgba(255,255,255,0.75)' },
   tabTextActive:{ color: c.blueDark, fontWeight: '700' },
   body:         { flex: 1, flexDirection: 'column' },
-  mapWrap:      { width: '100%', height: H * 0.205, borderBottomWidth: 1, borderColor: c.blueBorder },
+  mapWrap:      { width: '100%', borderBottomWidth: 1, borderColor: c.blueBorder },
   map:          { flex: 1 },
   list:         { flex: 1 },
   // ── לוח עבודות (מנקה) ──
@@ -11398,6 +11422,9 @@ function createS(c: AppColors) {
   typePill:     { backgroundColor: c.blueLight, borderRadius: 8, paddingHorizontal: 5, paddingVertical: 2 },
   typePillText: { fontSize: 9, fontWeight: '600', color: c.blueDark },
   cardExpanded: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderColor: c.blueBorder },
+  // Three in a row (lib/wide): over the row below, like a drawer, as on the website (.cc-expanded).
+  // The card growing instead stretched its two neighbours, or left a hole under them.
+  cardDrawer:   { position: 'absolute', top: '100%', start: -1.5, end: -1.5, marginTop: 0, paddingTop: 0, paddingHorizontal: 10, paddingBottom: 10, backgroundColor: c.white, borderWidth: 1.5, borderTopWidth: 0, borderColor: c.blue, borderBottomStartRadius: 14, borderBottomEndRadius: 14, elevation: 6, shadowColor: '#185FA5', shadowOpacity: 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: 8 } },
   payChip:      { backgroundColor: c.grayBg, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, borderWidth: 1, borderColor: c.grayBorder },
   payChipText:  { fontSize: 10, fontWeight: '600', color: c.textDark },
   actionBtn:         { ...BTN_SM, flex: 1, backgroundColor: c.blueLight, paddingHorizontal: 4, borderWidth: 1, borderColor: c.blueBorder },
@@ -11521,7 +11548,7 @@ function createS(c: AppColors) {
   chatRow:      { flexDirection: 'row', gap: 8, padding: 12, backgroundColor: c.white, borderTopWidth: 1, borderColor: c.blueBorder, alignItems: 'center' },
   chatField:    { backgroundColor: c.bluePale, borderRadius: CHAT_FIELD_RADIUS, borderWidth: 1, borderColor: c.blueBorder },
   sendBtn:      { ...CHAT_BTN, backgroundColor: c.blue },
-  audioBubble:  { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, maxWidth: W * 0.65 },
+  audioBubble:  { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18 },
   audioBubbleClient: { backgroundColor: c.blueLight, borderWidth: 1, borderColor: c.blueBorder },
   audioBubbleCleaner: { backgroundColor: c.blue },
   // Date / Time / Recurring / Promo

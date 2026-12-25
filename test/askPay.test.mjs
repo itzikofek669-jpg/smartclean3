@@ -600,7 +600,7 @@ test('it waits for every other window of the screen, and is not lost', async (ct
   // Every Modal the screen draws is among what it waits for, and so is another screen over it.
   const src = read('app/profile.tsx');
   const { gate } = bookings();
-  const modals = [...src.matchAll(/<(?:Accessibility)?Modal\s+visible=\{!*(\w+)\}/g)].map((m) => m[1]);
+  const modals = [...src.matchAll(/<(?:(?:Accessibility)?Modal|AppWindow(?:\s+kind=\"fullScreen\")?)\s+visible=\{!*(\w+)\}/g)].map((m) => m[1]);
   assert.ok(modals.length >= 7, String(modals));
   const parts = [...src.matchAll(/\{(\w+) && \(\s*<(?:PaySheet|RateWindow|RebookOffer)\s/g)].map((m) => m[1]);
   assert.equal(parts.length, 3);

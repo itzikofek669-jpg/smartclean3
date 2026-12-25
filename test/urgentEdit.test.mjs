@@ -118,10 +118,10 @@ async function screen(docs, { looks = '[]', on } = {}) {
       ${cut(home, 'const urgentWaitShown = ', ';', 'the waiting line')}
       ${cut(home, 'const urgentWaitName = ', ';', 'its name')}
       return { urgentOpen, setUrgentOpen, urgentWaitShown, urgentWaitSlot, urgentRequestId, urgentEnded, urgentEdit,
-        window: urgentOpen ? (${cut(home, '<Modal visible={urgentOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={closeUrgentSheet}>', '\n      </Modal>', 'the window')}) : null };
+        window: urgentOpen ? (${cut(home, '<AppWindow visible={urgentOpen} onRequestClose={closeUrgentSheet} color={C.bluePale}>', '\n      </AppWindow>', 'the window')}) : null };
     }
     return Home;`;
-  const tags = ['Modal', 'SafeAreaView', 'View', 'HeaderButton', 'T', 'KeyboardAvoidingView', 'ScrollView', 'TouchableOpacity', 'RoomsRow', 'TimeWheelPicker', 'HoursWheelPicker', 'AddressAutocomplete', 'JobPhotosField', 'TextInput', 'ActivityIndicator'];
+  const tags = ['AppWindow', 'View', 'HeaderButton', 'T', 'WindowKeys', 'ScrollView', 'TouchableOpacity', 'RoomsRow', 'TimeWheelPicker', 'HoursWheelPicker', 'AddressAutocomplete', 'JobPhotosField', 'TextInput', 'ActivityIndicator'];
   const env = {
     h, ...Object.fromEntries(tags.map((x) => [x, x])), ...R.hooks, useFocusEffect: (cb) => R.hooks.useEffect(cb, [cb]), React: { useMemo: (f) => f() },
     ...S.api, ...await clashLib(S.api, (w) => log.errors.push(w)), ...urgentRequest, ...rooms, urgentPushQuiet: () => false, ...ownSaveLib(looks), withSlowNotice, within, SAVE_WAIT_MS: WAIT, notSavedText: statusChange.notSavedText,

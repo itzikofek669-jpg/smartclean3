@@ -365,7 +365,7 @@ test('the app asks her for her address under the search, as the website does, an
   assert.equal((banner.match(/<T /g) ?? []).length, 2, 'two lines of text, and no icon or arrow beside them');
   // Under the search and above the map, where the website has it.
   const search = src.indexOf('placeholder={t.searchPlaceholder}');
-  const map = src.indexOf('<View style={s.mapWrap}>');
+  const map = src.indexOf('<View style={[s.mapWrap, ');
   assert.ok(search > 0 && search < from && from < map);
   // Between it and the map only the same strip for a price that is missing (24.12.2026).
   const price = src.indexOf("{myRole === 'cleaner' && myPriceMissing && (");

@@ -4,9 +4,10 @@
  * website's is RebookOffer in components/RateWindow.tsx.
  */
 import React from 'react';
-import { Modal, TouchableOpacity, View } from 'react-native';
+import { Modal, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { BTN } from './buttonStyles';
 import { T, useAppColors, useLanguage } from './LanguageContext';
+import { smallCard } from './wide';
 
 export function RebookOffer({ b, visible, onShow, onYes, onClose }: {
   b: any; onYes: () => void; onClose: () => void;
@@ -15,10 +16,11 @@ export function RebookOffer({ b, visible, onShow, onYes, onClose }: {
 }) {
   const { t } = useLanguage();
   const C = useAppColors();
+  const { width: winW } = useWindowDimensions();
   return (
     <Modal visible={visible ?? true} onShow={onShow} transparent animationType="fade" onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', padding: 24 }}>
-        <View style={{ backgroundColor: C.white, borderRadius: 24, padding: 24, alignItems: 'center', gap: 12 }}>
+        <View style={[{ backgroundColor: C.white, borderRadius: 24, padding: 24, alignItems: 'center', gap: 12 }, smallCard(winW)]}>
           <T style={{ fontSize: 20, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
             {String((t as any).rebookOfferTitle ?? 'להזמין שוב את {name}?')
               .replace('{name}', () => b?.cleanerName || t.cleanerLabel || 'נותן השירות')}

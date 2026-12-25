@@ -24,7 +24,7 @@ const keeps = (first = {}) => {
   return { has, getItemAsync: async (k) => has[k] ?? null, setItemAsync: async (k, v) => { has[k] = v; }, deleteItemAsync: async (k) => { delete has[k]; } };
 };
 const said = () => { const alerts = []; return { alerts, Alert: { alert: (...a) => { alerts.push(a); } } }; };
-const native = (more = {}) => parts({ StyleSheet: { create: (x) => x, flatten: (x) => Object.assign({}, ...[x].flat(9).filter(Boolean)), absoluteFill: {} }, Platform: { OS: 'android' }, ...more });
+const native = (more = {}) => parts({ StyleSheet: { create: (x) => x, flatten: (x) => Object.assign({}, ...[x].flat(9).filter(Boolean)), absoluteFill: {} }, Platform: { OS: 'android' }, Keyboard: { addListener: () => ({ remove() {} }) }, ...more });
 const reactOn = (hooks) => ({ __esModule: true, default: {}, ...hooks, useMemo: (f) => f(), useSyncExternalStore: (_s, get) => get() });
 const LOOKS = { './topInset': { topInset: () => 0 }, './buttonStyles': loadLib('lib/buttonStyles.ts', {}) };
 const up = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k.replace('./', '../lib/'), v]));

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Alert, Modal, Platform, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Platform, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { trNow } from './trNow';
@@ -7,6 +7,8 @@ import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { SIDE_PHOTO_CHARS } from './jobPhotoRoom';
 import { T, useAppColors, useLanguage } from './LanguageContext';
+import { logError } from './logError';
+import { sheetAway, sheetBox, sheetHost } from './wide';
 
 // תמונות לעבודה — "ניקיון בזמן שלך" וניקיון דחוף.
 //
@@ -62,6 +64,20 @@ function askSource(t: any): Promise<Source | null> {
 }
 
 /**
+ * The camera, for every photo the app takes. A computer may have none (the iPad app
+ * on a Mac): said, with the way to the gallery, and the answer is as if cancelled.
+ */
+export async function takePhoto(opts: ImagePicker.ImagePickerOptions): Promise<ImagePicker.ImagePickerResult> {
+  try {
+    return await ImagePicker.launchCameraAsync(opts);
+  } catch (err) {
+    logError('takePhoto', err);
+    Alert.alert(trNow('error'), trNow('noCamera'));
+    return { canceled: true, assets: null };
+  }
+}
+
+/**
  * Camera or gallery, asked first, then the photo's local uri — or null when the
  * user cancelled or refused the permission (after saying so). The chats used
  * the gallery alone: Android's newer photo picker has no camera in it, so the
@@ -82,7 +98,7 @@ export async function pickPhotoUri(t: any): Promise<string | null> {
     mediaTypes: ImagePicker.MediaTypeOptions.Images, allowsEditing: false, quality: 1, base64: false, exif: false,
   };
   const res = source === 'camera'
-    ? await ImagePicker.launchCameraAsync(opts)
+    ? await takePhoto(opts)
     : await ImagePicker.launchImageLibraryAsync(opts);
   return res.canceled || !res.assets[0] ? null : res.assets[0].uri;
 }
@@ -119,7 +135,7 @@ export async function pickJobPhoto(t: any, chosen?: Source, fit: PhotoFit = JOB_
     mediaTypes: ImagePicker.MediaTypeOptions.Images, allowsEditing: false, quality: 1, base64: false, exif: false,
   };
   const res = source === 'camera'
-    ? await ImagePicker.launchCameraAsync(opts)
+    ? await takePhoto(opts)
     : await ImagePicker.launchImageLibraryAsync(opts);
   if (res.canceled || !res.assets[0]) return null;
   let b64: string | null | undefined;
@@ -158,6 +174,7 @@ export function JobPhotosField({ photos, onChange, onBusy }: {
   const { t } = useLanguage();
   const C = useAppColors();
   const insets = useSafeAreaInsets();
+  const { width: winW } = useWindowDimensions();
   const [busy, setBusy] = React.useState(false);
   // "מצלמה או גלריה" in a sheet from the bottom, as on the website — not the
   // system's alert. Inside the form's own modal, so it opens over it.
@@ -215,9 +232,9 @@ export function JobPhotosField({ photos, onChange, onBusy }: {
         </TouchableOpacity>
       )}
       <Modal visible={asking} transparent animationType="slide" onRequestClose={() => setAsking(false)}>
-        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' }}>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.cancel ?? 'ביטול'} activeOpacity={1} style={{ flex: 1 }} onPress={() => setAsking(false)} />
-          <View style={{ backgroundColor: C.white, borderTopStartRadius: 20, borderTopEndRadius: 20, paddingHorizontal: 16, paddingTop: 18, paddingBottom: insets.bottom + 14, gap: 10 }}>
+        <View style={{ flex: 1, ...sheetHost(winW), backgroundColor: 'rgba(0,0,0,0.45)' }}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t.cancel ?? 'ביטול'} activeOpacity={1} style={sheetAway(winW)} onPress={() => setAsking(false)} />
+          <View style={[{ backgroundColor: C.white, borderTopStartRadius: 20, borderTopEndRadius: 20, paddingHorizontal: 16, paddingTop: 18, paddingBottom: insets.bottom + 14, gap: 10 }, sheetBox(winW)]}>
             <T style={{ fontSize: 16, fontWeight: '800', color: C.textDark, textAlign: 'center', marginBottom: 4 }}>{(t as any).jobPhotoSourceTitle ?? 'הוספת תמונה'}</T>
             <TouchableOpacity accessibilityRole="button" onPress={() => choose('camera')} style={{ minHeight: 50, borderRadius: 14, backgroundColor: C.blue, alignItems: 'center', justifyContent: 'center' }}>
               <T style={{ fontSize: 16, fontWeight: '800', color: C.white, textAlign: 'center' }}>{(t as any).cameraOption ?? 'מצלמה'}</T>

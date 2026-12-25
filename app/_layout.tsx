@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { AppState, Platform, View, StyleSheet, Alert, LogBox } from 'react-native';
+import { AppState, Platform, View, StyleSheet, Alert, LogBox, useWindowDimensions } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import * as Notifications from 'expo-notifications';
@@ -25,7 +25,8 @@ import { addBookingToCalendar, removeBookingFromCalendar, calendarSyncMessage, h
 // it already defined. See lib/calendarTask.ts.
 import { registerCalendarPushTask } from '../lib/calendarTask';
 import { followDayBefore, dropDayBefore } from '../lib/dayBeforeReminder';
-import { LanguageProvider, useLanguage, useStartPrefsReady } from '../lib/LanguageContext';
+import { LanguageProvider, useAppColors, useLanguage, useStartPrefsReady } from '../lib/LanguageContext';
+import { columnWidth, MID } from '../lib/wide';
 import { ThemeProvider } from '../lib/ThemeContext';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts, NotoSansDevanagari_400Regular } from '@expo-google-fonts/noto-sans-devanagari';
@@ -908,7 +909,9 @@ export default function RootLayout() {
           <LanguageProvider>
             <LayoutDirection>
             <ErrorBoundary context="root">
-              <Stack screenOptions={{ headerShown: false }} />
+              <Column>
+                <Stack screenOptions={{ headerShown: false }} />
+              </Column>
               {/* אחרי ה-Stack ומעליו: מנקה בלי הרשאת מיקום מקבל נעילה על כל
                   מסך, כולל סרגל הניווט, ולא רק על המסך הראשי. בתוך הספקים כדי
                   שיוכל להציג עברית בערכת הנושא של המשתמש. */}
@@ -939,7 +942,38 @@ function LayoutDirection({ children }: { children: React.ReactNode }) {
   return <View style={{ flex: 1, direction: isRTL ? 'ltr' : 'rtl' }}>{children}</View>;
 }
 
+/**
+ * The screens, in a column in the middle of a window wider than a phone, as on the
+ * website (lib/wide). The locks after it stay over the whole window.
+ *
+ * The same two views at every width, only dressed otherwise: a tree that changed its
+ * shape at 560 would draw every screen anew when an iPad is turned or split, and a
+ * half-filled form would be gone. The line at the sides is an outline and not a
+ * border: a border would take its width from the column.
+ */
+function Column({ children }: { children: React.ReactNode }) {
+  const { width: w } = useWindowDimensions();
+  const { highContrast } = useLanguage();
+  const c = useAppColors();
+  const sides = w >= MID;
+  return (
+    <View collapsable={false} style={[ls.around, sides && { backgroundColor: highContrast ? c.bg : '#CBDFF2' }]}>
+      <View
+        collapsable={false}
+        style={[ls.column, sides && {
+          maxWidth: columnWidth(w),
+          outlineWidth: 1, outlineStyle: 'solid', outlineColor: highContrast ? c.blueBorder : '#B9D2EA',
+        }]}
+      >
+        {children}
+      </View>
+    </View>
+  );
+}
+
 const ls = StyleSheet.create({
   root: { flex: 1, direction: 'ltr' },
+  around: { flex: 1 },
+  column: { flex: 1, width: '100%', alignSelf: 'center' },
 });
 

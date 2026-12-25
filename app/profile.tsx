@@ -18,7 +18,7 @@ import { photoRoom, sidePhotosOf, withPhoto } from '../lib/jobPhotoRoom';
 import { markSent, ownSave } from '../lib/ownSave';
 import { canReplace, replaceRequest } from '../lib/replaceRequest';
 import { heldGone, heldJobs, isBackOnBoard, type HeldJob } from '../lib/heldReleased';
-import { SIDE_FIT, jobPhotosOf, pickJobPhoto } from '../lib/JobPhotos';
+import { SIDE_FIT, jobPhotosOf, pickJobPhoto, takePhoto } from '../lib/JobPhotos';
 import { BookingPhotos } from '../lib/BookingPhotos';
 import { townShown } from '../lib/townName';
 import { takeTurn } from '../lib/crossing';
@@ -30,7 +30,7 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, FlatList, TouchableOpacity,
   StatusBar, ActivityIndicator, Alert, Modal, Share, Linking,
-   KeyboardAvoidingView, Platform, BackHandler, Keyboard, Pressable,
+   KeyboardAvoidingView, Platform, BackHandler, Keyboard, Pressable, useWindowDimensions,
 } from 'react-native';
 import TextInput from '../lib/DirTextInput';
 import { Image } from 'expo-image';
@@ -137,6 +137,9 @@ import { shapeJob, shapeOwnProfile } from '../lib/docShape';
 import { hoursOver, saidNoShow, statusLabel } from '../lib/statusPill';
 import { StatePill } from '../lib/StatePill';
 import { topInset } from '../lib/topInset';
+import HeaderClock from '../lib/HeaderClock';
+import { AppWindow } from '../lib/AppWindow';
+import { PAGE_COL, smallCard } from '../lib/wide';
 import { threadNames } from '../lib/sendChatLine';
 import { takeBoardJob } from '../lib/takeBoardJob';
 import { tellApproved } from '../lib/tellApproved';
@@ -585,6 +588,7 @@ export default function ProfileScreen() {
   };
   const { tab, requestId, section, acceptReqId, takeJobId, confirmBookingId, openBookingId, edit } = useLocalSearchParams<{ tab?: string; requestId?: string; section?: string; acceptReqId?: string; takeJobId?: string; confirmBookingId?: string; openBookingId?: string; edit?: string }>();
   const { t, lang, setLang, flipSide, isRTL, highContrast } = useLanguage();
+  const { width: winW } = useWindowDimensions();
   // Blocked by the management: nothing that will be refused is offered here (lib/useBlocked).
   const blocked = useBlocked();
   const C = useAppColors();
@@ -1693,7 +1697,7 @@ export default function ProfileScreen() {
       const options = { allowsEditing: true, aspect: [1, 1] as [number, number], quality: 1, base64: false, exif: false };
       const res = source === 'gallery'
         ? await ImagePicker.launchImageLibraryAsync({ ...options, mediaTypes: ImagePicker.MediaTypeOptions.Images })
-        : await ImagePicker.launchCameraAsync(options);
+        : await takePhoto(options);
       if (!res.canceled) saveAvatar(res.assets[0]?.uri);
     } catch (err) {
       logError('profile:avatarPick', err);
@@ -1874,7 +1878,7 @@ export default function ProfileScreen() {
       }
       const res = source === 'gallery'
         ? await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 1, exif: false })
-        : await ImagePicker.launchCameraAsync({ quality: 1, exif: false });
+        : await takePhoto({ quality: 1, exif: false });
       if (res.canceled || !res.assets[0]) return;
       // Quality alone left a phone photo far over the limit, so every real
       // picture was refused as too large. It has to come down in size too.
@@ -2021,7 +2025,7 @@ export default function ProfileScreen() {
         onPress: async () => {
           const perm = await ImagePicker.requestCameraPermissionsAsync();
           if (!perm.granted) return Alert.alert(t.error, t.cameraPermDenied);
-          const res = await ImagePicker.launchCameraAsync({ allowsEditing: false, quality: 1, base64: false });
+          const res = await takePhoto({ allowsEditing: false, quality: 1, base64: false });
           if (!res.canceled) saveIdPhoto(res.assets[0]?.uri);
         },
       },
@@ -3076,14 +3080,17 @@ export default function ProfileScreen() {
   const jumpedToBookingsRef = useRef(false);
   // The card a push was about: where it stands in the list, under the list's own place.
   const listTopRef = useRef(0);
+  // …and where the page that holds the list starts, under the blue. It says so before
+  // the list does: a view tells its place before the ones inside it.
+  const pageTopRef = useRef(0);
   const showWanted = (y: number) => {
-    setTimeout(() => profileScrollRef.current?.scrollTo({ y: Math.max(0, listTopRef.current + y - 12), animated: true }), 150);
+    setTimeout(() => profileScrollRef.current?.scrollTo({ y: Math.max(0, pageTopRef.current + listTopRef.current + y - 12), animated: true }), 150);
   };
   const jumpToBookings = (y: number) => {
     listTopRef.current = y;
     if (!section || jumpedToBookingsRef.current) return;
     jumpedToBookingsRef.current = true;
-    profileScrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: false });
+    profileScrollRef.current?.scrollTo({ y: Math.max(0, pageTopRef.current + y - 12), animated: false });
   };
 
   const openBookingChat = (b: any) => overSheet(() => router.push({ pathname: '/messages', params: {
@@ -3699,7 +3706,7 @@ export default function ProfileScreen() {
 
   return (
     <SafeAreaView style={s.wrap} edges={['left', 'right']}>
-      <StatusBar barStyle="light-content" backgroundColor={C.blueDark} />
+      <HeaderClock color={C.blueDark} />
 
       <View style={[s.header, { paddingTop: topInset(insets) + 12 }, flipSide && { flexDirection: 'row-reverse' }]}>
         {/* One size and shape for both (Ofek, 30.11.2026): "חזרה" was a 52-point
@@ -3724,20 +3731,21 @@ export default function ProfileScreen() {
       )}
 
       {/* ── מסך אישור הזמנה + צ'אט ── */}
-      <Modal
+      {/* No 'top' edge: the header below pads by insets.top itself. The
+          SafeAreaView is usually 0 inside a Modal — but not always, and then
+          the top was counted twice and the sheet opened under a blank band
+          (found making the tutorial video, 26.11.2026). */}
+      <AppWindow
+        kind="fullScreen"
         visible={!!pendingConfirmBooking}
-        transparent={false}
-        animationType="slide"
         onRequestClose={closeApproval}
+        color={C.bg}
+        frame={SafeAreaView}
+        edges={['left','right']}
       >
         {/* Dark clock and battery on this sheet's light header: the screen's
             white ones were invisible on it (25.11.2026). */}
         <StatusBar barStyle="dark-content" />
-        {/* No 'top' edge: the header below pads by insets.top itself. The
-            SafeAreaView is usually 0 inside a Modal — but not always, and then
-            the top was counted twice and the sheet opened under a blank band
-            (found making the tutorial video, 26.11.2026). */}
-        <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={['left','right']}>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={0}>
 
             {/* ─── Header ─── (insets.top because SafeAreaView is 0 inside a Modal) */}
@@ -4022,8 +4030,7 @@ export default function ProfileScreen() {
           </KeyboardAvoidingView>
           {/* Inside this window: an iPhone shows none beside it (lib/ChatPhotoViewer). */}
           <ChatPhotoViewer uri={chatViewerUri} onClose={() => setChatViewerUri(null)} />
-        </SafeAreaView>
-      </Modal>
+      </AppWindow>
 
       {/* ── מודל פרטי הזמנה פעילה (לקוח) ── */}
       <Modal
@@ -4033,7 +4040,7 @@ export default function ProfileScreen() {
         onRequestClose={() => setActiveBookingDetail(null)}
       >
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', paddingHorizontal: 20 }}>
-          <View style={{ backgroundColor: '#fff', borderRadius: 24, padding: 24, gap: 16 }}>
+          <View style={[{ backgroundColor: '#fff', borderRadius: 24, padding: 24, gap: 16 }, smallCard(winW)]}>
 
             {/* כותרת */}
             <T style={{ fontSize: 18, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
@@ -4151,6 +4158,8 @@ export default function ProfileScreen() {
           </View>
           </>)}
           {blocked && <BlockedStrip />}
+          {/* All that is under the blue: no wider than a page (lib/wide). */}
+          <View style={PAGE_COL} onLayout={e => { pageTopRef.current = e.nativeEvent.layout.y; }}>
           {!bookingsOnly && (<>
 
           {/* Stats */}
@@ -4711,6 +4720,7 @@ export default function ProfileScreen() {
             </TouchableOpacity>
           </View>
           </>)}
+          </View>
 
         </ScrollView>
       )}
@@ -4774,8 +4784,7 @@ export default function ProfileScreen() {
       )}
 
       {/* Cleaner Chat Modal */}
-      <Modal visible={chatOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setChatOpen(false)}>
-        <View style={{ flex: 1, backgroundColor: C.bluePale }}>
+      <AppWindow kind="fullScreen" visible={chatOpen} onRequestClose={() => setChatOpen(false)} color={C.bluePale}>
           {/* safe-area-context insets are 0 inside a Modal, so use the screen's
               insets.top directly to clear the notch */}
           <View style={{ backgroundColor: C.blue, paddingTop: insets.top }}>
@@ -4876,8 +4885,7 @@ export default function ProfileScreen() {
           {/* Of this window too: the screen's own is under it. */}
           <NoteToast text={note} onGone={() => setNote('')} />
           <ChatPhotoViewer uri={chatViewerUri} onClose={() => setChatViewerUri(null)} />
-        </View>
-      </Modal>
+      </AppWindow>
       {/* end cleaner chat */}
 
       {/* Photo Viewer Modal */}
@@ -4903,8 +4911,7 @@ export default function ProfileScreen() {
       </Modal>
 
       {/* ── מודל עריכת פרופיל מנקה ── */}
-      <Modal visible={editOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={closeEdit}>
-        <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
+      <AppWindow visible={editOpen} onRequestClose={closeEdit} color={C.bluePale} frame={SafeAreaView}>
           {Platform.OS === 'android' && <StatusBar barStyle="dark-content" />}
           <View style={[s.header, { justifyContent: 'space-between' }]}>
             <HeaderButton label={trNow('closeBtn')} onPress={closeEdit} />
@@ -5349,12 +5356,10 @@ export default function ProfileScreen() {
 
             </ScrollView>
           </KeyboardAvoidingView>
-        </SafeAreaView>
-      </Modal>
+      </AppWindow>
 
       {/* ── מודל דיווח ── */}
-      <Modal visible={reportOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setReportOpen(false)}>
-        <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
+      <AppWindow visible={reportOpen} onRequestClose={() => setReportOpen(false)} color={C.bluePale} frame={SafeAreaView}>
           {Platform.OS === 'android' && <StatusBar barStyle="dark-content" />}
           <View style={[s.header, { justifyContent: 'space-between' }]}>
             <HeaderButton label={trNow('closeBtn')} onPress={() => setReportOpen(false)} />
@@ -5431,8 +5436,7 @@ export default function ProfileScreen() {
               </T>
             </TouchableOpacity>
           </ScrollView>
-        </SafeAreaView>
-      </Modal>
+      </AppWindow>
 
       {/* The home screen's green line (its Toast), for what was saved in the two windows above. */}
       <NoteToast text={note} onGone={() => setNote('')} />

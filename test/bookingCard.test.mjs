@@ -351,7 +351,7 @@ test('editing the profile asks in the words of signing up, as on the website', (
 
 test('the client’s photos stay with whoever took the job: a board job’s at once, an urgent one’s at a press', async () => {
   const pic = (x) => `data:image/jpeg;base64,${x}`;
-  const lib = { react: {}, 'react-native': parts(), 'react-native-safe-area-context': {}, 'expo-image': {}, './trNow': {}, 'expo-image-picker': {}, 'expo-image-manipulator': {}, './jobPhotoRoom': {}, './LanguageContext': {} };
+  const lib = { react: {}, 'react-native': parts(), 'react-native-safe-area-context': {}, 'expo-image': {}, './trNow': {}, './logError': {}, 'expo-image-picker': {}, 'expo-image-manipulator': {}, './jobPhotoRoom': {}, './LanguageContext': {} };
   const photos = loadLib('lib/JobPhotos.tsx', lib);
   const said = [], read_ = [], opened = [];
   let answer;
@@ -444,10 +444,10 @@ test('"the account is blocked": only once its own profile says so, at once, and 
 test('the screens of a blocked account: the strip in place of the home list and of where one writes', () => {
   const home = read('app/home.tsx');
   const body = home.slice(home.indexOf('{blocked ? <BlockedStrip /> : (<>'), home.indexOf('</>)}\n      </View>\n      {visitor && <LangFab />}'));
-  for (const part of ['<View style={s.mapWrap}>', '<FlatList', 'myPriceMissing', 'myPlaceUnknown']) assert.ok(body.includes(part), part);
+  for (const part of ['<View style={[s.mapWrap, ', '<FlatList', 'myPriceMissing', 'myPlaceUnknown']) assert.ok(body.includes(part), part);
   assert.match(home, /\{!blocked && <View style=\{\{ zIndex: 999, elevation: 999 \}\}>/, 'the search');
   for (const open of ['postJobOpen', '!!booking', '!!profile', '!!chatWith', 'quickRebookOpen']) assert.ok(home.includes(`visible={${open} && !blocked}`), open);
-  assert.match(profile, /<\/>\)\}\s*\{blocked && <BlockedStrip \/>\}\s*\{!bookingsOnly && \(<>/, 'over "my bookings" too');
+  assert.match(profile, /<\/>\)\}\s*\{blocked && <BlockedStrip \/>\}\s*\{\/\*[^\n]*\*\/\}\s*<View style=\{PAGE_COL\}[^\n]*\s*\{!bookingsOnly && \(<>/, 'over "my bookings" too');
   assert.match(profile, /\{blocked \? <BlockedStrip onOpen=\{\(\) => setChatOpen\(false\)\} \/> : clientChat\.gone [^\n]* : <View style=\{\[s\.chatInputRow/);
   assert.match(read('app/messages.tsx'), /\) : blocked \? <BlockedStrip onOpen=\{onClose\} \/> : gone [^\n]* : \(\s*<View style=\{cs\.inputRow\}>/);
   // What opens by itself on the home screen, and ends in a refusal, does not wait there for its turn.
