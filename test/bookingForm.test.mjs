@@ -10,6 +10,7 @@ import * as statusChange from '../.tsbuild/statusChange.mjs';
 import { withSlowNotice } from '../.tsbuild/slowAnswer.mjs';
 import { within } from '../.tsbuild/within.mjs';
 import { addressGap } from '../.tsbuild/addressLine.mjs';
+import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
 import { CITY_COORDS } from '../.tsbuild/jobUtils.mjs';
 import { ROOMS, roomsOf } from '../.tsbuild/rooms.mjs';
 import translations from '../.tsbuild/translations.mjs';
@@ -101,7 +102,7 @@ function phone() {
   const store = { getItem: async (k) => kept[k] ?? null, setItem: async (k, v) => { kept[k] = v; }, removeItem: async (k) => { delete kept[k]; } };
   const server = { docs: new Set(), says: null };
   const open = () => loadLib('lib/unsentBooking.ts', {
-    '@react-native-async-storage/async-storage': store, './firebase': { db: {} }, './logError': { logError: () => {} },
+    '@react-native-async-storage/async-storage': store, './firebase': { db: {} }, './logError': { logError: () => {} }, './bookingSlot': bookingSlot,
     'firebase/firestore': { doc: (_d, c, id) => `${c}/${id}`, getDocFromServer: async (p) => { if (server.says) throw Object.assign(new Error('x'), { code: server.says }); return { exists: () => server.docs.has(p) }; } },
   });
   return { open, server, list: () => JSON.parse(kept.unsent_bookings ?? '[]').map((x) => x.id) };

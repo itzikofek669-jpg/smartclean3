@@ -147,7 +147,7 @@ import { isUrgentRequestLive, releasedByMe, URGENT_FIRST_START_HOUR, URGENT_LAST
 import { canRateNow, startsLater, startDateOf, clashesWith } from '../lib/bookingSlot';
 import { clashText, clashingRequests, clientHeldAround, urgentOnly, type HeldRequest } from '../lib/clientClash';
 import { unansweredPast } from '../lib/bookingTabs';
-import { occupiesCleanerTime, pendingSlotMissed, pendingSlotExpired, expiryUpdate, rejectionUpdate, isBoardJobOfferable, busySlotOf, heldRequests, declinedByCleaner } from '../lib/bookingActions';
+import { busyFieldsOf, busyWindowOf, occupiesCleanerTime, pendingSlotMissed, pendingSlotExpired, expiryUpdate, rejectionUpdate, isBoardJobOfferable, busySlotOf, heldRequests, declinedByCleaner } from '../lib/bookingActions';
 import { daysAround, diaryBusySlots, todayYmd, type DiaryEntry } from '../lib/workDiary';
 import { myBookingsAround } from '../lib/bookingsAround';
 import { nextJob, dayWord } from '../lib/nextJob';
@@ -632,7 +632,7 @@ interface UrgentEdit {
  */
 async function urgentInPlaceOf(uid: string, id: string): Promise<{ id: string; r: any } | null> {
   const now = new Date();
-  const days = await within(SAVE_WAIT_MS, Promise.all(daysAround(ymdOf(now)).map(day =>
+  const days = await within(SAVE_WAIT_MS, Promise.all(daysAround(ymdOf(israelNow(now))).map(day =>
     getDocsFromServer(query(collection(db, 'urgentRequests'), where('clientUid', '==', uid), where('dateStr', '==', day))))));
   const there = days.flatMap(x => x.docs).map(d => ({ id: d.id, r: d.data() as any }))
     .filter(({ r }) => Array.isArray(r.editChain) && r.editChain.includes(id) && (r.status === 'taken' || (r.status === 'open' && isUrgentRequestLive(r, now))));
@@ -760,9 +760,7 @@ async function isCleanerBusy(
   const want = bookingBusyWindow({ bookingDate, startTime, hours });
   if (!want) return false;
 
-  const wantStart = new Date(`${bookingDate}T00:00:00`);
-  wantStart.setHours(Math.floor(want.s / 60), want.s % 60, 0, 0);
-  const wantEnd = new Date(wantStart.getTime() + (want.e - want.s) * 60000);
+  const wanted = busyWindowOf({ bookingDate, startTime, hours });
 
   let snap;
   try {
@@ -787,14 +785,13 @@ async function isCleanerBusy(
     if (typeof s?.date === 'string' && typeof s?.s === 'number' && typeof s?.e === 'number') {
       return windowsOverlap(want, { date: s.date, s: s.s, e: s.e });
     }
-    // Written by a client that predates that shape. Same comparison as before,
-    // taint and all — but it is what that document means, and refusing to read
-    // it would report every such cleaner as free.
-    if (!s?.from || !s?.until) return false;
+    // Written by a client that predates that shape: instants, against these
+    // hours' own. Refusing to read it would report every such cleaner as free.
+    if (!s?.from || !s?.until || !wanted) return false;
     const from = new Date(s.from).getTime();
     const until = new Date(s.until).getTime();
     if (isNaN(from) || isNaN(until)) return false;
-    return from < wantEnd.getTime() && until > wantStart.getTime();
+    return from < Date.parse(wanted.until) && until > Date.parse(wanted.from);
   });
 }
 
@@ -1798,7 +1795,7 @@ function CalendarPicker({ visible, value, onChange, onClose, minDate }: {
 }) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const { t, lang, isRTL } = useLanguage();
-  const today = new Date(); today.setHours(0,0,0,0);
+  const today = israelNow(); today.setHours(0,0,0,0);
   const firstDay0 = minDate ? new Date(minDate.getFullYear(), minDate.getMonth(), minDate.getDate()) : today;
   const firstOpen = firstDay0 > today ? firstDay0 : today;
   const [viewYear,  setViewYear]  = useState(value.getFullYear());
@@ -2018,7 +2015,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   const POST_LAST_HOUR = 20;
   // ברירת מחדל: מסונכרן עם השעה הנוכחית (השעה הבאה), כדי שלא ייפול בעבר
   const defaultSlot = (() => {
-    const n = new Date(); const d = new Date(n);
+    const n = israelNow(); const d = new Date(n);
     let h = n.getHours() + 1;
     // Tomorrow 08:00 once the next half-hour slot is past the last start: at
     // 20:00–22:59 it opened on today 21:00 or 22:00, clamped and in the past.
@@ -2166,7 +2163,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   const toggle = (k: string) => setTypes(p => p.includes(k) ? p.filter(x => x !== k) : [...p, k]);
   // אי אפשר לפרסם לתאריך/שעה שכבר עברו (היום ושעה שחלפה)
   const jobInPast = () => {
-    const n = new Date();
+    const n = israelNow();
     const dOnly = new Date(date); dOnly.setHours(0, 0, 0, 0);
     const tOnly = new Date(n);    tOnly.setHours(0, 0, 0, 0);
     if (dOnly.getTime() < tOnly.getTime()) return true;
@@ -2196,11 +2193,11 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   // על − / + כמו ב"ניקיון דחוף".
   const dayOffset = (() => {
     const a = new Date(date); a.setHours(0, 0, 0, 0);
-    const b = new Date(); b.setHours(0, 0, 0, 0);
+    const b = israelNow(); b.setHours(0, 0, 0, 0);
     return Math.round((a.getTime() - b.getTime()) / 86400000);
   })();
-  const postTodayClosed = urgentFirstSlot(new Date(), 30) > POST_LAST_HOUR;
-  const postMinHour = dayOffset === 0 ? Math.min(POST_LAST_HOUR, urgentFirstSlot(new Date(), 30)) : 6;
+  const postTodayClosed = urgentFirstSlot(israelNow(), 30) > POST_LAST_HOUR;
+  const postMinHour = dayOffset === 0 ? Math.min(POST_LAST_HOUR, urgentFirstSlot(israelNow(), 30)) : 6;
   // רק כשהיום משתנה. בפתיחת עריכה זה הזיז בשקט את שעת העבודה, גם למי שרק תיקן
   // הערה, ומודעה שהשעה שלה עברה קפצה קדימה בלי שהאזהרה תופיע.
   const clampedDayRef = useRef(dateStr);
@@ -2987,7 +2984,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     // As it opens, for whom it opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, cleanerId, prebookData]);
-  const [bookingDate,   setBookingDate]   = useState<Date>(new Date());
+  const [bookingDate,   setBookingDate]   = useState<Date>(() => israelNow());
   const [showDatePicker,setShowDatePicker]= useState(false);
   const [startHour,     setStartHour]     = useState(9);
   const [recurring,     setRecurring]     = useState<'once' | 'weekly' | 'monthly'>('once');
@@ -3077,10 +3074,10 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   }, [inlineChatOn]);
 
   // ── חישוב שעה מינימלית (היום בלבד) ──────────────────────────────────────
-  const isToday = bookingDate.toDateString() === new Date().toDateString();
+  const isToday = bookingDate.toDateString() === israelNow().toDateString();
   const calcMinHour = () => {
     if (!isToday) return 7;
-    const now = new Date();
+    const now = israelNow();
     // עגל למעלה ל-30 הדקות הבאות + חצי שעה מרווח
     const mins = now.getHours() * 60 + now.getMinutes();
     const nextSlotMins = Math.ceil((mins + 30) / 30) * 30; // slot הבא עם 30 דקות קדימה
@@ -3183,7 +3180,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     setAdvancedFor(cleanerKey);
     if (isToday && (!bookWindow || bookWindow.allBusy)) {
       for (let i = 1; i <= 14; i++) {
-        const d = new Date();
+        const d = israelNow();
         d.setHours(0, 0, 0, 0);
         d.setDate(d.getDate() + i);
         const w = windowFor(d, false);
@@ -3342,7 +3339,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     // ── ולידציה: שעה לא בעבר ─────────────────────────────────────────────
     const selectedDateTime = new Date(bookingDate);
     selectedDateTime.setHours(Math.floor(startHour), startHour % 1 === 0.5 ? 30 : 0, 0, 0);
-    if (selectedDateTime <= new Date()) {
+    if (selectedDateTime <= israelNow()) {
       return Alert.alert(t.error, t.pastHourError);
     }
 
@@ -3455,17 +3452,10 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
         const cliSnap = await getDoc(doc(db, 'users', clientUid));
         clientName = cliSnap.data()?.name || 'לקוח';
       } catch (_) {}
-      // חשב חלון עסוק
-      const busyFrom = new Date(bookingDate);
-      const startHourInt = Math.floor(startHour);
-      const startMin = startHour % 1 === 0.5 ? 30 : 0;
-      busyFrom.setHours(startHourInt, startMin, 0, 0);
-      const busyUntil = new Date(busyFrom.getTime() + hours * 3600000);
-      const busyFromISO  = busyFrom.toISOString();
-      const busyUntilISO = busyUntil.toISOString();
-
-      const startHH = String(startHourInt).padStart(2, '0');
-      const startMM = startMin === 30 ? '30' : '00';
+      const startHH = String(Math.floor(startHour)).padStart(2, '0');
+      const startMM = startHour % 1 === 0.5 ? '30' : '00';
+      // חשב חלון עסוק — שעון ישראל, כמו העבודה עצמה
+      const busyFields = busyFieldsOf({ bookingDate: localDateStr, startTime: `${startHH}:${startMM}`, hours });
 
       const paymentStatus = awaitingState(payment);
       // The address goes to private/details in the same batch. On the booking,
@@ -3490,8 +3480,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
         serviceTypes: serviceTypes,
         ...roomsField(rooms, serviceTypes),
         pricePerHour: effectivePrice,
-        busyFrom: busyFromISO,
-        busyUntil: busyUntilISO,
+        ...busyFields,
       };
       const clientPhone = await ownPhone(clientUid);
       const detailsRef = doc(db, 'bookings', bookingRef.id, 'private', 'details');
@@ -3545,8 +3534,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       }
       // עדכן existingBookings כדי שבדיקת חפיפה תעבוד מיידית
       onBookingCreated?.(cleaner.id, {
+        ...busyFields, hours,
         id: bookingRef.id, status: 'pending', cleanerId: cleaner.id, cleanerName: cleaner.name,
-        busyFrom: busyFromISO, busyUntil: busyUntilISO, hours,
         startTime: `${startHH}:${startMM}`,
         bookingDate: `${bookingDate.getFullYear()}-${String(bookingDate.getMonth()+1).padStart(2,'0')}-${String(bookingDate.getDate()).padStart(2,'0')}`,
         serviceType: serviceTypes.join(' + '), total, createdAt: new Date().toISOString(),
@@ -3698,7 +3687,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     setSending(''); setSaving(false); setAddrShort(false);
     setAddrLine(null); setAddrCity(''); setAddrStreet(''); setAddrFloor(''); setAddrApt(''); setAddrPrivate(false); setSelectedAddrId('');
     setPickedHours(undefined); setPickedRooms(undefined); setRoomsFrom(null);
-    setBookingDate(new Date()); setStartHour(9); setRecurring('once');
+    setBookingDate(israelNow()); setStartHour(9); setRecurring('once');
     // Next opening starts over: her first free hour, and the next working day
     // if today is done.
     resetClock();
@@ -5780,7 +5769,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // passed only when some booking of his changes, so the blue waiting line on
   // the home screen kept one that nobody can take any more (review 21.12.2026).
   const waitingJobs = React.useMemo(
-    () => myOpenJobs.filter((j: any) => new Date(`${j.bookingDate || ''}T${j.startTime || '23:59'}`).getTime() > nowMs),
+    () => myOpenJobs.filter((j: any) => (startDateOf({ ...j, startTime: j.startTime || '23:59' })?.getTime() ?? 0) > nowMs),
     [myOpenJobs, nowMs],
   );
   // The client's live jobs whose provider asked for more time and is waiting
@@ -5867,9 +5856,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // read off the card when they go to sign in (askLogin).
   const [guestAsk, setGuestAsk] = useState<{ kind: IntentKind; cleanerId?: string; when?: IntentWhen | null } | null>(null);
   const requireAccount = (kind: IntentKind, cleanerId?: string, when?: IntentWhen | null) => setGuestAsk({ kind, cleanerId, when });
-  // A visitor's day and hour are Israel's, as the server judges "past" and "late"
-  // by (/public/free). Signed in, the phone's clock as before.
-  const whenNow = visitor ? israelNow(new Date(nowMs)) : new Date(nowMs);
+  // The day and the hour are Israel's, where the cleaning is, as the server
+  // judges "past" and "late" by them (/public/free) — a visitor's always were.
+  const whenNow = israelNow(new Date(nowMs));
   const whenTodayYmd = ymdOf(whenNow);
   const whenTomorrowYmd = ymdOf(new Date(whenNow.getFullYear(), whenNow.getMonth(), whenNow.getDate() + 1));
   // Today's first whole hour at least half an hour from now — never before
@@ -5938,9 +5927,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // שנלחץ אחרי חצות הוא היום החדש. לפי היום שבו נפתח הטופס זו הייתה בקשה לאתמול,
   // שאף אחד לא רואה (24.12.2026). כמו באתר (components/UrgentModal).
   const [urgentDay, setUrgentDay] = useState('');
-  const urgentDate = urgentDay > ymdOf(new Date()) ? 'tomorrow' : 'today';
+  const urgentDate = urgentDay > ymdOf(israelNow()) ? 'tomorrow' : 'today';
   const setUrgentDate = (d: 'today' | 'tomorrow') => {
-    const on = new Date();
+    const on = israelNow();
     if (d === 'tomorrow') on.setDate(on.getDate() + 1);
     setUrgentDay(ymdOf(on));
   };
@@ -5949,12 +5938,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // 07:00–22:00 — ראה lib/urgentRequest. לפני 07:00 גם "היום" מתחיל ב-07:00.
   // The hour of the request being edited stands on its own day until it comes: the 30
   // minutes are for a new one (24.12.2026, as on the website).
-  const urgentOwnHour = urgentEditing && urgentEdit.current?.at?.day === ymdOf(new Date()) ? urgentEdit.current.at.hour : NaN;
+  const urgentOwnHour = urgentEditing && urgentEdit.current?.at?.day === ymdOf(israelNow()) ? urgentEdit.current.at.hour : NaN;
   const urgentMinHour = urgentDate === 'today'
-    ? Math.min(URGENT_LAST_START_HOUR, urgentFirstSlot(new Date(), 30), urgentOwnHour >= 0 ? urgentOwnHour : 24)
+    ? Math.min(URGENT_LAST_START_HOUR, urgentFirstSlot(israelNow(), 30), urgentOwnHour >= 0 ? urgentOwnHour : 24)
     : URGENT_FIRST_START_HOUR;
   // השעה האחרונה להתחלה היא 22:00, וחצי שעה מראש — אחרי 21:30 אין יותר "היום".
-  const urgentTodayIsClosed = urgentTodayClosed(new Date(), 30);
+  const urgentTodayIsClosed = urgentTodayClosed(israelNow(), 30);
   // ודא שהשעה שנבחרה אינה בעבר (בפתיחת המודאל / החלפת תאריך)
   useEffect(() => {
     if (urgentOpen && urgentHour < urgentMinHour) setUrgentHour(urgentMinHour);
@@ -6079,7 +6068,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const resetUrgentChoices = () => { setUrgentServiceTypes([]); setUrgentMaxPrice(80); setUrgentRooms(undefined); };
   const urgentTimeDefaults = () => {
     // שעה הבאה הזמינה (עגול ל-30 דקות + 30 דקות קדימה)
-    const now   = new Date();
+    const now   = israelNow();
     // חצי שעה קדימה, ולא לפני 07:00 — בפתיחה ב-00:10 זה מילא 01:00 ושלח.
     const nextSlot = Math.min(urgentFirstSlot(now, 30), URGENT_LAST_START_HOUR) * 60;
     // אחרי השעה האחרונה של היום — פותחים ישר על מחר בבוקר, במקום גלגל ריק
@@ -6434,7 +6423,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     }
     // לא ניתן להזמין לשעה שכבר עברה (היום)
     if (urgentDate === 'today') {
-      const nowH = new Date().getHours() + new Date().getMinutes() / 60;
+      const now = israelNow();
+      const nowH = now.getHours() + now.getMinutes() / 60;
       if (urgentHour < nowH) {
         return Alert.alert(t.error, (t as any).urgentPastTime ?? 'לא ניתן להזמין לשעה שכבר עברה. בחר/י שעה מאוחרת יותר');
       }
@@ -6489,7 +6479,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       } catch (_) {}
 
       // היום שנבחר; יום שכבר עבר, בטופס שנשאר פתוח, הוא היום של עכשיו.
-      const todayStr = ymdOf(new Date());
+      const todayStr = ymdOf(israelNow());
       const dateStr = urgentDay > todayStr ? urgentDay : todayStr;
 
       const hh = String(Math.floor(urgentHour)).padStart(2,'0');
@@ -6760,9 +6750,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       if (!urgentEdit.current?.press && !urgentEdit.current?.heard) urgentEdit.current = { id, newId: newUrgentId(), form: '', presses: {}, press: '', known: '', open: true };
       urgentEdit.current.open = true;
       const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      const tomorrow = new Date();
+      const tomorrow = israelNow();
       tomorrow.setDate(tomorrow.getDate() + 1);
-      if (sent?.dateStr === ymd(new Date())) setUrgentDate('today');
+      if (sent?.dateStr === ymd(israelNow())) setUrgentDate('today');
       else if (sent?.dateStr === ymd(tomorrow)) setUrgentDate('tomorrow');
       const hm = /^(\d{1,2}):(\d{2})$/.exec(String(sent?.startTime ?? ''));
       if (hm) setUrgentHour(Number(hm[1]) + (hm[2] === '30' ? 0.5 : 0));
@@ -7118,8 +7108,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     try {
       // By date: the first visit is the one the server puts back, with all of them in it.
       for (const v0 of [...g.seriesGroup].sort((a: any, b: any) => String(a.bookingDate).localeCompare(String(b.bookingDate)))) {
-        const when = new Date(`${v0.bookingDate || ''}T${v0.startTime || ''}`);
-        if (isNaN(when.getTime()) || when.getTime() <= Date.now()) continue;
+        const when = startDateOf(v0);
+        if (!when || when.getTime() <= Date.now()) continue;
         if ((await clashingRequests(uid, String(v0.bookingDate), String(v0.startTime), Number(v0.hours) || 2, [repostCopyId(String(v0.id))])).length) continue;
         try {
           const v = v0.address ? v0 : { ...v0, ...(await readBookingDetails(v0.id)) };
@@ -7157,8 +7147,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       const dateStr = String(b?.bookingDate || '');
       const startTime = String(b?.startTime || '');
       // אם השעה כבר עברה אין טעם לפרסם — הלקוח יבחר מועד חדש בעצמו
-      const when = dateStr && startTime ? new Date(`${dateStr}T${startTime}`) : null;
-      if (!when || isNaN(when.getTime()) || when.getTime() <= Date.now()) {
+      const when = startDateOf({ bookingDate: dateStr, startTime });
+      if (!when || when.getTime() <= Date.now()) {
         markCancelledSeen(b?.id);
         dropCancelled(b?.id);
         // פותח את "ניקיון בזמן שלך" לבחירת מועד חדש — אחרי שהחלון נסגר (ראו pushAfterSheet)
@@ -7358,6 +7348,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // demo cards — their ratings are invented.
     if (visitor) return pub.cleaners;
     const at = new Date(nowMs);
+    const wall = israelNow(at);   // her hours are Israel's
     return [
       ...realCleaners.filter(r => !blockedPeople.has(r.id) && !CLEANERS.some(c => c.id === r.id)),
       ...getBots(),
@@ -7370,11 +7361,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       return {
         ...c, available, busyNow: raw !== false && !available,
         busyUntil: raw !== false && !available ? busyUntilNow({ busySlots: c.busySlots }, at) : null,
-        onShift: isOnShiftNow(available, c.availability, c.availabilitySet === true, at),
+        onShift: isOnShiftNow(available, c.availability, c.availabilitySet === true, wall),
         // Still on offer: not taken, not over — on the same minute clock (lib/freeSlots).
         // Not while she has switched herself off: the card's own book button is
         // off then too (review 21.11.2026).
-        freeActive: raw === false ? [] : activeFreeSlots(c.freeSlots, c.busySlots, c.pendingSlots, at),
+        freeActive: raw === false ? [] : activeFreeSlots(c.freeSlots, c.busySlots, c.pendingSlots, wall),
       };
     });
     // demoOn: the demo list switches on/off with the flag, as it did before.
@@ -8187,7 +8178,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
 
   // The day, off the minute clock: "today" on the board moves at midnight
   // without waiting for something else on the board to change.
-  const boardDay = todayYmd(new Date(nowMs));
+  const boardDay = todayYmd(israelNow(new Date(nowMs)));
   // A town the table does not list is asked for, once (lib/useTownsFound); anew
   // whenever one was found, so that the list and the pins are too.
   const boardJobs = React.useMemo(() => [...openUrgent, ...openBookings], [openUrgent, openBookings]);
@@ -8673,8 +8664,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         if (!uid || !req.dateStr || !req.startTime) { setUrgentPopupReq(req); return; }
         let skip = false;
         try {
-          const us = new Date(`${req.dateStr}T${req.startTime}`);
-          const ue = new Date(us.getTime() + (Number(req.hours) || 1) * 3600000);
+          const wants = bookingBusyWindow({ bookingDate: req.dateStr, startTime: req.startTime, hours: Number(req.hours) || 1 });
           // The day either side too: a job last night can run into this morning.
           const mine = await myBookingsAround(uid, req.dateStr);
           mine.forEach(d => {
@@ -8684,16 +8674,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             // נענתה, או שפגה, לא מחזיקה את השעה. קודם כל הזמנה שלא בוטלה או
             // הסתיימה הסתירה את החלון, והבקשה הופיעה בלוח בלי שום התראה.
             if (!occupiesCleanerTime(b) || !b.startTime) return;
-            const [bh, bm] = String(b.startTime).split(':').map(Number);
-            const bs = new Date(us);
-            if (b.bookingDate !== req.dateStr) {
-              const [by, bmo, bd] = String(b.bookingDate).split('-').map(Number);
-              bs.setFullYear(by, bmo - 1, bd);
-            }
-            bs.setHours(bh || 0, bm || 0, 0, 0);
+            const held = bookingBusyWindow({ bookingDate: b.bookingDate, startTime: b.startTime, hours: Number(b.hours) || 1 });
             // With the hours she has asked to add to it, as on the board (23.12.2026).
-            const be = new Date(bs.getTime() + windowWithAskedHours({ e: (Number(b.hours) || 1) * 60 }, b).e * 60000);
-            if (us < be && ue > bs) skip = true; // תפוס בשעה חופפת
+            if (wants && held && windowsOverlap(wants, windowWithAskedHours(held, b))) skip = true; // תפוס בשעה חופפת
           });
         } catch (_) { skip = false; }
         // Still open, and still no gate, after the read above.
@@ -8733,8 +8716,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         const next = rows
           .filter(b => !seen.includes(b.id))
           .filter(b => {
-            const when = new Date(`${b.bookingDate || ''}T${b.startTime || ''}`).getTime();
-            return !isNaN(when) && when > now;
+            return (startDateOf(b)?.getTime() ?? 0) > now;
           })
           .sort((a, b) => String(b.cancelledAt || '').localeCompare(String(a.cancelledAt || '')));
         // Every one still ahead, newest first — not only the newest.
@@ -8774,7 +8756,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // "ניקיון בזמן שלך" shows with an ✏️ beside each.
       setMyOpenJobs(rows
         .filter((b: any) => b.open === true && !b.cleanerId && b.status === 'pending'
-          && new Date(`${b.bookingDate || ''}T${b.startTime || '23:59'}`).getTime() > Date.now())
+          && (startDateOf({ ...b, startTime: b.startTime || '23:59' })?.getTime() ?? 0) > Date.now())
         .sort((a: any, b: any) => `${a.bookingDate} ${a.startTime}`.localeCompare(`${b.bookingDate} ${b.startTime}`)));
       // A provider asking for more time — answered from the sheet below, on
       // whatever snapshot it arrives, the first one included.
@@ -10702,7 +10684,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               />
               <T style={{ fontSize: 14, color: C.textDark, lineHeight: 21 * textScale, textAlign: 'right' }}>{trNow(seriesBack ? 'serBackOnBoard' : cancelledPopup.seriesGroup.some((v: any) => v.seriesCancelAll === true) ? 'serEndedGoneSub' : 'serGoneSub')}</T>
             </View>
-            {!blocked && !seriesBack && cancelledPopup.seriesGroup.some((v: any) => new Date(`${v.bookingDate || ''}T${v.startTime || ''}`).getTime() > Date.now()) && (
+            {!blocked && !seriesBack && cancelledPopup.seriesGroup.some((v: any) => (startDateOf(v)?.getTime() ?? 0) > Date.now()) && (
               <TouchableOpacity
                 style={{ ...BTN, backgroundColor: reposting ? '#94A3B8' : C.blue, width: '100%' }}
                 disabled={reposting}

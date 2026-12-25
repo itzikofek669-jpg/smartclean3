@@ -9,6 +9,7 @@ import translations from '../.tsbuild/translations.mjs';
 import { bookingAmount, closedAsDone, countsAsDoneWork, didNotHappen } from '../.tsbuild/bookingAmount.mjs';
 import { settleWords } from '../.tsbuild/settleWords.mjs';
 import { botDate, botReplyI18n, DANGER_HE, DUES_HE, MONEY_HE } from '../.tsbuild/supportBotI18n.mjs';
+import { todayYmd } from '../.tsbuild/workDiary.mjs';
 import { cut } from './miniReact.mjs';
 import { elements, loadLib, parts, screenPart, wordsOf } from './drawn.mjs';
 import * as statement from '../.tsbuild/accessibilityStatement.mjs';
@@ -68,7 +69,7 @@ test('support: a provider hears her own jobs from her side', async () => {
 // ── What the Hebrew assistant answers, and what it promises (24.12.2026). The
 // website's is asked the same (A-M-Clean test/supportBot.test.mjs).
 const support = fs.readFileSync(new URL('../app/support.tsx', import.meta.url), 'utf8');
-const answer = screenPart(cut(support, 'const HEB_FINALS', '// ─── Typing indicator', 'the Hebrew assistant'), 'getBotResponse', { bookingAmount, closedAsDone, countsAsDoneWork, didNotHappen, settleWords, botDate, DANGER_HE, DUES_HE, MONEY_HE, ...statement });
+const answer = screenPart(cut(support, 'const HEB_FINALS', '// ─── Typing indicator', 'the Hebrew assistant'), 'getBotResponse', { bookingAmount, closedAsDone, countsAsDoneWork, didNotHappen, settleWords, botDate, todayYmd, DANGER_HE, DUES_HE, MONEY_HE, ...statement });
 const whole = (text, role, more = {}) => answer(text, { userName: 'יוסי', role, activeBooking: null, allBookings: [], ...more });
 const bot = (text, role, more) => whole(text, role, more).text;
 const six = (text, role, lang) => botReplyI18n(text, { userName: 'C', role, activeBooking: null, allBookings: [] }, lang).text;

@@ -43,6 +43,7 @@ import {
   minutesOfTime, timeOfMinutes, weekdayOf, weekStartOf, monthSpanOf, monthGridOf, diaryLanes, diaryGaps, diaryBlocksFromRows,
   type DiaryEntry, type DiaryItem, type DiaryRepeat, type DiaryBlockRow, diaryCoveredMinutes, rowsFollowingDate, diarySpan,
 } from '../lib/workDiary';
+import { israelNow } from '../lib/urgentRequest';
 import { levelProgress, levelName as levelNameIn, levelNeedsText, levelExplain } from '../lib/retention';
 import { activeFreeSlots } from '../lib/freeSlots';
 import { shapeJob, shapeOwnProfile } from '../lib/docShape';
@@ -124,8 +125,10 @@ export default function DiaryScreen() {
   const router = useRouter();
   const uid = auth.currentUser?.uid || '';
   const nowMs = useNow();
-  const today = todayYmd(new Date(nowMs));
-  const nowMin = new Date(nowMs).getHours() * 60 + new Date(nowMs).getMinutes();
+  // Israel's day and hour, as the jobs' own are, whatever the phone's clock is set to.
+  const wall = israelNow(new Date(nowMs));
+  const today = todayYmd(wall);
+  const nowMin = wall.getHours() * 60 + wall.getMinutes();
 
   const [entries, setEntries] = useState<DiaryEntry[]>([]);
   const [appJobs, setAppJobs] = useState<any[]>([]);
@@ -175,7 +178,7 @@ export default function DiaryScreen() {
 
   // Her "התפנה לי מקום" windows still on offer, beside the jobs (lib/freeSlots).
   const freeActive = useMemo(
-    () => activeFreeSlots(me?.freeSlots, me?.busySlots, me?.pendingSlots, new Date(nowMs)),
+    () => activeFreeSlots(me?.freeSlots, me?.busySlots, me?.pendingSlots, israelNow(new Date(nowMs))),
     [me?.freeSlots, me?.busySlots, me?.pendingSlots, nowMs],
   );
   // The days on screen: the week of the chosen day (its strip and the week), or its month.

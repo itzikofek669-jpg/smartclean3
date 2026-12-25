@@ -6,7 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ts from 'typescript';
 import { cut, miniReact } from './miniReact.mjs';
-import { loadLib } from './drawn.mjs';
+import { loadLib, screenPart } from './drawn.mjs';
+import { atMoment, inIsrael, onEveryClock, wallText } from './clocks.mjs';
+import { israelInstant } from '../.tsbuild/bookingSlot.mjs';
+import { israelInstant as urgentInstant, slotOf } from '../.tsbuild/urgentRequest.mjs';
+import { dayWord, jobSpan, nextJob } from '../.tsbuild/nextJob.mjs';
+import { blocksAhead, todayYmd } from '../.tsbuild/workDiary.mjs';
 const bookingActionsUrl = new URL('../.tsbuild/bookingActions.mjs', import.meta.url).href;
 const bookingSlotUrl = new URL('../.tsbuild/bookingSlot.mjs', import.meta.url).href;
 import { resolveRole } from '../.tsbuild/resolveRole.mjs';
@@ -24,7 +29,7 @@ import { readCalendarRemoval, readCalendarRemovals, extractPushData } from '../.
 import { delivered } from './calendarPhone.mjs';
 import { isUrgentRequestLive, isUrgentRequestExpired, expiryOf, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, hourOfTime, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, urgentEditContext, urgentPushPlan, urgentAlertedAfter, urgentAlertOutcome, urgentPushQuiet, israelNow, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, urgentExpiresAt, URGENT_TTL_MS } from '../.tsbuild/urgentRequest.mjs';
 import { splitFields, reconcile, pendingMove, publicCoord, privateKeysFor } from '../.tsbuild/profileFields.mjs';
-import { CITY_COORDS, getCoordsForCleaner, getDistanceKm, isRegionGuess, mapGoesTo, spreadStacked } from '../.tsbuild/jobUtils.mjs';
+import { bookingBusyWindow, windowsOverlap, CITY_COORDS, getCoordsForCleaner, getDistanceKm, isRegionGuess, mapGoesTo, spreadStacked } from '../.tsbuild/jobUtils.mjs';
 import { pushSilence } from '../.tsbuild/pushState.mjs';
 import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../.tsbuild/rebookList.mjs';
 import { matchJob, jobOnBoard, jobCityOf, nearestCity, filterBoard, emptyBoardReason, boardForHer } from '../.tsbuild/jobSearch.mjs';
@@ -748,10 +753,10 @@ test('a busy window written in one timezone is read the same in another', () => 
   const israel = derive('Asia/Jerusalem');
   const london = derive('Europe/London');
 
-  // The instants still disagree — that is what they are, and old documents in
-  // production carry them, so readers still understand them for one release.
-  assert.notEqual(israel.from, london.from,
-    'if these ever match, the ISO half has been fixed and this test should say so');
+  // The instants too, since 25.12.2026: both are Israel's hours, whatever clock
+  // the writer's phone is on. Older documents in production carry the writer's.
+  assert.deepEqual([israel.from, israel.until], ['2026-09-20T11:30:00.000Z', '2026-09-20T13:30:00.000Z']);
+  assert.deepEqual([london.from, london.until], [israel.from, israel.until]);
 
   // The published shape is what matters, and it does not move.
   assert.deepEqual(
@@ -783,6 +788,121 @@ test('a job spanning the clock change keeps its wall-clock length', () => {
 
   assert.deepEqual(JSON.parse(end), { h: 3, day: 25 },
     'two hours from 01:00 is 03:00 on the clock, whatever the offset did in between');
+});
+
+// 25.12.2026: a day and an hour of a job are Israel's. They were read on the
+// phone's own clock, so a phone set to New York put a cleaning of 10:00 at
+// 17:00 in Israel: in its calendar, in "her hour has passed", in the hours it
+// published. test/clocks.mjs sets this process to each of the four clocks.
+const DAY_JOB = { bookingDate: '2026-12-30', startTime: '10:00', hours: 3 };   // 08:00–11:00 UTC
+
+test('a job of 10:00 is at 10:00 in Israel, on a phone set to any clock', () => onEveryClock(async (tz) => {
+  const iso = (d) => d && new Date(d).toISOString();
+  assert.equal(iso(startDateOf(DAY_JOB)), '2026-12-30T08:00:00.000Z', tz);
+  assert.equal(iso(endDateOf(DAY_JOB)), '2026-12-30T11:00:00.000Z', tz);
+  assert.equal(iso(startDateOf({ bookingDate: '2026-09-20', startTime: '14:30' })), '2026-09-20T11:30:00.000Z', `${tz}, summer`);
+  assert.deepEqual(busyFieldsOf(DAY_JOB), { busyFrom: '2026-12-30T08:00:00.000Z', busyUntil: '2026-12-30T11:00:00.000Z' }, tz);
+  assert.deepEqual(jobSpan(DAY_JOB), { start: Date.UTC(2026, 11, 30, 8), end: Date.UTC(2026, 11, 30, 11) }, tz);
+  // It leaves the board, and a request for it lapses, at its hour: not before, not after.
+  const posted = { ...DAY_JOB, status: 'pending', open: true, cleanerId: '' };
+  const urgent = { status: 'open', dateStr: '2026-12-30', startTime: '10:00', expiresAt: '2026-12-31T00:00:00.000Z' };
+  for (const [now, ahead] of [['2026-12-30T07:59:00Z', true], ['2026-12-30T08:01:00Z', false]]) {
+    assert.equal(isBoardJobOfferable(posted, new Date(now)), ahead, `${tz} ${now}`);
+    assert.equal(isUrgentRequestLive(urgent, new Date(now)), ahead, `${tz} ${now}`);
+  }
+  assert.equal(nextJob([{ ...DAY_JOB, id: 'a', status: 'confirmed' }], Date.parse('2026-12-30T10:59:00Z'))?.id, 'a', tz);
+  assert.equal(nextJob([{ ...DAY_JOB, id: 'a', status: 'confirmed' }], Date.parse('2026-12-30T11:01:00Z')), null, tz);
+  // "Today" and "tomorrow", at 00:30 in Israel: still the 29th in New York and by UTC.
+  const night = new Date('2026-12-29T22:30:00Z');
+  assert.equal(dayWord(DAY_JOB, night.getTime()), 'today', tz);
+  await atMoment(night.getTime(), () => {
+    assert.equal(todayYmd(), '2026-12-30', tz);
+    assert.deepEqual([israelNow().getHours(), israelNow().getMinutes()], [0, 30], tz);
+    assert.equal(urgentPushQuiet(), true, tz);
+    assert.equal(blocksAhead([{ id: 'x', date: '2026-12-29', from: '22:00', to: '23:30' }]), null, `${tz}: yesterday's block is over`);
+  });
+}));
+
+test('the nights the clock changes: a job ends at the hour written on it', () => onEveryClock((tz) => {
+  // Friday 26.3.2027, 02:00 → 03:00. Four hours from 23:00 end at 03:00: three have passed.
+  const march = { bookingDate: '2027-03-25', startTime: '23:00', hours: 4 };
+  assert.deepEqual(busyFieldsOf(march), { busyFrom: '2027-03-25T21:00:00.000Z', busyUntil: '2027-03-26T00:00:00.000Z' }, tz);
+  assert.deepEqual([inIsrael(startDateOf(march)), inIsrael(endDateOf(march))], ['2027-03-25 23:00', '2027-03-26 03:00'], tz);
+  // Sunday 31.10.2027, 02:00 → 01:00. The same four hours take five.
+  const october = { ...march, bookingDate: '2027-10-30' };
+  assert.deepEqual(busyFieldsOf(october), { busyFrom: '2027-10-30T20:00:00.000Z', busyUntil: '2027-10-31T01:00:00.000Z' }, tz);
+  assert.deepEqual([inIsrael(startDateOf(october)), inIsrael(endDateOf(october))], ['2027-10-30 23:00', '2027-10-31 03:00'], tz);
+  // 02:30 is not on the clock in March: an hour on. 01:30 is there twice in October: the first.
+  assert.equal(startDateOf({ bookingDate: '2027-03-26', startTime: '02:30' }).toISOString(), '2027-03-26T00:30:00.000Z', tz);
+  assert.equal(startDateOf({ bookingDate: '2027-10-31', startTime: '01:30' }).toISOString(), '2027-10-30T22:30:00.000Z', tz);
+  // The mornings after: a whole day apart by the clock, whatever has passed.
+  assert.equal(startDateOf({ bookingDate: '2027-03-26', startTime: '10:00' }).toISOString(), '2027-03-26T07:00:00.000Z', tz);
+  assert.equal(startDateOf({ bookingDate: '2027-10-31', startTime: '10:00' }).toISOString(), '2027-10-31T08:00:00.000Z', tz);
+}));
+
+test('Israel\'s clock is read alike by the two shared files, and on a phone in Israel nothing has moved', () => onEveryClock((tz) => {
+  // Every half hour of the two weeks around each change of 2026 and 2027, and one of each day between.
+  const walls = [];
+  for (let day = Date.UTC(2026, 0, 1); day < Date.UTC(2028, 0, 1); day += 86400000) {
+    const near = [Date.UTC(2026, 2, 27), Date.UTC(2026, 9, 25), Date.UTC(2027, 2, 26), Date.UTC(2027, 9, 31)].some((c) => Math.abs(day - c) <= 7 * 86400000);
+    for (let m = near ? 0 : 600; m < (near ? 1440 : 601); m += 30) walls.push(day + m * 60000);
+  }
+  for (const wall of walls) {
+    const [bookingDate, startTime] = wallText(wall);
+    const at = israelInstant(wall);
+    assert.equal(urgentInstant(wall), at, `${tz} ${bookingDate} ${startTime}`);
+    assert.equal(slotOf({ dateStr: bookingDate, startTime }), at, `${tz} ${bookingDate} ${startTime}`);
+    const skipped = startTime.startsWith('02:') && (bookingDate === '2026-03-27' || bookingDate === '2027-03-26');
+    assert.equal(inIsrael(at), wallText(skipped ? wall + 3600000 : wall).join(' '), `${tz} ${bookingDate} ${startTime}`);
+    // As the phone's own clock had it, where that is Israel's.
+    if (tz === 'Asia/Jerusalem') assert.equal(at, new Date(...bookingDate.split('-').map((x, i) => Number(x) - (i === 1 ? 1 : 0)), ...startTime.split(':').map(Number)).getTime(), `${bookingDate} ${startTime}`);
+  }
+}));
+
+test('the forms and the lists of the app go by Israel\'s day and hour', () => {
+  const src = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  const home = src('app/home.tsx');
+  const profile = src('app/profile.tsx');
+  const past = cut(home, 'const jobInPast = () => {', '\n  };\n', 'has the hour passed');
+  const first = cut(home, 'const defaultSlot = (() => {', '\n  })();\n', 'where the post form opens');
+  const days = `${cut(profile, 'function dateOnly(', '\n}\n', 'a day')} ${cut(profile, 'const dayOfBooking =', ';\n', 'the day of a booking')}`;
+  const week = `${days} ${cut(profile, 'const weekStart = (', '\n  const weekBookings = ', 'the week').replace(/\n {2}const weekBookings = $/, '')} ${cut(profile, 'const weekBookings = ', '});\n', 'the jobs of the week')}`;
+  // Her hours as an older version stored them, as two instants only: 10:00–12:00 in Israel.
+  const busy = cut(home, 'async function isCleanerBusy(', '\n}\n', 'is she taken');
+  const taken = (startTime) => screenPart(busy, 'isCleanerBusy', {
+    bookingBusyWindow, busyWindowOf, windowsOverlap, db: {}, doc: () => 0, getDoc: async () => ({ exists: () => true, data: () => ({ busySlots: [{ from: '2026-12-24T08:00:00.000Z', until: '2026-12-24T10:00:00.000Z' }] }) }),
+  })('p', '2026-12-24', startTime, 2);
+  const urgent = cut(home, 'const urgentTimeDefaults = () => {', '\n  };\n', 'where the urgent form opens');
+  return onEveryClock((tz) => atMoment(Date.parse('2026-12-24T08:30:00Z'), async () => {   // 10:30 in Israel, Thursday
+    assert.deepEqual([await taken('08:00'), await taken('09:00'), await taken('11:30'), await taken('12:00')], [false, true, true, false], tz);
+    const opens = [];
+    screenPart(urgent, 'urgentTimeDefaults', { israelNow, urgentFirstSlot, urgentTodayClosed, URGENT_LAST_START_HOUR, setUrgentDate: (d) => opens.push(d), setUrgentHour: (h) => opens.push(h), setUrgentHours() {}, setUrgentRooms() {} })();
+    assert.deepEqual(opens, ['today', 11], tz);
+    const passed = (hour) => screenPart(past, 'jobInPast', { date: new Date(2026, 11, 24), hour, israelNow })();
+    assert.deepEqual([10, 10.5, 11].map(passed), [true, true, false], tz);
+    const at = screenPart(first, 'defaultSlot', { POST_LAST_HOUR: 20, israelNow });
+    assert.deepEqual([todayYmd(at.d), at.h], ['2026-12-24', 11], tz);
+    // The provider's week, and each job under its own day: in New York all of it stood a day early.
+    const b = (id, bookingDate) => ({ id, bookingDate, status: 'confirmed' });
+    const list = [b('sat', '2026-12-19'), b('sun', '2026-12-20'), b('thu', '2026-12-24'), b('last', '2026-12-26'), b('next', '2026-12-27')];
+    assert.deepEqual(screenPart(week, 'weekBookings', { incomingBks: list, nowDate: israelNow() }).map((x) => x.id), ['sun', 'thu', 'last'], tz);
+    assert.equal(screenPart(days, 'dayOfBooking', {})(list[2]).getDate(), 24, tz);
+  }));
+});
+
+test('no screen of the app reads a job\'s day or hour on the phone\'s own clock', () => {
+  const dir = (d) => readdirSync(new URL(`../${d}`, import.meta.url)).filter((f) => /\.tsx?$/.test(f)).map((f) => `${d}/${f}`);
+  const files = [...dir('app'), ...dir('lib')];
+  assert.ok(files.length > 100, String(files.length));
+  for (const f of files) {
+    const text = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+    // new Date(`${date}T${time}`): an instant on this phone's clock. lib/bookingSlot startDateOf is Israel's.
+    assert.doesNotMatch(text, /new Date\(`\$\{[^`]*\}T\$\{/, f);
+    // new Date('2026-12-24') is midnight of London: the 23rd in America.
+    if (f !== 'lib/endJob.ts') assert.doesNotMatch(text, /new Date\(\w+\??\.bookingDate\b/, f);
+    // What asks for Israel's clock is not given the phone's.
+    assert.doesNotMatch(text, /(urgentFirstSlot|urgentTodayClosed|urgentPushQuiet|todayYmd|defaultDraft|freeSlotDays)\([^()]*new Date\((\)|\w*[nN]ow)/, f);
+  }
 });
 
 test('the light map is Google\'s own map, not a restyle of it', async () => {

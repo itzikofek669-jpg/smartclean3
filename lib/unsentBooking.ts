@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { doc, getDocFromServer } from 'firebase/firestore';
 import { db } from './firebase';
 import { logError } from './logError';
+import { startDateOf } from './bookingSlot';
 
 /**
  * A booking, a board job or an urgent request that may never have left the phone
@@ -71,7 +72,7 @@ export async function neverSent(uid: string, now: Date = new Date()): Promise<Un
     }
     // An urgent request nobody took is deleted once its hour comes: past it,
     // "not there" no longer means "never sent".
-    if (x.path === 'urgentRequests' && !(new Date(`${x.date}T${x.time}:00`).getTime() > now.getTime())) { await dropUnsent(x.id); continue; }
+    if (x.path === 'urgentRequests' && !((startDateOf({ bookingDate: x.date, startTime: x.time })?.getTime() ?? 0) > now.getTime())) { await dropUnsent(x.id); continue; }
     here.add(x.id);
     gone.push(x);
   }

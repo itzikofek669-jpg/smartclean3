@@ -227,7 +227,8 @@ test("every check of her own hours in the app reads the day either side", () => 
   const home = read(path.join(APP, 'app/home.tsx'));
   // The urgent full-screen window: a job of another day is placed on its own date.
   assert.match(home, /myBookingsAround\(uid, req\.dateStr\)/);
-  assert.match(home, /if \(b\.bookingDate !== req\.dateStr\) \{[\s\S]{0,200}bs\.setFullYear\(by, bmo - 1, bd\);/);
+  assert.match(home, /const held = bookingBusyWindow\(\{ bookingDate: b\.bookingDate, startTime: b\.startTime, /);
+  assert.match(home, /windowsOverlap\(wants, windowWithAskedHours\(held, b\)\)/);
   assert.match(read(path.join(APP, 'app/messages.tsx')), /myBookingsAround\(myUid, b\.bookingDate\)/);
   assert.match(read(path.join(APP, 'app/profile.tsx')), /myBookingsAround\(uid, tDate\)/);
   // The job in the way of more time: the earliest on one line of minutes,

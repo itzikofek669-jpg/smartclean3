@@ -196,7 +196,7 @@ test('the client\'s bookings: the waiting request is the first row of "פעיל�
   const spinner = profile.indexOf("{none && state === 'wait' ? (", from);
   assert.ok(spinner > from, 'the row is drawn before the spinner');
   const row = profile.slice(from, spinner);
-  assert.match(row, /\{urgentWaitTitle\(w, new Date\(nowMs\), t as any\)\}/);
+  assert.match(row, /\{urgentWaitTitle\(w, israelNow\(new Date\(nowMs\)\), t as any\)\}/);
   assert.match(row, /\{\(t as any\)\.whenUrgentWaitSub \?\? 'הבקשה ממתינה לאישור נותן שירות'\}/);
   assert.match(row, /\(t as any\)\.whenUrgentWaitBtn \?\? 'עריכה או ביטול',/);
   // A booking card of this list, in the waiting line's purple: the list's own

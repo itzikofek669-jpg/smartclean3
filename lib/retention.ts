@@ -12,6 +12,7 @@
  *   cleanerLevel      — silver and gold, earned by jobs done through the app.
  */
 import { didNotHappen } from './bookingAmount';
+import { startDateOf } from './bookingSlot';
 
 /** Under way right now. */
 const UNDER_WAY = ['onway', 'active'];
@@ -42,8 +43,8 @@ const cleanerOf = (b: RetentionBooking | null | undefined): string =>
 
 /** Its start is still ahead. Unreadable counts as ahead — nothing says it is over. */
 function slotAhead(b: RetentionBooking, now: Date): boolean {
-  const start = Date.parse(`${b.bookingDate || ''}T${b.startTime || '00:00'}`);
-  return Number.isNaN(start) || start > now.getTime();
+  const start = startDateOf({ bookingDate: b.bookingDate, startTime: b.startTime || '00:00' });
+  return !start || start.getTime() > now.getTime();
 }
 
 /**

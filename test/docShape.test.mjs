@@ -469,7 +469,7 @@ test('the work diary reads her own profile through the shape, as the home screen
   assert.equal(diary.split('setMe(').length - 1, 1, 'and one place that keeps it');
   assert.doesNotMatch(diary, /setMe\(snap\.data\(\)/);
   // What the screen reads off it: her free windows against her held hours, and her level.
-  assert.match(diary, /activeFreeSlots\(me\?\.freeSlots, me\?\.busySlots, me\?\.pendingSlots, new Date\(nowMs\)\)/);
+  assert.match(diary, /activeFreeSlots\(me\?\.freeSlots, me\?\.busySlots, me\?\.pendingSlots, israelNow\(new Date\(nowMs\)\)\)/);
   assert.match(diary, /const progress = levelProgress\(me\);/);
   const fields = [...diary.matchAll(/\bme\?\.(\w+)/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(fields)].sort(), ['busySlots', 'freeSlots', 'pendingSlots'], 'no other field is read off it directly');

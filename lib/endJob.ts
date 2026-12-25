@@ -4,6 +4,7 @@ import { notify } from './notify';
 import { readBookingDetails } from './bookingDetails';
 import { workingHoursVerdict } from './cleanerTraits';
 import { termsBeforeExtension } from './bookingAmount';
+import { busyFieldsOf } from './bookingActions';
 import { roomsField, roomsOf } from './rooms';
 import { dayNotYet, stampEarly } from './bookingSlot';
 import { logError } from './logError';
@@ -180,9 +181,7 @@ async function afterEnd(b: any, who: EndJobCleaner | (() => Promise<EndJobCleane
         createdAt: new Date().toISOString(),
         bookingDate: nextDateStr,
         startTime: b.startTime || '08:00',
-        busyFrom: (() => { const [h=8,m=0] = (b.startTime||'08:00').split(':').map(Number); const d=new Date(nextDate); d.setHours(h,m,0,0); return d.toISOString(); })(),
-        // In minutes: setHours dropped the half of a 2.5-hour visit.
-        busyUntil: (() => { const [h=8,m=0] = (b.startTime||'08:00').split(':').map(Number); const d=new Date(nextDate); d.setHours(h, m + Math.round(nextHours * 60), 0, 0); return d.toISOString(); })(),
+        ...busyFieldsOf({ bookingDate: nextDateStr, startTime: b.startTime || '08:00', hours: nextHours }),
         recurring: b.recurring,
         recurringDates: [],
         // החזרה יורשת את מקור ההזמנה המקורית. בלי זה נוצר מסמך בלי origin,

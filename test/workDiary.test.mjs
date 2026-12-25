@@ -109,10 +109,12 @@ test('skipped dates: past ones are dropped, the new one is added once', () => {
 // ── The diary as a calendar (Ofek, 12.12.2026): day on a line of hours, week, month ──
 
 test('the week in the profile: a day\'s jobs by their hour, not in the order they were booked in (24.12.2026)', () => {
-  const lines = cut(readFileSync(new URL('../app/profile.tsx', import.meta.url), 'utf8'), 'const dayBks = weekBookings.filter(', '?? \'\')));\n', 'the jobs of a day');
+  const profile = readFileSync(new URL('../app/profile.tsx', import.meta.url), 'utf8');
+  const lines = cut(profile, 'const dayBks = weekBookings.filter(', '?? \'\')));\n', 'the jobs of a day');
   const at = (id, bookingDate, startTime) => ({ id, bookingDate, startTime });
   const weekBookings = [at('late', '2026-12-28', '14:00'), at('other', '2026-12-29', '07:00'), at('none', '2026-12-28'), at('early', '2026-12-28', '08:00')];
-  assert.deepEqual(screenPart(lines, 'dayBks', { weekBookings, dayDate: new Date('2026-12-28T00:00:00') }).map((b) => b.id), ['none', 'early', 'late']);
+  const dayOfBooking = screenPart(`${cut(profile, 'function dateOnly(', '\n}\n', 'a day')} ${cut(profile, 'const dayOfBooking =', ';\n', 'the day of a booking')}`, 'dayOfBooking', {});
+  assert.deepEqual(screenPart(lines, 'dayBks', { weekBookings, dayOfBooking, dayDate: new Date('2026-12-28T00:00:00') }).map((b) => b.id), ['none', 'early', 'late']);
 });
 
 test('calendar dates: weekday, the Sunday a week starts on, a month and its grid', () => {

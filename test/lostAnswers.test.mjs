@@ -81,7 +81,7 @@ const details = (d) => loadLib('lib/bookingDetails.ts', {
 const ending = (d, told, looks) => {
   const mod = { exports: {} }, known = {
     'firebase/firestore': d, './firebase': { db: {} }, './notify': { notify: async (e) => { told.push(e.event); } }, './bookingDetails': details(d), './statusChange': statusChange,
-    './cleanerTraits': cleanerTraits, './bookingAmount': bookingAmount, './rooms': rooms, './bookingSlot': bookingSlot, './logError': { logError: () => {} }, './ownSave': ownSave(looks),
+    './cleanerTraits': cleanerTraits, './bookingAmount': bookingAmount, './rooms': rooms, './bookingSlot': bookingSlot, './bookingActions': { busyFieldsOf }, './logError': { logError: () => {} }, './ownSave': ownSave(looks),
   };
   new Function('require', 'module', 'exports', compileTsx(read('lib/endJob.ts').replace('[5_000, 30_000, 120_000]', '[5, 10]'), ts.ModuleKind.CommonJS))((m) => known[m], mod, mod.exports);
   return mod.exports.endJob;
@@ -564,7 +564,7 @@ test('a cancelled cleaning posted again is on the board once, and is said to be,
     const d = db_({ 'bookings/b/private/details': { address: 'הרצל 5, חיפה', phone: '0501234567' }, 'bookings/b2/private/details': { address: 'הרצל 5, חיפה' }, ...docs }, line);
     const { writeRepostCopy } = loadLib('lib/repostCopy.ts', { 'firebase/firestore': d, './firebase': { db: {} }, './bookingOrigin': bookingOrigin });
     const env = {
-      reposting: false, setReposting: () => {}, db: {}, auth: { currentUser: { uid: 'c' } }, doc: d.doc, getDoc: d.getDoc, ...bookingOrigin, writeRepostCopy, within, SAVE_WAIT_MS: 25,
+      reposting: false, setReposting: () => {}, db: {}, auth: { currentUser: { uid: 'c' } }, doc: d.doc, getDoc: d.getDoc, ...bookingOrigin, startDateOf: bookingSlot.startDateOf, writeRepostCopy, within, SAVE_WAIT_MS: 25,
       readBookingDetails: details(d).readBookingDetails, serverRepostWait: () => 0, roomsField: rooms.roomsField, roomsOf: rooms.roomsOf, cityFromAddress: () => 'חיפה', CITY_COORDS: {}, awaitingState: () => '',
       termsBeforeExtension: bookingAmount.termsBeforeExtension, jobPhotosOf: () => [], ownPhone: async () => '', logError: () => {}, notSavedText: statusChange.notSavedText, trNow: (k) => k,
       // The check itself is of another test: here, any live job of his but the ones left out.

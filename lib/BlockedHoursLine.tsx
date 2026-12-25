@@ -9,6 +9,7 @@ import { trNow, trLang, isRtlNow } from './trNow';
 import translations from './translations';
 import { logError } from './logError';
 import { useNow } from './useNow';
+import { israelNow } from './urgentRequest';
 import { blocksAhead, timeOfMinutes, minutesOfTime, todayYmd, weekdayOf, type DiaryEntry, type DiaryVisit } from './workDiary';
 
 /** "היום 09:00–12:00", "ג׳ 09:00–12:00" — in the reader's language. */
@@ -30,7 +31,7 @@ export function BlockedHoursLine({ uid }: { uid: string }) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const C = useAppColors();
   const router = useRouter();
-  const now = new Date(useNow());
+  const now = israelNow(new Date(useNow()));
   const [entries, setEntries] = useState<DiaryEntry[]>([]);
   useEffect(() => {
     if (!uid) return;

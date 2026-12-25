@@ -1,4 +1,4 @@
-import { bookingHours } from './bookingSlot';
+import { daysFromToday, endDateOf, startDateOf, type BookingSlot } from './bookingSlot';
 
 /**
  * The service provider's next job, for the top of her home screen (9.12.2026).
@@ -26,21 +26,11 @@ export interface NextJobInput {
   hours?: unknown;
 }
 
-/** Local midnight of a YYYY-MM-DD plus minutes, as a timestamp; NaN if not a date. */
-function at(date: string, minutes: number): number {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  if (!m) return NaN;
-  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, minutes).getTime();
-}
-
 /** When it starts and ends, or null without a usable date and time. */
 export function jobSpan(b: NextJobInput): { start: number; end: number } | null {
-  const date = String(b?.bookingDate || '').trim();
-  const time = /^(\d{1,2}):(\d{2})$/.exec(String(b?.startTime || '').trim());
-  if (!time) return null;
-  const start = at(date, Number(time[1]) * 60 + Number(time[2]));
-  if (Number.isNaN(start)) return null;
-  return { start, end: start + bookingHours(b as any) * 3600000 };
+  const start = startDateOf(b as BookingSlot);
+  const end = endDateOf(b as BookingSlot);
+  return start && end ? { start: start.getTime(), end: end.getTime() } : null;
 }
 
 /**
@@ -64,15 +54,9 @@ export function nextJob<T extends NextJobInput>(bookings: readonly T[], now: num
   return best;
 }
 
-/** "today", "tomorrow" or neither, by the device's calendar. */
+/** "today", "tomorrow" or neither, by Israel's calendar, as the job's own date is. */
 export function dayWord(b: NextJobInput, now: number = Date.now()): 'today' | 'tomorrow' | null {
-  const span = jobSpan(b);
-  if (!span) return null;
-  const d = new Date(now);
-  const today = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const tomorrow = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
-  const dayAfter = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 2).getTime();
-  if (span.start >= today && span.start < tomorrow) return 'today';
-  if (span.start >= tomorrow && span.start < dayAfter) return 'tomorrow';
-  return null;
+  if (!jobSpan(b)) return null;
+  const days = daysFromToday(b as BookingSlot, new Date(now));
+  return days === 0 ? 'today' : days === 1 ? 'tomorrow' : null;
 }

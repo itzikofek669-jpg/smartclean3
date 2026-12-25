@@ -15,7 +15,9 @@ import {
 } from './recurringSeries';
 import { busyWindowsOn } from './cleanerTraits';
 import { hoursToMoveTo, movedHour, openingMove, rescheduleDays, withinWorkingHours, slotsExcept, type DayChoice, type MoveFrom } from './reschedulePick';
-import { canAskOneOffMove, canOfferHour, oneOffOpenRequest, oneOffStartMs } from './rescheduleOneOff';
+import { canAskOneOffMove, canOfferHour, oneOffOpenRequest } from './rescheduleOneOff';
+import { israelWall, startDateOf } from './bookingSlot';
+import { israelNow } from './urgentRequest';
 import { tellApproved, tellOffered } from './tellApproved';
 import { useNow } from './useNow';
 import { useBlocked } from './useBlocked';
@@ -251,7 +253,7 @@ export function SeriesStrip({ first, rest, all: every, forCleaner, uid, inCard =
   // (24.12.2026).
   const now = useNow();
   const asked = all.find(v => v?.reschedule && typeof v.reschedule === 'object'
-    && (v.status === 'pending' || v.status === 'confirmed') && (oneOffStartMs(v) ?? Infinity) > now);
+    && (v.status === 'pending' || v.status === 'confirmed') && (startDateOf(v)?.getTime() ?? Infinity) > now);
   // "Every <day> · <hours>" from the visits that keep the rhythm: the latest
   // one not moved on its own (a visit moved alone is off it).
   // A visit a "from now on" move wrote (rescheduleOne false) comes first: a
@@ -336,7 +338,7 @@ export function SeriesStrip({ first, rest, all: every, forCleaner, uid, inCard =
 export function OneOffMove({ b, forCleaner }: { b: any; forCleaner: boolean }) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const C = useAppColors();
-  const now = useNow();
+  const now = israelNow(new Date(useNow())).getTime();
   const [sheet, setSheet] = useState(false);
   const blocked = useBlocked();
   const open = oneOffOpenRequest(b, now);
@@ -374,8 +376,8 @@ function cancellable(visits: any[], now = Date.now()): any[] {
   return visits
     .filter(v => v.status === 'pending' || v.status === 'confirmed')
     .filter(v => {
-      const at = new Date(`${v.bookingDate || ''}T${v.startTime || ''}`).getTime();
-      return !Number.isFinite(at) || at > now;
+      const at = startDateOf(v);
+      return !at || at.getTime() > now;
     })
     .sort((a, z) => whenKey(a).localeCompare(whenKey(z)));
 }
@@ -562,9 +564,8 @@ export function SeriesCancelSheet({ visible, visits, forCleaner, uid, onClose }:
 const visitLabel = (date: string, time: string) => `${dayName(date)} ${shortDate(date)} · ${time}`;
 
 function localToday(): { today: string; nowMinutes: number } {
-  const d = new Date();
-  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  return { today, nowMinutes: d.getHours() * 60 + d.getMinutes() };
+  const il = israelWall(new Date());
+  return { today: il.date, nowMinutes: il.min };
 }
 
 /** A field with an arrow that opens its list — as on the booking form. */
