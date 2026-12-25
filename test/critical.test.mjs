@@ -902,6 +902,10 @@ test('no screen of the app reads a job\'s day or hour on the phone\'s own clock'
     if (f !== 'lib/endJob.ts') assert.doesNotMatch(text, /new Date\(\w+\??\.bookingDate\b/, f);
     // What asks for Israel's clock is not given the phone's.
     assert.doesNotMatch(text, /(urgentFirstSlot|urgentTodayClosed|urgentPushQuiet|todayYmd|defaultDraft|freeSlotDays)\([^()]*new Date\((\)|\w*[nN]ow)/, f);
+    // Nor through a name: `const now = new Date()`, then freeSlotDays(now) further down.
+    for (const m of text.matchAll(/const (\w+) = new Date\((?:\)|\w*[nN]ow)/g)) {
+      assert.doesNotMatch(text.slice(m.index, m.index + 6000), new RegExp(`(urgentFirstSlot|urgentTodayClosed|urgentPushQuiet|todayYmd|defaultDraft|freeSlotDays)\\(${m[1]}\\b`), f);
+    }
   }
 });
 
