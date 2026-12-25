@@ -1989,7 +1989,7 @@ test('past bookings never say "not found" or "none" before the answer has arrive
   assert.match(home, /Alert\.alert\('', cleanersReady \? t\.cleanerNotFound : t\.rebookLoadError\)/);
   assert.match(home, /pastBookings\.length === 0 && bookingsState !== 'ready'/);
   assert.match(home, /setBookingsState\(snap\.metadata\.fromCache \? 'failed' : 'ready'\)/, 'an empty answer from the cache is no answer');
-  assert.match(home, /doc\(db, 'bookings', b\.id, 'private', 'details'\)\)\)\.data\(\);\n\s+if \(!stillOpen\.current\) return;\n\s+onClose\(\);/,
+  assert.match(home, /const details = await storedDetails\(b\.id\);\n\s+if \(!stillOpen\.current\) return;\n\s+onClose\(\);/,
     'the street is read before the form opens, and not for a screen already closed');
 });
 

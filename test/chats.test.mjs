@@ -13,6 +13,7 @@ import { TEXT } from '../.tsbuild/textColors.mjs';
 import * as listLoad from '../.tsbuild/listLoad.mjs';
 import { bubbleTime } from '../.tsbuild/bubbleTime.mjs';
 import * as chatName from '../.tsbuild/chatName.mjs';
+import * as chatPhoto from '../.tsbuild/chatPhoto.mjs';
 import { chatParts } from '../.tsbuild/chatLinks.mjs';
 import { resolveRole } from '../.tsbuild/resolveRole.mjs';
 import { chatLine, chatNews } from '../.tsbuild/chatAria.mjs';
@@ -96,7 +97,7 @@ function chat(d, p, chatId = 'me_x', onMore, who = 'דנה') {
   const rig = mount((hooks) => {
     const { useChatMessages } = loadLib('lib/useChatMessages.ts', {
       react: react(hooks), 'react-native': p, 'firebase/firestore': d.firestore, './firebase': signedIn,
-      './ChatWaiting': { hasNewFromThem }, './chatAria': { chatNews }, './chatNames': chatNamesOn(d), './listLoad': listLoad, './logError': { logError() {} },
+      './ChatWaiting': { hasNewFromThem }, './chatAria': { chatNews }, './chatNames': chatNamesOn(d), './listLoad': listLoad, './logError': { logError() {} }, './chatPhoto': chatPhoto, './trNow': { trNow },
     });
     return (props) => { box.now = useChatMessages(props.chatId, props.who, props.onMore); return null; };
   }, { chatId, onMore, who });
@@ -369,7 +370,7 @@ function bookingChat({ block = 'none', ...props }) {
   const plays = [];
   const rig = mount((hooks) => screenPart(src, 'InlineBookingChat', {
     TEXT,
-    ...hooks, ...Object.fromEntries(['T', 'View', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ChatText', 'ChatGone', 'ListNotLoaded', 'ChatPhotoViewer', 'ChatBlockedLine'].map((k) => [k, k])),
+    ...hooks, ...Object.fromEntries(['T', 'View', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ChatText', 'ChatGone', 'ListNotLoaded', 'ChatPhotoViewer', 'PhotoNote', 'ChatBlockedLine'].map((k) => [k, k])),
     useChatBlock: () => block, useLanguage: () => ({ t: he, isRTL: true }), useStickToEnd: () => ({}), useVoicePlayer: (id) => ({ playingId: plays.at(-1) ?? null, play: (m, k) => plays.push(k), id }),
     trNow, trLang: () => 'he', isRtlNow: () => true, chatLine, chatImageUri: (m) => m.imageBase64, CHAT_BTN: {}, CHAT_FIELD_RADIUS: 1, CHAT_TIME_ON_COLOR: {}, TRANSLATE_LAST: 5,
   }), { open: true, chatId: 'me_x', messages: [], text: '', clientUid: 'me', who: 'דנה', accentColor: 'a', bgColor: 'b', borderColor: 'c', load: 'ready', onAgain() {}, ...props });
@@ -420,7 +421,7 @@ test('the line for a list that did not load: the words, and "try again"', () => 
 function chatWindow(load, messages = [], rows = messages, block = 'none', gone = false) {
   const src = cut(read('app/home.tsx'), 'function ChatModal({', '\n}\n', 'the chat window');
   return mount((hooks) => screenPart(src, 'ChatModal', {
-    ...hooks, ...Object.fromEntries(['T', 'View', 'Modal', 'StatusBar', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ChatText', 'ChatGone', 'ListNotLoaded', 'ChatPhotoViewer', 'BitCard', 'NoteToast', 'HeaderButton', 'ChatMore', 'ChatBlockedLine'].map((k) => [k, k])),
+    ...hooks, ...Object.fromEntries(['T', 'View', 'Modal', 'StatusBar', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ChatText', 'ChatGone', 'ListNotLoaded', 'ChatPhotoViewer', 'PhotoNote', 'BitCard', 'NoteToast', 'HeaderButton', 'ChatMore', 'ChatBlockedLine'].map((k) => [k, k])),
     useChatBlock: () => block, useLanguage: () => ({ t: he }), useAppColors: () => colors, createS: styles, useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Keyboard: { addListener: () => ({ remove() {} }) }, Platform: { OS: 'ios' },
     auth: signedIn.auth, useStickToEnd: () => ({}), useVoicePlayer: () => ({ playingId: null, play() {} }), useHoldToRecord: () => ({ recording: false }), useChatMessages: () => ({ messages, load, again() {}, gone }),
     useBitCards: () => ({ rows, jobOf() {}, sheet: null }), setActiveChat() {}, onCloseChats: () => () => {}, trNow, isRtlNow: () => true, chatLine, chatImageUri: (m) => m.imageBase64, TRANSLATE_LAST: 5, CHAT_TIME_ON_COLOR: {},
@@ -532,7 +533,7 @@ function messagesChat(messages, over = {}, block = 'none', blocked = false) {
   const log = { copied: [], deleted: [] };
   const d = database();
   const src = cut(read('app/messages.tsx'), 'function InlineChatModal({', '\n}\n', 'the chat window');
-  const names = ['T', 'View', 'Modal', 'StatusBar', 'SafeAreaView', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ChatText', 'ChatGone', 'ListNotLoaded', 'ChatPhotoViewer', 'BitCard', 'NoteToast', 'HeaderButton', 'ChatMore', 'ChatBlockedLine', 'SeriesApproveBox'];
+  const names = ['T', 'View', 'Modal', 'StatusBar', 'SafeAreaView', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ChatText', 'ChatGone', 'ListNotLoaded', 'ChatPhotoViewer', 'PhotoNote', 'BitCard', 'NoteToast', 'HeaderButton', 'ChatMore', 'ChatBlockedLine', 'SeriesApproveBox'];
   const rig = mount((hooks) => screenPart(src, 'InlineChatModal', {
     ...hooks, ...d.firestore, ...signedIn, ...Object.fromEntries(names.map((k) => [k, k])), where: () => '', deleteDoc: async (ref) => { log.deleted.push(ref); },
     useChatBlock: () => block, useBlocked: () => blocked, BlockedStrip: 'BlockedStrip', TEXT, useLanguage: () => ({ t: he, isRTL: true }), useAppColors: () => colors, createCS: styles, useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Platform: { OS: 'ios' },

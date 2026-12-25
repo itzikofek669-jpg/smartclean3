@@ -268,7 +268,10 @@ test('on the screen: her name and her town, with no photo and no address: card, 
   // And the same screens show all of it once signed in.
   assert.equal((await seen('CleanerCardInner', { cleaner: signedIn, isSel: false, onSelect: nothing })).pictures, 1);
   const full = await seen('CleanerProfile', { ...profile, cleaner: signedIn, visitor: false });
-  assert.ok(full.pictures > 0 && full.words.includes(RAW.phone) && full.words.includes('הרצל'), full.words);
+  assert.ok(full.pictures > 0 && full.words.includes('הרצל'), full.words);
+  // …all but her number, though an old record still holds one: it is on an approved booking alone (24.12.2026).
+  assert.ok(!(full.words + full.all).includes(RAW.phone) && full.words.includes(translations.he.phoneInBooking), full.words);
+  assert.ok(!hers.words.includes(translations.he.phoneInBooking), 'a visitor is told nothing of it');
   assert.match(home, /if \(visitor\) return pub\.cleaners;/, 'a visitor\'s list is the server\'s alone');
 });
 

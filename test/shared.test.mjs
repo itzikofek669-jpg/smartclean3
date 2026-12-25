@@ -170,6 +170,7 @@ const SHARED_PAIRS = [
   ['scripts/shared-hash.mjs', 'scripts/shared-hash.mjs'],
   ['scripts/shared-texts.mjs', 'scripts/shared-texts.mjs'],
   ['firestore.rules',      'firestore.rules'],
+  ['firestore.rules.part-b.md', 'firestore.rules.part-b.md'],
 ];
 
 test('every shared file is byte-identical between the products', crossRepo, () => {
