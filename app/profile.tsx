@@ -1356,12 +1356,8 @@ export default function ProfileScreen() {
       // written, the days of the week with them, from a screen that may have
       // loaded none of it.
       const data: Record<string, any> = editPatch(opened.fields, editFields(editNow(newAddress), isCleaner));
-      // ייחודיות טלפון — רק כאן, לעולם לא בהרשמה. isPhoneTaken היה קיים
-      // ב-lib/accountChecks.ts בלי אף קורא באפליקציה; האתר קורא לו מ-
-      // EditProfileModal מאז שנכתב.
-      // claimPhone ולא isPhoneTaken: השאילתה שהאחרון מריץ עלולה להחזיר מסמך של
-      // לקוח, ולכן היא נדחית ע"י החוקים והוא נכשל-פתוח בכל קריאה — קוד מת
-      // שנראה כמו בקרה. phoneIndex הוא מסמך אחד לכל מספר, שנוצר ולא נדרס, אז
+      // ייחודיות טלפון — רק כאן, לעולם לא בהרשמה.
+      // claimPhone: phoneIndex הוא מסמך אחד לכל מספר, שנוצר ולא נדרס, אז
       // מי שתפס ראשון מחזיק והשני נדחה ע"י מסד הנתונים עצמו.
       const phone = normalizePhone(editPhone);
       const prevPhone = opened.phone;
