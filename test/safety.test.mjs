@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import translations from '../.tsbuild/translations.mjs';
 import * as reportKinds from '../.tsbuild/reportKinds.mjs';
+import * as chatName from '../.tsbuild/chatName.mjs';
 import * as docShape from '../.tsbuild/docShape.mjs';
 import { loadLib, mount, parts, wordsOf } from './drawn.mjs';
 
@@ -183,7 +184,7 @@ const safety = (name, props, threads, { fail = false, me = 'me', stopped = false
   chatBlock.putBlocks(me, threads);
   const w = mount((hooks) => loadLib('lib/ChatSafety.tsx', world(hooks, {
     './firebase': { auth: { currentUser: me ? { uid: me } : null } }, './chatBlock': chatBlock, './useBlocks': { useBlocks: () => chatBlock.blocksNow() }, './useBlocked': { useBlocked: () => stopped },
-    './chatNames': { readChatName: async (uid, stored) => stored || uid }, './ReportSheet': { ReportSheet: 'ReportSheet' },
+    './chatName': chatName, './chatNames': { readChatName: async (uid, stored) => stored || uid }, './ReportSheet': { ReportSheet: 'ReportSheet' },
     './HeaderButton': { __esModule: true, default: 'HeaderButton' },
     './pairBlock': { setBlocked: async (...a) => { if (did.fail) throw new Error('no'); did.saved.push(a); } },
   }))[name], { onSaid: (m) => did.said.push(m), ...props });

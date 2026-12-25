@@ -4,6 +4,7 @@ import { auth } from './firebase';
 import { T, useAppColors, useLanguage } from './LanguageContext';
 import { BTN, BTN_SM, BTN_TEXT } from './buttonStyles';
 import { blockedByMe, blockWith, pairId } from './chatBlock';
+import { isDemoId } from './chatName';
 import { readChatName } from './chatNames';
 import HeaderButton from './HeaderButton';
 import { logError } from './logError';
@@ -24,8 +25,6 @@ import { within } from './within';
  */
 type Said = (msg: string) => void;
 const save = (other: string, on: boolean) => within(SAVE_WAIT_MS, setBlocked(auth.currentUser?.uid || '', other, on));
-/** A demo provider has no account: her card's id is a small number, or "bot_…". */
-const isDemo = (uid: string) => /^(\d{1,2}$|bot[-_])/.test(uid);
 
 type Step = 'menu' | 'ask' | 'busy' | 'blockFailed' | 'unblockFailed';
 
@@ -92,8 +91,8 @@ function MoreSheet({ otherUid, name, onClose, onSaid }: { otherUid: string; name
 export function ChatMore({ otherUid, name, onSaid }: { otherUid: string; name: string; onSaid: Said }) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const [open, setOpen] = useState(false);
-  // Nobody to report or to block yet: the room it takes stays, so the title does not move.
-  if (!auth.currentUser || !otherUid || isDemo(otherUid)) return <View style={{ width: 72 }} />;
+  // Nobody to report or to block yet, or a demo provider, who has no account: the room it takes stays, so the title does not move.
+  if (!auth.currentUser || !otherUid || isDemoId(otherUid)) return <View style={{ width: 72 }} />;
   return (
     <>
       <HeaderButton label={trNow('chatMore')} onPress={() => setOpen(true)} />
