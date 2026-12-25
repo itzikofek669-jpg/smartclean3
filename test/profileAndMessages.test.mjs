@@ -124,7 +124,7 @@ test('a second press on the same switch waits its turn; on an hour the last one 
 const FORM = {
   name: 'דנה', phone: '050-1234567', city: 'חיפה', street: 'הרצל 5', floor: '2', apt: '3', isPrivate: false,
   bio: 'שלום', types: ['ניקיון רגיל'], payment: ['bit', 'cash'], workAreas: [], languages: ['he'], bringSupplies: true, isMobile: true,
-  age: '30', citizenship: 'ישראלית', experience: '4', maxDistance: '20', cleanerAddress: 'הרצל 5, חיפה',
+  experience: '4', maxDistance: '20', cleanerAddress: 'הרצל 5, חיפה',
 };
 test('the form saves only what was changed in it, and nothing when nothing was loaded', () => {
   const opened = editFields(FORM, true);
@@ -529,13 +529,11 @@ test('sign-up: the address decides the place, the phone is asked only without it
   } finally { globalThis.fetch = real; }
 });
 
-test('sign-up: a price only for what she offers, by name; age and citizenship say who sees them', () => {
+test('sign-up: a price only for what she offers, by name', () => {
   const reg = read('app/register.tsx');
   assert.match(reg, /const missing = unpricedService\(types, servicePricing\);\s*if \(missing\) return Alert\.alert\(t\.error, trNow\('priceMissingFor', \{ service: label\(missing\) \}\)\);/);
   assert.match(reg, /Object\.assign\(data, pricesToSave\(types, servicePricing\)\);/);
   assert.doesNotMatch(reg, /setPrice\(|Number\(price\)/);
-  assert.equal(reg.match(/trNow\('onlyMgmtSees'\)/g).length, 2);
-  assert.equal(read('app/profile.tsx').match(/trNow\('onlyMgmtSees'\)/g).length, 2);
 });
 
 // ── Labels on Android 15 ────────────────────────────────────────────────────

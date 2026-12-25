@@ -12,6 +12,9 @@ import { normalizePhone } from './validate';
  * the difference is saved. A field emptied on purpose differs, and is saved
  * empty.
  *
+ * Age and citizenship are not asked any more (25.12.2026) and are not in it: what a
+ * provider gave before stays where it is kept, and no save touches it.
+ *
  * The position, the prices and the payment details have rules of their own
  * (lib/townLookup placeOnSave, lib/providerPrice priceEdit, lib/payForm).
  */
@@ -22,7 +25,7 @@ export interface EditForm {
   street: string; floor: string; apt: string; isPrivate: boolean;
   bio: string; types: string[]; payment: string[]; workAreas: string[]; languages: string[];
   bringSupplies: boolean; isMobile: boolean;
-  age: string; citizenship: string; experience: string; maxDistance: string;
+  experience: string; maxDistance: string;
   cleanerAddress: string;
 }
 
@@ -93,8 +96,6 @@ export function editFields(f: EditForm, isCleaner: boolean): Record<string, unkn
     languages: f.languages,
     bringSupplies: f.bringSupplies,
     isMobile: f.isMobile,
-    age: Number(f.age) || null,
-    citizenship: f.citizenship.trim(),
     experience: Number(f.experience) || 0,
     // Unset reads as 30 km everywhere else (the urgent alert, the board).
     maxDistance: Number(f.maxDistance) > 0 ? Number(f.maxDistance) : 30,

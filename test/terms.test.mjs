@@ -21,12 +21,15 @@ test('every language holds the same clauses, in the same order', () => {
   }
 });
 
-test('the terms name the report button and the "verified" word as the screens do', () => {
+// The mark reads "הוצגה תעודה" since 25.12.2026. The terms that are up still quote the
+// word the older builds show; the new one goes into 2.3 with the text the lawyer returns.
+const OLD_MARK = { he: 'מאומת', en: 'Verified', ru: 'Проверен', ar: 'موثّق', fr: 'Vérifié', hi: 'सत्यापित', uk: 'Перевірений' };
+test('the terms name the report button, and the mark by an ID, as the screens do or did', () => {
   for (const l of LANGS) {
     const t = translations[l];
     const quoted = (w) => ['"', '«', '« '].some((q) => TERMS_BY_LANG[l].includes(q + w));
     assert.ok(quoted(t.reportBtn), `${l} report: ${t.reportBtn}`);
-    assert.ok(quoted(t.wordVerified), `${l} verified: ${t.wordVerified}`);
+    assert.ok(quoted(t.wordVerified) || quoted(OLD_MARK[l]), `${l} mark: ${t.wordVerified}`);
   }
 });
 

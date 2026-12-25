@@ -1614,7 +1614,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
               </T>
             </View>
             )}
-            {/* The badge row -- ID verified / super cleaner / top rated -- used to
+            {/* The badge row -- verified / super cleaner / top rated -- used to
                 sit here. Removed with the same badges on the card: they were
                 awarded by thresholds this product does not explain anywhere, so
                 a client could not tell what any of them meant or how a cleaner
@@ -1639,6 +1639,12 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
                 </T>
               );
             })()}
+            {/* The mark of her card, with what it means under it (25.12.2026). */}
+            {cleaner.identityVerified && (
+              <T style={{ marginTop: 10, fontSize: 13, color: '#fff', textAlign: 'center', lineHeight: 19 }}>
+                <T style={{ fontWeight: '800', color: '#fff' }}>{trNow('wordVerified')}</T>{' '}{trNow('idShownExplain')}
+              </T>
+            )}
           </View>
           {visitor ? (
             // In the bio's place: what comes after signing in (the website's line).

@@ -1019,7 +1019,7 @@ function UserCard({ user, isCleaner, cameBack, onBlock, onDelete, onReviewId, ex
             )}
             {isCleaner && (user.identityVerified === true || idPending) && (
               <View style={[s.blockedBadge, { backgroundColor: idPending ? C.orangeBg : C.greenBg }]}>
-                <T style={[s.blockedBadgeText, { color: C.text }]}>{idPending ? 'ממתין לאימות' : 'מאומת'}</T>
+                <T style={[s.blockedBadgeText, { color: C.text }]}>{idPending ? 'ממתין לאימות' : 'הוצגה תעודה'}</T>
               </View>
             )}
           </View>

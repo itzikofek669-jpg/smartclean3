@@ -270,6 +270,15 @@ test('on the screen: her name and her town, with no photo and no address: card, 
   const full = await seen('CleanerProfile', { ...profile, cleaner: signedIn, visitor: false });
   assert.ok(full.pictures > 0 && full.words.includes(RAW.phone) && full.words.includes('הרצל'), full.words);
   assert.match(home, /if \(visitor\) return pub\.cleaners;/, 'a visitor\'s list is the server\'s alone');
+  // 25.12.2026: we look at a photo of an ID and at nothing more. The mark says that
+  // on her card, and what it means stands on her page. Without one, neither.
+  const shown = { ...she, identityVerified: true };
+  const marked = await seen('CleanerCardInner', { cleaner: shown, isSel: false, onSelect: nothing });
+  assert.ok(marked.words.includes('הוצגה תעודה') && !marked.words.includes('מאומת'), marked.words);
+  assert.ok(!(await seen('CleanerCardInner', { cleaner: { ...she, identityVerified: false }, isSel: false, onSelect: nothing })).words.includes('תעודה'));
+  const page = await seen('CleanerProfile', { ...profile, cleaner: shown });
+  assert.ok(page.words.includes('הוצגה תעודה') && page.words.includes('ראינו צילום של תעודה מזהה. זו לא המלצה.') && !page.words.includes('מאומת'), page.words);
+  assert.ok(!(await seen('CleanerProfile', { ...profile, cleaner: { ...she, identityVerified: false } })).words.includes('תעודה'));
 });
 
 test('a provider: the server\'s names as the home screen reads them', () => {

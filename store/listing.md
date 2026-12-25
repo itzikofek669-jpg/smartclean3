@@ -93,7 +93,7 @@ cleaning,cleaner,house cleaning,office cleaning,maid,housekeeper,urgent cleaning
 
 האפליקציה דורשת התחברות. צריך שני חשבונות בדיקה במערכת החיה — **אופק יוצר אותם** (לא אני) ומדביק כאן את הפרטים בקונסולה בלבד, לא בקובץ הזה:
 - לקוח: אימייל + סיסמה
-- נותן שירות: אימייל + סיסמה (מאומת, עם ימי עבודה, כדי שהבודק יראה את הלוח)
+- נותן שירות: אימייל + סיסמה (אימייל מאומת, עם ימי עבודה, כדי שהבודק יראה את הלוח)
 
 טקסט מוצע:
 > Sign in with the client account to browse providers, book, chat and delete the account (Profile → bottom → "Delete account"). Sign in with the provider account to see the job board, approve bookings and use the work diary. The service is for adults (18+). Payments happen directly between users outside the app; there are no in-app purchases.
@@ -114,7 +114,7 @@ cleaning,cleaner,house cleaning,office cleaning,maid,housekeeper,urgent cleaning
 | Voice or sound recordings | כן (הודעות קוליות) | App functionality | כן |
 | Messages → Other in-app messages | כן (צ'אט) | App functionality | לא |
 | Other user-generated content | כן (ביקורות) | App functionality | כן |
-| Government ID (Personal info → Other) | כן (נותני שירות שבחרו להעלות צילום, לתג "מאומת") | Fraud prevention, security | כן |
+| Government ID (Personal info → Other) | כן (נותני שירות שבחרו להעלות צילום, לכיתוב "הוצגה תעודה") | Fraud prevention, security | כן |
 | Financial info → Other (ביט/פייבוקס/בנק שנותן שירות מציג) | כן | App functionality | כן |
 | Device or other IDs (push token) | כן | App functionality | לא |
 | App activity / Analytics | לא באפליקציה (Google Analytics רק באתר) | — | — |

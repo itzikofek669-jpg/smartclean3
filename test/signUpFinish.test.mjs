@@ -9,6 +9,7 @@ import { loadLib } from './drawn.mjs';
 import * as town from '../.tsbuild/townLookup.mjs';
 import * as townName from '../.tsbuild/townName.mjs';
 import * as price from '../.tsbuild/providerPrice.mjs';
+import * as validate from '../.tsbuild/validate.mjs';
 import * as homeTownLib from '../.tsbuild/homeTown.mjs';
 import * as edit from '../.tsbuild/profileEdit.mjs';
 import * as payForm from '../.tsbuild/payForm.mjs';
@@ -102,7 +103,7 @@ const REG = 'ניקיון רגיל'; const WIN = 'חלונות'; const WASH = '�
 
 /** The form opened on the profile `d` and changed by `now`: what the screen's lines stand on. */
 function formOn(d, now = {}, { claim = async () => true, phone = null } = {}) {
-  const base = { name: 'דנה', phone: '0501234567', city: 'חיפה', street: '', floor: '', apt: '', isPrivate: false, bio: 'שלום', types: [REG], payment: ['cash'], workAreas: [], languages: [], bringSupplies: false, isMobile: true, age: '30', citizenship: '', experience: '', maxDistance: '20', cleanerAddress: 'הרצל 5, חיפה' };
+  const base = { name: 'דנה', phone: '0501234567', city: 'חיפה', street: '', floor: '', apt: '', isPrivate: false, bio: 'שלום', types: [REG], payment: ['cash'], workAreas: [], languages: [], bringSupplies: false, isMobile: true, experience: '', maxDistance: '20', cleanerAddress: 'הרצל 5, חיפה' };
   const form = { ...base, ...Object.fromEntries(Object.entries(d).filter(([k]) => k in base)) };
   const prices = price.openedPrices(d, form.types);
   const f = { ...form, prices, ...now };
@@ -113,8 +114,8 @@ function formOn(d, now = {}, { claim = async () => true, phone = null } = {}) {
     editOpenedRef: { current: { fields: edit.editFields(form, true), phone: form.phone, city: form.city, types: form.types, prices, at: { lat: d.lat, lng: d.lng }, unsure: d.placeUnsure } },
     loadedAddressRef: { current: form.cleanerAddress.trim() }, homeTownField: '', payForm: {}, payOpened: {}, payDraft: {},
     editName: f.name, editPhone: f.phone, editCity: f.city, editStreet: f.street, editFloor: f.floor, editApt: f.apt, editAddrPrivate: f.isPrivate, editBio: f.bio,
-    editTypes: f.types, editPayment: f.payment, editWorkAreas: [], editLanguages: [], editBringSupplies: f.bringSupplies, editIsMobile: f.isMobile, editAge: f.age,
-    editCitizenship: '', editExperience: '', editMaxDistance: f.maxDistance, editCleanerAddress: f.cleanerAddress, editServicePricing: f.prices, townToSave: () => f.city,
+    editTypes: f.types, editPayment: f.payment, editWorkAreas: [], editLanguages: [], editBringSupplies: f.bringSupplies, editIsMobile: f.isMobile,
+    editExperience: '', editMaxDistance: f.maxDistance, editCleanerAddress: f.cleanerAddress, editServicePricing: f.prices, townToSave: () => f.city,
     normalizeLanguages: (x) => x, normalizePhone: (x) => x, SAVE_WAIT_MS: 60, within, CITY_COORDS, cityFromAddress, ...homeTownLib, ...edit, ...price, changedPayFields: () => [], ...townName,
     ...phoneMap(phone?.hit, phone?.there), claimPhone: claim, releasePhone: async () => {}, logError: () => {}, firstError: (...x) => x.find(Boolean) || null,
     writeBatch: () => ({ commit: async () => {} }), batchProfile: (_b, _u, data) => wrote.push(data), showEditPay: () => {},
@@ -123,9 +124,10 @@ function formOn(d, now = {}, { claim = async () => true, phone = null } = {}) {
   return { env, alerts, wrote };
 }
 /** …and saved. `maps`: what the two services answer. */
-async function saveForm(d, now = {}, { maps = null, ...more } = {}) {
+async function saveForm(d, now = {}, { maps = null, real: checks = {}, ...more } = {}) {
   const { env, alerts, wrote } = formOn(d, now, more);
-  for (const v of ['validateName', 'validatePhone', 'validateAge', 'validateDistance', 'validateExperience', 'validatePrice', 'validateBio', 'validateCity']) env[v] = () => null;
+  for (const v of ['validateName', 'validatePhone', 'validateDistance', 'validateExperience', 'validatePrice', 'validateBio', 'validateCity']) env[v] = () => null;
+  Object.assign(env, checks);
   const real = globalThis.fetch;
   globalThis.fetch = async () => { if (!maps) throw new Error('down'); return { ok: true, json: async () => maps }; };
   try { await screenFn(SAVE, 'saveEditProfile', env)(); } finally { globalThis.fetch = real; }
@@ -146,6 +148,37 @@ test('another service is added: the price of the one she does already stays (rev
   const empty = await saveForm(both, { prices: { [REG]: '', [WIN]: '120' } });
   assert.equal(empty.wrote, null);
   assert.deepEqual(empty.alerts, [['t.error', `priceMissingFor${JSON.stringify({ service: REG })}`]]);
+});
+
+// The lowest price an hour is ₪36 since 25.12.2026; before it was ₪30.
+test('a price below ₪36 stays as it is stored, and is asked for again, by its name, when the prices are saved', async () => {
+  const old = { price: 80, servicePricing: { [REG]: 80, [WIN]: 30 }, types: [REG, WIN], lat: 32.81, lng: 34.99 };
+  const real = { validatePrice: validate.validatePrice };
+  // Another field: nothing is asked, and no price is written.
+  assert.deepEqual((await saveForm(old, { bio: 'חדש' }, { real })).wrote, { bio: 'חדש' });
+  // A price, of that service or of another: 36 or more, and nothing is written until then.
+  for (const prices of [{ [REG]: '90', [WIN]: '30' }, { [REG]: '80', [WIN]: '35' }]) {
+    const r = await saveForm(old, { prices }, { real });
+    assert.deepEqual(r, { wrote: null, alerts: [['t.error', `${WIN}: מחיר לשעה חייב להיות בין ₪36 ל-₪500`]] });
+  }
+  const { wrote } = await saveForm(old, { prices: { [REG]: '90', [WIN]: '36' } }, { real });
+  assert.deepEqual([wrote.price, wrote.servicePricing], [90, { [REG]: 90, [WIN]: 36 }]);
+  // One from before there was an upper limit is no bar to another, as it was.
+  const high = await saveForm({ ...old, servicePricing: { [REG]: 80, [WIN]: 600 } }, { prices: { [REG]: '90', [WIN]: '600' } }, { real });
+  assert.deepEqual(high.wrote.servicePricing, { [REG]: 90, [WIN]: 600 });
+  // And at sign-up.
+  assert.equal(validate.validatePrice('35'), 'מחיר לשעה חייב להיות בין ₪36 ל-₪500'); assert.equal(validate.validatePrice('36'), null);
+});
+
+// Not asked any more (25.12.2026). What was given before stays where it is kept.
+test('age and citizenship are in no form, and a save writes neither', async () => {
+  const kept = { ...HERS, age: 34, citizenship: 'ישראלית' };
+  assert.deepEqual((await saveForm(kept, { bio: 'חדש' })).wrote, { bio: 'חדש' });
+  const all = edit.editFields({ name: 'דנה', phone: '0501234567', city: 'חיפה', street: '', floor: '', apt: '', isPrivate: false, bio: '', types: [], payment: [], workAreas: [], languages: [], bringSupplies: false, isMobile: true, experience: '', maxDistance: '', cleanerAddress: '' }, true);
+  for (const k of ['age', 'citizenship']) assert.ok(!(k in all), k);
+  // Nor is there a field of either on the two screens, and the box "above 18" stays.
+  for (const f of ['app/register.tsx', 'app/profile.tsx']) assert.doesNotMatch(read(f), /citizenship|t\.age(Label|Placeholder)|cleanerAge|editAge|אזרחות/i, f);
+  assert.match(read('app/register.tsx'), /const canRegister = termsOk && ageOk && privacyOk/);
 });
 
 test('the form is not saved with every service, or every way to be paid, taken off', async () => {
@@ -184,7 +217,7 @@ test('leaving the profile\'s form with something not saved asks first; with noth
 test('leaving the sign-up with something filled in asks first, by every way out, and never after it went through', () => {
   const src = read('app/register.tsx');
   const lines = cut(src, 'const navigation = useNavigation();', '\n  });\n', 'the way out of the sign-up');
-  const empty = { name: '', email: '', password: '', phone: '', city: '', clientFloor: '', clientApt: '', cleanerAge: '', citizenship: '', bio: '', cleanerAddress: '', homeTownField: '', servicePricing: {}, photoB64: '', types: [], payment: [], availability: { sun: { active: false }, mon: { active: false } } };
+  const empty = { name: '', email: '', password: '', phone: '', city: '', clientFloor: '', clientApt: '', bio: '', cleanerAddress: '', homeTownField: '', servicePricing: {}, photoB64: '', types: [], payment: [], availability: { sun: { active: false }, mon: { active: false } } };
   const screen = (now = {}, { held = false, user = null } = {}) => {
     const { alerts, Alert } = said();
     const got = { alerts, went: [] };
@@ -298,7 +331,7 @@ function form(server, over = {}) {
     city: 'הרצל 5, חיפה', isPrivateHouse: true, clientFloor: '', clientApt: '', prefLang: 'he', addrGap: '', photoB64: '', types: [], servicePricing: {}, home: { address: '', town: '', gap: '' },
     signUpPlace: async () => ({ lat: 32.8, lng: 35 }), phonePlace: async () => null, devicePosition: async () => null, normalizePhone: (x) => x, console: { error: () => {} }, logError: () => {},
     CITY_COORDS, cityFromAddress, unpricedService: price.unpricedService, pricesToSave: price.pricesToSave, validatePrice: () => null, DAY_KEYS: [], availability: {}, clearIntent: () => {},
-    firstError: () => null, validateName: () => null, validateEmail: () => null, validatePassword: () => null, validatePhone: () => null, validateAge: () => null, validateDistance: () => null,
+    firstError: () => null, validateName: () => null, validateEmail: () => null, validatePassword: () => null, validatePhone: () => null, validateDistance: () => null,
     madeHere: { current: null }, holdForSignUp: (on) => held.push(on), SAVE_WAIT_MS: 40, within, notSavedText,
     createUserWithEmailAndPassword: async (a, email, password) => {
       const e = email.toLowerCase();
@@ -415,7 +448,7 @@ test('a profile that is refused is taken back whole, as before', async () => {
 });
 
 test('a provider placed by where her phone is, for want of an answer, is told and marked', async () => {
-  const her = { role: 'cleaner', photoB64: 'x', types: [REG], payment: ['cash'], servicePricing: { [REG]: '80' }, home: { address: 'משק 14, מושב כרמיה', town: 'מושב כרמיה', gap: '' }, bio: '', citizenship: '', cleanerAge: '30', maxDistance: 20, isMobile: true, bringSupplies: false };
+  const her = { role: 'cleaner', photoB64: 'x', types: [REG], payment: ['cash'], servicePricing: { [REG]: '80' }, home: { address: 'משק 14, מושב כרמיה', town: 'מושב כרמיה', gap: '' }, bio: '', maxDistance: 20, isMobile: true, bringSupplies: false };
   const Location = { getForegroundPermissionsAsync: async () => ({ status: 'granted' }) };
   const go = async (over, answered = false) => {
     const s = newServer();
