@@ -4722,12 +4722,13 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
           </LinearGradient>
           {/* identity — right-aligned, fills the middle */}
           <View style={{ flex: 1, alignItems: 'flex-end', gap: 2 }}>
-            <TouchableOpacity onPress={() => onSelect(cleaner.id)} activeOpacity={0.7} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
+            {/* Wraps, as on the website: "Pièce d’identité présentée" is longer than the name (25.12.2026). */}
+            <TouchableOpacity onPress={() => onSelect(cleaner.id)} activeOpacity={0.7} style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', maxWidth: '100%', alignItems: 'center', columnGap: 5 }}
               accessibilityRole="button" accessibilityState={{ expanded: !!isSel }} accessibilityLabel={isSel ? cleaner.name : trNow('a11yExpandCard', { name: cleaner.name })}>
+              <T style={[s.cardName, { fontSize: 16, color: highContrast ? HC.blue : C.blue }]}>{cleaner.name}</T>
               {cleaner.identityVerified && (
                 <T style={{ fontSize: 11, fontWeight: '800', color: C.blue }}>{(t as any).wordVerified ?? trNow('wordVerified')}</T>
               )}
-              <T style={[s.cardName, { fontSize: 16, color: highContrast ? HC.blue : C.blue }]}>{cleaner.name}</T>
             </TouchableOpacity>
             {/* From the reading start: town, level, free place, star, as on the website (.cc-line). */}
             <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-start' }}>
