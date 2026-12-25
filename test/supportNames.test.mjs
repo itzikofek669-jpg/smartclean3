@@ -288,6 +288,8 @@ test('six languages: every duty people name gets the answer about taxes, and a w
     for (const ask of yes) assert.match(six(ask, role, lang), /www\.btl\.gov\.il/, `${lang} ${role}: ${ask}`);
     for (const ask of no) assert.doesNotMatch(six(ask, role, lang), /www\.btl\.gov\.il/, `${lang} ${role}: ${ask}`);
   }
+  // Nor is a broker something broken.
+  for (const role of ['client', 'cleaner']) { assert.doesNotMatch(six('are you a broker?', role, 'en'), /Something went wrong/); for (const ask of ['the cleaner broke my vase', 'a broken vase']) assert.match(six(ask, 'cleaner', 'en'), /Something went wrong/, ask); }
 });
 
 test('theft, violence, harassment, danger: the police first, to both roles and in every language', () => {

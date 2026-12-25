@@ -241,7 +241,8 @@ const KW: Record<string, Record<BotLang, string[]>> = {
     uk: ['оцін', 'відгук', 'зір'],
   },
   safety: {
-    en: ['damage', 'insurance', 'broke', 'stolen', 'complaint', 'problem', 'unsafe', 'rude'],
+    // " broke " as a word: "are you a broker?" was told what to do about damage.
+    en: ['damage', 'insurance', ' broke ', 'broken', 'stolen', 'complaint', 'problem', 'unsafe', 'rude'],
     ru: ['ущерб', 'страхов', 'слома', 'разбил', 'украл', 'жалоб', 'проблем', 'груб'],
     ar: ['ضرر', 'تأمين', 'كسر', 'سرق', 'شكوى', 'مشكلة', 'وقح'],
     fr: ['dommage', 'assurance', 'cassé', 'volé', 'plainte', 'problème', 'impoli'],
