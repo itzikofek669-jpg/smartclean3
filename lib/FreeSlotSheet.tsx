@@ -5,7 +5,7 @@
 // "taken" and "over" live in lib/freeSlots; the website has the same window
 // (src/components/FreeSlotSheet.tsx).
 import React, { useMemo, useState } from 'react';
-import { View, TouchableOpacity, Modal, Alert, ScrollView } from 'react-native';
+import { View, TouchableOpacity, Modal, Alert, ScrollView, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from './firebase';
@@ -14,6 +14,7 @@ import { isRtlNow } from './trNow';
 import { logError } from './logError';
 import { sendOrSay } from './sendOrSay';
 import { useLanguage, useAppColors, T } from './LanguageContext';
+import { sheetBox, sheetHost } from './wide';
 import { BTN } from './buttonStyles';
 import { israelNow } from './urgentRequest';
 import {
@@ -75,6 +76,7 @@ export default function FreeSlotSheet({ visible, onClose, uid, mine }: {
   const tt = t as any;
   const C = useAppColors();
   const insets = useSafeAreaInsets();
+  const { width: winW } = useWindowDimensions();
   const now = israelNow();
   const active = useMemo(
     () => activeFreeSlots(mine?.freeSlots, mine?.busySlots, mine?.pendingSlots, israelNow()),
@@ -188,8 +190,8 @@ export default function FreeSlotSheet({ visible, onClose, uid, mine }: {
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
-      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
-        <View style={{ backgroundColor: C.white, borderTopStartRadius: 24, borderTopEndRadius: 24, maxHeight: '92%' }}>
+      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', ...sheetHost(winW) }}>
+        <View style={[{ backgroundColor: C.white, borderTopStartRadius: 24, borderTopEndRadius: 24, maxHeight: '92%' }, sheetBox(winW)]}>
           <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 20, gap: 12 }}>
             <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8 }}>
               <T style={{ flex: 1, fontSize: 18, fontWeight: '900', color: C.textDark, textAlign: 'right' }}>{tt.freeBtn ?? 'התפנה לי מקום'}</T>

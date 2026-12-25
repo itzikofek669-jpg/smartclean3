@@ -681,5 +681,5 @@ test('large text: grown once and everywhere, by T alone', () => {
   const news = cut(read('app/home.tsx'), 'visible={shownWindow === \'confirmed\'}', 'RebookOffer', 'the two windows');
   assert.ok([...news.matchAll(/lineHeight: ([^,}]+)/g)].length >= 4);
   assert.doesNotMatch(news, /lineHeight: \d+\b(?! \* textScale)/);
-  assert.equal(news.split('<ScrollView style={NEWS_SHEET(C)}').length, 4, 'longer than the screen: they scroll');
+  assert.equal(news.split('<ScrollView style={[NEWS_SHEET(C), ').length, 4, 'longer than the screen: they scroll');
 });

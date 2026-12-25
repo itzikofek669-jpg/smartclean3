@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Alert, Modal, TouchableOpacity, View } from 'react-native';
+import { Alert, Modal, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { T, useAppColors, useLanguage } from './LanguageContext';
+import { sheetBox, sheetHost } from './wide';
 import { trNow } from './trNow';
 import { logError } from './logError';
 import { notSavedText } from './statusChange';
@@ -103,6 +104,7 @@ export function ExtensionAnswerBox({ b, req, onAnswered, onLater }: {
 
 /** The provider's choice of how much more time, and "send to the client". */
 function ExtensionPicker({ b, open, onClose }: { b: any; open: boolean; onClose: () => void }) {
+  const { width: winW } = useWindowDimensions();
   const C = useAppColors();
   const { isRTL } = useLanguage();
   const [pick, setPick] = useState<number | null>(null);
@@ -127,8 +129,8 @@ function ExtensionPicker({ b, open, onClose }: { b: any; open: boolean; onClose:
   };
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={close}>
-      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
-        <View style={{ backgroundColor: C.white, borderTopStartRadius: 24, borderTopEndRadius: 24, padding: 22, paddingBottom: 36, gap: 12 }}>
+      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', ...sheetHost(winW) }}>
+        <View style={[{ backgroundColor: C.white, borderTopStartRadius: 24, borderTopEndRadius: 24, padding: 22, paddingBottom: 36, gap: 12 }, sheetBox(winW)]}>
           <T style={{ fontSize: 18, fontWeight: '900', color: C.textDark, ...dir }}>{trNow('extPickTitle')}</T>
           <T style={{ fontSize: 13, color: C.textSub, ...dir }}>
             {trNow('extPickSub', { h: hoursText(Number(b.hours) || 0), total: Number(b.total) || 0 })}
@@ -241,6 +243,7 @@ export function ExtensionAskSheet({ bookings, suspended = false, onVisibleChange
   bookings: any[]; suspended?: boolean; onVisibleChange?: (up: boolean) => void;
 }) {
   const C = useAppColors();
+  const { width: winW } = useWindowDimensions();
   const [later, setLater] = useState<string[]>([]);
   const keyOf = (b: any, r: ExtensionRequest) => `${b.id}:${r.at}`;
   const b = bookings.find(x => { const r = pendingExtension(x); return r && !later.includes(keyOf(x, r)); });
@@ -254,8 +257,8 @@ export function ExtensionAskSheet({ bookings, suspended = false, onVisibleChange
   useEffect(() => () => onVisibleChange?.(false), [onVisibleChange]);
   return (
     <Modal visible={up} transparent animationType="slide" onRequestClose={putAway}>
-      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
-        <View style={{ backgroundColor: C.white, borderTopStartRadius: 24, borderTopEndRadius: 24, padding: 20, paddingBottom: 36 }}>
+      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', ...sheetHost(winW) }}>
+        <View style={[{ backgroundColor: C.white, borderTopStartRadius: 24, borderTopEndRadius: 24, padding: 20, paddingBottom: 36 }, sheetBox(winW)]}>
           {b && req && <ExtensionAnswerBox b={b} req={req} onAnswered={putAway} onLater={putAway} />}
         </View>
       </View>

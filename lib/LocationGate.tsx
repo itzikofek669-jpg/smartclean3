@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useCoverScreen } from './screenCover';
-import { AppState, Linking, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { AppState, Linking, StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import * as Location from 'expo-location';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { usePathname, useRouter } from 'expo-router';
 import { auth, db } from './firebase';
 import { useLanguage, T, useAppColors } from './LanguageContext';
+import { formCol } from './wide';
 import { logError } from './logError';
 import { signOutOfDevice } from './signOutDevice';
 import { BTN } from './buttonStyles';
@@ -26,6 +27,7 @@ import { setSignedOutTo } from './authRoute';
 export default function LocationGate() {
   const { t } = useLanguage();
   const C = useAppColors();
+  const col = formCol(useWindowDimensions().width);
   const [isCleaner, setIsCleaner] = useState(false);
   /**
    * האם לפרופיל יש קואורדינטות מההרשמה, שבה המיקום הוא חובה וסירוב עוצר את
@@ -105,14 +107,14 @@ export default function LocationGate() {
 
   return (
     <View style={[s.overlay, { backgroundColor: C.white }]}>
-      <T style={[s.title, { color: C.textDark }]}>
+      <T style={[s.title, { color: C.textDark }, col]}>
         {tt.locationLockTitle || 'נדרשת הרשאת מיקום'}
       </T>
-      <T style={[s.body, { color: C.textSub, marginBottom: 12 }]}>
+      <T style={[s.body, { color: C.textSub, marginBottom: 12 }, col]}>
         {tt.locationLockNoAddress
           || 'לא נמצאה כתובת בפרופיל שלך. הוסיפו כתובת בפרופיל והחשבון ייפתח — או אשרו מיקום בהגדרות.'}
       </T>
-      <T style={[s.body, { color: C.textSub }]}>
+      <T style={[s.body, { color: C.textSub }, col]}>
         {tt.locationLockBody
           || 'נותני שירות ולקוחות רואים זה את זה לפי מרחק, ולכן חשבון נותן שירות צריך כתובת בפרופיל או גישה למיקום. עד אז החשבון יישאר נעול.'}
       </T>

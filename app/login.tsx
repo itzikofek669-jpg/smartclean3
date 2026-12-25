@@ -2,7 +2,7 @@ import { isRtlNow, trNow } from '../lib/trNow';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text,  TouchableOpacity, StyleSheet,
-  SafeAreaView, StatusBar, KeyboardAvoidingView, Platform, Alert, ScrollView, Modal, Image,
+  SafeAreaView, StatusBar, KeyboardAvoidingView, Keyboard, Platform, Alert, ScrollView, Modal, Image, useWindowDimensions,
 } from 'react-native';
 import TextInput from '../lib/DirTextInput';
 import { useRouter } from 'expo-router';
@@ -18,6 +18,7 @@ import { BTN, BTN_SM } from '../lib/buttonStyles';
 import HeaderButton from '../lib/HeaderButton';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { topInset } from '../lib/topInset';
+import { formCol } from '../lib/wide';
 
 function createS(c: AppColors) {
   return StyleSheet.create({
@@ -88,6 +89,15 @@ export default function LoginScreen() {
   // React Native's SafeAreaView pads on iOS only; Android draws edge to edge,
   // so the back button moves below the status bar there itself.
   const insets = useSafeAreaInsets();
+  const { width: winW, height: winH } = useWindowDimensions();
+  // A lying iPad with the keyboard up: under the logo some 90 points were left for the form.
+  const [kbOpen, setKbOpen] = useState(false);
+  useEffect(() => {
+    const a = Keyboard.addListener('keyboardDidShow', () => setKbOpen(true));
+    const b = Keyboard.addListener('keyboardDidHide', () => setKbOpen(false));
+    return () => { a.remove(); b.remove(); };
+  }, []);
+  const noLogo = kbOpen && winW > winH;
   const backTop = Platform.OS === 'android' ? insets.top + 16 : 16;
 
   const [email,         setEmail]         = useState('');
@@ -153,17 +163,17 @@ export default function LoginScreen() {
       <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={Platform.OS === 'android' ? topInset(insets) : 0} style={{ flex: 1 }}>
 
         {/* Hero */}
-        <View style={s.hero}>
+        <View style={[s.hero, noLogo && { minHeight: 64 }]}>
           <HeaderButton label={trNow('wordBack')} onDark={false} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} style={[s.backBtn, { top: backTop }]} />
           <Image
             source={require('../assets/images/logo-ui.png')}
-            style={{ width: 300, height: 300, marginBottom: -45 }}
+            style={noLogo ? { width: 0, height: 0 } : { width: 300, height: 300, marginBottom: -45 }}
             resizeMode="contain"
           />
         </View>
 
         {/* Card */}
-        <ScrollView style={s.card} contentContainerStyle={{ padding: 28, paddingTop: 20, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+        <ScrollView style={s.card} contentContainerStyle={[{ padding: 28, paddingTop: 20, paddingBottom: 40 }, formCol(winW)]} keyboardShouldPersistTaps="handled">
           {/* Language button */}
           <View style={{ alignItems: 'center', marginBottom: 16 }}>
             <TouchableOpacity style={s.langBtn} onPress={() => setShowLangMenu(true)}>

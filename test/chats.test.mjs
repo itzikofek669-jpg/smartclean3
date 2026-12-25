@@ -31,7 +31,7 @@ import * as within from '../.tsbuild/within.mjs';
 import { SAVE_WAIT_MS } from '../.tsbuild/statusChange.mjs';
 import translations from '../.tsbuild/translations.mjs';
 import { cut } from './miniReact.mjs';
-import { elements, h, loadLib, mount, parts, screenPart, wordsOf } from './drawn.mjs';
+import { elements, h, loadLib, mount, parts, screenPart, windowParts, wordsOf } from './drawn.mjs';
 
 const read = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const SCREENS = ['app/messages.tsx', 'app/home.tsx', 'app/profile.tsx'];
@@ -421,7 +421,7 @@ test('the line for a list that did not load: the words, and "try again"', () => 
 function chatWindow(load, messages = [], rows = messages, block = 'none', gone = false) {
   const src = cut(read('app/home.tsx'), 'function ChatModal({', '\n}\n', 'the chat window');
   return mount((hooks) => screenPart(src, 'ChatModal', {
-    ...hooks, ...Object.fromEntries(['T', 'View', 'Modal', 'StatusBar', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ChatText', 'ChatGone', 'ListNotLoaded', 'ChatPhotoViewer', 'BitCard', 'NoteToast', 'HeaderButton', 'ChatMore', 'ChatBlockedLine'].map((k) => [k, k])),
+    ...windowParts, ...hooks, ...Object.fromEntries(['T', 'View', 'Modal', 'StatusBar', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ChatText', 'ChatGone', 'ListNotLoaded', 'ChatPhotoViewer', 'BitCard', 'NoteToast', 'HeaderButton', 'ChatMore', 'ChatBlockedLine'].map((k) => [k, k])),
     useChatBlock: () => block, useLanguage: () => ({ t: he }), useAppColors: () => colors, createS: styles, useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Keyboard: { addListener: () => ({ remove() {} }) }, Platform: { OS: 'ios' },
     auth: signedIn.auth, useStickToEnd: () => ({}), useVoicePlayer: () => ({ playingId: null, play() {} }), useHoldToRecord: () => ({ recording: false }), useChatMessages: () => ({ messages, load, again() {}, gone }),
     useBitCards: () => ({ rows, jobOf() {}, sheet: null }), setActiveChat() {}, onCloseChats: () => () => {}, trNow, isRtlNow: () => true, chatLine, chatImageUri: (m) => m.imageBase64, TRANSLATE_LAST: 5, CHAT_TIME_ON_COLOR: {},
@@ -535,7 +535,7 @@ function messagesChat(messages, over = {}, block = 'none', blocked = false) {
   const src = cut(read('app/messages.tsx'), 'function InlineChatModal({', '\n}\n', 'the chat window');
   const names = ['T', 'View', 'Modal', 'StatusBar', 'SafeAreaView', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ChatText', 'ChatGone', 'ListNotLoaded', 'ChatPhotoViewer', 'BitCard', 'NoteToast', 'HeaderButton', 'ChatMore', 'ChatBlockedLine', 'SeriesApproveBox'];
   const rig = mount((hooks) => screenPart(src, 'InlineChatModal', {
-    ...hooks, ...d.firestore, ...signedIn, ...Object.fromEntries(names.map((k) => [k, k])), where: () => '', deleteDoc: async (ref) => { log.deleted.push(ref); },
+    ...windowParts, ...hooks, ...d.firestore, ...signedIn, ...Object.fromEntries(names.map((k) => [k, k])), where: () => '', deleteDoc: async (ref) => { log.deleted.push(ref); },
     useChatBlock: () => block, useBlocked: () => blocked, BlockedStrip: 'BlockedStrip', TEXT, useLanguage: () => ({ t: he, isRTL: true }), useAppColors: () => colors, createCS: styles, useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Platform: { OS: 'ios' },
     Keyboard: { addListener: () => ({ remove() {} }) }, BackHandler: { addEventListener: () => ({ remove() {} }) }, onSnapshot: () => () => {}, setActiveChat() {}, onCloseChats: () => () => {},
     useStickToEnd: () => ({}), useVoicePlayer: () => ({ playingId: null, play() {} }), useHoldToRecord: () => ({ recording: false }), useOwnBusyWindows: () => [],
@@ -643,7 +643,7 @@ function list({ users = {}, params = {} } = {}) {
   const p = { params };
   const names = chatNamesOn(d);
   const rig = mount((hooks) => screenPart(src, 'MessagesScreen', {
-    ...hooks, ...d.firestore, ...names, ...signedIn,
+    ...windowParts, ...hooks, ...d.firestore, ...names, ...signedIn,
     ...Object.fromEntries(['T', 'View', 'SafeAreaView', 'StatusBar', 'TouchableOpacity', 'ActivityIndicator', 'HeaderButton', 'ListNotLoaded', 'FlatList', 'InlineChatModal', 'BlockedList', 'NoteToast'].map((k) => [k, k])),
     useRouter: () => ({ canGoBack: () => true, back: () => { nav.back++; }, replace() {}, push() {}, dismissTo() {} }), useLocalSearchParams: () => p.params,
     useLanguage: () => ({ t: he, lang: 'he' }), useAppColors: () => colors, createS: styles, useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
@@ -860,7 +860,7 @@ function diary(users = {}) {
     return loadLib('app/diary.tsx', {
       react, 'react-native': parts({ Alert, Platform: { OS: 'ios' }, PixelRatio: { getFontScale: () => 1 } }), 'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
       'expo-router': { useRouter: () => ({ push() {}, back() {} }), useLocalSearchParams: () => ({}) }, 'firebase/firestore': d.firestore, '../lib/firebase': signedIn,
-      '../lib/HeaderButton': { __esModule: true, default: 'HeaderButton' }, '../lib/DirTextInput': { __esModule: true, default: 'TextInput' }, '../lib/logError': { logError() {} },
+      '../lib/HeaderButton': { __esModule: true, default: 'HeaderButton' }, '../lib/HeaderClock': { __esModule: true, default: 'HeaderClock' }, '../lib/DirTextInput': { __esModule: true, default: 'TextInput' }, '../lib/logError': { logError() {} },
       '../lib/listLoad': listLoad, '../lib/ListNotLoaded': { ListNotLoaded: 'ListNotLoaded' }, '../lib/sendOrSay': sendOrSay(Alert),
       '../lib/LanguageContext': { T: 'T', useLanguage: () => ({ t: he, lang: 'he', textScale: 1 }), useAppColors: () => colors }, '../lib/trNow': { trNow, trLang: () => 'he' },
       '../lib/jobUtils': { formatJobDate: (x) => x }, '../lib/useNow': { useNow: () => Date.now() }, '../lib/workDiary': workDiary, '../lib/urgentRequest': urgentRequest, '../lib/retention': retention, '../lib/freeSlots': freeSlots, '../lib/docShape': docShape,

@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { signOutOfDevice } from '../lib/signOutDevice';
 import {
   View, ScrollView, TouchableOpacity, TextInput,
-  Alert, StyleSheet, StatusBar, ActivityIndicator,
+  Alert, StyleSheet, ActivityIndicator,
   Animated, Switch, Linking, Image,
 } from 'react-native';
 import {
@@ -43,6 +43,8 @@ import { levelsNightLine, pairRetention, repeatRate, GONE_AFTER_DAYS } from '../
 import { logError } from '../lib/logError';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
 import { topInset } from '../lib/topInset';
+import HeaderClock from '../lib/HeaderClock';
+import { PAGE_COL } from '../lib/wide';
 import { reporterOf, shapeCleaner, shapeJob, shapePrivateProfile, shapeReport } from '../lib/docShape';
 import { toFront } from '../lib/authRoute';
 import { TEXT } from '../lib/textColors';
@@ -456,7 +458,7 @@ export default function AdminScreen() {
   // ── Render ───────────────────────────────────────────────────────────────────
   return (
     <SafeAreaView style={s.root} edges={['left', 'right']}>
-      <StatusBar barStyle="light-content" backgroundColor={C.blueDark} />
+      <HeaderClock color={C.blueDark} />
 
       {/* ── Header ── */}
       <View style={[s.header, { paddingTop: topInset(insets) + 12 }, flipSide && { flexDirection: 'row-reverse' }]}>
@@ -489,7 +491,7 @@ export default function AdminScreen() {
         ))}
       </ScrollView>
 
-      <ScrollView style={s.body} contentContainerStyle={{ paddingBottom: insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16 }}>
+      <ScrollView style={s.body} contentContainerStyle={{ ...PAGE_COL, paddingBottom: insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16 }}>
 
         {/* ══════════════════════════ TAB 0 — DASHBOARD ══════════════════════════ */}
         {tab === 0 && (

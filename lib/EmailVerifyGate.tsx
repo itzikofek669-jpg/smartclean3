@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { signOutOfDevice } from './signOutDevice';
-import { AppState, KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { AppState, KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import * as SecureStore from 'expo-secure-store';
 import { doc, updateDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { mustVerifyEmail, sendVerificationEmail } from './emailVerification';
 import { useLanguage, T, useAppColors } from './LanguageContext';
+import { formCol } from './wide';
 import { BACK_ARROW } from './BackIcon';
 import { logError } from './logError';
 import { BTN } from './buttonStyles';
@@ -36,6 +37,7 @@ import TextInput from './DirTextInput';
 export default function EmailVerifyGate() {
   const { t, lang, isRTL } = useLanguage();
   const C = useAppColors();
+  const col = formCol(useWindowDimensions().width);
   const [user, setUser] = useState<User | null>(auth.currentUser);
   const [unverified, setBlocked] = useState(() => !!auth.currentUser && mustVerifyEmail(auth.currentUser));
   // Not over the sign-up form while the profile is still being saved (lib/signUpHold).
@@ -228,9 +230,9 @@ export default function EmailVerifyGate() {
   if (signInWith) {
     return (
       <View style={[s.overlay, { backgroundColor: C.white }]}>
-        <T style={[s.title, { color: C.textDark }]}>{tt.verifyEmailTitle || 'אימות כתובת המייל'}</T>
-        <T style={[s.body, { color: C.textSub, marginBottom: 4 }]} accessibilityLiveRegion="polite">{tt.fixEmailSignIn}</T>
-        <T style={[s.email, { color: C.textDark }]}>{signInWith}</T>
+        <T style={[s.title, { color: C.textDark }, col]}>{tt.verifyEmailTitle || 'אימות כתובת המייל'}</T>
+        <T style={[s.body, { color: C.textSub, marginBottom: 4 }, col]} accessibilityLiveRegion="polite">{tt.fixEmailSignIn}</T>
+        <T style={[s.email, { color: C.textDark }, col]}>{signInWith}</T>
         {wayOut}
       </View>
     );
@@ -241,7 +243,7 @@ export default function EmailVerifyGate() {
     return (
       <View style={[s.overlay, { backgroundColor: C.white, padding: 0, alignItems: 'stretch' }]}>
         <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-          <ScrollView contentContainerStyle={s.form} keyboardShouldPersistTaps="handled">
+          <ScrollView contentContainerStyle={[s.form, col]} keyboardShouldPersistTaps="handled">
             <T style={[s.title, { color: C.textDark }]}>{tt.verifyEmailTitle || 'אימות כתובת המייל'}</T>
             <T style={[s.label, { color: C.textDark }]}>{tt.fixEmailLabel}</T>
             <TextInput
@@ -296,23 +298,23 @@ export default function EmailVerifyGate() {
 
   return (
     <View style={[s.overlay, { backgroundColor: C.white }]}>
-      <T style={[s.title, { color: C.textDark }]}>{tt.verifyEmailTitle || 'אימות כתובת המייל'}</T>
-      <T style={[s.body, { color: C.textSub, marginBottom: 4 }]}>
+      <T style={[s.title, { color: C.textDark }, col]}>{tt.verifyEmailTitle || 'אימות כתובת המייל'}</T>
+      <T style={[s.body, { color: C.textSub, marginBottom: 4 }, col]}>
         {tt.verifyEmailSentTo || 'שלחנו קישור אימות לכתובת:'}
       </T>
-      <T style={[s.email, { color: C.textDark, marginBottom: 0 }]}>{user.email}</T>
+      <T style={[s.email, { color: C.textDark, marginBottom: 0 }, col]}>{user.email}</T>
       <TouchableOpacity style={{ padding: 6, marginBottom: 10 }} disabled={busy} onPress={openFix}>
         <T style={[s.linkText, { color: C.blue, fontSize: 14 }]}>{tt.fixEmailLink}</T>
       </TouchableOpacity>
-      <T style={[s.body, { color: C.textSub }]}>
+      <T style={[s.body, { color: C.textSub }, col]}>
         {tt.verifyEmailInstructions
           || 'יש לפתוח את הקישור שבמייל ואז להתחבר. אם המייל לא הגיע תוך כמה דקות, בדקו גם בתיקיית הספאם.'}
       </T>
 
-      <T style={[s.note, { color: C.textSub }]}>
+      <T style={[s.note, { color: C.textSub }, col]}>
         {tt.verifyEmailWaiting || 'ממתינים לאישור… ברגע שתאשרו במייל, ניכנס אוטומטית.'}
       </T>
-      {!!note && <T style={[s.note, { color: C.blue }]}>{note}</T>}
+      {!!note && <T style={[s.note, { color: C.blue }, col]}>{note}</T>}
 
       <TouchableOpacity style={[s.btn, { backgroundColor: C.blue, opacity: busy ? 0.6 : 1 }]}
                         disabled={busy} onPress={() => { void recheck(true); }}>

@@ -16,18 +16,24 @@ h.Fragment = 'Fragment';
 const JSX = { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, jsxFactory: 'h', jsxFragmentFactory: 'h.Fragment', esModuleInterop: true };
 export const compileTsx = (src, module, as = 'h') => ts.transpileModule(src, { fileName: 'x.tsx', compilerOptions: { ...JSX, jsxFactory: as, jsxFragmentFactory: `${as}.Fragment`, module } }).outputText;
 
+/** The window a part is drawn in, unless the test gives another: a phone's (lib/wide goes by its width). */
+export const PHONE = { width: 390, height: 844, scale: 3, fontScale: 1 };
 /** A module of native parts: each component is its own name, each function of `fns` the test's. */
-export const parts = (fns = {}) => new Proxy({ __esModule: true, ...fns }, { get: (o, k) => (k in o ? o[k] : String(k)), has: () => true });
+export const parts = (fns = {}) => new Proxy({ __esModule: true, useWindowDimensions: () => PHONE, ...fns }, { get: (o, k) => (k in o ? o[k] : String(k)), has: () => true });
 
 /** lib/<file>, with `has` for what it imports. A name that is not there fails the test. */
 export function loadLib(file, has) {
   const mod = { exports: {} };
   // Not as `h`: a file may have an `h` of its own (the hours of the diary).
   new Function('require', 'module', 'exports', 'drawnAs', compileTsx(fs.readFileSync(path.join(APP, file), 'utf8'), ts.ModuleKind.CommonJS, 'drawnAs'))(
-    (m) => { assert.ok(m in has, `${file} imports ${m}`); return has[m]; }, mod, mod.exports, h,
+    (m) => { if (/^\.\.?\/(lib\/)?wide$/.test(m) && !(m in has)) return wide; assert.ok(m in has, `${file} imports ${m}`); return has[m]; }, mod, mod.exports, h,
   );
   return mod.exports;
 }
+/** lib/wide itself: numbers alone, so every file that asks gets the real one. */
+export const wide = loadLib('lib/wide.ts', {});
+/** What a screen cut out of its file needs of the window it is in, with the app's own window (lib/AppWindow) and clock as names. */
+export const windowParts = { ...wide, useWindowDimensions: () => PHONE, AppWindow: 'AppWindow', WindowKeys: 'WindowKeys', HeaderClock: 'HeaderClock' };
 
 /** lib/clientClash on a test's database (`api`: collection, query, where with its operator, getDocs), its texts in Hebrew. */
 export async function clashLib(api, logError = (_w, err) => { throw err; }) {

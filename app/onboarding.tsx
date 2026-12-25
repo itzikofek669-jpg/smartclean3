@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
-  View, StyleSheet, Dimensions, FlatList,
+  View, StyleSheet, FlatList, useWindowDimensions,
   TouchableOpacity, SafeAreaView, StatusBar, Animated,
 } from 'react-native';
 import { useAnimatedValue } from '../lib/useAnimatedValue';
@@ -10,8 +10,7 @@ import { useLanguage, T, useAppColors } from '../lib/LanguageContext';
 import { isRtlNow } from '../lib/trNow';
 import { BTN } from '../lib/buttonStyles';
 import { TEXT } from '../lib/textColors';
-
-const { width: W, height: H } = Dimensions.get('window');
+import { columnWidth, formCol } from '../lib/wide';
 
 const SLIDES = [
   {
@@ -44,6 +43,7 @@ export default function OnboardingScreen() {
   const router  = useRouter();
   const { t, highContrast } = useLanguage();
   const appC = useAppColors();
+  const { width: winW } = useWindowDimensions();
   const [current, setCurrent] = useState(0);
   const listRef = useRef<FlatList>(null);
   const fadeAnim = useAnimatedValue(1);
@@ -91,20 +91,20 @@ export default function OnboardingScreen() {
         keyExtractor={(_, i) => String(i)}
         style={{ flex: 0 }}
         renderItem={({ item }) => (
-          <View style={{ width: W, alignItems: 'center' }}>
+          <View style={{ width: columnWidth(winW), alignItems: 'center' }}>
             {/* empty, content rendered below */}
           </View>
         )}
       />
 
       {/* Animated content */}
-      <Animated.View style={[s.content, { opacity: fadeAnim }]}>
+      <Animated.View style={[s.content, formCol(winW), { opacity: fadeAnim }]}>
         <T style={[s.title, { color: slideAccent }]}>{(t as any)[slide.titleKey]}</T>
         <T style={[s.sub, { color: highContrast ? '#1A1A1A' : TEXT.grey }]}>{(t as any)[slide.subKey]}</T>
       </Animated.View>
 
       {/* Bottom */}
-      <View style={s.bottom}>
+      <View style={[s.bottom, formCol(winW)]}>
         {/* Dots */}
         <View style={s.dotsRow}>
           {SLIDES.map((sl, i) => (
@@ -145,7 +145,6 @@ const s = StyleSheet.create({
   skipBtn: { alignSelf: 'flex-end', paddingHorizontal: 20, paddingVertical: 16 },
   skipTxt: { fontSize: 14, color: TEXT.grey, fontWeight: '600', textAlign: 'center' },
   content: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 36, gap: 20 },
-  emoji:   { fontSize: H > 700 ? 100 : 80 },
   title:   { fontSize: 26, fontWeight: '900', textAlign: 'center', lineHeight: 34 },
   sub:     { fontSize: 16, color: TEXT.grey, textAlign: 'center', lineHeight: 26, maxWidth: 300 },
   bottom:  { paddingHorizontal: 32, paddingBottom: 40, alignItems: 'center', gap: 20 },

@@ -2,8 +2,8 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   View,  TouchableOpacity, StyleSheet,
   StatusBar, Platform, Linking,
-  Alert, ScrollView, Modal, ActivityIndicator, Animated, Keyboard,
- Image as RNImage } from 'react-native';
+  Alert, ScrollView, ActivityIndicator, Animated, Keyboard,
+ Image as RNImage, useWindowDimensions } from 'react-native';
 import { TEXT_FACE } from '../lib/PlainText';
 import TextInput from '../lib/DirTextInput';
 import HeaderButton from '../lib/HeaderButton';
@@ -27,6 +27,9 @@ import {
   validatePhone, validateDistance, validatePrice, normalizePhone,
 } from '../lib/validate';
 import { trNow } from '../lib/trNow';
+import { AppWindow } from '../lib/AppWindow';
+import { formCol } from '../lib/wide';
+import { takePhoto } from '../lib/JobPhotos';
 import { clearIntent } from '../lib/guestIntent';
 import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
 import { Lang } from '../lib/translations';
@@ -177,8 +180,7 @@ function TermsModal({ visible, onClose, closeLabel, title, terms }: { visible: b
   const tm = createTM(C);
   const { isRTL } = useLanguage();
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: C.white }}>
+    <AppWindow visible={visible} onRequestClose={onClose} color={C.white} frame={SafeAreaView}>
         {/* Pinned: a modal does not reliably follow the screen's mirroring, and
             in English the title sat on the right with ✕ on the left. Title at
             the start of the line, ✕ at the end, in every language. */}
@@ -194,8 +196,7 @@ function TermsModal({ visible, onClose, closeLabel, title, terms }: { visible: b
             <T style={tm.agreeBtnText}>{closeLabel}</T>
           </TouchableOpacity>
         </View>
-      </SafeAreaView>
-    </Modal>
+    </AppWindow>
   );
 }
 
@@ -304,6 +305,7 @@ export default function RegisterScreen() {
   // The 280-point logo sits outside the scroll: with the keyboard up it left
   // a sliver for the form and hid the address suggestions (audit 22.11.2026).
   const [kbOpen, setKbOpen] = useState(false);
+  const { width: winW } = useWindowDimensions();
   useEffect(() => {
     const a = Keyboard.addListener('keyboardDidShow', () => setKbOpen(true));
     const b = Keyboard.addListener('keyboardDidHide', () => setKbOpen(false));
@@ -445,7 +447,7 @@ export default function RegisterScreen() {
         onPress: async () => {
           const perm = await ImagePicker.requestCameraPermissionsAsync();
           if (!perm.granted) return Alert.alert(t.error, t.photoCamera);
-          const res = await ImagePicker.launchCameraAsync({
+          const res = await takePhoto({
             allowsEditing: false, quality: 1, base64: false, exif: false,
           });
           if (!res.canceled) await applyPickedPhoto(res.assets[0]?.uri);
@@ -888,7 +890,7 @@ export default function RegisterScreen() {
 
         <ScrollView
           style={s.card}
-          contentContainerStyle={{ padding: 24, paddingBottom: 60 }}
+          contentContainerStyle={[{ padding: 24, paddingBottom: 60 }, formCol(winW)]}
           keyboardShouldPersistTaps="handled"
           // iPhone: the field being written is brought above the keyboard (24.12.2026).
           // Not together with a KeyboardAvoidingView, or an empty band is left.

@@ -7,6 +7,7 @@ import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import Constants from 'expo-constants';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { topInset } from '../lib/topInset';
+import { mapHeight } from '../lib/wide';
 import { useLanguage, T, useAppColors } from '../lib/LanguageContext';
 import { useTheme } from '../lib/ThemeContext';
 import { FREE_TEAL } from '../lib/FreeSlotSheet';
@@ -117,7 +118,7 @@ export default function ProvidersPreview() {
           </View>
         </View>
 
-        <View style={s.mapWrap}>
+        <View style={[s.mapWrap, { height: mapHeight(winW, winH, true) }]}>
           <MapView
             style={s.map}
             provider={(Platform.OS === 'ios' && Constants.appOwnership === 'expo') ? undefined : PROVIDER_GOOGLE}

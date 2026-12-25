@@ -2084,7 +2084,7 @@ test('deleting asks nothing: not a message, not a chat, not a past booking', () 
   const body = (src, name, end) => { const a = src.indexOf(name); assert.ok(a >= 0, name); return src.slice(a, src.indexOf(end, a)); };
   assert.ok(!body(chat, 'const deleteSelected = async', 'useEffect(').includes('Alert.alert'), 'several messages');
   assert.ok(!body(chat, 'const deleteSelectedConvs = async', 'const fmtTime').includes('Alert.alert'), 'several chats');
-  assert.ok(!body(home, 'const handleDelete = async', '<Modal visible={visible}').includes('Alert.alert'), 'a past booking');
+  assert.ok(!body(home, 'const handleDelete = async', '<AppWindow visible={visible}').includes('Alert.alert'), 'a past booking');
   assert.ok(!home.includes("'הסרת הזמנה'"), 'the question itself is gone');
 });
 

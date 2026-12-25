@@ -20,7 +20,7 @@
 // clients see carry a date and hours only.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PixelRatio,
-  View, ScrollView, TouchableOpacity, Modal, Alert, Platform, StatusBar, KeyboardAvoidingView, type LayoutChangeEvent,
+  View, ScrollView, TouchableOpacity, Modal, Alert, Platform, KeyboardAvoidingView, useWindowDimensions, type LayoutChangeEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -49,6 +49,8 @@ import { activeFreeSlots } from '../lib/freeSlots';
 import { shapeJob, shapeOwnProfile } from '../lib/docShape';
 import { settleWords } from '../lib/settleWords';
 import { topInset } from '../lib/topInset';
+import HeaderClock from '../lib/HeaderClock';
+import { PAGE_COL, sheetBox, sheetHost } from '../lib/wide';
 import { roomsOf, roomsWords } from '../lib/rooms';
 import { FREE_TEAL, FREE_TEAL_BG, FREE_TEAL_TEXT } from '../lib/FreeSlotSheet';
 import { BTN } from '../lib/buttonStyles';
@@ -116,6 +118,7 @@ function Label({ C, children }: { C: AppColors; children: React.ReactNode }) {
 
 export default function DiaryScreen() {
   const { t, lang, textScale } = useLanguage();
+  const { width: winW } = useWindowDimensions();
   // The size the words really have: the app's own text size times the phone's.
   const k = textScale * PixelRatio.getFontScale();
   const rtl = lang === 'he' || lang === 'ar';
@@ -713,7 +716,7 @@ export default function DiaryScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <StatusBar barStyle="light-content" backgroundColor={C.blueDark} />
+      <HeaderClock color={C.blueDark} />
       {/* The strip under the clock in the header's blue: on the page's light
           background the white clock and battery were invisible (25.11.2026). */}
       <View style={{ height: topInset(insets), backgroundColor: C.blueDark }} />
@@ -724,7 +727,7 @@ export default function DiaryScreen() {
 
       <ScrollView
         ref={scrollRef}
-        contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: insets.bottom + 40 }}
+        contentContainerStyle={{ ...PAGE_COL, padding: 16, gap: 14, paddingBottom: insets.bottom + 40 }}
         onLayout={e => { viewH.current = e.nativeEvent.layout.height; applyFocus(); }}
         onScroll={e => { scrollY.current = e.nativeEvent.contentOffset.y; }}
         scrollEventThrottle={32}
@@ -810,8 +813,8 @@ export default function DiaryScreen() {
 
       {/* Block hours — several at once — or change one block. */}
       <Modal visible={!!form} transparent animationType="slide" onRequestClose={() => setForm(null)}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
-          <View style={{ backgroundColor: C.white, borderTopStartRadius: 24, borderTopEndRadius: 24, maxHeight: '92%' }}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', ...sheetHost(winW) }}>
+          <View style={[{ backgroundColor: C.white, borderTopStartRadius: 24, borderTopEndRadius: 24, maxHeight: '92%' }, sheetBox(winW)]}>
             <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 24, gap: 10 }} keyboardShouldPersistTaps="handled">
               {form && (
                 <>

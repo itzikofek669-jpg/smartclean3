@@ -8467,6 +8467,18 @@ const SAFETY_TEXT: Record<string, Record<string, string>> = {
 };
 for (const L of Object.keys(SAFETY_TEXT)) if ((translations as any)[L]) Object.assign((translations as any)[L], SAFETY_TEXT[L]);
 
+// A computer with no camera (25.12.2026): lib/JobPhotos takePhoto.
+const NO_CAMERA: Record<string, string> = {
+  he: 'לא נמצאה מצלמה במכשיר הזה. אפשר לבחור תמונה מהגלריה.',
+  en: 'No camera was found on this device. You can choose a photo from the gallery.',
+  ru: 'На этом устройстве камера не найдена. Фото можно выбрать из галереи.',
+  ar: 'لم يتم العثور على كاميرا في هذا الجهاز. يمكن اختيار صورة من المعرض.',
+  fr: 'Aucun appareil photo trouvé sur cet appareil. Vous pouvez choisir une photo dans la galerie.',
+  hi: 'इस डिवाइस पर कैमरा नहीं मिला। गैलरी से फ़ोटो चुनी जा सकती है।',
+  uk: 'На цьому пристрої камеру не знайдено. Фото можна вибрати з галереї.',
+};
+for (const L of Object.keys(NO_CAMERA)) if ((translations as any)[L]) (translations as any)[L].noCamera = NO_CAMERA[L];
+
 // Chats and urgent requests (24.12.2026): a chat with a deleted account, a provider's
 // empty list of conversations, a request the client corrected while it was being
 // taken, and "on my way" that was marked while the client's message did not go out.

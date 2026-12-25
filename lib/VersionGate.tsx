@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useCoverScreen } from './screenCover';
-import { AppState, Linking, Platform, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { AppState, Linking, Platform, StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import * as Application from 'expo-application';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from './firebase';
 import { useLanguage, T, useAppColors } from './LanguageContext';
+import { formCol } from './wide';
 import { logError } from './logError';
 import { outdatedBuild, updateLinkFor, type AppVersionConfig } from './versionRule';
 import { BTN } from './buttonStyles';
@@ -32,6 +33,7 @@ const TEXT: Record<string, { title: string; body: string; button: string; noLink
 export default function VersionGate() {
   const { lang } = useLanguage();
   const C = useAppColors();
+  const col = formCol(useWindowDimensions().width);
   const [cfg, setCfg] = useState<AppVersionConfig | null>(null);
 
   useEffect(() => {
@@ -56,15 +58,15 @@ export default function VersionGate() {
 
   return (
     <View style={[s.overlay, { backgroundColor: C.white }]}>
-      <T style={[s.title, { color: C.textDark }]}>{tx.title}</T>
-      <T style={[s.body, { color: C.textSub }]}>{tx.body}</T>
+      <T style={[s.title, { color: C.textDark }, col]}>{tx.title}</T>
+      <T style={[s.body, { color: C.textSub }, col]}>{tx.body}</T>
       {link ? (
         <TouchableOpacity style={[s.btn, { backgroundColor: C.blue }]}
                           onPress={() => { Linking.openURL(link).catch(err => logError('VersionGate/open', err)); }}>
           <T style={s.btnText}>{tx.button}</T>
         </TouchableOpacity>
       ) : (
-        <T style={[s.body, { color: C.textSub }]}>{tx.noLink}</T>
+        <T style={[s.body, { color: C.textSub }, col]}>{tx.noLink}</T>
       )}
     </View>
   );

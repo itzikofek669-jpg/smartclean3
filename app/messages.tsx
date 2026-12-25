@@ -4,8 +4,8 @@ import { isRtlNow, trNow, trLang } from '../lib/trNow';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity, 
-  Modal, StatusBar, ActivityIndicator, Alert,
-  ScrollView, KeyboardAvoidingView, BackHandler, Keyboard, Platform, Clipboard,
+  StatusBar, ActivityIndicator, Alert,
+  ScrollView, BackHandler, Keyboard, Platform, Clipboard,
 } from 'react-native';
 import TextInput from '../lib/DirTextInput';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -33,6 +33,9 @@ import { isRecurring } from '../lib/recurringSeries';
 import { fetchDetailsWhenReadable } from '../lib/bookingDetails';
 import { shapeChat, shapeJob } from '../lib/docShape';
 import { topInset } from '../lib/topInset';
+import HeaderClock from '../lib/HeaderClock';
+import { AppWindow, WindowKeys } from '../lib/AppWindow';
+import { PAGE_COL } from '../lib/wide';
 import { threadNames } from '../lib/sendChatLine';
 import { tellApproved } from '../lib/tellApproved';
 import { declineAsk } from '../lib/declineAsk';
@@ -125,7 +128,6 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
   const { t, flipSide, isRTL } = useLanguage();
   const C = useAppColors();
   const cs = createCS(C);
-  const insets = useSafeAreaInsets();
   // Blocked: the thread is read, and the strip stands where one writes.
   const blocked = useBlocked();
   const scrollRef                     = useRef<ScrollView>(null);
@@ -538,8 +540,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
   const bits = useBitCards(messages, visible ? chatId : '', setNote);
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={requestClose}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: C.bluePale }}>
+    <AppWindow visible={visible} onRequestClose={requestClose} color={C.bluePale} frame={SafeAreaView}>
         {/* Android: this window starts at the top of the screen, and the screen's
             own white clock was lost on its light strip. */}
         {Platform.OS === 'android' && <StatusBar barStyle="dark-content" />}
@@ -566,7 +567,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
 
         {/* באייפון ה-pageSheet מתחיל מתחת לשורת המצב, ו-KeyboardAvoidingView לא
             יודע את זה: בלי ההיסט המקלדת כיסתה את שורת הכתיבה ואת כפתור השליחה. */}
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}>
+        <WindowKeys style={{ flex: 1 }} behavior="padding">
           {/* ─── אישור/דחייה של הזמנה ממתינה ─── */}
           {/* At the top of the page, under the header and above the thread,
               where it stays while the messages scroll — as on the website. It
@@ -826,14 +827,13 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
               />
             </View>
           )}
-        </KeyboardAvoidingView>
+        </WindowKeys>
         {bits.sheet}
         <NoteToast text={note} onGone={() => setNote('')} />
 
         {/* מציג תמונה במסך מלא */}
         <ChatPhotoViewer uri={viewerUri} onClose={() => setViewerUri(null)} />
-      </SafeAreaView>
-    </Modal>
+    </AppWindow>
   );
 }
 
@@ -1037,7 +1037,7 @@ export default function MessagesScreen() {
 
   return (
     <SafeAreaView style={s.wrap} edges={['left', 'right']}>
-      <StatusBar barStyle="light-content" backgroundColor={C.blueDark} />
+      <HeaderClock color={C.blueDark} />
 
       {/* ── Header ── */}
       {convSelecting ? (
@@ -1099,7 +1099,7 @@ export default function MessagesScreen() {
           <FlatList
             data={rows}
             keyExtractor={item => item.chatId}
-            contentContainerStyle={{ padding: 12, gap: 8, paddingBottom: insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16 }}
+            contentContainerStyle={{ ...PAGE_COL, padding: 12, gap: 8, paddingBottom: insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16 }}
             ListFooterComponent={convSelecting ? null : <BlockedList onSaid={setNote} />}
             renderItem={({ item }) => {
               const isSelected = selectedConvs.has(item.chatId);
