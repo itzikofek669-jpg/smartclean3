@@ -129,6 +129,13 @@ export function reconcile(pubVal: unknown, privVal: unknown, key?: string): unkn
   return rebuilt ? privVal : pubVal;
 }
 
+/**
+ * A phone or a flat that an old build stored as a number, as the text the private
+ * half takes (firestore.rules privateProfileSane); a phone with the 0 it lost.
+ */
+const asText = (k: string, v: unknown) => (typeof v !== 'number' || k === 'age' || !ALWAYS_PRIVATE.includes(k) ? v
+  : /phone/i.test(k) && /^[2-9]\d{7,8}$/.test(String(v)) ? `0${v}` : String(v));
+
 /** What a public profile document still has to give up, if anything. */
 export function pendingWith(forms: Forms, data: Fields) {
   const role = typeof data.role === 'string' ? data.role : null;
@@ -155,7 +162,7 @@ export function moveWith(forms: Forms, data: Fields, held: Fields): { priv: Fiel
   const priv: Fields = {};
   const pub: Fields = {};
   for (const k of keys) {
-    const keep = reconcile(data[k], held[k], k);
+    const keep = asText(k, reconcile(data[k], held[k], k));
     if (keep !== held[k]) priv[k] = keep;
   }
   if (roundLat) pub.lat = publicCoord(data.lat as number);
