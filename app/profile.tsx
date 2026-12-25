@@ -120,6 +120,7 @@ import { batchProfile, fetchOwnProfile, idPhotoRef, ownPhone, privateProfileRef 
 import { firstError, validateName, validatePhone, validatePrice, validateDistance, normalizePhone } from '../lib/validate';
 import { trNow, isRtlNow, trLang } from '../lib/trNow';
 import { serviceLinesFor } from '../lib/serviceLines';
+import { SERVICE_DESCRIPTIONS } from '../lib/serviceDescriptions';
 import { claimPhone, releasePhone } from '../lib/accountChecks';
 import { isUrgentRequestLive, isUrgentRequestExpired, releasedByMe, urgentBookingId } from '../lib/urgentRequest';
 import { rejectionUpdate, occupiesCleanerTime, awaitsMyApproval, rejectionReleasesToBoard, busyFieldsOf } from '../lib/bookingActions';
@@ -418,74 +419,6 @@ const CONFIRM_SENT = new Set<string>();
  */
 const canSuggestTime = (b: any): boolean =>
   !!b && !b.urgentUnclaimed && !b.urgentReq && !b.urgentRequestId && bookingOrigin(b) === 'direct';
-
-const SERVICE_DETAIL: Record<string, string[]> = {
-  'ניקיון רגיל': [
-    'שטיפת רצפות וניגוב בכל חדרי הבית',
-    'ניקוי אבק ממשטחים, רהיטים ופריטי דקורציה',
-    'ניקוי חדרי רחצה ושירותים — אריחים, כיורים ואסלות',
-    'סידור הבית — סדר כללי בחדרים',
-  ],
-  'ניקוי לפסח': [
-    'ניקוי יסודי של כל פינות הבית',
-    'בדיקה והסרת חמץ מכל הפינות',
-    'חיטוי מגירות, מדפים וארונות',
-    'ניקוי תנור, כיריים ומכשירי חשמל',
-  ],
-  'חלונות': [
-    'שטיפת זגוגיות מבפנים ומבחוץ',
-    'ניקוי מסגרות, שולי חלון וסורגים',
-    'ייבוש ומיצוי ללא פסים',
-  ],
-  'שטיפת רכב': [
-    'שטיפת חיצון הרכב בלחץ מים',
-    'ניקוי פנים הרכב — ריפוד, שטיח ותא מטען',
-    'ניקוי חלונות ושמשות מבפנים',
-  ],
-  'לאחר שיפוץ': [
-    'פינוי פסולת, אבק בנייה וחומרי שיפוץ',
-    'שטיפה עמוקה של כל הרצפות — פרקט, אריחים ושיש',
-    'ניקוי חלונות ומסגרות — הסרת סיד וכתמי צבע',
-    'ניקוי דלתות, משקופים וידיות',
-    'ניקוי ארונות ומדפים מבפנים ומבחוץ',
-    'ניקוי חדרי רחצה ושירותים — אריחים, כיורים ואסלות',
-    'ניקוי מטבח — משטחי עבודה, כיור ורצפות',
-    'ניקוי נקודות תאורה, שקעים ומתגים',
-    'ניקוי סופי יסודי — הדירה מוכנה למגורים',
-  ],
-  'ניקיון משרדים': [
-    'שטיפת רצפות ומשטחי עבודה',
-    'פינוי פסולת ורענון פחים',
-    'ניקוי חלונות וחלל המשרד',
-    'חיטוי שירותים ומטבחון',
-  ],
-  'ניקיון אחרי אירוע': [
-    'פינוי כלים, שיירי אוכל ופסולת',
-    'שטיפת רצפות וניגוב משטחים',
-    'סידור ופינוי כסאות ושולחנות',
-    'החזרת הבית למצב רגיל',
-  ],
-  'מחסן ועליית גג': [
-    'מיון וסידור תכולת המחסן',
-    'שטיפה וניקוי הרצפה והקירות',
-    'פינוי פסולת ופריטים ישנים לפי בחירת הלקוח',
-  ],
-  'סידורי בגדים וארונות': [
-    'מיון בגדים לפי קטגוריות — עליון, תחתון, עונות',
-    'סידור ארונות בצורה מסודרת ונגישה',
-    'קיפול וסידור חולצות, מכנסיים ושמלות',
-    'סידור גרביים ותחתונים בתאים ייעודיים',
-    'ארגון מעילים, סוודרים ובגדי עונות',
-    'מיון בגדים לתרומה / אחסון עונתי לפי בחירת הלקוח',
-    'סידור אחיד ומרשים שנוח לשימוש יומיומי',
-  ],
-  'ניקוי חדר מדרגות': [
-    'טאטוא ושטיפת המדרגות והפודסטים בכל הקומות',
-    'ניגוב מעקות, דלתות, מתגים ונקודות תאורה',
-    'ניקוי הלובי, דלת הכניסה ותיבות הדואר',
-    'ניקוי חלונות חדר המדרגות',
-  ],
-};
 
 const DAYS_KEYS = ['sun','mon','tue','wed','thu','fri','sat'] as const;
 
@@ -3363,7 +3296,7 @@ export default function ProfileScreen() {
               {(Array.isArray(b.serviceTypes) ? b.serviceTypes.length : String(b.serviceType).split(' + ').length) > 1 && (
                 <T style={{ fontSize: 12, fontWeight: '700', color: C.textDark }}>{String(b.serviceType).split(' + ').map((k: string) => t.types[k] || k).join(' + ')}</T>
               )}
-              {SERVICE_DETAIL[b.serviceType] && (
+              {SERVICE_DESCRIPTIONS[b.serviceType] && (
                 <View style={{ backgroundColor: C.bluePale, borderRadius: 8, padding: 8, borderWidth: 1, borderColor: C.blueBorder }}>
                   {serviceLinesFor(b.serviceType, lang).map((line: string, i: number) => (
                     <T key={i} style={{ fontSize: 11, color: C.textDark, lineHeight: 18 }}>{line}</T>

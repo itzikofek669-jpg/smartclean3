@@ -1,6 +1,6 @@
 # A&M Clean — חומרים לחנויות (App Store + Google Play)
 
-עודכן: 24.12.2026. כל מה שמדביקים בקונסולות של Apple ו-Google, במקום אחד.
+עודכן: 25.12.2026. כל מה שמדביקים בקונסולות של Apple ו-Google, במקום אחד.
 
 ## קישורים
 
@@ -34,15 +34,15 @@
 מוצאים נותן שירות ניקיון לפי אזור, מחיר ודירוג, ומזמינים ישירות — 0% עמלה.
 
 **תיאור מלא:**
-ב-A&M Clean לקוחות ונותני שירותי ניקיון באזור שלכם מוצאים זה את זה — בלי עמלה ובלי מתווך.
+ב-A&M Clean לקוחות ונותני שירותי ניקיון באזור שלכם מוצאים זה את זה, לפי אזור, מחיר ודירוג — בלי עמלה, והתשלום ישירות לנותן השירות.
 
 ללקוחות:
 • מפה ורשימה של נותני שירות קרובים, עם מחיר לשעה, שירותים, ימי עבודה ודירוג
 • הזמנה ישירה לשעה שמתאימה לכם, או "ניקיון בזמן שלך" — מפרסמים עבודה ונותני שירות פנויים לוקחים אותה
 • "ניקוי דחוף" — בקשה להיום או למחר שמגיעה לנותני שירות זמינים באזור
 • צ'אט עם תמונות והקלטות קוליות
-• הזמנה חוזרת בלחיצה, והחלפה מהירה אם נותן השירות ביטל
-• ביקורות ודירוגים אמיתיים מלקוחות שהזמינו
+• הזמנה חוזרת בלחיצה, וחיפוש מחליף אם נותן השירות ביטל
+• ביקורות ודירוגים מלקוחות שהזמינו
 
 לנותני שירות:
 • לוח עבודות לפי אזור, והזמנות ישירות מלקוחות
@@ -66,15 +66,15 @@ Home & office cleaning, 0% fee
 Find a cleaner nearby by area, price and rating, and book directly — 0% fee.
 
 **Full description:**
-On A&M Clean, clients and cleaning service providers near them find each other — no commission, no middleman.
+On A&M Clean, clients and cleaning service providers near them find each other by area, price and rating — no commission, and the provider is paid directly.
 
 For clients:
 • A map and list of nearby providers, with hourly price, services, working days and rating
 • Book a time that suits you directly, or post a job and let an available provider take it
 • Urgent cleaning — a request for today or tomorrow that reaches available providers nearby
 • Chat with photos and voice notes
-• Rebook in one tap, and a quick replacement if a provider cancels
-• Genuine reviews and ratings from clients who booked
+• Rebook in one tap, and look for a replacement if a provider cancels
+• Reviews and ratings from clients who booked
 
 For providers:
 • A job board by area, and direct bookings from clients
