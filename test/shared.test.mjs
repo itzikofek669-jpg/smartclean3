@@ -125,6 +125,7 @@ const SHARED_PAIRS = [
   ['lib/chatTranslate.ts', 'src/lib/chatTranslate.ts'],
   ['lib/rooms.ts',         'src/lib/rooms.ts'],
   ['lib/bookingsAround.ts', 'src/lib/bookingsAround.ts'],
+  ['lib/clientClash.ts', 'src/lib/clientClash.ts'],
   ['lib/repostCopy.ts', 'src/lib/repostCopy.ts'],
   ['lib/deviceLang.ts', 'src/lib/deviceLang.ts'],
   // The client's banner: pay, rate, and their words (23.12.2026).

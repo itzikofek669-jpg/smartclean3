@@ -15,7 +15,8 @@ import {
 } from './recurringSeries';
 import { busyWindowsOn } from './cleanerTraits';
 import { hoursToMoveTo, movedHour, openingMove, rescheduleDays, withinWorkingHours, slotsExcept, type DayChoice, type MoveFrom } from './reschedulePick';
-import { canAskOneOffMove, oneOffOpenRequest, oneOffStartMs } from './rescheduleOneOff';
+import { canAskOneOffMove, canOfferHour, oneOffOpenRequest, oneOffStartMs } from './rescheduleOneOff';
+import { tellApproved, tellOffered } from './tellApproved';
 import { useNow } from './useNow';
 import { useBlocked } from './useBlocked';
 import { SAVE_WAIT_MS } from './statusChange';
@@ -307,7 +308,9 @@ export function SeriesStrip({ first, rest, all: every, forCleaner, uid, inCard =
  * "שינוי מועד" on a booking that is no visit of a series (Ofek, 23.12.2026):
  * the button, or in its place the request that waits on the booking — the
  * series' own sheet and box. On both sides' cards under "פעילות", where a
- * series has its box.
+ * series has its box. On a request the provider has not answered it is hers
+ * alone, "להציע מועד אחר" (24.12.2026): the client's yes closes the booking at
+ * the hour she offered.
  *
  * Which booking, and until when, is the shared rule the server asks too
  * (lib/rescheduleOneOff), on the minute clock: the button and the box go by
@@ -320,7 +323,8 @@ export function OneOffMove({ b, forCleaner }: { b: any; forCleaner: boolean }) {
   const [sheet, setSheet] = useState(false);
   const blocked = useBlocked();
   const open = oneOffOpenRequest(b, now);
-  const can = canAskOneOffMove(b, now);
+  const offers = forCleaner && canOfferHour(b, now);
+  const can = offers || canAskOneOffMove(b, now);
   // The booking changed under an open sheet (the other side asked first, she is
   // on her way): the sheet goes, and is shut for good. Left "open", it came up
   // by itself the moment that request was declined.
@@ -339,7 +343,7 @@ export function OneOffMove({ b, forCleaner }: { b: any; forCleaner: boolean }) {
             onPress={() => setSheet(true)}
             style={{ ...BTN_SM, backgroundColor: C.blue }}
           >
-            <T style={{ ...BTN_SM_TEXT, color: '#fff', textAlign: 'center' }}>{trNow('rsBtn')}</T>
+            <T style={{ ...BTN_SM_TEXT, color: '#fff', textAlign: 'center' }}>{trNow(offers ? 'rsCounter' : 'rsBtn')}</T>
           </TouchableOpacity>
         </View>
       )}
@@ -658,6 +662,8 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, co
   const visit = ahead.find(v => v.id === visitId) ?? (counter ? undefined : ahead[0]);
   const cleanerId = String(visit?.cleanerId || '');
   const recurring = visit?.recurring;
+  // A request nobody approved yet (OneOffMove): another hour is offered for it.
+  const asked = !!single && visit?.status === 'pending';
   const hours = Number(visit?.hours) > 0 ? Number(visit.hours) : 2;
 
   // Her working hours and everything she is busy at — read fresh each time.
@@ -771,8 +777,14 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, co
     if (!visit || sending || !ready) return;
     setSending(true);
     try {
-      const r = await notify({ event: 'reschedule_ask', bookingId: visit.id, scope, date, time, key: askKey(visit.id, scope, date, time, counter?.key), ...(counter ? { counter: String(counter.key || '') } : {}) });
-      if (r.ok) { onClose(); return; }
+      const key = askKey(visit.id, scope, date, time, counter?.key);
+      const r = await notify({ event: 'reschedule_ask', bookingId: visit.id, scope, date, time, key, ...(counter ? { counter: String(counter.key || '') } : {}) });
+      if (r.ok) {
+        // Also in the chat: a client whose app is too old for the box reads it there.
+        if (asked && forCleaner) void tellOffered(visit, key, date, time);
+        onClose();
+        return;
+      }
       if (r.status === 409 && r.why && r.why !== 'busy' && r.why !== 'client busy') {
         // The visit or the request changed meanwhile: the card shows what is true now.
         Alert.alert('', trNow(single ? 'rsChangedOne' : 'rsChanged'));
@@ -813,6 +825,7 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, co
     </TouchableOpacity>
   );
   const oldLabel = visit ? visitLabel(ownDate, ownTime) : '';
+  const title = trNow(counter || asked ? 'rsCounter' : 'rsBtn');
   const toggle = (l: 'visit' | 'day' | 'hour') => setOpenList(o => (o === l ? null : l));
 
   return (
@@ -826,7 +839,7 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, co
             </>
           ) : (
             <>
-              <T style={{ fontSize: 20, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>{trNow(counter ? 'rsCounter' : 'rsBtn')}</T>
+              <T style={{ fontSize: 20, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>{title}</T>
               {counter && (
                 <View style={{ alignItems: 'center', gap: 2 }}>
                   <T style={{ fontSize: 14, color: C.textSub, textAlign: 'center' }}>{trNow('rsTheyAsked', { name, when: visitLabel(askedDate, askedTime) })}</T>
@@ -901,13 +914,17 @@ export function RescheduleRequest({ visit, visits, forCleaner, name, single }: {
   const [offer, setOffer] = useState('');
   const r = visit.reschedule || {};
   const mine = r.by === (forCleaner ? 'cleaner' : 'client');
+  // On a request nobody approved yet (24.12.2026): a yes closes the booking.
+  const asked = !!single && visit.status === 'pending';
   const answer = async (ok: boolean) => {
     if (busy) return;
     setBusy(true);
     try {
       const res = await notify({ event: 'reschedule_answer', bookingId: visit.id, ok, key: String(r.key || '') });
       if (!res.ok) Alert.alert('', trNow(res.status === 409 ? (single ? 'rsChangedOne' : 'rsChanged') : 'rsFailed'));
-      else if (res.note === 'busy') Alert.alert('', trNow(single ? 'rsGoneOne' : 'rsGone'));
+      else if (res.note === 'busy') Alert.alert('', trNow(asked ? 'rqGone' : single ? 'rsGoneOne' : 'rsGone'));
+      // Her yes to his other hour is an approval: the same line in the chat.
+      else if (ok && asked && forCleaner && res.note === 'moved') void tellApproved({ ...visit, id: String(visit.id), bookingDate: String(r.date || ''), startTime: String(r.time || '') });
     } finally {
       setBusy(false);
     }
@@ -915,7 +932,7 @@ export function RescheduleRequest({ visit, visits, forCleaner, name, single }: {
   return (
     <View style={{ backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue, borderRadius: 14, padding: 12, gap: 8, alignItems: 'center' }}>
       <T style={{ fontSize: 14, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
-        {trNow(mine ? 'rsWaiting' : r.counter ? 'rsOffers' : 'rsAsks', { name })}
+        {trNow(mine ? (asked ? 'rqWaiting' : 'rsWaiting') : asked && !forCleaner ? 'rqOffers' : r.counter ? 'rsOffers' : 'rsAsks', { name })}
       </T>
       <T style={{ fontSize: 14, color: C.textSub, textDecorationLine: 'line-through' }}>{visitLabel(String(r.oldDate || ''), String(r.oldTime || ''))}</T>
       <T style={{ fontSize: 17, fontWeight: '900', color: C.textDark }}>
@@ -931,9 +948,10 @@ export function RescheduleRequest({ visit, visits, forCleaner, name, single }: {
           {trNow(forCleaner ? 'rsSkipMe' : 'rsSkip', { dates: r.skip.map((d: string) => shortDate(String(d))).join(', '), name })}
         </T>
       )}
+      {asked && !mine && <T style={{ fontSize: 12.5, color: C.textSub, textAlign: 'center', lineHeight: 18 }}>{trNow(forCleaner ? 'rqCounterSub' : 'rqOffersSub')}</T>}
       {mine ? (
         <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => { void answer(false); }} style={{ paddingVertical: 6 }}>
-          {busy ? <ActivityIndicator color={C.blue} /> : <T style={{ fontSize: 14, fontWeight: '800', color: C.blue }}>{trNow('rsWithdraw')}</T>}
+          {busy ? <ActivityIndicator color={C.blue} /> : <T style={{ fontSize: 14, fontWeight: '800', color: C.blue }}>{trNow(asked ? 'rqWithdraw' : 'rsWithdraw')}</T>}
         </TouchableOpacity>
       ) : (
         <View style={{ gap: 8, alignSelf: 'stretch' }}>

@@ -115,6 +115,9 @@ export const SHARED = [
   // Her bookings that can hold hours on a day (21.12.2026): that day's and the
   // day either side, as the same two-equality query on both products.
   { name: 'bookingsAround', app: 'lib/bookingsAround.ts', web: 'src/lib/bookingsAround.ts' },
+  // Has this client another cleaning at these hours (24.12.2026): the reads, and
+  // what is said. Which hold their hours is lib/bookingSlot, for the server too.
+  { name: 'clientClash',    app: 'lib/clientClash.ts',    web: 'src/lib/clientClash.ts' },
   // The client's own "post again" (21.12.2026): written at the id the notify
   // Worker gives its copy, in a transaction, so the job is never up twice.
   { name: 'repostCopy',     app: 'lib/repostCopy.ts',     web: 'src/lib/repostCopy.ts' },

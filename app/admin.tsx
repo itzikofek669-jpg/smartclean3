@@ -30,14 +30,15 @@ import { AdminChatReport } from '../lib/AdminChatReport';
 import { ReportedReview } from '../lib/AdminReview';
 import { REPORT_LABEL } from '../lib/reportKinds';
 import { AdminDeleteAsk } from '../lib/AdminDeleteAsk';
-import { changeBooking } from '../lib/bookingChange';
+import { changeBooking, settleNoShow } from '../lib/bookingChange';
 import { BookingMovedError, notSavedText } from '../lib/statusChange';
 import { cityFromAddress } from '../lib/cityFromAddress';
 import { CITY_COORDS } from '../lib/jobUtils';
 import { FAR_FROM_TOWN_KM, kmFromTown } from '../lib/townLookup';
 import AppVersionAdmin from '../lib/AppVersionAdmin';
 import { replacedByEdit } from '../lib/bookingOrigin';
-import { bookingAmount, countsAsDoneWork } from '../lib/bookingAmount';
+import { bookingAmount, closedAsDone, countsAsDoneWork, noShowToCheck } from '../lib/bookingAmount';
+import { saidNoShow } from '../lib/statusPill';
 import { levelsNightLine, pairRetention, repeatRate, GONE_AFTER_DAYS } from '../lib/retention';
 import { logError } from '../lib/logError';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
@@ -104,6 +105,7 @@ const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
   done:      { bg: '#D1FAE5', text: '#065F46' },
   cancelled: { bg: '#FEE2E2', text: '#991B1B' },
   expired:   { bg: '#FEE2E2', text: '#991B1B' },
+  noshow:    { bg: '#E5E7EB', text: '#374151' },
 };
 const STATUS_LABELS: Record<string, string> = {
   pending:   'ממתין',
@@ -113,7 +115,11 @@ const STATUS_LABELS: Record<string, string> = {
   done:      'בוצע',
   cancelled: 'בוטל',
   expired:   'פג',
+  // The client said it never took place, and nobody finished it (lib/statusPill saidNoShow).
+  noshow:    'לא התקיים',
 };
+/** What the console says a booking is. */
+const stateOf = (b: any): string => (saidNoShow(b) ? 'noshow' : b.status);
 
 // The newest bookings this screen loads.
 const BOOKINGS_LIMIT = 300;
@@ -354,6 +360,19 @@ export default function AdminScreen() {
     ]);
   };
 
+  // The client said it never took place, the provider said she finished it (Ofek, 24.12.2026).
+  const toCheck = bookings.filter(noShowToCheck);
+  const handleNoShow = (id: string, happened: boolean) => {
+    Alert.alert('', happened
+      ? 'לסמן שהניקיון התקיים? הוא נשאר בספירה, והלקוח יוכל שוב לשלם ולדרג.'
+      : 'לסמן שהניקיון לא התקיים? הוא יירד מההכנסות ומהספירה.', [
+      { text: 'ביטול', style: 'cancel' },
+      { text: happened ? 'התקיים' : 'לא התקיים', onPress: async () => {
+        try { await settleNoShow(id, happened); } catch (e) { actionFailed(e); }
+      }},
+    ]);
+  };
+
   // A blocked account is sent nothing, and is not in the number on the button.
   const pushTo = users.filter(u => u.blocked !== true).map(u => u.uid);
   const toUsers = (n: number) => (n === 1 ? 'למשתמש אחד' : `ל-${n} משתמשים`);
@@ -502,7 +521,7 @@ export default function AdminScreen() {
             <View style={s.statsGrid}>
               <StatCard icon="" label="הזמנות החודש"   value={thisMonthBookings.length} color={C.orange} />
               <StatCard icon="₪"  label="הכנסה החודש"    value={`₪${thisMonthRevenue.toLocaleString()}`}  color={C.blue}   />
-              <StatCard icon="" label={ofLatest('הזמנות בוצעו')} value={bookings.filter(b => b.status === 'done').length} color={C.greenText} />
+              <StatCard icon="" label={ofLatest('הזמנות בוצעו')} value={bookings.filter(closedAsDone).length} color={C.greenText} />
               <StatCard icon="" label={ofLatest('הזמנות בוטלו')} value={bookings.filter(b => b.status === 'cancelled').length} color={C.red} />
             </View>
 
@@ -536,7 +555,7 @@ export default function AdminScreen() {
                 </View>
                 <View style={s.revenueBannerCellSep} />
                 <View style={s.revenueBannerCell}>
-                  <T style={s.revenueBannerCellValue}>{bookings.filter(b => b.status === 'done').length}</T>
+                  <T style={s.revenueBannerCellValue}>{bookings.filter(closedAsDone).length}</T>
                   <T style={[s.revenueBannerCellLabel, { textAlign: 'center' }]}>{ofLatest('הזמנות בוצעו')}</T>
                 </View>
                 <View style={s.revenueBannerCellSep} />
@@ -601,7 +620,7 @@ export default function AdminScreen() {
                     </T>
                     <T style={s.recentSub}>{b.bookingDate || b.date} · ₪{bookingAmount(b)}</T>
                   </View>
-                  <StatusPill status={b.status} />
+                  <StatusPill status={stateOf(b)} />
                 </View>
               ))}
             </View>
@@ -692,6 +711,27 @@ export default function AdminScreen() {
         {/* ══════════════════════════ TAB 3 — BOOKINGS ══════════════════════════ */}
         {tab === 3 && (
           <View style={s.tabContent}>
+            {toCheck.length > 0 && (
+              <View style={s.card}>
+                <T style={s.cardTitle}>לבדיקה: הלקוח סימן שהניקיון לא התקיים ({toCheck.length})</T>
+                {toCheck.map(b => (
+                  <View key={b.id} style={{ gap: 8, paddingVertical: 8 }}>
+                    <View>
+                      <T style={s.recentName}>{b.clientName || 'לקוח'} — {b.cleanerName || 'נותן שירות'}</T>
+                      <T style={s.recentSub}>{b.bookingDate || b.date} {b.startTime || ''} · ₪{bookingAmount(b)}</T>
+                    </View>
+                    <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', gap: 8 }}>
+                      <TouchableOpacity style={{ ...BTN_SM, flex: 1, backgroundColor: C.greenText }} onPress={() => handleNoShow(b.id, true)}>
+                        <T style={{ fontSize: 13, fontWeight: '800', color: '#fff' }}>התקיים</T>
+                      </TouchableOpacity>
+                      <TouchableOpacity style={{ ...BTN_SM, flex: 1, backgroundColor: C.redBg, borderWidth: 1, borderColor: C.red }} onPress={() => handleNoShow(b.id, false)}>
+                        <T style={{ fontSize: 13, fontWeight: '800', color: C.red }}>לא התקיים</T>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            )}
             <TextInput
               style={s.searchInput}
               value={bookingSearch}
@@ -704,7 +744,7 @@ export default function AdminScreen() {
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
               <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', gap: 8 }}>
                 {Object.entries(STATUS_LABELS).map(([key, label]) => {
-                  const count = bookings.filter(b => b.status === key).length;
+                  const count = bookings.filter(b => stateOf(b) === key).length;
                   if (count === 0) return null;
                   return (
                     <View
@@ -727,7 +767,7 @@ export default function AdminScreen() {
                 <View key={b.id} style={s.bookingCard}>
                   <View style={{ flex: 1, gap: 3 }}>
                     <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', alignItems: 'center', gap: 8 }}>
-                      <StatusPill status={b.status} />
+                      <StatusPill status={stateOf(b)} />
                       <T style={s.bookingDate}>{b.bookingDate || b.date} {b.startTime || ''}</T>
                     </View>
                     <T style={s.bookingParties}>
@@ -901,7 +941,7 @@ export default function AdminScreen() {
               <InfoRow label="לקוחות רשומים"     value={clients.length.toString()} />
               <InfoRow label="משתמשים חסומים"    value={users.filter(u => u.blocked).length.toString()} />
               <InfoRow label={ofLatest('סה״כ הזמנות')} value={bookings.length.toString()} />
-              <InfoRow label={ofLatest('הזמנות שבוצעו')} value={bookings.filter(b => b.status === 'done').length.toString()} />
+              <InfoRow label={ofLatest('הזמנות שבוצעו')} value={bookings.filter(closedAsDone).length.toString()} />
               <InfoRow label={ofLatest('הזמנות בוטלו')} value={bookings.filter(b => b.status === 'cancelled').length.toString()} />
               <InfoRow label={incomeLabel('הכנסה כוללת')}
                 value={`₪${allTimeRevenue.toLocaleString()}`}

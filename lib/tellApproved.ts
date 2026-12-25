@@ -29,3 +29,20 @@ export async function tellApproved(b: any): Promise<void> {
     });
   } catch (err) { logError('tellApproved', err); }
 }
+
+/**
+ * She offered another hour for a request she has not approved (24.12.2026): the
+ * push says so, and the booking's card holds the answer. In the chat as well, for
+ * a client whose app is too old to show it there. One line an offer, at its key;
+ * as the website's (src/lib/chat.ts). Never throws.
+ */
+export async function tellOffered(b: { clientUid?: string }, key: string, date: string, time: string): Promise<void> {
+  const myUid = auth.currentUser?.uid;
+  if (!myUid || !b.clientUid || blockWith(b.clientUid) !== 'none') return;
+  try {
+    await sendChatLine({
+      id: `offer_${key}`, myUid, myName: '', otherUid: b.clientUid, otherName: '',
+      text: trNow('rqChatLine', { date: formatJobDate(date), time }), auto: true,
+    });
+  } catch (err) { logError('tellOffered', err); }
+}

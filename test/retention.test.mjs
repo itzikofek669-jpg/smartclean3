@@ -68,6 +68,9 @@ test('pairs: came back, stopped, stopped after a good rating, too early', () => 
     // c8+k3: one cleaning long ago, then a confirmed visit never closed → came back
     { id: '13', status: 'done', clientUid: 'c8', cleanerId: 'k3', bookingDate: old },
     { id: '14', status: 'confirmed', clientUid: 'c8', cleanerId: 'k3', bookingDate: '2026-10-01', startTime: '10:00' },
+    // c9+k3: one that he says never took place is no first cleaning, and c3+k2: nor is it a second.
+    { id: '15', status: 'done', clientUid: 'c9', cleanerId: 'k3', bookingDate: old, clientNoShowAt: 'x' },
+    { id: '16', status: 'confirmed', clientUid: 'c3', cleanerId: 'k2', bookingDate: recent, clientNoShowAt: 'x' },
     // Unreadable rows are skipped.
     null, { id: '10', status: 'done', clientUid: '', cleanerId: 'k1' },
   ];

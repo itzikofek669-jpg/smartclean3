@@ -188,3 +188,30 @@ export function shortDate(date: string): string {
   const m = ISO_DAY.exec(String(date ?? ''));
   return m ? `${Number(m[3])}/${Number(m[2])}` : String(date ?? '');
 }
+
+/** What endedWith looks at on a booking. */
+export interface EndedVisit { status?: unknown; cancelledBy?: unknown; seriesId?: unknown; seriesCancel?: unknown; seriesCancelAll?: unknown }
+
+/**
+ * The press with which the provider ended a whole regular cleaning, for a visit
+ * called off by it; '' for any other booking. That is one cancellation of hers
+ * and not one for each visit ahead (Ofek, 24.12.2026): ending a single weekly
+ * job cost her nine. Visits she picked one by one stay one each.
+ */
+export function endedWith(b: EndedVisit | null | undefined): string {
+  return b?.status === 'cancelled' && b.cancelledBy === 'cleaner' && b.seriesCancelAll === true
+    && typeof b.seriesId === 'string' && !!b.seriesId && typeof b.seriesCancel === 'string' && !!b.seriesCancel
+    ? `${b.seriesId}|${b.seriesCancel}` : '';
+}
+
+/** The list with the visits of each such press as one. */
+export function onePerEnding<T extends EndedVisit>(list: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return list.filter((b) => {
+    const key = endedWith(b);
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}

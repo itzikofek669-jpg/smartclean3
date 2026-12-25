@@ -291,6 +291,31 @@ test('the admin screen blocks through the window, and nothing on it writes the f
   assert.doesNotMatch(admin, /מדווח: \{r\.reportedBy\}/);
 });
 
+test('he says it never took place, she says it did: the admin sees it, and a button takes off one of the two marks', async () => {
+  const { loadLib } = await import('./drawn.mjs');
+  const { noShowToCheck } = await import('../.tsbuild/bookingAmount.mjs');
+  const GONE = 'gone', wrote = [];
+  let live;
+  const { settleNoShow } = loadLib('lib/bookingChange.ts', {
+    'firebase/firestore': { deleteField: () => GONE, doc: (_d, ...p) => p.join('/'), runTransaction: async (_db, work) => work({ get: async () => ({ exists: () => true, data: () => live }), update: (_r, d) => { wrote.push(d); for (const [k, v] of Object.entries(d)) { if (v === GONE) delete live[k]; else live[k] = v; } } }) },
+    './bookingAmount': { noShowToCheck }, './firebase': { db: {}, auth: { currentUser: { uid: 'admin' } } }, './heldReleased': {}, './statusChange': { SAVE_WAIT_MS: 50 }, './within': { within: (_ms, p) => p },
+  });
+  for (const [happened, field, left] of [[true, 'clientNoShowAt', 'finishedAt'], [false, 'finishedAt', 'clientNoShowAt']]) {
+    live = { status: 'done', clientNoShowAt: 'a', finishedAt: 'b' };
+    wrote.length = 0;
+    await settleNoShow('b1', happened);
+    assert.deepEqual(wrote.map(({ [field]: x, ...rest }) => [x, Object.keys(rest).filter((k) => !/^(updatedAt|write|by)/.test(k)).length]), [[GONE, 0]], 'its own mark alone');
+    assert.ok(live[left] && !live[field]);
+    await settleNoShow('b1', happened);
+    assert.equal(wrote.length, 1, 'a second press writes nothing');
+  }
+  const admin = read('app/admin.tsx');
+  assert.match(admin, /const toCheck = bookings\.filter\(noShowToCheck\);/);
+  assert.match(admin, /\{toCheck\.length > 0 && \(/, 'only when there is one');
+  assert.match(admin, /try \{ await settleNoShow\(id, happened\); \} catch \(e\) \{ actionFailed\(e\); \}/);
+  assert.doesNotMatch(admin, /status === 'done'\)\.length/, 'counted by closedAsDone');
+});
+
 test('the website sends the same event, and its server answers it for admins only', crossRepo, () => {
   const site = (p) => fs.readFileSync(path.join(SITE, p), 'utf8');
   for (const re of [/\| \{ event: 'admin_block'; uid: string; cancelBookings\?: boolean \}/, /\| \{ event: 'admin_delete' \| 'admin_unban'; uid: string \}/]) { assert.match(site('src/lib/notify.ts'), re); assert.match(read('lib/notify.ts'), re); }

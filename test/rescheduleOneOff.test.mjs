@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
-import { isOneOff, oneOffMovable, oneOffStartMs, canAskOneOffMove, oneOffOpenRequest } from '../.tsbuild/rescheduleOneOff.mjs';
+import { isOneOff, oneOffMovable, oneOffStartMs, canAskOneOffMove, oneOffOpenRequest, requestMovable, hourMovable, canOfferHour } from '../.tsbuild/rescheduleOneOff.mjs';
+import { bookingOrigin } from '../.tsbuild/bookingOrigin.mjs';
 import { setTrLang, trNow } from '../.tsbuild/trNow.mjs';
 import translations from '../.tsbuild/translations.mjs';
 
@@ -36,7 +37,36 @@ test('pending, on the way, started, done, cancelled, expired: never', () => {
   for (const status of ['pending', 'onway', 'active', 'done', 'cancelled', 'expired', '', undefined, null]) {
     assert.equal(button({ status }), false, String(status));
     assert.equal(oneOffMovable(booking({ status })), false, String(status));
-    assert.equal(box({ status }), null, String(status));
+    // Another hour the provider offered for a request is shown (below).
+    if (status !== 'pending') assert.equal(box({ status }), null, String(status));
+  }
+});
+
+// Ofek, 24.12.2026: another hour for a request she has not answered.
+test('another hour is offered for a request made to her alone, that nobody approved yet', () => {
+  const asked = (over = {}) => booking({ status: 'pending', origin: 'direct', ...over });
+  const start = new Date(2026, 11, 30, 10, 0).getTime();
+  for (const over of [{}, { origin: undefined }, { recurring: 'weekly' }, { recurring: 'monthly' }, { open: false }]) {
+    assert.equal(requestMovable(asked(over)), true, JSON.stringify(over));
+    assert.equal(canOfferHour(asked(over), NOW), true, JSON.stringify(over));
+    assert.equal(canAskOneOffMove(asked(over), NOW), false, 'the client has no button on it');
+    assert.equal(oneOffOpenRequest(asked({ ...over, reschedule: REQUEST }), NOW).key, 'q1');
+    assert.equal(canOfferHour(asked({ ...over, reschedule: REQUEST }), NOW), false, 'one offer at a time');
+  }
+  for (const over of [{ status: 'confirmed' }, { status: 'onway' }, { status: 'cancelled' }, { status: 'expired' }, { origin: 'open' }, { open: true }, { origin: 'urgent' },
+    { origin: undefined, urgent: true }, { origin: undefined, repostedFrom: 'b0' }, { urgentRequestId: 'u1' }, { seriesId: 'h1' }, { cleanerId: '' }, { clientUid: '' },
+    { startTime: '' }, { extRequest: { hours: 1 } }]) {
+    assert.equal(requestMovable(asked(over)), false, JSON.stringify(over));
+    assert.equal(canOfferHour(asked(over), NOW), false, JSON.stringify(over));
+  }
+  assert.equal(canOfferHour(asked(), start - 60000), true);
+  assert.equal(canOfferHour(asked(), start), false, 'its hour has come');
+  assert.equal(oneOffOpenRequest(asked({ reschedule: REQUEST }), start), null);
+  assert.deepEqual([requestMovable(null), canOfferHour(undefined, NOW), hourMovable(null)], [false, false, false]);
+  // Where it came from is read in the file itself, which may import nothing: as bookingOrigin reads it.
+  for (const origin of [undefined, 'direct', 'open', 'urgent', 'odd']) for (const urgent of [undefined, true]) for (const open of [undefined, true]) for (const repostedFrom of [undefined, 'b0']) {
+    const b = asked({ origin, urgent, open, repostedFrom });
+    if (open !== true) assert.equal(requestMovable(b), bookingOrigin(b) === 'direct', JSON.stringify({ origin, urgent, repostedFrom }));
   }
 });
 

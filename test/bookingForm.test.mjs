@@ -11,13 +11,10 @@ import { withSlowNotice } from '../.tsbuild/slowAnswer.mjs';
 import { within } from '../.tsbuild/within.mjs';
 import { addressGap } from '../.tsbuild/addressLine.mjs';
 import { CITY_COORDS } from '../.tsbuild/jobUtils.mjs';
-import { bookingHoldsHours, requestsOverlap } from '../.tsbuild/bookingSlot.mjs';
-import { isUrgentRequestLive } from '../.tsbuild/urgentRequest.mjs';
-import { daysAround } from '../.tsbuild/workDiary.mjs';
 import { ROOMS, roomsOf } from '../.tsbuild/rooms.mjs';
 import translations from '../.tsbuild/translations.mjs';
 import { cut } from './miniReact.mjs';
-import { loadLib } from './drawn.mjs';
+import { clashLib, fits, loadLib } from './drawn.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const home = read('app/home.tsx');
@@ -43,19 +40,19 @@ const day = '2027-01-05';
 const later_ = new Date(Date.now() + 86400000).toISOString();
 const openReq = (more = {}) => ({ clientUid: 'c', status: 'open', dateStr: day, startTime: '10:00', hours: 2, expiresAt: later_, createdAt: new Date().toISOString(), ...more });
 
-function clash({ bookings = [], urgent = [], press = 1 } = {}) {
+async function clash({ bookings = [], urgent = [], press = 1 } = {}) {
   const log = { asked: [], said: [] };
   const env = {
-    collection: (_d, c) => c, where: (f, _o, v) => [f, v], query: (c, ...w) => ({ c, w }), db: {}, logError: (_w, e) => { throw e; },
-    getDocs: async ({ c, w }) => ({ docs: (c === 'bookings' ? bookings : urgent).filter((r) => w.every(([f, v]) => r[f] === v)).map((r) => ({ id: r.id, data: () => r })) }),
-    bookingHoldsHours, isUrgentRequestLive, requestsOverlap, daysAround,
+    ...await clashLib({
+      collection: (_d, c) => c, where: (...w) => w, query: (c, ...w) => ({ c, w }),
+      getDocs: async ({ c, w }) => ({ docs: (c === 'bookings' ? bookings : urgent).filter((r) => w.every(([f, op, v]) => fits(r[f], op, v))).map((r) => ({ id: r.id, data: () => r })) }),
+    }),
     auth: { currentUser: { uid: 'c' } }, localDateStr: day, selectedDateTime: new Date(2027, 0, 5, 10, 30), hours: 2, cleaner: { name: 'שרה' },
     bookingLock: { current: true }, t: { ...translations.he }, trNow: (k, v) => String(translations.he[k]).replace('{name}', v?.name),
     Alert: { alert: (title, m, buttons) => { if (buttons) { log.asked.push(m); buttons[press].onPress(); } else log.said.push(m); } },
   };
-  const libs = cut(home, 'async function clientHeldOn(', '\n// בקשה שנגמרה', 'the guard');
   const block = cut(home, '    // The urgent requests this booking takes the place of', '\n    // ── ולידציה: בדיקת חפיפה מצד המנקה', 'the check');
-  return run(`${libs}\n return (async () => { ${block}\n return insteadOf; })();`, env).then((r) => ({ insteadOf: Array.isArray(r) ? r : null, locked: env.bookingLock.current, ...log }));
+  return run(`return (async () => { ${block}\n return insteadOf; })();`, env).then((r) => ({ insteadOf: Array.isArray(r) ? r : null, locked: env.bookingLock.current, ...log }));
 }
 
 test('only his own urgent request is in the way: asked, and it makes way for the booking', async () => {
@@ -68,11 +65,13 @@ test('only his own urgent request is in the way: asked, and it makes way for the
   const booked = { id: 'b1', clientUid: 'c', bookingDate: day, startTime: '11:00', hours: 2, status: 'confirmed', cleanerId: 'q' };
   for (const urgent of [[], [one]]) {
     const r = await clash({ bookings: [booked], urgent });
-    assert.deepEqual([r.insteadOf, r.locked, r.asked, r.said.length], [null, false, [], 1]);
+    // Which one, its day and its hours.
+    assert.deepEqual([r.insteadOf, r.locked, r.asked, r.said], [null, false, [], ['כבר יש לך ניקיון בשעות האלה: \u20665/1\u2069 \u206611:00\u2060–\u206013:00\u2069. אפשר לבחור שעה אחרת.']]);
   }
   assert.deepEqual((await clash({ urgent: [{ ...one, startTime: '14:00' }] })).insteadOf, []);
   // The post form, the urgent one and the reposts refuse the hour as they did.
-  assert.equal([...home.matchAll(/if \(await hasClashingRequest\(/g)].length, 4);
+  assert.equal([...home.matchAll(/await clashingRequests\(/g)].length, 5);
+  assert.equal([...home.matchAll(/clashText\(clash\)/g)].length, 5, 'and each says which');
 });
 
 test('his own cancel of the request is a transaction, and not of one a provider took', async () => {
@@ -212,7 +211,7 @@ test('an edit that was saved after "no connection": pressed again it is saved, a
   Object.assign(docs.new1, { cleanerId: 'p', open: false });
   assert.equal(await taken.press('15:00'), 'JOB_TAKEN');
   // His own new job is not "a cleaning at this hour already".
-  assert.match(home, /hasClashingRequest\(uid, dateStr, startStr, hours, editJob\?\.id \? \[editJob\.id, \.\.\.editsSent\.current\.map\(x => x\.id\)\] : \[\]\)/);
+  assert.match(home, /clashingRequests\(uid, dateStr, startStr, hours, editJob\?\.id \? \[editJob\.id, \.\.\.editsSent\.current\.map\(x => x\.id\)\] : \[\]\)/);
 });
 
 // ── The saved address, and the recording's seconds ──────────────────────────

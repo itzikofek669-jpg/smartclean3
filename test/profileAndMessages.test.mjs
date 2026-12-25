@@ -217,7 +217,7 @@ test('the gallery of past work is never built on a read that failed', async () =
 });
 
 // ── A press on a booking ────────────────────────────────────────────────────
-const presses = (d, uid = 'p') => load('bookingChange.ts', { 'firebase/firestore': d.store, './firebase': { db: {}, auth: { currentUser: { uid } } }, './heldReleased': heldReleased, './statusChange': { ...statusChange, SAVE_WAIT_MS: 30 }, './within': { within } });
+const presses = (d, uid = 'p') => load('bookingChange.ts', { './bookingAmount': {}, 'firebase/firestore': d.store, './firebase': { db: {}, auth: { currentUser: { uid } } }, './heldReleased': heldReleased, './statusChange': { ...statusChange, SAVE_WAIT_MS: 30 }, './within': { within } });
 
 test('a press is written once and told once; with no reception it fails, and nothing is told', async () => {
   const b = { id: 'b1', status: 'pending', cleanerId: 'p' };
@@ -241,6 +241,10 @@ test('a card that is no longer true changes nothing: called off meanwhile, or an
     'bookings/off': { status: 'cancelled', cleanerId: 'p' }, 'bookings/other': { status: 'pending', cleanerId: 'q' }, 'bookings/board': { status: 'pending', cleanerId: 'p', origin: 'open' },
   }));
   const b = { status: 'pending', cleanerId: 'p' };
+  // The client said yes to the hour she had offered a moment before: not "approved" for the first one (24.12.2026).
+  const hour = presses(database({ 'bookings/b1': { status: 'confirmed', cleanerId: 'p', bookingDate: '2026-12-31', startTime: '14:00' } }));
+  const yes = (bookingDate, startTime) => hour.changeBooking('b1', hour.toStatus({ ...b, bookingDate, startTime }, { status: 'confirmed' })).catch((e) => statusChange.notSavedText(e));
+  assert.deepEqual([await yes('2026-12-30', '10:00'), await yes('2026-12-31', '14:00')], ['stMovedOther', 'already']);
   for (const id of ['off', 'other', 'gone']) await assert.rejects(() => changeBooking(id, toStatus(b, { status: 'confirmed' })), (e) => e.name === 'BookingMovedError', id);
   // Given back by her own press: the list must not say the time to approve ran out.
   const back = { status: 'pending', open: true, cleanerId: '' };

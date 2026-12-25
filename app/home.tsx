@@ -5,7 +5,6 @@ import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
 import { ChatField } from '../lib/ChatField';
 import { ChatBlockedLine, ChatMore, useChatBlock } from '../lib/ChatSafety';
 import { blockWith } from '../lib/chatBlock';
-import { needOpenPair } from '../lib/pairBlock';
 import { useBlocks } from '../lib/useBlocks';
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -25,7 +24,6 @@ import TextInput from '../lib/DirTextInput';
 import { useAnimatedValue } from '../lib/useAnimatedValue';
 import { useNow } from '../lib/useNow';
 import { markHasBooked } from '../lib/firstBooking';
-import { takeTurn } from '../lib/crossing';
 import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../lib/rebookList';
 import { datePickStart } from '../lib/whenDatePick';
 import { urgentWaitOf, urgentWaitTitle, urgentWaitAskStands, takeUrgentWaitAsk, URGENT_WAIT_ASK_MS } from '../lib/urgentWait';
@@ -146,9 +144,10 @@ import { phonePlace } from '../lib/phonePlace';
 import { busyUntilNow, compareCleaners, compareJobs, fixPlace, holdOff, holdReach, isAvailableNow, PLACE_WAIT_MS, rotationRank } from '../lib/displayOrder';
 import { useEntry } from '../lib/useEntry';
 import { isUrgentRequestLive, releasedByMe, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, hourOfTime, urgentEditContext, urgentPushPlan, urgentAlertedAfter, urgentAlertOutcome, urgentPushQuiet, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, israelNow, urgentExpiresAt, expiryOf, slotOf, urgentBackOut } from '../lib/urgentRequest';
-import { bookingHoldsHours, canRateNow, startsLater, startDateOf, requestsOverlap, type DatedRequest } from '../lib/bookingSlot';
+import { canRateNow, startsLater, startDateOf, clashesWith } from '../lib/bookingSlot';
+import { clashText, clashingRequests, clientHeldAround, urgentOnly, type HeldRequest } from '../lib/clientClash';
 import { unansweredPast } from '../lib/bookingTabs';
-import { claimUpdate, occupiesCleanerTime, pendingSlotMissed, pendingSlotExpired, expiryUpdate, rejectionUpdate, isBoardJobOfferable, busySlotOf, heldRequests, declinedByCleaner } from '../lib/bookingActions';
+import { occupiesCleanerTime, pendingSlotMissed, pendingSlotExpired, expiryUpdate, rejectionUpdate, isBoardJobOfferable, busySlotOf, heldRequests, declinedByCleaner } from '../lib/bookingActions';
 import { daysAround, diaryBusySlots, todayYmd, type DiaryEntry } from '../lib/workDiary';
 import { myBookingsAround } from '../lib/bookingsAround';
 import { nextJob, dayWord } from '../lib/nextJob';
@@ -200,10 +199,10 @@ import { removeBookingFromCalendar, primeCalendarPermission } from '../lib/calen
 import * as ImageManipulator from 'expo-image-manipulator';
 import { useHoldToRecord } from '../lib/useHoldToRecord';
 import { logError } from '../lib/logError';
-import { pendingExtension, bookingAmount, jobTotal, termsBeforeExtension, windowWithAskedHours } from '../lib/bookingAmount';
+import { closedAsDone, pendingExtension, bookingAmount, jobTotal, termsBeforeExtension, windowWithAskedHours } from '../lib/bookingAmount';
 import { ExtensionAskSheet } from '../lib/JobExtensionUI';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
-import { hoursOver, statusLabel } from '../lib/statusPill';
+import { hoursOver, saidNoShow, statusLabel } from '../lib/statusPill';
 import { StatePill } from '../lib/StatePill';
 import { threadNames } from '../lib/sendChatLine';
 import { topInset } from '../lib/topInset';
@@ -627,86 +626,6 @@ const _geocodedCleaners = new Set<string>();
 export const JOB_NOTES_MAX_WORDS = 15;
 
 
-
-/**
- * Does this client already have a live request at the same date + start time?
- *
- * Checks BOTH collections on purpose: a slot can be taken by a posted job
- * (`bookings`) or by an urgent broadcast (`urgentRequests`). Checking only one
- * let a client post a job AND fire an urgent request for the very same hour,
- * so two cleaners could show up. Cancelled/expired/finished entries don't count.
- *
- * Returns false if the lookup itself fails — a flaky read must never block a
- * legitimate booking.
- */
-// `except`: the job or the urgent request being edited, which would otherwise clash with itself.
-/**
- * The client's own bookings and open urgent requests on a day that still hold
- * their hours, as start and length. Throws when the read fails.
- *
- * A booking holds its hours while it is live (lib/bookingSlot: not once it
- * is over, and not a pending one nobody took before its time came). An
- * urgent request only while it is open and has not lapsed: a taken one is
- * held by the booking the claim made, which ends when the job does.
- */
-async function clientHeldOn(uid: string, dateStr: string, except: string[] = []): Promise<{ startTime?: string; hours?: unknown; urgentId?: string }[]> {
-  if (!uid || !dateStr) return [];
-  const [bk, ur] = await Promise.all([
-    getDocs(query(collection(db, 'bookings'), where('clientUid', '==', uid), where('bookingDate', '==', dateStr))),
-    getDocs(query(collection(db, 'urgentRequests'), where('clientUid', '==', uid), where('dateStr', '==', dateStr))),
-  ]);
-  const now = new Date();
-  return [
-    // Nor the booking a provider has just made of the request being edited: "taken" is said of it when it is sent.
-    ...bk.docs.filter(d => !except.includes(d.id) && !except.includes(String((d.data() as any)?.urgentRequestId ?? '')) && bookingHoldsHours(d.data() as any, now)).map(d => d.data() as any),
-    // Nor the one his other phone has put in the place of the request being edited (`editChain`): it is that one he corrects.
-    ...ur.docs.filter(d => !except.includes(d.id) && !((d.data() as any)?.editChain ?? []).some((x: string) => except.includes(x)) && String((d.data() as any)?.status) === 'open' && isUrgentRequestLive(d.data() as any, now))
-      .map(d => ({ ...(d.data() as any), urgentId: d.id })),
-  ];
-}
-
-/**
- * clientHeldOn for the day before, the day and the day after (lib/workDiary
- * daysAround), each with the date it was read under: a request is stored
- * under the day it starts, so one the evening before that runs past midnight,
- * or one after midnight when this one does, was never read (review
- * 21.12.2026). The same two equality queries per day, no new index. As the
- * website's (lib/postJob clientHeldAround).
- */
-async function clientHeldAround(uid: string, dateStr: string, except?: string[]): Promise<HeldRequest[]> {
-  if (!uid || !dateStr) return [];
-  const days = await Promise.all(daysAround(dateStr).map(async date =>
-    (await clientHeldOn(uid, date, except)).map(d => ({ date, startTime: d?.startTime, hours: d?.hours, urgentId: d?.urgentId }))));
-  return days.flat();
-}
-/** `urgentId`: held by an urgent request of his that nobody has taken yet. */
-type HeldRequest = DatedRequest & { urgentId?: string };
-
-async function hasClashingRequest(uid: string, dateStr: string, startTime: string, hours: number, except?: string[]): Promise<boolean> {
-  return (await clashingRequests(uid, dateStr, startTime, hours, except)).length > 0;
-}
-
-/** The client's own that share time with these hours. */
-async function clashingRequests(uid: string, dateStr: string, startTime: string, hours: number, except?: string[]): Promise<HeldRequest[]> {
-  if (!uid || !dateStr || !startTime) return [];
-  try {
-    // Any shared time, not only the same starting minute: a client with an
-    // urgent request out for 12:00–14:00 could send another for 12:30 or
-    // 13:00, and two cleaners were sent to one home (lib/bookingSlot). And
-    // across midnight: one at 22:00 for six hours and another at 01:00 the
-    // next morning (requestsOverlap; the same day exactly as before).
-    const want: DatedRequest = { date: dateStr, startTime, hours };
-    const held = await clientHeldAround(uid, dateStr, except);
-    return held.filter(d => requestsOverlap(want, d));
-  } catch (err) {
-    // Fails open on purpose — a read that did not answer must not stop a
-    // client ordering — but not silently: without this the guard could be off
-    // for everyone and nothing would say so.
-    logError('home:hasClashingRequest', err);
-    return [];
-  }
-}
-
 // בקשה שנגמרה — פגה, בוטלה או הוחלפה במתוקנת — נמחקת, החלק הפרטי (כתובת
 // וטלפון) קודם: אחרי שהבקשה עצמה איננה, החוקים כבר לא יודעים של מי הוא. כך
 // עושים האתר וה"ניקוי" שבפרופיל; ביטול ועריכה כאן רק סימנו `cancelled` והשאירו
@@ -776,7 +695,7 @@ interface UrgentEdit {
  * His request that took the place of `id` from another phone, or from the
  * website: a corrected one lists in `editChain` the ids it has had. Out, or
  * taken already; null when there is none. An urgent request is for today or for
- * tomorrow, so it is looked for by its day, as clientHeldOn does.
+ * tomorrow, so it is looked for by its day, as lib/clientClash does.
  */
 async function urgentInPlaceOf(uid: string, id: string): Promise<{ id: string; r: any } | null> {
   const now = new Date();
@@ -943,22 +862,6 @@ async function isCleanerBusy(
     const until = new Date(s.until).getTime();
     if (isNaN(from) || isNaN(until)) return false;
     return from < wantEnd.getTime() && until > wantStart.getTime();
-  });
-}
-
-/** Does she already hold work over these hours? Her own bookings, read now. Same as holdsThatHour on the website. */
-async function holdsThatHour(uid: string, job: any): Promise<boolean> {
-  const win = bookingBusyWindow(job);
-  if (!win || !job.bookingDate) return false;
-  // The day either side too: a job tonight can run into tomorrow morning.
-  const mine = await myBookingsAround(uid, job.bookingDate);
-  return mine.some((d) => {
-    const other: any = { ...d.data(), id: d.id };
-    if (other.id === job.id || !occupiesCleanerTime(other)) return false;
-    const otherWin = bookingBusyWindow(other);
-    // With the hours she has asked that job's client to add (23.12.2026): they
-    // are held until the client answers, or she could take work inside them.
-    return !!otherWin && windowsOverlap(win, windowWithAskedHours(otherWin, other));
   });
 }
 
@@ -2385,9 +2288,10 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
       const uid = auth.currentUser?.uid || '';
       const startStr = hhmm(hour);
       // מניעת פרסום כפול — כולל בקשה דחופה קיימת לאותו תאריך+שעה
-      if (await hasClashingRequest(uid, dateStr, startStr, hours, editJob?.id ? [editJob.id, ...editsSent.current.map(x => x.id)] : [])) {
+      const clash = await clashingRequests(uid, dateStr, startStr, hours, editJob?.id ? [editJob.id, ...editsSent.current.map(x => x.id)] : []);
+      if (clash.length) {
         setBusy(false);
-        Alert.alert('', (t as any).jobDupMsg ?? 'כבר פרסמת/הזמנת ניקיון לתאריך ולשעה האלה — בחר/י שעה אחרת.');
+        Alert.alert('', clashText(clash));
         return;
       }
       let clientName = auth.currentUser?.displayName || 'לקוח';   // stored so for no name; lib/docShape reads it as none
@@ -3536,7 +3440,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     bookingLock.current = true;
 
     // ── ולידציה: ללקוח אין כבר ניקיון בשעות האלה ─────────────────────────
-    // אותו שומר של "ניקיון בזמן שלך" ושל ניקוי דחוף (hasClashingRequest). קודם
+    // אותו שומר של "ניקיון בזמן שלך" ושל ניקוי דחוף (lib/clientClash). קודם
     // הייתה כאן בדיקה משלה: היא לא ראתה בקשה דחופה פתוחה — אפשר היה להזמין
     // נותן שירות ישירות על שעות של בקשה דחופה שכבר בחוץ — היא ספרה גם הזמנה
     // שפגה או שאף אחד לא ענה עליה עד שעברה שעתה, וההודעה שלה האשימה את נותן
@@ -3545,9 +3449,9 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       const pad = (n: number) => String(n).padStart(2, '0');
       const myStart = `${pad(selectedDateTime.getHours())}:${pad(selectedDateTime.getMinutes())}`;
       const clash = await clashingRequests(auth.currentUser?.uid || '', localDateStr, myStart, hours);
-      if (clash.some(d => !d.urgentId)) {
+      if (clash.length && !urgentOnly(clash)) {
         bookingLock.current = false;
-        return Alert.alert('' + t.overlapTitle, (t as any).jobDupMsg ?? 'כבר יש לך ניקיון שהוזמן לשעות האלה — בחר/י שעות אחרות.');
+        return Alert.alert('' + t.overlapTitle, clashText(clash));
       }
       // Only his own urgent request, which nobody has taken: choosing a provider
       // himself is the way out it was told to offer, so this booking takes its
@@ -3558,7 +3462,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
           { text: t.confirmBtnText, onPress: () => answer(true) },
         ], { cancelable: true, onDismiss: () => answer(false) }));
         if (!yes) { bookingLock.current = false; return; }
-        insteadOf = [...new Set(clash.map(d => d.urgentId!))];
+        insteadOf = clash.map(d => d.id);
       }
     }
 
@@ -4287,13 +4191,13 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               if (!myDay || myDay.day !== pickedDay || bookWindow?.allBusy) return null;
               const pad = (n: number) => String(n).padStart(2, '0');
               const start = `${pad(Math.floor(startHour))}:${startHour % 1 ? '30' : '00'}`;
-              const clash = myDay.held.filter(d => requestsOverlap({ date: pickedDay, startTime: start, hours }, d));
+              const clash = clashesWith({ date: pickedDay, startTime: start, hours }, myDay.held);
               if (!clash.length) return null;
               // His urgent request alone does not stop him: this booking takes its place.
-              const swap = clash.every(d => d.urgentId);
+              const swap = urgentOnly(clash);
               return (
                 <T style={{ fontSize: 12.5, color: swap ? '#92400E' : '#DC2626', fontWeight: '700', textAlign: 'right', marginTop: 6 }}>
-                  {swap ? trNow('urgentSwapAsk', { name: cleaner?.name }) : (t as any).jobDupMsg ?? 'כבר פרסמת/הזמנת ניקיון לתאריך ולשעה האלה — בחר/י שעה אחרת.'}
+                  {swap ? trNow('urgentSwapAsk', { name: cleaner?.name }) : clashText(clash)}
                 </T>
               );
             })()}
@@ -5080,7 +4984,7 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
                     <View style={{ flexDirection: row, flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                       <T style={{ fontSize: 16, fontWeight: '900', color: C.textDark, flexGrow: 1, flexShrink: 1, flexBasis: 100, textAlign: align }}>{b.cleanerName || t.cleanerLabel}</T>
                       <View style={{ flexDirection: row, alignItems: 'center', gap: 8 }}>
-                        <StatePill status={b.status} words={hoursOver(b, now) ? settleWords(trLang()).over : statusLabel(b.status, t)} said={hoursOver(b, now)} />
+                        <StatePill status={saidNoShow(b) ? 'noshow' : b.status} words={saidNoShow(b) ? settleWords(trLang()).didNotHappen : hoursOver(b, now) ? settleWords(trLang()).over : statusLabel(b.status, t)} said={hoursOver(b, now)} />
                         {/* "Remove from the list", in the ordinary colours: in red it said "delete" about
                             a cleaning still ahead, which stayed booked (24.12.2026). */}
                         <TouchableOpacity
@@ -6163,11 +6067,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // (lib/urgentWait takeUrgentWaitAsk — once), reads the request again, and
   // opens the window on its turn in the queue (useWindowQueue, 'urgentWait').
   // State, not a ref: the queue has to see it.
-  const [urgentAsk, setUrgentAsk] = useState<{ at: number; read: boolean } | null>(null);
+  // `id`: the request whose row it was; '' is the nearest.
+  const [urgentAsk, setUrgentAsk] = useState<{ at: number; id: string; read: boolean } | null>(null);
   useFocusEffect(useCallback(() => {
-    const at = takeUrgentWaitAsk(Date.now());
+    const ask = takeUrgentWaitAsk(Date.now());
     // A visitor ('/') has no request out.
-    if (at && !visitor) setUrgentAsk({ at, read: false });
+    if (ask && !visitor) setUrgentAsk({ ...ask, read: false });
   }, [visitor]));
   // The two pushes about a request nobody has taken (lib/urgentNews, 24.12.2026):
   // near its hour the waiting card opens and says what can still be done; past
@@ -6181,7 +6086,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       const news = takeUrgentNews(Date.now());
       if (!news) return;
       cameForElse.current = true;
-      if (news === 'wait') { setUrgentStill(true); setUrgentAsk({ at: Date.now(), read: false }); }
+      if (news === 'wait') { setUrgentStill(true); setUrgentAsk({ at: Date.now(), id: '', read: false }); }
       else { setUrgentEnded(true); flatListRef.current?.scrollToOffset({ offset: 0, animated: true }); }
     };
     take();
@@ -6385,31 +6290,39 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   };
 
   // The client's request that is out, read from the server: of his own still
-  // `open`, the one its row in his bookings picks too (lib/urgentWait,
-  // 23.12.2026) — live, and the newest of several. Null when none is. Read
-  // when this screen mounts, and again when that row asks for the window.
-  const readUrgentWait = (uid: string) =>
+  // `open`, by the condition of their rows in his bookings (lib/urgentWait,
+  // 23.12.2026) — live, and the nearest hour of several, or the one asked for
+  // (`id`). Null when none is.
+  const readUrgentWait = (uid: string, id = '') =>
     getDocs(query(collection(db, 'urgentRequests'), where('clientUid', '==', uid), where('status', '==', 'open')))
-      .then(snap => urgentWaitOf(snap.docs.map(d => ({ ...shapeJob(d.data() as any), id: d.id })), new Date()));
+      .then(snap => urgentWaitOf(snap.docs.map(d => ({ ...shapeJob(d.data() as any), id: d.id })), new Date(), id));
   // בקשה שנשלחה לפני שהאפליקציה נסגרה עדיין פתוחה — והמסך שכח אותה: בלי כרטיס
   // המתנה, בלי ✏️ ובלי ביטול, בזמן שהיא ממשיכה לחכות לנותן שירות וחוסמת את
   // השעות שלה לכל בקשה אחרת. כאן היא חוזרת למסך.
+  // He may have several (Ofek, 24.12.2026): this screen shows the nearest hour.
+  // So it is read again when the urgent window closes, on another of them or with
+  // a new one just sent, and when the one shown is over.
+  const urgentWasOpen = useRef(false);
   useEffect(() => {
-    if (myRole !== 'client') return;
+    const closed = urgentWasOpen.current && !urgentOpen;
+    urgentWasOpen.current = urgentOpen;
+    if (myRole !== 'client' || urgentOpen || (urgentWaiting && !closed)) return;
     const uid = auth.currentUser?.uid;
     if (!uid) return;
     let alive = true;
     readUrgentWait(uid)
       .then(live => {
-        if (!alive || urgentUnsubRef.current || urgentSendingNow.current) return;   // one being sent, or sent meanwhile
-        if (!live) return;
+        // One being sent, or an ✏️ sent with no answer yet: that one comes first.
+        if (!alive || !live || urgentSendingNow.current || urgentEdit.current) return;
+        if (urgentUnsubRef.current && lastUrgentRef.current?.id === live.id) return;
+        setUrgentEnded(false);
         setUrgentRequestId(live.id);
         setUrgentWaiting(true);
         watchUrgentRequest(live.id);
       })
       .catch(err => logError('home:urgentRestore', err));
     return () => { alive = false; };
-  }, [myRole]);
+  }, [myRole, urgentOpen, urgentWaiting]);
 
   // The bookings' row asked for the urgent window (urgentAsk above): the same
   // read again first, so that what opens is the request as it is now. This
@@ -6429,8 +6342,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     const at = urgentAsk.at;
     let alive = true;
     // Only the ask this read was made for: `read`, or let go.
-    const settle = (stands: boolean) => setUrgentAsk(a => (a?.at !== at ? a : stands ? { at, read: true } : null));
-    readUrgentWait(uid)
+    const settle = (stands: boolean) => setUrgentAsk(a => (a?.at !== at ? a : stands ? { ...a, read: true } : null));
+    readUrgentWait(uid, urgentAsk.id)
       .then(live => {
         if (!alive) return;
         if (urgentSendingNow.current || urgentSheetOpen.current || !live) { settle(false); return; }
@@ -6649,9 +6562,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       }
 
       // מניעת בקשה דחופה כפולה — כולל עבודה שכבר פורסמה לאותו תאריך+שעה
-      if (await hasClashingRequest(uid, dateStr, `${hh}:${mm}`, urgentHours, edit ? [edit.id, edit.newId] : [])) {
+      const clash = await clashingRequests(uid, dateStr, `${hh}:${mm}`, urgentHours, edit ? [edit.id, edit.newId] : []);
+      if (clash.length) {
         urgentSendingNow.current = false; setUrgentSending(false);
-        if (!noNews()) Alert.alert('', (t as any).jobDupMsg ?? 'כבר פרסמת/הזמנת ניקיון לתאריך ולשעה האלה — בחר/י שעה אחרת.');
+        if (!noNews()) Alert.alert('', clashText(clash));
         return;
       }
 
@@ -6867,6 +6781,23 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // ע"י החוקים, ובלי onError הדחייה הזאת בלתי נראית.
       watchUrgentRequest(id);
     } catch (err) { logError('home:urgentIsOut', err); }
+  };
+
+  // Another one, for other hours (Ofek, 24.12.2026: as many as he wants). The one
+  // that is out stays as it is, on its row in his bookings; this screen lets go
+  // of it, and shows the nearest again when the window closes.
+  const anotherUrgent = () => {
+    if (urgentEditBusy.current) return;
+    urgentUnsubRef.current?.(); urgentUnsubRef.current = null;
+    if (urgentExpiryTimer.current) { clearTimeout(urgentExpiryTimer.current); urgentExpiryTimer.current = null; }
+    urgentEdit.current = null;
+    setUrgentStill(false);
+    setUrgentWaiting(false);
+    setUrgentRequestId(null);
+    // The empty form, as it opens with no request out.
+    urgentTimeDefaults(); resetUrgentChoices(); setUrgentServiceDropOpen(false);
+    setUrgentPhotos([]); setUrgentNotes('');
+    setUrgentAddress((urgentSavedAddresses.find(a => a.isPrimary) || urgentSavedAddresses[0])?.address ?? '');
   };
 
   // ✏️ עריכה: הבקשה נשלחה ואף נותן שירות עוד לא לקח אותה — הטופס נפתח עם מה
@@ -7092,6 +7023,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // out again): said in a box of its own, not in this grey line (Ofek, 16.12.2026).
   const cancelledBack = cancelledKind === 'reposted';
   const cancelledBackEntry = cancelledPopup ? boardBack[cancelledPopup.id] : undefined;
+  // A regular cleaning taken off the board and ended before its first visit: it is
+  // back there whole, so there is nothing to post a visit at a time (24.12.2026).
+  const seriesBack = Array.isArray(cancelledPopup?.seriesGroup) && cancelledPopup.seriesGroup.some((v: any) => !!boardBack[v.id]);
   const cancelledUrgentOut = cancelledBack && !!cancelledReqId && cancelledOut === true;
   const canCancelPosting = cancelledBack && (!!cancelledBackEntry?.open || cancelledUrgentOut);
   // The management called it off, not the provider (24.12.2026): said so.
@@ -7242,14 +7176,17 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     let posted = 0;
     let failed = 0;
     try {
-      for (const v0 of g.seriesGroup) {
+      // By date: the first visit is the one the server puts back, with all of them in it.
+      for (const v0 of [...g.seriesGroup].sort((a: any, b: any) => String(a.bookingDate).localeCompare(String(b.bookingDate)))) {
         const when = new Date(`${v0.bookingDate || ''}T${v0.startTime || ''}`);
         if (isNaN(when.getTime()) || when.getTime() <= Date.now()) continue;
-        if (await hasClashingRequest(uid, String(v0.bookingDate), String(v0.startTime), Number(v0.hours) || 2, [repostCopyId(String(v0.id))])) continue;
+        if ((await clashingRequests(uid, String(v0.bookingDate), String(v0.startTime), Number(v0.hours) || 2, [repostCopyId(String(v0.id))])).length) continue;
         try {
           const v = v0.address ? v0 : { ...v0, ...(await readBookingDetails(v0.id)) };
           // Put back by the server already: nothing to post. By the press before this one: posted.
           if (await writeRepost(v, uid) !== 'server') posted++;
+          // Back whole, a moment ago: none of its visits is posted beside it.
+          else if (v0.seriesCancelAll === true) break;
         } catch (err) {
           failed++;
           logError('home:repostSeries', err);
@@ -7303,8 +7240,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       }
       // Not his own copy of this very job: up by the press before this one, whose
       // answer never came, it was read as another cleaning at that hour (24.12.2026).
-      if (await hasClashingRequest(uid, dateStr, startTime, Number(b?.hours) || 2, [repostCopyId(String(b?.id))])) {
-        Alert.alert('', (t as any).jobDupMsg ?? 'כבר פרסמת/הזמנת ניקיון לתאריך ולשעה האלה — בחר/י שעה אחרת.');
+      const clash = await clashingRequests(uid, dateStr, startTime, Number(b?.hours) || 2, [repostCopyId(String(b?.id))]);
+      if (clash.length) {
+        Alert.alert('', clashText(clash));
         return;
       }
       // Written at the id the server's copy has (lib/repostCopy): its copy
@@ -8043,8 +7981,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             const live = all.filter(b => occupiesCleanerTime(b));
             const busy = live
               // With the hours she has asked that job's client to add (23.12.2026):
-              // taking a job inside them is refused (holdsThatHour), so the board
-              // does not offer her one. As the website's board. On this screen
+              // taking a job inside them is refused (profile.tsx approveBooking), so
+              // the board does not offer her one. As the website's board. On this screen
               // only — what is published (toSlots below) is the agreed hours.
               .map(b => { const w = bookingBusyWindow(b); return w && windowWithAskedHours(w, b); })
               .filter((w): w is { date: string; s: number; e: number } => !!w);
@@ -8088,14 +8026,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               setNewBookingFlash(true);
               setTimeout(() => setNewBookingFlash(false), 6000);
               // פופ-אפ באפליקציה: הזמנה חדשה (ללא תלות בהתראות פוש)
-              // עבודה שאני עצמי בדיוק תפסתי אינה "הזמנה חדשה שהגיעה". היא
-              // נכנסת ל-pending ברגע התפיסה, ולכן הפופ-אפ קפץ מיד אחרי הלחיצה
-              // עם ההזמנה שהמנקה זה עתה לקחה.
               // Only what a client sent her. A claim she made on the website, or the
               // next visit of a recurring job her own "finish" created, is not news.
               const newest = [...pendingDocs]
-                .filter(b => !claimedByMeRef.current.has(b.id)
-                  && bookingOrigin(b) === 'direct' && b.source !== 'auto_recurring')
+                .filter(b => bookingOrigin(b) === 'direct' && b.source !== 'auto_recurring')
                 .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
               if (newest) {
                 setNewBookingId(newest.id);
@@ -8145,7 +8079,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         );
         setPendingCleanerIds(pendingIds);
         // Show rebook card for any past done booking (most recent)
-        const lastDone = bks.find((b: any) => b.status === 'done');
+        const lastDone = bks.find((b: any) => closedAsDone(b));
         if (lastDone) setRebookAlert(lastDone);
       }).catch(err => {
         logError('home:myBookings', err);
@@ -8430,97 +8364,20 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     } });
   };
   const claimingRef = useRef(false);
-  // עבודות שהמנקה תפסה בריצה הזו — לא להקפיץ עליהן "הזמנה חדשה".
-  const claimedByMeRef = useRef<Set<string>>(new Set());
-  // בתור אחד עם האישורים (lib/crossing): שתי פעולות צמודות לא יבדקו שתיהן לפני שאחת נכתבה.
-  const claimJob = async (job: any) => {
+  /**
+   * "קח את העבודה": the approval sheet in the profile, for an urgent request and for a
+   * job off the board alike (Ofek, 24.12.2026). Nothing is taken until she says yes there.
+   */
+  const claimJob = (job: any) => {
     if (claimingRef.current) return;
     if (job._bot) {
       Alert.alert('', (t as any).botJobMsg ?? 'זו עבודת דמה להדגמה — עבודות אמיתיות יופיעו כאן מלקוחות באזור שלך.');
       return;
     }
-    if (job._kind === 'urgent') {
-      // בקשה דחופה — עוברים לזרימת הקבלה הקיימת בפרופיל
-      router.push({ pathname: '/profile', params: { tab: 'urgent', acceptReqId: job.id } });
-      return;
-    }
+    // Two presses in a row open one sheet, not two.
     claimingRef.current = true;
-    try { await takeTurn(() => claimJobNow(job)); } finally { claimingRef.current = false; }
-  };
-  const claimJobNow = async (job: any) => {
-    try {
-      const uid = auth.currentUser?.uid || '';
-      const ref = doc(db, 'bookings', job.id);
-      // The job as the server has it; null: not his to read, another provider holds it.
-      const live = (): Promise<any> => within(SAVE_WAIT_MS, getDocFromServer(ref)).then(x => x.data() ?? null, goneIfRefused);
-      // Sent by a press before this one, and no answer came (24.12.2026). Taken by
-      // it, its own hours are his published busy ones by now: "you have a job then".
-      const isHis = (d: any) => !!uid && d?.cleanerId === uid;
-      let won = claimedByMeRef.current.has(job.id) && isHis(await live());
-      // הלוח כבר מסתיר עבודות חופפות, אבל זה תצלום רגעי — כרטיס ישן עדיין ניתן
-      // ללחיצה, ולכן הפעולה עצמה חייבת לבדוק שהמנקה באמת פנוי.
-      // וגם ההזמנות שלה עצמה, נקראות עכשיו: השעות המפורסמות יכולות לפגר אחרי
-      // עבודה שלקחה לפני רגע (סימולציה, 20.12.2026).
-      if (!won && (await isCleanerBusy(uid, String(job.bookingDate || ''), String(job.startTime || ''), Number(job.hours) || 2)
-        || await within(SAVE_WAIT_MS, holdsThatHour(uid, job)))) {
-        Alert.alert('', (t as any).alreadyBookedThenMsg ?? 'כבר יש לך עבודה בשעה הזו — לא ניתן לקחת שתיים חופפות');
-        return;
-      }
-      let myName = auth.currentUser?.displayName || 'נותן שירות';
-      try { const d = await getDoc(doc(db, 'users', uid)); if (d.exists() && d.data()?.name) myName = d.data()!.name; } catch (_) {}
-      // תפיסה אטומית — טרנזקציה מבטיחה שרק מנקה אחד יזכה גם אם שניים לוחצים
-      // בו-זמנית (getDoc ואז updateDoc זה racy; טרנזקציה לא)
-      if (!won) try {
-        won = await within(SAVE_WAIT_MS, runTransaction(db, async (tx) => {
-          const cur = await tx.get(ref);
-          const d: any = cur.data();
-          // His already: this very press was saved and its answer was lost, so the
-          // transaction ran again — and he was told somebody else took it.
-          if (cur.exists() && d?.cleanerId === uid) return true;
-          if (!cur.exists() || d?.cleanerId || d?.status !== 'pending') return false;
-          // וגם: שהעבודה עוד לפנינו. הלוח מסנן עבודות שזמנן עבר, אבל זה תצלום
-          // רגעי — כרטיס שנפתח ב-08:55 עדיין ניתן ללחיצה ב-09:01, והתפיסה
-          // הצליחה. אותו נימוק בדיוק שכתוב מעל בדיקת החפיפה, שלא הוחל על הזמן.
-          // ונאמר כמו שהוא, ולא "נתפסה על ידי אחר" (24.12.2026).
-          if (!isBoardJobOfferable(d)) throw new Error('JOB_PAST');
-          await needOpenPair(tx, uid, String(d.clientUid ?? ''));
-          // נשאר pending: התפיסה מורידה מהלוח, האישור הוא צעד נפרד.
-          // קודם זה קפץ ישר ל-confirmed, ולכן מסך האישור — עם הכתובת, הצ'אט
-          // ושני הכפתורים — לא נפתח אף פעם למסלול הזה. ראה lib/bookingActions.
-          claimedByMeRef.current.add(job.id);
-          tx.update(ref, claimUpdate(uid, myName, d) as any);   // Firestore's update() wants an index signature
-          return true;
-        }));
-      } catch (err) {
-        // Not "someone beat you to it". A transaction that throws on a bad
-        // connection was reported as the job having been taken, so a cleaner on
-        // a weak signal was told to give up on a job that is still open. Only
-        // the check inside the transaction knows it was taken.
-        // …and a refusal is that too: once another cleaner holds the job, the
-        // rules no longer let this one read it, so the transaction's own read
-        // is denied before its check can run. That is "taken", not an error —
-        // unless it is his: the same claim sent twice on a bad line. Still free:
-        // a real refusal.
-        if ((err as any)?.code !== 'permission-denied') throw err;
-        const now = await live();
-        won = isHis(now);
-        if (!won && now && !now.cleanerId && now.status === 'pending') throw err;
-      }
-      if (!won) {
-        Alert.alert('', (t as any).jobTakenMsg ?? 'העבודה כבר נתפסה על ידי נותן שירות אחר');
-        return;
-      }
-      // אין התראה ללקוח על הלקיחה (אופק, 12.12.2026): זה רק עיון, כמה נותני
-      // שירות יכולים לקחת ולהחזיר, והלקוח קיבל פוש על כל אחד. הוא שומע כשמאשרים.
-      Alert.alert('', (t as any).jobClaimedOk ?? 'תפסת את העבודה! נפתח צ\'אט עם הלקוח');
-      openClientChat(job.clientUid, job.clientName);
-    } catch (err: any) {
-      if (err?.message === 'JOB_PAST') { Alert.alert('', (t as any).urgentPastMsg); return; }
-      if (err?.name === 'PairBlockedError') { Alert.alert('', trNow('boardBlockedPair')); return; }
-      logError('home:claimJob', err);
-      const why = notSavedText(err);
-      Alert.alert(why ? '' : t.error, why ? trNow(why) : (t as any).jobClaimError ?? 'שגיאה בתפיסת העבודה — נסה שוב');
-    }
+    setTimeout(() => { claimingRef.current = false; }, 1000);
+    router.push({ pathname: '/profile', params: job._kind === 'urgent' ? { tab: 'urgent', acceptReqId: job.id } : { takeJobId: job.id } });
   };
 
   // ── מי שהטלפון שלו/ה לא יצלצל — נותן/ת שירות או לקוח/ה ──────────────────────
@@ -10462,10 +10319,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                     {(t as any).urgentLegend ?? 'הזמנות במסגרת סגולה הן הזמנות דחופות מהיום למחר באזור שלך'}
                   </T>
                   <T style={{ fontSize: 14, fontWeight: '800', color: C.blue, textAlign: 'center', lineHeight: 22 }}>
-                    {(t as any).boardLegendRegular ?? 'ניקיונות בלי מסגרת הם הזמנות שלקוחות פרסמו מראש לתאריך שבחרו — מי שלוחץ ראשון "קח את העבודה" מקבל אותן, ומאשר בצ\'אט עם הלקוח'}
+                    {trNow('boardLegendRegular')}
                   </T>
                   {/* What a board job card says since 21.12.2026: its rooms, and the
-                      tag of a regular cleaning — taken, then approved once, it books
+                      tag of a regular cleaning — taken once, it books
                       every visit (lib/recurringSeries). Plain text colour: these are
                       not one of the three kinds the coloured lines name. */}
                   <T style={{ fontSize: 14, fontWeight: '800', color: C.textDark, textAlign: 'center', lineHeight: 22 }}>
@@ -10903,9 +10760,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 dates={[...cancelledPopup.seriesGroup].map((v: any) => String(v.bookingDate)).sort()}
                 clashes={new Set(cancelledPopup.seriesGroup.map((v: any) => String(v.bookingDate)))}
               />
-              <T style={{ fontSize: 14, color: C.textDark, lineHeight: 21 * textScale, textAlign: 'right' }}>{trNow(cancelledPopup.seriesGroup.some((v: any) => v.seriesCancelAll === true) ? 'serEndedGoneSub' : 'serGoneSub')}</T>
+              <T style={{ fontSize: 14, color: C.textDark, lineHeight: 21 * textScale, textAlign: 'right' }}>{trNow(seriesBack ? 'serBackOnBoard' : cancelledPopup.seriesGroup.some((v: any) => v.seriesCancelAll === true) ? 'serEndedGoneSub' : 'serGoneSub')}</T>
             </View>
-            {!blocked && cancelledPopup.seriesGroup.some((v: any) => new Date(`${v.bookingDate || ''}T${v.startTime || ''}`).getTime() > Date.now()) && (
+            {!blocked && !seriesBack && cancelledPopup.seriesGroup.some((v: any) => new Date(`${v.bookingDate || ''}T${v.startTime || ''}`).getTime() > Date.now()) && (
               <TouchableOpacity
                 style={{ ...BTN, backgroundColor: reposting ? '#94A3B8' : C.blue, width: '100%' }}
                 disabled={reposting}
@@ -11010,7 +10867,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             {/* An urgent request that is out again: its waiting card, on its turn after this window. */}
             {cancelledUrgentOut && !blocked && (
               <TouchableOpacity style={{ ...BTN, backgroundColor: C.blue, width: '100%' }}
-                onPress={() => { closeCancelledPopup(); setUrgentAsk({ at: Date.now(), read: false }); }}>
+                onPress={() => { closeCancelledPopup(); setUrgentAsk({ at: Date.now(), id: cancelledReqId, read: false }); }}>
                 <T style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>{trNow('urgentMyRequest')}</T>
               </TouchableOpacity>
             )}
@@ -11108,6 +10965,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             {urgentWaiting && !urgentEditing && (
               <View style={{ backgroundColor: C.white, borderRadius: 20, padding: 28, alignItems: 'center', gap: 14, borderWidth: 2, borderColor: '#7C3AED' }}>
                 <T style={{ fontSize: 18, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>{(t as any).urgentPendingMsg ?? 'הבקשה ממתינה לאישור נותן שירות'}</T>
+                {/* Which one: there may be several. */}
+                <T style={{ fontSize: 14, fontWeight: '700', color: C.textSub, textAlign: 'center' }}>{urgentWaitName}</T>
                 {/* Opened by the push that nobody has taken it yet. */}
                 {urgentStill && (
                   <T style={{ fontSize: 14, fontWeight: '700', lineHeight: 21, color: C.textDark, textAlign: 'center' }}>{trNow('urgentStillNobody')}</T>
@@ -11138,6 +10997,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                     <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 14, fontWeight: '800', color: '#EF4444', textAlign: 'center' }}>{t.urgentCancelBtn}</T>
                   </TouchableOpacity>
                 </View>
+                <TouchableOpacity accessibilityRole="button" onPress={anotherUrgent} hitSlop={{ top: 8, bottom: 8, left: 12, right: 12 }}>
+                  <T style={{ fontSize: 14, fontWeight: '700', color: '#6D28D9', textAlign: 'center' }}>+ {trNow('urgentAnother')}</T>
+                </TouchableOpacity>
               </View>
             )}
 

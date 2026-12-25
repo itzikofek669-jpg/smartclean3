@@ -10,8 +10,9 @@ import assert from 'node:assert/strict';
 import {
   agreedTotal, bookingAmount, pendingExtension, lastExtensionAnswer, sameExtension,
   extensionRoom, extensionOptions, canAskForExtension, extensionTotal, extensionRequestOf,
-  extensionApproval, extensionDecline, termsBeforeExtension, EXTENSION_MAX_HOURS, countsAsDoneWork,
+  extensionApproval, extensionDecline, termsBeforeExtension, EXTENSION_MAX_HOURS, closedAsDone, countsAsDoneWork, didNotHappen, noShowToCheck,
   windowWithAskedHours, jobTotal } from '../.tsbuild/bookingAmount.mjs';
+import { endedWith, onePerEnding } from '../.tsbuild/recurringSeries.mjs';
 
 // 24.12.2026: ₪79.9 for three hours was shown, and written, as ₪239.70000000000002.
 test('what a form shows and writes: whole shekels', () => {
@@ -215,4 +216,30 @@ test('only work that happened counts as done work', () => {
   assert.equal(countsAsDoneWork({ status: 'pending', bookingDate: '2026-11-20' }, today), false);
   assert.equal(countsAsDoneWork({ status: 'cancelled', bookingDate: '2026-11-20' }, today), false);
   assert.equal(countsAsDoneWork(null, today), false);
+});
+
+// 24.12.2026: what the client says never took place was work done, income and a job of her level.
+test('a cleaning the client says never took place is not work done, until she closed it herself', () => {
+  const today = '2026-11-22';
+  const said = { bookingDate: '2026-11-20', clientNoShowAt: '2026-11-20T15:00:00.000Z' };
+  for (const status of ['confirmed', 'onway', 'active', 'done']) {
+    assert.equal(countsAsDoneWork({ ...said, status }, today), false, status);
+    assert.equal(didNotHappen({ ...said, status }), true, status);
+  }
+  // Closed by the client's phone: `autoClosed`, and no `finishedAt`.
+  assert.equal(countsAsDoneWork({ ...said, status: 'done', autoClosed: true }, today), false);
+  assert.deepEqual([closedAsDone({ ...said, status: 'done' }), closedAsDone({ status: 'done' }), closedAsDone({ status: 'confirmed' }), closedAsDone(null)], [false, true, false, false]);
+  const both = { ...said, status: 'done', finishedAt: '2026-11-20T16:00:00.000Z' };
+  assert.deepEqual([countsAsDoneWork(both, today), closedAsDone(both), didNotHappen(both), noShowToCheck(both)], [true, true, false, true]);
+  assert.deepEqual([noShowToCheck(said), noShowToCheck({ finishedAt: 'x' }), noShowToCheck(null), didNotHappen(null)], [false, false, false, false]);
+});
+
+// 24.12.2026: ending one weekly job counted as nine cancellations of hers.
+test('a regular cleaning she ended is one cancellation; visits she picked, and what others called off, stay one each', () => {
+  const off = (id, o = {}) => ({ id, status: 'cancelled', cancelledBy: 'cleaner', seriesId: 's1', seriesCancel: 'k1', seriesCancelAll: true, ...o });
+  assert.equal(endedWith(off('a')), 's1|k1');
+  for (const o of [{ status: 'confirmed' }, { cancelledBy: 'client' }, { cancelledBy: 'admin' }, { seriesCancelAll: undefined }, { seriesCancelAll: 'true' }, { seriesId: '' }, { seriesCancel: undefined }]) assert.equal(endedWith(off('a', o)), '', JSON.stringify(o));
+  assert.equal(endedWith(null), '');
+  const list = [{ id: 'x', status: 'done' }, off('a'), off('b'), off('c'), off('d', { seriesId: 's2' }), off('e', { seriesCancelAll: undefined, seriesCancel: 'k0' }), off('f', { cancelledBy: 'client' }), off('g', { cancelledBy: 'client' })];
+  assert.deepEqual(onePerEnding(list).map((b) => b.id), ['x', 'a', 'd', 'e', 'f', 'g']);
 });

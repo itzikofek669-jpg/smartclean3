@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import translations from '../.tsbuild/translations.mjs';
-import { bookingAmount, countsAsDoneWork } from '../.tsbuild/bookingAmount.mjs';
+import { bookingAmount, closedAsDone, countsAsDoneWork, didNotHappen } from '../.tsbuild/bookingAmount.mjs';
 import { settleWords } from '../.tsbuild/settleWords.mjs';
 import { botDate } from '../.tsbuild/supportBotI18n.mjs';
 import { cut } from './miniReact.mjs';
@@ -68,7 +68,7 @@ test('support: a provider hears her own jobs from her side', async () => {
 // ── What the Hebrew assistant answers, and what it promises (24.12.2026). The
 // website's is asked the same (A-M-Clean test/supportBot.test.mjs).
 const support = fs.readFileSync(new URL('../app/support.tsx', import.meta.url), 'utf8');
-const answer = screenPart(cut(support, 'const HEB_FINALS', '// ─── Typing indicator', 'the Hebrew assistant'), 'getBotResponse', { bookingAmount, countsAsDoneWork, settleWords, botDate, ...statement });
+const answer = screenPart(cut(support, 'const HEB_FINALS', '// ─── Typing indicator', 'the Hebrew assistant'), 'getBotResponse', { bookingAmount, closedAsDone, countsAsDoneWork, didNotHappen, settleWords, botDate, ...statement });
 const bot = (text, role, more = {}) => answer(text, { userName: 'יוסי', role, activeBooking: null, allBookings: [], ...more }).text;
 const ONE = { id: 'b1', status: 'confirmed', cleanerName: 'דנה', bookingDate: '2026-12-29', startTime: '10:00', hours: 3, total: 240, payment: 'bit', address: 'הרצל 5' };
 const GREETING = /שמחים שפנית/;
@@ -85,6 +85,11 @@ const WORK = [
 test('a provider\'s earnings: the work her profile counts, a job of yesterday nobody closed too', () => {
   assert.match(bot('כמה הרווחתי?', 'cleaner', { allBookings: WORK }), /₪400/);
   assert.match(bot('ההזמנות שלי', 'cleaner', { allBookings: WORK }), /מאושרות: 1\n(?:.*\n)*?.*(?:בוצעו|הושלמו|שבוצעו): 2/);
+  // One the client says never took place changes nothing, whatever state it was left in.
+  for (const status of ['done', 'confirmed']) for (const q of ['כמה הרווחתי?', 'ההזמנות שלי']) {
+    const said = [...WORK, { id: 'n', status, bookingDate: DAY(-1), total: 300, clientNoShowAt: 'x' }];
+    assert.equal(bot(q, 'cleaner', { allBookings: said }), bot(q, 'cleaner', { allBookings: WORK }), `${status} ${q}`);
+  }
 });
 
 test('a question beside a hello or a thanks is answered; a hello or a thanks by itself is not a question', () => {

@@ -225,8 +225,6 @@ test("every check of her own hours in the app reads the day either side", () => 
     assert.match(src, /myBookingsAround\(/, `${rel} does not read through myBookingsAround`);
   }
   const home = read(path.join(APP, 'app/home.tsx'));
-  const holdsFn = home.slice(home.indexOf('async function holdsThatHour('), home.indexOf('async function holdsThatHour(') + 900);
-  assert.match(holdsFn, /myBookingsAround\(uid, job\.bookingDate\)/);
   // The urgent full-screen window: a job of another day is placed on its own date.
   assert.match(home, /myBookingsAround\(uid, req\.dateStr\)/);
   assert.match(home, /if \(b\.bookingDate !== req\.dateStr\) \{[\s\S]{0,200}bs\.setFullYear\(by, bmo - 1, bd\);/);
@@ -241,15 +239,11 @@ test("every check of her own hours in the app reads the day either side", () => 
 });
 
 test('every take and every approval in the app counts the hours she asked for (23.12.2026)', () => {
-  // The board ("קח עבודה"), the approval screen — which an urgent request is
-  // taken through as well — and the approval from the chat.
-  const home = read(path.join(APP, 'app/home.tsx'));
-  const holdsFn = home.slice(home.indexOf('async function holdsThatHour('), home.indexOf('async function holdsThatHour(') + 900);
-  assert.match(holdsFn, /return !!otherWin && windowsOverlap\(win, windowWithAskedHours\(otherWin, other\)\);/);
-  assert.match(home, /\|\| await within\(SAVE_WAIT_MS, holdsThatHour\(uid, job\)\)\)/);
+  // The approval screen — which an urgent request, and a job off the board since
+  // 24.12.2026, is taken through as well — and the approval from the chat.
   assert.match(read(path.join(APP, 'app/profile.tsx')), /return !!xw && windowsOverlap\(win, windowWithAskedHours\(xw, x\)\);/);
   assert.match(read(path.join(APP, 'app/messages.tsx')), /return !!xw && windowsOverlap\(win, windowWithAskedHours\(xw, x\)\);/);
-  // None of the three compares against the other job's bare window any more.
+  // None of them compares against the other job's bare window any more.
   for (const rel of ['app/home.tsx', 'app/profile.tsx', 'app/messages.tsx']) {
     const src = read(path.join(APP, rel));
     assert.doesNotMatch(src, /windowsOverlap\(win, (otherWin|xw)\)/, rel);
@@ -262,8 +256,10 @@ test('the website counts them in the same check, from the same file', crossRepo,
     'lib/bookingAmount.ts differs between the app and the website');
   const site = read(path.join(SITE, 'src/lib/cleanerActions.ts'));
   assert.match(site, /return !!otherWin && windowsOverlap\(win, windowWithAskedHours\(otherWin, other\)\);/);
-  // Its three takers all ask it: an approval, an urgent request, a board job.
-  assert.equal((site.match(/await holdsThatHour\(/g) ?? []).length, 3);
+  // Its three takers all ask it: an approval, and — with the hours she blocked — an
+  // urgent request and a board job (busyForHerself).
+  assert.equal((site.match(/await holdsThatHour\(/g) ?? []).length, 2);
+  assert.equal((site.match(/await busyForHerself\(/g) ?? []).length, 2);
 });
 
 test('the website reads the day either side too, through the same file', crossRepo, () => {

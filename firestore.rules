@@ -1981,7 +1981,7 @@ service cloud.firestore {
       // before what a write touches was worked out once and handed on), her
       // "end" about 260, a client's whole edit of a waiting request 249, an old
       // build's cancellation 296, a rating of a job still open 340, that
-      // approval 350, her other steps over 430, taking a job off the board 455.
+      // approval 350, her other steps over 430, taking a job off the board 480.
       // Creating, with a look at the pair's thread (pairIsOpen, about 40): a job
       // put back on the board 170, a new one 230, the next visit 180, an urgent
       // claim 200; from an account that never confirmed its address about 17 less.
@@ -1995,20 +1995,22 @@ service cloud.firestore {
         || (isParty() && !bookingIsSettled() && livePartyWrite(changed()))
         // Rating and settling a job that is already over.
         || (isParty() && bookingIsSettled() && settledPartyWrite(changed()))
-        // A cleaner claiming an unheld job off the board. The destination is
+        // A cleaner taking an unheld job off the board. The destination is
         // pinned: a probe claimed one straight to `done`, and another claimed a
         // job somebody else was already holding, because neither the resulting
-        // status nor the current cleanerId was checked.
+        // status nor the current cleanerId was checked. Taking it approves it
+        // (24.12.2026); `pending` is what builds up to 261 write.
+        // Not between two who blocked one another: taking opens the home's
+        // address at once, and an installed build knows nothing of blocks (pairIsOpen).
         || (isOpenJob() && callerIsCleaner() && callerEmailConfirmed() && callerNotBlocked()
             && bookingClientUnchanged() && bookingMoneyUnchanged()
             && bookingOriginUnchanged(changed())
             && resource.data.get('cleanerId', '') == ''
             && onlyClaimsTheJob()
             && request.resource.data.get('cleanerId', '') == uid()
-            && request.resource.data.get('status', '') == 'pending'
+            && request.resource.data.get('status', '') in ['pending', 'confirmed']
             && request.resource.data.get('open', false) == false
             && heldTextSane()
-            // Taking a job opens the home's address, to an old build too.
             && pairIsOpen(resource.data.get('clientUid', '')))
         // The holder putting a board job back.
         || (releasesBoardJob() && bookingClientUnchanged() && bookingMoneyUnchanged());

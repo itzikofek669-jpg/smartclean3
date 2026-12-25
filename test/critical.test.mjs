@@ -340,7 +340,7 @@ test('a request nobody can date is hidden, and its owner can clear it', () => {
   //
   // But sweepable, which is the correction to the first version of this. Not
   // sweeping it left the request invisible AND undeletable while still open —
-  // and hasClashingRequest, which filters by client and date and not by status,
+  // and lib/clientClash, which filters by client and date and not by status,
   // then blocked its own owner from posting anything at that time, forever,
   // with nothing on screen to explain it. Only the owner ever sweeps, in both
   // products and in the rules, so this clears a person's own broken request.
@@ -361,16 +361,16 @@ test('expiryOf returns null rather than NaN', () => {
 });
 
 // ── Claiming, approving, rejecting ─────────────────────────────────────────
-// A job posted to the board used to go straight from claimed to confirmed, so
-// the approval screen — the one with the client's address, the chat and the two
-// buttons — never appeared for it at all.
+// A job off the board is asked about on the approval screen first, and her yes there
+// takes it and approves it in one write (Ofek, 24.12.2026). Builds up to 261 take it
+// first, and it waits for a yes: what serves such a job stays.
 
 const posted   = (x = {}) => ({ origin: 'open', status: 'pending', open: true, clientUid: 'c1', cleanerId: '', ...x });
 const directed = (x = {}) => ({ origin: undefined, status: 'pending', open: false, clientUid: 'c1', cleanerId: 'k1', ...x });
 
-test('claiming an open job leaves it waiting for approval', () => {
+test('taking an open job approves it, in the same write', () => {
   const u = claimUpdate('k1', 'Cleaner');
-  assert.equal(u.status, 'pending', 'used to be confirmed, which skipped the approval');
+  assert.equal(u.status, 'confirmed', 'nobody holds a job without having agreed to it');
   assert.equal(u.open, false, 'and off the board so nobody else claims it');
   assert.equal(u.cleanerId, 'k1');
 });
@@ -581,7 +581,7 @@ test('a claim on an undateable booking writes no window rather than a guessed on
   // A guessed window would block hours the cleaner never agreed to.
   const u = claimUpdate('k1', 'Cleaner', { bookingDate: '', startTime: '' });
   assert.equal(u.busyFrom, undefined);
-  assert.equal(u.status, 'pending', 'the rest of the claim still happens');
+  assert.equal(u.status, 'confirmed', 'the rest of the claim still happens');
 });
 
 test('a booking with no stated length is assumed to run two hours', () => {
@@ -2451,7 +2451,7 @@ test('the confirm sheet closes once its booking stops waiting', () => {
   // The client cancelled while the provider had "הזמנה חדשה ממתינה לאישורך" open:
   // the sheet stayed, offering "אשר הזמנה" on a cancelled booking (12.12.2026).
   const profile = readFileSync(new URL('../app/profile.tsx', import.meta.url), 'utf8');
-  assert.match(profile, /setPendingConfirmBooking\(\(cur: any\) => \{\s*if \(!cur \|\| cur\.urgentUnclaimed\) return cur;\s*const live = incomingBks\.find\(\(b: any\) => b\.id === cur\.id\);\s*if \(live && live\.status && live\.status !== 'pending'\) return null;/);
+  assert.match(profile, /setPendingConfirmBooking\(\(cur: any\) => \{\s*if \(!cur \|\| notTakenYet\(cur\)\) return cur;\s*const live = incomingBks\.find\(\(b: any\) => b\.id === cur\.id\);\s*if \(live && live\.status && live\.status !== 'pending'\) return null;/);
   // And it takes the town the client's screen fills in while it is open
   // (lib/bookingDetails healJobTown) — the rest of the sheet's booking kept.
   assert.match(profile, /if \(live\?\.addrCity && live\.addrCity !== cur\.addrCity\) return \{ \.\.\.cur, addrCity: live\.addrCity \};\s*return cur;\s*\}\);\s*\}, \[incomingBks, cleanerBksState\]\);/);

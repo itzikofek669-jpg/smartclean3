@@ -22,7 +22,6 @@ export const ALLOW = {
   bookNoNet: LANGS,
   placeNeededSub: ['he', 'en'],
   priceNeededSub: ['he', 'en'],
-  boardLegendRegular: ['en'],
   freeFilterExplain: ['en'],
   tapToViewAndApprove: ['en'],
 };

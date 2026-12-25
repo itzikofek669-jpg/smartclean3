@@ -10,6 +10,7 @@ import { sidePhotosOf } from '../.tsbuild/jobPhotoRoom.mjs';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
 import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
 import * as bookingActions from '../.tsbuild/bookingActions.mjs';
+import * as bookingOrigin from '../.tsbuild/bookingOrigin.mjs';
 import * as payWays from '../.tsbuild/payWays.mjs';
 import * as amounts from '../.tsbuild/bookingAmount.mjs';
 import { unansweredPast } from '../.tsbuild/bookingTabs.mjs';
@@ -78,9 +79,9 @@ function card(b, { forCleaner = false, compact = false, lang = 'he', blocked = f
   const tr = { ...translations.he, ...translations[lang] };
   const nothing = () => {};
   const tree = screenPart(DRAW, 'renderBookingCard', {
-    blocked, s: styles, C, t: tr, lang, highContrast, isRTL: ['he', 'ar'].includes(lang), nowMs: +NOW, uid: 'p1', StatePill, statusLabel, hoursOver: statusPill.hoursOver, sidePhotosOf, T: 'T', BookingPhotos: 'BookingPhotos', ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', Image: 'Image',
+    blocked, s: styles, C, t: tr, lang, highContrast, isRTL: ['he', 'ar'].includes(lang), nowMs: +NOW, uid: 'p1', StatePill, statusLabel, hoursOver: statusPill.hoursOver, saidNoShow: statusPill.saidNoShow, sidePhotosOf, T: 'T', BookingPhotos: 'BookingPhotos', ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', Image: 'Image',
     View: 'View', TouchableOpacity: 'TouchableOpacity', Pressable: 'Pressable', setActiveBookingDetail: (x) => { card.opened = x; }, ScrollView: 'ScrollView', LOCALE_MAP: { he: 'he-IL', ru: 'ru-RU' }, SERVICE_DETAIL: {}, flashId: '', calAccess: 'off', replacing: '',
-    ...bookingSlot, ...payWays, ...jobBanner, ...amounts, unansweredPast: (x) => unansweredPast(x, NOW), settleWords, awaitsMyApproval: (x, me) => bookingActions.awaitsMyApproval(x, me, NOW), canReplace: () => false,
+    ...bookingSlot, ...payWays, ...jobBanner, ...amounts, unansweredPast: (x) => unansweredPast(x, NOW), settleWords, awaitsMyApproval: (x, me) => bookingActions.awaitsMyApproval(x, me, NOW), canReplace: (x) => x.replaceable === true,
     pastAndOver: () => false, myWays: ['bit'], myPay: null, roomsTagOf: () => '3 חדרים', trLang: () => lang, isRtlNow: () => lang === 'he', addressText: (a) => a, cityOf: (_t, c) => c || '',
     trNow: (k) => tr[k] ?? k, formatDate: () => '20/12/2026', formatTime: (x) => x, calcDuration: () => '3:00', formatJobDate: () => '28/12/2026', dateOnly: (d) => new Date(d),
     navigationQuery: () => '', serviceLinesFor: () => [], canChatWithCleaner: () => true, gotMoneyLabel: () => 'got', jobDayText: () => '', overSheet: nothing,
@@ -132,8 +133,33 @@ test('its hours have gone by and nobody closed it: the pill says so, everywhere'
   assert.equal(statusPill.hoursOver(job({ startTime: '15:00' }), NOW), false);
   assert.equal(statusPill.hoursOver(job({ status: 'done', startTime: '06:00' }), NOW), false);
   for (const status of ['pending', 'cancelled']) assert.equal(statusPill.hoursOver(job({ status, startTime: '06:00' }), NOW), false, status);
-  assert.match(profile, /words=\{late \? settleWords\(lang\)\.over : statusLabel\(b\.status, t\)\} said=\{late\}/, 'the details window');
-  assert.match(read('app/home.tsx'), /<StatePill status=\{b\.status\} words=\{hoursOver\(b, now\) \? settleWords\(trLang\(\)\)\.over : statusLabel\(b\.status, t\)\} said=\{hoursOver\(b, now\)\} \/>/, 'the list of past bookings');
+  assert.match(profile, /words=\{saidNoShow\(b\) \? settleWords\(lang\)\.didNotHappen : late \? settleWords\(lang\)\.over : statusLabel\(b\.status, t\)\} said=\{late\}/, 'the details window');
+  assert.match(read('app/home.tsx'), /words=\{saidNoShow\(b\) \? settleWords\(trLang\(\)\)\.didNotHappen : hoursOver\(b, now\) \? settleWords\(trLang\(\)\)\.over : statusLabel\(b\.status, t\)\} said=\{hoursOver\(b, now\)\} \/>/, 'the list of past bookings');
+});
+
+// 24.12.2026: the client's "it did not take place" showed on nobody's card, and she was
+// asked to say that she got the money for it.
+test('the client said it did not take place: both cards say so; she can say that it did, and is not asked for the money', () => {
+  const marked = (over) => job({ startTime: '06:00', clientNoShowAt: '2026-12-28T08:00:00Z', ...over });
+  const w = settleWords('he');
+  for (const status of ['confirmed', 'onway', 'done']) for (const compact of [false, true]) for (const forCleaner of [false, true]) {
+    const c = card(marked({ status }), { forCleaner, compact });
+    const [pill] = c.all.filter((e) => e.type === StatePill).map((e) => e.props);
+    assert.deepEqual([pill.status, pill.words], ['noshow', 'לא התקיים'], `${status} ${compact} ${forCleaner}`);
+    assert.equal(c.says.includes(w.noShowNote(status === 'done')), forCleaner, 'the line under it is hers');
+    assert.equal(c.words.includes('got'), false, 'no "got the money"');
+    assert.deepEqual([he.onWayBtn, he.startCleaningBtn, he.endCleaningBtn].map((x) => c.words.includes(x)), [false, false, forCleaner && status !== 'done']);
+  }
+  for (const L of LANGS) assert.ok(settleWords(L).noShowNote(false).includes(translations[L].endCleaningBtn), `${L}: the button by its own name`);
+  // She closed it: the card of a finished job.
+  const closed = card(marked({ status: 'done', finishedAt: '2026-12-28T08:30:00Z' }), { forCleaner: true });
+  assert.equal(closed.all.find((e) => e.type === StatePill).props.words, 'בוצע');
+  assert.ok(contrast('#E5E7EB', '#374151') >= 6 && statusColors('noshow').bg === '#E5E7EB');
+});
+
+test('"has not answered yet" is not said under another hour that was offered', () => {
+  const ask = (reschedule) => card(job({ status: 'pending', replaceable: true, bookingDate: '2026-12-31', startTime: '10:00', reschedule })).says.includes(he.reqNoAnswer);
+  assert.deepEqual([ask(undefined), ask({ key: 'q', by: 'cleaner' }), ask({ key: 'q', by: 'client' })], [true, false, true]);
 });
 
 test('photos before and after: only pictures kept on the booking are drawn, never an address', () => {
@@ -182,7 +208,7 @@ test('who may call a job off: the client until "on my way", the provider up to i
   assert.equal(cancel('confirmed', false, { startTime: '06:00' }), false, 'its hours are over');
   // …and what the question says: a job off the board goes back to it.
   // One she has not approved is turned down, not called off (24.12.2026).
-  const { declineAsk } = loadLib('lib/declineAsk.ts', { './bookingActions': bookingActions });
+  const { declineAsk } = loadLib('lib/declineAsk.ts', { './bookingActions': bookingActions, './bookingOrigin': bookingOrigin });
   const asked = (role, b) => {
     let seen;
     screenPart(cut(profile, 'const handleCancelBooking = (b: any) => {', '\n  };\n', 'the cancel'), 'handleCancelBooking', {
@@ -197,6 +223,9 @@ test('who may call a job off: the client until "on my way", the provider up to i
   assert.deepEqual(asked('client', board), off(he.cancelConfirmMsg));
   assert.deepEqual(asked('client', job({ status: 'pending' })), off(he.cancelConfirmMsg));
   assert.deepEqual(asked('cleaner', job({ status: 'confirmed' })), off(he.cancelConfirmMsg));
+  // One off the board that she approved goes back there too, and counts as a cancellation (24.12.2026).
+  assert.deepEqual(asked('cleaner', { ...board, status: 'confirmed' }), off(he.cancelToBoardMsg));
+  assert.deepEqual(asked('client', { ...board, status: 'confirmed' }), off(he.cancelConfirmMsg));
   assert.deepEqual(asked('cleaner', job({ status: 'pending' })), down);
   for (const L of LANGS) assert.ok(translations[L].declineAskMsg && translations[L].wordBack, L);
   // …and so do the approval window and the strip in the chat.
@@ -209,7 +238,7 @@ test("a client's post that a provider has just taken is not called off from the 
     const said = [], wrote = [];
     let go;
     screenPart(cut(profile, 'const handleCancelBooking = (b: any) => {', '\n  };\n', 'the cancel'), 'handleCancelBooking', {
-      declineAsk: loadLib('lib/declineAsk.ts', { './bookingActions': bookingActions }).declineAsk,
+      declineAsk: loadLib('lib/declineAsk.ts', { './bookingActions': bookingActions, './bookingOrigin': bookingOrigin }).declineAsk,
       Alert: { alert: (title, body, keys) => { if (keys) go = keys[1].onPress; else said.push(body); } }, t: he, userRole: 'client', trNow: (k) => k, logError() {}, sayNotSaved: (e) => said.push(e.name),
       rejectionReleasesToBoard: () => false, rejectionUpdate: () => assert.fail('hers'), toStatus: (card_, write) => (now) => { if (now.status !== card_.status) throw Object.assign(new Error(), { name: 'BookingMovedError' }); return write; },
       changeBooking: async (_id, decide) => { const w = decide(live); if (w) wrote.push(w.status); return w ? 'written' : 'already'; },

@@ -134,7 +134,7 @@ const request = (over = {}) => ({ key: 'q1', by: 'client', scope: 'one', date: '
 function card(b, forCleaner, { answers = [], busySlots = [], hers = { availabilitySet: false }, pick = 'OneOffMove', props = {}, blocked = false } = {}) {
   clock.now = NOW;
   setTrLang('he');
-  const sent = []; const alerts = []; const asked = [];
+  const sent = []; const alerts = []; const asked = []; const lines = [];
   const r = renderer();
   const ui = load('lib/SeriesUI.tsx', {
     react: r.react,
@@ -156,12 +156,13 @@ function card(b, forCleaner, { answers = [], busySlots = [], hers = { availabili
     './buttonStyles': load('lib/buttonStyles.ts', {}),
     './workDiary': workDiary, './recurringSeries': recurringSeries, './cleanerTraits': cleanerTraits,
     './reschedulePick': reschedulePick, './rescheduleOneOff': rescheduleOneOff, './bookingAmount': bookingAmount,
+    './tellApproved': { tellOffered: async (b, ...a) => { lines.push(['offered', b.id, ...a]); }, tellApproved: async (b) => { lines.push(['approved', b.id, b.bookingDate, b.startTime]); } },
     './useNow': { useNow: () => clock.now }, './useBlocked': { useBlocked: () => blocked }, './within': withinMod, './statusChange': { SAVE_WAIT_MS },
   });
   const el = (bk) => r.createElement(ui[pick], pick === 'OneOffMove' ? { b: bk, forCleaner } : { visits: [bk], forCleaner, name: 'דנה', onClose() {}, ...props });
   const m = r.mount(el(b));
   return {
-    sent, alerts, asked, tree: m.tree, paint: m.paint,
+    sent, alerts, asked, lines, tree: m.tree, paint: m.paint,
     now: (bk) => m.set(el(bk)),
     async press(label) {
       const hit = button(m.tree(), label);
@@ -199,7 +200,7 @@ test('the button is on both sides’ card, and only on a booking whose time may 
     // The client's card opens the booking when tapped: the row takes its own touches.
     assert.equal(c.tree()[0].props.onStartShouldSetResponder(), true);
     const none = [
-      { status: 'pending' }, { status: 'onway' }, { status: 'active' }, { status: 'done' }, { status: 'cancelled' },
+      ...(forCleaner ? [] : [{ status: 'pending' }]), { status: 'onway' }, { status: 'active' }, { status: 'done' }, { status: 'cancelled' },
       { cleanerId: '', open: true, status: 'pending' }, { recurring: 'weekly' }, { seriesId: 'h1', recurring: 'weekly' },
       { extRequest: { hours: 1 } }, { bookingDate: '2026-12-22' },
     ];
@@ -429,12 +430,60 @@ test('the other side asks while the sheet is open: the request takes its place, 
   assert.equal(sheets(c.tree()).length, 0);
 });
 
+// Ofek, 24.12.2026: another hour for a request nobody approved yet.
+const waits = (over = {}) => booking({ status: 'pending', origin: 'direct', ...over });
+test('a request she has not answered: she alone may offer another hour, and the client reads it in the chat too', async () => {
+  assert.deepEqual(card(waits(), false).tree(), []);
+  const c = card(waits(), true);
+  assert.deepEqual(labels(c.tree()), [RS('rsCounter')]);
+  await c.press(RS('rsCounter'));
+  assert.ok(!said(c.tree()).includes(RS('rsBtn')), 'the sheet offers an hour, and changes nothing');
+  c.pick('rsNewHour', '12:00');
+  await c.press(RS('rsSendFor', { name: 'יואב' }));
+  assert.deepEqual([c.sent[0].event, c.sent[0].scope, c.sent[0].time, 'counter' in c.sent[0]], ['reschedule_ask', 'one', '12:00', false]);
+  assert.deepEqual(c.lines, [['offered', 'b1', c.sent[0].key, '2026-12-30', '12:00']]);
+  // Refused: nothing in the chat about an hour nobody was asked for.
+  const no = card(waits(), true, { answers: [{ ok: false, status: 409, why: 'busy' }] });
+  await no.press(RS('rsCounter'));
+  no.pick('rsNewHour', '12:00');
+  await no.press(RS('rsSendFor', { name: 'יואב' }));
+  assert.deepEqual([no.alerts, no.lines], [[RS('rsTaken')], []]);
+  // An agreed booking is moved with no line in the chat, as before.
+  const agreed = card(booking(), true);
+  await agreed.press(RS('rsBtn'));
+  agreed.pick('rsNewHour', '12:00');
+  await agreed.press(RS('rsSendFor', { name: 'יואב' }));
+  assert.deepEqual([agreed.sent.length, agreed.lines], [1, []]);
+});
+
+test('an hour that was offered: the client is told what a yes does, she that it waits; and it is said when it is gone', async () => {
+  const offer = request({ by: 'cleaner' });
+  const his = card(waits({ reschedule: offer }), false, { answers: [{ ok: true, status: 200, note: 'busy' }] });
+  assert.ok(said(his.tree()).startsWith(`${RS('rqOffers', { name: 'דנה' })} | `), said(his.tree()));
+  assert.ok(said(his.tree()).includes(RS('rqOffersSub')));
+  assert.deepEqual(labels(his.tree()), [RS('rsApprove'), RS('rsCounter'), RS('rsDecline')]);
+  await his.press(RS('rsApprove'));
+  assert.deepEqual([his.sent[0].ok, his.alerts, his.lines], [true, [RS('rqGone')], []]);
+  const hers = card(waits({ reschedule: offer }), true);
+  assert.ok(said(hers.tree()).includes(RS('rqWaiting', { name: 'יואב' })));
+  assert.deepEqual(labels(hers.tree()), [RS('rqWithdraw')]);
+  // He answered with another one: her yes closes the booking, and leaves the line every approval leaves.
+  const back = card(waits({ reschedule: request({ counter: true, askedDate: '2026-12-31', askedTime: '12:00' }) }), true, { answers: [{ ok: true, status: 200, note: 'moved' }] });
+  assert.ok(said(back.tree()).includes(RS('rsOffers', { name: 'יואב' })) && said(back.tree()).includes(RS('rqCounterSub')));
+  await back.press(RS('rsApprove'));
+  assert.deepEqual(back.lines, [['approved', 'b1', '2026-12-31', '14:00']]);
+});
+
 test('every active booking card mounts OneOffMove, for both sides', () => {
   const profile = read('app/profile.tsx');
-  assert.equal(profile.split('<OneOffMove').length, 2, 'in one place');
+  assert.equal(profile.split('<OneOffMove').length, 3, 'the cards, and the approval');
+  // In the approval itself, or iOS opens its sheet behind that one; on the booking as the list has it. The panel that only wrote in the chat is gone (24.12.2026).
+  const approval = profile.slice(profile.indexOf('visible={!!pendingConfirmBooking}'));
+  assert.match(approval.slice(0, approval.indexOf('</Modal>')), /\{!notTakenYet\(pendingConfirmBooking\) && \([\s\S]{0,120}<OneOffMove b=\{incomingBks\.find\(\(x: any\) => x\.id === pendingConfirmBooking\.id\) \?\? pendingConfirmBooking\} forCleaner \/>/);
+  assert.doesNotMatch(profile, /suggestTime|TimeChange|timeProposal/);
   // Under the series' box, above the buttons, on a full card: a history card is `compact`.
   // Only the small line "its day has not come" may stand between them (dayNotYet.test.mjs).
-  assert.match(profile, /\n {10}\{extra\}\n(?: {10}\{\/\*[^\n]*\*\/\}\n)? {10}\{!compact && <OneOffMove b=\{b\} forCleaner=\{forCleaner\} \/>\}\n\n(?: {10}\{toReplace && \([\s\S]{0,300}?\n {10}\)\}\n\n)?(?: {10}\{notYet && \([\s\S]{0,400}?\n {10}\)\}\n\n)?[^\n]*\n {10}<View style=\{cardActions\}>/);
+  assert.match(profile, /\n {10}\{extra\}\n(?: {10}\{\/\*[^\n]*\*\/\}\n)? {10}\{!compact && <OneOffMove b=\{b\} forCleaner=\{forCleaner\} \/>\}\n\n(?: {10}\{\/\*[^\n]*\*\/\}\n {10}\{toReplace && b\.reschedule\?\.by !== 'cleaner' && \([\s\S]{0,300}?\n {10}\)\}\n\n)?(?: {10}\{notYet && \([\s\S]{0,400}?\n {10}\)\}\n\n)?[^\n]*\n {10}<View style=\{cardActions\}>/);
   assert.match(profile, /showing\.map\(b => \(b\.id === openBookingId[\s\S]{0,160}renderBookingCard\(b, isCleaner, true\)\}<\/View>\s*: renderBookingCard\(b, isCleaner, true\)\)\)/);
   // Not on the chat's strip, the home screen or anywhere else.
   for (const f of fs.readdirSync(path.join(APP, 'app')).filter((n) => n.endsWith('.tsx') && n !== 'profile.tsx')) {
@@ -468,13 +517,13 @@ test('a request to move a visit waits until the visit\'s own hour, and no longer
 
 test('OneOffMove asks the shared rule, not its own; the sheet still sends its scope', () => {
   const ui = read('lib/SeriesUI.tsx');
-  assert.match(ui, /import \{ canAskOneOffMove, oneOffOpenRequest, oneOffStartMs \} from '\.\/rescheduleOneOff';/);
+  assert.match(ui, /import \{ canAskOneOffMove, canOfferHour, oneOffOpenRequest, oneOffStartMs \} from '\.\/rescheduleOneOff';/);
   const body = noComments(ui.slice(ui.indexOf('export function OneOffMove('), ui.indexOf('function cancellable(')));
   assert.ok(body.length > 200);
   assert.doesNotMatch(body, /status|seriesId|recurring|Date\.now/);
   assert.match(body, /onStartShouldSetResponder=\{\(\) => true\}/);
   assert.match(ui, /\{!counter && !single && <View accessibilityRole="radiogroup"/);
-  assert.match(ui, /notify\(\{ event: 'reschedule_ask', bookingId: visit\.id, scope, date, time, key: askKey\(visit\.id, scope, date, time, counter\?\.key\)/);
+  assert.match(ui, /const key = askKey\(visit\.id, scope, date, time, counter\?\.key\);\s+const r = await notify\(\{ event: 'reschedule_ask', bookingId: visit\.id, scope, date, time, key,/);
 });
 
 // ── The day-before reminder ─────────────────────────────────────────────────
@@ -815,13 +864,13 @@ test('the website mounts the same component on both cards and passes `single` to
   };
   const [a, w] = [host(read('lib/SeriesUI.tsx')), host(site('src/components/SeriesUI.tsx'))];
   for (const src of [a, w]) {
-    assert.match(src, /const open = oneOffOpenRequest\(b, now\);\s+const can = canAskOneOffMove\(b, now\);\s+if \(sheet && !can\) setSheet\(false\);\s+if \(!open && !can\) return null;/);
+    assert.match(src, /const open = oneOffOpenRequest\(b, now\);\s+const offers = forCleaner && canOfferHour\(b, now\);\s+const can = offers \|\| canAskOneOffMove\(b, now\);\s+if \(sheet && !can\) setSheet\(false\);\s+if \(!open && !can\) return null;/);
     assert.match(src, /<RescheduleRequest visit=\{b\} visits=\{\[b\]\} forCleaner=\{forCleaner\} name=\{name\} single \/>/);
     assert.match(src, /\{sheet && can && <RescheduleSheet visits=\{\[b\]\} forCleaner=\{forCleaner\} name=\{name\} single onClose=/);
-    assert.match(src, /trNow\('rsBtn'\)/);
+    assert.match(src, /trNow\(offers \? 'rsCounter' : 'rsBtn'\)/);
   }
   for (const src of [read('lib/SeriesUI.tsx'), site('src/components/SeriesUI.tsx')]) {
-    for (const [one, series] of [['rsChangedOne', 'rsNoneAhead'], ['rsGoneOne', 'rsGone']]) assert.ok(src.includes(`trNow(single ? '${one}' : '${series}')`), one);
+    for (const said of ["trNow(single ? 'rsChangedOne' : 'rsNoneAhead')", "trNow(asked ? 'rqGone' : single ? 'rsGoneOne' : 'rsGone')"]) assert.ok(src.includes(said), said);
     assert.equal(src.split("single ? 'rsChangedOne' : 'rsChanged'").length, 3, 'asking and answering both speak of the booking');
     assert.equal(src.split('!counter && !single &&').length, 2);
     assert.equal(src.split('single={single}').length, 2, 'the offer it opens is a one-off’s too');

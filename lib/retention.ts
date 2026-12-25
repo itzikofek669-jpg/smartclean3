@@ -10,9 +10,8 @@
  *   pairRetention     — for the admin screen: how many client–cleaner pairs
  *                       came back, and how many stopped after one cleaning.
  *   cleanerLevel      — silver and gold, earned by jobs done through the app.
- *
- * No imports, so the node tests compile it as it is.
  */
+import { didNotHappen } from './bookingAmount';
 
 /** Under way right now. */
 const UNDER_WAY = ['onway', 'active'];
@@ -33,6 +32,7 @@ export interface RetentionBooking {
   bookingDate?: string;
   startTime?: string;
   finishedAt?: string;
+  clientNoShowAt?: string;
   createdAt?: string;
   cleanerRating?: number | null;
 }
@@ -112,7 +112,8 @@ function whenOf(b: RetentionBooking): number {
  * hundred, so a pair whose earlier visits fell outside them can look newer than
  * it is. Cancelled and expired bookings say nothing about coming back and are
  * left out, and so is a request whose hour went by unanswered: the client did
- * come back to ask, but nothing came of it. A confirmed visit counts whatever
+ * come back to ask, but nothing came of it. Nor does a cleaning the client said
+ * never took place. A confirmed visit counts whatever
  * its date — one the provider never closed most likely happened.
  */
 export function pairRetention(
@@ -121,7 +122,7 @@ export function pairRetention(
 ): PairRetention {
   const byPair = new Map<string, { done: RetentionBooking[]; live: number }>();
   for (const b of bookings) {
-    if (!b) continue;
+    if (!b || didNotHappen(b)) continue;
     const client = String(b.clientUid || '');
     const cleaner = cleanerOf(b);
     if (!client || !cleaner) continue;
