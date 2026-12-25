@@ -15,6 +15,7 @@ import * as payWays from '../.tsbuild/payWays.mjs';
 import * as amounts from '../.tsbuild/bookingAmount.mjs';
 import { unansweredPast } from '../.tsbuild/bookingTabs.mjs';
 import * as jobBanner from '../.tsbuild/jobBanner.mjs';
+import * as afterJob from '../.tsbuild/afterJob.mjs';
 import { settleWords } from '../.tsbuild/settleWords.mjs';
 import translations from '../.tsbuild/translations.mjs';
 import { cut } from './miniReact.mjs';
@@ -75,11 +76,11 @@ const job = (over = {}) => ({
   hours: 3, rooms: '3', total: 240, payment: 'bit', paymentStatus: 'pending', serviceType: 'חלונות', address: 'הרצל 5, נתניה', createdAt: '2026-12-20T10:00:00Z', ...over,
 });
 /** `forCleaner`, `compact` (the history) and the language, as the screen draws it. */
-function card(b, { forCleaner = false, compact = false, lang = 'he', blocked = false, highContrast = false } = {}) {
+function card(b, { forCleaner = false, compact = false, lang = 'he', blocked = false, highContrast = false, now = +NOW } = {}) {
   const tr = { ...translations.he, ...translations[lang] };
   const nothing = () => {};
   const tree = screenPart(DRAW, 'renderBookingCard', {
-    blocked, s: styles, C, t: tr, lang, highContrast, isRTL: ['he', 'ar'].includes(lang), nowMs: +NOW, uid: 'p1', StatePill, statusLabel, hoursOver: statusPill.hoursOver, saidNoShow: statusPill.saidNoShow, sidePhotosOf, T: 'T', BookingPhotos: 'BookingPhotos', ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', Image: 'Image',
+    blocked, s: styles, C, t: tr, lang, highContrast, isRTL: ['he', 'ar'].includes(lang), nowMs: now, uid: 'p1', StatePill, statusLabel, hoursOver: statusPill.hoursOver, saidNoShow: statusPill.saidNoShow, sidePhotosOf, T: 'T', BookingPhotos: 'BookingPhotos', ProviderPhone: 'ProviderPhone', ClosedContacts: 'ClosedContacts', photosGo: afterJob.photosGo, openDay: afterJob.openDay, ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', Image: 'Image',
     View: 'View', TouchableOpacity: 'TouchableOpacity', Pressable: 'Pressable', setActiveBookingDetail: (x) => { card.opened = x; }, ScrollView: 'ScrollView', LOCALE_MAP: { he: 'he-IL', ru: 'ru-RU' }, SERVICE_DESCRIPTIONS: {}, flashId: '', calAccess: 'off', replacing: '',
     ...bookingSlot, ...payWays, ...jobBanner, ...amounts, unansweredPast: (x) => unansweredPast(x, NOW), settleWords, awaitsMyApproval: (x, me) => bookingActions.awaitsMyApproval(x, me, NOW), canReplace: (x) => x.replaceable === true,
     pastAndOver: () => false, myWays: ['bit'], myPay: null, roomsTagOf: () => '3 חדרים', trLang: () => lang, isRtlNow: () => lang === 'he', addressText: (a) => a, cityOf: (_t, c) => c || '',
@@ -351,7 +352,7 @@ test('editing the profile asks in the words of signing up, as on the website', (
 
 test('the client’s photos stay with whoever took the job: a board job’s at once, an urgent one’s at a press', async () => {
   const pic = (x) => `data:image/jpeg;base64,${x}`;
-  const lib = { react: {}, 'react-native': parts(), 'react-native-safe-area-context': {}, 'expo-image': {}, './trNow': {}, './logError': {}, 'expo-image-picker': {}, 'expo-image-manipulator': {}, './jobPhotoRoom': {}, './LanguageContext': {} };
+  const lib = { react: {}, 'react-native': parts(), 'react-native-safe-area-context': {}, 'expo-image': {}, './trNow': {}, './logError': {}, 'expo-image-picker': {}, 'expo-image-manipulator': {}, './jobPhotoRoom': {}, './LanguageContext': {}, './afterJob': {} };
   const photos = loadLib('lib/JobPhotos.tsx', lib);
   const said = [], read_ = [], opened = [];
   let answer;
@@ -468,4 +469,40 @@ test('the stars a client gave: in high contrast the empty ones are outlines, and
   };
   assert.equal(stars(true), '★★★☆☆');
   assert.equal(stars(false), '★★★★★');
+});
+
+// ── What closes three days after (Ofek, 24.12.2026) ─────────────────────────
+test('the provider’s phone on the client’s card: only of an approved booking, three days after it, and while it is not paid', () => {
+  const day = (n) => new Date(+NOW + n * 864e5).toISOString().slice(0, 10);
+  const shown = (b, o) => card(b, o).all.filter((e) => e.type === 'ProviderPhone').map((e) => e.props.bookingId);
+  const paid = { paymentStatus: 'paid' };
+  for (const compact of [false, true]) {
+    for (const status of ['confirmed', 'onway', 'active', 'done']) assert.deepEqual(shown(job({ status, ...paid }), { compact }), ['b1'], `${status} ${compact}`);
+    for (const status of ['pending', 'cancelled', 'expired']) assert.deepEqual(shown(job({ status, ...paid }), { compact }), [], `${status} ${compact}`);
+    assert.deepEqual(shown(job({ status: 'done', bookingDate: day(-3), ...paid }), { compact }), ['b1'], 'the third day after is open to its end');
+    assert.deepEqual(shown(job({ status: 'done', bookingDate: day(-4), ...paid }), { compact }), [], 'and then it is not');
+    assert.deepEqual(shown(job({ status: 'done', bookingDate: day(-4) }), { compact }), ['b1'], 'not paid yet: still there');
+    // It is his button. Hers says what was closed.
+    assert.deepEqual(shown(job({ status: 'confirmed' }), { compact, forCleaner: true }), []);
+    const closed = (o) => card(job({ status: 'done', closedAt: 'x', address: '', addrCity: 'נתניה' }), { compact, ...o }).all.filter((e) => e.type === 'ClosedContacts');
+    assert.deepEqual(closed({ forCleaner: true }).map((e) => [e.props.b.closedAt, !!e.props.phone]), [['x', compact]], 'her history has no other line for the number');
+    assert.deepEqual(closed({}), []);
+  }
+});
+
+test('before and after photos: none are added once they are deleted, and the card says that they go', () => {
+  const at = Date.parse('2027-01-10T09:00:00Z');
+  const drawn = (bookingDate, over = {}, forCleaner = true) => {
+    const c = card(job({ status: 'done', bookingDate, paymentStatus: 'paid', ...over }), { forCleaner, now: at });
+    return [c.words.some((w) => w.startsWith(he.beforePhotosLabel)), c.says.includes(he.jobPhotosDeleteNote)];
+  };
+  assert.deepEqual(drawn('2027-01-07'), [true, true], 'the third day after');
+  assert.deepEqual(drawn('2027-01-06'), [false, false], 'nothing there, and nothing to add to');
+  const pic = { beforePhotos: ['data:image/jpeg;base64,AA'] };
+  // One a report keeps is still shown.
+  assert.deepEqual(drawn('2027-01-06', pic), [false, true]);
+  assert.deepEqual(drawn('2027-01-08', pic, false), [false, true], 'the client reads the line too');
+  // A cleaning from before: as it was, and nothing is said of it.
+  assert.deepEqual(drawn('2026-12-30', pic), [true, false]);
+  assert.deepEqual(card(job({ status: 'done', bookingDate: '2026-12-10', ...pic }), { forCleaner: true }).says.includes(he.jobPhotosDeleteNote), false);
 });

@@ -167,6 +167,10 @@ export const SHARED = [
   // What blocking an account calls off, and what the management is told (24.12.2026).
   { name: 'adminBlock', app: 'lib/adminBlock.ts', web: 'src/lib/adminBlock.ts' },
   { name: 'reportKinds', app: 'lib/reportKinds.ts', web: 'src/lib/reportKinds.ts' },
+  { name: 'firstName', app: 'lib/firstName.ts', web: 'src/lib/firstName.ts' },
+  { name: 'profileSplit', app: 'lib/profileSplit.ts', web: 'src/lib/profileSplit.ts' },
+  { name: 'afterJob', app: 'lib/afterJob.ts', web: 'src/lib/afterJob.ts' },
+  { name: 'chatPhoto', app: 'lib/chatPhoto.ts', web: 'src/lib/chatPhoto.ts' },
   { name: 'chatBlock', app: 'lib/chatBlock.ts', web: 'src/lib/chatBlock.ts' },
   // A change of a booking that is saved or said, a lost answer included (24.12.2026).
   { name: 'bookingChange', app: 'lib/bookingChange.ts', web: 'src/lib/bookingChange.ts' },
@@ -186,6 +190,8 @@ export const SHARED = [
   // …and what compares the two dictionaries (24.12.2026).
   { name: 'sharedTexts',    app: 'scripts/shared-texts.mjs', web: 'scripts/shared-texts.mjs' },
   { name: 'firestoreRules', app: 'firestore.rules',       web: 'firestore.rules' },
+  // What the rules say next, once the server closed the old bookings (24.12.2026).
+  { name: 'rulesPartB',     app: 'firestore.rules.part-b.md', web: 'firestore.rules.part-b.md' },
 ];
 
 const MANIFEST = 'shared-files.sha256';

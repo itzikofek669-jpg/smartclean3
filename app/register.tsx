@@ -916,6 +916,7 @@ export default function RegisterScreen() {
           <View style={s.field}>
             <T style={s.label}>{t.fullNameLabel}</T>
             <TextInput style={[s.input, missName && s.inputError]} accessibilityLabel={t.fullNameLabel} placeholder={t.namePlaceholder} value={name} onChangeText={setName} placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
+            {role === 'client' && <T style={{ fontSize: 11, color: C.sub, textAlign: 'right', marginTop: 4 }}>{(t as any).nameFirstOnlyNote}</T>}
           </View>
           <View style={s.field}>
             <T style={s.label}>{t.emailLabel}</T>
@@ -946,6 +947,7 @@ export default function RegisterScreen() {
               // characters cut "050-1234567" to "050-123456" (audit 22.11.2026).
               maxLength={16}
             />
+            {role === 'cleaner' && <T style={{ fontSize: 11, color: C.sub, textAlign: 'right', marginTop: 4 }}>{(t as any).phoneWhoSees}</T>}
           </View>
 
           {/* שדות לקוח */}

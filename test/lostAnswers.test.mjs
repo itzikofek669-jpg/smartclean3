@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
 import * as bookingAmount from '../.tsbuild/bookingAmount.mjs';
+import * as firstName from '../.tsbuild/firstName.mjs';
 import * as bookingOrigin from '../.tsbuild/bookingOrigin.mjs';
 import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
 import * as cleanerTraits from '../.tsbuild/cleanerTraits.mjs';
@@ -22,7 +23,7 @@ import { cut } from './miniReact.mjs';
 import { compileTsx, loadLib, parts } from './drawn.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
-const { jobPhotosOf } = loadLib('lib/JobPhotos.tsx', { react: {}, 'react-native': parts(), 'react-native-safe-area-context': {}, 'expo-image': {}, './trNow': {}, './logError': {}, 'expo-image-picker': {}, 'expo-image-manipulator': {}, './jobPhotoRoom': {}, './LanguageContext': {} });
+const { jobPhotosOf } = loadLib('lib/JobPhotos.tsx', { react: {}, 'react-native': parts(), 'react-native-safe-area-context': {}, 'expo-image': {}, './trNow': {}, './logError': {}, 'expo-image-picker': {}, 'expo-image-manipulator': {}, './jobPhotoRoom': {}, './LanguageContext': {}, './afterJob': {} });
 const run = (src, env) => new Function(...Object.keys(env), ts.transpileModule(src, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText)(...Object.values(env));
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -564,7 +565,7 @@ test('a cancelled cleaning posted again is on the board once, and is said to be,
     const d = db_({ 'bookings/b/private/details': { address: 'הרצל 5, חיפה', phone: '0501234567' }, 'bookings/b2/private/details': { address: 'הרצל 5, חיפה' }, ...docs }, line);
     const { writeRepostCopy } = loadLib('lib/repostCopy.ts', { 'firebase/firestore': d, './firebase': { db: {} }, './bookingOrigin': bookingOrigin });
     const env = {
-      reposting: false, setReposting: () => {}, db: {}, auth: { currentUser: { uid: 'c' } }, doc: d.doc, getDoc: d.getDoc, ...bookingOrigin, startDateOf: bookingSlot.startDateOf, writeRepostCopy, within, SAVE_WAIT_MS: 25,
+      reposting: false, setReposting: () => {}, db: {}, auth: { currentUser: { uid: 'c' } }, doc: d.doc, getDoc: d.getDoc, ...bookingOrigin, startDateOf: bookingSlot.startDateOf, writeRepostCopy, within, SAVE_WAIT_MS: 25, firstNameOf: firstName.firstNameOf,
       readBookingDetails: details(d).readBookingDetails, serverRepostWait: () => 0, roomsField: rooms.roomsField, roomsOf: rooms.roomsOf, cityFromAddress: () => 'חיפה', CITY_COORDS: {}, awaitingState: () => '',
       termsBeforeExtension: bookingAmount.termsBeforeExtension, jobPhotosOf: () => [], ownPhone: async () => '', logError: () => {}, notSavedText: statusChange.notSavedText, trNow: (k) => k,
       // The check itself is of another test: here, any live job of his but the ones left out.

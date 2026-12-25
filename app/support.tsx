@@ -387,7 +387,7 @@ function getClientResponse(msg: string, userName: string, activeBooking: any, al
       };
     }
     return {
-      text: `פרטי נותן השירות שלך:\n\nשם: ${activeBooking.cleanerName || '—'}\nתאריך: ${botDate(activeBooking)} | שעה: ${activeBooking.startTime || '—'}\n\nלשיחה עם נותן השירות:\nכנס לפרופיל ולחץ "צ'אט" בהזמנה, או פתח את ההודעות.`,
+      text: `פרטי נותן השירות שלך:\n\nשם: ${activeBooking.cleanerName || '—'}\nתאריך: ${botDate(activeBooking)} | שעה: ${activeBooking.startTime || '—'}\n\nמספר הטלפון מופיע בהזמנה אחרי שהיא מאושרת.\n\nלשיחה עם נותן השירות:\nכנס לפרופיל ולחץ "צ'אט" בהזמנה, או פתח את ההודעות.`,
       quickReplies: ['הזמנות שלי', 'מה הסטטוס?', 'חזור לתפריט'],
       navigateTo: '/profile',
     };

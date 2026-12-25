@@ -444,7 +444,7 @@ test('the camera is opened in one place, and where there is none it is said and 
   let camera = async (opts) => { got.push(opts); return { canceled: false, assets: [{ uri: 'x' }] }; };
   const { takePhoto } = loadLib('lib/JobPhotos.tsx', {
     react: {}, 'react-native': parts({ Alert: { alert: (...a) => said.push(a) } }), 'react-native-safe-area-context': {}, 'expo-image': {}, './trNow': { trNow: (k) => translations.he[k] },
-    './logError': { logError: (w) => logged.push(w) }, 'expo-image-picker': { launchCameraAsync: (o) => camera(o) }, 'expo-image-manipulator': {}, './jobPhotoRoom': {}, './LanguageContext': {},
+    './logError': { logError: (w) => logged.push(w) }, 'expo-image-picker': { launchCameraAsync: (o) => camera(o) }, 'expo-image-manipulator': {}, './jobPhotoRoom': {}, './LanguageContext': {}, './afterJob': {},
   });
   assert.equal((await takePhoto({ quality: 1 })).assets[0].uri, 'x');
   assert.deepEqual([got, said], [[{ quality: 1 }], []]);

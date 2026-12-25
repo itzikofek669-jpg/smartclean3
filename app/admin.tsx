@@ -28,7 +28,8 @@ import { adminFinds } from '../lib/adminBlock';
 import { payWordKey } from '../lib/payWays';
 import { AdminChatReport } from '../lib/AdminChatReport';
 import { ReportedReview } from '../lib/AdminReview';
-import { REPORT_LABEL } from '../lib/reportKinds';
+import { REPORT_LABEL, reportKeeps } from '../lib/reportKinds';
+import { AdminReportPhotos } from '../lib/AdminReportPhotos';
 import { AdminDeleteAsk } from '../lib/AdminDeleteAsk';
 import { changeBooking, settleNoShow } from '../lib/bookingChange';
 import { BookingMovedError, notSavedText } from '../lib/statusChange';
@@ -45,7 +46,7 @@ import { BTN, BTN_SM } from '../lib/buttonStyles';
 import { topInset } from '../lib/topInset';
 import HeaderClock from '../lib/HeaderClock';
 import { PAGE_COL } from '../lib/wide';
-import { reporterOf, shapeCleaner, shapeJob, shapePrivateProfile, shapeReport } from '../lib/docShape';
+import { reporterOf, shapeCleaner, shapeAdminUser, shapeJob, shapeReport } from '../lib/docShape';
 import { toFront } from '../lib/authRoute';
 import { TEXT } from '../lib/textColors';
 
@@ -171,7 +172,7 @@ export default function AdminScreen() {
     // The private half's own fields only, as text (lib/docShape): its owner
     // writes it, and a map for a phone threw this whole list (security review,
     // 21.12.2026).
-    const showUsers = () => setUsers(latestPub.map(u => ({ ...u, ...shapePrivateProfile(privateByUid.get(u.uid)) })));
+    const showUsers = () => setUsers(latestPub.map(u => shapeAdminUser(u, privateByUid.get(u.uid))));
     const unsubUsers = onSnapshot(collection(db, 'users'), snap => {
       // The document's own id last, in every list here: a stored `uid` or `id` field
       // stood in for it, and the buttons acted on another account, or on nothing
@@ -835,6 +836,7 @@ export default function AdminScreen() {
                   <T style={{ fontSize: 13, color: C_DEFAULT.text, lineHeight: 20, marginBottom: 10 }}>{r.description}</T>
                   {r.type === 'review' && <ReportedReview report={r} C={C} />}
                   {r.type === 'chat' && <AdminChatReport report={r} users={users} C={C} onBlock={(u) => handleBlock(u.uid, u.name || 'המשתמש', false)} />}
+                  {reportKeeps(r) && <AdminReportPhotos report={r} C={C_DEFAULT} />}
                   {/* מדווח */}
                   <ReportedBy report={r} users={users} />
                   {/* כפתורים */}

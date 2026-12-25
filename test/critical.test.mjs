@@ -28,7 +28,8 @@ import { startDateOf, endDateOf, bookingHours, DEFAULT_BOOKING_HOURS, sameDayOve
 import { readCalendarRemoval, readCalendarRemovals, extractPushData } from '../.tsbuild/calendarPush.mjs';
 import { delivered } from './calendarPhone.mjs';
 import { isUrgentRequestLive, isUrgentRequestExpired, expiryOf, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, hourOfTime, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, urgentEditContext, urgentPushPlan, urgentAlertedAfter, urgentAlertOutcome, urgentPushQuiet, israelNow, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, urgentExpiresAt, URGENT_TTL_MS } from '../.tsbuild/urgentRequest.mjs';
-import { splitFields, reconcile, pendingMove, publicCoord, privateKeysFor } from '../.tsbuild/profileFields.mjs';
+import { splitFields, reconcile, pendingMove, profileMove, publicCoord, privateKeysFor } from '../.tsbuild/profileFields.mjs';
+import { firstNameOf, wholeName } from '../.tsbuild/firstName.mjs';
 import { bookingBusyWindow, windowsOverlap, CITY_COORDS, getCoordsForCleaner, getDistanceKm, isRegionGuess, mapGoesTo, spreadStacked } from '../.tsbuild/jobUtils.mjs';
 import { pushSilence } from '../.tsbuild/pushState.mjs';
 import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../.tsbuild/rebookList.mjs';
@@ -902,6 +903,7 @@ test('no screen of the app reads a job\'s day or hour on the phone\'s own clock'
     if (f !== 'lib/endJob.ts') assert.doesNotMatch(text, /new Date\(\w+\??\.bookingDate\b/, f);
     // What asks for Israel's clock is not given the phone's.
     assert.doesNotMatch(text, /(urgentFirstSlot|urgentTodayClosed|urgentPushQuiet|todayYmd|defaultDraft|freeSlotDays)\([^()]*new Date\((\)|\w*[nN]ow)/, f);
+    assert.doesNotMatch(text, /ymdOf\(new Date\(\)\)/, f);
     // Nor through a name: `const now = new Date()`, then freeSlotDays(now) further down.
     for (const m of text.matchAll(/const (\w+) = new Date\((?:\)|\w*[nN]ow)/g)) {
       assert.doesNotMatch(text.slice(m.index, m.index + 6000), new RegExp(`(urgentFirstSlot|urgentTodayClosed|urgentPushQuiet|todayYmd|defaultDraft|freeSlotDays)\\(${m[1]}\\b`), f);
@@ -1033,12 +1035,11 @@ test('a city is not read out of a street name, a floor, or the wrong end of an a
 // `users/{uid}` is readable by any signed-in account, and a client's uid is on
 // every job they post. These decide what such an account gets to see.
 
-test("a client's phone and position are private; a cleaner's are how she is found", () => {
-  assert.equal(privateKeysFor('client').includes('phone'), true);
-  assert.equal(privateKeysFor('cleaner').includes('phone'), false);
-  // No role yet (a document mid-registration) is treated as a client: the
-  // cautious half, since only a cleaner's number is meant to be on show.
-  assert.equal(privateKeysFor(null).includes('phone'), true);
+test("a client's position is private and a cleaner's is how she is found; nobody's phone is public", () => {
+  // A provider's too since 24.12.2026: the server gives it to the client of an approved booking.
+  for (const role of ['client', 'cleaner', null]) assert.equal(privateKeysFor(role).includes('phone'), true, String(role));
+  // No role yet (a document mid-registration) is treated as a client: the cautious half.
+  assert.deepEqual(['client', 'cleaner', null].map((role) => privateKeysFor(role).includes('lat')), [true, false, true]);
   // Nobody's bank details, home address or ID photo are public, either way.
   for (const role of ['client', 'cleaner']) {
     for (const key of ['email', 'bankAccount', 'idPhotoB64', 'savedAddresses', 'cleanerAddress']) {
@@ -1076,6 +1077,43 @@ test("a client's full home address does not stay in the public `city` field", ()
   assert.equal(pub.phone, undefined);
 });
 
+test("only a client's first name is public; the whole one is in the private half (24.12.2026)", () => {
+  const { pub, priv, clearPrivate } = splitFields({ name: 'רון כהן', role: 'client' }, 'client');
+  assert.deepEqual([pub.name, priv.name, clearPrivate], ['רון', 'רון כהן', []]);
+  // Nothing more to say: no private copy, and one from before goes.
+  const short = splitFields({ name: 'רון', role: 'client' }, 'client');
+  assert.deepEqual([short.pub.name, short.priv.name, short.clearPrivate], ['רון', undefined, ['name']]);
+  // A provider's name is on her card, and a role that was not read is not guessed.
+  for (const role of ['cleaner', null]) {
+    const x = splitFields({ name: 'דנה לוי' }, role);
+    assert.deepEqual([x.pub.name, x.priv.name], ['דנה לוי', undefined], String(role));
+  }
+  // What an older build still writes whole is moved.
+  assert.equal(pendingMove({ role: 'client', name: 'רון כהן' }).any, true);
+  assert.deepEqual(profileMove({ role: 'client', name: 'רון כהן' }, {}), { priv: { name: 'רון כהן' }, pub: { name: 'רון' }, off: [] });
+  assert.equal(profileMove({ role: 'client', name: 'רון' }, { name: 'רון כהן' }), null);
+  assert.equal(profileMove({ role: 'cleaner', name: 'דנה לוי' }, {}), null);
+});
+
+test("a provider's phone leaves the public half, and never over a newer private one (24.12.2026)", () => {
+  assert.deepEqual(profileMove({ role: 'cleaner', name: 'דנה לוי', phone: '0501111111' }, {}), { priv: { phone: '0501111111' }, pub: {}, off: ['phone'] });
+  // The blank an older build's form put there is the form's, not hers.
+  assert.deepEqual(profileMove({ role: 'cleaner', phone: '' }, { phone: '0502222222' }), { priv: {}, pub: {}, off: ['phone'] });
+  assert.deepEqual(splitFields({ phone: '0501111111', price: 60 }, 'cleaner'), { pub: { price: 60 }, priv: { phone: '0501111111' }, clearPrivate: [] });
+});
+
+test('the first name of a name, as others see it before a job is approved (lib/firstName)', () => {
+  for (const [name, first] of [
+    ['רון כהן', 'רון'], ['  רון   כהן ', 'רון'], ['רון', 'רון'], ['Anna-Maria Rossi', 'Anna-Maria'], ['ד״ר דנה לוי', 'דנה'], ['Mr. John Smith', 'John'],
+    ['א. כהן', 'א.'], ['J. Robert Smith', 'Robert'], ['عبد الله حسن', 'عبد الله'], ['Абрам Коган', 'Абрам'], ['', ''], [null, ''], [{ a: 1 }, ''],
+  ]) assert.equal(firstNameOf(name), first, String(name));
+  assert.ok([...firstNameOf('א'.repeat(60))].length <= 21);
+  // The whole name is shown to its owner and to the management while it is the same person's.
+  assert.equal(wholeName('רון', 'רון כהן'), 'רון כהן');
+  assert.equal(wholeName('דן', 'רון כהן'), 'דן');
+  assert.equal(wholeName('רון', undefined), 'רון');
+});
+
 test('a city that is only a city leaves no private copy behind', () => {
   // Without the clear, an old full address in the private half would keep
   // winning the merge after the person fixed the field.
@@ -1088,7 +1126,7 @@ test('a city that is only a city leaves no private copy behind', () => {
 test('what still has to move off the public document', () => {
   assert.equal(pendingMove({ role: 'client', name: 'דנה' }).any, false);
   assert.equal(pendingMove({ role: 'client', phone: '050' }).any, true);
-  assert.equal(pendingMove({ role: 'cleaner', phone: '050' }).any, false);
+  assert.equal(pendingMove({ role: 'cleaner', phone: '050' }).any, true);
   assert.equal(pendingMove({ role: 'cleaner', bankNum: '12' }).any, true);
   assert.equal(pendingMove({ role: 'cleaner', lat: 32.461234 }).any, true);
   assert.equal(pendingMove({ role: 'cleaner', lat: publicCoord(32.461234) }).any, false);
@@ -2076,7 +2114,7 @@ test('past bookings never say "not found" or "none" before the answer has arrive
   assert.match(home, /Alert\.alert\('', cleanersReady \? t\.cleanerNotFound : t\.rebookLoadError\)/);
   assert.match(home, /pastBookings\.length === 0 && bookingsState !== 'ready'/);
   assert.match(home, /setBookingsState\(snap\.metadata\.fromCache \? 'failed' : 'ready'\)/, 'an empty answer from the cache is no answer');
-  assert.match(home, /doc\(db, 'bookings', b\.id, 'private', 'details'\)\)\)\.data\(\);\n\s+if \(!stillOpen\.current\) return;\n\s+onClose\(\);/,
+  assert.match(home, /const details = await storedDetails\(b\.id\);\n\s+if \(!stillOpen\.current\) return;\n\s+onClose\(\);/,
     'the street is read before the form opens, and not for a screen already closed');
 });
 

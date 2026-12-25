@@ -31,6 +31,7 @@ import { notify } from '../lib/notify';
 import { SeriesApproveBox, useOwnBusyWindows } from '../lib/SeriesUI';
 import { isRecurring } from '../lib/recurringSeries';
 import { fetchDetailsWhenReadable } from '../lib/bookingDetails';
+import { PhotoNote } from '../lib/PhotoNote';
 import { shapeChat, shapeJob } from '../lib/docShape';
 import { topInset } from '../lib/topInset';
 import HeaderClock from '../lib/HeaderClock';
@@ -768,6 +769,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
                       <ChatTime at={m.createdAt} style={!isMe && CHAT_TIME_ON_COLOR} />
                     </View>
                   )}
+                  {m.type === 'image' && <PhotoNote at={m.createdAt} />}
                   {(m.type === 'image' || m.type === 'audio' || m.type === 'bit_payment') && <ChatTime at={m.createdAt} />}
                   <ChatWaiting pending={isMe && m.pending} createdAt={m.createdAt} />
                 </TouchableOpacity>

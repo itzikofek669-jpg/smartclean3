@@ -223,7 +223,7 @@ test('on the screen: her name and her town, with no photo and no address: card, 
   const SECRET = 'data:image/png;base64,SECRET';
   const she = toAppCleaner({ ...RAW, photo: SECRET, photoB64: SECRET, photoUrl: SECRET, cleanerAddress: RAW.address, street: 'הרצל 5', portfolio: [SECRET] });
   // The one signed in sees them of the same provider: what is looked for below is there to be found.
-  const signedIn = { ...she, hasPhoto: true, isPublic: undefined, cleanerAddress: RAW.address, phone: RAW.phone, showPhone: true, bio: RAW.bio };
+  const signedIn = { ...she, hasPhoto: true, isPublic: undefined, isReal: true, cleanerAddress: RAW.address, phone: RAW.phone, showPhone: true, bio: RAW.bio };
   const asked = [];
   const style = new Proxy({}, { get: () => ({}) });
   const draw = (name, props) => mount((hooks) => {
@@ -243,7 +243,7 @@ test('on the screen: her name and her town, with no photo and no address: card, 
     const it = draw(name, props);
     await it.answered();
     const all = it.all();
-    const out = { words: it.texts().join(' | '), pictures: all.filter((e) => e.type === 'Image').length, all: all.map((e) => JSON.stringify(Object.entries(e.props).filter(([k, v]) => k !== 'children' && typeof v !== 'function' && !['cleaner', 't', 's'].includes(k)))).join(' ') };
+    const out = { words: it.texts().join(' | '), pictures: all.filter((e) => e.type === 'Image').length, all: all.map((e) => JSON.stringify(Object.entries(e.props).filter(([k, v]) => k !== 'children' && typeof v !== 'function' && !['cleaner', 't', 's'].includes(k)), (k, v) => (k === 'cleaner' ? undefined : v))).join(' ') };
     it.leave();
     return out;
   };
@@ -268,7 +268,10 @@ test('on the screen: her name and her town, with no photo and no address: card, 
   // And the same screens show all of it once signed in.
   assert.equal((await seen('CleanerCardInner', { cleaner: signedIn, isSel: false, onSelect: nothing })).pictures, 1);
   const full = await seen('CleanerProfile', { ...profile, cleaner: signedIn, visitor: false });
-  assert.ok(full.pictures > 0 && full.words.includes(RAW.phone) && full.words.includes('הרצל'), full.words);
+  assert.ok(full.pictures > 0 && full.words.includes('הרצל'), full.words);
+  // …all but her number, though an old record still holds one: it is on an approved booking alone (24.12.2026).
+  assert.ok(!(full.words + full.all).includes(RAW.phone) && full.words.includes(translations.he.phoneInBooking), full.words);
+  assert.ok(!hers.words.includes(translations.he.phoneInBooking), 'a visitor is told nothing of it');
   assert.match(home, /if \(visitor\) return pub\.cleaners;/, 'a visitor\'s list is the server\'s alone');
   // 25.12.2026: we look at a photo of an ID and at nothing more. The mark says that
   // on her card, and what it means stands on her page. Without one, neither.

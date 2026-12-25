@@ -208,9 +208,10 @@ test('the readers go through the shapes, in both products where this repo can se
   assert.match(read('app/home.tsx'), /const x = shapeChat\(d\.data\(\)\);/);
   assert.match(read('app/_layout.tsx'), /\.\.\.shapeChat\(d\.data\(\)\), id: d\.id/);
   assert.equal((read('app/home.tsx').match(/snap\.docs\.map\(d => \(\{ \.\.\.\(shapeReview\(d\.data\(\)\) as any\), id: d\.id \}\)\)/g) ?? []).length, 2, 'both review lists');
-  assert.match(read('lib/bookingDetails.ts'), /const d: BookingDetails = shapeDetails\(snap\.data\(\)\);\n    cache\.set/);
+  // Both halves of a closed one: what is left on the booking, and the client's own copy.
+  assert.match(read('lib/bookingDetails.ts'), /const d: BookingDetails = shapeDetails\(\(await getDoc\(doc\(db, 'bookings', bookingId, 'private', 'details'\)\)\)\.data\(\)\);\n {2}if [^\n]+\n {2}return \{ \.\.\.d, \.\.\.shapeDetails\(/);
   assert.match(read('lib/bookingDetails.ts'), /const d: BookingDetails = shapeDetails\(snap\.data\(\)\);\n    urgentCache\.set/);
-  assert.match(read('app/admin.tsx'), /\.\.\.shapePrivateProfile\(privateByUid\.get\(u\.uid\)\)/);
+  assert.match(read('app/admin.tsx'), /shapeAdminUser\(u, privateByUid\.get\(u\.uid\)\)/);
   assert.match(read('lib/photos.ts'), /return avatarUri\(d\?\.photoUrl\) \|\| avatarUri\(d\?\.photo\) \|\| avatarUri\(d\?\.photoB64\);/);
   // No list reads a chat thread raw any more.
   for (const f of ['app/messages.tsx', 'app/home.tsx', 'app/_layout.tsx']) {

@@ -59,6 +59,8 @@ test('the opening screens and every other text say what can be shown, and no mor
   }
   const bot = read(SITE ? 'src/lib/supportBot.ts' : 'app/support.tsx');
   assert.ok(bot.includes(BY.he));
+  // Asked for the provider's phone, the bot says where it is, in the words of the profile (24.12.2026).
+  assert.ok(bot.includes(`\\n\\n${dict.he.phoneInBooking}\\n\\nלשיחה עם נותן השירות`));
   // The search covers the country; that there is a provider everywhere we cannot show.
   assert.ok(bot.includes('אפשר לחפש לפי עיר בכל הארץ') && !bot.includes('כל הארץ — '));
   for (const line of bot.split('\n').filter((x) => /^\s*(text:|\?|:)/.test(x))) assert.doesNotMatch(line, CLAIMS.he, line.trim().slice(0, 90));
