@@ -223,7 +223,7 @@ test('on the screen: her name and her town, with no photo and no address: card, 
   const SECRET = 'data:image/png;base64,SECRET';
   const she = toAppCleaner({ ...RAW, photo: SECRET, photoB64: SECRET, photoUrl: SECRET, cleanerAddress: RAW.address, street: 'הרצל 5', portfolio: [SECRET] });
   // The one signed in sees them of the same provider: what is looked for below is there to be found.
-  const signedIn = { ...she, hasPhoto: true, isPublic: undefined, cleanerAddress: RAW.address, phone: RAW.phone, showPhone: true, bio: RAW.bio };
+  const signedIn = { ...she, hasPhoto: true, isPublic: undefined, isReal: true, cleanerAddress: RAW.address, phone: RAW.phone, showPhone: true, bio: RAW.bio };
   const asked = [];
   const style = new Proxy({}, { get: () => ({}) });
   const draw = (name, props) => mount((hooks) => {

@@ -142,6 +142,14 @@ export async function pickJobPhoto(t: any, chosen?: Source, fit: PhotoFit = JOB_
   return `data:image/jpeg;base64,${b64}`;
 }
 
+/** Under the field: who sees them, and until when (24.12.2026). `date`: the day chosen, YYYY-MM-DD. Of a day before lib/afterJob PHOTOS_FROM the second is not said. */
+export function JobPhotosNote({ date }: { date: string }) {
+  const { t: tBase } = useLanguage();
+  const t = tBase as any;
+  const C = useAppColors();
+  return <T style={{ fontSize: 12, lineHeight: 17, color: C.textSub, textAlign: 'right' }}>{t.jobPhotosNote}{photosGo(date) ? ` ${t.jobPhotosDeleteNote}` : ''}</T>;
+}
+
 /**
  * The photo row: thumbnails with a remove button, and an add tile up to the limit.
  *
@@ -151,14 +159,6 @@ export async function pickJobPhoto(t: any, chosen?: Source, fit: PhotoFit = JOB_
  * photos the form cleared after sending. `onBusy` tells the form a photo is on
  * its way, so it can hold its send button until it lands.
  */
-/** Under the field: who sees them, and until when (24.12.2026). `date`: the day chosen, YYYY-MM-DD. Of a day before lib/afterJob PHOTOS_FROM the second is not said. */
-export function JobPhotosNote({ date }: { date: string }) {
-  const { t: tBase } = useLanguage();
-  const t = tBase as any;
-  const C = useAppColors();
-  return <T style={{ fontSize: 12, lineHeight: 17, color: C.textSub, textAlign: 'right' }}>{t.jobPhotosNote}{photosGo(date) ? ` ${t.jobPhotosDeleteNote}` : ''}</T>;
-}
-
 export function JobPhotosField({ photos, onChange, onBusy }: {
   photos: string[];
   onChange: React.Dispatch<React.SetStateAction<string[]>>;
