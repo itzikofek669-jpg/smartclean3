@@ -4579,6 +4579,8 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
   // Her own photo or her initials — never a stock face: a uid starting with a
   // digit drew a stranger from pravatar.cc on her card (25.11.2026).
   const photoUri = useAvatar(cleaner.uid || cleaner.id, cleaner) || null;
+  // Three in a row: the lower part hangs from the card's own bottom edge.
+  const under = (lower: React.ReactElement) => (wide ? <View style={s.cardEdge}>{lower}</View> : lower);
   return (
     <TouchableOpacity
       style={[s.card, wide && { flexGrow: 1 }, isSel && s.cardSel, isSel && wide && { borderBottomStartRadius: 0, borderBottomEndRadius: 0 }, highContrast && { backgroundColor: HC.card, borderColor: HC.border, borderWidth: 2 }]}
@@ -4707,7 +4709,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
             name, city, price, what the cleaner does. The badges are still on
             the cleaner's profile, where there is room to explain them. */}
       </View>
-      {isSel && (
+      {isSel && under(
         <View
           style={[s.cardExpanded, wide && s.cardDrawer, wide && highContrast && { backgroundColor: HC.card, borderColor: HC.border, borderWidth: 2, borderTopWidth: 0, start: -2, end: -2 }]}
           onLayout={wide ? e => onDrawer?.(Math.round(e.nativeEvent.layout.height)) : undefined}
@@ -11346,7 +11348,10 @@ function createS(c: AppColors) {
   cardExpanded: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderColor: c.blueBorder },
   // Three in a row (lib/wide): over the row below, like a drawer, as on the website (.cc-expanded).
   // The card growing instead stretched its two neighbours, or left a hole under them.
-  cardDrawer:   { position: 'absolute', top: '100%', start: -1.5, end: -1.5, marginTop: 0, paddingTop: 0, paddingHorizontal: 10, paddingBottom: 10, backgroundColor: c.white, borderWidth: 1.5, borderTopWidth: 0, borderColor: c.blue, borderBottomStartRadius: 14, borderBottomEndRadius: 14, elevation: 6, shadowColor: '#185FA5', shadowOpacity: 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: 8 } },
+  // From an edge of its own and not `top: '100%'`: that is a hundred percent of the card without its
+  // padding, and on an iPad the drawer covered half of the services (seen 25.12.2026).
+  cardEdge:     { position: 'absolute', bottom: 0, start: 0, end: 0, height: 0 },
+  cardDrawer:   { position: 'absolute', top: 0, start: -1.5, end: -1.5, marginTop: 0, paddingTop: 0, paddingHorizontal: 10, paddingBottom: 10, backgroundColor: c.white, borderWidth: 1.5, borderTopWidth: 0, borderColor: c.blue, borderBottomStartRadius: 14, borderBottomEndRadius: 14, elevation: 6, shadowColor: '#185FA5', shadowOpacity: 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: 8 } },
   payChip:      { backgroundColor: c.grayBg, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, borderWidth: 1, borderColor: c.grayBorder },
   payChipText:  { fontSize: 10, fontWeight: '600', color: c.textDark },
   actionBtn:         { ...BTN_SM, flex: 1, backgroundColor: c.blueLight, paddingHorizontal: 4, borderWidth: 1, borderColor: c.blueBorder },
