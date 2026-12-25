@@ -88,7 +88,8 @@ test('every other booking push leads to its booking, in the list it is in, and a
     go(data);
     assert.deepEqual(went, [['push', { pathname: '/profile', params: { section: 'active', openBookingId: '' } }]], data.type);
   }
-  assert.doesNotMatch(cut(layout, 'const navForNotification = ', '\n  };\n', 'where a push leads'), /push\('\/profile'\)/);
+  // The provider's ID was looked at: that one is no booking's, and opens the profile itself.
+  assert.doesNotMatch(cut(layout, 'const navForNotification = ', '\n  };\n', 'where a push leads').replace(/else if \(data\.type === 'id_reviewed'\) \{[^}]*\}/, ''), /push\('\/profile'\)/);
 });
 
 test('a request nobody answered leads to that booking, and an urgent one nobody took to the home screen (24.12.2026)', () => {

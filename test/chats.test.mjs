@@ -528,14 +528,14 @@ test('a message drawn: a link opens, a number calls, and holding a finger on it 
 });
 
 /** The chat of the messages screen (app/messages.tsx), over `messages`. */
-function messagesChat(messages, over = {}, block = 'none') {
+function messagesChat(messages, over = {}, block = 'none', blocked = false) {
   const log = { copied: [], deleted: [] };
   const d = database();
   const src = cut(read('app/messages.tsx'), 'function InlineChatModal({', '\n}\n', 'the chat window');
   const names = ['T', 'View', 'Modal', 'StatusBar', 'SafeAreaView', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ChatText', 'ChatGone', 'ListNotLoaded', 'ChatPhotoViewer', 'BitCard', 'NoteToast', 'HeaderButton', 'ChatMore', 'ChatBlockedLine', 'SeriesApproveBox'];
   const rig = mount((hooks) => screenPart(src, 'InlineChatModal', {
     ...hooks, ...d.firestore, ...signedIn, ...Object.fromEntries(names.map((k) => [k, k])), where: () => '', deleteDoc: async (ref) => { log.deleted.push(ref); },
-    useChatBlock: () => block, useLanguage: () => ({ t: he, isRTL: true }), useAppColors: () => colors, createCS: styles, useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Platform: { OS: 'ios' },
+    useChatBlock: () => block, useBlocked: () => blocked, BlockedStrip: 'BlockedStrip', TEXT, useLanguage: () => ({ t: he, isRTL: true }), useAppColors: () => colors, createCS: styles, useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Platform: { OS: 'ios' },
     Keyboard: { addListener: () => ({ remove() {} }) }, BackHandler: { addEventListener: () => ({ remove() {} }) }, onSnapshot: () => () => {}, setActiveChat() {}, onCloseChats: () => () => {},
     useStickToEnd: () => ({}), useVoicePlayer: () => ({ playingId: null, play() {} }), useHoldToRecord: () => ({ recording: false }), useOwnBusyWindows: () => [],
     useChatMessages: () => ({ shownId: 'me_x', messages, load: 'ready', again() {}, gone: false, ...over }), useBitCards: () => ({ rows: messages, jobOf() {}, sheet: null }),
@@ -593,6 +593,11 @@ test('a chat with a deleted account says so in place of the writing line, in eve
   const both = (rig) => ['ChatField', 'ChatGone', 'ChatBlockedLine'].map((k) => rig.all().filter((e) => e.type === k).length);
   for (const rig of [messagesChat(SAID, { gone: true }, 'mine'), chatWindow('ready', [], [], 'mine', true), bookingChat({ block: 'mine', gone: true })]) assert.deepEqual(both(rig), [0, 1, 0]);
   assert.deepEqual(both(messagesChat(SAID, {}, 'mine')), [0, 0, 1]);
+  // …and blocked by the management: that alone, whatever stands between the two.
+  for (const gone of [false, true]) {
+    const rig = messagesChat(SAID, { gone }, 'mine', true);
+    assert.deepEqual([both(rig), rig.all().filter((e) => e.type === 'BlockedStrip').length], [[0, 0, 0], 1]);
+  }
   assert.equal(read('app/home.tsx').split('gone={inlineChat.gone}').length, 3);
 });
 

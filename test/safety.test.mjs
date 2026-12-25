@@ -321,8 +321,8 @@ test('every place that writes a message in a chat, in both products where this r
     const src = read(`../${f}`);
     return [f, (src.match(/addDoc\(collection\(db, 'chats', [^)]+, 'messages'\)/g) ?? []).length + (src.match(/tx\.set\(message, /g) ?? []).length];
   }).filter(([, n]) => n));
-  // home.tsx: three of the booking's chat, three of the chat window, and the answer of a demo card.
-  assert.deepEqual(writes, { 'app/home.tsx': 7, 'app/messages.tsx': 3, 'app/profile.tsx': 4, 'lib/sendChatLine.ts': 1 });
+  // home.tsx: three of the booking's chat, three of the chat window. A demo card answers by itself no more.
+  assert.deepEqual(writes, { 'app/home.tsx': 6, 'app/messages.tsx': 3, 'app/profile.tsx': 4, 'lib/sendChatLine.ts': 1 });
   // Each line to write on has the block's line in its place, and each recorder stops with it.
   for (const [f, n] of [['app/home.tsx', 2], ['app/messages.tsx', 1], ['app/profile.tsx', 2]]) {
     const src = read(`../${f}`);
