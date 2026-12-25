@@ -33,6 +33,7 @@
 
 import { townNamed } from './cityNames';
 import { pricesNow, serviceNow } from './cleanerTraits';
+import { wholeName } from './firstName';
 
 type Doc = Record<string, unknown>;
 
@@ -379,13 +380,15 @@ export interface BookingDetailsText {
   addrApt?: string;
   notes?: string;
   phone?: string;
+  /** Closed to the provider, three days after the cleaning: when (worker/notify.js closeBookings). */
+  closedAt?: string;
 }
 
-const DETAIL_FIELDS = ['address', 'addrStreet', 'addrFloor', 'addrApt', 'notes', 'phone'] as const;
+const DETAIL_FIELDS = ['address', 'addrStreet', 'addrFloor', 'addrApt', 'notes', 'phone', 'closedAt'] as const;
 
 /**
- * A booking's or an urgent request's private half: its six fields, as text,
- * and nothing else.
+ * A booking's or an urgent request's private half: its six fields and the time
+ * it was closed, as text, and nothing else.
  *
  * Written by the client (or by the provider, copying the client's words), and
  * folded over the booking on both sides' screens (withBookingDetails). A map
@@ -456,7 +459,7 @@ export function shapePrivateProfile(raw: unknown): Doc {
  * translation switch, say) only as plain text, a number or a yes/no.
  */
 export function shapeOwnProfile(pub: unknown, priv: unknown): Doc {
-  const own: readonly string[] = [...PRIVATE_TEXT, 'lat', 'lng', 'age', 'addresses', 'savedAddresses', 'idPhotoB64'];
+  const own: readonly string[] = [...PRIVATE_TEXT, 'name', 'lat', 'lng', 'age', 'addresses', 'savedAddresses', 'idPhotoB64'];
   const rest: Doc = {};
   if (isPlain(priv)) {
     for (const [k, v] of Object.entries(priv)) {
@@ -464,7 +467,18 @@ export function shapeOwnProfile(pub: unknown, priv: unknown): Doc {
       if (typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))) rest[k] = v;
     }
   }
-  return { ...shapeCleaner(isPlain(pub) ? pub : {}), ...rest, ...shapePrivateProfile(priv) };
+  return { ...withWholeName(shapeCleaner(isPlain(pub) ? pub : {}), priv), ...rest, ...shapePrivateProfile(priv) };
+}
+
+/** Its whole name, where the public half holds the first one alone (lib/firstName, 24.12.2026). */
+function withWholeName<T extends object>(d: T, priv: unknown): T {
+  const { name } = d as Doc;
+  return typeof name === 'string' && isPlain(priv) ? { ...d, name: wholeName(name, priv.name) } : d;
+}
+
+/** Somebody's profile for the admin console: the public half with the private one folded over it. */
+export function shapeAdminUser<T extends object>(pub: T, priv: unknown): T {
+  return { ...((pub as Doc).role === 'client' ? withWholeName(pub, priv) : pub), ...shapePrivateProfile(priv) };
 }
 
 /** The named fields as text (asText): a field that is neither text nor a number is dropped. */
@@ -481,7 +495,7 @@ function textFields(d: Doc, keys: readonly string[]): void {
 const REPORT_TEXT = [
   'type', 'target', 'description', 'reportedBy', 'createdAt',
   // A review or a chat (lib/reportKinds): whom it is about, and which.
-  'targetUid', 'cleanerId', 'reviewId', 'chatId',
+  'targetUid', 'cleanerId', 'reviewId', 'chatId', 'bookingId',
 ] as const;
 
 /** One of the last messages of a chat, as the server copied it onto a report. */

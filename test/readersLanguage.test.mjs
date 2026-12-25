@@ -12,6 +12,7 @@ import * as cityFromAddress from '../.tsbuild/cityFromAddress.mjs';
 import * as jobUtils from '../.tsbuild/jobUtils.mjs';
 import * as payWays from '../.tsbuild/payWays.mjs';
 import * as rooms from '../.tsbuild/rooms.mjs';
+import * as firstName from '../.tsbuild/firstName.mjs';
 import { cut } from './miniReact.mjs';
 import { loadLib, screenPart } from './drawn.mjs';
 
@@ -103,12 +104,13 @@ test('a side that gave no name: its word in the reader\'s language, and nothing 
 
 test('…and what is stored for it stays the Hebrew word, whatever language wrote it: the builds already installed print it as it is', () => {
   const { boardJobOf } = loadLib('lib/boardJob.ts', {
-    './bookingAmount': bookingAmount, './cityFromAddress': cityFromAddress, './JobPhotos': { jobPhotosOf: () => [] }, './jobUtils': jobUtils, './payWays': payWays, './rooms': rooms,
+    './bookingAmount': bookingAmount, './cityFromAddress': cityFromAddress, './JobPhotos': { jobPhotosOf: () => [] }, './jobUtils': jobUtils, './payWays': payWays, './rooms': rooms, './firstName': firstName,
   });
   assert.equal(boardJobOf({ clientName: '' }, {}, 'c').clientName, 'לקוח');
-  assert.equal(boardJobOf({ clientName: 'אבי' }, {}, 'c').clientName, 'אבי');
+  // An approved booking holds the whole name; the board is read by every provider (24.12.2026).
+  assert.equal(boardJobOf({ clientName: 'אבי כהן' }, {}, 'c').clientName, 'אבי');
   const [home, profile] = [read('app/home.tsx'), read('app/profile.tsx')];
-  assert.ok(home.includes("clientUid: uid, clientName: b?.clientName || 'לקוח',"), 'a job posted again');
+  assert.ok(home.includes("clientUid: uid, clientName: firstNameOf(b?.clientName) || 'לקוח',"), 'a job posted again');
   assert.ok(profile.includes("clientUid: req.clientUid, clientName: req.clientName || 'לקוח',\n            hours,"), 'an urgent request taken');
   // Her card says the reader's word; her booking and her thread keep the Hebrew one.
   assert.match(home, /name: {7}data\.name {8}\|\| trNow\('cleanerLabel'\),/);
@@ -119,7 +121,7 @@ test('…and what is stored for it stays the Hebrew word, whatever language wrot
   for (const f of ['app/home.tsx', 'app/profile.tsx', 'lib/boardJob.ts', 'lib/endJob.ts', 'lib/reviews.ts']) {
     assert.doesNotMatch(read(f), /(?:clientName|cleanerName|authorName|myName)\s*[:=] [^,;\n]*(?:\|\||\?\?) ''\s*[,;]/, f);
   }
-  assert.match(home, /let clientName = auth\.currentUser\?\.displayName \|\| 'לקוח';/);
+  assert.match(home, /let clientName = firstNameOf\(auth\.currentUser\?\.displayName\) \|\| 'לקוח';/);
 });
 
 test('every list of the client\'s own bookings is read through shapeJob', () => {

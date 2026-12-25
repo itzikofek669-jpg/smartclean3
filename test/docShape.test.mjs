@@ -210,7 +210,7 @@ test('the readers go through the shapes, in both products where this repo can se
   assert.equal((read('app/home.tsx').match(/snap\.docs\.map\(d => \(\{ \.\.\.\(shapeReview\(d\.data\(\)\) as any\), id: d\.id \}\)\)/g) ?? []).length, 2, 'both review lists');
   assert.match(read('lib/bookingDetails.ts'), /const d: BookingDetails = shapeDetails\(snap\.data\(\)\);\n    cache\.set/);
   assert.match(read('lib/bookingDetails.ts'), /const d: BookingDetails = shapeDetails\(snap\.data\(\)\);\n    urgentCache\.set/);
-  assert.match(read('app/admin.tsx'), /\.\.\.shapePrivateProfile\(privateByUid\.get\(u\.uid\)\)/);
+  assert.match(read('app/admin.tsx'), /shapeAdminUser\(u, privateByUid\.get\(u\.uid\)\)/);
   assert.match(read('lib/photos.ts'), /return avatarUri\(d\?\.photoUrl\) \|\| avatarUri\(d\?\.photo\) \|\| avatarUri\(d\?\.photoB64\);/);
   // No list reads a chat thread raw any more.
   for (const f of ['app/messages.tsx', 'app/home.tsx', 'app/_layout.tsx']) {

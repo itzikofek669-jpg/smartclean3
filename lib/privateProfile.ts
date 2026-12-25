@@ -1,7 +1,7 @@
 import { deleteField, doc, getDoc, writeBatch, type WriteBatch } from 'firebase/firestore';
 import { db } from './firebase';
 import { logError } from './logError';
-import { pendingMove, privateKeysFor, publicCity, publicCoord, reconcile, splitFields } from './profileFields';
+import { pendingMove, privateKeysFor, profileMove, splitFields } from './profileFields';
 import { shapeOwnProfile } from './docShape';
 
 /**
@@ -93,35 +93,21 @@ const migrated = new Set<string>();
 /**
  * Move whatever private field is still on the public document — the owner's own
  * on sign-in, or anyone's from an admin. Where both halves hold a key, see
- * reconcile() in lib/profileFields.
+ * reconcile() in lib/profileSplit.
  */
 export async function migrateProfile(uid: string, data: Record<string, any> | null | undefined): Promise<boolean> {
   if (!uid || !data || migrated.has(uid)) return false;
-  const { keys, roundLat, roundLng, rawCity, cityMoves, any } = pendingMove(data);
-  if (!any) return false;
+  if (!pendingMove(data).any) return false;
   migrated.add(uid);
   try {
     // Read strictly: a failed read taken as "nothing there yet" would write the
     // public blanks over the real values.
     const privSnap = await getDoc(privateProfileRef(uid));
-    const existing = (privSnap.exists() ? privSnap.data() : {}) as Record<string, any>;
+    const move = profileMove(data, (privSnap.exists() ? privSnap.data() : {}) as Record<string, any>);
+    if (!move) return false;
     const batch = writeBatch(db);
-    const priv: Record<string, any> = {};
-    const pub: Record<string, any> = {};
-    for (const k of keys) {
-      const keep = reconcile(data[k], existing[k], k);
-      if (keep !== existing[k]) priv[k] = keep;
-      pub[k] = deleteField();
-    }
-    if (roundLat) pub.lat = publicCoord(data.lat);
-    if (roundLng) pub.lng = publicCoord(data.lng);
-    if (cityMoves) {
-      const keep = reconcile(rawCity, existing.city, 'city');
-      if (keep !== existing.city) priv.city = keep;
-      pub.city = publicCity(rawCity!);
-    }
-    if (Object.keys(priv).length) batch.set(privateProfileRef(uid), priv, { merge: true });
-    batch.update(doc(db, 'users', uid), pub);
+    if (Object.keys(move.priv).length) batch.set(privateProfileRef(uid), move.priv, { merge: true });
+    batch.update(doc(db, 'users', uid), { ...move.pub, ...Object.fromEntries(move.off.map((k) => [k, deleteField()])) });
     await batch.commit();
     return true;
   } catch (err) {

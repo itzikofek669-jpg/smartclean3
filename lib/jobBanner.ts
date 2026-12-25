@@ -6,6 +6,8 @@
  * SHARED: byte-identical in the app (lib/jobBanner.ts) and on the website
  * (src/lib/jobBanner.ts). Pure: no Firebase, no React.
  */
+import { contactOpen } from './afterJob';
+import { didNotHappen } from './bookingAmount';
 import { canRateNow, daysFromToday, GONE_NAME, jobOver, minutesPastEnd, minutesPastStart } from './bookingSlot';
 import { amountDue, canPayNow, payDone, type PaidFields } from './payWays';
 
@@ -111,6 +113,23 @@ export function payOffered(b: BannerFields | null | undefined, now: Date = new D
  */
 export function askOffered(b: BannerFields | null | undefined, now: Date = new Date()): boolean {
   return payOffered(b, now) && b!.clientName !== GONE_NAME && (b!.status === 'done' || jobOver(b, now)) && amountDue(b) > 0;
+}
+
+/**
+ * Is something still to be paid on it, so that the two keep each other's phone
+ * past the third day (lib/afterJob, 24.12.2026)? The server's stillOwed says the
+ * same (test/notify.test.mjs). Not of a cleaning from before SETTLE_FROM: nobody
+ * was asked to mark those as paid.
+ */
+export function stillOwed(b: BannerFields | null | undefined, now: Date = new Date()): boolean {
+  const day = daysFromToday(b, now);
+  return !!b && day !== null && day >= -PAY_DAYS && String(b.bookingDate).trim() >= SETTLE_FROM && !didNotHappen(b)
+    && b.clientName !== GONE_NAME && b.cleanerName !== GONE_NAME && amountDue(b) > 0;
+}
+
+/** Is the provider's phone offered to the client on this booking's card? The server gives it on the same terms (worker/notify.js handleContact). */
+export function phoneOffered(b: BannerFields | null | undefined, now: Date = new Date()): boolean {
+  return !!b && !!b.cleanerId && b.cleanerName !== GONE_NAME && contactOpen(b.status, daysFromToday(b, now), stillOwed(b, now));
 }
 
 /**

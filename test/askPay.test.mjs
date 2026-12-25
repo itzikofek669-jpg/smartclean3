@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
 import { askOffered, SETTLE_FROM } from '../.tsbuild/jobBanner.mjs';
+import * as firstName from '../.tsbuild/firstName.mjs';
 import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
 import * as payWays from '../.tsbuild/payWays.mjs';
 import * as within from '../.tsbuild/within.mjs';
@@ -68,7 +69,7 @@ function ask(b = job(), { offered = ['bit', 'paybox', 'bank', 'cash'], mine = { 
     return loadLib('lib/AskPaySheet.tsx', {
       react, 'react-native': parts({ Clipboard: { setString: (x) => log.copied.push(x) }, Linking: { openURL: (x) => { log.opened.push(x); return open(x); } } }),
       './SettleSheet': { SettleSheet: 'SettleSheet' }, './LanguageContext': language, './bookingSlot': bookingSlot, './payWays': payWays,
-      './settleWords': { settleWords }, './within': within, './chatBlock': { blockWith: () => block }, './trNow': { trNow: (k) => k }, './logError': { logError: (where, err) => log.errors.push([where, String(err?.message)]) },
+      './firstName': firstName, './settleWords': { settleWords }, './within': within, './chatBlock': { blockWith: () => block }, './trNow': { trNow: (k) => k }, './logError': { logError: (where, err) => log.errors.push([where, String(err?.message)]) },
       './settleParts': loadLib('lib/settleParts.tsx', { react, 'react-native': parts(), './buttonStyles': buttons, './LanguageContext': language }),
       './sendChatLine': loadLib('lib/sendChatLine.ts', { 'firebase/firestore': store, './firebase': { db: {} }, './notify': { notify: async (e) => { log.pushes.push(e); } } }),
       // What the server is told of the request, and what the client had by then.

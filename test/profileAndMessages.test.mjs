@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import ts from 'typescript';
 import { settingSaver } from '../.tsbuild/settingSaver.mjs';
+import * as firstName from '../.tsbuild/firstName.mjs';
 import { clientAddressLine, clientHome, editFields, editPatch, emptied } from '../.tsbuild/profileEdit.mjs';
 import { photoRoom, withPhoto, SIDE_PHOTOS_MAX, SIDE_PHOTO_CHARS, BOOKING_PHOTOS_CHARS } from '../.tsbuild/jobPhotoRoom.mjs';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
@@ -351,7 +352,7 @@ const asked = (o = {}) => ({
   hours: 3, total: 240, pricePerHour: 80, payment: 'paybox', serviceTypes: ['ניקיון רגיל'], addrPrivate: true, rooms: 4, addrCity: 'חיפה', ...o,
 });
 const boardJob = load('boardJob.ts', {
-  './bookingAmount': bookingAmount, './cityFromAddress': cityFromAddress, './JobPhotos': { jobPhotosOf: (x) => (Array.isArray(x) ? x : []) }, './jobUtils': jobUtils, './payWays': payWays, './rooms': rooms,
+  './bookingAmount': bookingAmount, './cityFromAddress': cityFromAddress, './JobPhotos': { jobPhotosOf: (x) => (Array.isArray(x) ? x : []) }, './jobUtils': jobUtils, './payWays': payWays, './rooms': rooms, './firstName': firstName,
 });
 const quick = { ...statusChange, SAVE_WAIT_MS: 30 };
 /** One phone: lib/ownSave remembers what was sent from it. `looks`: when it looks again. */

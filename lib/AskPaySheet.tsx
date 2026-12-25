@@ -19,6 +19,7 @@ import { SettleSheet } from './SettleSheet';
 import { jobGone } from './bookingSlot';
 import { T, useAppColors, useLanguage } from './LanguageContext';
 import { blockWith } from './chatBlock';
+import { firstNameOf } from './firstName';
 import { logError } from './logError';
 import { notify } from './notify';
 import { amountDue, amountText, askAddress, askedNow, askPhone, askWaysOf, detailsMissing, type PayDetails, type PayWay } from './payWays';
@@ -177,7 +178,7 @@ export function AskPaySheet({ b, me, offered, mine, phoneOf, onClose, onTold, on
       // was only late did reach the client.
       await within(SAVE_WAIT_MS, inTurn(id, text, () => sendChatLine({
         id: lineId, text, myUid: me.uid, myName: me.name,
-        otherUid: String(b?.clientUid || ''), otherName: named,
+        otherUid: String(b?.clientUid || ''), otherName: firstNameOf(named),
       }, () => gaveUp).then(() => { void wasAsked(way); })));
       untold.delete(key);
       onTold(w.askTold);

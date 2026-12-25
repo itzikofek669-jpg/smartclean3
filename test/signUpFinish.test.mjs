@@ -229,7 +229,7 @@ test('she moved while no map answered: said, marked, and looked for again', asyn
   const next = await saveForm({ ...HAIFA, city: 'מושב כרמיה', cleanerAddress: 'משק 14, מושב כרמיה', placeUnsure: 'moved' }, { bio: 'חדש' }, { maps: there });
   assert.deepEqual([next.wrote.lat, next.wrote.lng, next.wrote.placeUnsure], [31.6, 34.54, DELETE]);
   // It is her own alone, beside her address.
-  assert.match(read('lib/profileFields.ts'), /const ALWAYS_PRIVATE = \[[\s\S]*?'placeUnsure',[\s\S]*?\];/);
+  assert.match(read('lib/profileSplit.ts'), /const ALWAYS_PRIVATE = \[[\s\S]*?'placeUnsure',[\s\S]*?\];/);
 });
 
 test('and when her profile is opened', async () => {

@@ -43,7 +43,7 @@ import { levelsNightLine, pairRetention, repeatRate, GONE_AFTER_DAYS } from '../
 import { logError } from '../lib/logError';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
 import { topInset } from '../lib/topInset';
-import { reporterOf, shapeCleaner, shapeJob, shapePrivateProfile, shapeReport } from '../lib/docShape';
+import { reporterOf, shapeCleaner, shapeAdminUser, shapeJob, shapeReport } from '../lib/docShape';
 import { toFront } from '../lib/authRoute';
 import { TEXT } from '../lib/textColors';
 
@@ -169,7 +169,7 @@ export default function AdminScreen() {
     // The private half's own fields only, as text (lib/docShape): its owner
     // writes it, and a map for a phone threw this whole list (security review,
     // 21.12.2026).
-    const showUsers = () => setUsers(latestPub.map(u => ({ ...u, ...shapePrivateProfile(privateByUid.get(u.uid)) })));
+    const showUsers = () => setUsers(latestPub.map(u => shapeAdminUser(u, privateByUid.get(u.uid))));
     const unsubUsers = onSnapshot(collection(db, 'users'), snap => {
       // The document's own id last, in every list here: a stored `uid` or `id` field
       // stood in for it, and the buttons acted on another account, or on nothing

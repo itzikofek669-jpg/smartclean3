@@ -24,6 +24,7 @@ import TextInput from '../lib/DirTextInput';
 import { useAnimatedValue } from '../lib/useAnimatedValue';
 import { useNow } from '../lib/useNow';
 import { markHasBooked } from '../lib/firstBooking';
+import { firstNameOf } from '../lib/firstName';
 import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../lib/rebookList';
 import { datePickStart } from '../lib/whenDatePick';
 import { urgentWaitOf, urgentWaitTitle, urgentWaitAskStands, takeUrgentWaitAsk, URGENT_WAIT_ASK_MS } from '../lib/urgentWait';
@@ -2294,8 +2295,9 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
         Alert.alert('', clashText(clash));
         return;
       }
-      let clientName = auth.currentUser?.displayName || 'לקוח';   // stored so for no name; lib/docShape reads it as none
-      try { const d = await getDoc(doc(db, 'users', uid)); if (d.exists() && d.data()?.name) clientName = d.data()!.name; } catch (_) {}
+      // The first name alone, whatever is saved: every provider reads the board (lib/firstName).
+      let clientName = firstNameOf(auth.currentUser?.displayName) || 'לקוח';   // stored so for no name; lib/docShape reads it as none
+      try { clientName = firstNameOf((await getDoc(doc(db, 'users', uid))).data()?.name) || clientName; } catch (_) {}
       // עבודה על הלוח קריאה לכל מחובר — זה מה שלוח הוא — וחוקי Firestore לא
       // יכולים להסתיר שדה בודד. לכן הכתובת המדויקת וההערות של הלקוח יורדות
       // ל-bookings/{id}/private, וכאן נשאר רק מה שמנקה צריכה כדי להחליט.
@@ -3514,7 +3516,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       let clientName = 'לקוח';
       try {
         const cliSnap = await getDoc(doc(db, 'users', clientUid));
-        clientName = cliSnap.data()?.name || 'לקוח';
+        clientName = firstNameOf(cliSnap.data()?.name) || 'לקוח';
       } catch (_) {}
       // חשב חלון עסוק
       const busyFrom = new Date(bookingDate);
@@ -6545,7 +6547,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       if (!edit) setUrgentFoundName('');   // a new request: the last one's "found" card is over
       try {
         const snap = await getDoc(doc(db, 'users', uid));
-        clientName = snap.data()?.name || 'לקוח';
+        clientName = firstNameOf(snap.data()?.name) || 'לקוח';
       } catch (_) {}
 
       // היום שנבחר; יום שכבר עבר, בטופס שנשאר פתוח, הוא היום של עכשיו.
@@ -7118,7 +7120,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     const job = {
       open: true, cleanerId: '', cleanerName: '',
       // The word for no name, as a new booking stores it: the builds already installed print it as it is.
-      clientUid: uid, clientName: b?.clientName || 'לקוח',
+      // The first name alone: an approved booking holds the whole one (lib/firstName).
+      clientUid: uid, clientName: firstNameOf(b?.clientName) || 'לקוח',
       serviceTypes: types, serviceType: types.join(' + '),
       // As first agreed, not as extended on the day (lib/bookingAmount).
       bookingDate: String(b?.bookingDate || ''), startTime: String(b?.startTime || ''), hours: Number(termsBeforeExtension(b).hours) || 2,

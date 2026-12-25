@@ -131,6 +131,10 @@ const SHARED_PAIRS = [
   // The client's banner: pay, rate, and their words (23.12.2026).
   ['lib/payWays.ts', 'src/lib/payWays.ts'],
   ['lib/jobBanner.ts', 'src/lib/jobBanner.ts'],
+  // A first name until approval, and what closes after a cleaning (24.12.2026).
+  ['lib/firstName.ts', 'src/lib/firstName.ts'],
+  ['lib/profileSplit.ts', 'src/lib/profileSplit.ts'],
+  ['lib/afterJob.ts', 'src/lib/afterJob.ts'],
   // The Bit line of a chat, and the photos of a job, read the same in both products (24.12.2026).
   ['lib/bitLine.ts', 'src/lib/bitLine.ts'],
   ['lib/jobPhotoRoom.ts', 'src/lib/jobPhotoRoom.ts'],
@@ -223,8 +227,8 @@ test('both products derive a busy window with the same default length', crossRep
 test('both products hide the same profile fields', crossRepo, () => {
   // One Firebase project: if the website keeps writing a phone or a home
   // address onto the public user document, moving it in the app buys nothing.
-  // Not a shared file — the two import their city list from different places —
-  // so this compares the lists themselves.
+  // The lists are one shared file (lib/profileSplit); each product's own door to it
+  // (lib/profileFields) brings its city list and may say nothing of its own.
   const lists = (src) => {
     const grab = (name) => {
       const m = src.match(new RegExp(`const ${name} = \\[([\\s\\S]*?)\\];`));
@@ -233,11 +237,15 @@ test('both products hide the same profile fields', crossRepo, () => {
     };
     return { always: grab('ALWAYS_PRIVATE'), client: grab('CLIENT_PRIVATE') };
   };
-  const app = lists(read(appFile('lib/profileFields.ts')));
-  const site = lists(read(siteFile('src/lib/profileFields.ts')));
+  const app = lists(read(appFile('lib/profileSplit.ts')));
+  const site = lists(read(siteFile('src/lib/profileSplit.ts')));
   assert.deepEqual(app, site, 'the two products disagree about which profile fields are private');
   // And the list is not quietly empty.
-  assert.ok(app.always.includes('email') && app.client.includes('phone'));
+  assert.ok(app.always.includes('email') && app.always.includes('phone') && app.client.includes('lat'));
+  for (const door of [read(appFile('lib/profileFields.ts')), read(siteFile('src/lib/profileFields.ts'))]) {
+    assert.match(door, /name: firstNameOf/);
+    assert.doesNotMatch(door, /'email'|'phone'|'lat'/);
+  }
   // How she is paid: left out of the list, it lands on her public profile.
   for (const k of ['bitPhone', 'bitLink', 'payboxLink', 'bankName', 'bankNum', 'bankBranch', 'bankAccount']) {
     assert.ok(app.always.includes(k), `${k} belongs in the private half`);
