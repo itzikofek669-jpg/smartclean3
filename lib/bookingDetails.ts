@@ -42,14 +42,22 @@ export const DETAIL_KEYS: (keyof BookingDetails)[] =
 
 
 export async function writeBookingDetails(bookingId: string, details: BookingDetails): Promise<void> {
+  const key = mine(bookingId);
   await setDoc(doc(db, 'bookings', bookingId, 'private', 'details'), details, { merge: true });
-  cache.set(bookingId, { ...(cache.get(bookingId) ?? {}), ...details });
+  cache.set(key, { at: Date.now(), d: { ...(cache.get(key)?.d ?? {}), ...details } });
 }
 
 // One read per booking is the cost of the split, so nothing is fetched twice in
 // a page's lifetime. Cleared on reload, which is when a booking could have
 // changed hands anyway.
-const cache = new Map<string, BookingDetails>();
+//
+// Kept for the account that read it, and for six hours. A client who signed out and
+// a provider who signed in on the same phone, with the app still open, were shown
+// one memory: she read the address and phone of a cleaning that had been closed to
+// her. And an app left open for days showed what had closed meanwhile (25.12.2026).
+const cache = new Map<string, { at: number; d: BookingDetails }>();
+const KEEP_MS = 6 * 3600000;
+const mine = (id: string): string => `${auth.currentUser?.uid ?? ''}/${id}`;
 // When the last read of a booking's private half was refused. Since 9.11.2026
 // the cleaner reads it only once the booking is confirmed — and her own
 // approval shows on screen (the local copy) before the server has it, so the
@@ -82,19 +90,21 @@ export async function storedDetails(bookingId: string, owner: string | undefined
  * visit of a regular cleaning was booked with none (24.12.2026).
  */
 export async function readBookingDetails(bookingId: string, owner?: string): Promise<BookingDetails> {
-  const hit = cache.get(bookingId);
-  if (hit) return hit;
+  const key = mine(bookingId);
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < KEEP_MS) return hit.d;
   try {
     const d = await storedDetails(bookingId, owner);
     // Nothing there is not cached. A client's own snapshot fires on the local
     // post before the details are written, and caching that miss hid the address
     // for as long as the page, or the app, stayed open.
     if (!Object.keys(d).length) return d;
-    cache.set(bookingId, d);
+    cache.set(key, { at: Date.now(), d });
     return d;
   } catch (err) {
     if ((err as { code?: string })?.code === 'permission-denied') deniedAt.set(bookingId, Date.now());
-    if (whyNotSaved(err) === 'offline') throw err;
+    // No connection: what was read before still says where to go.
+    if (whyNotSaved(err) === 'offline') { if (hit) return hit.d; throw err; }
     // Not a party.
     logError('bookingDetails/fetch', err);
     return {};
@@ -158,13 +168,14 @@ const urgentCache = new Map<string, BookingDetails>();
  * older build carries its address on the broadcast itself) or it is refused.
  */
 export async function fetchUrgentDetails(reqId: string): Promise<BookingDetails> {
-  const hit = urgentCache.get(reqId);
+  const key = mine(reqId);
+  const hit = urgentCache.get(key);
   if (hit) return hit;
   try {
     const snap = await getDoc(urgentDetailsRef(reqId));
     if (!snap.exists()) return {};
     const d: BookingDetails = shapeDetails(snap.data());
-    urgentCache.set(reqId, d);
+    urgentCache.set(key, d);
     return d;
   } catch (err) {
     logError('bookingDetails/fetchUrgent', err);

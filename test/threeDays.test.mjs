@@ -119,6 +119,33 @@ test('a closed booking: the provider gets nothing back and waits for nothing; th
   assert.ok(!old.reads.some((r) => r.startsWith('write')), old.reads.join());
 });
 
+test('one phone, two accounts: what the client read is not shown to the provider who signs in after him, nor a closed address to an app left open', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-08T10:00:00Z') });
+  const who = { uid: 'c1' }, docs = { ...CLOSED, 'urgentRequests/r1/private/details': { address: 'הרצל 5, חריש' } };
+  let line = true;
+  const lib = loadLib('lib/bookingDetails.ts', {
+    'firebase/firestore': { doc: (_db, ...p) => p.join('/'), getDoc: async (p) => { if (!line) throw Object.assign(new Error('x'), { code: 'unavailable' }); return { exists: () => !!docs[p], data: () => docs[p] }; } },
+    './firebase': { db: {}, auth: { get currentUser() { return who; } } }, './logError': { logError() {} }, './docShape': { shapeDetails }, './statusChange': statusChange,
+    './jobUtils': {}, './cityFromAddress': {}, './bookingActions': {}, './detailsMove': {},
+  });
+  // His own address, then her sign-in with the app still open.
+  assert.equal((await lib.withBookingDetails([row]))[0].address, 'הרצל 5, חריש');
+  assert.equal((await lib.fetchUrgentDetails('r1')).address, 'הרצל 5, חריש');
+  who.uid = 'p1'; docs['urgentRequests/r1/private/details'] = undefined;
+  assert.deepEqual(await lib.withBookingDetails([row]), [{ ...row, closedAt: CLOSED['bookings/b1/private/details'].closedAt }], 'nothing of his');
+  assert.deepEqual(await lib.fetchUrgentDetails('r1'), {});
+  // Read while it was open, and closed that night.
+  const b9 = { id: 'b9', status: 'done', clientUid: 'c1', cleanerId: 'p1' };
+  docs['bookings/b9/private/details'] = { address: 'ביאליק 2, חיפה' };
+  assert.equal((await lib.withBookingDetails([b9]))[0].address, 'ביאליק 2, חיפה');
+  docs['bookings/b9/private/details'] = { closedAt: 'x' };
+  t.mock.timers.setTime(Date.parse('2027-01-08T17:00:00Z'));
+  line = false;
+  assert.equal((await lib.withBookingDetails([b9]))[0].address, 'ביאליק 2, חיפה', 'no connection: on her way, she still has where to go');
+  line = true;
+  assert.deepEqual(await lib.withBookingDetails([b9]), [{ ...b9, closedAt: 'x' }]);
+});
+
 // ── The place on the event in her calendar ──────────────────────────────────
 test('her calendar: the place goes out of the event, and the event, her own note and every other one stay', async () => {
   for (const os of ['android', 'ios']) {
