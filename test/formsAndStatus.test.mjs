@@ -112,6 +112,16 @@ test('sign-up: a price for each service chosen, and the missing one by name', ()
   assert.deepEqual(price.pricesToSave([], { [WIN]: '150' }), { price: 150, servicePricing: { [WIN]: 150 } });
 });
 
+// 25.12.2026: the lowest price a provider may write is ₪36. One stored before it
+// is shown, found and booked as it stands.
+test('₪36 is the lowest price that may be written, and one stored before stays what it is', () => {
+  assert.deepEqual([price.PRICE_MIN, price.PRICE_MAX], [36, 500]);
+  for (const [v, low] of [[35, true], ['30', true], [35.99, true], [36, false], ['36', false], [500, false], [0, false], ['', false], [undefined, false], ['x', false]]) assert.equal(price.belowMin(v), low, String(v));
+  const old = { price: 30, servicePricing: { [WIN]: 32 } };
+  assert.deepEqual([price.shownPrice(old), price.withinMaxPrice(old, 31), price.bookingRate(old, [WIN]), price.bookingRate(old, [REG])], [30, true, 32, 30]);
+  assert.deepEqual(price.openedPrices(old, [WIN, REG]), { [WIN]: '32', [REG]: '30' });
+});
+
 // Stored by the old sign-up, which asked everybody for the price of a regular
 // cleaning: she does only windows, and ₪80 stood beside a service she never offered.
 test('editing: a service with no price of its own stands at the general one, and never takes another\'s', () => {
@@ -372,7 +382,7 @@ test('every text these ask for is there, in all seven languages, with nothing le
   const asked = [
     ...Object.values(ADDRESS_GAP_TEXT).filter((k) => k.startsWith('fill')), 'addrFillRest', 'boardTownOnly', 'placeOnlyTown', 'placeNotFound',
     'noPriceYet', 'noPriceCantBook', 'priceNeedOne', 'priceMissingFor', 'priceNeededTitle', 'priceNeededSub',
-    'stNoNet', 'stMovedCancelled', 'stMovedApproved', 'stMovedOther', 'chatWaiting', 'cancelledByMgmt', 'cancelledMoreToo', 'onlyMgmtSees', 'repReporter', 'repGone',
+    'stNoNet', 'stMovedCancelled', 'stMovedApproved', 'stMovedOther', 'chatWaiting', 'cancelledByMgmt', 'cancelledMoreToo', 'repReporter', 'repGone',
     'changePassBtn', 'changePassAsk', 'changePassSend', 'changePassSent', 'changePassTooMany', 'changePassFailed', 'fixEmailLink', 'fixEmailLabel', 'fixEmailPassLabel', 'fixEmailBtn', 'fixEmailDone', 'fixEmailNotSent', 'fixEmailTaken', 'fixEmailTooMany', 'fixEmailFailed', 'fixEmailSignIn',
   ].sort();
   const braces = (t) => (t.match(/\{\w+\}/g) ?? []).join();

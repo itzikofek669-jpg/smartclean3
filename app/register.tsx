@@ -24,7 +24,7 @@ import { upsertStructuredAddress } from '../lib/savedAddresses';
 import { batchAvatar } from '../lib/photos';
 import {
   firstError, validateName, validateEmail, validatePassword,
-  validatePhone, validateAge, validateDistance, validatePrice, normalizePhone,
+  validatePhone, validateDistance, validatePrice, normalizePhone,
 } from '../lib/validate';
 import { trNow } from '../lib/trNow';
 import { clearIntent } from '../lib/guestIntent';
@@ -368,9 +368,7 @@ export default function RegisterScreen() {
   const [servicePricing, setServicePricing] = useState<Record<string, string>>({});
   const [photoB64,       setPhotoB64]       = useState<string | null>(null);
   const [submitAttempted, setSubmitAttempted] = useState(false);
-  const [citizenship,    setCitizenship]    = useState('');
   const [isMobile,       setIsMobile]       = useState(true);
-  const [cleanerAge,     setCleanerAge]     = useState('');
   const [cleanerAddress, setCleanerAddress] = useState('');
   // Opened when no town can be read in the address for certain (lib/homeTown).
   const [askTown,        setAskTown]        = useState(false);
@@ -496,7 +494,7 @@ export default function RegisterScreen() {
   // nothing is asked. The router's own hook: it holds the swipe back too.
   const navigation = useNavigation();
   const signingUp = useSignUpHeld();
-  const filled = [name, email, password, phone, city, clientFloor, clientApt, cleanerAge, citizenship, bio, cleanerAddress, homeTownField, ...Object.values(servicePricing)]
+  const filled = [name, email, password, phone, city, clientFloor, clientApt, bio, cleanerAddress, homeTownField, ...Object.values(servicePricing)]
     .some(v => !!v.trim()) || !!photoB64 || types.length > 0 || payment.length > 0 || DAY_KEYS.some(d => availability[d].active);
   usePreventRemove(filled && (signingUp || !auth.currentUser), ({ data }) => {
     Alert.alert(trNow('leaveAsk'), '', [
@@ -542,7 +540,7 @@ export default function RegisterScreen() {
     }
 
     // ── ולידציה של הערכים עצמם ────────────────────────────────────────────
-    // עד עכשיו נבדק רק ש"יש משהו בשדה". טלפון ריק, מחיר של 0 או 999999, גיל 3
+    // עד עכשיו נבדק רק ש"יש משהו בשדה". טלפון ריק, מחיר של 0 או 999999
     // וטווח הגעה של 10000 ק"מ כולם נכתבו בהצלחה ל-Firestore, והתגלו רק מאוחר
     // יותר כמנקה שאי אפשר להתקשר אליו או כהזמנה שהסכום בה חסר פשר.
     {
@@ -551,10 +549,7 @@ export default function RegisterScreen() {
         validateEmail(email),
         validatePassword(password),
         validatePhone(phone),
-        ...(role === 'cleaner' ? [
-          validateAge(cleanerAge),
-          validateDistance(String(maxDistance)),
-        ] : []),
+        role === 'cleaner' ? validateDistance(String(maxDistance)) : null,
       );
       if (invalid) return Alert.alert(t.error, invalid);
       // Every service she offers carries a real rate, or she appears priced at ₪0
@@ -737,10 +732,8 @@ export default function RegisterScreen() {
         data.preferredLang = prefLang;
         // התמונה נשמרת במסמך נפרד אחרי יצירת החשבון (ראה למטה), לא במסמך הזה —
         // אחרת רשימת המנקים מורידה את התמונות של כולם רק כדי לצייר שמות.
-        if (citizenship)    data.citizenship  = citizenship.trim();
         data.isMobile       = isMobile;
         data.bringSupplies  = bringSupplies;
-        if (cleanerAge)     data.age          = Number(cleanerAge) || 0;
         data.cleanerAddress = home.address;
         data.maxDistance = maxDistance;
         // Availability — save only active days (same format as profile.tsx: numeric hours)
@@ -1058,18 +1051,6 @@ export default function RegisterScreen() {
                   <T style={[s.photoPickerLabel, missPhoto && { color: '#EF4444' }]}>
                     {photoB64 ? t.photoAdded : t.photoRequiredMsg}
                   </T>
-                </View>
-
-                <View style={s.field}>
-                  <T style={s.label}>{t.citizenshipLabel}</T>
-                  <TextInput style={s.input} accessibilityLabel={t.citizenshipLabel} placeholder={t.citizenshipPlaceholder} value={citizenship} onChangeText={setCitizenship} placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
-                  <T style={{ fontSize: 11, color: C.sub, textAlign: 'right', marginTop: 4 }}>{trNow('onlyMgmtSees')}</T>
-                </View>
-
-                <View style={s.field}>
-                  <T style={s.label}>{t.ageLabel}</T>
-                  <TextInput style={s.input} accessibilityLabel={t.ageLabel} placeholder={t.agePlaceholder} value={cleanerAge} onChangeText={setCleanerAge} keyboardType="numeric" placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'} />
-                  <T style={{ fontSize: 11, color: C.sub, textAlign: 'right', marginTop: 4 }}>{trNow('onlyMgmtSees')}</T>
                 </View>
 
                 <View style={s.field}>

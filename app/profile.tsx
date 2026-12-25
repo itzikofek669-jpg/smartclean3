@@ -13,7 +13,7 @@ import { BookingMovedError, SAVE_WAIT_MS, notSavedText } from '../lib/statusChan
 import { within } from '../lib/within';
 import { settingSaver } from '../lib/settingSaver';
 import { clientHome, editFields, editPatch, emptied, type EditForm } from '../lib/profileEdit';
-import { openedPrices, priceEdit, pricesToSave, unpricedService } from '../lib/providerPrice';
+import { belowMin, openedPrices, priceEdit, pricesToSave, unpricedService } from '../lib/providerPrice';
 import { photoRoom, sidePhotosOf, withPhoto } from '../lib/jobPhotoRoom';
 import { markSent, ownSave } from '../lib/ownSave';
 import { canReplace, replaceRequest } from '../lib/replaceRequest';
@@ -116,9 +116,10 @@ import { settleWords } from '../lib/settleWords';
 import { urgentWaitsOf, urgentWaitTitle, askUrgentWait } from '../lib/urgentWait';
 import { withBookingDetails, migrateOpenJobDetails, healJobTown, fetchBookingDetails, backfillClientPhone, needsPhoneBackfill, urgentDetailsRef } from '../lib/bookingDetails';
 import { batchProfile, fetchOwnProfile, idPhotoRef, ownPhone, privateProfileRef } from '../lib/privateProfile';
-import { firstError, validateName, validatePhone, validatePrice, validateAge, validateDistance, normalizePhone } from '../lib/validate';
+import { firstError, validateName, validatePhone, validatePrice, validateDistance, normalizePhone } from '../lib/validate';
 import { trNow, isRtlNow, trLang } from '../lib/trNow';
 import { serviceLinesFor } from '../lib/serviceLines';
+import { SERVICE_DESCRIPTIONS } from '../lib/serviceDescriptions';
 import { claimPhone, releasePhone } from '../lib/accountChecks';
 import { isUrgentRequestLive, isUrgentRequestExpired, releasedByMe, urgentBookingId } from '../lib/urgentRequest';
 import { rejectionUpdate, occupiesCleanerTime, awaitsMyApproval, rejectionReleasesToBoard, busyFieldsOf, isBoardJobOfferable, requestsItDeclines } from '../lib/bookingActions';
@@ -414,73 +415,6 @@ const CONFIRM_SENT = new Set<string>();
  * leaves it where it was.
  */
 const notTakenYet = (b: any): boolean => !!(b?.urgentUnclaimed || b?.boardUnclaimed);
-const SERVICE_DETAIL: Record<string, string[]> = {
-  'ניקיון רגיל': [
-    'שטיפת רצפות וניגוב בכל חדרי הבית',
-    'ניקוי אבק ממשטחים, רהיטים ופריטי דקורציה',
-    'ניקוי חדרי רחצה ושירותים — אריחים, כיורים ואסלות',
-    'סידור הבית — סדר כללי בחדרים',
-  ],
-  'ניקוי לפסח': [
-    'ניקוי יסודי של כל פינות הבית',
-    'בדיקה והסרת חמץ מכל הפינות',
-    'חיטוי מגירות, מדפים וארונות',
-    'ניקוי תנור, כיריים ומכשירי חשמל',
-  ],
-  'חלונות': [
-    'שטיפת זגוגיות מבפנים ומבחוץ',
-    'ניקוי מסגרות, שולי חלון וסורגים',
-    'ייבוש ומיצוי ללא פסים',
-  ],
-  'שטיפת רכב': [
-    'שטיפת חיצון הרכב בלחץ מים',
-    'ניקוי פנים הרכב — ריפוד, שטיח ותא מטען',
-    'ניקוי חלונות ושמשות מבפנים',
-  ],
-  'לאחר שיפוץ': [
-    'פינוי פסולת, אבק בנייה וחומרי שיפוץ',
-    'שטיפה עמוקה של כל הרצפות — פרקט, אריחים ושיש',
-    'ניקוי חלונות ומסגרות — הסרת סיד וכתמי צבע',
-    'ניקוי דלתות, משקופים וידיות',
-    'ניקוי ארונות ומדפים מבפנים ומבחוץ',
-    'ניקוי חדרי רחצה ושירותים — אריחים, כיורים ואסלות',
-    'ניקוי מטבח — משטחי עבודה, כיור ורצפות',
-    'ניקוי נקודות תאורה, שקעים ומתגים',
-    'ניקוי סופי יסודי — הדירה מוכנה למגורים',
-  ],
-  'ניקיון משרדים': [
-    'שטיפת רצפות ומשטחי עבודה',
-    'פינוי פסולת ורענון פחים',
-    'ניקוי חלונות וחלל המשרד',
-    'חיטוי שירותים ומטבחון',
-  ],
-  'ניקיון אחרי אירוע': [
-    'פינוי כלים, שיירי אוכל ופסולת',
-    'שטיפת רצפות וניגוב משטחים',
-    'סידור ופינוי כסאות ושולחנות',
-    'החזרת הבית למצב רגיל',
-  ],
-  'מחסן ועליית גג': [
-    'מיון וסידור תכולת המחסן',
-    'שטיפה וניקוי הרצפה והקירות',
-    'פינוי פסולת ופריטים ישנים לפי בחירת הלקוח',
-  ],
-  'סידורי בגדים וארונות': [
-    'מיון בגדים לפי קטגוריות — עליון, תחתון, עונות',
-    'סידור ארונות בצורה מסודרת ונגישה',
-    'קיפול וסידור חולצות, מכנסיים ושמלות',
-    'סידור גרביים ותחתונים בתאים ייעודיים',
-    'ארגון מעילים, סוודרים ובגדי עונות',
-    'מיון בגדים לתרומה / אחסון עונתי לפי בחירת הלקוח',
-    'סידור אחיד ומרשים שנוח לשימוש יומיומי',
-  ],
-  'ניקוי חדר מדרגות': [
-    'טאטוא ושטיפת המדרגות והפודסטים בכל הקומות',
-    'ניגוב מעקות, דלתות, מתגים ונקודות תאורה',
-    'ניקוי הלובי, דלת הכניסה ותיבות הדואר',
-    'ניקוי חלונות חדר המדרגות',
-  ],
-};
 
 const DAYS_KEYS = ['sun','mon','tue','wed','thu','fri','sat'] as const;
 
@@ -1073,9 +1007,7 @@ export default function ProfileScreen() {
   const [editWorkAreas,    setEditWorkAreas]    = useState<string[]>([]);
   const [editBringSupplies,setEditBringSupplies]= useState(true);
   const [editIsMobile,     setEditIsMobile]     = useState(true);
-  // נתוני הרשמה נוספים — גיל, אזרחות, ניסיון, מרחק הגעה
-  const [editAge,          setEditAge]          = useState('');
-  const [editCitizenship,  setEditCitizenship]  = useState('');
+  // נתוני הרשמה נוספים — ניסיון, מרחק הגעה
   const [editExperience,   setEditExperience]   = useState('');
   const [editMaxDistance,  setEditMaxDistance]  = useState('');
   const [editLanguages,    setEditLanguages]    = useState<string[]>([]);
@@ -1213,7 +1145,6 @@ export default function ProfileScreen() {
         payment: PAY_WAYS.filter(w => (d.payment || []).includes(w)),
         languages: normalizeLanguages(d.languages),
         bringSupplies: d.bringSupplies !== false, isMobile: d.isMobile !== false,
-        age: d.age ? String(d.age) : '', citizenship: d.citizenship || '',
         experience: d.experience != null ? String(d.experience) : '',
         // A stored 999 ("no limit" from older sign-ups) is past the validator's
         // 200 and refused every later save, whatever she had changed. Shown as
@@ -1229,7 +1160,6 @@ export default function ProfileScreen() {
       setEditCleanerAddress(form.cleanerAddress);
       loadedAddressRef.current = form.cleanerAddress.trim();
       setAskTown(false); setHomeTownField('');
-      setEditAge(form.age); setEditCitizenship(form.citizenship);
       setEditExperience(form.experience); setEditMaxDistance(form.maxDistance);
       setEditLanguages(form.languages);
       // Each service with what a client pays for it today, also one that has no
@@ -1264,7 +1194,7 @@ export default function ProfileScreen() {
     // boxes in a different sequence store the identical array.
     languages: normalizeLanguages(editLanguages),
     bringSupplies: editBringSupplies, isMobile: editIsMobile,
-    age: editAge, citizenship: editCitizenship, experience: editExperience, maxDistance: editMaxDistance,
+    experience: editExperience, maxDistance: editMaxDistance,
     cleanerAddress,
   });
   // Is there something in it that only "save" keeps? The photo, the gallery and the
@@ -1292,12 +1222,11 @@ export default function ProfileScreen() {
     if (!opened) return Alert.alert('', (t as any).roleNotLoadedYet ?? 'הפרופיל עדיין נטען. נסה שוב בעוד רגע.');
     // אותה ולידציה שההרשמה מריצה. המסך הזה בדק רק ששם לא ריק, ולכן היה דלת
     // אחורית לכל מה ש-validate.ts קיים בשביל לחסום: טלפון ריק, מחיר 0 או
-    // 999999, גיל 3, רדיוס 10000 ק"מ. וזה המסך שמנקות משתמשות בו שוב ושוב,
+    // 999999, רדיוס 10000 ק"מ. וזה המסך שמנקות משתמשות בו שוב ושוב,
     // בעוד ההרשמה נוגעת בהן פעם אחת.
     const err = firstError(
       validateName(editName),
       validatePhone(editPhone),
-      isCleaner ? validateAge(editAge) : null,
       isCleaner ? validateDistance(editMaxDistance) : null,
     );
     if (err) return Alert.alert(t.error, err);
@@ -1312,7 +1241,9 @@ export default function ProfileScreen() {
     if (isCleaner && priced.touched) {
       for (const k of editTypes) {
         const typed = String(editServicePricing[k] ?? '');
-        const bad = typed !== String(opened.prices[k] ?? '') ? validatePrice(typed, false) : null;
+        // Also one from before the lowest price was raised, which would be written
+        // again as it was (25.12.2026).
+        const bad = typed !== String(opened.prices[k] ?? '') || belowMin(typed) ? validatePrice(typed, false) : null;
         if (bad) return Alert.alert(t.error, `${(t.types as any)[k] || k}: ${bad}`);
       }
       // One left empty would be booked at the price of another: said by its name.
@@ -3416,7 +3347,7 @@ export default function ProfileScreen() {
               {(Array.isArray(b.serviceTypes) ? b.serviceTypes.length : String(b.serviceType).split(' + ').length) > 1 && (
                 <T style={{ fontSize: 12, fontWeight: '700', color: C.textDark }}>{String(b.serviceType).split(' + ').map((k: string) => t.types[k] || k).join(' + ')}</T>
               )}
-              {SERVICE_DETAIL[b.serviceType] && (
+              {SERVICE_DESCRIPTIONS[b.serviceType] && (
                 <View style={{ backgroundColor: C.bluePale, borderRadius: 8, padding: 8, borderWidth: 1, borderColor: C.blueBorder }}>
                   {serviceLinesFor(b.serviceType, lang).map((line: string, i: number) => (
                     <T key={i} style={{ fontSize: 11, color: C.textDark, lineHeight: 18 }}>{line}</T>
@@ -5049,21 +4980,6 @@ export default function ProfileScreen() {
                   <TextInput style={ep.input} value={homeTownField} onChangeText={setHomeTownField} accessibilityLabel={(t as any).homeTownLabel} placeholder={(t as any).homeTownLabel} placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} />
                 </View>
               )}
-
-              {/* גיל + אזרחות — כמו בהרשמה */}
-              <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
-                <View style={{ flex: 1 }}>
-                  <T style={ep.label}>{t.ageLabel}</T>
-                  <TextInput style={ep.input} value={editAge} onChangeText={setEditAge} accessibilityLabel={t.ageLabel} placeholder={t.agePlaceholder} keyboardType="number-pad" placeholderTextColor={C.textSub} textAlign="center" />
-                  {/* In the private half (lib/profileFields): said where they are asked for (24.12.2026). */}
-                  <T style={{ fontSize: 11, color: C.textSub, marginTop: 4, textAlign: 'center' }}>{trNow('onlyMgmtSees')}</T>
-                </View>
-                <View style={{ flex: 1 }}>
-                  <T style={ep.label}>{t.citizenshipLabel}</T>
-                  <TextInput style={ep.input} value={editCitizenship} onChangeText={setEditCitizenship} accessibilityLabel={t.citizenshipLabel} placeholder={t.citizenshipPlaceholder} placeholderTextColor={C.textSub} textAlign="center" />
-                  <T style={{ fontSize: 11, color: C.textSub, marginTop: 4, textAlign: 'center' }}>{trNow('onlyMgmtSees')}</T>
-                </View>
-              </View>
 
               {/* ניסיון + מרחק הגעה מקסימלי — כמו בהרשמה */}
               <View

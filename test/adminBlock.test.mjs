@@ -117,7 +117,7 @@ test('an ID photo on the admin\'s phone: looked at, then approved or turned down
   const none = card({ idSubmittedAt: AT }, null).draw(); none.press('הצג תעודה'); await new Promise((r) => setTimeout(r, 5)); none.draw();
   assert.ok(none.says('לא נמצאה תמונה')); assert.ok(none.button('אשר').props.disabled);
   const done = card({ idSubmittedAt: AT, identityVerified: true }).draw();
-  assert.ok(done.says('מאומת')); assert.ok(!done.button('אשר'));
+  assert.ok(done.says('הוצגה תעודה')); assert.ok(!done.says('מאומת')); assert.ok(!done.button('אשר'));
   assert.ok(!card({}).draw().says('ממתין לאימות'));
   // Whom the server knew again, blocked before (decision 34): said on the card, to the admin alone.
   for (const cameBack of [true, false]) for (const isCleaner of [true, false]) assert.equal(card({}, null, { cameBack, isCleaner }).draw().says('נחסם בעבר'), cameBack);

@@ -6,7 +6,7 @@
  * bad data arrives by the other door.
  *
  * None of these fields were checked before: registration accepted an empty
- * phone number, a price of 0 or 999999, an age of 3, and a service radius of
+ * phone number, a price of 0 or 999999, and a service radius of
  * 10000 km. Firestore stores whatever it's given, so the bad value doesn't
  * surface at write time — it surfaces later as a cleaner nobody can call, a
  * booking whose total is nonsense, or a map pin that matches every search in
@@ -16,6 +16,7 @@
  * when the value is fine.
  */
 import { trNow } from './trNow';
+import { PRICE_MIN, PRICE_MAX } from './providerPrice';
 
 /** Strip formatting and normalise a +972 prefix to a leading 0. */
 export function normalizePhone(raw: string): string {
@@ -61,9 +62,6 @@ export function validatePassword(raw: string): string | null {
   return null;
 }
 
-export const PRICE_MIN = 30;
-export const PRICE_MAX = 500;
-
 /** Hourly rate in shekels. */
 export function validatePrice(raw: string | number, required = true): string | null {
   const s = String(raw ?? '').trim();
@@ -73,17 +71,6 @@ export function validatePrice(raw: string | number, required = true): string | n
   if (n < PRICE_MIN || n > PRICE_MAX) {
     return trNow('vErrPriceRange', { min: PRICE_MIN, max: PRICE_MAX });
   }
-  return null;
-}
-
-/** Age. 18 is the floor because the terms require it. */
-export function validateAge(raw: string | number, required = false): string | null {
-  const s = String(raw ?? '').trim();
-  if (!s) return required ? trNow('vErrAgeRequired') : null;
-  const n = Number(s);
-  if (!Number.isInteger(n)) return trNow('vErrAgeInvalid');
-  if (n < 18) return trNow('vErrAgeMin', { min: 18 });
-  if (n > 99) return trNow('vErrAgeInvalid');
   return null;
 }
 

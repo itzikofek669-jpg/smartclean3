@@ -191,6 +191,7 @@ export { createS, JobMapMarker, cityShown };
 import { setActiveChat } from '../lib/chatPresence';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useLanguage, HC, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
+import { SERVICE_DESCRIPTIONS } from '../lib/serviceDescriptions';
 import ServiceInfoBtn from '../lib/ServiceInfoBtn';
 import translations, { Lang } from '../lib/translations';
 import AccessibilityModal from '../lib/AccessibilityModal';
@@ -404,74 +405,6 @@ const TYPE_ICONS: Record<string, string> = {
   'שטיפת רכב': '', 'ניקיון משרדים': '',
   'ניקיון אחרי אירוע': '', 'מחסן ועליית גג': '',
   'סידורי בגדים וארונות': '', 'ניקוי חדר מדרגות': '',
-};
-
-const SERVICE_DESCRIPTIONS: Record<string, string[]> = {
-  'ניקיון רגיל': [
-    'שטיפת רצפות וניגוב (כל חדרי הבית)',
-    'ניקוי אבק ממשטחים, רהיטים ופריטי דקורציה',
-    'ניקוי חדרי רחצה ושירותים — אריחים, כיורים ואסלות',
-    'סידור הבית — סדר כללי בחדרים',
-  ],
-  'ניקוי לפסח': [
-    'ניקוי יסודי של כל פינות הבית',
-    'בדיקה והסרת חמץ מכל הפינות',
-    'חיטוי מגירות, מדפים וארונות',
-    'ניקוי תנור, כיריים ומכשירי חשמל',
-  ],
-  'חלונות': [
-    'שטיפת זגוגיות מבפנים ומבחוץ',
-    'ניקוי מסגרות, שולי חלון וסורגים',
-    'ייבוש ומיצוי ללא פסים',
-  ],
-  'שטיפת רכב': [
-    'שטיפת חיצון הרכב בלחץ מים',
-    'ניקוי פנים הרכב — ריפוד, שטיח ותא מטען',
-    'ניקוי חלונות ושמשות מבפנים',
-  ],
-  'לאחר שיפוץ': [
-    'פינוי פסולת, אבק בנייה וחומרי שיפוץ',
-    'שטיפה עמוקה של כל הרצפות — פרקט, אריחים ושיש',
-    'ניקוי חלונות ומסגרות — הסרת סיד וכתמי צבע',
-    'ניקוי דלתות, משקופים וידיות',
-    'ניקוי ארונות ומדפים מבפנים ומבחוץ',
-    'ניקוי חדרי רחצה ושירותים — אריחים, כיורים ואסלות',
-    'ניקוי מטבח — משטחי עבודה, כיור ורצפות',
-    'ניקוי נקודות תאורה, שקעים ומתגים',
-    'ניקוי סופי יסודי — הדירה מוכנה למגורים',
-  ],
-  'ניקיון משרדים': [
-    'שטיפת רצפות ומשטחי עבודה',
-    'פינוי פסולת ורענון פחים',
-    'ניקוי חלונות וחלל המשרד',
-    'חיטוי שירותים ומטבחון',
-  ],
-  'ניקיון אחרי אירוע': [
-    'פינוי כלים, שיירי אוכל ופסולת',
-    'שטיפת רצפות וניגוב משטחים',
-    'סידור ופינוי כסאות ושולחנות',
-    'החזרת הבית למצב רגיל',
-  ],
-  'מחסן ועליית גג': [
-    'מיון וסידור תכולת המחסן',
-    'שטיפה וניקוי הרצפה והקירות',
-    'פינוי פסולת ופריטים ישנים לפי בחירת הלקוח',
-  ],
-  'סידורי בגדים וארונות': [
-    'מיון בגדים לפי קטגוריות — עליון, תחתון, עונות',
-    'סידור ארונות בצורה מסודרת ונגישה',
-    'קיפול וסידור חולצות, מכנסיים ושמלות',
-    'סידור גרביים ותחתונים בתאים ייעודיים',
-    'ארגון מעילים, סוודרים ובגדי עונות',
-    'מיון בגדים לתרומה / אחסון עונתי לפי בחירת הלקוח',
-    'סידור אחיד ומרשים שנוח לשימוש יומיומי',
-  ],
-  'ניקוי חדר מדרגות': [
-    'טאטוא ושטיפת המדרגות והפודסטים בכל הקומות',
-    'ניגוב מעקות, דלתות, מתגים ונקודות תאורה',
-    'ניקוי הלובי, דלת הכניסה ותיבות הדואר',
-    'ניקוי חלונות חדר המדרגות',
-  ],
 };
 
 /* getBadges / badgeLabel / BADGE_COLORS lived here. The profile hero was their
@@ -1517,7 +1450,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
               </T>
             </View>
             )}
-            {/* The badge row -- ID verified / super cleaner / top rated -- used to
+            {/* The badge row -- verified / super cleaner / top rated -- used to
                 sit here. Removed with the same badges on the card: they were
                 awarded by thresholds this product does not explain anywhere, so
                 a client could not tell what any of them meant or how a cleaner
@@ -1542,6 +1475,12 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
                 </T>
               );
             })()}
+            {/* The mark of her card, with what it means under it (25.12.2026). */}
+            {cleaner.identityVerified && (
+              <T style={{ marginTop: 10, fontSize: 13, color: '#fff', textAlign: 'center', lineHeight: 19 }}>
+                <T style={{ fontWeight: '800', color: '#fff' }}>{trNow('wordVerified')}</T>{' '}{trNow('idShownExplain')}
+              </T>
+            )}
           </View>
           {visitor ? (
             // In the bio's place: what comes after signing in (the website's line).
@@ -4687,12 +4626,13 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
           </LinearGradient>
           {/* identity — right-aligned, fills the middle */}
           <View style={{ flex: 1, alignItems: 'flex-end', gap: 2 }}>
-            <TouchableOpacity onPress={() => onSelect(cleaner.id)} activeOpacity={0.7} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
+            {/* Wraps, as on the website: "Pièce d’identité présentée" is longer than the name (25.12.2026). */}
+            <TouchableOpacity onPress={() => onSelect(cleaner.id)} activeOpacity={0.7} style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', maxWidth: '100%', alignItems: 'center', columnGap: 5 }}
               accessibilityRole="button" accessibilityState={{ expanded: !!isSel }} accessibilityLabel={isSel ? cleaner.name : trNow('a11yExpandCard', { name: cleaner.name })}>
+              <T style={[s.cardName, { fontSize: 16, color: highContrast ? HC.blue : C.blue }]}>{cleaner.name}</T>
               {cleaner.identityVerified && (
                 <T style={{ fontSize: 11, fontWeight: '800', color: C.blue }}>{(t as any).wordVerified ?? trNow('wordVerified')}</T>
               )}
-              <T style={[s.cardName, { fontSize: 16, color: highContrast ? HC.blue : C.blue }]}>{cleaner.name}</T>
             </TouchableOpacity>
             {/* From the reading start: town, level, free place, star, as on the website (.cc-line). */}
             <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-start' }}>

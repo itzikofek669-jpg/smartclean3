@@ -17,6 +17,15 @@ export interface PricedProvider {
   servicePricing?: unknown;
 }
 
+/**
+ * The hourly prices a provider may write (25.12.2026: 36 and not 30, since an hour
+ * at the minimum wage is ₪35.40). Held where a price is typed and nowhere else: one
+ * stored before is shown and booked as it stands, and the database takes what the
+ * older builds still send.
+ */
+export const PRICE_MIN = 36;
+export const PRICE_MAX = 500;
+
 /** The service whose price is a provider's general one, when it is offered. */
 export const MAIN_SERVICE = 'ניקיון רגיל';
 
@@ -30,6 +39,12 @@ const priceOf = (map: unknown, service: string): number => {
   const m = pricesOf(map);
   return Object.prototype.hasOwnProperty.call(m, service) ? rate(m[service]) : 0;
 };
+
+/** A price from before the lowest one was raised. Asked for again the next time she saves her prices. */
+export function belowMin(v: unknown): boolean {
+  const n = rate(v);
+  return n > 0 && n < PRICE_MIN;
+}
 
 /** The price an hour to show for her: the general one, else the lowest of her services. null: she has set none, and a dash is shown. */
 export function shownPrice(p: PricedProvider | null | undefined): number | null {

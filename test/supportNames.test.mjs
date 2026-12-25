@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import translations from '../.tsbuild/translations.mjs';
 import { bookingAmount, closedAsDone, countsAsDoneWork, didNotHappen } from '../.tsbuild/bookingAmount.mjs';
 import { settleWords } from '../.tsbuild/settleWords.mjs';
-import { botDate } from '../.tsbuild/supportBotI18n.mjs';
+import { botDate, botReplyI18n, DUES_HE, MONEY_HE } from '../.tsbuild/supportBotI18n.mjs';
 import { cut } from './miniReact.mjs';
 import { elements, loadLib, parts, screenPart, wordsOf } from './drawn.mjs';
 import * as statement from '../.tsbuild/accessibilityStatement.mjs';
@@ -68,8 +68,11 @@ test('support: a provider hears her own jobs from her side', async () => {
 // ── What the Hebrew assistant answers, and what it promises (24.12.2026). The
 // website's is asked the same (A-M-Clean test/supportBot.test.mjs).
 const support = fs.readFileSync(new URL('../app/support.tsx', import.meta.url), 'utf8');
-const answer = screenPart(cut(support, 'const HEB_FINALS', '// ─── Typing indicator', 'the Hebrew assistant'), 'getBotResponse', { bookingAmount, closedAsDone, countsAsDoneWork, didNotHappen, settleWords, botDate, ...statement });
-const bot = (text, role, more = {}) => answer(text, { userName: 'יוסי', role, activeBooking: null, allBookings: [], ...more }).text;
+const answer = screenPart(cut(support, 'const HEB_FINALS', '// ─── Typing indicator', 'the Hebrew assistant'), 'getBotResponse', { bookingAmount, closedAsDone, countsAsDoneWork, didNotHappen, settleWords, botDate, DUES_HE, MONEY_HE, ...statement });
+const whole = (text, role, more = {}) => answer(text, { userName: 'יוסי', role, activeBooking: null, allBookings: [], ...more });
+const bot = (text, role, more) => whole(text, role, more).text;
+const six = (text, role, lang) => botReplyI18n(text, { userName: 'C', role, activeBooking: null, allBookings: [] }, lang).text;
+const words = translations;
 const ONE = { id: 'b1', status: 'confirmed', cleanerName: 'דנה', bookingDate: '2026-12-29', startTime: '10:00', hours: 3, total: 240, payment: 'bit', address: 'הרצל 5' };
 const GREETING = /שמחים שפנית/;
 const FALLBACK = /לא הצלחנו להבין|לא הצלחתי לזהות/;
@@ -119,19 +122,64 @@ test('deleting an account: both roles are told where, and by the button\'s own n
   }
 });
 
-test('what is promised: she is seen while "not available", and the platform holds no money', () => {
+test('what is promised: she is seen while "not available", and nobody here holds money, checks, or finds somebody else', async () => {
   assert.doesNotMatch(bot('עדכון זמינות', 'cleaner'), /רק כשאתה מסומן/);
   const away = bot('חופשה', 'cleaner');
   assert.doesNotMatch(away, FALLBACK);
   assert.doesNotMatch(away, /לא להופיע/);
   assert.match(away, /רואים אתכם ברשימה/);
-  assert.doesNotMatch(bot('לקוח ביטל', 'cleaner'), /פנה לתמיכה|@/);
+  // What a cleaning company would say, and we are not one (24.12.2026).
+  const COMPANY = /החזר מלא|ללא החזר|אין החזר|נטפל|מיידית!|נבדוק|נחזור|נעזור|24 שעות!|מדיניות (?:ביטול|החזרים)/;
   const active = { activeBooking: ONE, allBookings: [ONE] };
-  for (const more of [{}, active]) for (const ask of ['החזר כספי', 'רוצה את הכסף בחזרה', 'רוצה לבטל', 'מדיניות ביטול']) {
-    const text = bot(ask, 'client', more);
-    if (more === active || ask === 'החזר כספי') assert.match(text, /החזר מלא/, ask);
-    if (/החזר מלא/.test(text)) assert.match(text, /ישירות בינך לבין נותן השירות/, ask);
+  const own = (text) => assert.doesNotMatch(text, COMPANY);
+  for (const more of [{}, active]) for (const ask of ['החזר כספי', 'רוצה את הכסף בחזרה', 'רוצה לבטל', 'מדיניות ביטול', 'נותן השירות לא הגיע', 'תלונה', 'יש לי בעיה', 'גנבו לי', 'שינוי מועד', 'כמה זה עולה?', 'צור קשר', 'שלח מייל', 'להחליף נותן שירות', 'נותן שירות לא מקצועי', 'קשקוש']) own(bot(ask, 'client', more));
+  for (const ask of ['לקוח ביטל', 'לבטל הזמנה', 'צור קשר', 'שלח מייל', 'תלונה', 'הזמנה עבודה', 'קשקוש']) own(bot(ask, 'cleaner'));
+  // The money is between the two, as the terms have it (6.1, 6.2, 6.3, 6.5).
+  for (const text of [bot('החזר כספי', 'client'), bot('החזר כספי', 'client', active), bot('רוצה לבטל', 'client', active)]) {
+    for (const says of [/הכסף לא עובר דרך A&M Clean/, /עד 24 שעות לפני המועד — לא משלם, ומה ששילם מראש מוחזר לו במלואו/, /מאוחר יותר, או לא היה במקום בלי להודיע — מה ששולם מראש לא מוחזר/, /נותן השירות ביטל או לא הגיע — הלקוח לא משלם/, /חוק הגנת הצרכן/]) assert.match(text, says);
   }
+  assert.match(bot('רוצה לבטל', 'client', active), /בהזמנה עם [^\n]+ ב-[^\n]+, לוחצים "בטל הזמנה"/);
+  const his = bot('לקוח ביטל', 'cleaner');
+  assert.match(his, /הכסף לא עובר דרך A&M Clean[^]*ישירות מול הלקוח/);
+  assert.doesNotMatch(his, /פנה לתמיכה|@/);
+  assert.match(bot('לבטל הזמנה', 'cleaner'), /מחזירים לו את מלוא הסכום/);
+  const late = bot('נותן השירות לא הגיע', 'client');
+  for (const label of ['chatBtn', 'cancelBookingBtn', 'whenTitle', 'whenUrgentRow', 'reportBtn']) assert.ok(late.includes(`"${words.he[label]}"`), `${label}: ${late}`);
+  assert.ok(late.includes(`"${settleWords('he').noShow}"`), late);
+  // First the other side; theft, violence and danger need not wait for that.
+  assert.match(bot('תלונה', 'client'), /קודם כותבים לצד השני[^]*אינה צד להזמנה[^]*"דיווח" בתפריט[^]*משטרה: 100/);
+  // The price is the provider's in a direct booking, and the client's on the board.
+  assert.match(bot('כמה זה עולה?', 'client'), /בהזמנה ישירה כל נותן שירות קובע[^]*בלוח העבודות ובבקשה דחופה הלקוח מציע/);
+});
+
+test('another provider, or a bad cleaning: the button that does it, by its own name, and no search of ours', () => {
+  const other = bot('להחליף נותן שירות', 'client'), bad = bot('נותן שירות לא מקצועי', 'client');
+  for (const label of ['replaceBtn', 'cancelBookingBtn']) assert.ok(other.includes(`"${words.he[label]}"`), `${label}: ${other}`);
+  for (const label of ['historyTabLabel', 'rateTitle', 'reportBtn']) assert.ok(bad.includes(`"${words.he[label]}"`), `${label}: ${bad}`);
+  assert.match(bad, /אינה צד להזמנה/);
+});
+
+test('the answer on cancelling stays on the screen to be read: it took the client to the profile after a second', () => {
+  assert.equal(whole('רוצה לבטל', 'client', { activeBooking: ONE, allBookings: [ONE] }).navigateTo, undefined);
+});
+
+test('six languages: the same of the money, of a complaint, of the price and of tax', () => {
+  const SIX = {
+    en: { ask: ['I want to cancel', 'complaint', 'How much does it cost?', 'Do I need to pay tax?'], own: /refund|free up to|look into|get back to you|within 24/i, none: /never goes through A&M Clean/, not: /not a party to the booking/, urgent: /urgent request you offer/, boss: /A regular cleaning may make the client an employer/ },
+    ru: { ask: ['Хочу отменить', 'Жалоба', 'Сколько это стоит?', 'Нужно платить налог?'], own: /возврат|бесплатн|разбер[её]мся/i, none: /не проходят через A&M Clean/, not: /не является стороной заказа/, urgent: /срочном запросе цену предлагаете вы/, boss: /Регулярная уборка может сделать клиента работодателем/ },
+    ar: { ask: ['أريد إلغاء الحجز', 'شكوى', 'كم التكلفة؟', 'هل يجب دفع الضرائب؟'], own: /استرداد|مجان|سنتابع/, none: /لا يمر المال عبر A&M Clean/, not: /ليست طرفًا في الحجز/, urgent: /الطلب العاجل أنت من يعرض السعر/, boss: /التنظيف الدوري قد يجعل العميل صاحب عمل/ },
+    fr: { ask: ['Je veux annuler', 'plainte', 'Combien ça coûte ?', 'Dois-je payer des impôts ?'], own: /rembours|gratuit|examinerons/i, none: /ne passe jamais par A&M Clean/, not: /n'est pas partie à la réservation/, urgent: /demande urgente, c'est vous qui proposez/, boss: /Un ménage régulier peut faire du client un employeur/ },
+    hi: { ask: ['बुकिंग रद्द करनी है', 'शिकायत', 'इसकी कीमत कितनी है?', 'क्या आयकर देना है?'], own: /रिफंड|मुफ़्त/, none: /A&M Clean से होकर नहीं जाता/, not: /बुकिंग का पक्ष नहीं है/, urgent: /तत्काल अनुरोध में कीमत की पेशकश आप करते हैं/, boss: /नियमित सफ़ाई ग्राहक को नियोक्ता बना सकती है/ },
+    uk: { ask: ['Хочу скасувати', 'Скарга', 'Скільки це коштує?', 'Чи треба платити податки?'], own: /безкоштовн|розберемося/i, none: /не проходять через A&M Clean/, not: /не є стороною замовлення/, urgent: /терміновому запиті ціну пропонуєте ви/, boss: /Регулярне прибирання може зробити клієнта роботодавцем/ },
+  };
+  for (const [lang, { ask, own, none, not, urgent, boss }] of Object.entries(SIX)) {
+    const said = ask.map((x) => six(x, 'client', lang));
+    [none, not, urgent, boss].forEach((says, i) => assert.match(said[i], says, `${lang}: ${ask[i]}`));
+    said.forEach((x) => assert.doesNotMatch(x, own, lang));
+    assert.match(said[1], /100/, `${lang}: the police`);
+  }
+  for (const text of [bot('ביטוח לאומי', 'client'), ...Object.entries(SIX).map(([lang, x]) => six(x.ask[3], 'client', lang))]) assert.match(text, /www\.btl\.gov\.il/);
+  assert.match(bot('ביטוח לאומי', 'cleaner'), /ניקיון קבוע עשוי להפוך את הלקוח למעסיק[^]*להירשם בביטוח הלאומי/);
 });
 
 test('the price of a booking of one hour: "שעה", not "1 שעות"', () => {
@@ -200,5 +248,26 @@ test('accessibility: the window in the app ends with whom to write to and the st
     assert.deepEqual(wordsOf(mail), statement.A11Y_EMAIL);
     for (const e of all.filter((e) => e.props?.accessibilityRole === 'link')) e.props.onPress();
     assert.deepEqual(opened, [`mailto:${statement.A11Y_EMAIL}`, `https://smartclean1-db1fb.web.app/accessibility?lang=${lang}`]);
+  }
+});
+
+// Asked of tax and National Insurance, the assistant spoke of damage, or told a
+// provider what to file (24.12.2026). What it says stands without the new terms, which
+// wait for a lawyer: no clause, and not "not an intermediary" (25.12.2026).
+const DUES_ASK = ['ביטוח לאומי', 'מי משלם לי ביטוח לאומי?', 'אתם מעסיקים אותי?', 'צריך להוציא קבלות?', 'מי אחראי להפרשות לפנסיה?', 'צריך לשלם מס הכנסה?', 'חשבונית'];
+const DUES_SAYS = /A&M Clean אינה מעסיקה את נותני השירות, ואינה מחשבת, מנכה או משלמת[^]*כל צד אחראי לחובות שלו מול הביטוח הלאומי ורשויות המס/;
+const ONLY_IN_NEW_TERMS = /מתווכת|תיק עצמאי|סעיף \d|intermediary|self-employed|посредник|самозанят|وسيط|عامل مستقل|intermédiaire|indépendant|मध्यस्थ|स्वरोज़गार|посередник|самозайнят/;
+test('tax, National Insurance, employment: one answer, in Hebrew and in the six other languages, and nothing that only the new terms say', async () => {
+  for (const role of ['client', 'cleaner']) {
+    for (const ask of DUES_ASK) { assert.match(bot(ask, role), DUES_SAYS, `${role}: ${ask}`); assert.doesNotMatch(bot(ask, role), ONLY_IN_NEW_TERMS, ask); }
+    for (const ask of ['ביטוח', 'יש ביטוח על נזק?', 'מס הזמנה', 'מספר הטלפון שלי']) assert.doesNotMatch(bot(ask, role), DUES_SAYS, `${role}: ${ask}`);
+  }
+  const ASK = { en: ['Who pays National Insurance?', 'Do I need to pay tax?'], ru: ['Кто платит Битуах Леуми?', 'Нужно платить налог?'], ar: ['من يدفع التأمين الوطني؟', 'هل يجب دفع الضرائب؟'], fr: ['Qui paie Bituah Leumi ?', 'Dois-je payer des impôts ?'], hi: ['राष्ट्रीय बीमा कौन देगा?', 'क्या आयकर देना है?'], uk: ['Хто платить Бітуах Леумі?', 'Чи треба платити податки?'] };
+  const NOT = { hi: 'बुकिंग रद्द करें', uk: 'чекаю на прибирання' }; // "do" holds the word "tax", "I am waiting" the word "receipt"
+  const says = { en: /does not employ the service providers/, ru: /не нанимает исполнителей/, ar: /لا تشغّل A&M Clean مقدمي الخدمة/, fr: /n'emploie pas les prestataires/, hi: /सेवा प्रदाताओं का नियोक्ता नहीं है/, uk: /не є роботодавцем виконавців/ };
+  for (const role of ['client', 'cleaner']) for (const [lang, asks] of Object.entries(ASK)) {
+    const say = (x) => botReplyI18n(x, { userName: 'C', role, activeBooking: null, allBookings: [] }, lang).text;
+    for (const x of asks) { assert.match(say(x), says[lang], `${lang} ${role}: ${x}`); assert.doesNotMatch(say(x), ONLY_IN_NEW_TERMS, `${lang}: ${x}`); }
+    if (NOT[lang]) assert.doesNotMatch(say(NOT[lang]), says[lang], `${lang} ${role}: ${NOT[lang]}`);
   }
 });

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, ScrollView, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Modal, ScrollView, TouchableOpacity, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { collection, doc, getDoc, getDocs, limit, query, where, writeBatch } from 'firebase/firestore';
 import { db } from './firebase';
@@ -11,7 +11,7 @@ import { notify } from './notify';
 import { BTN, BTN_SM, BTN_SM_TEXT } from './buttonStyles';
 import { DIARY_BLOCK_NAME, type DiaryEntry } from './workDiary';
 import {
-  SERIES_AHEAD, isRecurring, seriesDate, seriesDates, seriesClashes, forwardKeeps, minutesOfTime, shortDate, type BusyWindow,
+  EMPLOYER_INFO_URL, SERIES_AHEAD, isRecurring, seriesDate, seriesDates, seriesClashes, forwardKeeps, minutesOfTime, shortDate, type BusyWindow,
 } from './recurringSeries';
 import { busyWindowsOn } from './cleanerTraits';
 import { hoursToMoveTo, movedHour, openingMove, rescheduleDays, withinWorkingHours, slotsExcept, type DayChoice, type MoveFrom } from './reschedulePick';
@@ -104,13 +104,29 @@ function Heading({ text }: { text: string }) {
   );
 }
 
+/** A regular cleaning may make the client an employer (serEmployer, 25.12.2026): said where it is chosen, before it is sent. */
+function EmployerNote() {
+  'use no memo'; // texts follow a language switch — test/langCache.test.mjs
+  const C = useAppColors();
+  return (
+    <View style={{ gap: 2 }}>
+      <T style={{ fontSize: 13, color: C.textDark, lineHeight: 20, textAlign: 'right' }}>{trNow('serEmployer')}</T>
+      <T accessibilityRole="link" style={{ fontSize: 13, fontWeight: '700', color: C.blue, lineHeight: 20, paddingVertical: 6, textAlign: 'right', textDecorationLine: 'underline' }}
+        onPress={() => { Linking.openURL(EMPLOYER_INFO_URL).catch(err => logError('series:employerInfo', err)); }}>
+        {trNow('serEmployerLink')}
+      </T>
+    </View>
+  );
+}
+
 /** The booking form: every visit the series books, and how it works. */
 export function SeriesPreview({ date, startTime, hours, recurring }: {
   date: string; startTime: string; hours: number; recurring: unknown;
 }) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const C = useAppColors();
-  if (!isRecurring(recurring) || !date) return null;
+  if (!isRecurring(recurring)) return null;
+  if (!date) return <View style={box(C)}><EmployerNote /></View>;
   const dates = [date, ...seriesDates(date, recurring, SERIES_AHEAD[recurring]).map(w => w.date)];
   const align = { textAlign: 'right' } as const;
   return (
@@ -119,6 +135,7 @@ export function SeriesPreview({ date, startTime, hours, recurring }: {
       <T style={{ fontSize: 13, fontWeight: '800', color: C.textDark, ...align }}>{trNow('serNext')}</T>
       <SeriesDateChips dates={dates} />
       <T style={{ fontSize: 13, color: C.textDark, lineHeight: 20, ...align }}>{trNow('serExplain')}</T>
+      <EmployerNote />
     </View>
   );
 }
