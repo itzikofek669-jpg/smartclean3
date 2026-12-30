@@ -96,7 +96,7 @@ test('the two buttons share a row in equal halves, and the rating has a row of i
   for (const lang of SETTLE_LANGS) {
     const w = settleWords(lang);
     const rig = banner(job({ payAskedWith: 'paybox' }), lang);
-    const rows = rig.all().filter((e) => e.type === 'View' && style(e).flexDirection === 'row-reverse' && style(e).gap === 8 && style(e).marginTop === 10);
+    const rows = rig.all().filter((e) => e.type === 'View' && style(e).flexDirection === 'row-reverse' && style(e).gap === 8 && style(e).marginTop === 7);
     const in_ = (row) => [row.props.children].flat(9).filter((x) => x && typeof x === 'object');
     assert.deepEqual(rows.map((r) => in_(r).length), [2, 1], lang);
     assert.deepEqual(in_(rows[0]).map((e) => [style(e).flex, style(e).minHeight]), [[1, 44], [1, 44]]);

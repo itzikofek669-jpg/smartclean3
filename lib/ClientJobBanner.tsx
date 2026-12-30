@@ -79,7 +79,7 @@ function BannerCard({ job, now, lang, onPay, onRate, onOpen, onNoShow, toggle }:
     if (state === 'done') return <View style={box} accessible accessibilityLabel={label}>{words}</View>;
     return (
       <TouchableOpacity activeOpacity={0.85} accessibilityRole="button" accessibilityHint={state === 'later' ? (which === 'pay' ? w.payLater : w.rateLater) : undefined}
-        onPress={state === 'now' ? act : () => setAsked(which)} style={box}>
+        onPress={state === 'now' ? act : () => setAsked(which)} style={box} hitSlop={state === 'later' ? { top: 3, bottom: 3 } : undefined}>
         {words}
       </TouchableOpacity>
     );
@@ -107,7 +107,12 @@ function BannerCard({ job, now, lang, onPay, onRate, onOpen, onNoShow, toggle }:
         <View style={bs.pill}><T style={bs.pillText}>{w[stage]}</T></View>
       </View>
       <T style={[bs.when, { color: text }]}>{side}{when}</T>
-      {!!what && <T style={[bs.what, { color: text }]} numberOfLines={2}>{side}{what}</T>}
+      <View style={bs.line}>
+        {!!what && <T style={[bs.what, { color: text }]} numberOfLines={2}>{side}{what}</T>}
+        <TouchableOpacity accessibilityRole="button" onPress={open} hitSlop={{ top: 12, bottom: 8, left: 10, right: 10 }} style={{ flexShrink: 0 }}>
+          <T style={bs.link}>{(t as any).nextJobOpen}</T>
+        </TouchableOpacity>
+      </View>
       {asks
         ? <PayAsked asked={asks} banner={{ look: bs, text }} onPaid={() => onPay(b, 'paid')} onOther={() => onPay(b, 'ways')} />
         : !!left && <T style={[bs.left, { color: text }]}>{left}</T>}
@@ -118,17 +123,14 @@ function BannerCard({ job, now, lang, onPay, onRate, onOpen, onNoShow, toggle }:
         {step('rate', rate, rate === 'done' ? w.rated(Number(b.cleanerRating)) : w.rate, () => onRate(b))}
       </View>
       {!!hint && <T accessibilityLiveRegion="polite" style={[bs.hint, { color: text }]}>{hint}</T>}
-      <View style={bs.foot}>
-        <TouchableOpacity accessibilityRole="button" onPress={open} hitSlop={{ top: 8, bottom: 10, left: 10, right: 10 }}>
-          <T style={bs.link}>{(t as any).nextJobOpen}</T>
-        </TouchableOpacity>
-        {job.mayBeNoShow && (
+      {job.mayBeNoShow && (
+        <View style={bs.foot}>
           <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: noShow !== 'closed' }} disabled={noShow === 'saving'}
             onPress={() => setNoShow(noShow === 'closed' ? 'ask' : 'closed')} hitSlop={{ top: 8, bottom: 10, left: 10, right: 10 }}>
             <T style={[bs.link, { color: '#475569', fontWeight: '600' }]}>{w.noShow}</T>
           </TouchableOpacity>
-        )}
-      </View>
+        </View>
+      )}
       {job.mayBeNoShow && noShow !== 'closed' && (
         <View style={bs.ask}>
           <T accessibilityLiveRegion="polite" style={{ fontSize: 14, fontWeight: '700', lineHeight: 20, textAlign: 'right', color: text }}>{w.noShowAsk}</T>
@@ -158,7 +160,7 @@ export function JobBanner({ bookings, now, lang, ...on }: JobBannerProps) {
   const rest = jobs.length - 1;
   const shown = all ? jobs : jobs.slice(0, 1);
   return (
-    <View style={{ gap: 10, marginBottom: 10 }}>
+    <View style={{ gap: 8, marginBottom: 8 }}>
       {shown.map((job, i) => (
         <BannerCard key={String(job.b.id)} job={job} now={now} lang={lang} {...on}
           toggle={i === 0 && rest > 0 ? (
@@ -174,7 +176,7 @@ export function JobBanner({ bookings, now, lang, ...on }: JobBannerProps) {
 // Fixed colours, as on the blue "when" card under it: the high-contrast palette
 // turns text and borders black, and the two states would look alike.
 const bs = StyleSheet.create({
-  card:      { borderRadius: 16, borderWidth: 1.5, padding: 14, gap: 3, elevation: 1, shadowColor: '#000', shadowOpacity: 0.07, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } },
+  card:      { borderRadius: 16, borderWidth: 1.5, paddingTop: 9, paddingBottom: 10, paddingHorizontal: 12, gap: 2, elevation: 1, shadowColor: '#000', shadowOpacity: 0.07, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } },
   cardGoes:  { backgroundColor: '#E6F1FB', borderColor: '#185FA5' },
   cardWaits: { backgroundColor: '#FFF8E6', borderColor: '#F59E0B' },
   row:       { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
@@ -182,12 +184,17 @@ const bs = StyleSheet.create({
   pill:      { backgroundColor: '#F59E0B', borderRadius: 7, paddingHorizontal: 8, paddingVertical: 3 },
   pillText:  { color: '#042C53', fontSize: 11, fontWeight: '900' },
   when:      { fontSize: 19, fontWeight: '900', textAlign: 'right' },
-  what:      { fontSize: 14, fontWeight: '600', textAlign: 'right' },
+  // Who, what and where, with the way to the booking at the end of the same line: a lower
+  // banner leaves room for more providers under it (Ofek, 30.12.2026). Where the words
+  // are long the link goes under them, as it stood before.
+  line:      { flexDirection: 'row-reverse', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 10, rowGap: 4 },
+  what:      { flexGrow: 1, flexShrink: 1, flexBasis: 170, fontSize: 14, fontWeight: '600', textAlign: 'right' },
   left:      { fontSize: 14, fontWeight: '800', textAlign: 'right', marginTop: 4 },
-  steps:     { flexDirection: 'row-reverse', gap: 8, marginTop: 10 },
+  steps:     { flexDirection: 'row-reverse', gap: 8, marginTop: 7 },
   step:      { flex: 1, minHeight: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, paddingVertical: 6 },
   stepOpen:  { backgroundColor: '#185FA5' },
-  stepLater: { backgroundColor: '#E2E8F0' },
+  // Lower to the eye; its hitSlop keeps the finger's 44.
+  stepLater: { backgroundColor: '#E2E8F0', minHeight: 38 },
   stepDone:  { backgroundColor: '#D1FAE5' },
   // Its border is taken off the padding of `step`: beside a filled one, both are equal halves.
   stepPlain: { backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#B5D4F4', paddingHorizontal: 6.5, paddingVertical: 4.5 },
