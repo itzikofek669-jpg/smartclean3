@@ -22,7 +22,8 @@ import { deleteField, doc, getDoc, writeBatch } from 'firebase/firestore';
 import * as SecureStore from 'expo-secure-store';
 import { auth, db } from './firebase';
 import { logError } from './logError';
-import { privateProfileRef } from './privateProfile';
+import { addressesForOrder, orderAddressOf } from './orderMemory';
+import { forgetOrderAddress, privateProfileRef } from './privateProfile';
 import { reconcile } from './profileFields';
 import { within } from './within';
 import { SAVE_WAIT_MS } from './statusChange';
@@ -115,6 +116,11 @@ export class AddressesUnreadError extends Error {
  * the new shape.
  */
 async function readStrict(uid: string): Promise<SavedAddress[]> {
+  return (await readWithLast(uid)).list;
+}
+
+/** …and the address of his last order (lib/orderMemory), of the same read: '' when there is none. */
+async function readWithLast(uid: string): Promise<{ list: SavedAddress[]; last: string }> {
   // The private half first; the public document only for an account whose
   // addresses have not moved yet.
   const [privSnap, pubSnap] = await Promise.all([
@@ -125,6 +131,7 @@ async function readStrict(uid: string): Promise<SavedAddress[]> {
   if ([privSnap, pubSnap].some((s) => !s.exists() && s.metadata.fromCache)) throw new AddressesUnreadError();
   const priv = privSnap.data() as any;
   const pub = pubSnap.data() as any;
+  const last = orderAddressOf(priv);
   // Merged, not one or the other: an older build may have saved an address
   // to the public copy since the move, and persist() below deletes it.
   const data = {
@@ -146,7 +153,7 @@ async function readStrict(uid: string): Promise<SavedAddress[]> {
     // A stable id from the address itself: delete and "set as primary" look
     // an entry up by id after reading the list again, and an id made new on
     // every read matched nothing (review 22.11.2026).
-    return withOnePrimary([...list, ...extra.map((a, i) => normalise({ address: a, id: `flat_${a}` }, i))].slice(0, MAX_ADDRESSES));
+    return { last, list: withOnePrimary([...list, ...extra.map((a, i) => normalise({ address: a, id: `flat_${a}` }, i))].slice(0, MAX_ADDRESSES)) };
   }
 
   // Nothing structured yet. The web has been writing plain strings to
@@ -158,21 +165,35 @@ async function readStrict(uid: string): Promise<SavedAddress[]> {
           .slice(0, MAX_ADDRESSES),
   );
   if (deduped.length) await persist(uid, deduped);
-  return deduped;
+  return { last, list: deduped };
 }
 
 /** The list for a screen. */
 export async function getSavedAddresses(): Promise<SavedAddress[]> {
+  return (await forScreen()).list;
+}
+
+/**
+ * …and for an order form, which opens on the first of them: the one ordered to last
+ * while it is still saved, then the primary, then the last ones used (lib/orderMemory,
+ * 30.12.2026). As the website's savedAddresses.
+ */
+export async function getOrderAddresses(): Promise<SavedAddress[]> {
+  const { list, last } = await forScreen();
+  return addressesForOrder(list, last);
+}
+
+async function forScreen(): Promise<{ list: SavedAddress[]; last: string }> {
   const uid = auth.currentUser?.uid;
-  if (!uid) return [];
+  if (!uid) return { list: [], last: '' };
   void dropOwnerless();
   try {
-    return await readStrict(uid);
+    return await readWithLast(uid);
   } catch (err) {
     logError('savedAddresses:get', err);
     // Falling back to the device beats showing an empty list when the network
     // is the only thing that failed. To show only: a change reads again.
-    return withOnePrimary(await readLegacyLocal(uid));
+    return { list: withOnePrimary(await readLegacyLocal(uid)), last: '' };
   }
 }
 
@@ -183,11 +204,12 @@ export async function getSavedAddresses(): Promise<SavedAddress[]> {
  * is what lets an address saved in the app show up there. Any copy still on the
  * public document goes in the same write.
  */
-async function persist(uid: string, list: SavedAddress[]): Promise<void> {
+async function persist(uid: string, list: SavedAddress[], also: Record<string, unknown> = {}): Promise<void> {
   const batch = writeBatch(db);
   batch.set(privateProfileRef(uid), {
     savedAddresses: list,
     addresses: list.map(a => a.address).filter(Boolean),
+    ...also,
   }, { merge: true });
   batch.update(doc(db, 'users', uid), { savedAddresses: deleteField(), addresses: deleteField() });
   // With no answer it is not waited for without end. It stays in the queue and
@@ -258,7 +280,8 @@ export async function setPrimaryAddress(id: string): Promise<boolean> {
   if (!uid) return false;
   try {
     const list = await readStrict(uid);
-    await persist(uid, list.map(a => ({ ...a, isPrimary: a.id === id })));
+    // The next order opens on it, whatever the last one went to.
+    await persist(uid, list.map(a => ({ ...a, isPrimary: a.id === id })), forgetOrderAddress());
     return true;
   } catch (err) {
     logError('savedAddresses:setPrimary', err);

@@ -5109,7 +5109,7 @@ function GuestAskOverlay({ onLogin, onClose }: { onLogin: () => void; onClose: (
       />
       <View accessibilityViewIsModal style={{ width: '100%', maxWidth: 380, backgroundColor: '#FFFFFF', borderRadius: 20, paddingTop: 26, paddingHorizontal: 22, paddingBottom: 18, gap: 12 }}>
         <T accessibilityRole="header" style={{ fontSize: 19, fontWeight: '900', color: '#264A6E', lineHeight: 26, textAlign: 'center', marginBottom: 6 }}>
-          {tw.guestAskTitle ?? 'כדי להזמין צריך להיכנס או להירשם'}
+          {tw.guestAskTitle ?? 'כדי להזמין צריך להירשם'}
         </T>
         <TouchableOpacity accessibilityRole="button" onPress={onLogin} style={{ ...BTN, backgroundColor: '#185FA5' }}>
           <T style={{ color: '#fff', fontSize: 16, fontWeight: '800', textAlign: 'center' }}>{tw.guestLoginBtn ?? 'כניסה או הרשמה'}</T>
@@ -6085,7 +6085,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       : outcome === 'edited' ? (tt.urgentAlertEdited ?? 'הבקשה עודכנה. מי שכבר קיבל התראה רואה את השינוי, בלי התראה נוספת.')
       : outcome === 'off-hours' ? (tt.urgentAlertOffHours ?? 'לא נשלחה התראה לטלפון, כי נותני השירות באזור לא עובדים כרגע או בשעה שביקשת. הבקשה מופיעה אצלם בלוח.')
       : outcome === 'no-device' ? (tt.urgentAlertNoDevice ?? 'לנותני השירות שנמצאו אין התראות פעילות בטלפון. הבקשה מופיעה אצלם בלוח.')
-      : outcome === 'quiet-hours' ? (tt.urgentAlertQuietHours ?? 'בין 20:00 ל-08:00 לא נשלחות התראות לנותני השירות. הבקשה מופיעה אצלם בלוח באתר ובאפליקציה.')
+      : outcome === 'quiet-hours' ? (tt.urgentAlertQuietHours ?? 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה כבר בלוח, וב-08:00 תישלח התראה לנותני השירות.')
       : (tt.urgentAlertFailed ?? 'לא הצלחנו לשלוח התראה לטלפונים של נותני השירות. הבקשה מופיעה אצלם בלוח.');
   };
   // The card with this line sits inside the sheet that sending closes, so when
@@ -9476,7 +9476,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               {tw.whenUrgentRow ?? 'ניקיון דחוף: בקשה אחת לכולם'}
             </T>
             <T style={{ color: 'rgba(255,255,255,0.92)', fontSize: 12, marginTop: 1, textAlign: 'center' }}>
-              {whenQuiet ? String(tw.whenUrgentRowQuiet ?? 'בין {from} ל-{to} בלי התראות, הבקשה מופיעה בלוח')
+              {whenQuiet ? String(tw.whenUrgentRowQuiet ?? 'בלילה לא מצלצלים. ההתראה תישלח ב-{to}')
                     .replace('{from}', hhOf(URGENT_PUSH_LAST_HOUR)).replace('{to}', hhOf(URGENT_PUSH_FIRST_HOUR))
                 : (tw.whenUrgentRowSub ?? 'הראשון שמאשר מתאם איתך בצ\'אט')}
             </T>
@@ -11185,7 +11185,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               {urgentPushQuiet(israelNow(new Date(nowMs))) && (
                 <View style={{ backgroundColor: '#EEF2FF', borderWidth: 1, borderColor: '#C7D2FE', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 }}>
                   <T style={{ fontSize: 13, color: '#3730A3', lineHeight: 20 }}>
-                    {(t as any).urgentAlertQuietHours ?? 'בין 20:00 ל-08:00 לא נשלחות התראות לנותני השירות. הבקשה מופיעה אצלם בלוח באתר ובאפליקציה.'}
+                    {(t as any).urgentAlertQuietHours ?? 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה כבר בלוח, וב-08:00 תישלח התראה לנותני השירות.'}
                   </T>
                 </View>
               )}

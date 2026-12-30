@@ -7,25 +7,33 @@
  * homeRooms), so both products and every device have it, and nobody else reads
  * it. No copy on the phone: two people may share one. Followed live, as
  * lib/translateConsent.ts is, and dropped when the account changes.
+ *
+ * And what his last order was sent with (30.12.2026, lib/orderMemory), kept and
+ * followed in the same way: the address, and what he offered for an hour. A form
+ * takes the address from lib/savedAddresses getOrderAddresses, with the list it
+ * stands in.
  */
 import { useSyncExternalStore } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { onSnapshot, setDoc } from 'firebase/firestore';
 import { auth } from './firebase';
 import { logError } from './logError';
+import { orderAddressOf, orderPriceOf, orderToKeep, type OrderSent } from './orderMemory';
 import { privateProfileRef } from './privateProfile';
 import { homeRoomsOf, type Rooms } from './rooms';
 
 let account: string | null = null;
-let rooms: Rooms | null = null;
+interface Kept { rooms: Rooms | null; orderAddress: string; orderPrice: number | null }
+const NOTHING: Kept = { rooms: null, orderAddress: '', orderPrice: null };
+let kept = NOTHING;
 let stop: (() => void) | null = null;
 let retry: ReturnType<typeof setTimeout> | null = null;
 let watching = false;
 
 const listeners = new Set<() => void>();
-const put = (v: Rooms | null) => {
-  if (v === rooms) return;
-  rooms = v;
+const put = (v: Kept) => {
+  if (v.rooms === kept.rooms && v.orderAddress === kept.orderAddress && v.orderPrice === kept.orderPrice) return;
+  kept = v;
   listeners.forEach((f) => f());
 };
 
@@ -36,7 +44,10 @@ function follow(): void {
   stop = onSnapshot(
     privateProfileRef(uid),
     // The phone's own press is seen here before the server has it.
-    (snap) => put(homeRoomsOf(snap.data())),
+    (snap) => {
+      const d = snap.data();
+      put({ rooms: homeRoomsOf(d), orderAddress: orderAddressOf(d), orderPrice: orderPriceOf(d) });
+    },
     (err) => {
       logError('homeRooms:follow', err);
       stop = null;
@@ -55,7 +66,7 @@ function watch(): void {
     account = uid;
     stop?.();
     stop = null;
-    put(null); // the one before must not see, or save over, another's home
+    put(NOTHING); // the one before must not see, or save over, another's home
     follow();
   });
 }
@@ -64,7 +75,12 @@ const subscribe = (f: () => void) => { watch(); listeners.add(f); return () => {
 
 /** The remembered answer; null while it is not known, or there is none. */
 export function useHomeRooms(): Rooms | null {
-  return useSyncExternalStore(subscribe, () => rooms);
+  return useSyncExternalStore(subscribe, () => kept.rooms);
+}
+
+/** What he offered for an hour in his last order; null while it is not known, or there is none (lib/orderMemory formPrice). */
+export function useOrderPrice(): number | null {
+  return useSyncExternalStore(subscribe, () => kept.orderPrice);
 }
 
 /**
@@ -74,7 +90,21 @@ export function useHomeRooms(): Rooms | null {
  */
 export function rememberRooms(pressed: Rooms): void {
   const uid = auth.currentUser?.uid;
-  if (!uid || pressed === rooms) return;
+  if (!uid || pressed === kept.rooms) return;
   setDoc(privateProfileRef(uid), { homeRooms: pressed }, { merge: true })
     .catch((err) => logError('homeRooms:save', err));
+}
+
+/**
+ * Keep the address an order went to, and the price an hour offered in the two forms
+ * that ask for one, for the next order in any of the forms. Called once it was sent,
+ * and only then. The same again writes nothing.
+ */
+export function rememberOrder(sent: OrderSent): void {
+  const uid = auth.currentUser?.uid;
+  // Of whom `kept` is: for a moment after another signed in, it is not yet known.
+  const keep = orderToKeep(sent, uid === account ? kept : null);
+  if (!uid || Object.keys(keep).length === 0) return;
+  setDoc(privateProfileRef(uid), keep, { merge: true })
+    .catch((err) => logError('homeRooms:order', err));
 }

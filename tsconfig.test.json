@@ -67,6 +67,8 @@
     "lib/jobUtils.ts",
     "lib/urgentWait.ts",
     "lib/rooms.ts",
+    "lib/orderMemory.ts",
+    "lib/usualPrice.ts",
     "lib/payWays.ts",
     "lib/jobBanner.ts",
     "lib/firstName.ts",

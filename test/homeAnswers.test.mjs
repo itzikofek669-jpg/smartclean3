@@ -24,6 +24,7 @@ import { isRecurring } from '../.tsbuild/recurringSeries.mjs';
 import { jobTotal } from '../.tsbuild/bookingAmount.mjs';
 import { stripEmoji } from '../.tsbuild/jobUtils.mjs';
 import * as profileFields from '../.tsbuild/profileFields.mjs';
+import * as orderMemory from '../.tsbuild/orderMemory.mjs';
 import * as within from '../.tsbuild/within.mjs';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
 import translations from '../.tsbuild/translations.mjs';
@@ -396,7 +397,7 @@ function addresses({ priv, pub = {}, cache = false, commit = async () => {} } = 
       deleteField: () => 'gone', doc: () => 'users/c1', getDoc: async (r) => { if (cache === 'fails') throw new Error('offline'); return file(r === 'priv' ? priv : pub); },
       writeBatch: () => { const w = []; return { set: (r, d) => w.push([r, d]), update: (r, d) => w.push([r, d]), commit: () => { writes.push(w); return commit(); } }; },
     },
-    'expo-secure-store': store(), './firebase': { auth: { currentUser: { uid: 'c1' } }, db: {} }, './logError': { logError: () => {} }, './privateProfile': { privateProfileRef: () => 'priv' },
+    'expo-secure-store': store(), './firebase': { auth: { currentUser: { uid: 'c1' } }, db: {} }, './logError': { logError: () => {} }, './privateProfile': { privateProfileRef: () => 'priv', forgetOrderAddress: () => ({ orderAddress: 'gone' }) }, './orderMemory': orderMemory,
     './profileFields': profileFields, './within': within, './statusChange': { SAVE_WAIT_MS: 20 },
   });
   return { lib, writes, saved: () => writes.at(-1)?.find(([r]) => r === 'priv')?.[1].savedAddresses.map((a) => a.address) };

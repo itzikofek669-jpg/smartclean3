@@ -30,7 +30,9 @@ export type NotifyEvent =
         | 'booking_cancelled' | 'booking_released'
         | 'onway' | 'started' | 'ended' | 'recurring_created'
         // More time: the provider asked (rings the client), the client answered (rings her).
-        | 'extension_requested' | 'extension_answered';
+        | 'extension_requested' | 'extension_answered'
+        // A job for another date went up on the board: the server rings whoever it suits (30.12.2026).
+        | 'open_job';
       bookingId: string;
     }
   | { event: 'urgent'; requestId: string; recipients: string[] }

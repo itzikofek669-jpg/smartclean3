@@ -112,6 +112,9 @@ export const SHARED = [
   // How many rooms the home has (21.12.2026): the question, the hours it
   // fills in, and the provider's tag, in the same words on both.
   { name: 'rooms',          app: 'lib/rooms.ts',          web: 'src/lib/rooms.ts' },
+  // What an order remembers of the one before it, and what is usual to pay (30.12.2026).
+  { name: 'orderMemory',    app: 'lib/orderMemory.ts',    web: 'src/lib/orderMemory.ts' },
+  { name: 'usualPrice',     app: 'lib/usualPrice.ts',     web: 'src/lib/usualPrice.ts' },
   // Her bookings that can hold hours on a day (21.12.2026): that day's and the
   // day either side, as the same two-equality query on both products.
   { name: 'bookingsAround', app: 'lib/bookingsAround.ts', web: 'src/lib/bookingsAround.ts' },

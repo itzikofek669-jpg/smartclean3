@@ -124,6 +124,9 @@ const SHARED_PAIRS = [
   ['lib/docShape.ts',      'src/lib/docShape.ts'],
   ['lib/chatTranslate.ts', 'src/lib/chatTranslate.ts'],
   ['lib/rooms.ts',         'src/lib/rooms.ts'],
+  // What an order remembers of the one before it, and what is usual to pay (30.12.2026).
+  ['lib/orderMemory.ts',   'src/lib/orderMemory.ts'],
+  ['lib/usualPrice.ts',    'src/lib/usualPrice.ts'],
   ['lib/bookingsAround.ts', 'src/lib/bookingsAround.ts'],
   ['lib/clientClash.ts', 'src/lib/clientClash.ts'],
   ['lib/repostCopy.ts', 'src/lib/repostCopy.ts'],

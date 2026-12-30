@@ -1,6 +1,7 @@
 import { deleteField, doc, getDoc, writeBatch, type WriteBatch } from 'firebase/firestore';
 import { db } from './firebase';
 import { logError } from './logError';
+import { changesHome } from './orderMemory';
 import { pendingMove, privateKeysFor, profileMove, splitFields } from './profileFields';
 import { shapeOwnProfile } from './docShape';
 
@@ -22,6 +23,13 @@ export const privateProfileRef = (uid: string) => doc(db, 'users', uid, 'private
  */
 export const idPhotoRef = (uid: string) => doc(db, 'users', uid, 'private', 'idPhoto');
 
+/**
+ * Takes the address of his last order off the private half (lib/orderMemory): in the
+ * same write as a new home address, or another address marked as the primary, so
+ * that the next order opens on that one.
+ */
+export const forgetOrderAddress = () => ({ orderAddress: deleteField() });
+
 /** Add both halves of a profile write to a batch. */
 export function batchProfile(
   batch: WriteBatch,
@@ -37,6 +45,7 @@ export function batchProfile(
   // it would be reconciled against — and could undo — what was just saved.
   if (mode === 'update') {
     for (const k of Object.keys(priv)) if (privateKeysFor(role).includes(k)) pub[k] = deleteField();
+    if (changesHome(data, role)) Object.assign(priv, forgetOrderAddress());
   }
   if (mode === 'set') batch.set(doc(db, 'users', uid), pub);
   else if (Object.keys(pub).length) batch.update(doc(db, 'users', uid), pub);
