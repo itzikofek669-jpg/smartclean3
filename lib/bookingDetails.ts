@@ -386,7 +386,7 @@ export async function migrateOpenJobDetails(b: {
       });
       return true;
     });
-    if (moved) cache.delete(b.id);
+    if (moved) cache.delete(mine(b.id));
     return moved;
   } catch (err) {
     logError('bookingDetails/migrate', err);

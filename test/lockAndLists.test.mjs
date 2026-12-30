@@ -55,7 +55,7 @@ test('an old job on the board: what is only on it moves to the private half, and
         doc: (_db, ...path) => path.join('/'), deleteField: () => DELETE, getDoc: assert.fail, setDoc: assert.fail, updateDoc: assert.fail,
         runTransaction: async (_db, fn) => fn({ get: async (r) => ({ data: () => (r.endsWith('/details') ? priv : pub) }), set: (r, d, o) => writes.push(['set', r, d, o]), update: (r, d) => writes.push(['update', r, d]) }),
       },
-      './firebase': { db: {} }, './logError': { logError: assert.fail }, './docShape': { shapeDetails }, './detailsMove': detailsMove, './bookingActions': bookingActions, './cityFromAddress': { cityFromAddress }, './jobUtils': { CITY_COORDS }, './statusChange': statusChange,
+      './firebase': { db: {}, auth: { currentUser: { uid: 'me' } } }, './logError': { logError: assert.fail }, './docShape': { shapeDetails }, './detailsMove': detailsMove, './bookingActions': bookingActions, './cityFromAddress': { cityFromAddress }, './jobUtils': { CITY_COORDS }, './statusChange': statusChange,
     });
     return [await lib.migrateOpenJobDetails({ id: 'b1', ...shown }), writes];
   };

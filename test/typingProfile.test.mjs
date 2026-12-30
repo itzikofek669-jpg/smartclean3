@@ -289,3 +289,15 @@ test('a booking to approve over an open chat, of the same client or another: one
   s.approve(null);
   assert.equal(s.on().length, 0);
 });
+
+test('a request that is up stays in front: a chat that was on its way (400 ms after the payment window) does not open, and does not turn to its own client', async (ctx) => {
+  const s = screen(ctx);
+  const approval = s.approve(booking('x'));
+  assert.equal(approval.open, true);
+  assert.equal(s.chat(booking('y', 'נועה')).open, false, 'the chat did not open under it');
+  assert.equal(s.window(0).open, true);
+  // The request's photo and recording go to the client the chat is set to: hers still.
+  s.does.setPendingConfirmBooking(null); s.rig.draw();
+  assert.equal(s.chat(booking('y', 'נועה')).open, true, 'once the request has gone it opens as ever');
+  assert.match(profile, /if \(approvingRef\.current\) return;\n    setChatClientUid\(b\.clientUid\);/);
+});

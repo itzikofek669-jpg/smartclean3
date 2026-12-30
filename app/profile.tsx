@@ -960,6 +960,9 @@ export default function ProfileScreen() {
   // line is empty (24.12.2026). The same in the chat below.
   const [pendingDraft,         setPendingDraft]          = useState({ to: '', text: '' });
   const pendingTo = String(pendingConfirmBooking?.clientUid ?? '');
+  // As it is now, for what runs after a wait (openCleanerChat).
+  const approvingRef = useRef(false);
+  approvingRef.current = !!pendingConfirmBooking;
   const pendingChatInput = pendingDraft.to === pendingTo ? pendingDraft.text : '';
   const setPendingChatInput = (text: string) => setPendingDraft({ to: pendingTo, text });
   const pendingBits = useBitCards(pendingChatMsgs, pendingChatId);
@@ -2120,6 +2123,10 @@ export default function ProfileScreen() {
   // ─── Cleaner: open chat with client ─────────────────────────────────────────
   // The messages come by themselves with the state (useChatMessages above).
   const openCleanerChat = (b: any) => {
+    // A request that came up in the 400 ms before a chat opens stays in front. The chat
+    // used to turn to its own client under it, and a photo or a recording sent from the
+    // request's own box went to that one (30.12.2026).
+    if (approvingRef.current) return;
     setChatClientUid(b.clientUid);
     // The first name, as in every chat: an approved booking holds the whole one, and this name goes on the thread.
     setChatClientName(firstNameOf(b.clientName));
