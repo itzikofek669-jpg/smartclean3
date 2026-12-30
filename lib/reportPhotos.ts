@@ -22,8 +22,8 @@ export async function reportPhotos(report: { reportedBy?: string; targetUid?: st
   const out = await Promise.all(rows.map(async (r: any) => {
     if (!r) return [];
     const own = [...jobPhotosOf(r.photos), ...sidePhotosOf(r, 'beforePhotos'), ...sidePhotosOf(r, 'afterPhotos')];
-    // An urgent job's photos stay on its request.
-    const asked = own.length || typeof r.urgentRequestId !== 'string' || !r.urgentRequestId ? []
+    // The client's photos of an urgent job stay on its request, whatever the provider added since.
+    const asked = jobPhotosOf(r.photos).length || typeof r.urgentRequestId !== 'string' || !r.urgentRequestId ? []
       : jobPhotosOf((await getDoc(doc(db, 'urgentRequests', r.urgentRequestId))).data()?.photos);
     return [...own, ...asked];
   }));

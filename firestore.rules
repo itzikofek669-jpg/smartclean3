@@ -2657,7 +2657,12 @@ service cloud.firestore {
       // description and the target, and nothing typed the kind or the time: a
       // map printed as text throws, and one report took the admin console down
       // for every admin, in both products. A field left out is still allowed.
+      //
+      // Under an id Firestore made up (every form uses addDoc), never one with "_":
+      // those are the server's own, unpaid_{booking} and removed_{booking}. Whoever
+      // wrote it first had the debt never reported (30.12.2026).
       allow create: if signedIn()
+        && !reportId.matches('.*_.*')
         && request.resource.data.get('reportedBy', '') == uid()
         && request.resource.data.get('type', '') is string
         && request.resource.data.get('target', '') is string

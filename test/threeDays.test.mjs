@@ -210,6 +210,8 @@ test('photos of a report: of the cleaning it names, or of those between the two,
     b1: { clientUid: 'c1', cleanerId: 'p1', photos: [pic('A'), 'https://elsewhere.test/x.jpg'], beforePhotos: [pic('B')], afterPhotos: [pic('C')] },
     b2: { clientUid: 'p1', cleanerId: 'c1', urgentRequestId: 'r1' },
     b3: { clientUid: 'c1', cleanerId: 'p9', photos: [pic('Z')] },
+    b4: { clientUid: 'c2', cleanerId: 'p2', urgentRequestId: 'r1', beforePhotos: [pic('D')], afterPhotos: [pic('E')] },
+    b5: { clientUid: 'c2', cleanerId: 'p2', urgentRequestId: 'r1', photos: [pic('F')] },
   };
   const requests = { r1: { photos: [pic('U')] } };
   const { reportPhotos } = loadLib('lib/reportPhotos.ts', {
@@ -223,6 +225,9 @@ test('photos of a report: of the cleaning it names, or of those between the two,
   });
   assert.deepEqual(await reportPhotos({ reportedBy: 'c1', targetUid: 'p1' }), [pic('A'), pic('B'), pic('C'), pic('U')], 'not of another provider’s job');
   assert.deepEqual(await reportPhotos({ bookingId: 'b3' }), [pic('Z')]);
+  // An urgent job the provider added photos to: the client's own, on the request, are shown too (30.12.2026).
+  assert.deepEqual(await reportPhotos({ bookingId: 'b4' }), [pic('D'), pic('E'), pic('U')], 'the provider’s photos hide nothing');
+  assert.deepEqual(await reportPhotos({ bookingId: 'b5' }), [pic('F')], 'the client’s own are on the booking: no second look');
   assert.deepEqual(await reportPhotos({ reportedBy: 'c1' }), [], 'one that names nobody');
   // The kinds that keep photos are the server's, and the server's own report has a name.
   assert.deepEqual(['cleaner', 'client', 'chat', 'review', 'bug', 'unpaid', undefined].map((type) => reportKinds.reportKeeps({ type })), [true, true, true, true, false, false, false]);
