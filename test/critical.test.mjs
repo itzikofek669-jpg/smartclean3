@@ -32,7 +32,7 @@ import { splitFields, reconcile, pendingMove, profileMove, publicCoord, privateK
 import { firstNameOf, wholeName } from '../.tsbuild/firstName.mjs';
 import { bookingBusyWindow, windowsOverlap, CITY_COORDS, getCoordsForCleaner, getDistanceKm, isRegionGuess, mapGoesTo, spreadStacked } from '../.tsbuild/jobUtils.mjs';
 import { pushSilence } from '../.tsbuild/pushState.mjs';
-import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../.tsbuild/rebookList.mjs';
+import { hasBookedACleaner, rebookableBookings, prefillFromBooking, repeatPlace, rowParts } from '../.tsbuild/rebookList.mjs';
 import { matchJob, jobOnBoard, jobCityOf, nearestCity, filterBoard, emptyBoardReason, boardForHer } from '../.tsbuild/jobSearch.mjs';
 import { urgentForHer } from '../.tsbuild/urgentForHer.mjs';
 import { normText, resolvePlace, searchHints, textMatches, servesPlace, searchCleaners, servicesAsked } from '../.tsbuild/search.mjs';
@@ -2101,12 +2101,24 @@ test('a repeated booking opens on its own address and nothing else', () => {
   assert.deepEqual(prefillFromBooking({ addrCity: 'חריש' }),
     { city: 'חריש', street: '', floor: '', apt: '', isPrivate: false }, 'no street known: nothing borrowed');
 
-  const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
-  for (const set of ['setAddrCity(known.city)', 'setAddrStreet(known.street)', 'setAddrFloor(known.floor)', 'setAddrApt(known.apt)', 'setAddrPrivate(known.isPrivate)']) {
-    assert.ok(home.includes(set), `${set}: a field left alone keeps the primary address`);
-  }
-  assert.ok(home.indexOf('const known = prefillFromBooking(prebookData)') < home.indexOf('getSavedAddresses().then(addrs => {\n      setSavedAddresses(addrs);\n\n      if (prebookData)'),
-    'filled before the saved addresses are awaited');
+  // A house from the board is one (30.12.2026).
+  assert.equal(prefillFromBooking({ address: 'הדקל 3, חריש', addrCity: 'חריש', isPrivateHouse: true }).isPrivate, true);
+  assert.equal(prefillFromBooking({ addrStreet: 'הדקל 3', addrCity: 'חריש', addrPrivate: false, isPrivateHouse: true }).isPrivate, false, 'its own field first');
+});
+
+test('a repeated booking with a part missing is completed only by the same door (30.12.2026)', () => {
+  const row = (street, city, floor, apt, isPrivate = false) => ({ address: [street, city, `קומה ${floor}`, `דירה ${apt}`].join(', '), street, city, floor, apt, isPrivate });
+  const home = row('הרצל 5', 'חיפה', '2', '7'), mother = row('ביאליק 2', 'חולון', '1', '3');
+  const of = (b, saved = [home, mother]) => { const p = repeatPlace(b, saved, CITY_COORDS); return [p.street, p.city, p.floor, p.apt, p.isPrivate]; };
+  assert.deepEqual(of({ address: 'ביאליק 2, חולון', addrCity: 'חולון' }), ['ביאליק 2', 'חולון', '1', '3', false], 'from the board: the same door, saved whole');
+  assert.deepEqual(of({ address: 'סוקולוב 9, רמת גן, קומה 4, דירה 12', addrCity: 'רמת גן' }), ['סוקולוב 9, רמת גן, קומה 4, דירה 12', '', '', '', false], 'whole: word for word');
+  assert.deepEqual(of({ address: 'סוקולוב 9, רמת גן', addrCity: 'רמת גן' }), ['סוקולוב 9', 'רמת גן', '', '', false], 'not his home in its place');
+  assert.deepEqual(of({ addrCity: 'חריש' }), ['הרצל 5', 'חיפה', '2', '7', false], 'only a town, and it may be the provider\'s: the one he ordered to last');
+  assert.deepEqual(of({}, []), ['', '', '', '', false]);
+  // A saved row that is one line, from the website.
+  const line = { address: 'ביאליק 2, חולון, קומה 1, דירה 3', street: 'ביאליק 2, חולון, קומה 1, דירה 3', city: '', floor: '', apt: '', isPrivate: false };
+  assert.deepEqual(rowParts(line, CITY_COORDS), { street: 'ביאליק 2', city: 'חולון', floor: '1', apt: '3', isPrivate: false });
+  assert.deepEqual(of({ address: 'ביאליק 2, חולון', addrCity: 'חולון' }, [line]), ['ביאליק 2', 'חולון', '1', '3', false]);
 });
 
 test('past bookings never say "not found" or "none" before the answer has arrived', () => {

@@ -9,22 +9,26 @@
  * lib/translateConsent.ts is, and dropped when the account changes.
  *
  * And what his last order was sent with (30.12.2026, lib/orderMemory), kept and
- * followed in the same way: the address, and what he offered for an hour. A form
- * takes the address from lib/savedAddresses getOrderAddresses, with the list it
- * stands in.
+ * followed in the same way: the address and house or flat, the kinds of cleaning,
+ * and what he offered for an hour. A form takes the address from lib/savedAddresses
+ * getOrderAddresses, with the list it stands in.
  */
 import { useSyncExternalStore } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { onSnapshot, setDoc } from 'firebase/firestore';
 import { auth } from './firebase';
 import { logError } from './logError';
-import { orderAddressOf, orderPriceOf, orderToKeep, type OrderSent } from './orderMemory';
+import { orderAddressOf, orderPriceOf, orderServicesOf, orderToKeep, type OrderSent } from './orderMemory';
 import { privateProfileRef } from './privateProfile';
 import { homeRoomsOf, type Rooms } from './rooms';
+import { ALL_SERVICE_TYPES } from './serviceDescriptions';
+
+/** Every kind of cleaning there is. */
+export const SERVICE_KEYS: readonly string[] = ALL_SERVICE_TYPES.map((s) => s.key);
 
 let account: string | null = null;
-interface Kept { rooms: Rooms | null; orderAddress: string; orderPrice: number | null }
-const NOTHING: Kept = { rooms: null, orderAddress: '', orderPrice: null };
+interface Kept { rooms: Rooms | null; orderAddress: string; orderHouse: boolean | null; orderPrice: number | null; orderServices: readonly string[] }
+const NOTHING: Kept = { rooms: null, orderAddress: '', orderHouse: null, orderPrice: null, orderServices: [] };
 let kept = NOTHING;
 let stop: (() => void) | null = null;
 let retry: ReturnType<typeof setTimeout> | null = null;
@@ -32,8 +36,10 @@ let watching = false;
 
 const listeners = new Set<() => void>();
 const put = (v: Kept) => {
-  if (v.rooms === kept.rooms && v.orderAddress === kept.orderAddress && v.orderPrice === kept.orderPrice) return;
-  kept = v;
+  // The same kinds stay the same list: a new one each time is news to every form.
+  const same = v.orderServices.join() === kept.orderServices.join();
+  if (same && v.rooms === kept.rooms && v.orderAddress === kept.orderAddress && v.orderHouse === kept.orderHouse && v.orderPrice === kept.orderPrice) return;
+  kept = same ? { ...v, orderServices: kept.orderServices } : v;
   listeners.forEach((f) => f());
 };
 
@@ -46,7 +52,10 @@ function follow(): void {
     // The phone's own press is seen here before the server has it.
     (snap) => {
       const d = snap.data();
-      put({ rooms: homeRoomsOf(d), orderAddress: orderAddressOf(d), orderPrice: orderPriceOf(d) });
+      put({
+        rooms: homeRoomsOf(d), orderAddress: orderAddressOf(d), orderHouse: typeof d?.orderHouse === 'boolean' ? d.orderHouse : null,
+        orderPrice: orderPriceOf(d), orderServices: orderServicesOf(d, SERVICE_KEYS),
+      });
     },
     (err) => {
       logError('homeRooms:follow', err);
@@ -83,6 +92,11 @@ export function useOrderPrice(): number | null {
   return useSyncExternalStore(subscribe, () => kept.orderPrice);
 }
 
+/** The kinds of cleaning he sent last, one or several; [] while they are not known, or there are none (lib/orderMemory formServices). */
+export function useOrderServices(): readonly string[] {
+  return useSyncExternalStore(subscribe, () => kept.orderServices);
+}
+
 /**
  * Keep the press, whether or not the form is sent. Not awaited: the form goes
  * on, and offline the write waits for the network. A refused one is logged; the
@@ -96,14 +110,15 @@ export function rememberRooms(pressed: Rooms): void {
 }
 
 /**
- * Keep the address an order went to, and the price an hour offered in the two forms
- * that ask for one, for the next order in any of the forms. Called once it was sent,
- * and only then. The same again writes nothing.
+ * Keep what an order was sent with, for the next one in any of the forms: the address
+ * and house or flat, the kinds of cleaning, and from the two forms that ask for one,
+ * the price an hour. Called once it was sent, and only then. The same again writes
+ * nothing.
  */
 export function rememberOrder(sent: OrderSent): void {
   const uid = auth.currentUser?.uid;
   // Of whom `kept` is: for a moment after another signed in, it is not yet known.
-  const keep = orderToKeep(sent, uid === account ? kept : null);
+  const keep = orderToKeep(sent, uid === account ? kept : null, SERVICE_KEYS);
   if (!uid || Object.keys(keep).length === 0) return;
   setDoc(privateProfileRef(uid), keep, { merge: true })
     .catch((err) => logError('homeRooms:order', err));

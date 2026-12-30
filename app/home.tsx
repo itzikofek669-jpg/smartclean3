@@ -25,7 +25,7 @@ import { useAnimatedValue } from '../lib/useAnimatedValue';
 import { useNow } from '../lib/useNow';
 import { markHasBooked } from '../lib/firstBooking';
 import { firstNameOf } from '../lib/firstName';
-import { hasBookedACleaner, rebookableBookings, prefillFromBooking } from '../lib/rebookList';
+import { hasBookedACleaner, rebookableBookings, repeatPlace, rowParts } from '../lib/rebookList';
 import { datePickStart } from '../lib/whenDatePick';
 import { urgentWaitOf, urgentWaitTitle, urgentWaitAskStands, takeUrgentWaitAsk, URGENT_WAIT_ASK_MS } from '../lib/urgentWait';
 import { takeRateAsk, onRateAsk, rateAskOutcome } from '../lib/rateAsk';
@@ -84,7 +84,7 @@ import { useScreenCovered } from '../lib/screenCover';
 import { setAnnouncedBooking, wasAnnounced } from '../lib/confirmPresence';
 import {
   getSavedAddresses, upsertStructuredAddress, setPrimaryAddress, deleteAddressById,
-  MAX_ADDRESSES, upsertAddress, placeSavedAddresses, type SavedAddress,
+  MAX_ADDRESSES, upsertAddress, placeSavedAddresses, type OrderAddress, type SavedAddress,
 } from '../lib/savedAddresses';
 import { resolvePhoto, chatImageUri } from '../lib/photos';
 import { BitCard, useBitCards } from '../lib/BitCard';
@@ -118,7 +118,7 @@ import FreeSlotSheet, { FREE_TEAL, FREE_TEAL_BG, FREE_TEAL_TEXT, freeWhen, freeD
 import { cityFromAddress } from '../lib/cityFromAddress';
 import {
   LANGUAGE_FLAGS, groupConsecutiveDays, normalizeLanguages, workDaysFromAvailability,
-  workingHoursVerdict, bookableStarts, freeStretches, busyWindowsOn, isOnShiftNow,
+  workingHoursVerdict, bookableStarts, freeStretches, busyWindowsOn, isOnShiftNow, serviceNow,
 } from '../lib/cleanerTraits';
 import { urgentReach, type ReachProfile } from '../lib/urgentReach';
 import { lookUpStreet, lookUpTown, ownPlace } from '../lib/townLookup';
@@ -179,7 +179,7 @@ import { changeBooking } from '../lib/bookingChange';
 import { keepUnsent, dropUnsent } from '../lib/unsentBooking';
 import { markSent, ownSave } from '../lib/ownSave';
 import { within } from '../lib/within';
-import { splitAddressLine, joinAddressLine, addressGap, postAddressGap, ADDRESS_GAP_TEXT } from '../lib/addressLine';
+import { splitAddressLine, joinAddressLine, addressGap, addressParts, addressWhole, postAddressGap, ADDRESS_GAP_TEXT, type AddressParts } from '../lib/addressLine';
 import { shownPrice, withinMaxPrice, bookingRate } from '../lib/providerPrice';
 import { resolveRole } from '../lib/resolveRole';
 import { MAP_STYLE_LIGHT, MAP_STYLE_DARK } from '../lib/mapStyle';
@@ -219,7 +219,10 @@ import { chatLine } from '../lib/chatAria';
 import { TRANSLATE_LAST } from '../lib/chatTranslate';
 import { useStickToEnd } from '../lib/useStickToEnd';
 import { ROOMS, ROOM_HOURS, FORM_HOURS, formHours, formRooms, roomsApply, roomsField, roomsOf, roomsWords, type Rooms } from '../lib/rooms';
-import { rememberRooms, useHomeRooms } from '../lib/homeRooms';
+import { rememberOrder, rememberRooms, SERVICE_KEYS, useHomeRooms, useOrderPrice, useOrderServices } from '../lib/homeRooms';
+import { changedInEdit, formPrice, formServices, houseAt, priceChips, repeatAddress, repeatServices, repeatStart, sameHourNext, type OrderSent } from '../lib/orderMemory';
+import { useOrderAddresses, type OrderAddresses } from '../lib/useOrderAddresses';
+import UsualPriceLine from '../lib/UsualPriceLine';
 import { awaitingState, payWaysOf, payWordKey } from '../lib/payWays';
 import { TEXT } from '../lib/textColors';
 
@@ -611,6 +614,8 @@ interface UrgentEdit {
   newId: string;
   /** The day and the hour the request is for, as it is out: that hour stays on offer (urgentMinHour). */
   at?: { day: string; hour: number };
+  /** What of it an order remembers, as it is out: only what the correction changes is kept (lib/orderMemory). */
+  was?: OrderSent;
   /** The form as the request filled it, and as each press sent it, by the time of the press. */
   form: string;
   presses: Record<string, string>;
@@ -1894,11 +1899,6 @@ function CalendarPicker({ visible, value, onChange, onClose, minDate }: {
 // transaction — because the rules freeze a posted job's price and hours
 // (bookingMoneyUnchanged) against tampering, and those are exactly what a
 // client wants to change. A job a cleaner took meanwhile is not touched.
-/** The amounts both client forms offer. A job kept from elsewhere may hold another. */
-const JOB_BUDGETS = [60, 70, 80, 90, 100, 120, 150];
-const budgetChoices = (current: number) =>
-  current > 0 && !JOB_BUDGETS.includes(current) ? [...JOB_BUDGETS, current] : JOB_BUDGETS;
-
 // כפתורי "עריכה" ו"ביטול" במסך "ממתינה לאישור": זה לצד זה, באותו גודל.
 const pendingBtn = (bg: string, border: string) => ({
   flex: 1, minHeight: 46, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8,
@@ -1974,7 +1974,7 @@ type WhenPreset = { ymd: string; h: number; seq: number };
 const ymdOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const dateOfYmd = (ymd: string) => { const [y, m, d] = ymd.split('-').map(Number); return new Date(y, (m || 1) - 1, d || 1); };
 
-function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob, startAt }: {
+function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob, startAt, sameAs, addresses, providers }: {
   visible: boolean; onClose: () => void; onPosted?: (edited: boolean) => void; editJob?: any | null;
   /** The client's own jobs nobody has taken yet, listed here with an ✏️ each. */
   openJobs?: any[];
@@ -1984,6 +1984,14 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
    *  hour: a new job opens on them, straight to the form, with the length
    *  worked out anew. The rest of an unfinished draft stays as the client left it. */
   startAt?: WhenPreset | null;
+  /** A booking of his to put on the board again for another day (30.12.2026): its hour had
+   *  passed when he asked for it to go up again, or the management called it off. The form
+   *  opens on what it had, the day aside; it was empty. As on the website. */
+  sameAs?: any | null;
+  /** His saved addresses, the one a form opens on first (lib/useOrderAddresses). */
+  addresses: OrderAddresses;
+  /** The providers on his list, for what is usual to pay (lib/UsualPriceLine). */
+  providers: readonly any[];
 }) {
   const { t, lang } = useLanguage();
   const C = useAppColors();
@@ -1991,6 +1999,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   // Editing starts from the job's own values. The modal is keyed per job
   // (see <PostJobModal key=…>), so these initialisers run for each one.
   const ej = editJob?.id ? editJob : null;
+  const again = !ej && sameAs?.id ? sameAs : null;
   // Home closes this form and says so the moment the job is taken; a save still
   // in flight then must not say it a second time.
   const visibleRef = useRef(visible);
@@ -2007,8 +2016,12 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
     return ej && Number.isFinite(h) ? h + (Number.isFinite(m) ? m / 60 : 0) : NaN;
   })();
   const hhmm = (h: number) => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
-  const [types, setTypes]       = useState<string[]>(() =>
-    !ej ? [] : Array.isArray(ej.serviceTypes) && ej.serviceTypes.length ? ej.serviceTypes : String(ej.serviceType || '').split(' + ').filter(Boolean));
+  // A new job on the kinds he sent last, a regular cleaning on a first order; the same job
+  // again on its own (lib/orderMemory, 30.12.2026). Only what is said in this form is kept
+  // here, so what is remembered still lights when it comes after the form has opened.
+  const lastKinds = useOrderServices();
+  const [pickedTypes, setTypes] = useState<string[] | undefined>(() => (ej ? bookedTypes(ej) : undefined));
+  const types = pickedTypes ?? (again ? repeatServices(bookedTypes(again), lastKinds, SERVICE_KEYS) : formServices(undefined, lastKinds));
   // 20:00, the latest start of any cleaning in both products (Ofek, 2.12.2026);
   // it was 22 here and 23:30 on the website.
   const POST_LAST_HOUR = 20;
@@ -2024,18 +2037,21 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
     d.setHours(h, 0, 0, 0);
     return { d, h };
   })();
-  const [date, setDate]         = useState<Date>(ejDate ?? defaultSlot.d);
-  const [hour, setHour]         = useState(Number.isFinite(ejHour) ? ejHour : defaultSlot.h);
+  // The same job again: at its own hour, on the first day it is still ahead.
+  const [slotAgain] = useState(() => (again ? sameHourNext(again.startTime, israelNow(), BOARD_FIRST_HOUR, POST_LAST_HOUR) : null));
+  const [date, setDate]         = useState<Date>(ejDate ?? (slotAgain ? dateOfYmd(slotAgain.ymd) : defaultSlot.d));
+  const [hour, setHour]         = useState(Number.isFinite(ejHour) ? ejHour : slotAgain?.h ?? defaultSlot.h);
   // "כמה חדרים בבית?" (21.12.2026): optional, an edited job starts from its own.
   // Only what was said in this form is kept; the rest follows the rooms the
   // client pressed last, in any of the three (lib/rooms formRooms, 23.12.2026).
   // `undefined` is "nothing said"; `null`, a job being edited that was sent without.
   const remembered = useHomeRooms();
-  const [pickedRooms, setPickedRooms] = useState<Rooms | null | undefined>(() => (ej ? roomsOf(ej.rooms) : undefined));
-  const [pickedHours, setPickedHours] = useState<number | undefined>(() => (!ej ? undefined : Number(ej.hours) > 0 ? Number(ej.hours) : FORM_HOURS));
+  const [pickedRooms, setPickedRooms] = useState<Rooms | null | undefined>(() => (ej ? roomsOf(ej.rooms) : roomsOf(again?.rooms) ?? undefined));
+  const [pickedHours, setPickedHours] = useState<number | undefined>(() => (
+    ej ? (Number(ej.hours) > 0 ? Number(ej.hours) : FORM_HOURS) : Number(again && termsBeforeExtension(again).hours) || undefined));
   const rooms = formRooms(pickedRooms, remembered);
   // Not said: from the rooms, and not past midnight (lib/whenDatePick).
-  const hours = pickedHours ?? datePickStart({ lo: hour, hi: hour }, formHours(undefined, remembered, types)).n;
+  const hours = pickedHours ?? datePickStart({ lo: hour, hi: hour }, formHours(undefined, again ? rooms : remembered, types)).n;
   // The card's choice, applied once per press of its send row — adjusted during
   // render, so the form never paints the draft's old day first.
   const [presetSeen, setPresetSeen] = useState(0);
@@ -2049,21 +2065,43 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   // and approves gets the whole series (lib/recurringSeries).
   const [jobRecurring, setJobRecurring] = useState<'once' | 'weekly' | 'monthly'>(
     ej?.recurring === 'weekly' || ej?.recurring === 'monthly' ? ej.recurring : 'once');
-  const [isPrivate, setIsPrivate] = useState(ej ? ej.isPrivateHouse !== false : true);
-  // Set from her saved address when the form opens, unless she has already
-  // chosen: a new job always said "בית פרטי", so a client in a flat posted
-  // one as a private house (found making the tutorial video, 25.11.2026).
-  const privateChosenRef = useRef(false);
-  const [city, setCity]         = useState<string>(ej ? (ej.address || ej.addrCity || '') : '');
+  // The address he ordered to last, else his primary one; the same job again on its own,
+  // completed from the same door when it is not whole (lib/orderMemory). undefined: he has
+  // not touched it. An answer that came late was written into the field (30.12.2026).
+  const { rows: saved, reread: rereadSaved } = addresses;
+  const [own, setOwn] = useState<{ uid: string; house: unknown; home: string } | null>(null);
+  const opensOn = (): string => {
+    // With none saved, the address or the town he signed up with.
+    if (!again) return saved?.[0]?.address || (own?.uid === auth.currentUser?.uid && own?.home) || '';
+    // Its own line word for word, while it is whole.
+    if (again.address && !postAddressGap(again.address, CITY_COORDS)) return again.address;
+    const was = addressParts(again.address || again.addrStreet, CITY_COORDS);
+    return addressWhole(repeatAddress(was, (saved ?? []).map(a => rowParts(a, CITY_COORDS)), a => !postAddressGap(addressWhole(a), CITY_COORDS)));
+  };
+  const [typedCity, setCity]    = useState<string | undefined>(ej ? (ej.address || ej.addrCity || '') : undefined);
+  const city = typedCity ?? opensOn();
+  // House or flat goes with the address: as that booking had it; as he said it the last time
+  // he ordered there; as the address itself says; and then as his profile says of his home,
+  // which stood first, and a job at his mother's flat went up as his own house (30.12.2026).
+  // A new job always said "בית פרטי" once (25.11.2026).
+  const here = (saved ?? []).find(a => a.address === city);
+  const houseHere = again && typedCity === undefined && city === again.address ? again.isPrivateHouse ?? again.addrPrivate : undefined;
+  const [pickedPrivate, setIsPrivate] = useState<boolean | undefined>(ej ? ej.isPrivateHouse !== false : undefined);
+  const isPrivate = pickedPrivate ?? houseHere ?? here?.house
+    ?? houseAt(here ? rowParts(here, CITY_COORDS) : addressParts(city, CITY_COORDS), own?.uid === auth.currentUser?.uid ? own?.house : undefined) ?? true;
   const [citySugg, setCitySugg] = useState<string[]>([]);
   // Chosen from the same row of amounts as an urgent request, not typed. The
   // free-text field took 0, 5 or 99999, and blank posted a job with no price.
-  // A new job starts at ₪80. An edited one starts at its own price — and one
-  // posted without a price starts with none chosen, to be picked before saving:
-  // it used to come back as ₪80 without the client having chosen that.
-  const [budget, setBudget]     = useState(ej ? (Number(ej.pricePerHour) > 0 ? Number(ej.pricePerHour) : 0) : 80);
-  const [notes, setNotes]       = useState<string>(ej?.notes || '');
-  const [photos, setPhotos]     = useState<string[]>(ej ? jobPhotosOf(ej.photos) : []);   // base64 (data URIs) — עד 3
+  // A new job starts at what he offered last, ₪80 on a first one. An edited one starts at
+  // its own price — and one posted without a price starts with none chosen, to be picked
+  // before saving: it used to come back as ₪80 without the client having chosen that.
+  const lastPrice = useOrderPrice();
+  const [pickedBudget, setBudget] = useState<number | undefined>(
+    ej ? (Number(ej.pricePerHour) > 0 ? Number(ej.pricePerHour) : 0) : Number(again?.pricePerHour) > 0 ? Number(again.pricePerHour) : undefined);
+  const budget = formPrice(pickedBudget, lastPrice);
+  // The same job again: only the notes that were on the board. Its private ones are not for everybody.
+  const [notes, setNotes]       = useState<string>(ej?.notes || again?.publicNotes || '');
+  const [photos, setPhotos]     = useState<string[]>(jobPhotosOf((ej ?? again)?.photos));   // base64 (data URIs) — עד 3
   const [photoBusy, setPhotoBusy] = useState(false);   // a photo still being picked/compressed
   const [busy, setBusy]         = useState(false);
   // The service types are laid out open (Ofek, 22.12.2026: all ten to choose
@@ -2086,7 +2124,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   // 22.12.2026): the client asked for a new job, so the form opens even while
   // others wait — the waiting line on the home screen is the way to those
   // (21.12.2026).
-  const pendingNow = !ej && !startAt && !wantsAnother && (openJobs?.length ?? 0) > 0;
+  const pendingNow = !ej && !startAt && !again && !wantsAnother && (openJobs?.length ?? 0) > 0;
   const cancelOpenJob = async (j: any) => {
     if (cancellingId) return;
     setCancellingId(j.id);
@@ -2115,35 +2153,13 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   // עריכה: הכתובת המלאה וההערות נטענו לפני שהטופס נפתח (editJobId).
   const ejId = ej?.id;
 
-  // מילוי אוטומטי של הכתובת — מהכתובות השמורות, ואם אין, מהכתובת/עיר שמההרשמה
+  // מהפרופיל שלו: בית או דירה, והכתובת או העיר שמההרשמה למי שאין לו כתובת שמורה.
   useEffect(() => {
-    if (!visible || ejId) return;
-    (async () => {
-      // House or flat: her own profile says first (as the profile screen reads
-      // it, isPrivate before isPrivateHouse); only without one, the saved
-      // address — whose missing flag reads as "flat" (review 25.11.2026).
-      let d: any = null;
-      try { d = await fetchOwnProfile(auth.currentUser?.uid || ''); } catch (_) {}
-      const ownFlag = d?.isPrivate ?? d?.isPrivateHouse;
-      const setOwnType = (fromAddress?: boolean) => {
-        if (privateChosenRef.current) return;
-        if (typeof ownFlag === 'boolean') setIsPrivate(ownFlag);
-        else if (typeof fromAddress === 'boolean') setIsPrivate(fromAddress);
-      };
-      try {
-        const a = await getSavedAddresses();
-        const primary = a.find(x => x.isPrimary) || a[0];
-        if (primary?.address) {
-          setCity(prev => prev || primary.address);
-          setOwnType(primary.isPrivate === true);
-          return;
-        }
-      } catch (_) {}
-      // גיבוי: כתובת/עיר מהפרופיל (הרשמה)
-      const fallback = d?.address || d?.cleanerAddress || d?.city;
-      if (fallback) setCity(prev => prev || String(fallback));
-      setOwnType();
-    })();
+    const uid = auth.currentUser?.uid || '';
+    if (!visible || ejId || !uid) return;
+    fetchOwnProfile(uid)
+      .then((d: any) => setOwn({ uid, house: d?.isPrivate ?? d?.isPrivateHouse, home: String(d?.address || d?.cleanerAddress || d?.city || '') }))
+      .catch(() => {});
   }, [visible, ejId]);
 
   // השלמת ערים — מתוך רשימת הערים המובנית
@@ -2159,7 +2175,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
     setCity(head ? `${head}, ${c}` : c);
     setCitySugg([]);
   };
-  const toggle = (k: string) => setTypes(p => p.includes(k) ? p.filter(x => x !== k) : [...p, k]);
+  const toggle = (k: string) => setTypes(types.includes(k) ? types.filter(x => x !== k) : [...types, k]);
   // אי אפשר לפרסם לתאריך/שעה שכבר עברו (היום ושעה שחלפה)
   const jobInPast = () => {
     const n = israelNow();
@@ -2258,7 +2274,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
         ...(notes.trim() && !(ej && !ej.publicNotes && notes.trim() === String(ej.notes || '').trim())
           ? { publicNotes: notes.trim() } : {}),
         // An edited job keeps its payment method (a repost may carry bit/paybox).
-        payment: ej?.payment || 'cash', paymentStatus: awaitingState(ej?.payment), status: 'pending',
+        payment: (ej ?? again)?.payment || 'cash', paymentStatus: awaitingState((ej ?? again)?.payment), status: 'pending',
         bookingDate: dateStr, startTime: startStr,
         recurring: jobRecurring, recurringDates: [], createdAt: new Date().toISOString(),
       };
@@ -2298,12 +2314,17 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
         await withSlowNotice(SAVE_WAIT_MS, jobBatch.commit(), () => Alert.alert('', trNow('bookNoNet')))
           .finally(() => dropUnsent(jobRef.id));
       }
-      upsertAddress(city.trim()).catch(() => {});   // שמור את הכתובת למילוי אוטומטי בפעם הבאה
+      // …and what the next order opens on; of a correction, only what it changed.
+      const now = { address: city.trim(), house: isPrivate, price: budget, services: types };
+      rememberOrder(!ej ? now : changedInEdit(now, {
+        address: ej.address || ej.addrCity, house: ej.isPrivateHouse !== false, price: Number(ej.pricePerHour) || 0, services: bookedTypes(ej),
+      }));
+      upsertAddress(city.trim()).then(rereadSaved).catch(() => {});   // שמור את הכתובת למילוי אוטומטי בפעם הבאה
       onPosted?.(!!editJob?.id);
       // נשלח: חזרה למסך הראשי, בלי חלון נוסף. לחיצה חוזרת על "ניקיון בזמן שלך"
       // מראה את המודעה ממתינה, עם ✏️ וביטול, כל עוד אף נותן שירות לא לקח אותה.
       onClose();
-      setTypes([]); setCity(''); setCitySugg([]); setBudget(80); setNotes(''); setPhotos([]); privateChosenRef.current = false;
+      setTypes(undefined); setCity(undefined); setIsPrivate(undefined); setCitySugg([]); setBudget(undefined); setNotes(''); setPhotos([]);
       setPickedRooms(undefined); setPickedHours(undefined);
       setSvcOpen(true); setTried(false);
     } catch (err: any) {
@@ -2501,7 +2522,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
           <View style={{ gap: 6 }}>
             <T style={fieldLabel}>{(t as any).urgentMaxPriceLabel ?? 'המחיר לשעה שתשלמו'}</T>
             <View style={{ flexDirection: 'row-reverse', gap: 4 }}>
-              {budgetChoices(budget).map(p => (
+              {priceChips(budget).map(p => (
                 <TouchableOpacity
                   key={p}
                   onPress={() => setBudget(p)}
@@ -2512,13 +2533,14 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
                 </TouchableOpacity>
               ))}
             </View>
+            <UsualPriceLine providers={providers} services={types} address={city} />
           </View>
 
           <View style={{ gap: 6 }}>
             <T style={fieldLabel}>{(t as any).propertyTypeLabel ?? 'סוג נכס'}</T>
             <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
-              <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: isPrivate }} onPress={() => { privateChosenRef.current = true; setIsPrivate(true); }} style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: isPrivate ? C.blue : C.blueBorder, backgroundColor: isPrivate ? C.blue : C.white, alignItems: 'center' }}><T style={{ fontSize: 13, fontWeight: '700', color: isPrivate ? '#fff' : C.textDark, textAlign: 'center' }}>{(t as any).privateHouseLabel ?? 'בית פרטי'}</T></TouchableOpacity>
-              <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: !isPrivate }} onPress={() => { privateChosenRef.current = true; setIsPrivate(false); }} style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: !isPrivate ? C.blue : C.blueBorder, backgroundColor: !isPrivate ? C.blue : C.white, alignItems: 'center' }}><T style={{ fontSize: 13, fontWeight: '700', color: !isPrivate ? '#fff' : C.textDark, textAlign: 'center' }}>{(t as any).aptBuildingLabel ?? 'דירה'}</T></TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: isPrivate }} onPress={() => setIsPrivate(true)} style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: isPrivate ? C.blue : C.blueBorder, backgroundColor: isPrivate ? C.blue : C.white, alignItems: 'center' }}><T style={{ fontSize: 13, fontWeight: '700', color: isPrivate ? '#fff' : C.textDark, textAlign: 'center' }}>{(t as any).privateHouseLabel ?? 'בית פרטי'}</T></TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: !isPrivate }} onPress={() => setIsPrivate(false)} style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: !isPrivate ? C.blue : C.blueBorder, backgroundColor: !isPrivate ? C.blue : C.white, alignItems: 'center' }}><T style={{ fontSize: 13, fontWeight: '700', color: !isPrivate ? '#fff' : C.textDark, textAlign: 'center' }}>{(t as any).aptBuildingLabel ?? 'דירה'}</T></TouchableOpacity>
             </View>
           </View>
 
@@ -2853,10 +2875,12 @@ function InlineBookingChat({ open, onToggle, otherUid, chatId, messages, text, o
 /** The services a booking was for: the list, or on an older one the joined line. */
 const bookedTypes = (b: any): string[] => (Array.isArray(b?.serviceTypes) && b.serviceTypes.length
   ? b.serviceTypes : String(b?.serviceType || '').split(' + ').filter(Boolean));
-/** What a booking form opens on: a regular cleaning when she offers it, else her first. */
-const firstType = (offered: string[]): string[] => (offered.length ? [offered.includes('ניקיון רגיל') ? 'ניקיון רגיל' : offered[0]] : []);
+const NO_ROWS: OrderAddress[] = [];
+const NO_ADDRESS: AddressParts = { street: '', city: '', floor: '', apt: '', isPrivate: false };
+/** A saved address as the booking form's fields. An old one is one line, kept whole in the street. */
+const fieldsOf = (a: OrderAddress): AddressParts => ({ street: a.street || a.address || '', city: a.city || '', floor: a.floor || '', apt: a.apt || '', isPrivate: a.isPrivate || false });
 
-function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData, presetSlot }: any) {
+function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData, presetSlot, addresses }: any) {
   const { t, lang, isRTL }  = useLanguage();
   const C = useAppColors();
   const s = createS(C);
@@ -2868,35 +2892,48 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const [payment,        setPayment]        = useState('cash');
   const [saving,         setSaving]         = useState(false);
   const bookingLock = useRef(false);   // מנעול סינכרוני נגד לחיצה כפולה מהירה (הזמנה כפולה)
-  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
   // ── שדות כתובת מובנים ───────────────────────────────────────────────────
-  const [addrCity,       setAddrCity]       = useState('');
-  const [addrStreet,     setAddrStreet]     = useState('');
-  const [addrFloor,      setAddrFloor]      = useState('');
-  const [addrApt,        setAddrApt]        = useState('');
-  const [addrPrivate,    setAddrPrivate]    = useState(false);
-  const [selectedAddrId, setSelectedAddrId] = useState('');
+  // A new booking opens on the address he ordered to last, else his primary one; a repeat
+  // on that booking's, with what it did not have filled in from the same door among the
+  // saved ones (lib/rebookList repeatPlace). Only what is said in this form is kept here:
+  // it was written into the fields once, so an answer that came late went over what he had
+  // typed, and the second booking of one visit to the app opened on no address (30.12.2026).
+  const { rows: addrRows, reread: rereadAddresses }: OrderAddresses = addresses;
+  const savedAddresses = addrRows ?? NO_ROWS;
+  // A repeat with no fields of its own that is one of the saved ones, whole: its fields are known.
+  const opensOnRow = !prebookData ? savedAddresses[0] : prebookData.addrStreet || !prebookData.address ? undefined
+    : savedAddresses.find(a => a.address === prebookData.address && !addressGap(fieldsOf(a), CITY_COORDS));
+  const opens: AddressParts = opensOnRow ? fieldsOf(opensOnRow)
+    : prebookData ? repeatPlace(prebookData, savedAddresses, CITY_COORDS)
+    : NO_ADDRESS;
+  const [typedAddr, setTypedAddr] = useState<AddressParts | undefined>(undefined);
+  const { street: addrStreet, city: addrCity, floor: addrFloor, apt: addrApt, isPrivate: addrPrivate } = typedAddr ?? opens;
+  const changeAddr = (p: Partial<AddressParts>) => setTypedAddr(was => ({ ...(was ?? opens), ...p }));
+  const [pickedAddrId, setSelectedAddrId] = useState<string | undefined>(undefined);
+  const selectedAddrId = pickedAddrId ?? opensOnRow?.id ?? '';
   // What is typed in the one-line address field; null while it shows a saved or
   // found address, which it then joins from the parts (lib/addressLine).
   const [addrLine, setAddrLine] = useState<string | null>(null);
-  const [addrEditMode,   setAddrEditMode]   = useState(false); // false = הצג סיכום כתובת ראשית; true = עריכה/בחירה
-  // The saved address chosen has parts missing (24.12.2026): its fields opened, and this says why.
-  const [addrShort,      setAddrShort]      = useState(false);
+  // The address it opened on, or the saved one chosen, has parts missing (24.12.2026): its
+  // fields opened, and this says why.
+  const opensShort = !!(opens.street || opens.city) && !!addressGap(opens, CITY_COORDS);
+  const [saidShort,      setAddrShort]      = useState<boolean | undefined>(undefined);
+  const addrShort = saidShort ?? opensShort;
+  const [saidEdit,       setAddrEditMode]   = useState<boolean | undefined>(undefined); // false = הצג סיכום כתובת ראשית; true = עריכה/בחירה
+  const addrEditMode = saidEdit ?? (!!typedAddr || opensShort || !(opens.street || opens.city));
+  const resetAddress = () => {
+    setTypedAddr(undefined); setSelectedAddrId(undefined); setAddrLine(null); setAddrShort(undefined); setAddrEditMode(undefined);
+  };
   const [detectingLoc,   setDetectingLoc]   = useState(false);
 
   // Asked when it is filled in, not only at "book": the fields open there and then,
-  // with the note (as on the website). True when a part is missing.
-  const fillFromSaved = (a: SavedAddress): boolean => {
-    const short = !!addressGap({ street: a.street || a.address || '', city: a.city || '', floor: a.floor || '', apt: a.apt || '', isPrivate: a.isPrivate || false }, CITY_COORDS);
-    setAddrShort(short);
+  // with the note (as on the website).
+  const fillFromSaved = (a: OrderAddress) => {
+    const p = fieldsOf(a);
+    setAddrShort(!!addressGap(p, CITY_COORDS));
     setSelectedAddrId(a.id);
     setAddrLine(null);
-    setAddrCity(a.city || '');
-    setAddrStreet(a.street || a.address || '');
-    setAddrFloor(a.floor || '');
-    setAddrApt(a.apt || '');
-    setAddrPrivate(a.isPrivate || false);
-    return short;
+    setTypedAddr(p);
   };
 
   const detectMyLocation = async () => {
@@ -2935,8 +2972,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
         const rev = await Location.reverseGeocodeAsync({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
         if (rev[0]) {
           setAddrLine(null);
-          setAddrCity(rev[0].city || rev[0].subregion || '');
-          setAddrStreet(`${rev[0].street || ''} ${rev[0].streetNumber || ''}`.trim());
+          changeAddr({ city: rev[0].city || rev[0].subregion || '', street: `${rev[0].street || ''} ${rev[0].streetNumber || ''}`.trim() });
           setSelectedAddrId('');
         } else {
           Alert.alert(t.error, t.locationNotFound);
@@ -2949,41 +2985,6 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     }
   };
 
-  // ── Load saved addresses + primary ───────────────────────────────────────
-  useEffect(() => {
-    // הזמנה חוזרת: הכתובת שלה נכנסת מיד, בלי לחכות לכתובות השמורות — עד אז הטופס
-    // הציג את הכתובת הראשית, ואפשר היה להזמין אליה. היא נחשבת מלאה כפי שהייתה
-    // (מצב סיכום), כדי שלא יידרשו קומה ודירה לכתובת שכבר כוללת אותן.
-    if (prebookData) {
-      const known = prefillFromBooking(prebookData);
-      setSelectedAddrId('');
-      setAddrLine(null);
-      setAddrCity(known.city);
-      setAddrStreet(known.street);
-      setAddrFloor(known.floor);
-      setAddrApt(known.apt);
-      setAddrPrivate(known.isPrivate);
-      const none = !known.street && !known.city;
-      const short = !none && !!addressGap(known, CITY_COORDS);
-      setAddrShort(short);
-      setAddrEditMode(none || short);
-    }
-    getSavedAddresses().then(addrs => {
-      setSavedAddresses(addrs);
-
-      if (prebookData) {
-        // הזמנה ללא שדות מבניים — אם היא אחת הכתובות השמורות, הפירוט שלה ידוע
-        const matched = !prebookData.addrStreet && prebookData.address
-          ? addrs.find(a => a.address === prebookData.address)
-          : undefined;
-        if (matched) setAddrEditMode(fillFromSaved(matched));
-      } else {
-        const primary = addrs.find(a => a.isPrimary) || addrs[0];
-        if (primary) setAddrEditMode(fillFromSaved(primary));
-        else setAddrEditMode(true);
-      }
-    }).catch(() => {});
-  }, [prebookData]);
   // On the way to pay of the booking being repeated, else the last one chosen — each
   // only if this provider takes it, else the first of hers, as on the website
   // (24.12.2026). The last one opened with nobody's button lit, and "book" was refused.
@@ -3003,57 +3004,38 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const [showDatePicker,setShowDatePicker]= useState(false);
   const [startHour,     setStartHour]     = useState(9);
   const [recurring,     setRecurring]     = useState<'once' | 'weekly' | 'monthly'>('once');
-  const [serviceTypes,  setServiceTypes]  = useState<string[]>([]);
-  const toggleServiceType = (tp: string) => setServiceTypes(prev => prev.includes(tp) ? prev.filter(x => x !== tp) : [...prev, tp]);
+  // Something is chosen from the start (9.12.2026): nothing was, and "choose a service" came
+  // up only after the whole form was filled and sent. The kinds he sent last, those she
+  // offers; on none of them, a regular cleaning when she offers it, else her first
+  // (30.12.2026). "Book again" brings last time's instead — only what this provider still
+  // offers, so the form never prices a service she has dropped — as on the website.
+  const lastKinds = useOrderServices();
+  const offered: string[] = Array.isArray(cleaner?.types) ? cleaner.types : [];
+  const [pickedTypes,   setServiceTypes]  = useState<string[] | undefined>(undefined);
+  const serviceTypes = pickedTypes ?? (prebookData
+    ? repeatServices(bookedTypes(prebookData), lastKinds, SERVICE_KEYS, offered) : formServices(undefined, lastKinds, offered));
+  const toggleServiceType = (tp: string) => setServiceTypes(serviceTypes.includes(tp) ? serviceTypes.filter(x => x !== tp) : [...serviceTypes, tp]);
   // "כמה חדרים בבית?" (21.12.2026): asked while a regular cleaning is among the
-  // services chosen; optional. "Book again" brings last time's back — set during
-  // render, once per booking it was opened from; that one had none, then the
-  // rooms the client pressed last. As in the post form, only what was said in
+  // services chosen; optional. "Book again" brings last time's back; that one had none,
+  // then the rooms the client pressed last. As in the post form, only what was said in
   // this form is kept (23.12.2026).
-  const remembered = useHomeRooms();
+  const homeRooms = useHomeRooms();
+  const remembered = roomsOf(prebookData?.rooms) ?? homeRooms;
   const [pickedRooms, setPickedRooms] = useState<Rooms | null | undefined>(undefined);
-  const [pickedHours, setPickedHours] = useState<number | undefined>(undefined);
+  const [saidHours, setPickedHours] = useState<number | undefined>(undefined);
+  // And as many hours as last time (the website: repeatOf.hours), when the picker offers
+  // that number (whole hours, 1–12). As first agreed: time a provider asked for on the day
+  // (an extension) was for that visit only, as the next recurring visit is too.
+  const wasHours = Number(prebookData?.origHours ?? prebookData?.hours);
+  const pickedHours = saidHours ?? (Number.isInteger(wasHours) && wasHours >= 1 && wasHours <= 12 ? wasHours : undefined);
   // Opened from an opening of hers: at most that long.
   const [slotLen, setSlotLen] = useState<number | null>(null);
   const showRooms = serviceTypes.length > 0 && roomsApply(serviceTypes);
   const rooms = formRooms(pickedRooms, remembered);
   const openLen = formHours(undefined, showRooms ? remembered : null, serviceTypes);
   const hours = pickedHours ?? (slotLen === null ? openLen : Math.max(1, Math.min(openLen, slotLen)));
-  const [roomsFrom, setRoomsFrom] = useState<any>(null);
-  if (visible && prebookData && roomsFrom !== prebookData) {
-    setRoomsFrom(prebookData);
-    setPickedRooms(roomsOf(prebookData.rooms) ?? undefined);
-  }
-  // A service chosen from the start (9.12.2026): nothing was, and "choose a
-  // service" came up only after the whole form was filled and sent. Her only
-  // service when she offers one, otherwise a regular cleaning when she offers
-  // it, otherwise her first. "Book again" brings last time's instead (below).
-  const [typesFor, setTypesFor] = useState('');
-  const typesKey = visible && !prebookData ? String(cleaner?.uid || cleaner?.id || '') : '';
-  if (typesKey && typesFor !== typesKey) {
-    setTypesFor(typesKey);
-    const offered: string[] = Array.isArray(cleaner?.types) ? cleaner.types : [];
-    if (serviceTypes.length === 0 && offered.length > 0) setServiceTypes(firstType(offered));
-  }
-  // "Book again": the cleaning booked last time comes back chosen, as on the
-  // website (BookingModal repeatOf) — only types this provider still offers, so
-  // the form never prices a service she has dropped. Before, nothing was chosen
-  // and the client had to pick it again.
-  useEffect(() => {
-    if (!prebookData) return;
-    const offered: string[] = Array.isArray(cleaner?.types) ? cleaner.types : [];
-    const still = bookedTypes(prebookData).filter(tp => offered.includes(tp));
-    // None of them any more: as a new booking opens, and what is gone is named.
-    setServiceTypes(still.length ? still : firstType(offered));
-    // And as many hours as last time (the website: repeatOf.hours), when the
-    // picker offers that number (whole hours, 1–12). As first agreed: time a
-    // provider asked for on the day (an extension) was for that visit only,
-    // as the next recurring visit is too.
-    const h = Number(prebookData.origHours ?? prebookData.hours);
-    if (Number.isInteger(h) && h >= 1 && h <= 12) setPickedHours(h);
-  }, [prebookData, cleaner?.types]);
   // Booked last time and no longer offered: named under the services, as on the website (24.12.2026).
-  const goneSince = prebookData && Array.isArray(cleaner?.types) ? bookedTypes(prebookData).filter(tp => !cleaner.types.includes(tp)) : [];
+  const goneSince = prebookData && Array.isArray(cleaner?.types) ? bookedTypes(prebookData).filter(tp => !cleaner.types.includes(serviceNow(tp))) : [];
   const [showSuccess,   setShowSuccess]   = useState(false);
   const [bookedDetails, setBookedDetails] = useState<{ name: string; hours: number; total: number; cleanerUid: string; startTime: string; dateStr: string; address: string; perVisit: boolean } | null>(null);
   const [showWaiting,   setShowWaiting]   = useState(false);
@@ -3182,7 +3164,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   //     to her next working day that has a free hour — late in the evening
   //     too, which used to jump to "tomorrow" even when tomorrow was her day
   //     off. A day the client picked herself never moves.
-  //   • Each new day (or cleaner): the first free hour.
+  //   • Each new day (or cleaner): the first free hour; of a repeat, that booking's own
+  //     hour while she is free at it (30.12.2026, lib/orderMemory repeatStart).
   //   • Her busy hours arrived after the clock was already showing, or the
   //     job's length changed: the hour on the clock stays if it is still free
   //     — the client may have chosen it meanwhile, and on a slow connection it
@@ -3212,7 +3195,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     setSuggestedFor(suggestKey);
     setSuggestedWithSlots(slotsIn);
     setCheckedLen(hours);
-    if (bookWindow) setStartHour(bookWindow.first);
+    if (bookWindow) setStartHour(repeatStart(prebookData?.startTime, bookWindow, busyWindowsOn(cleanerSlots ?? [], ymd(bookingDate)), hours) ?? bookWindow.first);
   } else if (checkedLen !== hours || (slotsIn && !suggestedWithSlots)) {
     const lenChanged = checkedLen !== hours;
     setCheckedLen(hours);
@@ -3439,9 +3422,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     }
 
     // ── שמור כתובת ותשלום אחרונים ───────────────────────────────────────
-    upsertStructuredAddress({ address, city: addrCity, street: addrStreet, floor: addrFloor, apt: addrApt, isPrivate: addrPrivate }).then(() =>
-      getSavedAddresses().then(setSavedAddresses)
-    ).catch(() => {});
+    upsertStructuredAddress({ address, city: addrCity, street: addrStreet, floor: addrFloor, apt: addrApt, isPrivate: addrPrivate }).then(rereadAddresses).catch(() => {});
     SecureStore.setItemAsync('last_payment_method', payment).catch(() => {});
 
     // ── עבור מיד למסך: "שולח..." עד שההזמנה באמת אצל השרת ───────────────
@@ -3540,6 +3521,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       // ── שמור bookingId והאזן לשינוי סטטוס ───────────────────────────────
       const here = sendRun.current === run;   // the window is still on this booking
       sent = true;
+      // What the next order opens on, in any of the forms (lib/orderMemory).
+      rememberOrder({ address, house: addrPrivate, services: serviceTypes });
       unsentRef.current = '';
       bookingLock.current = false;
       if (here) {
@@ -3699,14 +3682,13 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const handleClose = () => {
     // One still going out keeps going; its answer is no longer this screen's.
     sendRun.current++;
-    setSending(''); setSaving(false); setAddrShort(false);
-    setAddrLine(null); setAddrCity(''); setAddrStreet(''); setAddrFloor(''); setAddrApt(''); setAddrPrivate(false); setSelectedAddrId('');
-    setPickedHours(undefined); setPickedRooms(undefined); setRoomsFrom(null);
+    setSending(''); setSaving(false); resetAddress();
+    setPickedHours(undefined); setPickedRooms(undefined);
     setBookingDate(israelNow()); setStartHour(9); setRecurring('once');
     // Next opening starts over: her first free hour, and the next working day
     // if today is done.
     resetClock();
-    setServiceTypes([]); setTypesFor(''); setShowSuccess(false); setBookedDetails(null);
+    setServiceTypes(undefined); setShowSuccess(false); setBookedDetails(null);
     setAnnouncedBooking(null);
     setShowWaiting(false); setPendingBookingId(null);
     // The listener on the booking just left goes with it. Left running, an
@@ -3763,7 +3745,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     resetClock();
     // As handleClose: the next booking, with anyone, starts with nothing said
     // rather than with these, written unless he noticed (review 21.12.2026).
-    setPickedHours(undefined); setPickedRooms(undefined); setRoomsFrom(null);
+    setPickedHours(undefined); setPickedRooms(undefined); setServiceTypes(undefined); resetAddress();
     onClose();
   };
   if (!cleaner) return null;
@@ -4201,7 +4183,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                 onChange={v => {
                   setAddrLine(v);
                   const parts = splitAddressLine(v, CITY_COORDS);
-                  setAddrStreet(parts.street); setAddrCity(parts.city); setSelectedAddrId('');
+                  changeAddr(parts); setSelectedAddrId('');
                 }}
                 placeholder={t.addressPlaceholder}
               />
@@ -4210,14 +4192,14 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                 <TouchableOpacity
                   style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: !addrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: !addrPrivate ? C.blue : C.blueBorder }}
                   accessibilityRole="button" accessibilityState={{ selected: !addrPrivate }}
-                  onPress={() => setAddrPrivate(false)}
+                  onPress={() => changeAddr({ isPrivate: false })}
                 >
                   <T style={{ fontWeight: '700', color: !addrPrivate ? C.white : C.textDark, fontSize: 14, textAlign: 'center' }}>{t.apartmentLabel}</T>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: addrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: addrPrivate ? C.blue : C.blueBorder }}
                   accessibilityRole="button" accessibilityState={{ selected: addrPrivate }}
-                  onPress={() => setAddrPrivate(true)}
+                  onPress={() => changeAddr({ isPrivate: true })}
                 >
                   <T style={{ fontWeight: '700', color: addrPrivate ? C.white : C.textDark, fontSize: 14, textAlign: 'center' }}>{t.privateHouseLabel}</T>
                 </TouchableOpacity>
@@ -4230,7 +4212,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                     accessibilityLabel={t.floorLabel}
                     placeholder={t.floorPh}
                     value={addrFloor}
-                    onChangeText={t => { setAddrFloor(t); setSelectedAddrId(''); }}
+                    onChangeText={t => { changeAddr({ floor: t }); setSelectedAddrId(''); }}
                     placeholderTextColor={C.textSub}
                   />
                   <TextInput
@@ -4238,7 +4220,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                     accessibilityLabel={t.aptLabel}
                     placeholder={t.aptNumberPh}
                     value={addrApt}
-                    onChangeText={t => { setAddrApt(t); setSelectedAddrId(''); }}
+                    onChangeText={t => { changeAddr({ apt: t }); setSelectedAddrId(''); }}
                     placeholderTextColor={C.textSub}
                   />
                 </View>
@@ -5784,8 +5766,27 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // The day, hour and length from the "when" card that the new-job form opens
   // on; none when it is opened any other way (it then lists the jobs waiting).
   const [postPreset, setPostPreset] = useState<WhenPreset | null>(null);
-  const openNewPostJob = () => { setEditJob(null); setPostJobKey('new'); setPostPreset(null); setPostJobOpen(true); };
-  const openPostJobAt = (p: WhenPreset) => { setEditJob(null); setPostJobKey('new'); setPostPreset(p); setPostJobOpen(true); };
+  // A booking of his to go on the board again for another day: the form opens on what it had.
+  const [postSameAs, setPostSameAs] = useState<any>(null);
+  const openNewPostJob = () => { setEditJob(null); setPostSameAs(null); setPostJobKey('new'); setPostPreset(null); setPostJobOpen(true); };
+  const openPostJobAt = (p: WhenPreset) => { setEditJob(null); setPostSameAs(null); setPostJobKey('new'); setPostPreset(p); setPostJobOpen(true); };
+  // From the window that said it was called off, once that has slid away (see pushAfterSheet).
+  // The form was opened empty, over a cleaning that said all of it (30.12.2026). Its street is
+  // in the private half, and the window has the booking without it; not to be read now, the
+  // form fills the address from what he ordered with last.
+  const openSameJob = async (b: any) => {
+    if (!b?.id) { setTimeout(openNewPostJob, SHEET_EXIT_MS); return; }
+    const uid = auth.currentUser?.uid;
+    const [details] = await Promise.all([
+      within(SAVE_WAIT_MS, storedDetails(b.id)).catch(err => { logError('home:sameJob', err); return {}; }),
+      new Promise(done => setTimeout(done, SHEET_EXIT_MS)),
+    ]);
+    if (auth.currentUser?.uid !== uid) return;
+    setEditJob(null); setPostPreset(null);
+    setPostSameAs({ ...b, ...details });
+    setPostJobKey(`again:${b.id}:${Date.now()}`);
+    setPostJobOpen(true);
+  };
   // When the form last closed. A form opened for editing mounts under a new
   // key, and that must not happen while the previous one is still sliding away.
   const postJobClosedAt = useRef(0);
@@ -5892,8 +5893,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const [whenHour, setWhenHour] = useState(10);
   // Null until the length is pressed: it starts on the rooms pressed last (23.12.2026).
   const homeRooms = useHomeRooms();
+  // …while the kinds he sent last ask for rooms: the forms open on those (30.12.2026).
+  const lastKinds = useOrderServices();
   const [whenLenPicked, setWhenLen] = useState<number | null>(null);
-  const whenLen = formHours(whenLenPicked, homeRooms, []);
+  const whenLen = formHours(whenLenPicked, homeRooms, visitor ? [] : formServices(undefined, lastKinds));
   const [whenCalOpen, setWhenCalOpen] = useState(false);
   // The day and hour the urgent sheet opens on, read once by its opening effect.
   const urgentPresetRef = useRef<{ date: 'today' | 'tomorrow'; h: number; n: number | undefined } | null>(null);
@@ -5994,8 +5997,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   useEffect(() => {
     if (urgentOpen && urgentHour < urgentMinHour) setUrgentHour(urgentMinHour);
   }, [urgentOpen, urgentDate]);
-  const [urgentServiceTypes,   setUrgentServiceTypes]   = useState<string[]>([]);
-  const toggleUrgentServiceType = (tp: string) => setUrgentServiceTypes(prev => prev.includes(tp) ? prev.filter(x => x !== tp) : [...prev, tp]);
+  // The kinds he sent last, a regular cleaning on a first order (lib/orderMemory, 30.12.2026).
+  // Of the kinds, the address and the price, as of the rooms below, only what was said in this
+  // form is kept: undefined is nothing yet, and what is remembered stands, however late it comes.
+  const [urgentTypesPicked,    setUrgentServiceTypes]   = useState<string[] | undefined>(undefined);
+  const urgentServiceTypes = formServices(urgentTypesPicked, lastKinds);
+  const toggleUrgentServiceType = (tp: string) => setUrgentServiceTypes(urgentServiceTypes.includes(tp) ? urgentServiceTypes.filter(x => x !== tp) : [...urgentServiceTypes, tp]);
   // "כמה חדרים בבית?" (21.12.2026) — optional; kept with the request as sent, so
   // ✏️ brings it back, and cleared with the other choices for a new one. As in
   // the post form, only what was said in this form is kept (23.12.2026).
@@ -6010,13 +6017,19 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const [urgentTried, setUrgentTried] = useState(false);   // נלחץ "שלח" על טופס חסר
   const urgentAddrYRef = useRef(0);
   const urgentNotesYRef = useRef(0);
-  const [urgentAddress,   setUrgentAddress]   = useState('');
+  // His saved addresses, for the three forms: the one he ordered to last, then the primary.
+  const orderAddresses = useOrderAddresses(urgentOpen || postJobOpen || !!booking, !visitor && myRole === 'client');
+  const urgentSavedAddresses = orderAddresses.rows ?? NO_ROWS;
+  const [urgentAddressPicked, setUrgentAddress] = useState<string | undefined>(undefined);
+  const urgentAddress = urgentAddressPicked ?? urgentSavedAddresses[0]?.address ?? '';
   const [urgentPayment,   setUrgentPayment]   = useState('cash');
   // תמונות לבקשה דחופה (לא חובה) — מצלמה או גלריה, כמו ב"ניקיון בזמן שלך".
   const [urgentPhotos,    setUrgentPhotos]    = useState<string[]>([]);
   const [urgentNotes,     setUrgentNotes]     = useState('');
   const [urgentPhotoBusy, setUrgentPhotoBusy] = useState(false);   // a photo still on its way — hold the send
-  const [urgentMaxPrice,  setUrgentMaxPrice]  = useState(80); // המחיר לשעה שהלקוח ישלם — מסנן מנקים בטווח
+  // המחיר לשעה שהלקוח ישלם — מסנן מנקים בטווח. What he offered last, ₪80 on a first order.
+  const [urgentPricePicked, setUrgentMaxPrice] = useState<number | undefined>(undefined);
+  const urgentMaxPrice = formPrice(urgentPricePicked, useOrderPrice());
   const [urgentSending,   setUrgentSending]   = useState(false);
   const [urgentWaiting,   setUrgentWaiting]   = useState(false);
   const [urgentRequestId, setUrgentRequestId] = useState<string|null>(null);
@@ -6024,7 +6037,6 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // Who took it: the found card opens a chat with them — once taken, a change
   // is agreed there, not by editing the request.
   const [urgentFoundUid, setUrgentFoundUid] = useState('');
-  const [urgentSavedAddresses, setUrgentSavedAddresses] = useState<SavedAddress[]>([]);
   // ✏️ is reading the request. Put back by the listener when it is taken, or over: nothing is left to edit.
   const urgentEditBusy = useRef(false);
   // "עריכה או ביטול" on the waiting request's row in the client's bookings
@@ -6111,7 +6123,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // היום, השעה והמשך שטופס חדש מתחיל מהם. גם כשהבקשה שבחוץ בוטלה או פגה
   // והטופס חוזר מתחת לכרטיס ההמתנה: בלי זה הוא נשאר על היום והשעה של הבקשה
   // הישנה — למשל "היום" אחרי השעה האחרונה, שהשליחה דוחה.
-  const resetUrgentChoices = () => { setUrgentServiceTypes([]); setUrgentMaxPrice(80); setUrgentRooms(undefined); };
+  /** Nothing said in the form: it stands on what is remembered. */
+  const resetUrgentChoices = () => { setUrgentServiceTypes(undefined); setUrgentMaxPrice(undefined); setUrgentRooms(undefined); setUrgentAddress(undefined); };
   const urgentTimeDefaults = () => {
     // שעה הבאה הזמינה (עגול ל-30 דקות + 30 דקות קדימה)
     const now   = israelNow();
@@ -6134,14 +6147,17 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // form comes back as it was sent, with only the hour to choose (as on the website).
   const lastUrgentRef = useRef<{ id: string; sent: any; address: string } | null>(null);
   const urgentAgainRef = useRef(false);
-  /** The form as a request was sent, but for its day and hour. */
-  const fillUrgentForm = (sent: any, address: string) => {
+  /** The form as a request was sent, but for its day and hour. `edit`: of one that is out. */
+  const fillUrgentForm = (sent: any, address: string, edit = false) => {
     setUrgentHours(Number(sent?.hours) > 0 ? Number(sent.hours) : FORM_HOURS);
     if (typeof sent?.serviceType === 'string' && sent.serviceType) setUrgentServiceTypes(sent.serviceType.split(' + ').filter(Boolean));
-    setUrgentRooms(roomsOf(sent?.rooms));
+    // An edit of one with no number of rooms has none; asked for again, the rooms pressed last.
+    setUrgentRooms(roomsOf(sent?.rooms) ?? (edit ? null : undefined));
     if (typeof sent?.paymentMethod === 'string' && sent.paymentMethod) setUrgentPayment(sent.paymentMethod);
     if (Number(sent?.maxPrice) > 0) setUrgentMaxPrice(Number(sent.maxPrice));
-    if (address) setUrgentAddress(address);
+    // An edit of one whose address is not there stays empty: never another address. Asked for
+    // again, it opens on the one he ordered to last.
+    setUrgentAddress(address || (edit ? '' : undefined));
     setUrgentPhotos(jobPhotosOf(sent?.photos));
     setUrgentNotes(typeof sent?.publicNotes === 'string' ? sent.publicNotes : '');
   };
@@ -6337,7 +6353,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const closeUrgentSheet = () => {
     if (!urgentWaiting) setUrgentFoundName('');
     // The request has them; the next form starts without, as after sending.
-    if (urgentEdit.current?.open) { setUrgentPhotos([]); setUrgentNotes(''); }
+    if (urgentEdit.current?.open) { setUrgentPhotos([]); setUrgentNotes(''); resetUrgentChoices(); }
     setUrgentEditing(false);
     setUrgentTried(false);
     setUrgentOpen(false);
@@ -6350,18 +6366,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // מסך "ממתינה" מוצג רק כל עוד אף נותן שירות לא לקח — אחרת טופס חדש.
     if (!urgentWaiting && urgentFoundName) setUrgentFoundName('');
     // בקשה כבר בחוץ: מוצג כרטיס ההמתנה, ו-✏️ ממלא את הטופס ממנה (handleEditUrgent).
-    if (urgentWaiting) {
-      getSavedAddresses().then(setUrgentSavedAddresses).catch(() => {});
-      return;
-    }
+    if (urgentWaiting) return;
     const again = urgentAgainRef.current && lastUrgentRef.current?.sent ? lastUrgentRef.current : null;
     urgentAgainRef.current = false;
-    // טען כתובות שמורות + כתובת ראשית
-    getSavedAddresses().then(addrs => {
-      setUrgentSavedAddresses(addrs);
-      const primary = addrs.find(a => a.isPrimary) || addrs[0];
-      if (primary && !again?.address) setUrgentAddress(primary.address);
-    }).catch(() => {});
+    // The address is worked out (urgentAddress, above): one left typed in the last opening is let go.
+    setUrgentAddress(undefined);
     // אמצעי תשלום אחרון
     SecureStore.getItemAsync('last_payment_method').then(pay => {
       if (pay && !again?.sent.paymentMethod) setUrgentPayment(pay as any);
@@ -6444,6 +6453,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urgentEditing]);
 
+  /** What is remembered of a request. House or flat only where its address says it. */
+  const urgentOrder = (address: string, price: unknown, services: string[]): OrderSent =>
+    ({ address, house: houseAt(addressParts(address, CITY_COORDS)), price: Number(price), services });
+
   const handleSendUrgent = async () => {
     const edit = urgentEditing ? urgentEdit.current : null;
     const form = edit ? urgentForm() : '';
@@ -6476,9 +6489,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       }
     }
     // שמור כתובת ותשלום לשימוש עתידי
-    upsertAddress(urgentAddress.trim()).then(() =>
-      getSavedAddresses().then(setUrgentSavedAddresses)
-    ).catch(() => {});
+    upsertAddress(urgentAddress.trim()).then(orderAddresses.reread).catch(() => {});
     SecureStore.setItemAsync('last_payment_method', urgentPayment).catch(() => {});
     setUrgentSending(true);
     urgentSendingNow.current = true;
@@ -6582,9 +6593,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         expiresAt,
         notifiedCleaners: [],
       };
+      const order = urgentOrder(details.address, urgentMaxPrice, urgentServiceTypes);
       if (edit) {
         let told: Promise<void> | undefined;
         const now = await replaceUrgentRequest(edit, form, request, details, (id, r) => { told = urgentReplaced(edit, id, r); });
+        if (now && edit.was) rememberOrder(changedInEdit(order, edit.was));   // only what the correction changed
         if (!now) { if (!noNews()) closeUrgentSheet(); }   // called off: what is open by now is another form
         else if (edit.press === request.createdAt) await (told ?? urgentReplaced(edit, now.id, now.r));   // or called off meanwhile
       } else {
@@ -6596,6 +6609,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         await keepUnsent({ uid, path: 'urgentRequests', id: reqRef.id, name: '', date: dateStr, time: `${hh}:${mm}` });
         await withSlowNotice(SAVE_WAIT_MS, reqBatch.commit(), () => Alert.alert('', trNow('bookNoNet')))
           .finally(() => dropUnsent(reqRef.id));
+        rememberOrder(order);   // what the next order opens on, in any of the forms (lib/orderMemory)
         await urgentIsOut(reqRef.id, request);
       }
     } catch (err: any) {
@@ -6748,6 +6762,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       setWhenPick(null); setWhenLen(null);
       setUrgentPhotos([]);   // already on the request; the next one starts without them
       setUrgentNotes('');
+      resetUrgentChoices();
       setUrgentOpen(false); // סגור מודל מיד — חזור למסך הראשי
       showToast((t as any).requestSentToast ?? 'הבקשה נשלחה');
       // המאזין נשמר ב-ref ומנותק גם בעזיבת המסך, לא רק כשהבקשה נסגרת.
@@ -6773,7 +6788,6 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // The empty form, as it opens with no request out.
     urgentTimeDefaults(); resetUrgentChoices(); setUrgentServiceDropOpen(false);
     setUrgentPhotos([]); setUrgentNotes('');
-    setUrgentAddress((urgentSavedAddresses.find(a => a.isPrimary) || urgentSavedAddresses[0])?.address ?? '');
   };
 
   // ✏️ עריכה: הבקשה נשלחה ואף נותן שירות עוד לא לקח אותה — הטופס נפתח עם מה
@@ -6803,8 +6817,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       const hm = /^(\d{1,2}):(\d{2})$/.exec(String(sent?.startTime ?? ''));
       if (hm) setUrgentHour(Number(hm[1]) + (hm[2] === '30' ? 0.5 : 0));
       urgentEdit.current.at = { day: String(sent?.dateStr ?? ''), hour: hourOfTime(sent?.startTime) };
-      setUrgentAddress(address);   // '' too: never the address of another request
-      fillUrgentForm(sent, address);
+      urgentEdit.current.was = urgentOrder(address, sent?.maxPrice, String(sent?.serviceType ?? '').split(' + ').filter(Boolean));
+      fillUrgentForm(sent, address, true);
       setUrgentFoundName('');
       setUrgentTried(false);
       setUrgentEditing(true);
@@ -6844,7 +6858,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     setUrgentWaiting(false);
     setUrgentRequestId(null);
     setUrgentFoundName('');
-    urgentTimeDefaults();
+    urgentTimeDefaults(); resetUrgentChoices();
     setUrgentOpen(false);   // בוטלה — חזרה למסך הראשי, כמו באתר
   };
 
@@ -7199,7 +7213,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         markCancelledSeen(b?.id);
         dropCancelled(b?.id);
         // פותח את "ניקיון בזמן שלך" לבחירת מועד חדש — אחרי שהחלון נסגר (ראו pushAfterSheet)
-        setTimeout(openNewPostJob, SHEET_EXIT_MS);
+        void openSameJob(b);
         return;
       }
       // Pressed in the first seconds after the cancellation: the server is
@@ -10220,6 +10234,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         onEditJob={(id, fromForm) => { void openEditJob(id, fromForm); }}
         onClose={closePostJob}
         startAt={postPreset}
+        sameAs={postSameAs}
+        addresses={orderAddresses}
+        providers={ALL_CLEANERS}
         // "הבקשה נשלחה" לכמה שניות במסך הראשי — בלעדיה הטופס פשוט נעלם. A new
         // job sent clears the "when" card's choice: it is done with.
         onPosted={edited => { if (!edited) { setWhenPick(null); setWhenLen(null); } showToast(edited ? ((t as any).jobEditedOk ?? 'המודעה עודכנה.') : ((t as any).requestSentToast ?? 'הבקשה נשלחה')); }}
@@ -10270,6 +10287,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         onClose={() => { setBooking(null); setPrebookData(null); setBookingPreset(null); }}
         prebookData={prebookData}
         presetSlot={bookingPreset}
+        addresses={orderAddresses}
         onBookingCreated={(cleanerId: string, nb?: any) => {
           setPendingCleanerIds(prev => new Set([...prev, cleanerId]));
           if (nb) setMyBookings(prev => [nb, ...prev]);
@@ -10893,7 +10911,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             )}
             {bookOther && (
               <TouchableOpacity style={{ ...BTN, backgroundColor: C.blue, width: '100%' }}
-                onPress={() => { closeCancelledPopup(); setTimeout(openNewPostJob, SHEET_EXIT_MS); }}>
+                onPress={() => { const b = cancelledPopup; closeCancelledPopup(); void openSameJob(b); }}>
                 <T style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>{trNow('bookLaterBtn')}</T>
               </TouchableOpacity>
             )}
@@ -11002,14 +11020,14 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 {urgentFoundUid !== '' && (
                   <TouchableOpacity
                     style={{ ...BTN, backgroundColor: C.white, paddingHorizontal: 30, borderWidth: 1.5, borderColor: C.green }}
-                    onPress={() => { const uid2 = urgentFoundUid, name2 = urgentFoundName === t.cleanerLabel ? '' : urgentFoundName; setUrgentOpen(false); setUrgentFoundName(''); setUrgentFoundUid(''); setUrgentRequestId(null); setUrgentAddress(''); setUrgentServiceTypes([]); setUrgentRooms(undefined); setUrgentServiceDropOpen(false); setUrgentPhotos([]); setUrgentNotes(''); setTimeout(() => openClientChat(uid2, name2), 400); }}
+                    onPress={() => { const uid2 = urgentFoundUid, name2 = urgentFoundName === t.cleanerLabel ? '' : urgentFoundName; setUrgentOpen(false); setUrgentFoundName(''); setUrgentFoundUid(''); setUrgentRequestId(null); resetUrgentChoices(); setUrgentServiceDropOpen(false); setUrgentPhotos([]); setUrgentNotes(''); setTimeout(() => openClientChat(uid2, name2), 400); }}
                   >
                     <T style={{ fontSize: 15, fontWeight: '800', color: '#065F46', textAlign: 'center' }}>{t.chatBtn}</T>
                   </TouchableOpacity>
                 )}
                 <TouchableOpacity
                   style={{ ...BTN, backgroundColor: C.greenText, paddingHorizontal: 36, marginTop: 6 }}
-                  onPress={() => { setUrgentOpen(false); setUrgentFoundName(''); setUrgentRequestId(null); setUrgentAddress(''); setUrgentServiceTypes([]); setUrgentRooms(undefined); setUrgentServiceDropOpen(false); setUrgentPhotos([]); setUrgentNotes(''); }}
+                  onPress={() => { setUrgentOpen(false); setUrgentFoundName(''); setUrgentRequestId(null); resetUrgentChoices(); setUrgentServiceDropOpen(false); setUrgentPhotos([]); setUrgentNotes(''); }}
                 >
                   <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>{t.closeBtn}</T>
                 </TouchableOpacity>
@@ -11092,7 +11110,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 <View style={{ gap: 6 }}>
                   <T style={s.fieldLabel}>{(t as any).urgentMaxPriceLabel ?? 'המחיר לשעה שתשלמו'}</T>
                   <View style={{ flexDirection: 'row-reverse', gap: 4 }}>
-                    {budgetChoices(urgentMaxPrice).map(p => (
+                    {priceChips(urgentMaxPrice).map(p => (
                       <TouchableOpacity
                         key={p}
                         onPress={() => setUrgentMaxPrice(p)}
@@ -11103,6 +11121,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                       </TouchableOpacity>
                     ))}
                   </View>
+                  <UsualPriceLine providers={ALL_CLEANERS} services={urgentServiceTypes} address={urgentAddress} />
                 </View>
 
                 {/* כתובת */}

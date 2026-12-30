@@ -13,6 +13,8 @@ import * as statusChange from '../.tsbuild/statusChange.mjs';
 import * as urgentRequest from '../.tsbuild/urgentRequest.mjs';
 import * as urgentWait from '../.tsbuild/urgentWait.mjs';
 import * as rooms from '../.tsbuild/rooms.mjs';
+import * as orderMemory from '../.tsbuild/orderMemory.mjs';
+import { addressParts } from '../.tsbuild/addressLine.mjs';
 import { jobTotal } from '../.tsbuild/bookingAmount.mjs';
 import { firstNameOf } from '../.tsbuild/firstName.mjs';
 import { withSlowNotice } from '../.tsbuild/slowAnswer.mjs';
@@ -33,6 +35,8 @@ const soon = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const TOMORROW = ymd(new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() + 1));
 const ADDRESS = 'הרצל 5, חיפה';
+/** What he ordered with last: none of it is the request's. `address`: null while his list is not here. */
+const LAST = { rooms: null, address: 'אלנבי 3, תל אביב', services: ['ניקיון רגיל', 'חלונות'], price: 120 };
 const out = (more = {}) => ({
   clientUid: 'c', clientName: 'אבי', status: 'open', date: 'tomorrow', dateStr: TOMORROW, startTime: '10:00', hours: 3, rooms: '3', serviceType: 'ניקיון רגיל', paymentMethod: 'bit',
   maxPrice: 80, pricePerHour: 80, total: 240, addrCity: 'חיפה', photos: ['data:image/jpeg;base64,AAAA'], publicNotes: 'יש חתול', createdAt: '2026-12-24T06:00:00.000Z',
@@ -103,22 +107,23 @@ function ownSaveLib(looks) {
 }
 
 /** The client's home, as far as the urgent request goes, with `docs` on the server; or `on` the server of another phone of his. */
-async function screen(docs, { looks = '[]', on } = {}) {
+async function screen(docs, { looks = '[]', on, last = { ...LAST } } = {}) {
   const S = on ?? server({ 'users/c': { name: 'אבי' }, 'users/p1': { role: 'cleaner' }, 'users/p2': { role: 'cleaner' }, 'users/p3': { role: 'cleaner' }, ...docs });
   const R = miniReact();
-  const log = { said: [], toasts: [], rung: [], errors: [] };
-  const back = { current: null };
+  const log = { said: [], toasts: [], rung: [], errors: [], kept: [] };
+  const back = { current: null }, preset = { current: null };
   const nothing = () => {};
   const src = `
     ${cut(home, 'async function removeUrgentRequest(', '\n  return replaceUrgentRequest(edit, form, request, details, onOut);\n}\n', 'the guard and the saves')}
     function Home() {
+      const homeRooms = useHomeRooms(), lastKinds = useOrderServices();
       ${cut(home, 'const urgentUnsubRef = useRef<null | (() => void)>(null);', '\n  }, []);', 'the listener of the request')}
       const [urgentOpen, setUrgentOpen] = useState(false);
       ${cut(home, 'const [urgentEditing, setUrgentEditing] = useState(false);', '\n  const handleCancelUrgent = async () => {', 'the form').replace(/const handleCancelUrgent = async \(\) => \{$/, '')}
       ${cut(home, 'const handleCancelUrgent = async () => {', '\n  };\n', 'the cancel')}
       ${cut(home, 'const urgentWaitShown = ', ';', 'the waiting line')}
       ${cut(home, 'const urgentWaitName = ', ';', 'its name')}
-      return { urgentOpen, setUrgentOpen, urgentWaitShown, urgentWaitSlot, urgentRequestId, urgentEnded, urgentEdit,
+      return { again: urgentAgainRef, urgentOpen, setUrgentOpen, urgentWaitShown, urgentWaitSlot, urgentRequestId, urgentEnded, urgentEdit,
         window: urgentOpen ? (${cut(home, '<AppWindow visible={urgentOpen} onRequestClose={closeUrgentSheet} color={C.bluePale}>', '\n      </AppWindow>', 'the window')}) : null };
     }
     return Home;`;
@@ -130,10 +135,12 @@ async function screen(docs, { looks = '[]', on } = {}) {
     daysAround, jobTotal, firstNameOf, ymdOf: ymd, cityFromAddress, CITY_COORDS, countWords, limitWords, stripEmoji,
     logError: (w) => log.errors.push(w), t: { ...he, types: {} }, trNow: (k) => he[k], trLang: () => 'he', Alert: { alert: (_t, m) => log.said.push(m) },
     setTimeout: (fn, ms) => { const id = setTimeout(fn, Math.min(ms, 2 ** 31 - 1)); id.unref?.(); return id; }, clearTimeout,
-    visitor: false, myRole: 'client', nowMs: Date.now(), homeRooms: null, coordsAreHome: true, userCoords: null, insets: { top: 0, bottom: 0 }, Platform: { OS: 'android' }, modalTop: () => ({}),
-    C: {}, s: {}, BTN: {}, TYPE_ICONS: { 'ניקיון רגיל': 1, 'חלונות': 1 }, pendingBtn: () => ({}), JOB_NOTES_MAX_WORDS: 15, budgetChoices: () => [70, 80, 90], jobPhotosOf: (x) => (Array.isArray(x) ? x : []), addressText: (x) => x,
-    rememberRooms: nothing, openClientChat: nothing, urgentScrollRef: { current: null }, urgentPresetRef: { current: null }, cameForElse: { current: false }, flatListRef: { current: null },
-    getSavedAddresses: async () => [{ id: '1', address: 'אלנבי 3, תל אביב', isPrimary: true }], upsertAddress: async () => {}, SecureStore: { getItemAsync: async () => 'cash', setItemAsync: async () => {} },
+    visitor: false, myRole: 'client', nowMs: Date.now(), coordsAreHome: true, userCoords: null, insets: { top: 0, bottom: 0 }, Platform: { OS: 'android' }, modalTop: () => ({}),
+    C: {}, s: {}, BTN: {}, TYPE_ICONS: { 'ניקיון רגיל': 1, 'חלונות': 1 }, pendingBtn: () => ({}), JOB_NOTES_MAX_WORDS: 15, jobPhotosOf: (x) => (Array.isArray(x) ? x : []), addressText: (x) => x,
+    rememberRooms: nothing, openClientChat: nothing, urgentScrollRef: { current: null }, urgentPresetRef: preset, cameForElse: { current: false }, flatListRef: { current: null },
+    // What is remembered of his last order (lib/orderMemory), and what this one leaves.
+    ...orderMemory, addressParts, NO_ROWS: [], UsualPriceLine: 'UsualPriceLine', ALL_CLEANERS: [], postJobOpen: false, useOrderServices: () => last.services, useOrderPrice: () => last.price, useHomeRooms: () => last.rooms, rememberOrder: (x) => log.kept.push(x),
+    useOrderAddresses: () => ({ rows: last.address === null ? null : last.address ? [{ id: '1', address: last.address, isPrimary: true }] : [], reread: nothing }), upsertAddress: async () => {}, SecureStore: { getItemAsync: async () => 'cash', setItemAsync: async () => {} },
     BackHandler: { addEventListener: (_e, fn) => { back.current = fn; return { remove: nothing }; }, exitApp: nothing },
     ...Object.fromEntries(['guestAsk', 'showSearchSugg', 'drawer', 'profile', 'booking', 'chatWith', 'filterVisible', 'photoViewerOpen', 'reportOpen'].map((k) => [k, false])), search: '',
     lookUpTown: async () => null, lookUpStreet: async () => { const go = S.meanwhile; S.meanwhile = null; await go?.(); for (let n = 0; n < 12; n++) await null; return null; }, publicCoord: (x) => x, ownPhone: async () => '050', keepUnsent: async () => {}, dropUnsent: async () => {},
@@ -147,7 +154,7 @@ async function screen(docs, { looks = '[]', on } = {}) {
   const all = () => [...elements(now.window)];
   const words = (n) => (Array.isArray(n) ? n.map(words).join('') : n && typeof n === 'object' ? words(n.props.children) : n === null || n === undefined || typeof n === 'boolean' ? '' : String(n));
   const rig = {
-    S, log, env, back,
+    S, log, env, back, last, preset,
     /** Every answer on its way has come, and the screen is drawn. */
     async settle() { for (let n = 0; n < 200; n++) { await null; if (R.dirty) now = R.flush(Home); } return rig; },
     /** The same, with the short waits over. */
@@ -174,16 +181,19 @@ async function screen(docs, { looks = '[]', on } = {}) {
     async pick(tag, prop, value) { all().find((e) => e.type === tag).props[prop](value); return rig.settle(); },
     hour: (x) => rig.pick('TimeWheelPicker', 'onChange', x),
     all,
+    /** The kinds chosen, as the folded row names them; the price; and what else is marked. */
+    get marked() {
+      const kinds = words(all().find((e) => e.type === 'TouchableOpacity' && e.props.accessibilityState && 'expanded' in e.props.accessibilityState).props.children);
+      const price = all().filter((e) => e.type === 'TouchableOpacity' && /^₪\d+$/.test(words(e.props.children)) && e.props.style.backgroundColor === '#7C3AED').map((e) => words(e.props.children));
+      const [, hours, rooms, address] = rig.form;
+      return { kinds, price: price.join(), hours, rooms, address };
+    },
+    /** "Another hour" was pressed under the note that nobody took it. */
+    get again() { return now.again; },
     /** Drawn again as the minute turns. */
     tick: () => { now = R.flush(Home); return rig.settle(); },
     /** "Today" or "tomorrow". */
     chip: (label) => { const b = all().find((e) => e.type === 'TouchableOpacity' && words(e.props.children) === label); assert.ok(!b.props.disabled, label); b.props.onPress(); return rig.settle(); },
-    /** The one service, off the list. */
-    async type(tp) {
-      const open = all().find((e) => e.props.onPress && words(e.props.children).includes(he.selectServiceTypeMulti ?? 'בחר סוג שירות')); open.props.onPress(); await rig.settle();
-      all().find((e) => e.type === 'TouchableOpacity' && words(e.props.children).includes(tp)).props.onPress();
-      return rig.settle();
-    },
     get form() {
       const of = (tag) => all().find((e) => e.type === tag)?.props;
       return [of('TimeWheelPicker').value, of('HoursWheelPicker').value, of('RoomsRow').value, of('AddressAutocomplete').value, of('JobPhotosField').photos.length, of('TextInput').value];
@@ -744,7 +754,6 @@ async function blank() {
   const rig = await screen({});
   await rig.open();
   await rig.pick('AddressAutocomplete', 'onChange', ADDRESS);
-  await rig.type('ניקיון רגיל');
   return rig;
 }
 
@@ -862,14 +871,14 @@ test('nobody is told any more that the request was called off by an edit', () =>
 // ── As many as he wants, for hours that do not clash (Ofek, 24.12.2026) ──────
 
 test('another urgent request goes out while the first waits; the home screen shows the nearest of them', async () => {
-  const ANOTHER = `+ ${he.urgentAnother}`, SERVICE = 'ניקיון רגיל';
+  const ANOTHER = `+ ${he.urgentAnother}`;
   const rig = await screen(waiting({ startTime: '12:00', expiresAt: new Date(`${TOMORROW}T12:00`).toISOString() }));
   const another = async (hour) => {
     await rig.open(); await rig.press(ANOTHER);
     assert.equal(rig.shows, 'form');
-    // The empty form, on his own address: nothing of the one that waits.
+    // On what he ordered with last: nothing of the one that waits. The day and the hour are all there is to choose.
     assert.deepEqual(rig.form.slice(3), ['אלנבי 3, תל אביב', 0, '']);
-    await rig.press(he.urgentTomorrow); await rig.press(he.selectServiceTypeMulti); await rig.press(SERVICE); await rig.hour(hour);
+    await rig.press(he.urgentTomorrow); await rig.hour(hour);
   };
   // Closed without sending: nothing was written, and the first is on its line as it was.
   await another(16);
@@ -903,4 +912,77 @@ test('another urgent request goes out while the first waits; the home screen sho
   await rig.open(); await rig.press(CANCEL);
   assert.deepEqual([rig.boards, rig.line, rig.log.errors], [[], '', []]);
   rig.leave();
+});
+
+// ── What it opens on (30.12.2026, lib/orderMemory) ──────────────────────────
+
+test('a first request: a regular cleaning, so the rooms are asked; the second: all of the first, and only a send is left', async () => {
+  const first = await screen({}, { last: { rooms: null, services: [], price: null, address: '' } });
+  await first.open();
+  assert.deepEqual(first.marked, { kinds: 'ניקיון רגיל', price: '₪80', hours: 2, rooms: null, address: '' });
+  first.leave();
+  const rig = await screen({}, { last: { rooms: '4', services: ['ניקיון רגיל', 'חלונות'], price: 100, address: ADDRESS } });
+  rig.preset.current = { date: 'tomorrow', h: 10, n: undefined };
+  await rig.open();
+  assert.deepEqual(rig.marked, { kinds: 'ניקיון רגיל, חלונות', price: '₪100', hours: rooms.ROOM_HOURS['4'], rooms: '4', address: ADDRESS });
+  await rig.press(SEND);
+  const [req] = Object.entries(rig.S.docs).filter(([p, d]) => /^urgentRequests\/[^/]+$/.test(p) && d.status === 'open').map(([, d]) => d);
+  assert.deepEqual([req.serviceType, req.rooms, req.maxPrice, req.startTime, rig.log.said], ['ניקיון רגיל + חלונות', '4', 100, '10:00', []]);
+  assert.deepEqual(rig.log.kept, [{ address: ADDRESS, house: undefined, price: 100, services: ['ניקיון רגיל', 'חלונות'] }]);
+  rig.leave();
+});
+
+test('what is remembered comes after the form has opened: it lights then, and never over what he has done', async () => {
+  const last = { rooms: null, services: [], price: null, address: null };
+  const rig = await screen({}, { last });
+  await rig.open();
+  assert.deepEqual(rig.marked, { kinds: 'ניקיון רגיל', price: '₪80', hours: 2, rooms: null, address: '' });
+  Object.assign(last, { rooms: '4', services: ['חלונות', 'ניקיון רגיל'], price: 120, address: ADDRESS });
+  await rig.tick();
+  assert.deepEqual(rig.marked, { kinds: 'חלונות, ניקיון רגיל', price: '₪120', hours: rooms.ROOM_HOURS['4'], rooms: '4', address: ADDRESS });
+  rig.leave();
+  // Typed and pressed meanwhile: his, all of it, and an address he emptied stays empty.
+  const slow = { rooms: null, services: [], price: null, address: null };
+  const busy = await screen({}, { last: slow });
+  await busy.open();
+  await busy.pick('AddressAutocomplete', 'onChange', 'סוקולוב 9, רמת גן');
+  await busy.press('₪90');
+  await busy.pick('RoomsRow', 'onPick', '3');
+  Object.assign(slow, { rooms: '5+', services: ['חלונות', 'ניקיון רגיל'], price: 120, address: ADDRESS });
+  await busy.tick();
+  assert.deepEqual(busy.marked, { kinds: 'חלונות, ניקיון רגיל', price: '₪90', hours: rooms.ROOM_HOURS['3'], rooms: '3', address: 'סוקולוב 9, רמת גן' });
+  await busy.pick('AddressAutocomplete', 'onChange', '');
+  assert.equal(busy.marked.address, '');
+  // Closed and opened again: the address he had only typed is let go.
+  await busy.press(CLOSE); await busy.open();
+  assert.equal(busy.marked.address, ADDRESS);
+  busy.leave();
+});
+
+test('a correction leaves what is remembered alone, but for what it changed', async () => {
+  const rig = await editing();
+  await rig.hour(12); await rig.press(SEND);
+  assert.deepEqual(rig.log.kept, [{}], 'another hour: nothing of it');
+  await rig.open(); await rig.press(EDIT);
+  await rig.press('₪100'); await rig.pick('AddressAutocomplete', 'onChange', 'סוקולוב 9, רמת גן, קומה 2, דירה 4'); await rig.press(SEND);
+  assert.deepEqual(rig.log.kept.at(-1), { address: 'סוקולוב 9, רמת גן, קומה 2, דירה 4', house: false, price: 100 });
+  // The next new one is on what is remembered, not on what the edit showed.
+  await rig.open(); await rig.press(`+ ${he.urgentAnother}`);
+  assert.deepEqual(rig.marked, { kinds: 'ניקיון רגיל, חלונות', price: '₪120', hours: 2, rooms: null, address: LAST.address });
+  rig.leave();
+});
+
+test('the same request for another hour, once nobody took it: as it was sent, and what it did not have from the last order', async () => {
+  const ends = async (more, details = { address: ADDRESS, phone: '050' }) => {
+    const rig = await screen({ 'urgentRequests/r': out(more), 'urgentRequests/r/private/details': details }, { last: { ...LAST, rooms: '4' } });
+    rig.S.put('urgentRequests/r', { status: 'expired' }); await rig.settle();
+    rig.again.current = true;
+    rig.preset.current = { date: 'tomorrow', h: 15, n: 3 };
+    await rig.open();
+    const { marked, form } = rig;
+    rig.leave();
+    return [marked, form[0], form[4]];
+  };
+  assert.deepEqual(await ends(), [{ kinds: 'ניקיון רגיל', price: '₪80', hours: 3, rooms: '3', address: ADDRESS }, 15, 1]);
+  assert.deepEqual(await ends({ rooms: undefined, maxPrice: 0 }, {}), [{ kinds: 'ניקיון רגיל', price: '₪120', hours: 3, rooms: '4', address: LAST.address }, 15, 1]);
 });

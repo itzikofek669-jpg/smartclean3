@@ -264,6 +264,12 @@ test('shapeOwnProfile: a map for the email or the phone is not shown (verify 21.
   assert.equal(shapeOwnProfile({ name: { a: 1 } }, {}).name, undefined);
 });
 
+test('shapeOwnProfile: the kinds of the last order come through as a list of words, and no other list does (30.12.2026)', () => {
+  const d = shapeOwnProfile({}, { orderServices: ['חלונות', 7, null, { a: 1 }], orderAddress: 'הרצל 5, חיפה', orderHouse: false, orderPrice: 90, anything: ['x'] });
+  assert.deepEqual([d.orderServices, d.orderAddress, d.orderHouse, d.orderPrice, 'anything' in d], [['חלונות'], 'הרצל 5, חיפה', false, 90, false]);
+  assert.equal('orderServices' in shapeOwnProfile({}, { orderServices: { 0: 'חלונות' } }), false);
+});
+
 test('shapeOwnProfile: the private half wins where both hold a key, as before', () => {
   const d = shapeOwnProfile(
     { email: 'old@x.com', phone: '050', city: 'תל אביב', lat: 32.1, addresses: ['a'] },
