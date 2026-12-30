@@ -383,7 +383,7 @@ test('it is called off and posted together, with the town alone on the board', a
   assert.equal(told, 1);
   assert.deepEqual([d.docs['bookings/ask'].status, d.docs['bookings/ask'].cancelledBy], ['cancelled', 'client']);
   const job = d.docs['bookings/ask-r'];
-  assert.deepEqual([job.open, job.cleanerId, job.status, job.addrCity, job.isPrivateHouse, job.total, job.paymentStatus, job.repostedFrom], [true, '', 'pending', 'חיפה', true, 240, payWays.awaitingState('paybox'), 'ask']);
+  assert.deepEqual([job.open, job.cleanerId, job.status, job.addrCity, job.isPrivateHouse, job.addrPrivate, job.total, job.paymentStatus, job.repostedFrom], [true, '', 'pending', 'חיפה', true, true, 240, payWays.awaitingState('paybox'), 'ask']);
   assert.ok(!JSON.stringify(job).includes('הרצל') && !JSON.stringify(job).includes('קוד'), 'the street and the notes stay private');
   assert.equal(job.recurring, 'once');
   assert.deepEqual(d.docs['bookings/ask-r/private/details'], { address: 'הרצל 5, חיפה, קומה 2', addrStreet: 'הרצל 5', addrFloor: '2', addrApt: '', notes: 'קוד 12', phone: '0501234567' });

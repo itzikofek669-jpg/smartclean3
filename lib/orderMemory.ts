@@ -83,6 +83,42 @@ export function houseAt(
   return typeof own === 'boolean' ? own : undefined;
 }
 
+/**
+ * House or flat as a booking says it itself; undefined when all it has is what the form
+ * lights by itself. A job for another date goes up as "private house" before anything
+ * is said of it: read as an answer, the next booking was sent to a block of flats with
+ * no floor and no flat (30.12.2026). Said there, it has `addrPrivate` too.
+ */
+export function houseSaidIn(b: { addrPrivate?: unknown; isPrivateHouse?: unknown } | null | undefined): boolean | undefined {
+  if (typeof b?.addrPrivate === 'boolean') return b.addrPrivate;
+  return b?.isPrivateHouse === false ? false : undefined;
+}
+
+type Home = Record<string, unknown> | null | undefined;
+
+/**
+ * A client's home address as his profile holds it, both halves of it together. `address`
+ * is the whole of it, written by both products' profile edit; an account saved before
+ * that has the parts (city, street, floor, apt, isPrivate), put together the way the
+ * profile's preview does. The town alone as a last resort: at the older sign-ups the
+ * whole line was kept there.
+ */
+export function homeLineOf(p: Home): string {
+  // An old build kept the floor and the flat as numbers.
+  const of = (k: string) => (homeIsHouse(p) || p?.[k] == null ? '' : String(p[k]).trim());
+  const whole = text(p?.address);
+  if (whole) return whole;
+  const street = text(p?.street), city = text(p?.city);
+  if (!street) return city;
+  const floor = of('floor'), apt = of('apt') || of('apartment');
+  return [street, city, floor && `קומה ${floor}`, apt && `דירה ${apt}`].filter(Boolean).join(', ');
+}
+
+/** …and is it a private house? Of that address alone, and of no other. */
+export function homeIsHouse(p: Home): boolean {
+  return (p?.isPrivate ?? p?.isPrivateHouse) === true;
+}
+
 /** A client's home, in every field a profile keeps it in (lib/profileEdit editFields). */
 const HOME_FIELDS = ['address', 'street', 'city', 'floor', 'apt', 'apartment', 'isPrivate', 'isPrivateHouse'];
 

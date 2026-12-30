@@ -6,7 +6,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import ts from 'typescript';
 import { datePickStart, DATE_PICK_HOUR, DATE_PICK_HOURS } from '../.tsbuild/whenDatePick.mjs';
+import { formHours } from '../.tsbuild/rooms.mjs';
+import { formServices } from '../.tsbuild/orderMemory.mjs';
+import { busyWindowsOn, workingHoursVerdict } from '../.tsbuild/cleanerTraits.mjs';
 
 const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
 const between = (from, to) => {
@@ -149,4 +153,29 @@ test('the texts the change uses are in all seven languages', () => {
   for (const k of ['whenJobsWaitOne', 'whenJobsWaitMany', 'whenStartLbl', 'whenLenLbl', 'whenOtherDate', 'whenTitle', 'whenToAll', 'whenPickSelf']) {
     assert.equal((tr.match(new RegExp(`\\b${k}: '`, 'g')) ?? []).length, 7, k);
   }
+});
+
+test('one provider at the time on the card: the length is of the kinds her form opens on, while she is free for all of it', () => {
+  // His last order was windows, two hours; her form opens on a regular cleaning of four rooms (30.12.2026).
+  const REGULAR = 'ניקיון רגיל', GLASS = 'חלונות';
+  const src = `${between('const whenFreeVerdict = (', '\n  };\n')}\n  };\n${between('const bookAtChosen = (', '\n  };\n')}\n  };\nreturn bookAtChosen;`;
+  const js = ts.transpileModule(src.replace(/return bookAtChosen;$/, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const book = (her, { picked = null, hour = 10, kinds = [GLASS], rooms = '4' } = {}) => {
+    let slot;
+    const env = {
+      datePickStart, formHours, formServices, workingHoursVerdict, busyWindowsOn, visitor: false, homeRooms: rooms, lastKinds: kinds, whenHour: hour, whenS0: hour * 60, whenLenPicked: picked, whenLen: formHours(picked, rooms, formServices(undefined, kinds)),
+      whenPick: { ymd: '2027-01-05' }, whenDay: new Date(2027, 0, 5), setPrebookData: () => {}, setBooking: () => {}, setBookingPreset: (x) => { slot = x; },
+    };
+    new Function('env', `with (env) { ${js} return bookAtChosen; }`)(env)({ available: true, availabilitySet: false, types: [REGULAR], ...her });
+    assert.deepEqual([slot.date, slot.s, slot.exact], ['2027-01-05', hour * 60, true]);
+    return (slot.e - slot.s) / 60;
+  };
+  const four = formHours(undefined, '4', [REGULAR]), windows = formHours(undefined, '4', [GLASS]);
+  assert.ok(four > windows);
+  assert.equal(book({}), four);
+  assert.equal(book({ types: [REGULAR, GLASS] }), windows, 'she does his windows: as on the card');
+  assert.equal(book({}, { picked: 3 }), 3, 'picked on the card: his own');
+  // She has a cleaning after what the card asked of her: no longer than that.
+  assert.equal(book({ busySlots: [{ date: '2027-01-05', s: 12 * 60 + 30, e: 15 * 60 }] }), windows);
+  assert.equal(book({}, { hour: 20, rooms: '5+' }), 4, 'not past midnight');
 });

@@ -582,6 +582,12 @@ test('a cancelled cleaning posted again is on the board once, and is said to be,
     assert.deepEqual(x.told, [{ event: 'open_job', bookingId: 'b-r' }], 'the providers are rung about it');
     assert.equal(x.d.docs['bookings/b-r/private/details'].address, 'הרצל 5, חיפה');
   }
+  // House or flat goes with the copy, and "a house" as said only when it was (30.12.2026).
+  for (const [said, stands] of [[{ addrPrivate: true }, [true, true]], [{ isPrivateHouse: true }, [true, undefined]], [{ addrPrivate: false }, [false, undefined]]]) {
+    const x = posting('ok');
+    await x.repostCancelledBooking(b('b', said));
+    assert.deepEqual([x.d.docs['bookings/b-r'].isPrivateHouse, x.d.docs['bookings/b-r'].addrPrivate], stands);
+  }
   // No answer is said as that, no later than the wait; pressed again it is found, and said to be up.
   for (const is of ['last', 'late']) {
     const x = posting(is);

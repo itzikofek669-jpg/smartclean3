@@ -126,6 +126,8 @@ const SHARED_PAIRS = [
   ['lib/rooms.ts',         'src/lib/rooms.ts'],
   // What an order remembers of the one before it, and what is usual to pay (30.12.2026).
   ['lib/orderMemory.ts',   'src/lib/orderMemory.ts'],
+  // …and what an open form has shown.
+  ['lib/useShown.ts',      'src/lib/useShown.ts'],
   ['lib/usualPrice.ts',    'src/lib/usualPrice.ts'],
   ['lib/jobNews.ts',       'src/lib/jobNews.ts'],
   ['lib/urgentNight.ts',   'src/lib/urgentNight.ts'],

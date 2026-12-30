@@ -222,8 +222,9 @@ import { TRANSLATE_LAST } from '../lib/chatTranslate';
 import { useStickToEnd } from '../lib/useStickToEnd';
 import { ROOMS, ROOM_HOURS, FORM_HOURS, formHours, formRooms, roomsApply, roomsField, roomsOf, roomsWords, type Rooms } from '../lib/rooms';
 import { rememberOrder, rememberRooms, SERVICE_KEYS, useHomeRooms, useOrderPrice, useOrderServices } from '../lib/homeRooms';
-import { changedInEdit, formPrice, formServices, houseAt, priceChips, repeatAddress, repeatServices, repeatStart, sameHourNext, type OrderSent } from '../lib/orderMemory';
+import { changedInEdit, formPrice, formServices, houseAt, houseSaidIn, priceChips, repeatAddress, repeatServices, repeatStart, sameHourNext, type OrderSent } from '../lib/orderMemory';
 import { useOrderAddresses, type OrderAddresses } from '../lib/useOrderAddresses';
+import { useShown } from '../lib/useShown';
 import UsualPriceLine from '../lib/UsualPriceLine';
 import { awaitingState, payWaysOf, payWordKey } from '../lib/payWays';
 import { TEXT } from '../lib/textColors';
@@ -2035,7 +2036,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   // A new job on the kinds he sent last, a regular cleaning on a first order; the same job
   // again on its own (lib/orderMemory, 30.12.2026). Only what is said in this form is kept
   // here, so what is remembered still lights when it comes after the form has opened.
-  const lastKinds = useOrderServices();
+  const lastKinds = useOrderServices(visible);
   const [pickedTypes, setTypes] = useState<string[] | undefined>(() => (editing ? bookedTypes(ej) : undefined));
   const types = pickedTypes ?? (again ? repeatServices(bookedTypes(again), lastKinds, SERVICE_KEYS) : formServices(undefined, lastKinds));
   // 20:00, the latest start of any cleaning in both products (Ofek, 2.12.2026);
@@ -2067,7 +2068,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   // Only what was said in this form is kept; the rest follows the rooms the
   // client pressed last, in any of the three (lib/rooms formRooms, 23.12.2026).
   // `undefined` is "nothing said"; `null`, a job being edited that was sent without.
-  const remembered = useHomeRooms();
+  const remembered = useHomeRooms(visible);
   const [pickedRooms, setPickedRooms] = useState<Rooms | null | undefined>(() => (editing ? roomsOf(ej.rooms) : roomsOf(again?.rooms) ?? undefined));
   const [pickedHours, setPickedHours] = useState<number | undefined>(() => (
     editing ? (Number(ej.hours) > 0 ? Number(ej.hours) : FORM_HOURS) : Number(again && termsBeforeExtension(again).hours) || undefined));
@@ -2094,30 +2095,46 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   const [own, setOwn] = useState<{ uid: string; house: unknown; home: string } | null>(null);
   const opensOn = (): string => {
     // With none saved, the address or the town he signed up with.
-    if (!again) return saved?.[0]?.address || (own?.uid === auth.currentUser?.uid && own?.home) || '';
+    if (!again) return (saved && (saved[0]?.address || (own?.uid === auth.currentUser?.uid && own?.home))) || '';
+    // On its way from that booking's private half, or it did not come (openSameJob): none,
+    // and never another address in its place, which would pass for that booking's.
+    if (again.place) return '';
     // Its own line word for word, while it is whole.
     if (again.address && !postAddressGap(again.address, CITY_COORDS)) return again.address;
     const was = addressParts(again.address || again.addrStreet, CITY_COORDS);
     return addressWhole(repeatAddress(was, (saved ?? []).map(a => rowParts(a, CITY_COORDS)), a => !postAddressGap(addressWhole(a), CITY_COORDS)));
   };
   const [typedCity, setCity]    = useState<string | undefined>(editing ? (ej.address || ej.addrCity || '') : undefined);
-  const city = typedCity ?? opensOn();
+  const opens = opensOn();
+  // Once he has seen it whole it stays, for as long as the form is open.
+  const shown = useShown((visible && auth.currentUser?.uid) || '', opens, !postAddressGap(opens, CITY_COORDS));
+  const city = typedCity ?? shown;
   // House or flat goes with the address: as that booking had it; as he said it the last time
   // he ordered there; as the address itself says; and then as his profile says of his home,
   // which stood first, and a job at his mother's flat went up as his own house (30.12.2026).
   // A new job always said "בית פרטי" once (25.11.2026).
-  const here = (saved ?? []).find(a => a.address === city);
-  const houseHere = again && typedCity === undefined && city === again.address ? again.isPrivateHouse ?? again.addrPrivate : undefined;
-  const [pickedPrivate, setIsPrivate] = useState<boolean | undefined>(editing ? ej.isPrivateHouse !== false : undefined);
-  const isPrivate = pickedPrivate ?? houseHere ?? here?.house
-    ?? houseAt(here ? rowParts(here, CITY_COORDS) : addressParts(city, CITY_COORDS), own?.uid === auth.currentUser?.uid ? own?.house : undefined) ?? true;
+  const houseOf = (line: string) => {
+    const here = (saved ?? []).find(a => a.address === line);
+    return here?.house ?? houseAt(here ? rowParts(here, CITY_COORDS) : addressParts(line, CITY_COORDS));
+  };
+  const [pickedPrivate, setIsPrivate] = useState<boolean | undefined>(undefined);
+  // Said by anybody, or only what the form lights by itself? What was not said is not kept
+  // and not passed on: "private house" nobody had pressed went to his next booking, which
+  // was sent to a block of flats with no floor and no flat (30.12.2026).
+  const jobLine = String(ej?.address || ej?.addrCity || again?.address || '');
+  const saidAt = (line: string) => (line === jobLine ? houseSaidIn(ej ?? again) : undefined) ?? houseOf(line);
+  const jobHouse = again && (again.place || city === jobLine) ? again.isPrivateHouse ?? again.addrPrivate : undefined;
+  const isPrivate = pickedPrivate ?? (editing ? ej.isPrivateHouse !== false : saidAt(city) ?? jobHouse)
+    ?? houseAt(null, own?.uid === auth.currentUser?.uid ? own?.house : undefined) ?? true;
+  /** …at this address, of what is lit: undefined when nobody said it. */
+  const houseSaid = (line: string, lit: boolean) => (saidAt(line) === lit ? lit : undefined);
   const [citySugg, setCitySugg] = useState<string[]>([]);
   // Chosen from the same row of amounts as an urgent request, not typed. The
   // free-text field took 0, 5 or 99999, and blank posted a job with no price.
   // A new job starts at what he offered last, ₪80 on a first one. An edited one starts at
   // its own price — and one posted without a price starts with none chosen, to be picked
   // before saving: it used to come back as ₪80 without the client having chosen that.
-  const lastPrice = useOrderPrice();
+  const lastPrice = useOrderPrice(visible);
   const [pickedBudget, setBudget] = useState<number | undefined>(
     editing ? (Number(ej.pricePerHour) > 0 ? Number(ej.pricePerHour) : 0) : Number(again?.pricePerHour) > 0 ? Number(again.pricePerHour) : undefined);
   const budget = formPrice(pickedBudget, lastPrice);
@@ -2281,11 +2298,14 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
       // the board with no address at all, and nothing to heal it.
       const jobRef = doc(collection(db, 'bookings'));
       const said = jobNotesSaved(notes, ej);
+      const house = pickedPrivate ?? houseSaid(city, isPrivate);
       const jobDoc = {
         open: true, cleanerId: '', clientUid: uid, clientName,
         origin: 'open',
         serviceTypes: types, serviceType: types.join(' + '),
         hours, isPrivateHouse: isPrivate,
+        // It was said, so booked again of one provider it is not asked (lib/orderMemory houseSaidIn).
+        ...(house ? { addrPrivate: true } : {}),
         ...roomsField(rooms, types),
         // העיר בלבד. השדה הזה יושב על מסמך הלוח הציבורי, והקלט ממולא מראש
         // מכתובת שמורה מלאה — רחוב, עיר, קומה, דירה. ראה lib/cityFromAddress:
@@ -2346,9 +2366,9 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
       // open_job, 30.12.2026). Not waited for: one it was not told of it finds by itself.
       void notify({ event: 'open_job', bookingId: postedId });
       // …and what the next order opens on; of a correction, only what it changed.
-      const now = { address: city.trim(), house: isPrivate, price: budget, services: types };
+      const now = { address: city.trim(), house, price: budget, services: types };
       rememberOrder(!editing ? now : changedInEdit(now, {
-        address: ej.address || ej.addrCity, house: ej.isPrivateHouse !== false, price: Number(ej.pricePerHour) || 0, services: bookedTypes(ej),
+        address: jobLine, house: houseSaid(jobLine, ej.isPrivateHouse !== false), price: Number(ej.pricePerHour) || 0, services: bookedTypes(ej),
       }));
       upsertAddress(city.trim()).then(rereadSaved).catch(() => {});   // שמור את הכתובת למילוי אוטומטי בפעם הבאה
       onPosted?.(!!editJob?.id);
@@ -2592,6 +2612,11 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
                   </TouchableOpacity>
                 ))}
               </View>
+            )}
+            {!!again?.place && typedCity === undefined && (
+              <T style={{ fontSize: 13, lineHeight: 19, color: '#92400E', backgroundColor: '#FEF3C7', borderRadius: 10, padding: 10, textAlign: 'right', overflow: 'hidden' }}>
+                {trNow(again.place === 'wait' ? 'sameJobPlaceWait' : 'sameJobPlaceUnread')}
+              </T>
             )}
             {/* So that nobody is afraid to write the street. */}
             <T style={{ fontSize: 12, lineHeight: 17, color: C.textSub, textAlign: 'right' }}>{trNow('boardTownOnly')} {trNow('addressPrivateNote')}</T>
@@ -2914,8 +2939,8 @@ const bookedTypes = (b: any): string[] => (Array.isArray(b?.serviceTypes) && b.s
   ? b.serviceTypes : String(b?.serviceType || '').split(' + ').filter(Boolean));
 const NO_ROWS: OrderAddress[] = [];
 const NO_ADDRESS: AddressParts = { street: '', city: '', floor: '', apt: '', isPrivate: false };
-/** A saved address as the booking form's fields. An old one is one line, kept whole in the street. */
-const fieldsOf = (a: OrderAddress): AddressParts => ({ street: a.street || a.address || '', city: a.city || '', floor: a.floor || '', apt: a.apt || '', isPrivate: a.isPrivate || false });
+/** A saved address as the booking form's fields. An old one is one line, kept whole in the street; whether it is a house, the line says itself (30.12.2026). */
+const fieldsOf = (a: OrderAddress): AddressParts => ({ street: a.street || a.address || '', city: a.city || '', floor: a.floor || '', apt: a.apt || '', isPrivate: rowParts(a, CITY_COORDS).isPrivate });
 
 function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData, presetSlot, addresses }: any) {
   const { t, lang, isRTL }  = useLanguage();
@@ -2940,14 +2965,16 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   // A repeat with no fields of its own that is one of the saved ones, whole: its fields are known.
   const opensOnRow = !prebookData ? savedAddresses[0] : prebookData.addrStreet || !prebookData.address ? undefined
     : savedAddresses.find(a => a.address === prebookData.address && !addressGap(fieldsOf(a), CITY_COORDS));
-  const opens: AddressParts = opensOnRow ? fieldsOf(opensOnRow)
+  const opensNow: AddressParts = opensOnRow ? fieldsOf(opensOnRow)
     : prebookData ? repeatPlace(prebookData, savedAddresses, CITY_COORDS)
     : NO_ADDRESS;
+  // Once he has seen it whole it stays, for as long as the form is open.
+  const { at: opens, row: opensRow } = useShown((visible && auth.currentUser?.uid) || '', { at: opensNow, row: opensOnRow?.id ?? '' }, !addressGap(opensNow, CITY_COORDS));
   const [typedAddr, setTypedAddr] = useState<AddressParts | undefined>(undefined);
   const { street: addrStreet, city: addrCity, floor: addrFloor, apt: addrApt, isPrivate: addrPrivate } = typedAddr ?? opens;
   const changeAddr = (p: Partial<AddressParts>) => setTypedAddr(was => ({ ...(was ?? opens), ...p }));
   const [pickedAddrId, setSelectedAddrId] = useState<string | undefined>(undefined);
-  const selectedAddrId = pickedAddrId ?? opensOnRow?.id ?? '';
+  const selectedAddrId = pickedAddrId ?? opensRow;
   // What is typed in the one-line address field; null while it shows a saved or
   // found address, which it then joins from the parts (lib/addressLine).
   const [addrLine, setAddrLine] = useState<string | null>(null);
@@ -3046,7 +3073,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   // offers; on none of them, a regular cleaning when she offers it, else her first
   // (30.12.2026). "Book again" brings last time's instead — only what this provider still
   // offers, so the form never prices a service she has dropped — as on the website.
-  const lastKinds = useOrderServices();
+  const lastKinds = useOrderServices(visible);
   const offered: string[] = Array.isArray(cleaner?.types) ? cleaner.types : [];
   const [pickedTypes,   setServiceTypes]  = useState<string[] | undefined>(undefined);
   const serviceTypes = pickedTypes ?? (prebookData
@@ -3056,7 +3083,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   // services chosen; optional. "Book again" brings last time's back; that one had none,
   // then the rooms the client pressed last. As in the post form, only what was said in
   // this form is kept (23.12.2026).
-  const homeRooms = useHomeRooms();
+  const homeRooms = useHomeRooms(visible);
   const remembered = roomsOf(prebookData?.rooms) ?? homeRooms;
   const [pickedRooms, setPickedRooms] = useState<Rooms | null | undefined>(undefined);
   const [saidHours, setPickedHours] = useState<number | undefined>(undefined);
@@ -4229,7 +4256,13 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                 <TouchableOpacity
                   style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: !addrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: !addrPrivate ? C.blue : C.blueBorder }}
                   accessibilityRole="button" accessibilityState={{ selected: !addrPrivate }}
-                  onPress={() => changeAddr({ isPrivate: false })}
+                  onPress={() => {
+                    // A saved line kept whole in the street says "private house" itself: read into its
+                    // parts, or the floor and the flat were not asked for, and it went out as a house.
+                    const line = addressParts(joinAddressLine(addrStreet, addrCity), CITY_COORDS);
+                    if (line.isPrivate) setAddrLine(null);
+                    changeAddr({ ...(line.isPrivate ? line : {}), isPrivate: false });
+                  }}
                 >
                   <T style={{ fontWeight: '700', color: !addrPrivate ? C.white : C.textDark, fontSize: 14, textAlign: 'center' }}>{t.apartmentLabel}</T>
                 </TouchableOpacity>
@@ -5824,19 +5857,23 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const openNewPostJob = () => { setEditJob(null); setPostSameAs(null); setPostJobKey('new'); setPostPreset(null); setPostJobOpen(true); };
   const openPostJobAt = (p: WhenPreset) => { setEditJob(null); setPostSameAs(null); setPostJobKey('new'); setPostPreset(p); setPostJobOpen(true); };
   // From the window that said it was called off, once that has slid away (see pushAfterSheet).
-  // The form was opened empty, over a cleaning that said all of it (30.12.2026). Its street is
-  // in the private half, and the window has the booking without it; not to be read now, the
-  // form fills the address from what he ordered with last.
+  // The form was opened empty, over a cleaning that said all of it (30.12.2026). It opens at
+  // once on the booking in hand. Its street is in the private half, and the window has the
+  // booking without it: the form says it is on its way, and says so when it did not come
+  // (`place`). On a bad line the home screen stood there meanwhile, with nothing on it.
   const openSameJob = async (b: any) => {
     if (!b?.id) { setTimeout(openNewPostJob, SHEET_EXIT_MS); return; }
     const uid = auth.currentUser?.uid;
-    const [details] = await Promise.all([
-      within(SAVE_WAIT_MS, storedDetails(b.id)).catch(err => { logError('home:sameJob', err); return {}; }),
-      new Promise(done => setTimeout(done, SHEET_EXIT_MS)),
-    ]);
+    let same = b.address ? b : { ...b, place: 'wait' };
+    const now = (next: any) => { const was = same; same = next; setPostSameAs((cur: any) => (cur === was ? next : cur)); };
+    if (same.place) {
+      within(SAVE_WAIT_MS, storedDetails(b.id)).then(details => now({ ...b, ...details }),
+        err => { logError('home:sameJob', err); now({ ...b, place: 'unread' }); });
+    }
+    await new Promise(done => setTimeout(done, SHEET_EXIT_MS));
     if (auth.currentUser?.uid !== uid) return;
     setEditJob(null); setPostPreset(null);
-    setPostSameAs({ ...b, ...details });
+    setPostSameAs(same);
     setPostJobKey(`again:${b.id}:${Date.now()}`);
     setPostJobOpen(true);
   };
@@ -6113,15 +6150,16 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // Of the kinds, the address and the price, as of the rooms below, only what was said in this
   // form is kept: undefined is nothing yet, and what is remembered stands, however late it comes.
   const [urgentTypesPicked,    setUrgentServiceTypes]   = useState<string[] | undefined>(undefined);
-  const urgentServiceTypes = formServices(urgentTypesPicked, lastKinds);
+  const urgentServiceTypes = formServices(urgentTypesPicked, useOrderServices(urgentOpen));
   const toggleUrgentServiceType = (tp: string) => setUrgentServiceTypes(urgentServiceTypes.includes(tp) ? urgentServiceTypes.filter(x => x !== tp) : [...urgentServiceTypes, tp]);
   // "כמה חדרים בבית?" (21.12.2026) — optional; kept with the request as sent, so
   // ✏️ brings it back, and cleared with the other choices for a new one. As in
   // the post form, only what was said in this form is kept (23.12.2026).
   const [urgentRoomsPicked, setUrgentRooms] = useState<Rooms | null | undefined>(undefined);
   const [urgentHoursPicked, setUrgentHours] = useState<number | undefined>(undefined);
-  const urgentRooms = formRooms(urgentRoomsPicked, homeRooms);
-  const urgentHours = formHours(urgentHoursPicked, homeRooms, urgentServiceTypes);
+  const urgentLastRooms = useHomeRooms(urgentOpen);
+  const urgentRooms = formRooms(urgentRoomsPicked, urgentLastRooms);
+  const urgentHours = formHours(urgentHoursPicked, urgentLastRooms, urgentServiceTypes);
   // The day and hour of the request that is out, for the waiting line on the
   // home screen (21.12.2026) — read from the request itself by its listener.
   const [urgentWaitSlot, setUrgentWaitSlot] = useState<{ id: string; dateStr: string; startTime: string; createdAt: string; alertedBefore: string[] } | null>(null);
@@ -6133,7 +6171,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const orderAddresses = useOrderAddresses(urgentOpen || postJobOpen || !!booking, !visitor && myRole === 'client');
   const urgentSavedAddresses = orderAddresses.rows ?? NO_ROWS;
   const [urgentAddressPicked, setUrgentAddress] = useState<string | undefined>(undefined);
-  const urgentAddress = urgentAddressPicked ?? urgentSavedAddresses[0]?.address ?? '';
+  const urgentOpens = urgentSavedAddresses[0]?.address ?? '';
+  // Once he has seen it whole it stays, for as long as the form is open.
+  const urgentShown = useShown((urgentOpen && auth.currentUser?.uid) || '', urgentOpens, !postAddressGap(urgentOpens, CITY_COORDS));
+  const urgentAddress = urgentAddressPicked ?? urgentShown;
   const [urgentPayment,   setUrgentPayment]   = useState('cash');
   // תמונות לבקשה דחופה (לא חובה) — מצלמה או גלריה, כמו ב"ניקיון בזמן שלך".
   const [urgentPhotos,    setUrgentPhotos]    = useState<string[]>([]);
@@ -6141,7 +6182,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const [urgentPhotoBusy, setUrgentPhotoBusy] = useState(false);   // a photo still on its way — hold the send
   // המחיר לשעה שהלקוח ישלם — מסנן מנקים בטווח. What he offered last, ₪80 on a first order.
   const [urgentPricePicked, setUrgentMaxPrice] = useState<number | undefined>(undefined);
-  const urgentMaxPrice = formPrice(urgentPricePicked, useOrderPrice());
+  const urgentMaxPrice = formPrice(urgentPricePicked, useOrderPrice(urgentOpen));
   const [urgentSending,   setUrgentSending]   = useState(false);
   const [urgentWaiting,   setUrgentWaiting]   = useState(false);
   const [urgentRequestId, setUrgentRequestId] = useState<string|null>(null);
@@ -7236,6 +7277,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // private house came back as a flat; a job with no budget came back as ₪0;
       // and its photos were dropped.
       isPrivateHouse: !!(b?.isPrivateHouse ?? b?.addrPrivate),
+      // …and that a house was said, when it was (lib/orderMemory houseSaidIn).
+      ...(b?.addrPrivate === true ? { addrPrivate: true } : {}),
       // העיר מתוך הכתובת קודם, כמו באתר (lib/postJob): עבודה שפורסמה לפני התיקון
       // שמרה עיר שגויה ("ירושלים" לרחוב שדרות ירושלים), ופרסום חוזר העתיק אותה.
       addrCity: cityFromAddress(b?.address || '', CITY_COORDS) || cityFromAddress(b?.addrCity || '', CITY_COORDS),
@@ -7321,9 +7364,6 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     if (reposting) return;
     setReposting(true);
     try {
-      // הפופאפ מוזן מ-snapshot גולמי שלא עבר מיזוג, אז אין בו כתובת. פרסום מחדש
-      // כמו שהוא כתב פרטים ריקים, ומי שתפסה את העבודה החדשה קיבלה בלי רחוב.
-      if (b && !b.address && b.id) b = { ...b, ...(await readBookingDetails(b.id)) };
       const uid = auth.currentUser?.uid || '';
       const dateStr = String(b?.bookingDate || '');
       const startTime = String(b?.startTime || '');
@@ -7336,6 +7376,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         void openSameJob(b);
         return;
       }
+      // הפופאפ מוזן מ-snapshot גולמי שלא עבר מיזוג, אז אין בו כתובת. פרסום מחדש
+      // כמו שהוא כתב פרטים ריקים, ומי שתפסה את העבודה החדשה קיבלה בלי רחוב. Not before
+      // the hour is looked at: the form for another one was kept waiting for it.
+      if (b && !b.address && b.id) b = { ...b, ...(await readBookingDetails(b.id)) };
       // Pressed in the first seconds after the cancellation: the server is
       // putting the job back itself — let it, and the check below finds its copy
       // (lib/bookingOrigin serverRepostWait).
@@ -7677,8 +7721,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // website). Also asked by the resume after signing in (actOnIntent).
   const whenDay = whenPick ? dateOfYmd(whenPick.ymd) : null;
   const whenS0 = whenHour * 60;
-  const whenE0 = (whenHour + whenLen) * 60;
-  const whenFreeVerdict = (c: any): 'ok' | 'unset' | null => {
+  const whenFreeVerdict = (c: any, len = whenLen): 'ok' | 'unset' | null => {
     if (!whenPick || !whenDay) return null;
     if (visitor) {
       const fr = pubFree.value;
@@ -7687,7 +7730,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     }
     const raw = 'availableFlag' in c ? c.availableFlag : c.available;
     if (raw === false) return null;
-    const v = workingHoursVerdict(c.availability, whenDay.getDay(), whenHour, whenLen, c.availabilitySet === true).verdict;
+    const v = workingHoursVerdict(c.availability, whenDay.getDay(), whenHour, len, c.availabilitySet === true).verdict;
     if (v !== 'ok' && v !== 'unset') return null;
     // No hours of her own: the booking form offers 07:00 to 20:00 then.
     if (v === 'unset' && whenHour < 7) return null;
@@ -7695,7 +7738,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       ...(Array.isArray(c.busySlots) ? c.busySlots : []),
       ...(Array.isArray(c.pendingSlots) ? c.pendingSlots : []),
     ];
-    if (busyWindowsOn(held, whenPick.ymd).some(b => whenS0 < b.e && whenE0 > b.s)) return null;
+    if (busyWindowsOn(held, whenPick.ymd).some(b => whenS0 < b.e && whenS0 + len * 60 > b.s)) return null;
     return v;
   };
   // Her reach is measured from the phone only when no place is searched or
@@ -9376,7 +9419,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const bookAtChosen = (cl: any) => {
     if (!whenPick) { setBooking(cl); return; }
     setPrebookData(null);
-    setBookingPreset({ date: whenPick.ymd, s: whenHour * 60, e: (whenHour + whenLen) * 60, exact: true });
+    // No length was picked on the card: the hours of the kinds her form opens on, when she is
+    // free for all of them. By his last order, windows, a regular cleaning of four rooms was
+    // booked for two hours (30.12.2026).
+    const own = datePickStart({ lo: whenHour, hi: whenHour }, formHours(undefined, homeRooms, formServices(undefined, lastKinds, Array.isArray(cl?.types) ? cl.types : []))).n;
+    const n = whenLenPicked ?? (whenFreeVerdict(cl, own) ? own : whenLen);
+    setBookingPreset({ date: whenPick.ymd, s: whenHour * 60, e: (whenHour + n) * 60, exact: true });
     setBooking(cl);
   };
   const onBookCard = whenOn ? bookAtChosen : setBooking;

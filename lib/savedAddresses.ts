@@ -22,7 +22,7 @@ import { deleteField, doc, getDoc, writeBatch } from 'firebase/firestore';
 import * as SecureStore from 'expo-secure-store';
 import { auth, db } from './firebase';
 import { logError } from './logError';
-import { addressesForOrder, homeForOrder, orderAddressOf, orderHouseAt, type OrderMemory } from './orderMemory';
+import { addressesForOrder, homeForOrder, homeIsHouse, homeLineOf, orderAddressOf, orderHouseAt, type OrderMemory } from './orderMemory';
 import { forgetOrderAddress, privateProfileRef } from './privateProfile';
 import { reconcile } from './profileFields';
 import { within } from './within';
@@ -119,11 +119,12 @@ async function readStrict(uid: string): Promise<SavedAddress[]> {
   return (await readWithLast(uid)).list;
 }
 
-interface Read { list: SavedAddress[]; last: OrderMemory; home: { line: string; house: boolean } }
+/** `all`: before the list is cut to its places. */
+export interface AddressRead { list: SavedAddress[]; all: SavedAddress[]; last: OrderMemory; home: { line: string; house: boolean } }
 const NO_HOME = { line: '', house: false };
 
 /** …and what is remembered of his last order (lib/orderMemory), and his home as the profile has it, of the same read. */
-async function readWithLast(uid: string): Promise<Read> {
+async function readWithLast(uid: string): Promise<AddressRead> {
   // The private half first; the public document only for an account whose
   // addresses have not moved yet.
   const [privSnap, pubSnap] = await Promise.all([
@@ -135,8 +136,10 @@ async function readWithLast(uid: string): Promise<Read> {
   const priv = privSnap.data() as any;
   const pub = pubSnap.data() as any;
   const last: OrderMemory = priv ?? {};
-  const own = priv?.address ? priv : pub;
-  const home = { line: homeForOrder({ address: own?.address }), house: (own?.isPrivate ?? own?.isPrivateHouse) === true };
+  // Of both halves together, as the website reads his profile: the line is in the private
+  // one and "private house" in the public, and one half alone never had them both (30.12.2026).
+  const own = { ...pub, ...priv };
+  const home = { line: homeForOrder({ address: homeLineOf(own) }), house: homeIsHouse(own) };
   // Merged, not one or the other: an older build may have saved an address
   // to the public copy since the move, and persist() below deletes it.
   const data = {
@@ -158,7 +161,8 @@ async function readWithLast(uid: string): Promise<Read> {
     // A stable id from the address itself: delete and "set as primary" look
     // an entry up by id after reading the list again, and an id made new on
     // every read matched nothing (review 22.11.2026).
-    return { last, home, list: withOnePrimary([...list, ...extra.map((a, i) => normalise({ address: a, id: `flat_${a}` }, i))].slice(0, MAX_ADDRESSES)) };
+    const all = [...list, ...extra.map((a, i) => normalise({ address: a, id: `flat_${a}` }, i))];
+    return { last, home, all: withOnePrimary(all), list: withOnePrimary(all.slice(0, MAX_ADDRESSES)) };
   }
 
   // Nothing structured yet. The web has been writing plain strings to
@@ -170,12 +174,12 @@ async function readWithLast(uid: string): Promise<Read> {
           .slice(0, MAX_ADDRESSES),
   );
   if (deduped.length) await persist(uid, deduped);
-  return { last, home, list: deduped };
+  return { last, home, all: deduped, list: deduped };
 }
 
 /** The list for a screen. */
 export async function getSavedAddresses(): Promise<SavedAddress[]> {
-  return (await forScreen()).list;
+  return (await readAddresses()).list;
 }
 
 /** `house`: house or flat, as he said it when he ordered there last; undefined when he did not. */
@@ -193,19 +197,26 @@ export type OrderAddress = SavedAddress & { house?: boolean };
  * With none saved yet, his home from the profile, as on the website: whoever signed up
  * there and orders here opened on an empty address. Shown only; it is saved with the order.
  * And his home is a house where the profile says so, as there.
+ *
+ * Put in order first and cut to its places after, as there: the website adds what he
+ * ordered to at the end of this list, and with five of his own the last order's address
+ * was the one cut off, and the form opened on the primary.
+ *
+ * `last`: what is remembered by now, when it is known (lib/homeRooms). An order he has just
+ * sent is in it at once, and the list read before it stood on the address of the one before.
  */
-export async function getOrderAddresses(): Promise<OrderAddress[]> {
-  const { list, last, home } = await forScreen();
-  const rows = list.length || !home.line ? list : [normalise({ address: home.line, id: 'home', isPrimary: true }, 0)];
-  return addressesForOrder(rows, orderAddressOf(last)).map((a) => {
+export function orderRows({ all, home, last: read }: AddressRead, last: OrderMemory = read): OrderAddress[] {
+  const rows = all.length || !home.line ? all : [normalise({ address: home.line, id: 'home', isPrimary: true }, 0)];
+  return addressesForOrder(rows, orderAddressOf(last)).slice(0, MAX_ADDRESSES).map((a) => {
     const house = orderHouseAt(a.address, last) ?? (home.house && a.address === home.line && !a.floor && !a.apt ? true : undefined);
     return house === undefined ? a : { ...a, house, isPrivate: house && !a.floor && !a.apt };
   });
 }
 
-async function forScreen(): Promise<Read> {
+/** …with what an order form needs beside the list (orderRows). */
+export async function readAddresses(): Promise<AddressRead> {
   const uid = auth.currentUser?.uid;
-  if (!uid) return { list: [], last: {}, home: NO_HOME };
+  if (!uid) return { list: [], all: [], last: {}, home: NO_HOME };
   void dropOwnerless();
   try {
     return await readWithLast(uid);
@@ -213,7 +224,8 @@ async function forScreen(): Promise<Read> {
     logError('savedAddresses:get', err);
     // Falling back to the device beats showing an empty list when the network
     // is the only thing that failed. To show only: a change reads again.
-    return { list: withOnePrimary(await readLegacyLocal(uid)), last: {}, home: NO_HOME };
+    const list = withOnePrimary(await readLegacyLocal(uid));
+    return { list, all: list, last: {}, home: NO_HOME };
   }
 }
 

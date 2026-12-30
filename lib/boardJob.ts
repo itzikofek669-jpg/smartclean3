@@ -22,6 +22,8 @@ export function boardJobOf(b: Row, details: Row, uid: string, now: Date = new Da
     bookingDate: String(b.bookingDate || ''), startTime: String(b.startTime || ''), hours: Number(terms.hours) || 2,
     ...roomsField(roomsOf(b.rooms), types),
     isPrivateHouse: !!(b.isPrivateHouse ?? b.addrPrivate),
+    // …and that a house was said, when it was (lib/orderMemory houseSaidIn).
+    ...(b.addrPrivate === true ? { addrPrivate: true } : {}),
     addrCity: cityFromAddress(details.address || b.address || '', CITY_COORDS) || cityFromAddress(b.addrCity || '', CITY_COORDS),
     payment: b.payment || 'cash', paymentStatus: awaitingState(b.payment),
     total: (terms.total as number | null | undefined) ?? null, pricePerHour: b.pricePerHour ?? null,

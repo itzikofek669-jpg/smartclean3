@@ -114,6 +114,8 @@ export const SHARED = [
   { name: 'rooms',          app: 'lib/rooms.ts',          web: 'src/lib/rooms.ts' },
   // What an order remembers of the one before it, and what is usual to pay (30.12.2026).
   { name: 'orderMemory',    app: 'lib/orderMemory.ts',    web: 'src/lib/orderMemory.ts' },
+  // What an open form has shown stays (30.12.2026).
+  { name: 'useShown',       app: 'lib/useShown.ts',       web: 'src/lib/useShown.ts' },
   { name: 'usualPrice',     app: 'lib/usualPrice.ts',     web: 'src/lib/usualPrice.ts' },
   // What an alert about the client's own job on the board opens, and what is said of
   // an urgent request's alert at night (30.12.2026).
