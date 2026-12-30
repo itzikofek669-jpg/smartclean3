@@ -348,6 +348,15 @@ test('the row of the card and the form: by the hour chosen', () => {
   assert.deepEqual([hint(9, '2027-01-06', NIGHT, { rung: true }), hint(9, '2027-01-06', NIGHT, { rung: false })], [null, 'urgentAlertQuietHours'], 'the correction of one that somebody was rung for');
 });
 
+test('one its provider gave up at night: the window says that it is out again, and that nobody is rung before eight', () => {
+  // The server's alert says so (worker/notify.js cancUrgMornBody); the window said only "has gone out again" (31.12.2026).
+  const src = `${cut(home, 'const cancelledNight = ', ' : null;\n', 'the rule')}\nconst Lines = () => (<View>${cut(home, '{!!cancelledNight && <T', '</T>}', 'the line')}</View>);`;
+  const says = (startTime, now, out = true) => wordsOf([...elements(screenPart(src, 'Lines', {
+    ...urgentNight, View: 'View', T: 'T', C: {}, textScale: 1, trNow: (k) => he[k], nowMs: 0, israelNow: () => now, cancelledUrgentOut: out, cancelledPopup: { bookingDate: '2027-01-06', startTime },
+  })())].filter((e) => e.type === 'T'));
+  assert.deepEqual([says('10:00', NIGHT), says('08:30', NIGHT), says('10:00', MORNING), says('10:00', NIGHT, false)], [he.urgentAlertQuietHours, he.urgentAlertQuietEarly, '', '']);
+});
+
 test('what is said once it is sent, and on the card that waits', () => {
   const say = (outcome, slot, now = NIGHT) => screenPart(cut(home, 'const urgentAlertText = (', '\n  };\n', 'the words'), 'urgentAlertText', {
     ...urgentNight, nightSentKey: (s) => urgentNight.nightSentKey(s, now), t: he, tt: he, trNow: (k) => he[k],

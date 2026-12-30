@@ -7228,6 +7228,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // back there whole, so there is nothing to post a visit at a time (24.12.2026).
   const seriesBack = Array.isArray(cancelledPopup?.seriesGroup) && cancelledPopup.seriesGroup.some((v: any) => !!boardBack[v.id]);
   const cancelledUrgentOut = cancelledBack && !!cancelledReqId && cancelledOut === true;
+  // At night nobody is rung about it before the morning, and the server's alert says so
+  // (worker/notify.js urgentAgain, 31.12.2026): here too, as in the form.
+  const cancelledNight = cancelledUrgentOut
+    ? nightFormKey({ dateStr: String(cancelledPopup.bookingDate ?? ''), startTime: cancelledPopup.startTime }, israelNow(new Date(nowMs))) : null;
   const canCancelPosting = cancelledBack && (!!cancelledBackEntry?.open || cancelledUrgentOut);
   // The management called it off, not the provider (24.12.2026): said so.
   const cancelledByAdmin = cancelledPopup?.cancelledBy === 'admin'
@@ -10989,6 +10993,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                       ? ((t as any).repostedTakenSub ?? 'נותן שירות אחר כבר לקח אותה.')
                       : ((t as any).repostedSub ?? 'נותני שירות אחרים באזור יכולים לקחת אותה עכשיו — אין צורך לעשות דבר.')}
                   </T>}
+                  {!!cancelledNight && <T style={{ fontSize: 14, fontWeight: '600', color: C.textDark, lineHeight: 21 * textScale, marginTop: 3, textAlign: 'right' }}>{trNow(cancelledNight)}</T>}
                 </View>
               </View>
             )}
