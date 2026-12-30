@@ -10,6 +10,7 @@ import { translator } from './translateMessage';
 import { forgetDayBefore } from './dayBeforeReminder';
 import { iconBadge } from './iconBadge';
 import { Platform } from 'react-native';
+import { clearIntent } from './guestIntent';
 
 const within = <T,>(p: Promise<T>, ms: number): Promise<T> =>
   Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
@@ -25,6 +26,9 @@ const within = <T,>(p: Promise<T>, ms: number): Promise<T> =>
  * Best effort, and bounded — signing out must never hang on the network.
  */
 export async function signOutOfDevice(): Promise<void> {
+  // What they were about to order is theirs alone (lib/guestIntent, 30.12.2026):
+  // before anything that waits, and before the next one in.
+  clearIntent();
   const uid = auth.currentUser?.uid;
   if (uid) {
     try {

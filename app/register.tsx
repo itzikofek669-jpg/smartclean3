@@ -30,7 +30,7 @@ import { trNow } from '../lib/trNow';
 import { AppWindow } from '../lib/AppWindow';
 import { formCol } from '../lib/wide';
 import { takePhoto } from '../lib/JobPhotos';
-import { clearIntent } from '../lib/guestIntent';
+import { clearIntent, keepIntent, signUpBegan } from '../lib/guestIntent';
 import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
 import { Lang } from '../lib/translations';
 import { TERMS_BY_LANG } from '../lib/terms';
@@ -302,6 +302,8 @@ export default function RegisterScreen() {
   const { role: roleParam } = useLocalSearchParams<{ role?: string }>();
   const [role,     setRole]     = useState<'client' | 'cleaner'>(roleParam === 'cleaner' ? 'cleaner' : 'client');
   const [loading,  setLoading]  = useState(false);
+  // The order this sign-up is for may wait for the mail past the half hour (30.12.2026).
+  useEffect(() => { signUpBegan(); }, []);
   // The 280-point logo sits outside the scroll: with the keyboard up it left
   // a sliver for the form and hid the address suggestions (audit 22.11.2026).
   const [kbOpen, setKbOpen] = useState(false);
@@ -783,6 +785,9 @@ export default function RegisterScreen() {
           throw profileErr;
         }
       }
+      // What they came to order, kept for this account until its mail is read: on the
+      // device too, before the mail goes, for the app may be closed while it is read.
+      if (role === 'client') keepIntent(user.uid);
       // תופס את המספר באינדקס — best-effort, ולעולם לא חוסם הרשמה.
       //
       // הכלל הוא שההרשמה לא נבדקת על ייחודיות: בדיקה כזו שברה אותה פעמיים.

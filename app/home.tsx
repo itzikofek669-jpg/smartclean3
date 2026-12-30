@@ -1409,6 +1409,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
   }, [visible, cleaner?.id, visitor, reviewsTry]);
   if (!cleaner) return null;
   const reviewsToShow = loadedReviews.length > 0 ? loadedReviews : (cleaner.reviewsList || []);
+  const noReviews = !(Number(cleaner.reviews) > 0);
   return (
     <AppWindow
       visible={visible} onRequestClose={askNode ? onAskBack : onClose} color={C.bluePale}
@@ -1436,7 +1437,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
               })()}
             </View>
             <T style={s.profileName}>{cleaner.name}</T>
-            <T style={s.profileCity}>{cityOf(t, cleaner.city)}</T>
+            {!!cityOf(t, cleaner.city) && <T style={s.profileCity}>{cityOf(t, cleaner.city)}</T>}
             {/* Same answer as the dot on her card: "● available now" only while she is
                 inside today's hours. Booking below still follows `available` — a
                 client can book her for a time she does work. */}
@@ -1460,9 +1461,16 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
                 earned one. The rating, review count and price below say the same
                 thing with numbers the client can check. */}
             <View style={s.statsRow}>
-              <View style={s.statBox}><T style={s.statVal}>{shownRating(cleaner)}</T><T style={s.statLabel}>{t.ratingLabel}</T></View>
-              <View style={s.statDivider} />
-              <View style={s.statBox}><T style={s.statVal}>{cleaner.reviews}</T><T style={s.statLabel}>{t.reviewsSuffix}</T></View>
+              {/* Nobody rated them yet: the card's "חדש", and that in words — not a dash and a zero (30.12.2026). */}
+              {noReviews ? <>
+                <View style={s.statBox}><T style={s.statVal} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{(t as any).newTag ?? 'חדש'}</T><T style={s.statLabel}>{t.ratingLabel}</T></View>
+                <View style={s.statDivider} />
+                <View style={[s.statBox, { justifyContent: 'center' }]}><T style={{ fontSize: 12, fontWeight: '700', color: '#fff', textAlign: 'center' }}>{(t as any).noReviewsYet ?? 'אין ביקורות עדיין'}</T></View>
+              </> : <>
+                <View style={s.statBox}><T style={s.statVal}>{shownRating(cleaner)}</T><T style={s.statLabel}>{t.ratingLabel}</T></View>
+                <View style={s.statDivider} />
+                <View style={s.statBox}><T style={s.statVal}>{cleaner.reviews}</T><T style={s.statLabel}>{t.reviewsSuffix}</T></View>
+              </>}
               <View style={s.statDivider} />
               {/* No price set: a dash, never ₪0 (lib/providerPrice, 24.12.2026). */}
               <View style={s.statBox}><T style={s.statVal}>{shownPrice(cleaner) === null ? '—' : `₪${shownPrice(cleaner)}`}</T><T style={s.statLabel}>{shownPrice(cleaner) === null ? trNow('noPriceYet') : t.perHour}</T></View>
@@ -4588,6 +4596,8 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
   // no opening at another time — and "הזמן" books that time.
   const onShift = atChosenTime || (cleaner.onShift ?? !!cleaner.available);
   const bookable = atChosenTime || !!cleaner.available;
+  const town = cityOf(t, cityNameOf(cleaner));
+  const isNew = !(Number(cleaner.reviews) > 0);
   const busyNow = !atChosenTime && !!cleaner.busyNow;
   // Fetched per card rather than carried on the cleaner document, so the list
   // query stays light — see lib/useAvatar. FlatList only mounts what's near the
@@ -4623,7 +4633,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
       // one: as one element it hid "book", the chat and the profile from VoiceOver (24.12.2026).
       accessible={!isSel}
       accessibilityRole="button"
-      accessibilityLabel={`${cleaner.name}${cityOf(t, cityNameOf(cleaner)) ? `, ${cityOf(t, cityNameOf(cleaner))}` : ''}, ${shownPrice(cleaner) !== null ? `₪${shownPrice(cleaner)}${t.perHour}` : trNow('noPriceYet')}${cleaner.rating ? trNow('a11yRatingPart', { r: cleaner.rating.toFixed(1) }) : ''}${trNow(onShift ? 'a11yAvailable' : 'a11yUnavailable')}`}
+      accessibilityLabel={`${cleaner.name}${town ? `, ${town}` : ''}${isNew ? `, ${(t as any).newTag ?? 'חדש'}` : ''}, ${shownPrice(cleaner) !== null ? `₪${shownPrice(cleaner)}${t.perHour}` : trNow('noPriceYet')}${cleaner.rating ? trNow('a11yRatingPart', { r: cleaner.rating.toFixed(1) }) : ''}${trNow(onShift ? 'a11yAvailable' : 'a11yUnavailable')}`}
       accessibilityHint={trNow('a11yCleanerHint')}
       // The card is one element to VoiceOver, which never reaches the star inside it.
       accessibilityActions={onReviews && Number(cleaner.rating) > 0 && Number(cleaner.reviews) > 0
@@ -4650,7 +4660,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
             </TouchableOpacity>
             {/* From the reading start: town, level, free place, star, as on the website (.cc-line). */}
             <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-start' }}>
-              <T style={[s.cardCity, { fontSize: 12, color: highContrast ? HC.sub : C.textSub }]}>{cityOf(t, cityNameOf(cleaner))}</T>
+              {!!town && <T style={[s.cardCity, { fontSize: 12, color: highContrast ? HC.sub : C.textSub }]}>{town}</T>}
               {/* Her level — earned by rated jobs through the app only, and
                   explained on her profile (lib/retention cleanerLevel). Nothing
                   shows for a cleaner without one. */}
@@ -4675,7 +4685,14 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               {/* Her rating and how many it rests on (9.12.2026) — what a client
                   choosing from a list decides on most, and it was only inside
                   the profile. Only once she has one: a bare "(0)" on a new
-                  cleaner was the reason the old count came off this card. */}
+                  cleaner was the reason the old count came off this card.
+                  Until then "חדש", which opens nothing (30.12.2026): with an
+                  empty place, she looked like someone nobody rated well. */}
+              {isNew && (
+                <T style={{ fontSize: 11, fontWeight: '800', overflow: 'hidden', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 1, color: '#0C447C', backgroundColor: '#E6F1FB' }}>
+                  {(t as any).newTag ?? 'חדש'}
+                </T>
+              )}
               {Number(cleaner.rating) > 0 && Number(cleaner.reviews) > 0 && (
                 // A tap opens the profile on the reviews (Ofek, 23.12.2026).
                 <TouchableOpacity
@@ -5092,8 +5109,10 @@ function useWindowQueue(
 // ─── The visitor's home (Ofek, 22.12.2026: the app as the website) ──────────
 // Someone signed out sees the client home: the map, the "when" card and the
 // real providers (lib/publicProviders — public fields only). An account is
-// asked for only when they go to order, in this one window.
-function GuestAskOverlay({ onLogin, onClose }: { onLogin: () => void; onClose: () => void }) {
+// asked for only when they go to order, in this one window. Whoever sees it has
+// most likely none yet, so the button is the sign-up itself, as a client; the
+// sign-in stood in between (30.12.2026). Signed up already: a line under it.
+function GuestAskOverlay({ onSignUp, onLogin, onClose }: { onSignUp: () => void; onLogin: () => void; onClose: () => void }) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const { t } = useLanguage();
   const tw = t as any;
@@ -5107,15 +5126,18 @@ function GuestAskOverlay({ onLogin, onClose }: { onLogin: () => void; onClose: (
         accessibilityRole="button"
         accessibilityLabel={tw.notNowBtn ?? 'לא עכשיו'}
       />
-      <View accessibilityViewIsModal style={{ width: '100%', maxWidth: 380, backgroundColor: '#FFFFFF', borderRadius: 20, paddingTop: 26, paddingHorizontal: 22, paddingBottom: 18, gap: 12 }}>
-        <T accessibilityRole="header" style={{ fontSize: 19, fontWeight: '900', color: '#264A6E', lineHeight: 26, textAlign: 'center', marginBottom: 6 }}>
+      <View accessibilityViewIsModal style={{ width: '100%', maxWidth: 380, backgroundColor: '#FFFFFF', borderRadius: 20, paddingTop: 26, paddingHorizontal: 22, paddingBottom: 18, gap: 6 }}>
+        <T accessibilityRole="header" style={{ fontSize: 19, fontWeight: '900', color: '#264A6E', lineHeight: 26, textAlign: 'center', marginBottom: 12 }}>
           {tw.guestAskTitle ?? 'כדי להזמין צריך להירשם'}
         </T>
-        <TouchableOpacity accessibilityRole="button" onPress={onLogin} style={{ ...BTN, backgroundColor: '#185FA5' }}>
-          <T style={{ color: '#fff', fontSize: 16, fontWeight: '800', textAlign: 'center' }}>{tw.guestLoginBtn ?? 'כניסה או הרשמה'}</T>
+        <TouchableOpacity accessibilityRole="button" onPress={onSignUp} style={{ ...BTN, backgroundColor: '#185FA5', marginBottom: 4 }}>
+          <T style={{ color: '#fff', fontSize: 16, fontWeight: '800', textAlign: 'center' }}>{tw.guestSignUpBtn ?? 'הרשמה'}</T>
         </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" onPress={onClose} style={{ padding: 8, alignItems: 'center' }}>
-          <T style={{ color: '#185FA5', fontSize: 15, fontWeight: '800', textAlign: 'center' }}>{tw.notNowBtn ?? 'לא עכשיו'}</T>
+        <TouchableOpacity accessibilityRole="button" onPress={onLogin} style={{ padding: 8, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+          <T style={{ color: '#185FA5', fontSize: 15, fontWeight: '800', textAlign: 'center' }}>{tw.guestAskHave ?? 'כבר רשומים? כניסה'}</T>
+        </TouchableOpacity>
+        <TouchableOpacity accessibilityRole="button" onPress={onClose} style={{ padding: 8, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+          <T style={{ color: '#4A6785', fontSize: 15, fontWeight: '700', textAlign: 'center' }}>{tw.notNowBtn ?? 'לא עכשיו'}</T>
         </TouchableOpacity>
       </View>
     </View>
@@ -5899,7 +5921,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const urgentPresetRef = useRef<{ date: 'today' | 'tomorrow'; h: number; n: number | undefined } | null>(null);
   // The visitor's one window that asks for an account (GuestAskOverlay): what
   // they were about to do. A calendar day travels with it; today or tomorrow is
-  // read off the card when they go to sign in (askLogin).
+  // read off the card when they go to sign up or in (toAccount).
   const [guestAsk, setGuestAsk] = useState<{ kind: IntentKind; cleanerId?: string; when?: IntentWhen | null } | null>(null);
   const requireAccount = (kind: IntentKind, cleanerId?: string, when?: IntentWhen | null) => setGuestAsk({ kind, cleanerId, when });
   // The day and the hour are Israel's, where the cleaning is, as the server
@@ -9204,11 +9226,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     setBooking(cl);
   };
   const onBookCard = whenOn ? bookAtChosen : setBooking;
-  // The visitor's ask → sign in: what they were about to do is kept
+  // The visitor's ask → sign up or in: what they were about to do is kept
   // (lib/guestIntent) and done once they are in (actOnIntent, signed in).
   // "לא עכשיו" only closes the ask: scroll, filters, search, day and an open
   // profile all stay.
-  const askLogin = () => {
+  const toAccount = (path: '/register' | '/login') => {
     if (!guestAsk) return;
     saveIntent({
       kind: guestAsk.kind, cleanerId: guestAsk.cleanerId,
@@ -9219,8 +9241,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     });
     setGuestAsk(null);
     setProfile(null);                 // an RN Modal stays over a pushed screen
-    pushAfterSheet(router, '/login'); // once the sheet has gone (SHEET_EXIT_MS)
+    pushAfterSheet(router, path);     // once the sheet has gone (SHEET_EXIT_MS)
   };
+  const guestAskWindow = <GuestAskOverlay onSignUp={() => toAccount('/register')} onLogin={() => toAccount('/login')} onClose={() => setGuestAsk(null)} />;
   const visitorBook = (cl: any) => requireAccount('book', String(cl.id));
   const visitorChat = (cl: any) => requireAccount('chat', String(cl.id));
   // Signed in from the visitor's home: what they pressed, on this render's list
@@ -9364,7 +9387,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         </View>
         {/* The first of the two ways: whatever day he picks goes to everybody
             (Ofek, 30.12.2026). The other one is said over the list. */}
-        <T style={{ fontSize: 13.5, fontWeight: '700', color: '#fff', textAlign: 'right' }}>{tw.whenToAll ?? 'בקשה אחת מגיעה לכל נותני השירות באזור שלך'}</T>
+        <View style={{ gap: 3 }}>
+          <T style={{ fontSize: 13.5, fontWeight: '700', color: '#fff', textAlign: 'right' }}>{tw.whenToAll ?? 'בקשה אחת מגיעה לכל נותני השירות באזור שלך'}</T>
+          {/* A visitor's alone (30.12.2026): what it costs, before he asks. */}
+          {visitor && <T style={{ fontSize: 12.5, fontWeight: '600', color: '#fff', textAlign: 'right' }}>{tw.freeLine ?? 'בלי עמלה, בלי מנוי'}</T>}
+        </View>
         {whenOn && (
           <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
             <View style={{ flex: 1, gap: 4 }}>
@@ -10060,14 +10087,17 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               onClear={() => { setSearch(''); setSearchSugg([]); setShowSearchSugg(false); }}
               onRange={() => router.push({ pathname: '/profile', params: { edit: 'range' } })}
             />
+          ) : emptyReasons().length === 0 ? (
+            // With no search and no filter there is nothing to change in them: nobody
+            // is on the list, and the card above still reaches everybody (30.12.2026).
+            <View style={{ alignItems: 'center', marginTop: 40, paddingHorizontal: 16, gap: 6 }}>
+              <T style={{ fontSize: 17, fontWeight: '800', color: C.textDark, textAlign: 'center' }}>{(t as any).emptyListTitle ?? 'אין כרגע נותני שירות ברשימה'}</T>
+              <T style={{ fontSize: 14, color: C.textSub, textAlign: 'center', lineHeight: 20 }}>{(t as any).emptyListSub ?? 'אפשר לשלוח למעלה בקשה אחת לכולם, ומי שמתאים יענה'}</T>
+            </View>
           ) : (
             <View style={{ alignItems: 'center', marginTop: 40, paddingHorizontal: 16 }}>
               <T style={[s.empty, { marginBottom: 12 }]}>{t.noCleaners}</T>
-              {(() => {
-                const reasons = emptyReasons();
-                if (reasons.length === 0) return <T style={{ fontSize: 12, color: C.textSub, textAlign: 'center' }}>{trNow('nrWiden')}</T>;
-                return emptyReasonsBox(reasons);
-              })()}
+              {emptyReasonsBox(emptyReasons())}
             </View>
           )}
           renderItem={myRole === 'cleaner'
@@ -10240,7 +10270,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         visitor={visitor}
         // The visitor's ask over the profile, inside its Modal (iOS shows no
         // second Modal over a pageSheet); Android back closes the ask first.
-        askNode={visitor && guestAsk && profile ? <GuestAskOverlay onLogin={askLogin} onClose={() => setGuestAsk(null)} /> : null}
+        askNode={visitor && guestAsk && profile ? guestAskWindow : null}
         onAskBack={() => setGuestAsk(null)}
         // The full-size viewer below was built and never wired to anything —
         // `setPhotoViewerOpen(true)` had no callers at all. Tapping a gallery
@@ -10259,7 +10289,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       {/* A visitor's ask, anywhere but over the profile (that one is inside it). */}
       {visitor && (
         <Modal visible={!!guestAsk && !profile} transparent animationType="fade" onRequestClose={() => setGuestAsk(null)}>
-          <GuestAskOverlay onLogin={askLogin} onClose={() => setGuestAsk(null)} />
+          {guestAskWindow}
         </Modal>
       )}
 

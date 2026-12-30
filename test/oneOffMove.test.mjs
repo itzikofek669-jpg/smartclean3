@@ -568,6 +568,7 @@ function phone({ optedOut = false, permission = 'granted' } = {}) {
       setDoc: async () => {}, runTransaction: async () => {},
     },
     'firebase/auth': { signOut: async (a) => { did.push('signed out'); a.currentUser = null; } },
+    './guestIntent': { clearIntent() {} },
     'react-native': { Platform: { OS: 'android' } },
     'expo-constants': { __esModule: true, default: { expoConfig: { extra: { eas: { projectId: 'p' } } } } },
     './firebase': { auth: { get currentUser() { return state.uid ? { uid: state.uid } : null; }, set currentUser(u) { state.uid = u?.uid ?? ''; } }, db: {} },

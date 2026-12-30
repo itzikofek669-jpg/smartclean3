@@ -40,7 +40,7 @@ import { translateAccount } from '../lib/translateConsent';
 import { setupNotificationChannels, ensureNotificationChannels } from '../lib/notifChannels';
 import { authRedirect } from '../lib/authRoute';
 import { signUpHeld, useSignUpHeld } from '../lib/signUpHold';
-import { clearIntent } from '../lib/guestIntent';
+import { clearIntent, keepIntentsOn, recallIntent } from '../lib/guestIntent';
 import { askRate } from '../lib/rateAsk';
 import { tellUrgentNews } from '../lib/urgentNews';
 import { listAnswer } from '../lib/listAnswer';
@@ -365,9 +365,14 @@ export default function RootLayout() {
     // וגם אין כאן יותר התחברות אוטומטית מסיסמה שמורה: firebase.ts כבר מאתחל
     // את Auth עם getReactNativePersistence, אז הסשן שורד הפעלה מחדש בכוחות
     // עצמו. הסיסמה שנשמרה לשם כך לא קנתה כלום ונשמרה כטקסט גלוי.
+    keepIntentsOn(SecureStore);
+    const open = () => { readyRef.current = true; setReady(true); };
     const unsubAuth = onAuthStateChanged(auth, user => {
-      readyRef.current = true;
-      setReady(true);
+      // Before the first screen: an order kept while its mail was read comes back
+      // from the device, for this account alone, and the home screen asks for it
+      // once, as it opens (lib/guestIntent, 30.12.2026). A second at the most.
+      if (user) void recallIntent(user.uid).then(open);
+      else open();
       setAuthUser(user);
       translateAccount(user?.uid ?? null);
       if (user) {
