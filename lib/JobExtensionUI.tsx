@@ -239,8 +239,8 @@ export function ExtensionStrip({ b, forCleaner, allowAsk = true }: { b: any; for
  * with a request waiting. "Later" puts that request away for this session; a
  * new request (a new time stamp) asks again.
  */
-export function ExtensionAskSheet({ bookings, suspended = false, onVisibleChange }: {
-  bookings: any[]; suspended?: boolean; onVisibleChange?: (up: boolean) => void;
+export function ExtensionAskSheet({ bookings, shown, onWaits, onShow }: {
+  bookings: any[]; shown: boolean; onWaits: (waits: boolean) => void; onShow: () => void;
 }) {
   const C = useAppColors();
   const { width: winW } = useWindowDimensions();
@@ -249,14 +249,14 @@ export function ExtensionAskSheet({ bookings, suspended = false, onVisibleChange
   const b = bookings.find(x => { const r = pendingExtension(x); return r && !later.includes(keyOf(x, r)); });
   const req = b ? pendingExtension(b) : null;
   const putAway = () => { if (b && req) setLater(l => [...l, keyOf(b, req)]); };
-  // `suspended`: another sheet of the home screen is up — two modals at once
-  // show only one on iOS. This one waits its turn.
-  // Home's other windows wait while this one is up (useWindowQueue in home).
-  const up = !!(b && req) && !suspended;
-  useEffect(() => { onVisibleChange?.(up); }, [up, onVisibleChange]);
-  useEffect(() => () => onVisibleChange?.(false), [onVisibleChange]);
+  // One of home's windows, on its turn (useWindowQueue in home): `onWaits` asks for
+  // it, `shown` is it. Over a form that was open an iPhone refused this one, and once
+  // the form was closed not one button on home answered (31.12.2026).
+  const waits = !!(b && req);
+  useEffect(() => { onWaits(waits); }, [waits, onWaits]);
+  useEffect(() => () => onWaits(false), [onWaits]);
   return (
-    <Modal visible={up} transparent animationType="slide" onRequestClose={putAway}>
+    <Modal visible={waits && shown} transparent animationType="slide" onShow={onShow} onRequestClose={putAway}>
       <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', ...sheetHost(winW) }}>
         <View style={[{ backgroundColor: C.white, borderTopStartRadius: 24, borderTopEndRadius: 24, padding: 20, paddingBottom: 36 }, sheetBox(winW)]}>
           {b && req && <ExtensionAnswerBox b={b} req={req} onAnswered={putAway} onLater={putAway} />}

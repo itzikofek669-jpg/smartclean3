@@ -89,7 +89,7 @@ test('"תאריך אחר" opens the post form on its day and leaves the card at 
   // The hour only: the length is the form's own — the rooms pressed last, or two hours (23.12.2026).
   assert.match(cal, /openPostJobAt\(\{ ymd, h: datePickStart\(range\)\.h, seq: Date\.now\(\) \}\)/);
   assert.match(cal, /else openNewPostJob\(\);/, 'a day no longer open: the form without a preset');
-  assert.match(cal, /\}, SHEET_EXIT_MS\);/, 'once the calendar has faded (iOS drops a sheet presented over a leaving modal)');
+  assert.match(cal, /openInTurn\(\(\) => \{/, 'once the calendar has faded (iOS drops a sheet presented over a leaving modal)');
   // No blue row and no chosen date chip any more: the send row is the urgent one.
   assert.ok(!home.includes('whenIsDateChip'), 'the date chip is never chosen');
   assert.match(home, /\{whenOn && whenPick && whenUrgent && !urgentWaitShown && \(/);

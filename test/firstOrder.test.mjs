@@ -298,13 +298,15 @@ function resuming(app, props) {
   const src = `function Home({ visitor, myRole, cleanersLoaded, screenCovered }) {
     ${cut(home, 'const resumeVisit = useRef(', 'const actOnIntentRef = useRef<(it: GuestIntent) => void>(() => {});', 'what it keeps')}
     actOnIntentRef.current = (it) => opened.push(it);
-    ${cut(home, 'useEffect(() => {\n    if (visitor || resumeRead.current) return;', '}, [resume]);', 'the carrying on')}
+    ${cut(home, 'useEffect(() => {\n    if (visitor || resumeRead.current) return;', '}, [resume, homeKnown]);', 'the carrying on')}
     return null; }`;
-  const card = {};
+  const card = {}, home_ = { known: true };
   const rig = mount((hooks) => screenPart(src, 'Home', {
-    ...hooks, ...app, opened, setSearch: (q) => { card.q = q; }, setShowSearchSugg() {}, setWhenPick: (p) => { card.pick = p; }, setWhenHour: (h) => { card.h = h; }, setWhenLen: (n) => { card.n = n; }, SHEET_EXIT_MS: 1,
+    ...hooks, ...app, opened, setSearch: (q) => { card.q = q; }, setShowSearchSugg() {}, setWhenPick: (p) => { card.pick = p; }, setWhenHour: (h) => { card.h = h; }, setWhenLen: (n) => { card.n = n; },
+    // Its turn among the windows is test/windowTurn's.
+    openInTurn: (open) => open(), useHomeKnown: () => home_.known, RESUME_HOME_MS: 40,
   }), props);
-  return { rig, opened, card };
+  return { rig, opened, card, home: home_ };
 }
 
 test('signed in: the order waits for the door, the role and the list, and opens once', async () => {
@@ -322,6 +324,34 @@ test('signed in: the order waits for the door, the role and the list, and opens 
   const again = resuming(app, { visitor: false, myRole: 'client', cleanersLoaded: true, screenCovered: false });
   await rest(5); again.rig.draw();
   assert.deepEqual(again.opened, []);
+});
+
+// The hours of an order for a day are counted by the rooms of his home: carried on with
+// before those had come, a client of four rooms was asked for two hours (31.12.2026).
+test('signed in: the order waits for his home to be read, and not for ever; a chat does not wait', async () => {
+  const app = await start(device());
+  const inside = { visitor: false, myRole: 'client', cleanersLoaded: true, screenCovered: false };
+  const run = async (kind, known) => {
+    app.saveIntent({ kind, cleanerId: 'c1', when: WHEN });
+    const it = resuming(app, { ...inside, myRole: null });
+    it.home.known = known;
+    it.rig.set(inside); it.rig.draw(); await rest(5); it.rig.draw();
+    return it;
+  };
+  const late = await run('book', false);
+  assert.deepEqual(late.opened, [], 'his home is still on its way');
+  late.home.known = true; late.rig.draw(); await rest(5); late.rig.draw();
+  assert.equal(late.opened.length, 1);
+  await rest(60); late.rig.draw();
+  assert.equal(late.opened.length, 1, 'once');
+  late.rig.leave();
+  const never = await run('book', false);
+  await rest(60); never.rig.draw();
+  assert.equal(never.opened.length, 1, 'a bad line: without it');
+  never.rig.leave();
+  const chat = await run('chat', false);
+  assert.equal(chat.opened.length, 1);
+  chat.rig.leave();
 });
 
 test('a provider signed in has nothing of it, though it was kept at the door', async () => {

@@ -218,15 +218,15 @@ function homeRig({ role = 'client', visitor = false, docs = null, form = false, 
   class Clock extends Date { constructor(...a) { if (a.length) super(...a); else super(clock.now); } static now() { return clock.now; } }
   const R = miniReact();
   const src = `
-    ${cut(home, 'const WINDOW_RETRY_MS = 1500;', '\n  return { shown, busy: active !== null || first !== null || !settled || !quiet, onShow };\n}', 'the window queue')}
+    ${cut(home, 'const WINDOW_RETRY_MS = 1500;', '\n  return { shown, onShow };\n}', 'the window queue')}
     function Home() {
       const visitor = P.visitor, myRole = P.role, screenCovered = false, homeFocused = P.focused, cleanersLoaded = P.loaded, nowMs = P.minute();
       const [booking, setBooking] = useState(P.form ? { id: 'p9' } : null), [profile, setProfile] = useState(P.sheet ? { id: 'p9' } : null);
       const setDrawer = () => {}, setFilterVisible = () => {}, setA11yOpen = () => {}, setFreeSheetOpen = () => {}, setQuickRebookOpen = () => {};
       ${cut(home, 'const [isBlocked, ', 'const minute = React.useMemo(() => new Date(nowMs), [nowMs]);', 'the state')}
-      const urgentAsk = null, jobForm = null, urgentPopupReq = null, newBookingModal = null, confirmedPopup = null, cancelledPopup = null, rebookOffer = null, boardHelpOpen = false;
+      const urgentAsk = null, jobForm = null, nextSheet = null, extensionWaits = false, urgentPopupReq = null, newBookingModal = null, confirmedPopup = null, cancelledPopup = null, rebookOffer = null, boardHelpOpen = false;
       const otherSheetUp = !!booking || !!profile;
-      ${cut(home, 'const { shown: shownWindow, busy: windowsBusy, onShow: windowShown } = useWindowQueue([', 'soft: otherSheetUp });', 'the queue')}
+      ${cut(home, 'const { shown: shownWindow, onShow: windowShown } = useWindowQueue([', 'soft: otherSheetUp });', 'the queue')}
       useEffect(() => { if (shownWindow) windowShown(shownWindow); }, [shownWindow, windowShown]);
       ${cut(home, 'const closeRating = () =>', '\n    else setIsBlocked(false);\n  };\n', 'the rating window and the sheet')}
       ${cut(home, 'const [rebookAskId, setRebookAskId] = ', '}, [rebookAskId, cleanersLoaded, screenCovered]);', 'booking her again')}

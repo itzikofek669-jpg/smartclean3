@@ -70,7 +70,7 @@ function screen({ role = 'client', visitor = false, focused = true, docs = {}, f
       const visitor = P.visitor, myRole = P.role, homeFocused = P.focused, screenCovered = false, blocked = false, otherSheetUp = P.sheet, shownWindow = P.turn;
       const [hiddenJobIds, setHiddenJobIds] = useState(() => new Set(['b_j1', 'b_x']));
       const [editJob, setEditJob] = useState(null), [postJobKey, setPostJobKey] = useState('new'), [postPreset, setPostPreset] = useState('left'), [postJobOpen, setPostJobOpen] = useState(false);
-      const postJobClosedAt = useRef(0), closePostJob = () => setPostJobOpen(false);
+      const closePostJob = () => setPostJobOpen(false), openInTurn = (open) => open();
       ${cut(home, 'const editJobLoading = useRef(false);', '\n  };\n  // הגעה מהפרופיל', 'reading his job').replace(/\n {2}\/\/ הגעה מהפרופיל$/, '')}
       ${cut(home, 'const [askedJob, setAskedJob] = ', '}, [ownJobAsk]);', 'the ask')}
       ${cut(home, "useEffect(() => {\n    if (shownWindow !== 'jobForm' || !jobForm) return;", 'screenCovered, blocked, windowShown]);', 'its turn')}

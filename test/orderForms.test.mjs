@@ -207,16 +207,16 @@ test('a job nobody took, on another day: its own, and what it did not have from 
 test('its way there: the form opens at once on the booking in hand, and its address comes into it; not for another account', async () => {
   const run = async (stored, { leaves, b = { id: 'old', address: '', hours: 5 }, first = false } = {}) => {
     const log = [], auth = { currentUser: { uid: 'c1' } };
-    let same = null;
+    let same = null, turn = null;
     const set = (k) => (v) => log.push([k, typeof v === 'string' ? v.split(':')[0] : v]);
-    const openSameJob = new Function('env', `with (env) { ${ts.transpileModule(to('const openSameJob = async (b: any) => {', '\n  };\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText} return openSameJob; }`)({
-      auth, SHEET_EXIT_MS: 5, SAVE_WAIT_MS: 30, within: lib.within, storedDetails: stored, logError: (w) => log.push(w), openNewPostJob: () => log.push('plain'),
+    const openSameJob = new Function('env', `with (env) { ${ts.transpileModule(to('const openSameJob = (b: any) => {', '\n  };\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText} return openSameJob; }`)({
+      auth, openInTurn: (open) => { turn = new Promise((go) => setTimeout(() => { open(); go(); }, 5)); }, SAVE_WAIT_MS: 30, within: lib.within, storedDetails: stored, logError: (w) => log.push(w), openNewPostJob: () => log.push('plain'),
       setPostSameAs: (v) => { const was = same; same = typeof v === 'function' ? v(same) : v; if (same !== was) log.push(['same', same]); },
       setEditJob: set('edit'), setPostPreset: set('preset'), setPostJobKey: set('key'), setPostJobOpen: set('open'),
     });
-    const going = openSameJob(b);
+    openSameJob(b);
     if (leaves) auth.currentUser = { uid: 'c2' };
-    await going;
+    await turn;
     if (!first) await new Promise((go) => setTimeout(go, 50));
     return log;
   };

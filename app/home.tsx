@@ -221,7 +221,7 @@ import { chatLine } from '../lib/chatAria';
 import { TRANSLATE_LAST } from '../lib/chatTranslate';
 import { useStickToEnd } from '../lib/useStickToEnd';
 import { ROOMS, ROOM_HOURS, FORM_HOURS, formHours, formRooms, roomsApply, roomsField, roomsOf, roomsWords, type Rooms } from '../lib/rooms';
-import { rememberOrder, rememberRooms, SERVICE_KEYS, useHomeRooms, useOrderPrice, useOrderServices } from '../lib/homeRooms';
+import { rememberOrder, rememberRooms, SERVICE_KEYS, useHomeKnown, useHomeRooms, useOrderPrice, useOrderServices } from '../lib/homeRooms';
 import { changedInEdit, formPrice, formServices, houseAt, houseSaidIn, priceChips, repeatAddress, repeatServices, repeatStart, sameHourNext, type OrderSent } from '../lib/orderMemory';
 import { useOrderAddresses, type OrderAddresses } from '../lib/useOrderAddresses';
 import { useShown } from '../lib/useShown';
@@ -458,6 +458,8 @@ const NEARBY_KM = 30;
 // invisible layer over home — back from "ההזמנות שלי" after booking, not one
 // button on home answered (found making the tutorial video, 25.11.2026).
 const SHEET_EXIT_MS = 500;
+/** How long an order kept from before the sign-in waits for the client's home to be read. */
+const RESUME_HOME_MS = 4000;
 function pushAfterSheet(router: { push: (p: any) => void }, path: string) {
   setTimeout(() => router.push(path as any), SHEET_EXIT_MS);
 }
@@ -1360,7 +1362,7 @@ function CleanerTraitsSection({ cleaner, s, t }: any) {
 // bio or gallery are read or shown, one line says they come after signing in,
 // and "הזמן" and chat ask for an account over the profile, which stays open
 // (`askNode`, drawn inside this Modal: iOS shows no second Modal over a pageSheet).
-function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShowReviews, onOpenPhotos, atChosenTime = false, visitor = false, askNode = null, onAskBack }: any) {
+function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShowReviews, atChosenTime = false, visitor = false, askNode = null, onAskBack }: any) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const { t, isRTL } = useLanguage();
   const C = useAppColors();
@@ -1379,7 +1381,10 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
   // doesn't drag everybody's photos down with it. `cleaner.portfolio` is the
   // legacy inline copy, read until that cleaner next saves. See lib/portfolio.
   const [gallery, setGallery] = React.useState<string[]>([]);
+  // The photo of it on the whole screen, by its place; null: none.
+  const [photoAt, setPhotoAt] = React.useState<number | null>(null);
   React.useEffect(() => {
+    setPhotoAt(null);
     const uid = cleaner?.uid || cleaner?.id;
     if (!visible || !uid || visitor) { setGallery([]); return; }
     let alive = true;
@@ -1426,6 +1431,29 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
       over={<>
         {askNode}
         <ReviewsModal cleaner={cleaner} visible={showReviews} onClose={() => setShowReviews(false)} />
+        {/* In this window, not beside it: home drew it, an iPhone refused it while the
+            profile was up, and once the profile closed nothing on home answered (31.12.2026). */}
+        <Modal visible={photoAt !== null} transparent animationType="fade" onRequestClose={() => setPhotoAt(null)}>
+          <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.93)', justifyContent: 'center', alignItems: 'center' }}>
+            <HeaderButton label={trNow('closeBtn')} onPress={() => setPhotoAt(null)} style={{ position: 'absolute', top: 50, end: 20, zIndex: 10 }} />
+            {photoAt !== null && (
+              <Image
+                source={{ uri: gallery[photoAt] }}
+                style={{ width: '90%', height: '70%', borderRadius: 12 }}
+                contentFit="contain"
+              />
+            )}
+            {photoAt !== null && gallery.length > 1 && (
+              <View style={{ flexDirection: 'row', gap: 12, marginTop: 16 }}>
+                {/* Wraps around rather than clamping, so the two platforms
+                    behave the same — the web viewer does too. */}
+                <HeaderButton label={trNow('a11yPrev')} onPress={() => setPhotoAt((photoAt - 1 + gallery.length) % gallery.length)} />
+                <T style={{ color: C.white, alignSelf: 'center' }}>{photoAt + 1} / {gallery.length}</T>
+                <HeaderButton label={trNow('a11yNext')} onPress={() => setPhotoAt((photoAt + 1) % gallery.length)} />
+              </View>
+            )}
+          </View>
+        </Modal>
       </>}
     >
         <View style={s.profileHeader}>
@@ -1644,7 +1672,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
                   {gallery.map((uri: string, i: number) => (
                     <TouchableOpacity
                       key={i}
-                      onPress={() => onOpenPhotos?.(gallery, i)}
+                      onPress={() => setPhotoAt(i)}
                       accessibilityRole="imagebutton"
                       accessibilityLabel={`${t.portfolioTitle} ${i + 1}/${gallery.length}`}
                     >
@@ -5097,7 +5125,8 @@ function searchPlaceOf(query: string, lang: string, nameOf: (city: string) => st
  *  - each window reports `onShow`; one not shown within WINDOW_RETRY_MS was
  *    refused — it is hidden and asked for again after the gap (React Native
  *    presents again only on a false → true change).
- * `busy` says a window is up, waiting, or just gone — other sheets wait on it.
+ * A sheet of home that opens by itself, after something else, asks for its turn here
+ * too (nextSheet, and more time — lib/JobExtensionUI): never on a timer of its own.
  */
 const WINDOW_RETRY_MS = 1500;
 /** How long a job that a push was about may be missing from the board before it is said to be gone. */
@@ -5107,7 +5136,7 @@ function useWindowQueue(
   wants: ReadonlyArray<readonly [string, boolean]>,
   hold: { hard: boolean; soft: boolean },
   gap = 500,
-): { shown: string | null; busy: boolean; onShow: (name: string) => void } {
+): { shown: string | null; onShow: (name: string) => void } {
   const [active, setActive] = useState<string | null>(null);
   const [settled, setSettled] = useState(true);
   const [onScreen, setOnScreen] = useState<string | null>(null);
@@ -5130,15 +5159,6 @@ function useWindowQueue(
     const t = setTimeout(() => setFree(true), gap);
     return () => clearTimeout(t);
   }, [held, gap]);
-  // A window that wanted and stopped before it showed: other sheets still
-  // wait the gap, not to reopen over a dismissal.
-  const [quiet, setQuiet] = useState(first === null);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (first !== null) { setQuiet(false); return; }
-    const t = setTimeout(() => setQuiet(true), gap);
-    return () => clearTimeout(t);
-  }, [first, gap]);
   useEffect(() => {
     if (active !== null) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -5158,7 +5178,7 @@ function useWindowQueue(
     return () => clearTimeout(t);
   }, [shown, onScreen]);
   const onShow = useCallback((name: string) => setOnScreen(name), []);
-  return { shown, busy: active !== null || first !== null || !settled || !quiet, onShow };
+  return { shown, onShow };
 }
 
 // ─── The visitor's home (Ofek, 22.12.2026: the app as the website) ──────────
@@ -5492,6 +5512,14 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     setHomeFocused(true);
     return () => setHomeFocused(false);
   }, []));
+  // A sheet of home that opens after something else, not under the finger: "order
+  // again" from the bookings, an order kept from before the sign-in, a form after the
+  // window or list it was asked for in. It opens on its turn in the window queue
+  // (31.12.2026). On a timer of its own it met a window of the queue: an iPhone refused
+  // the second, it stayed set with nothing on screen, and once the first was closed not
+  // one button on home answered until the app was started again.
+  const [nextSheet, setNextSheet] = useState<{ at: number; open: () => void } | null>(null);
+  const openInTurn = (open: () => void) => setNextSheet({ at: Date.now(), open });
   // Signed in from the visitor's home to order: what they pressed comes back
   // (lib/guestIntent) — read once, as a client, with the providers loaded and
   // no gate up (a new account waits under "verify your email", lib/screenCover).
@@ -5503,6 +5531,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const cameForElse = useRef(!visitor && hasIntent());
   const resumeRead = useRef(false);
   const [resume, setResume] = useState<GuestIntent | null>(null);
+  const homeKnown = useHomeKnown();
   // Filled after the spinner's early return, where bookAtChosen and the list exist (actOnIntent).
   const actOnIntentRef = useRef<(it: GuestIntent) => void>(() => {});
   useEffect(() => {
@@ -5523,10 +5552,15 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   useEffect(() => {
     if (!resume) return;
     const it = resume;
-    // On the render the restored day built (its list and handlers), once any sheet has gone.
-    const tm = setTimeout(() => { setResume(null); actOnIntentRef.current(it); }, SHEET_EXIT_MS);
+    // Once his home is read: the hours of an order for a day are counted by its rooms, and
+    // before they were here the form opened on two (31.12.2026). On a bad line, without.
+    const tm = setTimeout(() => {
+      setResume(null);
+      // On the render the restored day built (its list and handlers), in its turn.
+      openInTurn(() => actOnIntentRef.current(it));
+    }, homeKnown || it.kind === 'chat' ? 0 : RESUME_HOME_MS);
     return () => clearTimeout(tm);
-  }, [resume]);
+  }, [resume, homeKnown]);
   useEffect(() => {
     if (!myRole || screenCovered) return;
     if (resumeVisit.current) return;
@@ -5842,9 +5876,6 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const [rebookAlert,    setRebookAlert]    = useState<any | null>(null);
 
   // Photo viewer
-  const [photoViewerUris, setPhotoViewerUris] = useState<string[]>([]);
-  const [photoViewerIdx,  setPhotoViewerIdx]  = useState(0);
-  const [photoViewerOpen, setPhotoViewerOpen] = useState(false);
 
   // Report
   const [reportOpen,    setReportOpen]    = useState(false);
@@ -5875,8 +5906,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // once on the booking in hand. Its street is in the private half, and the window has the
   // booking without it: the form says it is on its way, and says so when it did not come
   // (`place`). On a bad line the home screen stood there meanwhile, with nothing on it.
-  const openSameJob = async (b: any) => {
-    if (!b?.id) { setTimeout(openNewPostJob, SHEET_EXIT_MS); return; }
+  const openSameJob = (b: any) => {
+    if (!b?.id) { openInTurn(openNewPostJob); return; }
     const uid = auth.currentUser?.uid;
     let same = b.address ? b : { ...b, place: 'wait' };
     const now = (next: any) => { const was = same; same = next; setPostSameAs((cur: any) => (cur === was ? next : cur)); };
@@ -5884,17 +5915,15 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       within(SAVE_WAIT_MS, storedDetails(b.id)).then(details => now({ ...b, ...details }),
         err => { logError('home:sameJob', err); now({ ...b, place: 'unread' }); });
     }
-    await new Promise(done => setTimeout(done, SHEET_EXIT_MS));
-    if (auth.currentUser?.uid !== uid) return;
-    setEditJob(null); setPostPreset(null);
-    setPostSameAs(same);
-    setPostJobKey(`again:${b.id}:${Date.now()}`);
-    setPostJobOpen(true);
+    openInTurn(() => {
+      if (auth.currentUser?.uid !== uid) return;
+      setEditJob(null); setPostPreset(null);
+      setPostSameAs(same);
+      setPostJobKey(`again:${b.id}:${Date.now()}`);
+      setPostJobOpen(true);
+    });
   };
-  // When the form last closed. A form opened for editing mounts under a new
-  // key, and that must not happen while the previous one is still sliding away.
-  const postJobClosedAt = useRef(0);
-  const closePostJob = () => { postJobClosedAt.current = Date.now(); setPostJobOpen(false); };
+  const closePostJob = () => setPostJobOpen(false);
   // A cleaner took the job while its edit form was open: the form closes — from
   // here a change is agreed with the cleaner in chat, not by editing the job.
   // cleanerId only: saving the edit itself marks this job cancelled (replacedBy).
@@ -5976,13 +6005,14 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // with the job in hand — on a slow connection it used to vanish first
       // and leave nothing on screen while the job loaded.
       if (fromForm) closePostJob();
-      const wait = postJobClosedAt.current + 450 - Date.now();
-      if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
-      setEditJob(own.form);
-      // A key of its own each time, so reopening the same job starts from the
-      // job again and not from changes that were abandoned.
-      setPostJobKey(`${own.what}:${own.id}:${Date.now()}`);
-      setPostJobOpen(true);
+      // In its turn: once the form has slid away (it mounts under a new key), and any window of home.
+      openInTurn(() => {
+        setEditJob(own.form);
+        // A key of its own each time, so reopening the same job starts from the
+        // job again and not from changes that were abandoned.
+        setPostJobKey(`${own.what}:${own.id}:${Date.now()}`);
+        setPostJobOpen(true);
+      });
     } catch (err) {
       logError('home:editJob', err);
       Alert.alert(t.error, (t as any).jobEditLoadError ?? 'לא הצלחנו לטעון את פרטי המודעה — בדוק/י את החיבור ונסה/י שוב.');
@@ -6571,7 +6601,6 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       if (filterVisible) { setFilterVisible(false); return true; }
       if (urgentOpen)       { closeUrgentSheet();         return true; }
       if (quickRebookOpen)  { setQuickRebookOpen(false);  return true; }
-      if (photoViewerOpen)  { setPhotoViewerOpen(false);   return true; }
       if (reportOpen)    { setReportOpen(false);    return true; }
       // The visitor's home has no "press again to leave", as on the website.
       if (visitor) return false;
@@ -6593,7 +6622,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       return true;
     });
     return () => sub.remove();
-  }, [drawer, profile, booking, chatWith, filterVisible, urgentOpen, quickRebookOpen, photoViewerOpen, reportOpen, search, showSearchSugg, guestAsk, visitor]));
+  }, [drawer, profile, booking, chatWith, filterVisible, urgentOpen, quickRebookOpen, reportOpen, search, showSearchSugg, guestAsk, visitor]));
 
   // מה חסר נאמר רק אחרי לחיצה על "שלח", במקום אחד ליד הכפתור: אזהרה אדומה ליד כל
   // שדה הופיעה עוד לפני שנגעו בטופס, והכפתור היה אפור בלי להסביר למה.
@@ -7490,8 +7519,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // As text (lib/docShape): a series' next visit carries details its provider copied in.
       setPrebookData({ ...b, ...details });
       // Opened while this window was still closing, iOS refused the booking
-      // sheet and every "book" button stayed dead (review, 13.12.2026).
-      setTimeout(() => setBooking(cleaner), SHEET_EXIT_MS);
+      // sheet and every "book" button stayed dead (review, 13.12.2026). In its
+      // turn: beside a cancellation's window the whole screen did (31.12.2026).
+      openInTurn(() => setBooking(cleaner));
     } catch (err) {
       logError('home:rebookOffer', err);
       Alert.alert('', t.rebookLoadError);
@@ -8649,9 +8679,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // shown under it, a cancellation surfaced the moment the review closed and
   // read as the review's own result (Ofek, 7.11.2026); the stars and comment
   // are kept here meanwhile. "Book again" after the review it follows.
-  const [extensionSheetUp, setExtensionSheetUp] = useState(false);
+  const [extensionWaits, setExtensionWaits] = useState(false);
   const otherSheetUp = !!booking || !!profile || !!chatWith || a11yOpen || filterVisible || drawer
-    || freeSheetOpen || quickRebookOpen || urgentOpen || reportOpen || postJobOpen || extensionSheetUp;
+    || freeSheetOpen || quickRebookOpen || urgentOpen || reportOpen || postJobOpen;
   // The booking form said "confirmed" itself (lib/confirmPresence). Its listener
   // and this screen's hear the same change in no set order: when this one ran
   // first, the dialog waited behind the form and said it again once the form
@@ -8680,7 +8710,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     setUrgentPopupReq(null); setNewBookingModal(null); setRebookOffer(null);
     setPendingReviewBooking(null); setShowMandatoryReview(false); setRateAsked(false); setIsBlocked(false);
   }, [blocked, urgentPopupReq, newBookingModal, rebookOffer, showMandatoryReview, rateAsked, isBlocked]);
-  const { shown: shownWindow, busy: windowsBusy, onShow: windowShown } = useWindowQueue([
+  const { shown: shownWindow, onShow: windowShown } = useWindowQueue([
     // The bookings' row asked for the urgent window (urgentAsk, 23.12.2026).
     // First: the client pressed a button for it, and whatever opens by itself
     // — the review, "book again", the help — waits behind it. It wants from
@@ -8699,9 +8729,14 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     ['newBooking', !!newBookingModal],
     ['confirmed', !!confirmedPopup && !wasAnnounced(confirmedPopup.id)],
     ['cancelled', !!cancelledPopup],
+    // A sheet asked for and not open yet (nextSheet). After the news: the form he is to
+    // fill opens once a cancellation has been read, and is not covered by one.
+    ['sheet', !!nextSheet],
     ['help', boardHelpOpen && homeFocused && !screenCovered],
     ['review', showMandatoryReview && !confirmedPopup && !cancelledPopup],
     ['rebook', !!rebookOffer && !booking],
+    // More time, asked by the provider (lib/JobExtensionUI).
+    ['extension', extensionWaits],
   ], { hard: !homeFocused || screenCovered, soft: otherSheetUp });
   // The ask's turn in the queue: no window of the queue is up or sliding away,
   // home is the screen in front with no gate over it, and no other sheet of
@@ -8749,6 +8784,19 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     }, 0);
     return () => clearTimeout(tm);
   }, [shownWindow, jobForm, otherSheetUp, homeFocused, screenCovered, blocked, windowShown]);
+
+  // …and the turn of any other sheet that was asked for, as the two above: once what it
+  // was asked from has slid away, and not over a sheet he opened himself meanwhile.
+  useEffect(() => {
+    if (shownWindow !== 'sheet' || !nextSheet) return;
+    windowShown('sheet');
+    const opens = !otherSheetUp && homeFocused && !screenCovered;
+    const tm = setTimeout(() => {
+      setNextSheet(null);
+      if (opens) nextSheet.open();
+    }, opens ? Math.max(0, nextSheet.at + SHEET_EXIT_MS - Date.now()) : 0);
+    return () => clearTimeout(tm);
+  }, [shownWindow, nextSheet, otherSheetUp, homeFocused, screenCovered, windowShown]);
 
   // ── The rating window (lib/RateWindow, 23.12.2026) ────────────────────────
   const closeRating = () => { setPendingReviewBooking(null); setShowMandatoryReview(false); setRateAsked(false); };
@@ -9780,12 +9828,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           const ymd = ymdOf(d);
           const range = whenRangeOf({ urgent: false, ymd });
           setWhenPick(null);
-          setTimeout(() => {
+          openInTurn(() => {
             // A visitor: the ask, with the day and the start the post form would open on.
             if (visitor) { requireAccount('post', undefined, range ? { urgent: false, ymd, ...datePickStart(range) } : null); return; }
             if (range) openPostJobAt({ ymd, h: datePickStart(range).h, seq: Date.now() });
             else openNewPostJob();
-          }, SHEET_EXIT_MS);
+          });
         }}
         onClose={() => setWhenCalOpen(false)}
       />
@@ -10507,14 +10555,6 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         // second Modal over a pageSheet); Android back closes the ask first.
         askNode={visitor && guestAsk && profile ? guestAskWindow : null}
         onAskBack={() => setGuestAsk(null)}
-        // The full-size viewer below was built and never wired to anything —
-        // `setPhotoViewerOpen(true)` had no callers at all. Tapping a gallery
-        // photo now opens it, matching the web.
-        onOpenPhotos={(uris: string[], idx: number) => {
-          setPhotoViewerUris(uris);
-          setPhotoViewerIdx(idx);
-          setPhotoViewerOpen(true);
-        }}
       />
       {/* "התפנה לי מקום" — the cleaner's window (lib/FreeSlotSheet). */}
       {myRole === 'cleaner' && (
@@ -10637,7 +10677,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         bookingsState={bookingsState}
         allCleaners={[...staticCleanerOrder, ...realCleaners]}
         cleanersReady={realCleaners.length > 0}
-        onBook={(cleaner, prevB) => { setQuickRebookOpen(false); setPrebookData(prevB || null); setTimeout(() => setBooking(cleaner), SHEET_EXIT_MS); }}
+        onBook={(cleaner, prevB) => { setQuickRebookOpen(false); setPrebookData(prevB || null); openInTurn(() => setBooking(cleaner)); }}
         onHistory={() => { setQuickRebookOpen(false); setTimeout(() => router.push({ pathname: '/profile', params: { section: 'history' } }), SHEET_EXIT_MS); }}
       />
       )}
@@ -10651,9 +10691,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         onLogout={handleLogout}
         onMessages={() => router.push('/messages')}
         unread={unreadCount}
-        onReport={() => { setDrawer(false); setTimeout(() => setReportOpen(true), SHEET_EXIT_MS); }}
+        onReport={() => { setDrawer(false); openInTurn(() => setReportOpen(true)); }}
         onSupport={() => router.push('/support')}
-        onAccessibility={() => { setDrawer(false); setTimeout(() => setA11yOpen(true), SHEET_EXIT_MS); }}
+        onAccessibility={() => { setDrawer(false); openInTurn(() => setA11yOpen(true)); }}
         onDiary={myRole === 'cleaner' ? () => router.push('/diary' as any) : undefined}
         visitor={visitor}
         onLogin={() => router.push('/login' as any)}
@@ -10789,28 +10829,6 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         </View>
       </Modal>
 
-      {/* Photo Viewer Modal */}
-      <Modal visible={photoViewerOpen} transparent animationType="fade" onRequestClose={() => setPhotoViewerOpen(false)}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.93)', justifyContent: 'center', alignItems: 'center' }}>
-          <HeaderButton label={trNow('closeBtn')} onPress={() => setPhotoViewerOpen(false)} style={{ position: 'absolute', top: 50, end: 20, zIndex: 10 }} />
-          {photoViewerUris.length > 0 && (
-            <Image
-              source={{ uri: photoViewerUris[photoViewerIdx] }}
-              style={{ width: '90%', height: '70%', borderRadius: 12 }}
-              contentFit="contain"
-            />
-          )}
-          {photoViewerUris.length > 1 && (
-            <View style={{ flexDirection: 'row', gap: 12, marginTop: 16 }}>
-              {/* Wraps around rather than clamping, so the two platforms
-                  behave the same — the web viewer does too. */}
-              <HeaderButton label={trNow('a11yPrev')} onPress={() => setPhotoViewerIdx(i => (i - 1 + photoViewerUris.length) % photoViewerUris.length)} />
-              <T style={{ color: C.white, alignSelf: 'center' }}>{photoViewerIdx + 1} / {photoViewerUris.length}</T>
-              <HeaderButton label={trNow('a11yNext')} onPress={() => setPhotoViewerIdx(i => (i + 1) % photoViewerUris.length)} />
-            </View>
-          )}
-        </View>
-      </Modal>
 
       {/* ── פופאפ ניקוי דחוף (מותאם) ── */}
       <Modal visible={shownWindow === 'urgent'} onShow={() => windowShown('urgent')} transparent animationType="fade" onRequestClose={() => setUrgentPopupReq(null)}>
@@ -10942,8 +10960,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       {/* More time: the provider asked, the client answers here (lib/JobExtensionUI). */}
       <ExtensionAskSheet
         bookings={extensionAsks}
-        onVisibleChange={setExtensionSheetUp}
-        suspended={windowsBusy || !!(showMandatoryReview || confirmedPopup || cancelledPopup || boardHelpOpen || newBookingModal || urgentPopupReq || rebookOffer)}
+        onWaits={setExtensionWaits}
+        shown={shownWindow === 'extension'}
+        onShow={() => windowShown('extension')}
       />
 
       {/* ── פופאפ: הזמנה אושרה ── */}
@@ -11275,7 +11294,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 {urgentFoundUid !== '' && (
                   <TouchableOpacity
                     style={{ ...BTN, backgroundColor: C.white, paddingHorizontal: 30, borderWidth: 1.5, borderColor: C.green }}
-                    onPress={() => { const uid2 = urgentFoundUid, name2 = urgentFoundName === t.cleanerLabel ? '' : urgentFoundName; setUrgentOpen(false); setUrgentFoundName(''); setUrgentFoundUid(''); setUrgentRequestId(null); resetUrgentChoices(); setUrgentServiceDropOpen(false); setUrgentPhotos([]); setUrgentNotes(''); setTimeout(() => openClientChat(uid2, name2), 400); }}
+                    onPress={() => { const uid2 = urgentFoundUid, name2 = urgentFoundName === t.cleanerLabel ? '' : urgentFoundName; setUrgentOpen(false); setUrgentFoundName(''); setUrgentFoundUid(''); setUrgentRequestId(null); resetUrgentChoices(); setUrgentServiceDropOpen(false); setUrgentPhotos([]); setUrgentNotes(''); setTimeout(() => openClientChat(uid2, name2), SHEET_EXIT_MS); }}
                   >
                     <T style={{ fontSize: 15, fontWeight: '800', color: '#065F46', textAlign: 'center' }}>{t.chatBtn}</T>
                   </TouchableOpacity>

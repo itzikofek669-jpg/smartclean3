@@ -97,6 +97,11 @@ export function useHomeRooms(open = false): Rooms | null {
   return useKept(open).rooms;
 }
 
+/** Whether his profile has been read: until then, an answer of none is no answer. */
+export function useHomeKnown(): boolean {
+  return useKept().uid !== '';
+}
+
 /** What he offered for an hour in his last order; null while it is not known, or there is none (lib/orderMemory formPrice). */
 export function useOrderPrice(open = false): number | null {
   return useKept(open).orderPrice;

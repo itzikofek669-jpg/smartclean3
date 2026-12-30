@@ -2781,13 +2781,13 @@ test('home holds its own windows while a gate covers the screen (13.12.2026)', (
   assert.ok(home.includes('], { hard: !homeFocused || screenCovered, soft: otherSheetUp });'));
   assert.ok(!/otherSheetUp =[^;]*photoViewerOpen/.test(home), 'a photo viewer opened over the profile is no hold');
   assert.ok(home.includes('const held = hold.hard || (hold.soft && !softExpired);'));
-  assert.ok(home.includes('onVisibleChange={setExtensionSheetUp}'));
+  assert.ok(home.includes("['extension', extensionWaits],"));
   assert.ok(home.includes('setTimeout(() => { setActive(null); setSettled(false); }, WINDOW_RETRY_MS);'));
   // The review steps aside for news (Ofek, 7.11.2026).
   assert.ok(home.includes("['review', showMandatoryReview && !confirmedPopup && !cancelledPopup],"));
-  // A button closing a window opens the next sheet only once the window has gone.
-  assert.ok(home.includes('setTimeout(() => setBooking(cleaner), SHEET_EXIT_MS);'));
-  assert.ok(home.includes('setTimeout(openNewPostJob, SHEET_EXIT_MS);'));
+  // A button closing a window opens the next sheet only once the window has gone (test/windowTurn).
+  assert.ok(home.includes('openInTurn(() => setBooking(cleaner));'));
+  assert.ok(home.includes('openInTurn(openNewPostJob);'));
   // …and is marked read when it shows, not when it is asked for.
   assert.ok(home.includes("onShow={() => { if (myRole) AsyncStorage.setItem(`am-help-seen-${myRole}`, '1')"));
   assert.equal(home.split('am-help-seen-').length - 1, 2, 'the key is read once and written once');
