@@ -6,62 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadLib } from './drawn.mjs';
-import * as orderMemory from '../.tsbuild/orderMemory.mjs';
-import * as profileSplit from '../.tsbuild/profileSplit.mjs';
-import * as rooms from '../.tsbuild/rooms.mjs';
-import * as within from '../.tsbuild/within.mjs';
-
-const GONE = { gone: true };
-const priv = (uid) => `users/${uid}/private/profile`;
-
-/** `offline`: nothing is read. The snapshots come when the test says (`tell`), as from a slow network. */
-function phone(docs = {}, { uid = 'c1', offline = false } = {}) {
-  const writes = [];
-  const errors = [];
-  const auth = { currentUser: uid ? { uid } : null };
-  const follows = [];
-  let signedIn = () => {};
-  const put = (path, data) => {
-    const was = { ...(docs[path] ?? {}) };
-    for (const [k, v] of Object.entries(data)) { if (v === GONE) delete was[k]; else was[k] = v; }
-    docs[path] = was;
-    writes.push([path, data]);
-  };
-  const firestore = {
-    doc: (_db, ...p) => p.join('/'), deleteField: () => GONE,
-    getDoc: async (p) => { if (offline) throw new Error('unavailable'); return { exists: () => p in docs, data: () => docs[p], metadata: { fromCache: false } }; },
-    setDoc: async (p, d) => { if (docs.refuses) throw new Error('refused'); put(p, d); },
-    writeBatch: () => { const w = []; return { set: (p, d) => w.push([p, d]), update: (p, d) => w.push([p, d]), commit: async () => w.forEach(([p, d]) => put(p, d)) }; },
-    onSnapshot: (path, ok) => { const f = { path, ok, live: true }; follows.push(f); return () => { f.live = false; }; },
-  };
-  const logError = { logError: (where) => errors.push(where) };
-  const profileFields = { ...profileSplit, splitFields: (d, role) => profileSplit.splitWith({ city: (x) => x, name: (x) => x }, d, role) };
-  const privateProfile = loadLib('lib/privateProfile.ts', { 'firebase/firestore': firestore, './firebase': { db: {} }, './logError': logError, './orderMemory': orderMemory, './profileFields': profileFields, './docShape': { shapeOwnProfile: (a, b) => ({ ...a, ...b }) } });
-  const saved = loadLib('lib/savedAddresses.ts', {
-    'firebase/firestore': firestore, 'expo-secure-store': { getItemAsync: async () => null, deleteItemAsync: async () => {} }, './firebase': { auth, db: {} }, './logError': logError,
-    './orderMemory': orderMemory, './privateProfile': privateProfile, './profileFields': profileFields, './within': within, './statusChange': { SAVE_WAIT_MS: 50 },
-  });
-  let drawn = 0;
-  const homeRooms = loadLib('lib/homeRooms.ts', {
-    // A form on the screen: what it reads now, and how many times it was told of news.
-    react: { useSyncExternalStore: (follow, read) => { follow(() => { drawn += 1; }); return read(); } },
-    'firebase/auth': { onAuthStateChanged: (_a, f) => { signedIn = f; f(auth.currentUser); } },
-    'firebase/firestore': firestore, './firebase': { auth }, './logError': logError, './orderMemory': orderMemory, './privateProfile': privateProfile, './rooms': rooms,
-  });
-  return {
-    docs, writes, errors, auth, firestore, ...privateProfile, ...saved, ...homeRooms, drawn: () => drawn,
-    tell: (path) => { for (const f of follows) if (f.live && f.path === path) f.ok({ data: () => docs[path] }); },
-    signIn: (next) => { auth.currentUser = next ? { uid: next } : null; signedIn(auth.currentUser); },
-  };
-}
-const row = (id, address, isPrimary = false, lastUsed = '2026-01-01') => ({ id, address, isPrimary, lastUsed, street: 'x', city: '', floor: '', apt: '', isPrivate: false });
-const home = (over = {}) => ({
-  'users/c1': { role: 'client' },
-  [priv('c1')]: { savedAddresses: [row('a', 'הרצל 5, חיפה'), row('b', 'ביאליק 2, חולון', true), row('c', 'רקפת 27, חריש', false, '2026-12-01')], addresses: [], ...over },
-});
-const lines = (list) => list.map((a) => a.address);
-const tick = () => new Promise((go) => setTimeout(go));
+import { home, lines, phone, priv, row, tick } from './orderPhone.mjs';
 
 test('an order that was sent is what the next form opens on', async () => {
   const it = phone(home());
@@ -82,14 +27,59 @@ test('an order that was sent is what the next form opens on', async () => {
   assert.equal(it.writes.length, 1);
 });
 
+test('the kinds of cleaning, and house or flat, are kept with it', async () => {
+  const it = phone(home());
+  assert.deepEqual(it.useOrderServices(), []);
+  it.tell(priv('c1'));
+  it.rememberOrder({ address: 'הרצל 5, חיפה', house: true, services: ['חלונות', 'ניקיון רגיל'] });
+  await tick();
+  assert.deepEqual(it.writes, [[priv('c1'), { orderAddress: 'הרצל 5, חיפה', orderHouse: true, orderServices: ['ניקיון רגיל', 'חלונות'] }]]);
+  it.tell(priv('c1'));
+  assert.deepEqual(it.useOrderServices(), ['ניקיון רגיל', 'חלונות']);
+  // A form on the screen is not drawn again for the same kinds.
+  const before = it.drawn(), list = it.useOrderServices();
+  it.tell(priv('c1'));
+  assert.deepEqual([it.drawn(), it.useOrderServices() === list], [before, true]);
+  // The row it opens on says "house", in both of the ways the forms ask: its line does not.
+  const first = (await it.getOrderAddresses())[0];
+  assert.deepEqual([first.address, first.house, first.isPrivate], ['הרצל 5, חיפה', true, true]);
+  assert.deepEqual((await it.getOrderAddresses()).slice(1).map((a) => [a.house, a.isPrivate]), [[undefined, false], [undefined, false]]);
+  assert.equal((await it.getSavedAddresses())[0].isPrivate, false, 'the saved row itself is as it was');
+  // The next order goes elsewhere and does not say: the answer is not carried over.
+  it.rememberOrder({ address: 'ביאליק 2, חולון', services: ['ניקיון רגיל', 'חלונות'] });
+  await tick();
+  assert.deepEqual(it.writes.at(-1)[1], { orderAddress: 'ביאליק 2, חולון', orderHouse: null });
+  assert.equal((await it.getOrderAddresses())[0].house, undefined);
+});
+
+test('a saved row that says which flat is a flat, whatever was said of it', async () => {
+  const docs = home({ orderAddress: 'הרצל 5, חיפה', orderHouse: true });
+  docs[priv('c1')].savedAddresses[0] = { ...row('a', 'הרצל 5, חיפה'), street: 'הרצל 5', city: 'חיפה', floor: '2', apt: '7' };
+  assert.equal((await phone(docs).getOrderAddresses())[0].isPrivate, false);
+});
+
+test('none saved yet: the forms open on his home from the profile, as on the website', async () => {
+  const of = (own, saved = []) => phone({ 'users/c1': { role: 'client' }, [priv('c1')]: { savedAddresses: saved, ...own } }).getOrderAddresses();
+  const [a, ...more] = await of({ address: 'סוקולוב 9, רמת גן, קומה 2, דירה 5', isPrivate: false });
+  assert.deepEqual([a.address, a.street, a.house, more.length], ['סוקולוב 9, רמת גן, קומה 2, דירה 5', 'סוקולוב 9, רמת גן, קומה 2, דירה 5', undefined, 0]);
+  assert.deepEqual((await of({ address: 'סוקולוב 9, רמת גן', isPrivateHouse: true })).map((x) => [x.house, x.isPrivate]), [[true, true]]);
+  assert.deepEqual(await of({ address: 'רמת גן' }), [], 'a town alone is no address');
+  assert.deepEqual(await of({}), []);
+  assert.deepEqual(lines(await of({ address: 'סוקולוב 9, רמת גן' }, [row('b', 'ביאליק 2, חולון')])), ['ביאליק 2, חולון']);
+  // It is not written for the asking.
+  const it = phone({ 'users/c1': {}, [priv('c1')]: { address: 'סוקולוב 9, רמת גן' } });
+  await it.getOrderAddresses();
+  assert.deepEqual([it.writes, await it.getSavedAddresses()], [[], []]);
+});
+
 test('two people on one phone: nothing remembered passes from one to the other', async () => {
-  const it = phone({ ...home({ orderAddress: 'הרצל 5, חיפה', orderPrice: 120, homeRooms: '4' }), [priv('c2')]: {} });
+  const it = phone({ ...home({ orderAddress: 'הרצל 5, חיפה', orderPrice: 120, homeRooms: '4', orderServices: ['חלונות'] }), [priv('c2')]: {} });
   it.useOrderPrice();
   it.tell(priv('c1'));
-  assert.deepEqual([it.useOrderPrice(), it.useHomeRooms()], [120, '4']);
+  assert.deepEqual([it.useOrderPrice(), it.useHomeRooms(), it.useOrderServices()], [120, '4', ['חלונות']]);
   const before = it.drawn();
   it.signIn('c2');
-  assert.deepEqual([it.useOrderPrice(), it.useHomeRooms()], [null, null]);
+  assert.deepEqual([it.useOrderPrice(), it.useHomeRooms(), it.useOrderServices()], [null, null, []]);
   assert.ok(it.drawn() > before, 'a form on the screen is told');
   // The one before had this very address and price: it is still written for the one who is here.
   it.rememberOrder({ address: 'הרצל 5, חיפה', price: 120 });
@@ -126,8 +116,9 @@ test('a refused save is logged, and the order goes on; with no network the addre
 
 test('another primary address, and a deleted one: the form opens on the primary', async () => {
   const it = phone(home({ orderAddress: 'הרצל 5, חיפה', orderPrice: 100 }));
+  it.docs[priv('c1')].orderHouse = true;
   assert.equal(await it.setPrimaryAddress('c'), true);
-  assert.equal('orderAddress' in it.docs[priv('c1')], false);
+  assert.deepEqual(['orderAddress', 'orderHouse'].filter((k) => k in it.docs[priv('c1')]), []);
   assert.equal(it.docs[priv('c1')].orderPrice, 100, 'the price is not the address\'s');
   assert.equal(lines(await it.getOrderAddresses())[0], 'רקפת 27, חריש');
   const other = phone(home({ orderAddress: 'הרצל 5, חיפה' }));
@@ -135,7 +126,7 @@ test('another primary address, and a deleted one: the form opens on the primary'
   assert.equal(lines(await other.getOrderAddresses())[0], 'ביאליק 2, חולון');
 });
 
-test('a new home address in the profile forgets it; a new name does not', () => {
+test('a new home address in the profile takes its place; a new name does not', () => {
   const save = (data, role = 'client') => {
     const it = phone(home({ orderAddress: 'הרצל 5, חיפה' }));
     const batch = it.firestore.writeBatch();
@@ -143,8 +134,19 @@ test('a new home address in the profile forgets it; a new name does not', () => 
     batch.commit();
     return it.docs[priv('c1')].orderAddress;
   };
-  assert.equal(save({ street: 'סוקולוב 9', city: 'רמת גן', address: 'סוקולוב 9, רמת גן' }), undefined);
+  assert.equal(save({ street: 'סוקולוב 9', city: 'רמת גן', address: 'סוקולוב 9, רמת גן' }), 'סוקולוב 9, רמת גן');
+  assert.equal(save({ city: 'רמת גן', address: 'רמת גן' }), undefined, 'a town with no street is not an address');
   assert.equal(save({ isPrivateHouse: true }), undefined);
   assert.equal(save({ name: 'יוסי כהן', phone: '0501234567' }), 'הרצל 5, חיפה');
   assert.equal(save({ city: 'רמת גן' }, 'cleaner'), 'הרצל 5, חיפה');
+});
+
+test('moved home, saved in the profile: the next order opens on the new one, before the old primary', async () => {
+  const it = phone(home({ orderAddress: 'הרצל 5, חיפה', orderHouse: true }));
+  const batch = it.firestore.writeBatch();
+  it.batchProfile(batch, 'c1', { street: 'סוקולוב 9', city: 'רמת גן', address: 'סוקולוב 9, רמת גן' }, 'client', 'update');
+  await batch.commit();
+  await it.upsertAddress('סוקולוב 9, רמת גן');   // as the profile does after it
+  assert.equal('orderHouse' in it.docs[priv('c1')], false);
+  assert.equal(lines(await it.getOrderAddresses())[0], 'סוקולוב 9, רמת גן');
 });

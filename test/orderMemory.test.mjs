@@ -7,8 +7,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  FIRST_ORDER_PRICE, ORDER_PRICES, addressesForOrder, changesHome, formPrice, houseAt, orderAddressOf, orderPriceOf, orderToKeep, priceChips,
+  FIRST_ORDER_PRICE, FIRST_ORDER_SERVICE, ORDER_PRICES, addressesForOrder, changedInEdit, changesHome, formPrice, formServices, homeForOrder, houseAt,
+  orderAddressOf, orderHouseAt, orderPriceOf, orderServicesOf, orderToKeep, priceChips, repeatAddress, repeatServices, repeatStart, sameHourNext,
 } from '../.tsbuild/orderMemory.mjs';
+import { ROOMS_SERVICE } from '../.tsbuild/rooms.mjs';
 import { usualPrice, usualPriceFor, usualPriceLine } from '../.tsbuild/usualPrice.mjs';
 import { urgentPushQuiet, urgentRingsInMorning } from '../.tsbuild/urgentRequest.mjs';
 import { existsSync } from 'node:fs';
@@ -64,6 +66,50 @@ test('private house or flat: what the address says, before what the profile says
   for (const none of [null, undefined, {}]) assert.equal(houseAt(none, 'x'), undefined);
 });
 
+test('house or flat is remembered with the address it was said of, and with no other', () => {
+  const p = { orderAddress: 'הרצל 5, חיפה', orderHouse: false };
+  assert.equal(orderHouseAt('הרצל 5, חיפה', p), false);
+  assert.equal(orderHouseAt(' הרצל 5, חיפה ', { ...p, orderHouse: true }), true);
+  assert.equal(orderHouseAt('ביאליק 2, חולון', p), undefined);
+  for (const bad of [null, undefined, {}, { orderHouse: true }, { orderAddress: 'הרצל 5, חיפה' }, { ...p, orderHouse: null }, { ...p, orderHouse: 'yes' }]) assert.equal(orderHouseAt('הרצל 5, חיפה', bad), undefined);
+  assert.equal(orderHouseAt('', { orderHouse: true }), undefined, 'no address is no address\'s answer');
+});
+
+test('a new home is what the next order opens on; a town with no number is not an address', () => {
+  assert.equal(homeForOrder({ address: ' סוקולוב 9, רמת גן, קומה 2 ' }), 'סוקולוב 9, רמת גן, קומה 2');
+  for (const none of [{}, { address: 'רמת גן' }, { address: '' }, { address: 7 }, { address: `${'א'.repeat(300)}1` }, { city: 'חיפה', floor: '3' }]) assert.equal(homeForOrder(none), '');
+});
+
+// ── The kinds of cleaning ────────────────────────────────────────────────────
+
+const REGULAR = 'ניקיון רגיל', GLASS = 'חלונות', CAR = 'שטיפת רכב', PASSOVER = 'ניקוי לפסח';
+const KINDS = [REGULAR, PASSOVER, GLASS, CAR];
+
+test('the kinds he sent last: one or several, and only kinds there are', () => {
+  assert.deepEqual(orderServicesOf({ orderServices: [GLASS] }, KINDS), [GLASS]);
+  assert.deepEqual(orderServicesOf({ orderServices: [CAR, REGULAR, CAR] }, KINDS), [REGULAR, CAR], 'each once, in the list\'s order');
+  assert.deepEqual(orderServicesOf({ orderServices: ['שטיחים ישנים', 7, null, GLASS] }, KINDS), [GLASS], 'one that was taken off the list is left out');
+  for (const bad of [null, undefined, {}, { orderServices: GLASS }, { orderServices: {} }, { orderServices: [] }]) assert.deepEqual(orderServicesOf(bad, KINDS), []);
+});
+
+test('an order opens on the kinds of the last one; the first, on a regular cleaning', () => {
+  assert.equal(FIRST_ORDER_SERVICE, REGULAR);
+  assert.equal(FIRST_ORDER_SERVICE, ROOMS_SERVICE, 'with it the number of rooms is asked');
+  assert.deepEqual(formServices(undefined, []), [REGULAR]);
+  assert.deepEqual(formServices(undefined, [GLASS, CAR]), [GLASS, CAR]);
+  assert.deepEqual(formServices([PASSOVER], [GLASS]), [PASSOVER], 'what he pressed now');
+  assert.deepEqual(formServices([], [GLASS]), [], 'he took the last one off: it does not come back by itself');
+  // One provider.
+  assert.deepEqual(formServices(undefined, [GLASS, CAR], [CAR, REGULAR]), [CAR], 'those of them she does');
+  assert.deepEqual(formServices(undefined, [GLASS], [CAR, REGULAR]), [REGULAR]);
+  assert.deepEqual(formServices(undefined, [GLASS], [CAR, PASSOVER]), [CAR], 'no regular cleaning: her first');
+  assert.deepEqual(formServices(undefined, [], [CAR, REGULAR]), [REGULAR]);
+  assert.deepEqual(formServices(undefined, [GLASS], []), [], 'she offers nothing');
+  const kept = [GLASS];
+  formServices(undefined, kept).push(CAR);
+  assert.deepEqual(kept, [GLASS], 'what is remembered is not the form\'s to change');
+});
+
 // ── The price ────────────────────────────────────────────────────────────────
 
 test('the price he offered last is chosen again, and only one of the amounts', () => {
@@ -85,14 +131,110 @@ test('the amounts to choose from: 60 to 150, and an older order\'s own beside th
 });
 
 test('what is kept of an order that was sent: only what is new, and only what can be read back', () => {
-  assert.deepEqual(orderToKeep({ address: 'הרצל 5, חיפה', price: 90 }, {}), { orderAddress: 'הרצל 5, חיפה', orderPrice: 90 });
-  assert.deepEqual(orderToKeep({ address: 'הרצל 5, חיפה' }, null), { orderAddress: 'הרצל 5, חיפה' }, 'a booking of one provider asks for no price');
-  assert.deepEqual(orderToKeep({ address: 'הרצל 5, חיפה', price: 90 }, { orderAddress: 'הרצל 5, חיפה', orderPrice: 90 }), {});
-  assert.deepEqual(orderToKeep({ address: 'הרצל 5, חיפה', price: 100 }, { orderAddress: 'הרצל 5, חיפה', orderPrice: 90 }), { orderPrice: 100 });
-  assert.deepEqual(orderToKeep({ address: '', price: 85 }, { orderPrice: 90 }), {}, 'not a price of the list, and no address');
-  assert.deepEqual(orderToKeep({ address: 'א'.repeat(301) }, {}), {});
-  assert.deepEqual(orderToKeep({}, undefined), {});
+  const keep = (sent, was) => orderToKeep(sent, was, KINDS);
+  assert.deepEqual(keep({ address: 'הרצל 5, חיפה', price: 90 }, {}), { orderAddress: 'הרצל 5, חיפה', orderPrice: 90 });
+  assert.deepEqual(keep({ address: 'הרצל 5, חיפה' }, null), { orderAddress: 'הרצל 5, חיפה' }, 'a booking of one provider asks for no price');
+  assert.deepEqual(keep({ address: 'הרצל 5, חיפה', price: 90 }, { orderAddress: 'הרצל 5, חיפה', orderPrice: 90 }), {});
+  assert.deepEqual(keep({ address: 'הרצל 5, חיפה', price: 100 }, { orderAddress: 'הרצל 5, חיפה', orderPrice: 90 }), { orderPrice: 100 });
+  assert.deepEqual(keep({ address: '', price: 85 }, { orderPrice: 90 }), {}, 'not a price of the list, and no address');
+  assert.deepEqual(keep({ address: 'א'.repeat(301) }, {}), {});
+  assert.deepEqual(keep({}, undefined), {});
+  // The kinds, in the list's order: the same ones pressed the other way round are the same.
+  assert.deepEqual(keep({ services: [CAR, GLASS] }, {}), { orderServices: [GLASS, CAR] });
+  assert.deepEqual(keep({ services: [CAR, GLASS] }, { orderServices: [GLASS, CAR] }), {});
+  assert.deepEqual(keep({ services: [GLASS] }, { orderServices: [GLASS, CAR] }), { orderServices: [GLASS] });
+  assert.deepEqual(keep({ services: [] }, { orderServices: [GLASS] }), {}, 'an order with none is not sent; nothing is forgotten');
+  assert.deepEqual(keep({ services: ['משהו אחר'] }, {}), {});
 });
+
+test('house or flat is kept with the address, and never left over from another one', () => {
+  const keep = (sent, was) => orderToKeep(sent, was, KINDS);
+  const A = 'הרצל 5, חיפה', B = 'ביאליק 2, חולון';
+  assert.deepEqual(keep({ address: A, house: false }, {}), { orderAddress: A, orderHouse: false });
+  assert.deepEqual(keep({ address: A, house: false }, { orderAddress: A, orderHouse: false }), {});
+  assert.deepEqual(keep({ address: A, house: true }, { orderAddress: A, orderHouse: false }), { orderHouse: true });
+  assert.deepEqual(keep({ address: A }, { orderAddress: A, orderHouse: false }), {}, 'a form that does not ask takes nothing back');
+  assert.deepEqual(keep({ address: B }, { orderAddress: A, orderHouse: false }), { orderAddress: B, orderHouse: null });
+  assert.deepEqual(keep({ address: B, house: true }, { orderAddress: A, orderHouse: true }), { orderAddress: B });
+  assert.deepEqual(keep({ house: true }, { orderAddress: A }), {}, 'of no address');
+});
+
+test('of an order that was corrected, only what the correction changed is kept', () => {
+  const was = { address: 'הרצל 5, חיפה', house: false, price: 80, services: [REGULAR, GLASS] };
+  assert.deepEqual(changedInEdit({ ...was, services: [GLASS, REGULAR] }, was), {}, 'another hour, say: nothing of what is remembered');
+  assert.deepEqual(changedInEdit({ ...was, price: 100 }, was), { price: 100 });
+  assert.deepEqual(changedInEdit({ ...was, services: [GLASS] }, was), { services: [GLASS] });
+  assert.deepEqual(changedInEdit({ ...was, address: 'ביאליק 2, חולון' }, was), { address: 'ביאליק 2, חולון', house: false });
+  assert.deepEqual(changedInEdit({ ...was, house: true }, was), { address: 'הרצל 5, חיפה', house: true });
+});
+
+// ── Ordering again ───────────────────────────────────────────────────────────
+
+test('a repeat opens on the kinds of that booking, those that can still be ordered', () => {
+  assert.deepEqual(repeatServices([GLASS, REGULAR], [CAR], KINDS), [GLASS, REGULAR]);
+  assert.deepEqual(repeatServices([GLASS, REGULAR], [CAR], KINDS, [REGULAR, CAR]), [REGULAR], 'she stopped doing windows');
+  assert.deepEqual(repeatServices([GLASS], [CAR], KINDS, [REGULAR, CAR]), [CAR], 'none of them any more: as he ordered last');
+  assert.deepEqual(repeatServices([GLASS], [], KINDS, [REGULAR, CAR]), [REGULAR]);
+  assert.deepEqual(repeatServices(['ניקוי כללי'], [GLASS], KINDS), [REGULAR], 'by the name it was kept under once');
+  assert.deepEqual(repeatServices([], [GLASS], KINDS), [GLASS], 'the booking does not say');
+});
+
+test('a repeat opens on that booking\'s address, completed only by the same door', () => {
+  const at = (street, city, floor = '', apt = '', isPrivate = false) => ({ street, city, floor, apt, isPrivate });
+  // A booking of one provider asks for the floor and the flat too; the board does not.
+  const booking = (a) => /\d/.test(a.street) && !!a.city && (a.isPrivate || (!!a.floor && !!a.apt));
+  const board = (a) => /\d/.test(a.street) && !!a.city;
+  const home = at('הרצל 5', 'חיפה', '2', '7'), mother = at('ביאליק 2', 'חולון', '1', '3');
+  const own = at('סוקולוב 9', 'רמת גן', '4', '12');
+  assert.equal(repeatAddress(own, [home, mother], booking), own, 'whole: that one and nothing else');
+  assert.equal(repeatAddress(at('ביאליק 2', 'חולון'), [home, mother], booking), mother, 'from the board, with no floor: the same door, saved whole');
+  const short = at('סוקולוב 9', 'רמת גן');
+  assert.equal(repeatAddress(short, [home, mother], booking), short, 'never another door in place of one it names');
+  assert.equal(repeatAddress(short, [home, mother], board), short);
+  // Two flats of one building are two doors.
+  const above = at('ביאליק 2', 'חולון', '4', '14');
+  const building = at('ביאליק 2', 'חולון');
+  assert.equal(repeatAddress(building, [mother, above], booking), building, 'it is for him to say which');
+  assert.equal(repeatAddress(at('ביאליק 2', 'חולון', '4'), [mother, above], booking), above, 'the floor says which');
+  assert.equal(repeatAddress(building, [mother, { ...mother }], booking), mother, 'the same flat twice is one');
+  assert.equal(repeatAddress(at('ביאליק 2', 'בת ים'), [mother], booking).city, 'בת ים', 'the same street of another town is not it');
+  // No street known.
+  assert.equal(repeatAddress(at('', 'חולון'), [home, mother], booking), mother, 'of the same town first');
+  assert.equal(repeatAddress(at('', ''), [home, mother], booking), home, 'he ordered there last');
+  assert.equal(repeatAddress(at('חולון', ''), [home, mother], booking), mother, 'the town written as the street');
+  const town = at('', 'אילת');
+  assert.equal(repeatAddress(town, [home], booking), town, 'none saved there: the town stays, and the form asks');
+  // Nothing whole is saved.
+  const part = at('הרצל 5', 'חיפה');
+  assert.equal(repeatAddress(at('', ''), [part], booking), part);
+  assert.deepEqual(repeatAddress(at('', ''), [], booking), at('', ''));
+});
+
+test('a repeat opens on its own hour, while she works then and is free for all of it', () => {
+  const day = { min: 8, max: 17 };
+  const busy = [{ s: 12 * 60, e: 14 * 60 }];
+  assert.equal(repeatStart('10:00', day, busy, 2), 10);
+  assert.equal(repeatStart('10:30', day, busy, 2), null, 'its end runs into another cleaning');
+  assert.equal(repeatStart('10:30', day, busy, 1), 10.5);
+  assert.equal(repeatStart('14:00', day, busy, 2), 14, 'the moment the other one ends');
+  assert.equal(repeatStart('07:00', day, [], 2), null);
+  assert.equal(repeatStart('18:00', day, [], 2), null);
+  assert.equal(repeatStart('10:00', { ...day, allBusy: true }, [], 2), null);
+  for (const none of [undefined, null, '', 'בבוקר', 10]) assert.equal(repeatStart(none, day, [], 2), null);
+  assert.equal(repeatStart('10:00', null, [], 2), null, 'she does not work that day');
+});
+
+test('the same job again: at its own hour, today while it is half an hour ahead, else tomorrow', () => {
+  const at = (h, m = 0, d = 30) => new Date(2026, 11, d, h, m);
+  assert.deepEqual(sameHourNext('15:00', at(10), 7, 20), { ymd: '2026-12-30', h: 15 });
+  assert.deepEqual(sameHourNext('15:00', at(14, 30), 7, 20), { ymd: '2026-12-30', h: 15 });
+  assert.deepEqual(sameHourNext('15:00', at(14, 31), 7, 20), { ymd: '2026-12-31', h: 15 });
+  assert.deepEqual(sameHourNext('09:30', at(10, 0, 31), 7, 20), { ymd: '2027-01-01', h: 9.5 }, 'over the end of a year');
+  assert.equal(sameHourNext('21:00', at(10), 7, 20), null, 'an hour the board does not have');
+  assert.equal(sameHourNext('06:00', at(1), 7, 20), null);
+  assert.equal(sameHourNext(undefined, at(10), 7, 20), null);
+});
+
 
 // ── What is usual to pay ─────────────────────────────────────────────────────
 

@@ -1,19 +1,32 @@
+import { addressWhole, type AddressParts } from './addressLine';
+import { townNamed } from './cityNames';
+import { serviceNow } from './cleanerTraits';
+import { ROOMS_SERVICE } from './rooms';
+import { sameTown } from './townName';
+
 /**
  * What an order remembers of the one before it (30.12.2026, Ofek: "when a client
  * orders, what he presses on how many rooms, and the address, will already be
- * marked, to save him time and presses, unless he changes it").
+ * marked, to save him time and presses, unless he changes it"; and the same day,
+ * the kind of cleaning too, and in every way of ordering again).
  *
  * SHARED: byte-identical in the app (lib/orderMemory.ts) and on the website
- * (src/lib/orderMemory.ts). Pure, and imports nothing: each product reads and
- * writes the two fields in its own lib/homeRooms, beside the rooms.
+ * (src/lib/orderMemory.ts). Pure: each product reads and writes the fields in its
+ * own lib/homeRooms, beside the rooms.
  *
- * `orderAddress` and `orderPrice` are kept with the private half of the profile
- * (users/{uid}/private/profile), so both products and every device have them, and
- * nobody else reads them. The rooms are there too and have rules of their own
- * (lib/rooms homeRoomsOf); the way to pay stays on the device. An edit, a repeat
- * and "again" open on their own values and ask nothing here.
+ * They are kept with the private half of the profile (users/{uid}/private/profile),
+ * so both products and every device have them, and nobody else reads them. The rooms
+ * are there too and have rules of their own (lib/rooms homeRoomsOf); the way to pay
+ * stays on the device. An edit opens on its own values and asks nothing here. A
+ * repeat and "again" open on theirs, and ask only for what theirs did not have.
  */
-export interface OrderMemory { orderAddress?: unknown; orderPrice?: unknown }
+export interface OrderMemory {
+  orderAddress?: unknown;
+  /** House (true) or flat (false), as he said it for `orderAddress`. Read only with it. */
+  orderHouse?: unknown;
+  orderPrice?: unknown;
+  orderServices?: unknown;
+}
 
 const text = (x: unknown): string => (typeof x === 'string' ? x.trim() : '');
 
@@ -47,6 +60,16 @@ export function addressesForOrder<T extends string | SavedRow>(saved: readonly T
 }
 
 /**
+ * House or flat, as he said it when he ordered to this very address; undefined when
+ * he did not. The form for another date asks it, and its address is one line that
+ * says neither: at the next order it was asked again, and stood on "house".
+ */
+export function orderHouseAt(line: unknown, p: OrderMemory | null | undefined): boolean | undefined {
+  const last = orderAddressOf(p);
+  return last && text(line) === last && typeof p?.orderHouse === 'boolean' ? p.orderHouse : undefined;
+}
+
+/**
  * Is it a private house, for a form that asks only that (a job for another date)?
  * What the address itself says comes first: with the profile's answer first, a job
  * at his mother's flat went up as his own house. undefined: neither says.
@@ -66,10 +89,54 @@ const HOME_FIELDS = ['address', 'street', 'city', 'floor', 'apt', 'apartment', '
 /**
  * Does this save of a profile change the client's home? Then the address of his
  * last order is forgotten, and the next form opens on what he has just set. So
- * does marking another address as the primary (each product's saved addresses).
+ * does marking another address as the primary (each product's lib/privateProfile
+ * forgetOrderAddress).
  */
 export function changesHome(data: Record<string, unknown>, role: string | null | undefined): boolean {
   return role !== 'cleaner' && HOME_FIELDS.some((k) => k in data);
+}
+
+/**
+ * The home he has just saved, for his next order to open on; '' when it is a town with
+ * no street and number, which no form can be sent with. The line itself says whether
+ * it is a private house (lib/profileEdit clientAddressLine).
+ */
+export function homeForOrder(data: Record<string, unknown>): string {
+  const line = orderAddressOf({ orderAddress: data.address });
+  return /\d/.test(line) ? line : '';
+}
+
+// ── The kinds of cleaning ────────────────────────────────────────────────────
+
+/** The one chosen on a first order (Ofek, 30.12.2026): most orders are for it, and with it the number of rooms is asked. */
+export const FIRST_ORDER_SERVICE = ROOMS_SERVICE;
+
+/**
+ * What he sent last, one kind or several, or []. `known`: the kinds there are
+ * (lib/serviceDescriptions), in both products' own list. One taken off it since is
+ * left out, as is anything that is no kind at all.
+ */
+export function orderServicesOf(p: OrderMemory | null | undefined, known: readonly string[]): string[] {
+  const kept: readonly unknown[] = Array.isArray(p?.orderServices) ? p.orderServices : [];
+  return known.filter((k) => kept.includes(k));
+}
+
+/**
+ * The kinds a form stands on. `picked`: what was said in this form, [] when he took
+ * the last one off; undefined is nothing yet, and the remembered ones stand.
+ * `offered`: a booking of one provider, and what she does. Of the remembered, those
+ * she does; none of them, a regular cleaning if she does it, else her first.
+ */
+export function formServices(
+  picked: readonly string[] | undefined,
+  remembered: readonly string[],
+  offered?: readonly string[],
+): string[] {
+  if (picked) return [...picked];
+  if (!offered) return remembered.length ? [...remembered] : [FIRST_ORDER_SERVICE];
+  const hers = remembered.filter((k) => offered.includes(k));
+  if (hers.length) return hers;
+  return offered.includes(FIRST_ORDER_SERVICE) ? [FIRST_ORDER_SERVICE] : offered.slice(0, 1);
 }
 
 // ── The price an hour he offers ──────────────────────────────────────────────
@@ -100,17 +167,118 @@ export function priceChips(chosen: number): number[] {
   return chosen > 0 && !ORDER_PRICES.includes(chosen) ? [...ORDER_PRICES, chosen] : [...ORDER_PRICES];
 }
 
+// ── Ordering again ───────────────────────────────────────────────────────────
+// "Show that it is in repeat orders too" (Ofek, 30.12.2026). A repeat opens on what
+// that booking had. What it did not have, or what cannot be used any more, is filled
+// from what is remembered, and only then from a first order's own.
+
+/**
+ * The kinds a repeat opens on: that booking's, of those that can still be ordered
+ * (`offered`: what the provider does; without one, every kind there is); with none
+ * left, as in a new order.
+ */
+export function repeatServices(own: readonly string[], remembered: readonly string[], known: readonly string[], offered?: readonly string[]): string[] {
+  const still = [...new Set(own.map(serviceNow))].filter((k) => (offered ?? known).includes(k));
+  return still.length ? still : formServices(undefined, remembered, offered);
+}
+
+/**
+ * The address a repeat opens on. Whole, it is that booking's and nothing else.
+ * `whole`: has it all this form asks for? A booking of one provider asks for the
+ * floor and the flat too, the board for the street, its number and the town.
+ *
+ * `saved`: his saved ones, in the order an order form offers them. One that is not
+ * whole ("הרצל 5, חיפה", from the board) is completed only by the same door saved
+ * whole; two flats of that building are two doors, and it is for him to say which.
+ * With no street at all it is the first whole one of the same town, or of any town
+ * when the booking names none. Never another door in place of one the booking names:
+ * a repeat of his mother's flat, sent to his own home, is a provider at the wrong
+ * door. What is still missing, the form asks.
+ */
+export function repeatAddress(own: AddressParts, saved: readonly AddressParts[], whole: (a: AddressParts) => boolean): AddressParts {
+  if (whole(own)) return own;
+  const street = townNamed(own.street) ? '' : text(own.street);
+  const town = text(own.city) || (street ? '' : text(own.street));
+  const says = (x: unknown, y: unknown) => !text(x) || text(x) === text(y);
+  const fits = saved.filter((a) => whole(a) && says(street, a.street) && (!town || sameTown(a.city, town))
+    && says(own.floor, a.floor) && says(own.apt, a.apt));
+  if (street) return new Set(fits.map(addressWhole)).size === 1 ? fits[0] : own;
+  return fits[0] ?? (addressWhole(own) ? own : saved[0] ?? own);
+}
+
+/** "09:15" as the clocks of the forms count, in half hours (9.5); null when it is no hour. */
+function halfHour(startTime: unknown): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(text(startTime));
+  return m ? Math.round((Number(m[1]) + Number(m[2]) / 60) * 2) / 2 : null;
+}
+
+/**
+ * The hour a repeat opens on, on a day of hers: that booking's own, while she still
+ * works then and is free for the whole of it. null: the first free one, as always.
+ * `day`: her starts that day (lib/cleanerTraits bookableStarts); `busy` in minutes.
+ */
+export function repeatStart(
+  startTime: unknown,
+  day: { min: number; max: number; allBusy?: boolean } | null | undefined,
+  busy: readonly { s: number; e: number }[],
+  hours: number,
+): number | null {
+  const at = halfHour(startTime);
+  if (at === null || !day || day.allBusy || at < day.min || at > day.max) return null;
+  return busy.some((b) => at * 60 < b.e && (at + hours) * 60 > b.s) ? null : at;
+}
+
+/**
+ * The day and hour the same job goes to the board for again: its own hour, today
+ * while there is half an hour to it, else tomorrow. null: an hour the board does not
+ * have (`first` to `last`), an urgent one at 21:00, say. `now`: Israel's.
+ */
+export function sameHourNext(startTime: unknown, now: Date, first: number, last: number): { ymd: string; h: number } | null {
+  const h = halfHour(startTime);
+  if (h === null || h < first || h > last) return null;
+  const soonest = Math.ceil((now.getHours() * 60 + now.getMinutes() + 30) / 30) / 2;
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (h >= soonest ? 0 : 1));
+  return { ymd: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, h };
+}
+
 // ── What is kept of an order that was sent ───────────────────────────────────
 
-/** `address`: the whole line, as it goes to his saved addresses. `price`: only from the two forms that ask for one. */
-export interface OrderSent { address?: string; price?: number }
+/**
+ * `address`: the whole line, as it goes to his saved addresses. `house`: only where
+ * the form knows it, true or false. `price`: only from the two forms that ask for one.
+ */
+export interface OrderSent { address?: string; house?: boolean; price?: number; services?: readonly string[] }
+
+/**
+ * Of an order that was corrected, only what the correction changed: he chose that now.
+ * What it left alone may be older than his last order, and is not brought back over it.
+ */
+export function changedInEdit(now: OrderSent, was: OrderSent): OrderSent {
+  const kinds = (x: OrderSent) => [...(x.services ?? [])].sort().join();
+  return {
+    ...(text(now.address) !== text(was.address) || now.house !== was.house ? { address: now.address, house: now.house } : {}),
+    ...(now.price !== was.price ? { price: now.price } : {}),
+    ...(kinds(now) !== kinds(was) ? { services: now.services } : {}),
+  };
+}
+
+/** What is written: null takes off the answer that was another address's. */
+export interface OrderKept { orderAddress?: string; orderHouse?: boolean | null; orderPrice?: number; orderServices?: string[] }
 
 /** The fields to write, given what is remembered now. Empty: nothing changed, and nothing is written. */
-export function orderToKeep(sent: OrderSent, was: OrderMemory | null | undefined): { orderAddress?: string; orderPrice?: number } {
+export function orderToKeep(sent: OrderSent, was: OrderMemory | null | undefined, known: readonly string[]): OrderKept {
   const orderAddress = orderAddressOf({ orderAddress: sent.address });
   const orderPrice = orderPriceOf({ orderPrice: sent.price });
+  const orderServices = orderServicesOf({ orderServices: sent.services }, known);
+  const moved = !!orderAddress && orderAddress !== orderAddressOf(was);
+  const said = orderAddress && typeof sent.house === 'boolean' ? sent.house : undefined;
+  const kept = typeof was?.orderHouse === 'boolean' ? was.orderHouse : undefined;
   return {
-    ...(orderAddress && orderAddress !== orderAddressOf(was) ? { orderAddress } : {}),
+    ...(moved ? { orderAddress } : {}),
+    ...(said !== undefined && said !== kept ? { orderHouse: said } : {}),
+    ...(moved && said === undefined && kept !== undefined ? { orderHouse: null } : {}),
     ...(orderPrice !== null && orderPrice !== orderPriceOf(was) ? { orderPrice } : {}),
+    // In the list's own order on both sides, so the same kinds are the same.
+    ...(orderServices.length && orderServices.join() !== orderServicesOf(was, known).join() ? { orderServices } : {}),
   };
 }

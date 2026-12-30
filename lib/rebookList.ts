@@ -5,7 +5,9 @@
  * rebookableBookings has something in it, once the bookings have loaded
  * (app/home.tsx, hasRebookable) — not on hasBookedACleaner.
  */
+import { addressGap, addressParts, addressWhole, type AddressParts } from './addressLine';
 import { bookingOrigin } from './bookingOrigin';
+import { repeatAddress } from './orderMemory';
 import { seriesIdOf } from './recurringSeries';
 import { sameTown } from './townName';
 import { israelNow } from './urgentRequest';
@@ -84,6 +86,8 @@ function localYmd(d = israelNow()): string {
 
 type BookedAddress = {
   address?: string; addrCity?: string; addrStreet?: string; addrFloor?: string; addrApt?: string; addrPrivate?: boolean;
+  /** Of a job from the board. */
+  isPrivateHouse?: boolean;
 };
 
 /**
@@ -100,7 +104,9 @@ type BookedAddress = {
  * in it, and never guessed from the last comma, which is as often a flat number.
  */
 export function prefillFromBooking(b: BookedAddress) {
-  const isPrivate = !!b.addrPrivate;
+  // A job from the board says house or flat in a field of its own: a house came back
+  // as a flat, asking for its floor (30.12.2026).
+  const isPrivate = !!(b.addrPrivate ?? b.isPrivateHouse);
   if (b.addrStreet) {
     // A saved address of one line keeps its town inside the street
     // ("הרצל 5, תל אביב") with the form's town empty, and the booking's
@@ -120,4 +126,35 @@ export function prefillFromBooking(b: BookedAddress) {
     street: endsInCity ? parts.slice(0, -1).join(', ') : full,
     floor: '', apt: '', isPrivate,
   };
+}
+
+/** A saved address as it is kept: with its fields, or the whole line in `street` (lib/savedAddresses normalise). */
+type SavedRow = { address: string; street: string; city: string; floor: string; apt: string; isPrivate: boolean };
+
+/** …as the form's fields, a line read into them, to tell one door from another. */
+export function rowParts(a: SavedRow, known: Record<string, unknown>): AddressParts {
+  if (a.city) return { street: a.street, city: a.city, floor: a.floor, apt: a.apt, isPrivate: a.isPrivate };
+  const p = addressParts(a.address || a.street, known);
+  return { ...p, floor: p.floor || a.floor, apt: p.apt || a.apt, isPrivate: p.isPrivate || (a.isPrivate && !p.floor && !p.apt) };
+}
+
+/**
+ * The address a repeated booking opens on, and what it did not have filled in from his
+ * saved ones (lib/orderMemory repeatAddress, 30.12.2026): a job from the board says no
+ * floor and no flat, and an urgent one that was never taken may have no address at all.
+ * One that is whole is that booking's, word for word. As the website's BookingModal.
+ */
+export function repeatPlace(b: BookedAddress, saved: readonly SavedRow[], known: Record<string, unknown>): AddressParts {
+  const was = prefillFromBooking(b);
+  const whole = (a: AddressParts) => !addressGap(a, known);
+  if (whole(was)) return was;
+  if (!was.street) {
+    // Only a town: `addrCity`, and on an older booking the provider's own.
+    return repeatAddress({ street: '', city: '', floor: '', apt: '', isPrivate: was.isPrivate }, saved.map((a) => rowParts(a, known)), whole);
+  }
+  const read = addressParts(addressWhole(was), known);
+  const own = { ...read, floor: read.floor || was.floor, apt: read.apt || was.apt, isPrivate: read.isPrivate || was.isPrivate };
+  const found = repeatAddress(own, saved.map((a) => rowParts(a, known)), whole);
+  // Nothing that completes it: as it was, for him to fill in the rest.
+  return found === own ? was : found;
 }

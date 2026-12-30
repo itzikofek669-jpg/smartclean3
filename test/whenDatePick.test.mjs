@@ -53,8 +53,8 @@ test('the rooms and the hours: a form keeps what was pressed in it, and every re
   // `undefined` is "nothing said yet": the rooms pressed last are lit, with their
   // hours. A reset to `null` or to 2 would say "none" or "two hours" instead.
   const said = {
-    setPickedRooms: ['undefined', 'r', 'roomsOf(prebookData.rooms) ?? undefined'],
-    setPickedHours: null, setUrgentRooms: ['undefined', 'r', 'roomsOf(sent?.rooms)'], setUrgentHours: null,
+    setPickedRooms: ['undefined', 'r'],
+    setPickedHours: null, setUrgentRooms: ['undefined', 'r', 'roomsOf(sent?.rooms) ?? (edit ? null : undefined)'], setUrgentHours: null,
   };
   for (const [set, allowed] of Object.entries(said)) {
     const calls = [...home.matchAll(new RegExp(`\\b${set}\\(((?:[^()]|\\([^()]*\\))*)\\)`, 'g'))].map((m) => m[1].trim());
@@ -65,8 +65,8 @@ test('the rooms and the hours: a form keeps what was pressed in it, and every re
     }
   }
   // After the send, the close, the cancel of a waiting request and "found".
-  assert.equal(home.split('setPickedHours(undefined); setPickedRooms(undefined); setRoomsFrom(null);').length - 1, 2);
-  assert.match(home, /const resetUrgentChoices = \(\) => \{ setUrgentServiceTypes\(\[\]\); setUrgentMaxPrice\(80\); setUrgentRooms\(undefined\); \};/);
+  assert.equal(home.split('setPickedHours(undefined); setPickedRooms(undefined);').length - 1, 2);
+  assert.match(home, /const resetUrgentChoices = \(\) => \{ setUrgentServiceTypes\(undefined\); setUrgentMaxPrice\(undefined\); setUrgentRooms\(undefined\); setUrgentAddress\(undefined\); \};/);
   assert.match(home, /setUrgentHours\(undefined\); setUrgentRooms\(undefined\);/);
   // The "when" card as well, once what was chosen on it has gone out.
   assert.match(home, /setWhenPick\(null\); setWhenLen\(null\);\n/);

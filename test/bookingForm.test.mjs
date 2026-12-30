@@ -217,18 +217,19 @@ test('an edit that was saved after "no connection": pressed again it is saved, a
 
 // ── The saved address, and the recording's seconds ──────────────────────────
 
-test('a saved address with no floor opens its fields and the note as it is filled in', () => {
+test('a saved address with no floor opens its fields and the note as it is chosen', () => {
   const fill = (a) => {
     const set = {};
     const env = { addressGap, CITY_COORDS };
-    for (const k of ['AddrShort', 'SelectedAddrId', 'AddrLine', 'AddrCity', 'AddrStreet', 'AddrFloor', 'AddrApt', 'AddrPrivate']) env[`set${k}`] = (v) => { set[k] = v; };
-    const short = run(`${cut(home, 'const fillFromSaved = (a: SavedAddress): boolean => {', '\n  };\n', 'the fill')} return fillFromSaved(a);`, { ...env, a });
-    return [short, set.AddrShort, set.AddrStreet];
+    for (const k of ['AddrShort', 'SelectedAddrId', 'AddrLine', 'TypedAddr']) env[`set${k}`] = (v) => { set[k] = v; };
+    const src = `${cut(home, 'const fieldsOf = (', ' });\n', 'its fields')} ${cut(home, 'const fillFromSaved = (a: OrderAddress) => {', '\n  };\n', 'the fill')} fillFromSaved(a);`;
+    run(src, { ...env, a });
+    return [set.AddrShort, set.TypedAddr.street, set.SelectedAddrId];
   };
-  assert.deepEqual(fill({ id: 'a', city: 'חיפה', street: 'הרצל 5' }), [true, true, 'הרצל 5']);
-  assert.deepEqual(fill({ id: 'a', city: 'חיפה', street: 'הרצל 5', floor: '2', apt: 'ב' }), [false, false, 'הרצל 5']);
-  assert.deepEqual(fill({ id: 'a', city: 'חיפה', street: 'הרצל 5', isPrivate: true }), [false, false, 'הרצל 5']);
-  assert.match(home, /if \(primary\) setAddrEditMode\(fillFromSaved\(primary\)\);/);
+  assert.deepEqual(fill({ id: 'a', city: 'חיפה', street: 'הרצל 5' }), [true, 'הרצל 5', 'a']);
+  assert.deepEqual(fill({ id: 'a', city: 'חיפה', street: 'הרצל 5', floor: '2', apt: 'ב' }), [false, 'הרצל 5', 'a']);
+  assert.deepEqual(fill({ id: 'a', city: 'חיפה', street: 'הרצל 5', isPrivate: true }), [false, 'הרצל 5', 'a']);
+  assert.deepEqual(fill({ id: 'a', address: 'הרצל 5, חיפה, קומה 2, דירה 4' }), [false, 'הרצל 5, חיפה, קומה 2, דירה 4', 'a'], 'an old one is one line');
   // "ב" can be typed as a flat.
   const fields = home.slice(home.indexOf('placeholder={t.floorPh}'), home.indexOf('placeholder={t.floorPh}') + 900);
   assert.doesNotMatch(fields, /keyboardType/);
@@ -256,12 +257,12 @@ test('nobody took it, and another hour is chosen: the form is as it was sent', a
     const form = {};
     const env = {
       urgentOpen: true, urgentWaiting: false, urgentFoundName: '', urgentAgainRef: { current: again }, lastUrgentRef: { current: last }, urgentPresetRef: { current: preset },
-      getSavedAddresses: async () => [{ address: 'הראשית 1, חיפה', isPrimary: true }], SecureStore: { getItemAsync: async () => 'cash' },
-      setUrgentFoundName: () => {}, setUrgentSavedAddresses: () => {}, FORM_HOURS: 2, roomsOf, jobPhotosOf: (x) => x ?? [],
-      urgentTimeDefaults: () => { form.Hours = undefined; form.Rooms = undefined; form.Hour = 8; }, useEffect: (fn) => fn(),
+      SecureStore: { getItemAsync: async () => 'cash' },
+      setUrgentFoundName: () => {}, FORM_HOURS: 2, roomsOf, jobPhotosOf: (x) => x ?? [],
+      urgentTimeDefaults: () => { form.Hours = undefined; form.Rooms = undefined; form.Hour = 8; }, resetUrgentChoices: () => {}, useEffect: (fn) => fn(),
     };
     for (const k of ['Hours', 'ServiceTypes', 'Rooms', 'Payment', 'MaxPrice', 'Address', 'Photos', 'Notes', 'Date', 'Hour']) env[`setUrgent${k}`] = (v) => { form[k] = v; };
-    const src = `${cut(home, 'const fillUrgentForm = (sent: any, address: string) => {', '\n  };\n', 'the fill')}\n${cut(home, 'useEffect(() => {\n    if (!urgentOpen) return;\n    // נלקחה', '\n  }, [urgentOpen]);', 'the opening')}`;
+    const src = `${cut(home, 'const fillUrgentForm = (sent: any, address: string, edit = false) => {', '\n  };\n', 'the fill')}\n${cut(home, 'useEffect(() => {\n    if (!urgentOpen) return;\n    // נלקחה', '\n  }, [urgentOpen]);', 'the opening')}`;
     run(src, env);
     await soon();
     return { form, again: env.urgentAgainRef.current };
@@ -269,9 +270,9 @@ test('nobody took it, and another hour is chosen: the form is as it was sent', a
   const { form, again } = await openForm({ again: true, last: { id: 'u1', sent, address: 'הרצל 5, חיפה' } });
   assert.deepEqual(form, { Hours: 4, Rooms: ROOMS[1], Hour: 15, Date: 'tomorrow', ServiceTypes: ['חלונות', 'שטיפת רכב'], Payment: 'bit', MaxPrice: 120, Address: 'הרצל 5, חיפה', Photos: ['p'], Notes: 'כלב' });
   assert.equal(again, false, 'once');
-  // Any other opening starts as it always did.
+  // Any other opening has nothing said in it: it stands on what is remembered (test/urgentEdit.test.mjs).
   const plain = (await openForm({ again: false, last: { id: 'u1', sent, address: 'הרצל 5, חיפה' } })).form;
-  assert.deepEqual([plain.Address, plain.Payment, plain.ServiceTypes], ['הראשית 1, חיפה', 'cash', undefined]);
+  assert.deepEqual([plain.Address, plain.Payment, plain.ServiceTypes], [undefined, 'cash', undefined]);
   // The button of the note asks for it.
   const note = home.slice(home.indexOf("trNow('urgentNobody')"), home.indexOf("trNow('urgentPickHour')"));
   assert.match(note, /urgentAgainRef\.current = true;/);

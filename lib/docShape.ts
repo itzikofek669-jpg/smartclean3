@@ -456,7 +456,9 @@ export function shapePrivateProfile(raw: unknown): Doc {
  * not valid as a React child"; verify, 21.12.2026). The public half as every
  * other profile is read (shapeCleaner); the private half's own keys as
  * shapePrivateProfile gives them; any other key of the private half (the
- * translation switch, say) only as plain text, a number or a yes/no.
+ * translation switch, say) only as plain text, a number or a yes/no. And the kinds
+ * of cleaning of a client's last order (lib/orderMemory, 30.12.2026), a list: left
+ * out as any other list was, no form of the website could open on them.
  */
 export function shapeOwnProfile(pub: unknown, priv: unknown): Doc {
   const own: readonly string[] = [...PRIVATE_TEXT, 'name', 'lat', 'lng', 'age', 'addresses', 'savedAddresses', 'idPhotoB64'];
@@ -465,6 +467,7 @@ export function shapeOwnProfile(pub: unknown, priv: unknown): Doc {
     for (const [k, v] of Object.entries(priv)) {
       if (own.includes(k)) continue;
       if (typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))) rest[k] = v;
+      else if (k === 'orderServices' && Array.isArray(v)) rest[k] = v.filter((x) => typeof x === 'string');
     }
   }
   return { ...withWholeName(shapeCleaner(isPlain(pub) ? pub : {}), priv), ...rest, ...shapePrivateProfile(priv) };

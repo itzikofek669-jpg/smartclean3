@@ -497,7 +497,7 @@ function sending({ wait = 15, insteadOf = [], reqs = {}, line = () => {}, starts
     setBookedDetails: set('details'), setSending: set('sending'), setShowWaiting: set('waiting'), setSaving: set('saving'), setPendingBookingId: set('id'), setShowSuccess: set('success'),
     auth: { currentUser: { uid: 'c1' } }, db: {}, getDoc: async () => ({ data: () => ({ name: 'דנה' }) }), doc: (_d, ...p) => (p.length ? { path: p.join('/'), id: p[1] } : { path: 'bookings/b1', id: 'b1' }), collection: () => 'c', addDoc: async () => {}, setDoc: async () => {},
     writeBatch: () => ({ set: (_r, x) => { log.set = [...(log.set ?? []), x]; }, commit: () => server }), awaitingState: () => 'pending', roomsField: () => ({}), ownPhone: async () => '', markHasBooked: () => {}, setAnnouncedBooking: () => {},
-    onBookingCreated: (id, b) => { if (b) log.created.push(b.id); }, onSnapshot: () => { log.listening++; return () => {}; }, notify: async (e) => { log.notified.push(e.event); }, askToRemind: async () => {},
+    rememberOrder: (o) => { log.remembered = [...(log.remembered ?? []), o]; }, onBookingCreated: (id, b) => { if (b) log.created.push(b.id); }, onSnapshot: () => { log.listening++; return () => {}; }, notify: async (e) => { log.notified.push(e.event); }, askToRemind: async () => {},
     logError: () => {}, Alert: { alert: (_t, m) => log.alerts.push(m) },
   };
   const done = run(`return (async () => { ${cut(home, 'const cleanerUid = cleaner.uid || cleaner.id;\n    const stH', "t.bookingCreateError ?? 'שגיאה ביצירת ההזמנה — נסה שוב');\n    }", 'the send')} })();`, env);
@@ -510,7 +510,7 @@ test('run: no reception — "sending", then that it has not left; "sent" only on
   assert.deepEqual([s.log.waiting, s.log.sending, s.log.id], [true, 'sending', undefined]);
   await new Promise((r) => setTimeout(r, 40));
   assert.deepEqual([s.log.sending, s.env.unsentRef.current, s.env.bookingLock.current], ['slow', 'slow', true], 'and the form stays shut: a second press is a second booking');
-  assert.deepEqual([s.log.notified, s.log.created], [[], []]);
+  assert.deepEqual([s.log.notified, s.log.created, s.log.remembered], [[], [], undefined], 'nor is it what the next order opens on');
   // Kept on the phone while it waits: the app closed now, he is told at the next opening.
   assert.deepEqual(s.log.kept, [{ uid: 'c1', path: 'bookings', id: 'b1', name: 'שרה', date: '2027-01-05', time: '10:00' }]);
   s.ok();
@@ -518,6 +518,7 @@ test('run: no reception — "sending", then that it has not left; "sent" only on
   assert.deepEqual(s.log.kept, []);
   assert.deepEqual([s.log.sending, s.log.id, s.log.saving, s.env.unsentRef.current, s.env.bookingLock.current], ['', 'b1', false, '', false]);
   assert.deepEqual([s.log.created, s.log.notified, s.log.listening], [['b1'], ['new_booking'], 1]);
+  assert.deepEqual(s.log.remembered, [{ address: 'הרצל 5, חריש', house: true, services: ['a'] }]);
   assert.deepEqual(s.log.alerts, []);
 });
 
@@ -539,7 +540,7 @@ test('run: refused — back to the form with what was filled; and an answer that
   await s.done;
   assert.deepEqual([s.log.waiting, s.log.sending, s.log.details, s.env.bookingLock.current], [false, '', null, false]);
   assert.equal(s.log.alerts.length, 1);
-  assert.deepEqual(s.log.kept, [], 'he is in front of it and was told');
+  assert.deepEqual([s.log.kept, s.log.remembered], [[], undefined], 'he is in front of it and was told');
   const closed = sending();
   await later();
   closed.env.sendRun.current++;   // the window was closed (handleClose)
@@ -610,23 +611,12 @@ test('the form of a job for the board says what it comes to, and that a regular 
 });
 
 test('booking again a service she no longer offers: it is named, another is chosen, and no price is blamed on her', () => {
-  const types = cut(home, 'const bookedTypes = (', ': []);\n', 'the two rules');
-  const { bookedTypes, firstType } = run(`${types} return { bookedTypes, firstType };`, {});
+  const bookedTypes = run(`${cut(home, 'const bookedTypes = (', ';\n', 'the kinds of a booking')} return bookedTypes;`, {});
   assert.deepEqual(bookedTypes({ serviceTypes: ['חלונות'], serviceType: 'x' }), ['חלונות']);
   assert.deepEqual(bookedTypes({ serviceType: 'חלונות + ניקיון רגיל' }), ['חלונות', 'ניקיון רגיל'], 'an older one has the line alone');
   assert.deepEqual([bookedTypes({}), bookedTypes(null)], [[], []]);
-  assert.deepEqual([firstType(['חלונות', 'ניקיון רגיל']), firstType(['חלונות', 'ספות']), firstType([])], [['ניקיון רגיל'], ['חלונות'], []]);
-  // What the form opens with: whatever is still offered, or as a new booking opens.
-  const opens = (prebookData, offered) => {
-    const chosen = [];
-    run(`${cut(home, 'useEffect(() => {\n    if (!prebookData) return;', '[prebookData, cleaner?.types]);', 'the choice')}`, {
-      useEffect: (go) => go(), prebookData, cleaner: { types: offered }, bookedTypes, firstType, setServiceTypes: (x) => chosen.push(x), setPickedHours: () => {},
-    });
-    return chosen[0];
-  };
-  assert.deepEqual(opens({ serviceType: 'חלונות + ספות' }, ['ספות', 'ניקיון רגיל']), ['ספות']);
-  assert.deepEqual(opens({ serviceType: 'חלונות' }, ['ספות', 'ניקיון רגיל']), ['ניקיון רגיל']);
-  assert.match(home, /const goneSince = prebookData && Array\.isArray\(cleaner\?\.types\) \? bookedTypes\(prebookData\)\.filter\(tp => !cleaner\.types\.includes\(tp\)\) : \[\];/);
+  // What the form opens with is in test/orderForms.test.mjs.
+  assert.match(home, /const goneSince = prebookData && Array\.isArray\(cleaner\?\.types\) \? bookedTypes\(prebookData\)\.filter\(tp => !cleaner\.types\.includes\(serviceNow\(tp\)\)\) : \[\];/);
   assert.deepEqual(piece('goneSince.length > 0 && (', '\n                )', { goneSince: ['חלונות', 'ספות'] }), [heNow('rebookServiceChanged', { svc: ['חלונות', 'ספות'].map((x) => stripEmoji(tHe.types[x] || x)).join(' + ') })]);
   assert.deepEqual(piece('goneSince.length > 0 && (', '\n                )', { goneSince: [] }), []);
   assert.deepEqual(piece("noService && <T style={{ fontSize: 13", '</T>', { noService: true }), [tHe.pickServiceHint]);

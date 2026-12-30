@@ -22,7 +22,7 @@ import { deleteField, doc, getDoc, writeBatch } from 'firebase/firestore';
 import * as SecureStore from 'expo-secure-store';
 import { auth, db } from './firebase';
 import { logError } from './logError';
-import { addressesForOrder, orderAddressOf } from './orderMemory';
+import { addressesForOrder, homeForOrder, orderAddressOf, orderHouseAt, type OrderMemory } from './orderMemory';
 import { forgetOrderAddress, privateProfileRef } from './privateProfile';
 import { reconcile } from './profileFields';
 import { within } from './within';
@@ -119,8 +119,11 @@ async function readStrict(uid: string): Promise<SavedAddress[]> {
   return (await readWithLast(uid)).list;
 }
 
-/** …and the address of his last order (lib/orderMemory), of the same read: '' when there is none. */
-async function readWithLast(uid: string): Promise<{ list: SavedAddress[]; last: string }> {
+interface Read { list: SavedAddress[]; last: OrderMemory; home: { line: string; house: boolean } }
+const NO_HOME = { line: '', house: false };
+
+/** …and what is remembered of his last order (lib/orderMemory), and his home as the profile has it, of the same read. */
+async function readWithLast(uid: string): Promise<Read> {
   // The private half first; the public document only for an account whose
   // addresses have not moved yet.
   const [privSnap, pubSnap] = await Promise.all([
@@ -131,7 +134,9 @@ async function readWithLast(uid: string): Promise<{ list: SavedAddress[]; last: 
   if ([privSnap, pubSnap].some((s) => !s.exists() && s.metadata.fromCache)) throw new AddressesUnreadError();
   const priv = privSnap.data() as any;
   const pub = pubSnap.data() as any;
-  const last = orderAddressOf(priv);
+  const last: OrderMemory = priv ?? {};
+  const own = priv?.address ? priv : pub;
+  const home = { line: homeForOrder({ address: own?.address }), house: (own?.isPrivate ?? own?.isPrivateHouse) === true };
   // Merged, not one or the other: an older build may have saved an address
   // to the public copy since the move, and persist() below deletes it.
   const data = {
@@ -153,7 +158,7 @@ async function readWithLast(uid: string): Promise<{ list: SavedAddress[]; last: 
     // A stable id from the address itself: delete and "set as primary" look
     // an entry up by id after reading the list again, and an id made new on
     // every read matched nothing (review 22.11.2026).
-    return { last, list: withOnePrimary([...list, ...extra.map((a, i) => normalise({ address: a, id: `flat_${a}` }, i))].slice(0, MAX_ADDRESSES)) };
+    return { last, home, list: withOnePrimary([...list, ...extra.map((a, i) => normalise({ address: a, id: `flat_${a}` }, i))].slice(0, MAX_ADDRESSES)) };
   }
 
   // Nothing structured yet. The web has been writing plain strings to
@@ -165,7 +170,7 @@ async function readWithLast(uid: string): Promise<{ list: SavedAddress[]; last: 
           .slice(0, MAX_ADDRESSES),
   );
   if (deduped.length) await persist(uid, deduped);
-  return { last, list: deduped };
+  return { last, home, list: deduped };
 }
 
 /** The list for a screen. */
@@ -173,19 +178,34 @@ export async function getSavedAddresses(): Promise<SavedAddress[]> {
   return (await forScreen()).list;
 }
 
+/** `house`: house or flat, as he said it when he ordered there last; undefined when he did not. */
+export type OrderAddress = SavedAddress & { house?: boolean };
+
 /**
  * …and for an order form, which opens on the first of them: the one ordered to last
  * while it is still saved, then the primary, then the last ones used (lib/orderMemory,
  * 30.12.2026). As the website's savedAddresses.
+ *
+ * The form for another date asks house or flat, and saves one line that does not say:
+ * a house of his came to the booking form as a flat, asking for its floor. A row that
+ * says which flat is one, whatever was said.
+ *
+ * With none saved yet, his home from the profile, as on the website: whoever signed up
+ * there and orders here opened on an empty address. Shown only; it is saved with the order.
+ * And his home is a house where the profile says so, as there.
  */
-export async function getOrderAddresses(): Promise<SavedAddress[]> {
-  const { list, last } = await forScreen();
-  return addressesForOrder(list, last);
+export async function getOrderAddresses(): Promise<OrderAddress[]> {
+  const { list, last, home } = await forScreen();
+  const rows = list.length || !home.line ? list : [normalise({ address: home.line, id: 'home', isPrimary: true }, 0)];
+  return addressesForOrder(rows, orderAddressOf(last)).map((a) => {
+    const house = orderHouseAt(a.address, last) ?? (home.house && a.address === home.line && !a.floor && !a.apt ? true : undefined);
+    return house === undefined ? a : { ...a, house, isPrivate: house && !a.floor && !a.apt };
+  });
 }
 
-async function forScreen(): Promise<{ list: SavedAddress[]; last: string }> {
+async function forScreen(): Promise<Read> {
   const uid = auth.currentUser?.uid;
-  if (!uid) return { list: [], last: '' };
+  if (!uid) return { list: [], last: {}, home: NO_HOME };
   void dropOwnerless();
   try {
     return await readWithLast(uid);
@@ -193,7 +213,7 @@ async function forScreen(): Promise<{ list: SavedAddress[]; last: string }> {
     logError('savedAddresses:get', err);
     // Falling back to the device beats showing an empty list when the network
     // is the only thing that failed. To show only: a change reads again.
-    return { list: withOnePrimary(await readLegacyLocal(uid)), last: '' };
+    return { list: withOnePrimary(await readLegacyLocal(uid)), last: {}, home: NO_HOME };
   }
 }
 
