@@ -11,7 +11,7 @@ import { phoneIsMine, unlinkOver, unlinkPhone } from '../lib/phoneUnlink';
 import { auth, db } from '../lib/firebase';
 import { getActiveChat } from '../lib/chatPresence';
 import { openChatFor } from '../lib/openChat';
-import { bookingRoute } from '../lib/pushRoute';
+import { bookingRoute, jobAskOf } from '../lib/pushRoute';
 import { iconBadge, iconBadgeAgain, unreadChats } from '../lib/iconBadge';
 import { logError } from '../lib/logError';
 import { loadDemoMode } from '../lib/demoMode';
@@ -43,6 +43,7 @@ import { signUpHeld, useSignUpHeld } from '../lib/signUpHold';
 import { clearIntent } from '../lib/guestIntent';
 import { askRate } from '../lib/rateAsk';
 import { tellUrgentNews } from '../lib/urgentNews';
+import { askJob } from '../lib/jobNewsAsk';
 import { listAnswer } from '../lib/listAnswer';
 import { tellUntold } from '../lib/notify';
 import { neverSent, dropUnsent } from '../lib/unsentBooking';
@@ -285,6 +286,13 @@ export default function RootLayout() {
       // screen as the rating above is, and before the 'urgent' case below, which
       // is the provider's.
       tellUrgentNews(data.type === 'urgent_wait' ? 'wait' : 'end', Date.now());
+      if (auth.currentUser) router.dismissTo('/home');
+      else router.navigate('/login' as any);
+    } else if (jobAskOf(data.type)) {
+      // A job for another date (30.12.2026): to a provider, that one went up near her
+      // (open_job); to its client, that nobody has taken it (open_job_wait, open_job_end).
+      // Asked of the home screen in the same way, where the board and the job's form are.
+      askJob(jobAskOf(data.type)!, data.bookingId, Date.now());
       if (auth.currentUser) router.dismissTo('/home');
       else router.navigate('/login' as any);
     } else if (typeof data.type === 'string' && data.type.startsWith('booking_')) {

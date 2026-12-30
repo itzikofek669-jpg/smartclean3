@@ -3,7 +3,8 @@
 // it comes, the payment sheet's turn, and the one save of a rating. What the
 // banner shows is decided in lib/jobBanner (test/settle.test.mjs). The website's
 // own are in its test/flows.test.mjs.
-import { bookingRoute } from '../.tsbuild/pushRoute.mjs';
+import { bookingRoute, jobAskOf } from '../.tsbuild/pushRoute.mjs';
+import { askJob, takeJobAsk } from '../.tsbuild/jobNewsAsk.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -51,7 +52,7 @@ function nav({ user = { uid: 'c1' } } = {}) {
   const went = [];
   const to = (how) => (where) => went.push([how, where]);
   const go = run(`${cut(layout, 'const navForNotification = ', '\n  };\n', 'where a push leads')} return navForNotification;`, {
-    router: { push: to('push'), dismissTo: to('dismissTo'), navigate: to('navigate') }, auth: { currentUser: user }, askRate, tellUrgentNews, bookingRoute,
+    router: { push: to('push'), dismissTo: to('dismissTo'), navigate: to('navigate') }, auth: { currentUser: user }, askRate, tellUrgentNews, bookingRoute, jobAskOf, askJob,
   });
   return { go, went };
 }
@@ -112,6 +113,31 @@ test('a request nobody answered leads to that booking, and an urgent one nobody 
   const admin = nav();
   admin.go({ type: 'admin_report', reportId: 'x' });
   assert.deepEqual(admin.went, [['push', '/admin']]);
+});
+
+test('a push about a job for another date asks the home screen for that job (30.12.2026)', () => {
+  for (const [type, kind] of [['open_job', 'job'], ['open_job_wait', 'own'], ['open_job_end', 'own']]) {
+    const { go, went } = nav();
+    go({ type, bookingId: 'b7' });
+    assert.deepEqual(went, [['dismissTo', '/home']], type);
+    assert.deepEqual(takeJobAsk(Date.now()), { kind, id: 'b7' });
+    // Signed out: the sign-in form, and the ask waits for the home of whoever comes in.
+    const out = nav({ user: null });
+    out.go({ type, bookingId: 'b7' });
+    assert.deepEqual(out.went, [['navigate', '/login']], type);
+    assert.deepEqual(takeJobAsk(Date.now()), { kind, id: 'b7' });
+    // With no job in it: the home screen itself.
+    const bare = nav();
+    bare.go({ type });
+    assert.deepEqual([bare.went, takeJobAsk(Date.now())], [[['dismissTo', '/home']], null], type);
+  }
+});
+
+test('a kind of push this build does not know leaves the app where it opens', () => {
+  const { go, went } = nav();
+  go({ type: 'something_new', bookingId: 'b7' });
+  go({});
+  assert.deepEqual(went, []);
 });
 
 test('one tap acts once, whether it comes to the listener, as the last response, or both', () => {
@@ -198,7 +224,7 @@ function homeRig({ role = 'client', visitor = false, docs = null, form = false, 
       const [booking, setBooking] = useState(P.form ? { id: 'p9' } : null), [profile, setProfile] = useState(P.sheet ? { id: 'p9' } : null);
       const setDrawer = () => {}, setFilterVisible = () => {}, setA11yOpen = () => {}, setFreeSheetOpen = () => {}, setQuickRebookOpen = () => {};
       ${cut(home, 'const [isBlocked, ', 'const minute = React.useMemo(() => new Date(nowMs), [nowMs]);', 'the state')}
-      const urgentAsk = null, urgentPopupReq = null, newBookingModal = null, confirmedPopup = null, cancelledPopup = null, rebookOffer = null, boardHelpOpen = false;
+      const urgentAsk = null, jobForm = null, urgentPopupReq = null, newBookingModal = null, confirmedPopup = null, cancelledPopup = null, rebookOffer = null, boardHelpOpen = false;
       const otherSheetUp = !!booking || !!profile;
       ${cut(home, 'const { shown: shownWindow, busy: windowsBusy, onShow: windowShown } = useWindowQueue([', 'soft: otherSheetUp });', 'the queue')}
       useEffect(() => { if (shownWindow) windowShown(shownWindow); }, [shownWindow, windowShown]);

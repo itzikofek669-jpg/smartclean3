@@ -844,7 +844,7 @@ test('a tap on the reminder opens the bookings', () => {
   const went = [];
   const asked = [];
   const nav = cut('app/_layout.tsx', 'navForNotification', {
-    router: { push: (to) => went.push(to), dismissTo: (to) => went.push(['back to', to]) }, auth: { currentUser: { uid: 'c1' } }, askRate: (id) => asked.push(id),
+    router: { push: (to) => went.push(to), dismissTo: (to) => went.push(['back to', to]) }, auth: { currentUser: { uid: 'c1' } }, askRate: (id) => asked.push(id), jobAskOf: () => null,
   });
   nav({ type: 'day_before', bookingId: 'b1' });
   assert.deepEqual(went, [{ pathname: '/profile', params: { section: 'active' } }]);

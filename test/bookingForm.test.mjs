@@ -159,6 +159,7 @@ function editing(docs) {
   const src = cut(home, 'const sent = editsSent.current;', '\n        }));', 'the edit');
   const refused = () => Object.assign(new Error('no'), { code: 'permission-denied' });
   const editsSent = { current: [] };
+  const up = [];   // the job the server is told of (open_job)
   let ids = 0;
   const land = [];
   const press = (startTime, line = 'ok') => {
@@ -173,13 +174,13 @@ function editing(docs) {
         if (!again) return out;
       }
     };
-    return run(`return (async () => { ${src} })();`, {
-      within, SAVE_WAIT_MS: 15, db: {}, doc: (_d, _c, x) => x, editsSent, editJob: { id: 'old' }, jobRef: Object.assign(new String(id), { id }), detailsRef: `${id}/private`,
+    return run(`let postedId = jobRef.id; return (async () => { ${src} })().then(() => { up.push(postedId); });`, {
+      up, within, SAVE_WAIT_MS: 15, db: {}, doc: (_d, _c, x) => x, editsSent, editJob: { id: 'old' }, jobRef: Object.assign(new String(id), { id }), detailsRef: `${id}/private`,
       jobDoc: { open: true, status: 'pending', cleanerId: '', startTime, createdAt: String(ids) }, details: { address: 'x' }, runTransaction: saving,
     }).then(() => 'saved', (e) => statusChange.notSavedText(e) || e.message);
   };
   const board = () => Object.entries(docs).filter(([, d]) => d.status === 'pending').map(([id, d]) => `${id} ${d.startTime}`);
-  return { press, board, landAll: async () => { for (const go of land.splice(0)) go(); await soon(5); } };
+  return { press, board, up, landAll: async () => { for (const go of land.splice(0)) go(); await soon(5); } };
 }
 const posted = (more = {}) => ({ old: { open: true, status: 'pending', cleanerId: '', startTime: '10:00', ...more } });
 
@@ -199,6 +200,9 @@ test('an edit that was saved after "no connection": pressed again it is saved, a
   assert.deepEqual(e.board(), ['new1 12:00'], 'the same job, once');
   assert.equal(await e.press('15:00'), 'saved');
   assert.deepEqual(e.board(), ['new3 15:00'], 'it closed as saved with the job left at 12:00');
+  // The providers are rung about the job that stands, and not about one never written (30.12.2026).
+  assert.deepEqual(e.up, ['new1', 'new3']);
+  assert.match(home, /\n {6}void notify\(\{ event: 'open_job', bookingId: postedId \}\);\n/);
   // Still on its way when the next one is saved: the later hour stands, whichever lands last.
   const late = editing(posted());
   await late.press('12:00', 'late');
