@@ -5947,7 +5947,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // the address and wipe the notes. Older jobs still carry them on top.
       const det = shapeDetails((await getDoc(doc(db, 'bookings', id, 'private', 'details'))).data());
       return { what, id, form: what === 'again' ? jobAgainForm(id, d, det)
-        : { ...d, id, address: det.address || d.address || '', ...jobNotes(d, det) } };
+        : { ...d, address: det.address || d.address || '', ...jobNotes(d, det), id } };
     } catch (err) {
       // Refused: it is not his, or it is gone.
       if ((err as { code?: string } | null)?.code === 'permission-denied') return nothing;
