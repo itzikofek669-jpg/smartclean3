@@ -15,6 +15,7 @@ import * as orderMemory from '../.tsbuild/orderMemory.mjs';
 import { addressParts, addressWhole } from '../.tsbuild/addressLine.mjs';
 import * as bookingAmount from '../.tsbuild/bookingAmount.mjs';
 import * as docShape from '../.tsbuild/docShape.mjs';
+import * as retention from '../.tsbuild/retention.mjs';
 import { datePickStart } from '../.tsbuild/whenDatePick.mjs';
 import { cityFromAddress } from '../.tsbuild/cityFromAddress.mjs';
 import { firstNameOf } from '../.tsbuild/firstName.mjs';
@@ -69,18 +70,22 @@ function screen({ role = 'client', visitor = false, focused = true, docs = {}, f
     function Home() {
       const visitor = P.visitor, myRole = P.role, homeFocused = P.focused, screenCovered = false, blocked = false, otherSheetUp = P.sheet, shownWindow = P.turn;
       const [hiddenJobIds, setHiddenJobIds] = useState(() => new Set(['b_j1', 'b_x']));
+      const [selectedJobId, setSelectedJobId] = useState('b_older');
       const [editJob, setEditJob] = useState(null), [postJobKey, setPostJobKey] = useState('new'), [postPreset, setPostPreset] = useState('left'), [postJobOpen, setPostJobOpen] = useState(false);
       const closePostJob = () => setPostJobOpen(false), openInTurn = (open) => open();
       ${cut(home, 'const editJobLoading = useRef(false);', '\n  };\n  // הגעה מהפרופיל', 'reading his job').replace(/\n {2}\/\/ הגעה מהפרופיל$/, '')}
       ${cut(home, 'const [askedJob, setAskedJob] = ', '}, [ownJobAsk]);', 'the ask')}
       ${cut(home, "useEffect(() => {\n    if (shownWindow !== 'jobForm' || !jobForm) return;", 'screenCovered, blocked, windowShown]);', 'its turn')}
-      return { askedJob, hiddenJobIds, jobForm, editJob, postJobKey, postPreset, postJobOpen, openEditJob };
+      return { askedJob, hiddenJobIds, selectedJobId, jobForm, editJob, postJobKey, postPreset, postJobOpen, openEditJob };
     }`;
   const windowShown = (n) => { log.shown.push(n); };
   const Home = screenPart(src, 'Home', {
     P, ...R.hooks, useFocusEffect: (cb) => R.hooks.useEffect(() => (P.focused ? cb() : undefined), [cb, P.focused]), ...refs, windowShown,
     takeJobAsk, onJobAsk: (fn) => { const stop = onJobAsk(fn); heard.add(stop); return stop; }, ...jobNews, shapeDetails: docShape.shapeDetails,
     auth: { currentUser: { uid: 'c' } }, db: {}, doc: (_d, ...p) => p.join('/'),
+    // His own jobs, by equality alone.
+    collection: (_d, c) => c, where: (k, op, v) => { assert.equal(op, '=='); return (d) => d[k] === v; }, query: (c, ...is) => ({ c, is }), putUpAgain: retention.putUpAgain, shapeJob: docShape.shapeJob,
+    getDocs: async ({ c, is }) => ({ docs: Object.entries(docs).filter(([p, d]) => new RegExp(`^${c}/[^/]+$`).test(p) && is.every((f) => f(d))).map(([p, d]) => ({ id: p.split('/').pop(), data: () => d })) }),
     getDoc: async (p) => { log.reads.push(p); if (fails) throw fails; if (!(p in docs)) throw denied(); return { id: p.split('/').pop(), exists: () => true, data: () => docs[p] }; },
     t: he, trNow: (k) => he[k], Alert: { alert: (_h, m) => log.said.push(m) }, logError: (w) => log.errors.push(w),
   });
@@ -129,6 +134,14 @@ test('his job by the time he pressed: moved, taken, called off, gone, another\'s
     const s = await go(docs);
     assert.deepEqual([s.out.jobForm, s.log.said, s.log.errors], [null, [], []]);
   }
+  // Nobody took it and he put it up again for another day: a second press on the same alert is about
+  // the one that is up, and not a second job (31.12.2026).
+  const old = { 'bookings/j1': his({ status: 'expired', open: false, bookingDate: day(-1) }), ...priv };
+  const again = await go({ ...old, 'bookings/j2': his({ againOf: 'j1', startTime: '15:00' }) });
+  assert.deepEqual([again.out.jobForm.form.id, again.out.jobForm.form.startTime, again.out.jobForm.form.again], ['j2', '15:00', undefined]);
+  // That one was taken: said, and no form. He called it off himself: the first is offered as before.
+  assert.deepEqual((await go({ ...old, 'bookings/j2': his({ againOf: 'j1', status: 'confirmed', open: false, cleanerId: 'p' }) })).log.said, [he.jobEditTakenMsg]);
+  assert.equal((await go({ ...old, 'bookings/j2': his({ againOf: 'j1', status: 'cancelled', cancelledBy: 'client' }) })).out.jobForm.form.again, 'j1');
   const off = await go({}, { fails: Object.assign(new Error('x'), { code: 'unavailable' }) });
   assert.deepEqual([off.out.jobForm, off.log.said, off.log.errors], [null, [he.jobEditLoadError], ['home:jobNews']]);
 });
@@ -161,6 +174,7 @@ test('a provider\'s push: the board on that job; for the other role, a visitor o
   await she.push('job');
   assert.equal(she.out.askedJob.id, 'b_j1');
   assert.deepEqual([...she.out.hiddenJobIds], ['b_x'], 'one she had put aside comes back');
+  assert.equal(she.out.selectedJobId, null, 'the job of the push before it stayed marked beside this one (31.12.2026)');
   assert.deepEqual(she.log.reads, []);
   await she.push('own');
   assert.deepEqual([she.log.reads, takeJobAsk(Date.now())], [[], null], 'a client\'s push, on her phone');
@@ -190,7 +204,7 @@ test('the board: her job is marked and in view once it is there; gone, that is s
   const Board = screenPart(`function Board() {
     const askedJob = P.asked, jobBoard = P.board, openBookings = P.bookings, boardLoad = P.load, nowMs = 1;
     const jobBoardRef = useRef([]); jobBoardRef.current = jobBoard;
-    ${cut(home, 'const askedDone = useRef(0);', '}, [askedJob, askedHere, askedGone, focusJob, pickJob]);', 'the push\'s job')}
+    ${cut(home, 'const askedDone = useRef(0);', '}, [askedJob, askedHere, askedAway, askedUp, focusJob, pickJob]);', 'the push\'s job')}
   }`, 'Board', {
     P, ...R.hooks, isBoardJobOfferable: (b) => !b.old, showToast: (m) => log.push(m), trNow: (k) => he[k], focusJob: (j) => log.push(`map ${j._id}`), pickJob: (id) => log.push(`list ${id}`),
     SHEET_EXIT_MS: 500, ASKED_WAIT_MS: Number(home.match(/\nconst ASKED_WAIT_MS = (\d+);/)[1]),
@@ -212,8 +226,12 @@ test('the board: her job is marked and in view once it is there; gone, that is s
     pass();
     assert.deepEqual([log, draw()], [[he.openJobGone], []]);
   }
-  // On the board and not shown to her: at an hour she has work by now. The board alone.
-  assert.deepEqual(draw({ asked: { id: 'b_j3', at: 99 }, bookings: [{ id: 'j3' }], board: [] }), []);
+  // On the board and not shown to her: she has work at that hour. The board opened on that
+  // without a word, on a job that had just rung her phone (31.12.2026).
+  log.length = 0;
+  assert.deepEqual(draw({ asked: { id: 'b_j3', at: 99 }, bookings: [{ id: 'j3' }], board: [] }), [4000], 'her own jobs may still be on their way');
+  pass();
+  assert.deepEqual([log, draw()], [[he.alreadyBookedThenMsg], []]);
   // It is on the board whatever is typed in the search and though it is out of her range.
   const memo = cut(home, 'const { jobBoard, emptyBoard } = React.useMemo(', 'placeOf, askedJob]);', 'the board');
   assert.match(memo, /if \(askedJob && !searched\.some\(\(j: any\) => j\._id === askedJob\.id\)\) searched\.push\(\.\.\.jobs\.filter\(j => j\._id === askedJob\.id\)\);/);
@@ -266,6 +284,7 @@ test('the same job again: its form is filled in, says why, and goes out as a new
   const [[id, sent], [, priv]] = f.log.wrote;
   assert.deepEqual([id, sent.bookingDate, sent.startTime, sent.hours, sent.serviceType, sent.pricePerHour, sent.isPrivateHouse, sent.recurring, sent.addrCity, sent.status, sent.open, sent.origin, 'again' in sent],
     ['new', day(2), '09:30', 4, 'חלונות', 100, false, 'weekly', 'חיפה', 'pending', true, 'open', false]);
+  assert.equal(sent.againOf, 'j1', 'of which job it is the second time');
   assert.deepEqual(priv, { ...half, phone: '050' });
   assert.deepEqual(f.log.clash.at(-1), [], 'nothing of his is passed over');
   assert.deepEqual([f.log.told, f.log.posted, f.log.closed], [[{ event: 'open_job', bookingId: 'new' }], [false], 1]);
@@ -305,7 +324,7 @@ test('an edit and a new job open as they did', async () => {
 
 test('every way a job goes up on the board tells the server', () => {
   // The form: bookingForm.test.mjs and above. Posted again: lostAnswers.test.mjs.
-  assert.match(cut(home, 'const writeRepost = async', '\n  };\n', 'posting again'), /\.finally\(\(\) => dropUnsent\(repostRef\.id\)\);\n {4}void notify\(\{ event: 'open_job', bookingId: repostRef\.id \}\);\n {4}return 'write';/);
+  assert.match(read('lib/repostJob.ts'), /\.finally\(\(\) => dropUnsent\(ref\.id\)\);\n {2}void notify\(\{ event: 'open_job', bookingId: ref\.id \}\);\n {2}return 'write';/);
   // "Find me somebody else": the request is called off, and its copy goes up.
   const replace = cut(read('app/profile.tsx'), 'const handleReplace = (b: any) => {', '\n  };\n', 'somebody else');
   assert.match(replace, /await replaceRequest\(b, \(\) => \{\s*void notify\(\{ event: 'booking_cancelled', bookingId: b\.id \}\);\s*(?:\/\/[^\n]*\n\s*)*void notify\(\{ event: 'open_job', bookingId: repostCopyId\(String\(b\.id\)\) \}\);\s*\}\);/);

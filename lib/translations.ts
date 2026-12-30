@@ -8778,3 +8778,28 @@ const ORDER_EASY_TEXT: Record<string, Record<string, string>> = {
   },
 };
 for (const L of Object.keys(ORDER_EASY_TEXT)) if ((translations as any)[L]) Object.assign((translations as any)[L], ORDER_EASY_TEXT[L]);
+
+// Said in place of whenNobodySub and whenLateOnly while a request of his waits: the row that
+// sends one to everybody is not on the card then (31.12.2026).
+const WAIT_NOBODY_TEXT: Record<string, string> = {
+  he: 'אפשר לבחור שעה אחרת',
+  en: 'You can choose another time',
+  ru: 'Можно выбрать другое время',
+  ar: 'يمكنك اختيار وقت آخر',
+  fr: 'Vous pouvez choisir une autre heure',
+  hi: 'आप दूसरा समय चुन सकते हैं',
+  uk: 'Можна обрати інший час',
+};
+for (const L of Object.keys(WAIT_NOBODY_TEXT)) if ((translations as any)[L]) (translations as any)[L].whenNobodySubWait = WAIT_NOBODY_TEXT[L];
+
+// "Post it again" on the card of a job she called off (31.12.2026), the website's word for it.
+const REPOST_SHORT_TEXT: Record<string, string> = {
+  he: 'פרסם מחדש',
+  en: 'Post again',
+  ru: 'Опубликовать снова',
+  ar: 'إعادة النشر',
+  fr: 'Republier',
+  hi: 'फिर पोस्ट करें',
+  uk: 'Опублікувати знову',
+};
+for (const L of Object.keys(REPOST_SHORT_TEXT)) if ((translations as any)[L]) (translations as any)[L].repostBtnShort = REPOST_SHORT_TEXT[L];

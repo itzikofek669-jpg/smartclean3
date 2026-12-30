@@ -17,7 +17,7 @@ import { useSafeAreaInsets , SafeAreaView as SafeAreaViewCtx } from 'react-nativ
 import {
   View, StyleSheet, FlatList, TouchableOpacity,
    ScrollView, Modal, StatusBar,
-  Alert, useWindowDimensions, Animated, Platform, Linking, Switch,
+  Alert, useWindowDimensions, PixelRatio, Animated, Platform, Linking, Switch,
   KeyboardAvoidingView, ActivityIndicator, BackHandler, Keyboard, AppState, Pressable,
 } from 'react-native';
 import TextInput from '../lib/DirTextInput';
@@ -110,9 +110,9 @@ function cityShown(city: string, lang: string): string {
   const names = cityNameCache[lang] ?? (cityNameCache[lang] = lang === 'he' ? (translations.he.cities as Record<string, string>) : cityNamesFor(lang));
   return townShown(city, names);
 }
-import { canRepost, bookingOrigin, cancelledNotice, repostCopyId, repostSlot, serverRepostWait } from '../lib/bookingOrigin';
-import { writeRepostCopy } from '../lib/repostCopy';
-import { shouldOfferRebook, cleanerLevel, levelName, levelExplain, LEVEL_COLORS } from '../lib/retention';
+import { canRepost, bookingOrigin, cancelledNotice, repostCopyId } from '../lib/bookingOrigin';
+import { repostJob, writeRepost } from '../lib/repostJob';
+import { putUpAgain, shouldOfferRebook, cleanerLevel, levelName, levelExplain, LEVEL_COLORS } from '../lib/retention';
 import { activeFreeSlots, hhmm, cancelledOnClient, freeMeetsCancelled, type CancelledWindow } from '../lib/freeSlots';
 import FreeSlotSheet, { FREE_TEAL, FREE_TEAL_BG, FREE_TEAL_TEXT, freeWhen, freeDayLabel } from '../lib/FreeSlotSheet';
 import { cityFromAddress } from '../lib/cityFromAddress';
@@ -209,7 +209,7 @@ import { useHoldToRecord } from '../lib/useHoldToRecord';
 import { logError } from '../lib/logError';
 import { closedAsDone, pendingExtension, bookingAmount, jobTotal, termsBeforeExtension, windowWithAskedHours } from '../lib/bookingAmount';
 import { ExtensionAskSheet } from '../lib/JobExtensionUI';
-import { BTN, BTN_SM } from '../lib/buttonStyles';
+import { BTN, BTN_SM, priceChipBox } from '../lib/buttonStyles';
 import { hoursOver, saidNoShow, statusLabel } from '../lib/statusPill';
 import { StatePill } from '../lib/StatePill';
 import { threadNames } from '../lib/sendChatLine';
@@ -2034,7 +2034,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   /** The providers on his list, for what is usual to pay (lib/UsualPriceLine). */
   providers: readonly any[];
 }) {
-  const { t, lang } = useLanguage();
+  const { t, lang, textScale } = useLanguage();
   const C = useAppColors();
   const insets = useSafeAreaInsets();
   // Editing starts from the job's own values. The modal is keyed per job
@@ -2353,6 +2353,8 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
         payment: (ej ?? again)?.payment || 'cash', paymentStatus: awaitingState((ej ?? again)?.payment), status: 'pending',
         bookingDate: dateStr, startTime: startStr,
         recurring: jobRecurring, recurringDates: [], createdAt: new Date().toISOString(),
+        // The one nobody took that this is a copy of: its alert and its card lead here from now on (lib/jobNews).
+        ...(ej?.again || ej?.againOf ? { againOf: String(ej.again || ej.againOf) } : {}),
       };
       // The phone too: the cleaner who takes the job reads it from here, not from
       // a profile everyone can read. See lib/privateProfile.
@@ -2608,13 +2610,13 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
           {/* המחיר לשעה — אותה בחירה כמו בבקשה דחופה */}
           <View style={{ gap: 6 }}>
             <T style={fieldLabel}>{(t as any).urgentMaxPriceLabel ?? 'המחיר לשעה שתשלמו'}</T>
-            <View style={{ flexDirection: 'row-reverse', gap: 4 }}>
+            <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'center', gap: 4 }}>
               {priceChips(budget).map(p => (
                 <TouchableOpacity
                   key={p}
                   onPress={() => setBudget(p)}
                   activeOpacity={0.8}
-                  style={{ flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 10, borderWidth: 1.5, backgroundColor: budget === p ? C.blue : C.white, borderColor: budget === p ? C.blue : C.blueBorder }}
+                  style={{ ...priceChipBox(textScale * PixelRatio.getFontScale()), alignItems: 'center', paddingVertical: 10, borderRadius: 10, borderWidth: 1.5, backgroundColor: budget === p ? C.blue : C.white, borderColor: budget === p ? C.blue : C.blueBorder }}
                 >
                   <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 12, fontWeight: '800', color: budget === p ? '#fff' : C.textDark, textAlign: 'center' }}>₪{p}</T>
                 </TouchableOpacity>
@@ -2970,13 +2972,14 @@ const bookedTypes = (b: any): string[] => (Array.isArray(b?.serviceTypes) && b.s
 const NO_ROWS: OrderAddress[] = [];
 const NO_ADDRESS: AddressParts = { street: '', city: '', floor: '', apt: '', isPrivate: false };
 /**
- * A saved address as the booking form's fields. An old one is one line, kept whole in the street; whether it is a house, the line says itself (30.12.2026).
+ * A saved address as the booking form's fields. One kept as a single line is read into them, as on the website: the floor and the flat it says stood under it as two empty fields that must be filled (31.12.2026).
  * A town alone is no street, and no home yet that could be a house: its own field, as on the website.
  */
 const fieldsOf = (a: OrderAddress): AddressParts => {
+  if (!a.city) { const p = rowParts(a, CITY_COORDS); return p.street ? p : { ...p, isPrivate: false }; }
   const line = a.street || a.address || '';
-  const town = (!a.city || a.city === line) && townNamed(line) ? line : '';
-  return { street: town ? '' : line, city: a.city || town, floor: a.floor || '', apt: a.apt || '', isPrivate: !town && rowParts(a, CITY_COORDS).isPrivate };
+  const town = a.city === line && townNamed(line) ? line : '';
+  return { street: town ? '' : line, city: a.city, floor: a.floor || '', apt: a.apt || '', isPrivate: !town && a.isPrivate };
 };
 
 function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData, presetSlot, addresses }: any) {
@@ -5269,7 +5272,10 @@ function LangFab() {
         <T style={{ color: '#185FA5', fontSize: 13, fontWeight: '800' }} maxFontSizeMultiplier={1.2}>{cur.nativeName}</T>
       </TouchableOpacity>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <TouchableOpacity style={ls.langOverlay} activeOpacity={1} onPress={() => setOpen(false)}>
+        {/* The backdrop beside the menu and not around it: a button around it was one item to
+            VoiceOver, all seven names in it, and no language could be picked (31.12.2026). */}
+        <View style={ls.langOverlay}>
+          <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => setOpen(false)} accessibilityRole="button" accessibilityLabel={trNow('closeBtn')} />
           <View style={ls.langMenu}>
             <T style={ls.langMenuTitle}>{t.drawerLanguage}</T>
             {LANGS.map(l => (
@@ -5286,7 +5292,7 @@ function LangFab() {
               </TouchableOpacity>
             ))}
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
     </>
   );
@@ -5972,7 +5978,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       const now = await jobStanding(named, uid, async (x) => {
         const snap = await getDoc(doc(db, 'bookings', x));
         return snap.exists() ? (snap.data() as any) : null;
-      });
+      }, async (x) => putUpAgain(x, (await getDocs(query(collection(db, 'bookings'), where('clientUid', '==', uid), where('againOf', '==', x))))
+        .docs.map((d) => ({ ...shapeJob(d.data() as any), id: d.id })))?.id ?? '');
       if (!now || auth.currentUser?.uid !== uid) return nothing;
       const { id, job: d } = now;
       if (d.clientUid !== uid) return nothing;
@@ -6052,6 +6059,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       const id = `b_${ask.id}`;
       setHiddenJobIds(was => (was.has(id) ? new Set([...was].filter(x => x !== id)) : was));
       setAskedJob({ id, at: Date.now() });
+      // The one of the push before it stayed ringed, and read as the job of this one (31.12.2026).
+      setSelectedJobId(null);
     };
     take();
     return onJobAsk(take);
@@ -7289,82 +7298,6 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     }
   };
 
-  /**
-   * פרסום מחדש של הזמנה שבוטלה — נפתחת כעבודה פתוחה שכל מנקה מתאים יכול לקחת,
-   * עם אותם פרטים בדיוק. עדיף על "בחר מנקה אחר" כי הלקוח כבר נשאר בלי מנקה
-   * ורוצה שמישהו ייקח את זה, לא לחפש מחדש.
-   */
-  // A cancelled booking back on the board as a new job, its address in the
-  // private half — written together, so the two land together or not at all.
-  // At the id the server writes its own copy at (lib/repostCopy, 21.12.2026),
-  // so the job is never on the board twice: 'write' when it went up, 'server'
-  // when the server's copy is there, 'duplicate' when the client's own is — by the
-  // press before this one, whose answer never came (24.12.2026). Throws when it is
-  // not known, no later than SAVE_WAIT_MS.
-  const writeRepost = async (b: any, uid: string): Promise<'write' | 'server' | 'duplicate'> => {
-    const types: string[] = Array.isArray(b?.serviceTypes) && b.serviceTypes.length
-      ? b.serviceTypes
-      : (b?.serviceType ? String(b.serviceType).split(' + ') : []);
-    // אותו פיצול כמו בפרסום רגיל: הרחוב, הקומה, הדירה וההערות לא יושבים על
-    // מסמך שכל מחובר יכול לקרוא. ראה lib/bookingDetails.
-    const job = {
-      open: true, cleanerId: '', cleanerName: '',
-      // The word for no name, as a new booking stores it: the builds already installed print it as it is.
-      // The first name alone: an approved booking holds the whole one (lib/firstName).
-      clientUid: uid, clientName: firstNameOf(b?.clientName) || 'לקוח',
-      serviceTypes: types, serviceType: types.join(' + '),
-      // As first agreed, not as extended on the day (lib/bookingAmount).
-      bookingDate: String(b?.bookingDate || ''), startTime: String(b?.startTime || ''), hours: Number(termsBeforeExtension(b).hours) || 2,
-      // Its rooms too, when it had them (21.12.2026).
-      ...roomsField(roomsOf(b?.rooms), types),
-      // The job as it was. Board jobs store isPrivateHouse, not addrPrivate, so a
-      // private house came back as a flat; a job with no budget came back as ₪0;
-      // and its photos were dropped.
-      isPrivateHouse: !!(b?.isPrivateHouse ?? b?.addrPrivate),
-      // …and that a house was said, when it was (lib/orderMemory houseSaidIn).
-      ...(b?.addrPrivate === true ? { addrPrivate: true } : {}),
-      // העיר מתוך הכתובת קודם, כמו באתר (lib/postJob): עבודה שפורסמה לפני התיקון
-      // שמרה עיר שגויה ("ירושלים" לרחוב שדרות ירושלים), ופרסום חוזר העתיק אותה.
-      addrCity: cityFromAddress(b?.address || '', CITY_COORDS) || cityFromAddress(b?.addrCity || '', CITY_COORDS),
-      payment: b?.payment || 'cash', paymentStatus: awaitingState(b?.payment),
-      total: (termsBeforeExtension(b).total as number | null | undefined) ?? null, pricePerHour: b?.pricePerHour ?? null,
-      photos: jobPhotosOf(b?.photos),
-      origin: 'open',
-      status: 'pending', createdAt: new Date().toISOString(),
-      recurring: 'once', recurringDates: [],
-      repostedFrom: b?.id || '',
-      // Only notes the client already made public: a job posted before notes
-      // were shown on the board kept them private, and a repost does not change that.
-      ...(b?.publicNotes ? { publicNotes: b.publicNotes } : {}),
-    };
-    // With the job — the rule reads the parent through getAfter, so the two
-    // land together or not at all.
-    const details = {
-      address: b?.address || '',
-      addrStreet: b?.addrStreet || '',
-      addrFloor: b?.addrFloor || '',
-      addrApt: b?.addrApt || '',
-      notes: b?.notes || '',
-      // The client's own, when the job reposted never carried one.
-      phone: b?.phone || await ownPhone(uid),
-    };
-    const slot = b?.id ? await within(SAVE_WAIT_MS, writeRepostCopy(String(b.id), uid, job, details)) : 'elsewhere';
-    // Up on the board: the providers it suits are rung (open_job, 30.12.2026).
-    if (slot === 'write' || slot === 'duplicate') void notify({ event: 'open_job', bookingId: repostCopyId(String(b.id)) });
-    if (slot !== 'elsewhere') return slot;
-    // That id is taken by a copy cancelled since: under a new one, as before.
-    const repostRef = doc(collection(db, 'bookings'));
-    const repostBatch = writeBatch(db);
-    repostBatch.set(repostRef, job);
-    repostBatch.set(doc(db, 'bookings', repostRef.id, 'private', 'details'), details);
-    // Said when it waits for a connection; the window stays shut till the answer, as a posting's form.
-    await keepUnsent({ uid, path: 'bookings', id: repostRef.id, name: '', date: job.bookingDate, time: job.startTime });
-    await withSlowNotice(SAVE_WAIT_MS, repostBatch.commit(), () => Alert.alert('', trNow('bookNoNet')))
-      .finally(() => dropUnsent(repostRef.id));
-    void notify({ event: 'open_job', bookingId: repostRef.id });
-    return 'write';
-  };
-
   // Visits of a regular cleaning she called off together: each still ahead goes
   // up on the board as a job of its own, with one answer for all (17.12.2026).
   const repostSeriesGroup = async (g: any) => {
@@ -7402,54 +7335,26 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     }
   };
 
+  /**
+   * פרסום מחדש של הזמנה שבוטלה — נפתחת כעבודה פתוחה שכל מנקה מתאים יכול לקחת,
+   * עם אותם פרטים בדיוק. עדיף על "בחר מנקה אחר" כי הלקוח כבר נשאר בלי מנקה
+   * ורוצה שמישהו ייקח את זה, לא לחפש מחדש.
+   */
   const repostCancelledBooking = async (b: any) => {
     // הנעילה לפני כל await: הבדיקה ישבה אחרי קריאת הפרטים, והקשה כפולה מהירה
     // עברה את שתיהן ופרסמה את העבודה פעמיים.
     if (reposting) return;
     setReposting(true);
     try {
-      const uid = auth.currentUser?.uid || '';
-      const dateStr = String(b?.bookingDate || '');
-      const startTime = String(b?.startTime || '');
-      // אם השעה כבר עברה אין טעם לפרסם — הלקוח יבחר מועד חדש בעצמו
-      const when = startDateOf({ bookingDate: dateStr, startTime });
-      if (!when || when.getTime() <= Date.now()) {
-        markCancelledSeen(b?.id);
-        dropCancelled(b?.id);
-        // פותח את "ניקיון בזמן שלך" לבחירת מועד חדש — אחרי שהחלון נסגר (ראו pushAfterSheet)
-        void openSameJob(b);
-        return;
-      }
-      // הפופאפ מוזן מ-snapshot גולמי שלא עבר מיזוג, אז אין בו כתובת. פרסום מחדש
-      // כמו שהוא כתב פרטים ריקים, ומי שתפסה את העבודה החדשה קיבלה בלי רחוב. Not before
-      // the hour is looked at: the form for another one was kept waiting for it.
-      if (b && !b.address && b.id) b = { ...b, ...(await readBookingDetails(b.id)) };
-      // Pressed in the first seconds after the cancellation: the server is
-      // putting the job back itself — let it, and the check below finds its copy
-      // (lib/bookingOrigin serverRepostWait).
-      const serverWait = serverRepostWait(b);
-      if (serverWait > 0) await new Promise(r => setTimeout(r, serverWait));
-      // It did: the window now says "posted again" — that is the answer, not
-      // "you already posted for this hour" (review, 17.12.2026). Before the
-      // clash check, which would find that copy too. A copy not there yet is
-      // read as refused under rules from before 21.12.2026: nothing found.
-      if (b?.id) {
-        const copy: any = await getDoc(doc(db, 'bookings', repostCopyId(String(b.id)))).then(x => x.data()).catch(() => null);
-        if (repostSlot(String(b.id), copy, uid) === 'server') return;
-      }
-      // Not his own copy of this very job: up by the press before this one, whose
-      // answer never came, it was read as another cleaning at that hour (24.12.2026).
-      const clash = await clashingRequests(uid, dateStr, startTime, Number(b?.hours) || 2, [repostCopyId(String(b?.id))]);
-      if (clash.length) {
-        Alert.alert('', clashText(clash));
-        return;
-      }
-      // Written at the id the server's copy has (lib/repostCopy): its copy
-      // there a moment before answers as it does above.
-      const slot = await writeRepost(b, uid);
-      if (slot === 'server') return;
+      // The same writing as from the booking's own card in the profile (lib/repostJob).
+      const got = await repostJob(b);
+      // Put back by the server a moment before: the window says "posted again" by itself.
+      if (got === 'server') return;
+      if (got !== 'posted' && got !== 'passed') { Alert.alert('', clashText(got)); return; }
       markCancelledSeen(b?.id);
       dropCancelled(b?.id);
+      // אם השעה כבר עברה אין טעם לפרסם — הלקוח יבחר מועד חדש בעצמו, ב"ניקיון בזמן שלך".
+      if (got === 'passed') { void openSameJob(b); return; }
       // "Again" only of a job that was on the board before (lib/bookingOrigin).
       Alert.alert('', bookingOrigin(b) === 'direct'
         ? ((t as any).replaceOkMsg ?? 'ההזמנה פורסמה — נותני שירות באזור שלך יראו אותה')
@@ -8552,22 +8457,23 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   }, [scrollToCard]);
   // The job a push was about, once the board has it: marked, on the map and in the
   // list. Not there — taken, called off, its hour passed: said, and only after the
-  // server has had time to answer.
+  // server has had time to answer. Up, and not on her own board: she has work at that
+  // hour by now, and the board said nothing (31.12.2026).
   const askedDone = useRef(0);
   const askedHere = !!askedJob && jobBoard.some((j: any) => j._id === askedJob.id);
-  const askedGone = !!askedJob && boardLoad === 'ready'
-    && !openBookings.some(b => `b_${b.id}` === askedJob.id && isBoardJobOfferable(b, new Date(nowMs)));
+  const askedAway = !!askedJob && boardLoad === 'ready' && !askedHere;
+  const askedUp = !!askedJob && openBookings.some(b => `b_${b.id}` === askedJob.id && isBoardJobOfferable(b, new Date(nowMs)));
   useEffect(() => {
-    if (!askedJob || askedDone.current === askedJob.at || (!askedHere && !askedGone)) return;
+    if (!askedJob || askedDone.current === askedJob.at || (!askedHere && !askedAway)) return;
     const tm = setTimeout(() => {
       askedDone.current = askedJob.at;
-      if (!askedHere) { showToast(trNow('openJobGone')); return; }
+      if (!askedHere) { showToast(trNow(askedUp ? 'alreadyBookedThenMsg' : 'openJobGone')); return; }
       const j = jobBoardRef.current.find((x: any) => x._id === askedJob.id);
       if (j) { focusJob(j); pickJob(j._id); }
     }, askedHere ? SHEET_EXIT_MS : ASKED_WAIT_MS);
     return () => clearTimeout(tm);
     // showToast is new every render, and runs once per push.
-  }, [askedJob, askedHere, askedGone, focusJob, pickJob]);
+  }, [askedJob, askedHere, askedAway, askedUp, focusJob, pickJob]);
 
   // ── תפיסת עבודה מהלוח ──────────────────────────────────────────────────────
   // צ'אט מנקה↔לקוח דרך מסך ההודעות הכללי (ניטרלי לתפקיד, ללא בוט תגובה אוטומטית)
@@ -9735,7 +9641,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
 
       {whenOn && whenPick && whenLate && (
         <T style={{ fontSize: 14, fontWeight: '800', color: C.textDark, textAlign: 'center' }}>
-          {String(tw.whenLateOnly ?? 'אחרי {last} אפשר רק לשלוח בקשה דחופה לכולם').replace('{last}', hhOf(MAX_BOOKING_HOUR))}
+          {urgentWaitShown ? trNow('whenNobodySubWait') : String(tw.whenLateOnly ?? 'אחרי {last} אפשר רק לשלוח בקשה דחופה לכולם').replace('{last}', hhOf(MAX_BOOKING_HOUR))}
         </T>
       )}
       {/* A visitor's "who is free then" comes from the server (lib/publicProviders):
@@ -9757,7 +9663,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, textAlign: 'center' }}>
             {String(tw.whenNobody ?? 'אין כרגע מי שפנוי באזור שלך {day} ב-{at}').replace('{day}', whenDayPhrase(whenPick.ymd)).replace('{at}', hhOf(whenHour))}
           </T>
-          <T style={{ fontSize: 13, color: C.textSub, textAlign: 'center' }}>{tw.whenNobodySub ?? 'אפשר לשנות שעה, או לשלוח בקשה לכולם ומי שיתפנה ייקח'}</T>
+          {/* The purple row is not here while a request of his waits: not offered in words either (31.12.2026). */}
+          <T style={{ fontSize: 13, color: C.textSub, textAlign: 'center' }}>{urgentWaitShown ? trNow('whenNobodySubWait') : tw.whenNobodySub ?? 'אפשר לשנות שעה, או לשלוח בקשה לכולם ומי שיתפנה ייקח'}</T>
           {whenReasons.length > 0 && <View style={{ alignSelf: 'stretch', marginTop: 6 }}>{emptyReasonsBox(whenReasons)}</View>}
         </View>
       )}
@@ -10372,7 +10279,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             // is on the list, and the card above still reaches everybody (30.12.2026).
             <View style={{ alignItems: 'center', marginTop: 40, paddingHorizontal: 16, gap: 6 }}>
               <T style={{ fontSize: 17, fontWeight: '800', color: C.textDark, textAlign: 'center' }}>{(t as any).emptyListTitle ?? 'אין כרגע נותני שירות ברשימה'}</T>
-              <T style={{ fontSize: 14, color: C.textSub, textAlign: 'center', lineHeight: 20 }}>{(t as any).emptyListSub ?? 'אפשר לשלוח למעלה בקשה אחת לכולם, ומי שמתאים יוכל לענות'}</T>
+              {!urgentWaitShown && <T style={{ fontSize: 14, color: C.textSub, textAlign: 'center', lineHeight: 20 }}>{(t as any).emptyListSub ?? 'אפשר לשלוח למעלה בקשה אחת לכולם, ומי שמתאים יוכל לענות'}</T>}
             </View>
           ) : (
             <View style={{ alignItems: 'center', marginTop: 40, paddingHorizontal: 16 }}>
@@ -11379,17 +11286,28 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                     <HoursWheelPicker compact value={urgentHours} onChange={setUrgentHours} values={[1,2,3,4,5,6,7,8,9,10,11,12]} />
                   </View>
                 </View>
+                {/* 20:00–08:00: the request goes on the boards, and no phone rings for it
+                    before 08:00; whether one does then goes by the hour chosen (lib/urgentNight).
+                    Under that hour and scrolling with the form: in the foot, at large text, it
+                    left a sixth of the screen for the form (31.12.2026). */}
+                {!!urgentNight && (
+                  <View style={{ backgroundColor: '#EEF2FF', borderWidth: 1, borderColor: '#C7D2FE', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 }}>
+                    <T style={{ fontSize: 13, color: '#3730A3', lineHeight: 20 * textScale }}>
+                      {(t as any)[urgentNight] ?? 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה מופיעה בלוח גם בלילה, ומ-08:00 נשלחת התראה למי שפנוי ומתאים, בשעות העבודה שלו.'}
+                    </T>
+                  </View>
+                )}
 
                 {/* המחיר לשעה שהלקוח ישלם — שולח רק למנקים בטווח */}
                 <View style={{ gap: 6 }}>
                   <T style={s.fieldLabel}>{(t as any).urgentMaxPriceLabel ?? 'המחיר לשעה שתשלמו'}</T>
-                  <View style={{ flexDirection: 'row-reverse', gap: 4 }}>
+                  <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'center', gap: 4 }}>
                     {priceChips(urgentMaxPrice).map(p => (
                       <TouchableOpacity
                         key={p}
                         onPress={() => setUrgentMaxPrice(p)}
                         activeOpacity={0.8}
-                        style={{ flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 10, borderWidth: 1.5, backgroundColor: urgentMaxPrice === p ? '#7C3AED' : C.white, borderColor: urgentMaxPrice === p ? '#7C3AED' : C.blueBorder }}
+                        style={{ ...priceChipBox(textScale * PixelRatio.getFontScale()), alignItems: 'center', paddingVertical: 10, borderRadius: 10, borderWidth: 1.5, backgroundColor: urgentMaxPrice === p ? '#7C3AED' : C.white, borderColor: urgentMaxPrice === p ? '#7C3AED' : C.blueBorder }}
                       >
                         <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 12, fontWeight: '800', color: urgentMaxPrice === p ? '#fff' : C.textDark, textAlign: 'center' }}>₪{p}</T>
                       </TouchableOpacity>
@@ -11473,15 +11391,6 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: (Platform.OS === 'ios' ? 0 : insets.bottom) + 12, gap: 8, backgroundColor: C.bluePale, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
               {urgentTried && !!urgentMissing && (
                 <T style={{ color: '#B45309', fontSize: 13, fontWeight: '800', textAlign: 'center' }}>{urgentMissing}</T>
-              )}
-              {/* 20:00–08:00: the request goes on the boards, and no phone rings for it
-                  before 08:00; whether one does then goes by the hour chosen (lib/urgentNight). */}
-              {!!urgentNight && (
-                <View style={{ backgroundColor: '#EEF2FF', borderWidth: 1, borderColor: '#C7D2FE', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 }}>
-                  <T style={{ fontSize: 13, color: '#3730A3', lineHeight: 20 }}>
-                    {(t as any)[urgentNight] ?? 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה מופיעה בלוח גם בלילה, ומ-08:00 נשלחת התראה למי שפנוי ומתאים, בשעות העבודה שלו.'}
-                  </T>
-                </View>
               )}
               <View style={{ backgroundColor: '#EDE9FE', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 7, flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
                 <T style={{ fontSize: 13, color: '#5B21B6' }}>{t.estimatedTotal}</T>

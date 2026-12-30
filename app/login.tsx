@@ -257,7 +257,10 @@ export default function LoginScreen() {
 
       {/* Language picker modal */}
       <Modal visible={showLangMenu} transparent animationType="fade" onRequestClose={() => setShowLangMenu(false)}>
-        <TouchableOpacity style={s.langOverlay} activeOpacity={1} onPress={() => setShowLangMenu(false)}>
+        {/* Beside the menu and not around it, as the home screen's (LangFab, 31.12.2026): around
+            it, VoiceOver read the window as one button. */}
+        <View style={s.langOverlay}>
+          <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => setShowLangMenu(false)} accessibilityRole="button" accessibilityLabel={t.closeBtn} />
           <View style={s.langMenu}>
             <T style={s.langMenuTitle}>{t.drawerLanguage}</T>
             {LANGS.map(l => (
@@ -270,6 +273,9 @@ export default function LoginScreen() {
                 // already on screen: on a first launch that is the phone's,
                 // a guess, and this makes it the one picked (lib/deviceLang).
                 onPress={() => { setShowLangMenu(false); setLang(l.code); }}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: lang === l.code }}
+                accessibilityLabel={l.nativeName}
               >
                 <T style={s.langMenuFlag}>{l.flag}</T>
                 <T style={[s.langMenuName, lang === l.code && s.langMenuNameActive]}>{l.nativeName}</T>
@@ -277,7 +283,7 @@ export default function LoginScreen() {
               </TouchableOpacity>
             ))}
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
     </SafeAreaView>
   );

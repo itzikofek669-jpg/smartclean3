@@ -912,7 +912,7 @@ function providers(more = {}) {
   const rig = mount((hooks) => screenPart(`function List({ myRole, whenOn, orderWaits }) { ${state} ${listen} const ALL_CLEANERS = realCleaners; return <View>{ALL_CLEANERS.length ? null : ${empty}}</View>; }`, 'List', {
     ...hooks, ...d.firestore, ...signedIn, ...Object.fromEntries(['View', 'T', 'ActivityIndicator', 'ListNotLoaded', 'VisitorListFailed', 'EmptyBoard'].map((k) => [k, k])),
     documentId: () => 'id', _geocodedCleaners: new Set(['c1']), shapeCleaner: docShape.shapeCleaner, getCoordsForCleaner: () => ({}), isAvailableNow: () => true, payWaysOf: () => [], normalizeLanguages: () => [], resolvePhoto: () => null,
-    visitor: false, pub: { cleaners: [] }, t: he, s: styles(), C: colors, listWatch: listLoad.listWatch, logError() {}, router: {}, trNow, emptyReasons: () => [], emptyReasonsBox: () => null,
+    visitor: false, urgentWaitShown: false, pub: { cleaners: [] }, t: he, s: styles(), C: colors, listWatch: listLoad.listWatch, logError() {}, router: {}, trNow, emptyReasons: () => [], emptyReasonsBox: () => null,
     openBookings: [], openUrgent: [], boardLoad: 'ready',
   }), props);
   return Object.assign(rig, lists(d), { d });

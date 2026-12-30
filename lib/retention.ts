@@ -7,12 +7,15 @@
  * Shared by the app and the website, byte for byte (scripts/shared-hash.mjs):
  *   shouldOfferRebook — once the client has rated a job, offer to book the
  *                       same cleaner again.
- *   canOrderAgain     — "order again" on the card of a booking that is behind.
+ *   canOrderAgain     — "order again" on the card of a booking that is behind;
+ *                       canPostAgain, nobodyTook: of one she called off, and of
+ *                       a job nobody took.
  *   pairRetention     — for the admin screen: how many client–cleaner pairs
  *                       came back, and how many stopped after one cleaning.
  *   cleanerLevel      — silver and gold, earned by jobs done through the app.
  */
 import { didNotHappen } from './bookingAmount';
+import { bookingOrigin, canRepost } from './bookingOrigin';
 import { jobOver, startDateOf } from './bookingSlot';
 
 /** Under way right now. */
@@ -84,7 +87,13 @@ export function shouldOfferRebook(
 }
 
 /** A client's booking as its card holds it. */
-interface PastCard extends RetentionBooking { cancelledBy?: string; repostedFrom?: string }
+interface PastCard extends RetentionBooking {
+  cancelledBy?: string; repostedFrom?: string; origin?: string; open?: boolean; urgent?: boolean;
+  /** Of a job nobody took that he put up for another day: the one it is a copy of (lib/jobNews). */
+  againOf?: string;
+}
+
+const byOther = (b: PastCard): boolean => b.cancelledBy === 'cleaner' || b.cancelledBy === 'admin';
 
 /**
  * "Order again" on the card of a booking that is over, and of one that was called off
@@ -104,8 +113,52 @@ export function canOrderAgain(
   if (!b?.cleanerId) return false;
   if (b.status !== 'cancelled') return jobOver(b, now) && !didNotHappen(b);
   if (!slotAhead(b, now)) return true;
-  if (b.cancelledBy === 'cleaner' || b.cancelledBy === 'admin') return false;
+  if (byOther(b)) return false;
   return !mine.some((x) => !!x && !!b.id && x.repostedFrom === b.id && x.status !== 'cancelled' && x.status !== 'expired');
+}
+
+/**
+ * "Post it again" / "find me somebody else for that hour" on the card of a booking the
+ * provider or the management called off: the client is the one left with nobody. It was on
+ * the website's card alone; in the app the window over the home screen offered it once
+ * (31.12.2026). Not of one he called off himself, and only while its hour is ahead.
+ *
+ * Not once it is up again — nor once that copy was given up in turn: the copy's own card
+ * offers it now, and waits there for the server's repost of it. Pressed on the first, it
+ * wrote beside that repost, the same hour on the board twice (21.12.2026).
+ */
+export function canPostAgain(
+  b: PastCard | null | undefined,
+  mine: readonly (PastCard | null | undefined)[],
+  now: Date = new Date(),
+): boolean {
+  if (!b || b.status !== 'cancelled' || !byOther(b) || !canRepost(b)) return false;
+  const start = startDateOf(b);
+  return !!start && start.getTime() > now.getTime()
+    && !mine.some((x) => !!x && !!b.id && x.repostedFrom === b.id && (x.status !== 'cancelled' || byOther(x)));
+}
+
+/**
+ * A job of his on the board that nobody took before its hour: there is nobody to pay, to
+ * rate or to call off, and one thing to do — "order again", the same job for another day
+ * (lib/jobNews jobAgainForm; 31.12.2026). Until then only the alert led there.
+ */
+export function nobodyTook(b: PastCard | null | undefined, now: Date = new Date()): boolean {
+  if (!b || b.cleanerId || bookingOrigin(b) === 'urgent') return false;
+  if (b.status === 'expired') return true;
+  const start = b.status === 'pending' ? startDateOf(b) : null;
+  return !!start && start.getTime() <= now.getTime();
+}
+
+/**
+ * What he put up of it for another day, the last if there are more: from there on it is
+ * that one's card to go on from. Not one he called off himself, nor the old copy of one he
+ * edited (the new one carries the mark on).
+ */
+export function putUpAgain<T extends PastCard>(id: string | undefined, mine: readonly (T | null | undefined)[]): T | undefined {
+  if (!id) return undefined;
+  return mine.filter((x): x is T => !!x && x.againOf === id && !(x.status === 'cancelled' && !byOther(x)))
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
 }
 
 export interface PairRetention {

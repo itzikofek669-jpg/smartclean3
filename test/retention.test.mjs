@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { canOrderAgain, shouldOfferRebook, pairRetention, repeatRate, levelsNightLine, GONE_AFTER_DAYS } from '../.tsbuild/retention.mjs';
+import { canOrderAgain, canPostAgain, nobodyTook, putUpAgain, shouldOfferRebook, pairRetention, repeatRate, levelsNightLine, GONE_AFTER_DAYS } from '../.tsbuild/retention.mjs';
 
 const done = { id: 'b1', status: 'done', clientUid: 'c1', cleanerId: 'k1', bookingDate: '2026-11-10', startTime: '09:00' };
 
@@ -63,6 +63,36 @@ test('"order again" on a card: over, or called off; not where another button say
   const copy = { id: 'b1-r', repostedFrom: 'b1', status: 'pending', ...ahead };
   const off = { status: 'cancelled', cancelledBy: 'client', ...ahead };
   assert.deepEqual([can(off, [copy]), can(off, [{ ...copy, status: 'cancelled' }]), can(off, [{ ...copy, repostedFrom: 'b9' }, null]), can({ ...off, bookingDate: done.bookingDate }, [copy])], [false, true, true, true]);
+});
+
+test('"post it again" on a card, of one the provider or the management called off, once and while its hour is ahead', () => {
+  const now = new Date('2026-12-30T12:00:00');
+  const off = { id: 'b1', status: 'cancelled', cancelledBy: 'cleaner', clientUid: 'c1', cleanerId: 'k1', origin: 'open', bookingDate: '2027-01-05', startTime: '09:00' };
+  const may = (o = {}, mine = []) => canPostAgain({ ...off, ...o }, [{ ...off, ...o }, ...mine], now);
+  assert.deepEqual([may(), may({ cancelledBy: 'admin' }), may({ origin: 'direct' })], [true, true, true]);
+  for (const o of [{ cancelledBy: 'client' }, { cancelledBy: undefined }, { bookingDate: '2026-12-20' }, { status: 'expired' }, { status: 'pending' }, { origin: 'urgent' }, { bookingDate: '' }]) assert.equal(may(o), false, JSON.stringify(o));
+  assert.equal(canPostAgain(undefined, [], now), false);
+  // Its copy is up, was taken, or was given up in turn: that one's card has it now. He called the copy off himself: here again.
+  const copy = { id: 'b1-r', repostedFrom: 'b1', status: 'pending' };
+  for (const o of [{}, { status: 'confirmed' }, { status: 'cancelled', cancelledBy: 'cleaner' }]) assert.equal(may({}, [{ ...copy, ...o }]), false, JSON.stringify(o));
+  assert.equal(may({}, [{ ...copy, status: 'cancelled', cancelledBy: 'client' }]), true);
+  assert.equal(may({}, [{ ...copy, repostedFrom: 'other' }, null]), true);
+  // Never two buttons on one card (canOrderAgain).
+  for (const o of [{}, { bookingDate: '2026-12-20' }, { cancelledBy: 'client' }]) assert.ok(!(may(o) && canOrderAgain({ ...off, ...o }, [], now)), JSON.stringify(o));
+});
+
+test('a job nobody took, and what he put up of it again', () => {
+  const now = new Date('2026-12-30T12:00:00');
+  const none = { id: 'j1', status: 'expired', clientUid: 'c1', cleanerId: '', open: true, origin: 'open', bookingDate: '2026-12-28', startTime: '09:00' };
+  assert.deepEqual([nobodyTook(none, now), nobodyTook({ ...none, status: 'pending' }, now)], [true, true], 'also before the server has closed it');
+  for (const o of [{ cleanerId: 'k1' }, { status: 'pending', bookingDate: '2027-01-05' }, { status: 'cancelled' }, { status: 'done' }, { origin: 'urgent' }]) assert.equal(nobodyTook({ ...none, ...o }, now), false, JSON.stringify(o));
+  assert.equal(nobodyTook(null, now), false);
+  const up = (id, o = {}) => ({ ...none, id, againOf: 'j1', status: 'pending', bookingDate: '2027-01-05', createdAt: '2026-12-30T10:00:00Z', ...o });
+  assert.equal(putUpAgain('j1', [none, null, up('j2'), up('j3', { createdAt: '2026-12-30T11:00:00Z' }), up('x', { againOf: 'j9' })]).id, 'j3', 'the last of them');
+  // Called off by him, or the old copy of one he edited; one that a provider gave up is still that job.
+  assert.equal(putUpAgain('j1', [up('j2', { status: 'cancelled', cancelledBy: 'client' }), up('j3', { status: 'cancelled' })]), undefined);
+  assert.equal(putUpAgain('j1', [up('j2', { status: 'cancelled', cancelledBy: 'cleaner' })]).id, 'j2');
+  assert.deepEqual([putUpAgain('', [up('j2', { againOf: '' })]), putUpAgain(undefined, [none])], [undefined, undefined]);
 });
 
 test('pairs: came back, stopped, stopped after a good rating, too early', () => {

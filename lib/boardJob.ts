@@ -8,7 +8,7 @@ import { roomsField, roomsOf } from './rooms';
 
 type Row = Record<string, any>;
 
-/** The same cleaning as a job for the board, field for field as home.tsx writeRepost writes one: the town, never the street. */
+/** The same cleaning as a job for the board: the town, never the street. Written by lib/repostJob and lib/replaceRequest. */
 export function boardJobOf(b: Row, details: Row, uid: string, now: Date = new Date()): Row {
   const types: string[] = Array.isArray(b.serviceTypes) && b.serviceTypes.length
     ? b.serviceTypes

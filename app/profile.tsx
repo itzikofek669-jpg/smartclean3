@@ -114,7 +114,10 @@ import { RebookOffer } from '../lib/RebookOffer';
 import { NoteToast } from '../lib/NoteToast';
 import { askRebook } from '../lib/rebookAsk';
 import { liveJob } from '../lib/liveJob';
-import { canOrderAgain, shouldOfferRebook } from '../lib/retention';
+import { canOrderAgain, canPostAgain, nobodyTook, putUpAgain, shouldOfferRebook } from '../lib/retention';
+import { repostJob } from '../lib/repostJob';
+import { clashText } from '../lib/clientClash';
+import { askJob } from '../lib/jobNewsAsk';
 import { PayDetailsFields } from '../lib/PayDetailsFields';
 import { changedPayFields, linkProblem, payFormOf, storedPayField, type PayForm } from '../lib/payForm';
 import { askOffered, payOffered, phoneOffered } from '../lib/jobBanner';
@@ -130,10 +133,10 @@ import { SERVICE_DESCRIPTIONS } from '../lib/serviceDescriptions';
 import { claimPhone, releasePhone } from '../lib/accountChecks';
 import { isUrgentRequestLive, isUrgentRequestExpired, israelNow, releasedByMe, urgentBookingId } from '../lib/urgentRequest';
 import { todayYmd } from '../lib/workDiary';
-import { rejectionUpdate, occupiesCleanerTime, awaitsMyApproval, rejectionReleasesToBoard, busyFieldsOf, isBoardJobOfferable, requestsItDeclines } from '../lib/bookingActions';
+import { rejectionUpdate, occupiesCleanerTime, awaitsMyApproval, declinedByCleaner, rejectionReleasesToBoard, busyFieldsOf, isBoardJobOfferable, requestsItDeclines } from '../lib/bookingActions';
 import { cityFromAddress } from '../lib/cityFromAddress';
 import { homeAddress, homeTown } from '../lib/homeTown';
-import { replacedByEdit, repostCopyId } from '../lib/bookingOrigin';
+import { bookingOrigin, replacedByEdit, repostCopyId } from '../lib/bookingOrigin';
 import { bookingBusyWindow, windowsOverlap, CITY_COORDS } from '../lib/jobUtils';
 import { providerPlace, PLACE_SAY } from '../lib/phonePlace';
 import { releaseUrgentRequest } from '../lib/urgentRelease';
@@ -3016,13 +3019,46 @@ export default function ProfileScreen() {
       } },
     ]);
   };
+  // Called off by the provider or by the management: on the board for the same hour, by
+  // the same writing as from the window over the home screen (lib/repostJob). The app
+  // offered it there, once; the website's card had it all along (31.12.2026). One that
+  // was never on the board is asked about first: what goes up there is the town alone.
+  const [reposting, setReposting] = useState('');
+  const repostSent = useRef(false);
+  const repostNow = async (b: any) => {
+    if (repostSent.current) return;
+    repostSent.current = true;
+    setReposting(b.id);
+    try {
+      const got = await repostJob(b);
+      // Put back by the server a moment before: that is what he asked for.
+      if (got === 'posted' || got === 'server') setNote(trNow(bookingOrigin(b) === 'direct' ? 'replaceOkMsg' : 'repostOkMsg'));
+      else Alert.alert('', got === 'passed' ? trNow('pastTimeError') : clashText(got));
+    } catch (err) {
+      logError('profile:repost', err);
+      sayNotSaved(err, trNow('repostErrMsg'));
+    } finally {
+      repostSent.current = false;
+      setReposting('');
+    }
+  };
+  const handleRepost = (b: any) => {
+    if (bookingOrigin(b) !== 'direct') { void repostNow(b); return; }
+    Alert.alert(trNow('replaceBtn'), trNow(b.cancelledBy !== 'cleaner' ? 'replaceExplain' : declinedByCleaner(b) ? 'bookingRejectedPopupReplace' : 'bookingCancelledPopupReplace'), [
+      { text: t.cancel, style: 'cancel' },
+      { text: (t as any).okBtn ?? 'אישור', onPress: () => { void repostNow(b); } },
+    ]);
+  };
   // "Book again" on a card: the form is on the home screen (lib/rebookAsk). Once,
-  // like the waiting request's button below.
+  // like the waiting request's button below. Of a job nobody took, the same job for
+  // another day: what its alert opens (lib/jobNewsAsk; 31.12.2026). The website goes
+  // to /home?postAgain=<id>.
   const rebookAsked = useRef(false);
   const rebookFrom = (b: any) => {
     if (rebookAsked.current) return;
     rebookAsked.current = true;
-    askRebook(b.id, Date.now());
+    const at = Date.now();
+    if (b.cleanerId) askRebook(b.id, at); else askJob('own', b.id, at);
     router.dismissTo('/home');
   };
 
@@ -3170,6 +3206,9 @@ export default function ProfileScreen() {
     // (24.12.2026). The server writes it 'expired' a little after its hour.
     const unanswered = !!b.cleanerId && (b.status === 'expired' || overdue);
     const toReplace = !blocked && !forCleaner && !compact && canReplace(b, new Date(nowMs));
+    // A job on the board that nobody took: the same, for another day, and gone from here
+    // once he has put it up again (31.12.2026). Only the alert led to that form.
+    const noTaker = !forCleaner && nobodyTook(b, new Date(nowMs));
     // The client said it never took place (Ofek, 24.12.2026): "finished" is there at once, to
     // say that it did, and not the steps of a job still ahead.
     const noShow = saidNoShow(b);
@@ -3231,6 +3270,7 @@ export default function ProfileScreen() {
     // A finished job at what it came to — never below what was agreed
     // (lib/bookingAmount): jobs closed before 7.11.2026 recorded "₪1".
     const total = isDone ? bookingAmount(b) : b.total;
+    const svcKeys: string[] = Array.isArray(b.serviceTypes) && b.serviceTypes.length ? b.serviceTypes : String(b.serviceType || '').split(' + ').filter(Boolean);
 
     return (
       <View key={b.id} style={[s.bookingCard, compact
@@ -3244,7 +3284,6 @@ export default function ProfileScreen() {
           const row = 'row-reverse' as const;
           // Hebrew's edge; the mirrored root (app/_layout) swaps it for the other five.
           const align = 'right' as const;
-          const keys = Array.isArray(b.serviceTypes) && b.serviceTypes.length ? b.serviceTypes : String(b.serviceType || '').split(' + ').filter(Boolean);
           const st = overdue ? 'expired' : b.status;
           return (
             <View style={{ padding: 14, gap: 8 }}>
@@ -3252,8 +3291,9 @@ export default function ProfileScreen() {
                 {/* Never under this: "no answer in time" beside it is a sentence (in French it left the name no room). */}
                 <View style={{ flexDirection: row, alignItems: 'center', gap: 8, flex: 1, minWidth: '45%' }}>
                   <View style={{ flex: 1 }}>
-                    <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, textAlign: align }}>{keys.map((k: string) => t.types[k] || k).join(' + ') || '—'}</T>
-                    <T style={{ fontSize: 12, color: C.textSub, textAlign: align }}>{(t as any).withCleanerLabel ?? 'עם'} {personName || '—'}</T>
+                    <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, textAlign: align }}>{svcKeys.map((k) => t.types[k] || k).join(' + ') || '—'}</T>
+                    {/* A job nobody took has nobody to name: it said "עם —" (31.12.2026). */}
+                    {!!personName && <T style={{ fontSize: 12, color: C.textSub, textAlign: align }}>{(t as any).withCleanerLabel ?? 'עם'} {personName}</T>}
                   </View>
                 </View>
                 <StatePill status={noShow ? 'noshow' : st} words={noShow ? w.didNotHappen : unanswered ? trNow('reqExpired') : late ? w.over : statusLabel(st, t)} said={unanswered || late} />
@@ -3405,21 +3445,21 @@ export default function ProfileScreen() {
           })()}
 
           {/* סוג שירות + פירוט. The name over the list only when the card names
-              more than one service above: with one it said "ניקיון רגיל" twice. */}
-          {b.serviceType && (
-            <View style={{ gap: 4 }}>
-              {(Array.isArray(b.serviceTypes) ? b.serviceTypes.length : String(b.serviceType).split(' + ').length) > 1 && (
-                <T style={{ fontSize: 12, fontWeight: '700', color: C.textDark }}>{String(b.serviceType).split(' + ').map((k: string) => t.types[k] || k).join(' + ')}</T>
+              more than one service above: with one it said "ניקיון רגיל" twice. With
+              more, each one over its own list, as on the website: here all the names
+              stood a second time with no list under them (31.12.2026). */}
+          {svcKeys.filter((k) => SERVICE_DESCRIPTIONS[k]).map((k) => (
+            <View key={k} style={{ gap: 4 }}>
+              {svcKeys.length > 1 && (
+                <T style={{ fontSize: 12, fontWeight: '700', color: C.textDark }}>{t.types[k] || k}</T>
               )}
-              {SERVICE_DESCRIPTIONS[b.serviceType] && (
-                <View style={{ backgroundColor: C.bluePale, borderRadius: 8, padding: 8, borderWidth: 1, borderColor: C.blueBorder }}>
-                  {serviceLinesFor(b.serviceType, lang).map((line: string, i: number) => (
-                    <T key={i} style={{ fontSize: 11, color: C.textDark, lineHeight: 18 }}>{line}</T>
-                  ))}
-                </View>
-              )}
+              <View style={{ backgroundColor: C.bluePale, borderRadius: 8, padding: 8, borderWidth: 1, borderColor: C.blueBorder }}>
+                {serviceLinesFor(k, lang).map((line: string, i: number) => (
+                  <T key={i} style={{ fontSize: 11, color: C.textDark, lineHeight: 18 }}>{line}</T>
+                ))}
+              </View>
             </View>
-          )}
+          ))}
 
           {/* כתובת */}
           {b.address ? (
@@ -3634,6 +3674,11 @@ export default function ProfileScreen() {
             {/* The same on one that is over and on one called off (30.12.2026), quietly: to pay and to rate come first. */}
             {!forCleaner && !blocked && !unanswered && behind.includes(b) && bookable.has(String(b.cleanerId)) && cardBtn(trNow('recurRebookBtn'), () => rebookFrom(b), s.cardBtnOutline, s.cardBtnOutlineText)}
 
+            {noTaker && !blocked && !putUpAgain(b.id, bookings) && cardBtn(trNow('recurRebookBtn'), () => rebookFrom(b), { backgroundColor: C.blue })}
+            {!forCleaner && !blocked && canPostAgain(b, bookings, now) && cardBtn(
+              reposting === b.id ? '…' : trNow(bookingOrigin(b) === 'direct' ? 'replaceBtn' : 'repostBtnShort'), () => handleRepost(b), { backgroundColor: C.blue },
+            )}
+
             {/* Edit — the client's own job on the board, while nobody has taken it.
                 Opens "ניקיון בזמן שלך" with its details (home.tsx, editJobId). */}
             {!forCleaner && !blocked && b.open === true && !b.cleanerId && b.status === 'pending' && !overdue && cardBtn(
@@ -3690,7 +3735,7 @@ export default function ProfileScreen() {
             {/* Cancel, last; on a request waiting for her answer it is "turn down", as in the window
                 and in the chat. Hers up to "on my way", the client's until then: the provider is
                 already driving there (as on the website, 24.12.2026). */}
-            {!unanswered && (forCleaner ? ['pending', 'confirmed', 'onway'].includes(b.status) : b.status === 'pending' || (b.status === 'confirmed' && !pastDay && !overForClient))
+            {!unanswered && !noTaker && (forCleaner ? ['pending', 'confirmed', 'onway'].includes(b.status) : b.status === 'pending' || (b.status === 'confirmed' && !pastDay && !overForClient))
               && cardBtn(forCleaner && b.status === 'pending' ? t.rejectBtn : t.cancelBookingBtn, () => handleCancelBooking(b), s.cardBtnCancel, s.cardBtnCancelText)}
           </View>
         </View>

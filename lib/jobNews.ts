@@ -47,14 +47,22 @@ export function jobNow(b: OwnJob | null | undefined, uid: string): string {
 /** How many edits an alert is followed through. */
 export const JOB_EDITS_MAX = 10;
 
-/** The job that stands now for the one an alert named, read by `read`; null when it is not there. */
-export async function jobStanding<T extends OwnJob>(id: string, uid: string, read: (id: string) => Promise<T | null>): Promise<{ id: string; job: T } | null> {
+/**
+ * The job that stands now for the one an alert named, read by `read`; null when it is not there.
+ *
+ * `again`: what he put up again, on another day, of a job nobody took (its id, '' when he
+ * did not). Pressed a second time, the alert opened the filled form as if nothing had been
+ * posted, and a second job went out from it (31.12.2026).
+ */
+export async function jobStanding<T extends OwnJob>(
+  id: string, uid: string, read: (id: string) => Promise<T | null>, again?: (id: string) => Promise<string>,
+): Promise<{ id: string; job: T } | null> {
   const seen = new Set<string>();
   for (let at = id; at && !seen.has(at) && seen.size <= JOB_EDITS_MAX;) {
     seen.add(at);
     const job = await read(at);
     if (!job) return null;
-    const next = jobNow(job, uid);
+    const next = jobNow(job, uid) || (again && jobNewsOf(job, uid) === 'again' ? await again(at) : '');
     if (!next) return { id: at, job };
     at = next;
   }
@@ -94,7 +102,8 @@ export function jobNotesSaved(typed: string, form: ({ publicNotes?: string } & P
 /**
  * The form of the same job on another day: a new job (no id of its own), with
  * the day left to choose. `again` is the one it is a copy of; the street and the
- * notes are in its private half, as for an edit.
+ * notes are in its private half, as for an edit. The new one is saved with that id
+ * (`againOf`, lib/retention putUpAgain), so that both know of it on every device.
  */
 export function jobAgainForm<T extends object>(id: string, job: T, details: { address?: unknown; notes?: unknown } | null | undefined): T & JobNotes & { id: string; again: string; bookingDate: string; address: string } {
   const b = job as { address?: unknown; addrCity?: unknown };

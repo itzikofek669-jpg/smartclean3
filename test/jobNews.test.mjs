@@ -50,6 +50,21 @@ test('edited since the push went out: the job that took its place, however many 
   await assert.rejects(jobStanding('a', 'u1', async () => { throw new Error('offline'); }), /offline/);
 });
 
+test('put up again for another day since: the alert is about that one, and not the filled form once more', async () => {
+  const docs = {
+    none: job({ status: 'expired', open: false }), up: job({ againOf: 'none' }), twice: job({ status: 'expired', open: false }), late: job({ status: 'expired', againOf: 'twice' }), last: job({ againOf: 'late' }),
+    only: job({ status: 'expired' }), on: job(), taken: job({ cleanerId: 'p1', open: false, status: 'confirmed' }),
+  };
+  const read = async (id) => docs[id] ?? null, asked = [];
+  const again = async (id) => { asked.push(id); return Object.keys(docs).find((k) => docs[k].againOf === id) ?? ''; };
+  assert.equal((await jobStanding('none', 'u1', read, again)).id, 'up');
+  assert.equal((await jobStanding('twice', 'u1', read, again)).id, 'last', 'and again after that');
+  assert.equal((await jobStanding('only', 'u1', read, again)).id, 'only', 'never put up again');
+  asked.length = 0;
+  for (const id of ['on', 'taken']) assert.equal((await jobStanding(id, 'u1', read, again)).id, id);
+  assert.deepEqual(asked, [], 'asked only of one that nobody took');
+});
+
 test('the same job again: everything as it was, with no id and no day', () => {
   const was = job({ serviceTypes: ['חלונות'], rooms: '4', hours: 5, pricePerHour: 90, isPrivateHouse: false, recurring: 'weekly', photos: ['p'], addrCity: 'חיפה', publicNotes: 'חתול' });
   const form = jobAgainForm('j1', was, { address: 'הרצל 5, חיפה', notes: 'חתול, קומה 2' });

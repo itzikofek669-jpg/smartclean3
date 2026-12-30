@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import ts from 'typescript';
 import translations from '../.tsbuild/translations.mjs';
 import { miniReact } from './miniReact.mjs';
-import { compileTsx, elements, h, wordsOf } from './drawn.mjs';
+import { compileTsx, elements, h, wordsOf, windowParts } from './drawn.mjs';
 import { lines, phone, priv, tick } from './orderPhone.mjs';
 
 const home = fs.readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
@@ -56,7 +56,7 @@ function open(name, docs, props = {}, { paid = null, busy = [], offline } = {}) 
     h, ...lib, ...R.hooks, stands: (x) => { form = x; }, db: {}, auth: it.auth, ...it, ALL_CLEANERS: [], SAVE_WAIT_MS: 50, townTyped: (x) => ({ head: '', tail: x }), suggestTowns: () => [],
     useLanguage: () => ({ t: { ...he, types: {} }, lang: 'he', isRTL: true }), useAppColors: () => ({}), createS: () => ({}), useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Platform: { OS: 'ios' },
     trNow: (k) => he[k] ?? k, israelNow: () => new Date(NOW), Alert: { alert: (_t, m) => said.push(m) }, logError: () => {}, TYPE_ICONS: { [REGULAR]: 1, [GLASS]: 1, [CAR]: 1 },
-    SecureStore: { getItemAsync: async (k) => store[k] ?? null, setItemAsync: async (k, v) => { store[k] = v; } }, useAvatar: () => null, BTN: {}, pendingBtn: () => ({}),
+    SecureStore: { getItemAsync: async (k) => store[k] ?? null, setItemAsync: async (k, v) => { store[k] = v; } }, useAvatar: () => null, BTN: {}, PixelRatio: windowParts.PixelRatio, priceChipBox: windowParts.priceChipBox, pendingBtn: () => ({}),
     useChatMessages: () => ({ messages: [], shownId: '' }), useVoice: () => ({}), jobPhotosOf: (x) => (Array.isArray(x) ? x : []), clientHeldAround: async () => [],
     getDoc: async (p) => ({ exists: () => true, data: () => (p === 'users/p1' ? { busySlots: busy } : it.docs[p]) }), clashingRequests: async () => [], ownPhone: async () => '050', keepUnsent: async () => {}, dropUnsent: async () => {},
     collection: (_d, c) => c, doc: (a, ...p) => (typeof a === 'string' ? { id: 'new', path: `${a}/new` } : p.join('/')), withSlowNotice: (_ms, p) => p,
@@ -233,8 +233,8 @@ test('its way there: the form opens at once on the booking in hand, and its addr
   // Both ways to it: the hour had passed, and the management called it off.
   assert.equal([...home.matchAll(/void openSameJob\(b\);/g)].length, 2);
   // …and the hour is looked at before anything is read.
-  const again = to('const repostCancelledBooking = async (', '\n  };\n');
-  assert.ok(again.indexOf('openSameJob(b)') < again.indexOf('readBookingDetails(b.id)'));
+  const again = fs.readFileSync(new URL('../lib/repostJob.ts', import.meta.url), 'utf8');
+  assert.ok(again.indexOf("return 'passed'") > 0 && again.indexOf("return 'passed'") < again.indexOf('await readBookingDetails(id)'));
 });
 
 test('the same job again, its address on the way or not to be read: said, and no other address in its place', async () => {
@@ -296,7 +296,7 @@ test('who lives in a house, and his profile says so: he is never asked, and of a
   assert.deepEqual([rig.sent[0].addrPrivate, docs[priv('c1')].orderHouse], [true, true]);
   rig.leave();
   const book = await opened('BookingModal', own());
-  assert.deepEqual(some(book, 'address', 'house', 'edit', 'short'), [[line, '', '', ''], true, false, false]);
+  assert.deepEqual(some(book, 'address', 'house', 'edit', 'short'), [['הדקל 3', 'חריש', '', ''], true, false, false]);
   book.leave();
   const other = await opened('PostJobModal', Object.assign(docs, own()));
   other.all().filter((e) => e.type === 'TextInput')[0].props.onChangeText('סוקולוב 9, רמת גן'); other.draw();

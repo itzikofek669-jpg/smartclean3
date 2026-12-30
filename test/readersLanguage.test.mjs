@@ -110,7 +110,6 @@ test('…and what is stored for it stays the Hebrew word, whatever language wrot
   // An approved booking holds the whole name; the board is read by every provider (24.12.2026).
   assert.equal(boardJobOf({ clientName: 'אבי כהן' }, {}, 'c').clientName, 'אבי');
   const [home, profile] = [read('app/home.tsx'), read('app/profile.tsx')];
-  assert.ok(home.includes("clientUid: uid, clientName: firstNameOf(b?.clientName) || 'לקוח',"), 'a job posted again');
   assert.ok(profile.includes("clientUid: req.clientUid, clientName: req.clientName || 'לקוח',\n            hours,"), 'an urgent request taken');
   // Her card says the reader's word; her booking and her thread keep the Hebrew one.
   assert.match(home, /name: {7}data\.name {8}\|\| trNow\('cleanerLabel'\),/);
@@ -118,7 +117,7 @@ test('…and what is stored for it stays the Hebrew word, whatever language wrot
   assert.equal(home.split('cleaner.storedName ?? cleaner.name').length - 1, 2, 'the booking, and the thread');
   assert.doesNotMatch(home, /participantNames: \{[^}]*: cleaner\.name/);
   // No write begins from an empty name: a job on the board did (24.12.2026).
-  for (const f of ['app/home.tsx', 'app/profile.tsx', 'lib/boardJob.ts', 'lib/endJob.ts', 'lib/reviews.ts']) {
+  for (const f of ['app/home.tsx', 'app/profile.tsx', 'lib/boardJob.ts', 'lib/repostJob.ts', 'lib/endJob.ts', 'lib/reviews.ts']) {
     assert.doesNotMatch(read(f), /(?:clientName|cleanerName|authorName|myName)\s*[:=] [^,;\n]*(?:\|\||\?\?) ''\s*[,;]/, f);
   }
   assert.match(home, /let clientName = firstNameOf\(auth\.currentUser\?\.displayName\) \|\| 'לקוח';/);

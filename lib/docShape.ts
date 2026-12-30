@@ -145,7 +145,7 @@ const JOB: Shape = {
   strings: [
     'cleanerId', 'clientUid', 'serviceType', 'paymentStatus', 'address', 'addrCity', 'status',
     'bookingDate', 'startTime', 'seriesId', 'seriesCancel', 'cancelledBy',
-    'repostedFrom', 'urgentRequestId', 'origin', 'cleanerReviewText',
+    'repostedFrom', 'againOf', 'urgentRequestId', 'origin', 'cleanerReviewText',
     // How many rooms (lib/rooms.ts); shown only through roomsOf().
     'rooms',
     // How the client says they paid (lib/payWays).

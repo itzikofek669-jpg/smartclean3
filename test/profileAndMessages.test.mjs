@@ -442,7 +442,7 @@ test('the card: "no answer in time" with "book again" and nothing else, "no answ
   assert.equal(c.match(/unanswered \? trNow\('reqExpired'\) :/g).length, 2, 'on both cards');
   assert.match(c, /\{!forCleaner && !blocked && unanswered && canChatWithCleaner\(b\) && cardBtn\(trNow\('recurRebookBtn'\), \(\) => rebookFrom\(b\)/);
   assert.match(c, /\{toReplace && cardBtn\(replacing === b\.id \? '…' : trNow\('replaceBtn'\), \(\) => handleReplace\(b\)/);
-  assert.match(c, /\{!unanswered && \(forCleaner/, 'no "cancel" on a request that is over');
+  assert.match(c, /\{!unanswered && !noTaker && \(forCleaner/, 'no "cancel" on a request that is over');
   // Paid or not, on the finished ones of both sides (lib/payWays moneyState).
   assert.match(c, /const money = compact \? moneyState\(b\) : null;/);
   assert.match(c, /const undoGot = forCleaner && mayUndoGot\(b, now\) && \(/);

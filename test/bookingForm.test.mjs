@@ -73,8 +73,9 @@ test('only his own urgent request is in the way: asked, and it makes way for the
   }
   assert.deepEqual((await clash({ urgent: [{ ...one, startTime: '14:00' }] })).insteadOf, []);
   // The post form, the urgent one and the reposts refuse the hour as they did.
-  assert.equal([...home.matchAll(/await clashingRequests\(/g)].length, 5);
-  assert.equal([...home.matchAll(/clashText\(clash\)/g)].length, 5, 'and each says which');
+  assert.equal([...home.matchAll(/await clashingRequests\(/g)].length, 4);
+  assert.equal([...read('lib/repostJob.ts').matchAll(/await clashingRequests\(/g)].length, 1);
+  assert.equal([...home.matchAll(/clashText\((?:clash|got)\)/g)].length, 5, 'and each says which');
 });
 
 test('his own cancel of the request is a transaction, and not of one a provider took', async () => {
@@ -230,12 +231,15 @@ test('a saved address with no floor opens its fields and the note as it is chose
     for (const k of ['AddrShort', 'SelectedAddrId', 'AddrLine', 'TypedAddr']) env[`set${k}`] = (v) => { set[k] = v; };
     const src = `${cut(home, 'const fieldsOf = (', '\n};\n', 'its fields')} ${cut(home, 'const fillFromSaved = (a: OrderAddress) => {', '\n  };\n', 'the fill')} fillFromSaved(a);`;
     run(src, { ...env, a });
-    return [set.AddrShort, set.TypedAddr.street, set.SelectedAddrId];
+    return [set.AddrShort, set.TypedAddr.street, set.SelectedAddrId, ...(a.city ? [] : [set.TypedAddr.city, set.TypedAddr.floor, set.TypedAddr.apt])];
   };
   assert.deepEqual(fill({ id: 'a', city: 'חיפה', street: 'הרצל 5' }), [true, 'הרצל 5', 'a']);
   assert.deepEqual(fill({ id: 'a', city: 'חיפה', street: 'הרצל 5', floor: '2', apt: 'ב' }), [false, 'הרצל 5', 'a']);
   assert.deepEqual(fill({ id: 'a', city: 'חיפה', street: 'הרצל 5', isPrivate: true }), [false, 'הרצל 5', 'a']);
-  assert.deepEqual(fill({ id: 'a', address: 'הרצל 5, חיפה, קומה 2, דירה 4' }), [false, 'הרצל 5, חיפה, קומה 2, דירה 4', 'a'], 'an old one is one line');
+  // One kept as a single line, as the urgent form and the profile keep it: its floor and flat stand in
+  // their fields, which were empty and asked to be filled (31.12.2026).
+  assert.deepEqual(fill({ id: 'a', address: 'ביאליק 20, רמת גן, קומה 3, דירה 8', street: 'ביאליק 20, רמת גן, קומה 3, דירה 8', city: '', floor: '', apt: '' }), [false, 'ביאליק 20', 'a', 'רמת גן', '3', '8']);
+  assert.deepEqual(fill({ id: 'a', address: 'ביאליק 20, רמת גן', street: 'ביאליק 20, רמת גן', city: '', floor: '', apt: '' }), [true, 'ביאליק 20', 'a', 'רמת גן', '', '']);
   // A town alone is a town, however it was kept; a street that is called as one is a street.
   const parts = (a) => { let p; run(`${cut(home, 'const fieldsOf = (', '\n};\n', 'its fields')} got(fieldsOf(a));`, { rowParts, townNamed, CITY_COORDS, a: { address: '', street: '', city: '', isPrivate: false, ...a }, got: (x) => { p = x; } }); return [p.street, p.city, p.isPrivate]; };
   for (const a of [{ address: 'רמת גן', street: 'רמת גן' }, { address: 'רמת גן', city: 'רמת גן' }, { address: 'רמת גן', street: 'רמת גן', isPrivate: true }]) assert.deepEqual(parts(a), ['', 'רמת גן', false]);

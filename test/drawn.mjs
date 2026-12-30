@@ -33,7 +33,7 @@ export function loadLib(file, has) {
 /** lib/wide itself: numbers alone, so every file that asks gets the real one. */
 export const wide = loadLib('lib/wide.ts', {});
 /** What a screen cut out of its file needs of the window it is in, with the app's own window (lib/AppWindow) and clock as names. */
-export const windowParts = { ...wide, useWindowDimensions: () => PHONE, AppWindow: 'AppWindow', WindowKeys: 'WindowKeys', HeaderClock: 'HeaderClock' };
+export const windowParts = { ...wide, useWindowDimensions: () => PHONE, PixelRatio: { getFontScale: () => PHONE.fontScale }, priceChipBox: loadLib('lib/buttonStyles.ts', {}).priceChipBox, AppWindow: 'AppWindow', WindowKeys: 'WindowKeys', HeaderClock: 'HeaderClock' };
 
 /** lib/clientClash on a test's database (`api`: collection, query, where with its operator, getDocs), its texts in Hebrew. */
 export async function clashLib(api, logError = (_w, err) => { throw err; }) {

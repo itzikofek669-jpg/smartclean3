@@ -32,3 +32,11 @@ export const BTN_SM: ViewStyle = {
   alignItems: 'center', justifyContent: 'center',
 };
 export const BTN_SM_TEXT: TextStyle = { fontSize: 13, fontWeight: '800' };
+
+/**
+ * One amount of a form's price row, by how large the text is. The row wraps to a second
+ * line when they do not all fit (large text, a narrow phone): they were made small or cut.
+ * At the usual size it is one row, as it was (31.12.2026). The website's .u-prices.
+ */
+export const priceChipBox = (scale: number): ViewStyle =>
+  ({ flexGrow: 1, flexBasis: 0, minWidth: Math.round(30 * scale + 5), maxWidth: '25%' });

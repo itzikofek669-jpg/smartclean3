@@ -14,7 +14,7 @@ import * as bookingOrigin from '../.tsbuild/bookingOrigin.mjs';
 import * as payWays from '../.tsbuild/payWays.mjs';
 import * as amounts from '../.tsbuild/bookingAmount.mjs';
 import { bookingTabs, unansweredPast } from '../.tsbuild/bookingTabs.mjs';
-import { canOrderAgain } from '../.tsbuild/retention.mjs';
+import { canOrderAgain, canPostAgain, nobodyTook, putUpAgain } from '../.tsbuild/retention.mjs';
 import * as jobBanner from '../.tsbuild/jobBanner.mjs';
 import * as afterJob from '../.tsbuild/afterJob.mjs';
 import { settleWords } from '../.tsbuild/settleWords.mjs';
@@ -77,16 +77,16 @@ const job = (over = {}) => ({
   hours: 3, rooms: '3', total: 240, payment: 'bit', paymentStatus: 'pending', serviceType: 'חלונות', address: 'הרצל 5, נתניה', createdAt: '2026-12-20T10:00:00Z', ...over,
 });
 /** `forCleaner`, `compact` (the history) and the language, as the screen draws it. */
-function card(b, { forCleaner = false, compact = false, lang = 'he', blocked = false, highContrast = false, now = +NOW, again = false, known = again } = {}) {
+function card(b, { forCleaner = false, compact = false, lang = 'he', blocked = false, highContrast = false, now = +NOW, again = false, known = again, others = [b], lists = {} } = {}) {
   const tr = { ...translations.he, ...translations[lang] };
   const nothing = () => {};
   const tree = screenPart(DRAW, 'renderBookingCard', {
     blocked, s: styles, C, t: tr, lang, highContrast, isRTL: ['he', 'ar'].includes(lang), nowMs: now, uid: 'p1', StatePill, statusLabel, hoursOver: statusPill.hoursOver, saidNoShow: statusPill.saidNoShow, sidePhotosOf, T: 'T', BookingPhotos: 'BookingPhotos', ProviderPhone: 'ProviderPhone', ClosedContacts: 'ClosedContacts', photosGo: afterJob.photosGo, openDay: afterJob.openDay, ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', Image: 'Image',
-    View: 'View', TouchableOpacity: 'TouchableOpacity', Pressable: 'Pressable', setActiveBookingDetail: (x) => { card.opened = x; }, ScrollView: 'ScrollView', LOCALE_MAP: { he: 'he-IL', ru: 'ru-RU' }, SERVICE_DESCRIPTIONS: {}, flashId: '', calAccess: 'off', replacing: '',
+    View: 'View', TouchableOpacity: 'TouchableOpacity', Pressable: 'Pressable', setActiveBookingDetail: (x) => { card.opened = x; }, ScrollView: 'ScrollView', LOCALE_MAP: { he: 'he-IL', ru: 'ru-RU' }, SERVICE_DESCRIPTIONS: lists, flashId: '', calAccess: 'off', replacing: '', reposting: '', bookings: others, canPostAgain, nobodyTook, putUpAgain, bookingOrigin: bookingOrigin.bookingOrigin, handleRepost: (x) => { card.did = ['repost', x.id]; }, rebookFrom: (x) => { card.did = ['the form', x.id]; }, declinedByCleaner: () => false,
     ...bookingSlot, ...payWays, ...jobBanner, ...amounts, unansweredPast: (x) => unansweredPast(x, NOW), settleWords, awaitsMyApproval: (x, me) => bookingActions.awaitsMyApproval(x, me, NOW), canReplace: (x) => x.replaceable === true,
     pastAndOver: () => false, myWays: ['bit'], myPay: null, roomsTagOf: () => '3 חדרים', trLang: () => lang, isRtlNow: () => lang === 'he', addressText: (a) => a, cityOf: (_t, c) => c || '',
     trNow: (k) => tr[k] ?? k, formatDate: () => '20/12/2026', formatTime: (x) => x, calcDuration: () => '3:00', formatJobDate: () => '28/12/2026', dateOnly: (d) => new Date(d),
-    navigationQuery: () => '', serviceLinesFor: () => [], canChatWithCleaner: () => true, behind: again ? [b] : [], bookable: new Set(known ? [b.cleanerId] : []), gotMoneyLabel: () => 'got', jobDayText: () => '', overSheet: nothing,
+    navigationQuery: () => '', serviceLinesFor: (k) => lists[k], canChatWithCleaner: () => true, behind: again ? [b] : [], bookable: new Set(known ? [b.cleanerId] : []), gotMoneyLabel: () => 'got', jobDayText: () => '', overSheet: nothing,
   })(b, forCleaner, compact);
   const all = [...elements(tree)];
   const buttons_ = all.filter((e) => e.type === 'TouchableOpacity').map((e) => ({ words: wordsOf(e.props.children), style: Object.assign({}, ...[e.props.style].flat(9).filter(Boolean)) }));
@@ -263,7 +263,9 @@ test('a job on the board that nobody took says that it waits for one, and later 
   assert.deepEqual(card(open).says.slice(0, 2), ['', he.waitsProvider]);
   for (const L of LANGS) assert.ok(translations[L].waitsProvider, L);
   for (const over of [{ status: 'cancelled' }, { status: 'expired' }, { startTime: '06:00' }]) assert.equal(card({ ...open, ...over }).says[1], '—', JSON.stringify(over));
-  assert.ok(card(open, { compact: true }).says.includes(`${he.withCleanerLabel} —`));
+  // …and in the history the line itself goes: it said "עם —" (31.12.2026).
+  for (const over of [{ status: 'expired' }, { status: 'cancelled' }]) assert.ok(!card({ ...open, ...over }, { compact: true }).says.some((x) => x.startsWith(he.withCleanerLabel)), over.status);
+  assert.ok(card(job({ status: 'expired', bookingDate: '2026-12-20' }), { compact: true }).says.includes(`${he.withCleanerLabel} דנה`));
   const nameless = card(job({ cleanerName: '' })).says;
   assert.deepEqual(nameless.slice(0, 2), [he.providerWord[0], he.providerWord], 'one who gave no name');
   assert.ok(profile.includes("{b.cleanerName || (b.cleanerId ? trNow('providerWord') : b.status === 'pending' && !unansweredPast(b) ? trNow('waitsProvider') : '—')}"), 'the details window');
@@ -431,7 +433,7 @@ test('"order again": quiet, beside what comes first, on one that is over and on 
   assert.deepEqual(card(late, { compact: true, again: true }).words, card(late, { compact: true }).words);
   assert.ok(!card(job({ status: 'done', startTime: '06:00' }), { forCleaner: true, again: true }).words.includes(he.recurRebookBtn));
   // It leads where that one leads: the form, filled from this booking.
-  assert.equal(profile.match(/cardBtn\(trNow\('recurRebookBtn'\), \(\) => rebookFrom\(b\), /g).length, 2);
+  assert.equal(profile.match(/cardBtn\(trNow\('recurRebookBtn'\), \(\) => rebookFrom\(b\), /g).length, 3, 'and that of a job nobody took');
 });
 
 test('"order again": asked of the cards on the list, by the screen\'s own lines', () => {
@@ -570,4 +572,98 @@ test('before and after photos: none are added once they are deleted, and the car
   // A cleaning from before: as it was, and nothing is said of it.
   assert.deepEqual(drawn('2026-12-30', pic), [true, false]);
   assert.deepEqual(card(job({ status: 'done', bookingDate: '2026-12-10', ...pic }), { forCleaner: true }).says.includes(he.jobPhotosDeleteNote), false);
+});
+
+// ── What to do with one that was called off, or that nobody took (31.12.2026) ──
+// The website's card has had it; the app offered it once, in the window over the home
+// screen, and the same card later had no button at all.
+test('called off by the provider or the management: post it again, or somebody else for that hour, and nothing beside it', () => {
+  const off = (over = {}) => job({ status: 'cancelled', cancelledBy: 'cleaner', bookingDate: '2027-01-05', ...over });
+  const board = { origin: 'open' }, direct = { origin: 'direct' };
+  for (const compact of [true, false]) for (const cancelledBy of ['cleaner', 'admin']) for (const [from, words] of [[board, he.repostBtnShort], [direct, he.replaceBtn]]) {
+    const b = off({ cancelledBy, ...from });
+    const mine = card(b, { compact });
+    assert.deepEqual(mine.words.filter((w) => w !== he.chatBtn), [words], `${cancelledBy} ${words}`);
+    assert.equal(mine.buttons.find((x) => x.words === words).style.backgroundColor, C.blue, 'the one clear action');
+    card.did = null;
+    mine.all.find((e) => e.type === 'TouchableOpacity' && wordsOf(e.props.children) === words).props.onPress();
+    assert.deepEqual(card.did, ['repost', 'b1']);
+    assert.ok(!card(b, { compact, blocked: true }).words.includes(words), 'not where the press would be refused');
+    assert.ok(!card(b, { compact, forCleaner: true }).words.includes(words), 'nor on hers');
+    // Up again already: the new one's card goes on from there.
+    assert.ok(!card(b, { compact, others: [b, job({ id: 'b2', repostedFrom: 'b1', status: 'pending' })] }).words.includes(words));
+  }
+  for (const over of [{ cancelledBy: 'client' }, { bookingDate: '2026-12-20' }, { cancelledBy: undefined }]) {
+    const words = card(off({ ...board, ...over }), { compact: true }).words;
+    assert.ok(!words.includes(he.repostBtnShort) && !words.includes(he.replaceBtn), JSON.stringify(over));
+  }
+  // In every language, and as the website writes them.
+  for (const L of LANGS) assert.ok(translations[L].repostBtnShort && translations[L].replaceBtn, L);
+});
+
+test('a job nobody took: "order again" to the same job for another day, and no "cancel"', () => {
+  const words = (b, o) => card(b, o).words.filter((w) => w !== he.chatBtn);   // whom he may write to is another line's (canChatWithCleaner)
+  const none = (over = {}) => job({ status: 'expired', open: true, origin: 'open', cleanerId: '', cleanerName: '', bookingDate: '2026-12-26', ...over });
+  for (const compact of [true, false]) for (const b of [none(), none({ status: 'pending', bookingDate: '2026-12-28', startTime: '06:00' })]) {
+    const mine = card(b, { compact });
+    assert.deepEqual(words(b, { compact }), [he.recurRebookBtn], `${b.status} ${compact}`);
+    card.did = null;
+    mine.all.find((e) => e.type === 'TouchableOpacity' && wordsOf(e.props.children) === he.recurRebookBtn).props.onPress();
+    assert.deepEqual(card.did, ['the form', 'b1']);
+    // Put up again: that one's card goes on from there; called off by him since, it is here again.
+    const copy = none({ id: 'b2', againOf: 'b1', status: 'pending', bookingDate: '2027-01-05' });
+    assert.deepEqual(words(b, { compact, others: [b, copy] }), []);
+    assert.deepEqual(words(b, { compact, others: [b, { ...copy, status: 'cancelled', cancelledBy: 'client' }] }), [he.recurRebookBtn]);
+    assert.deepEqual(words(b, { compact, blocked: true }), []);
+  }
+  // Still ahead: to change and to call off, as it was. An urgent request has its own way.
+  assert.deepEqual(words(none({ status: 'pending', bookingDate: '2027-01-05' })), [he.editJobBtn, he.cancelBookingBtn]);
+  assert.deepEqual(words(none({ urgentRequestId: 'u1', origin: 'urgent' }), { compact: true }), []);
+  // Back to the home screen that is there, once, with the ask the push leaves (lib/jobNewsAsk).
+  const goes = (b) => {
+    const went = [];
+    const go = screenPart(`const rebookAsked = useRef(false);\n${cut(profile, 'const rebookFrom = (b: any) => {', '\n  };\n', 'the way there')}`, 'rebookFrom', { useRef: (x) => ({ current: x }), askJob: (kind, id) => went.push([kind, id]), askRebook: (id) => went.push(['again', id]), router: { dismissTo: (x) => went.push(x) } });
+    go(b); go(b);
+    return went;
+  };
+  assert.deepEqual(goes(none()), [['own', 'b1'], '/home'], 'the form its alert opens');
+  assert.deepEqual(goes(job()), [['again', 'b1'], '/home'], 'with a provider: to her, as before');
+});
+
+test('posting it again from the card: said as from the window, once, and asked first when it was never on the board', async () => {
+  const run = (answer) => {
+    const log = [];
+    const src = `const repostSent = useRef(false);\n${cut(profile, 'const repostNow = async (b: any) => {', '\n  };\n', 'the post')}\n${cut(profile, 'const handleRepost = (b: any) => {', '\n  };\n', 'the ask')}`;
+    const handleRepost = screenPart(src, 'handleRepost', {
+      useRef: (x) => ({ current: x }), setReposting: (x) => log.push(`busy ${x}`), repostJob: async (b) => { log.push(`post ${b.id}`); if (answer instanceof Error) throw answer; return answer; }, bookingOrigin: bookingOrigin.bookingOrigin,
+      setNote: (m) => log.push(m), trNow: (k) => k, clashText: (x) => `clash ${x.length}`, logError: () => {}, sayNotSaved: (_e, m) => log.push(m), t: { cancel: 'no' }, declinedByCleaner: (b) => b.declined === true,
+      Alert: { alert: (h, m, bs) => { log.push(bs ? [h, m, bs.length] : m); run.yes = bs?.at(-1).onPress; } },
+    });
+    return { log, handleRepost };
+  };
+  const later = () => new Promise((r) => setTimeout(r, 2));
+  for (const [answer, says] of [['posted', 'repostOkMsg'], ['server', 'repostOkMsg'], ['passed', 'pastTimeError'], [[{}, {}], 'clash 2'], [new Error('x'), 'repostErrMsg']]) {
+    const x = run(answer);
+    x.handleRepost({ id: 'b1', origin: 'open' }); x.handleRepost({ id: 'b1', origin: 'open' });
+    await later();
+    assert.deepEqual(x.log, ['busy b1', 'post b1', says, 'busy '], says);
+  }
+  for (const [b, why] of [[{ cancelledBy: 'admin' }, 'replaceExplain'], [{ cancelledBy: 'cleaner', declined: true }, 'bookingRejectedPopupReplace'], [{ cancelledBy: 'cleaner' }, 'bookingCancelledPopupReplace']]) {
+    const x = run('posted');
+    x.handleRepost({ id: 'b1', origin: 'direct', ...b });
+    await later();
+    assert.deepEqual(x.log, [['replaceBtn', why, 2]], 'nothing goes up before he said yes');
+    run.yes(); await later();
+    assert.deepEqual(x.log.slice(1), ['busy b1', 'post b1', 'replaceOkMsg', 'busy ']);
+  }
+});
+
+test('two services on a card that goes on: each over its own list, and not all the names a second time', () => {
+  const lists = { 'חלונות': ['מסילות'], 'ניקיון רגיל': ['רצפות', 'אבק'] };
+  const of = (over, l = lists) => card(job({ startTime: '15:00', ...over }), { lists: l }).says.filter((x) => /חלונות|רגיל|מסילות|רצפות|אבק/.test(x));
+  const both = { serviceTypes: ['חלונות', 'ניקיון רגיל'], serviceType: 'חלונות + ניקיון רגיל' };
+  assert.deepEqual(of(both), ['חלונות, ניקיון רגיל', 'חלונות', 'מסילות', 'ניקיון רגיל', 'רצפות', 'אבק']);
+  assert.deepEqual(of({ ...both, serviceTypes: undefined }), ['חלונות, ניקיון רגיל', 'חלונות', 'מסילות', 'ניקיון רגיל', 'רצפות', 'אבק'], 'an older one, of the line alone');
+  assert.deepEqual(of({}), ['חלונות', 'מסילות'], 'one: named once');
+  assert.deepEqual(of(both, {}), ['חלונות, ניקיון רגיל'], 'none has a list: named once');
 });

@@ -558,19 +558,26 @@ test('her own booking of the urgent request she is approving is not another job 
 });
 
 test('a cancelled cleaning posted again is on the board once, and is said to be, also when the answer never came', async () => {
-  const src = cut(read('app/home.tsx'), 'const writeRepost = async', "\n  // ── The client's own cleanings", 'post again');
+  const src = cut(read('app/home.tsx'), 'const repostSeriesGroup = async', "\n  // ── The client's own cleanings", 'post again');
   const b = (id = 'b', o = {}) => ({ id, status: 'cancelled', cancelledBy: 'cleaner', clientUid: 'c', cleanerId: 'p', bookingDate: ymd(new Date(Date.now() + 5 * 86400000)), startTime: '10:00', hours: 3, total: 240, payment: 'cash', ...o });
   const posting = (is, docs = {}) => {
     const line = { is }, log = [], told = [];
     const d = db_({ 'bookings/b/private/details': { address: 'הרצל 5, חיפה', phone: '0501234567' }, 'bookings/b2/private/details': { address: 'הרצל 5, חיפה' }, ...docs }, line);
     const { writeRepostCopy } = loadLib('lib/repostCopy.ts', { 'firebase/firestore': d, './firebase': { db: {} }, './bookingOrigin': bookingOrigin });
+    const readBookingDetails = details(d).readBookingDetails, notify = async (e) => { told.push(e); };
+    // The check itself is of another test: here, any live job of his but the ones left out.
+    const clashingRequests = async (_u, date, _s, _h, except = []) => Object.entries(d.docs).filter(([p, x]) => /^bookings\/[^/]+$/.test(p) && x.status === 'pending' && x.bookingDate === date && !except.includes(p.slice(9)));
+    // The writing, one for the home screen's window and for the card in the profile (31.12.2026).
+    const { repostJob, writeRepost } = loadLib('lib/repostJob.ts', {
+      'firebase/firestore': d, './firebase': { db: {}, auth: { currentUser: { uid: 'c' } } }, 'react-native': { Alert: sayTo(log) }, './bookingDetails': { readBookingDetails }, './bookingOrigin': { ...bookingOrigin, serverRepostWait: () => 0 },
+      './boardJob': loadLib('lib/boardJob.ts', { './bookingAmount': bookingAmount, './cityFromAddress': { cityFromAddress: () => 'חיפה' }, './firstName': firstName, './JobPhotos': { jobPhotosOf: () => [] }, './jobUtils': { CITY_COORDS: {} }, './payWays': { awaitingState: () => '' }, './rooms': rooms }),
+      './bookingSlot': bookingSlot, './clientClash': { clashingRequests }, './notify': { notify }, './privateProfile': { ownPhone: async () => '' }, './repostCopy': { writeRepostCopy }, './slowAnswer': { withSlowNotice: (_ms, p) => p },
+      './statusChange': quick, './trNow': { trNow: (k) => k }, './unsentBooking': { keepUnsent: async () => {}, dropUnsent: async () => {} }, './within': { within },
+    });
     const env = {
-      reposting: false, setReposting: () => {}, db: {}, auth: { currentUser: { uid: 'c' } }, doc: d.doc, getDoc: d.getDoc, ...bookingOrigin, startDateOf: bookingSlot.startDateOf, writeRepostCopy, within, SAVE_WAIT_MS: 25, firstNameOf: firstName.firstNameOf,
-      readBookingDetails: details(d).readBookingDetails, serverRepostWait: () => 0, roomsField: rooms.roomsField, roomsOf: rooms.roomsOf, cityFromAddress: () => 'חיפה', CITY_COORDS: {}, awaitingState: () => '',
-      termsBeforeExtension: bookingAmount.termsBeforeExtension, jobPhotosOf: () => [], ownPhone: async () => '', logError: () => {}, notSavedText: statusChange.notSavedText, trNow: (k) => k,
-      // The check itself is of another test: here, any live job of his but the ones left out.
-      clashingRequests: async (_u, date, _s, _h, except = []) => Object.entries(d.docs).filter(([p, x]) => /^bookings\/[^/]+$/.test(p) && x.status === 'pending' && x.bookingDate === date && !except.includes(p.slice(9))), clashText: () => 'dup',
-      notify: async (e) => { told.push(e); }, markCancelledSeen: () => {}, dropCancelled: () => log.push('closed'), Alert: sayTo(log), t: { error: 'error', repostErrMsg: 'failed', repostOkMsg: 'posted', replaceOkMsg: 'posted' },
+      reposting: false, setReposting: () => {}, auth: { currentUser: { uid: 'c' } }, bookingOrigin: bookingOrigin.bookingOrigin, repostCopyId: bookingOrigin.repostCopyId, startDateOf: bookingSlot.startDateOf, repostJob, writeRepost,
+      readBookingDetails, clashingRequests, clashText: () => 'dup', openSameJob: (x) => log.push(`form ${x.id}`), logError: () => {}, notSavedText: statusChange.notSavedText, trNow: (k) => k,
+      markCancelledSeen: () => {}, dropCancelled: () => log.push('closed'), Alert: sayTo(log), t: { error: 'error', repostErrMsg: 'failed', repostOkMsg: 'posted', replaceOkMsg: 'posted' },
     };
     return { d, line, log, told, ...run(`${src}\n return { repostCancelledBooking, repostSeriesGroup };`, env) };
   };
@@ -612,6 +619,10 @@ test('a cancelled cleaning posted again is on the board once, and is said to be,
   x = posting('refused');
   await x.repostCancelledBooking(b());
   assert.deepEqual([x.log, up(x)], [['failed'], []]);
+  // Its hour is behind him: nothing is read or written, and the form for another one opens.
+  x = posting('down');
+  await x.repostCancelledBooking(b('b', { bookingDate: ymd(new Date(Date.now() - 86400000)) }));
+  assert.deepEqual([x.log, up(x)], [['closed', 'form b'], []]);
   // Visits called off together: the window stays, and the next press goes on from there.
   x = posting('last');
   const group = { id: 'g', seriesGroup: [b(), b('b2', { bookingDate: ymd(new Date(Date.now() + 12 * 86400000)) })] };

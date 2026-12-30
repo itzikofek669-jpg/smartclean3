@@ -498,10 +498,12 @@ test('her profile: "חדש" and "no reviews yet" for a dash and a zero, and with
 
 test('nobody on the list: with nothing chosen it says that and what can be done, with a search or a filter why', () => {
   const src = cut(home, ') : emptyReasons().length === 0 ? (', '{emptyReasonsBox(emptyReasons())}\n            </View>\n          )}', 'the empty list').replace(/^\) : /, 'const it = ').replace(/\}$/, ';');
-  const draw = (reasons, t) => screenPart(src, 'it', { emptyReasons: () => reasons, emptyReasonsBox: (r) => r.join(), t, C: COLORS, s: {}, View: 'View', T: 'T' });
+  const draw = (reasons, t, urgentWaitShown = false) => screenPart(src, 'it', { urgentWaitShown, emptyReasons: () => reasons, emptyReasonsBox: (r) => r.join(), t, C: COLORS, s: {}, View: 'View', T: 'T' });
   for (const lang of LANGS) {
     const t = translations[lang];
     assert.equal(wordsOf(draw([], t)), t.emptyListTitle + t.emptyListSub, lang);
+    // His own request is out: the card has no row to send another one from (31.12.2026).
+    assert.equal(wordsOf(draw([], t, true)), t.emptyListTitle, lang);
     assert.equal(wordsOf(draw(['why'], t)), `${t.noCleaners}why`);
   }
   // Every filter that can empty the list is one of the reasons.
