@@ -397,12 +397,12 @@ test('the waiting screen: a recording is played, a photo opened, and each messag
 test('the waiting screen: "not loaded", loading and empty are three different things', () => {
   let again = 0;
   const failed = bookingChat({ load: 'failed', onAgain: () => { again++; } });
-  assert.equal(failed.says(he.chatEmptyHint), false);
+  assert.equal(failed.says(he.firstMsgPrompt), false);
   failed.all_('ListNotLoaded')[0].props.onAgain();
   assert.equal(again, 1);
   const waits = bookingChat({ load: 'wait' });
-  assert.deepEqual([waits.says(he.chatEmptyHint), waits.all_('ActivityIndicator').length, waits.all_('ListNotLoaded').length], [false, 1, 0]);
-  assert.equal(bookingChat({}).says(he.chatEmptyHint), true);
+  assert.deepEqual([waits.says(he.firstMsgPrompt), waits.all_('ActivityIndicator').length, waits.all_('ListNotLoaded').length], [false, 1, 0]);
+  assert.equal(bookingChat({}).says(he.firstMsgPrompt), true);
 });
 
 test('the line for a list that did not load: the words, and "try again"', () => {
@@ -431,12 +431,16 @@ function chatWindow(load, messages = [], rows = messages, block = 'none', gone =
 
 test('the chat window of the home screen: no greeting in the provider\'s name that she never wrote', () => {
   const empty = chatWindow('ready');
-  assert.ok(empty.says(he.chatEmptyHint));
+  assert.ok(empty.says(he.firstMsgPrompt));
   assert.equal(empty.all().some((e) => e.props.style?.some?.((s) => /^bubble/.test(s?.is))), false, 'no bubble');
   assert.equal(empty.texts().some((x) => x.includes(he.greetingPrefix || 'שלום')), false);
   assert.equal(chatWindow('failed').all().filter((e) => e.type === 'ListNotLoaded').length, 1);
   // A chat whose only line is a Bit one that its booking hides is as empty (lib/bitLine).
-  assert.ok(chatWindow('ready', [{ id: '1', type: 'bit_payment' }], []).says(he.chatEmptyHint));
+  assert.ok(chatWindow('ready', [{ id: '1', type: 'bit_payment' }], []).says(he.firstMsgPrompt));
+  // One line for an empty chat wherever it is opened, as on the website: it speaks to nobody's
+  // gender and promises no quick answer in the provider's name (30.12.2026).
+  assert.equal(he.firstMsgPrompt, 'אפשר לשלוח את ההודעה הראשונה');
+  assert.equal(he.chatEmptyHint, undefined);
   for (const f of ['app/messages.tsx', 'app/profile.tsx']) assert.doesNotMatch(read(f), /[mM]essages\.length === 0 && !!/, f);
 });
 

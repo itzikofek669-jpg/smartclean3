@@ -2723,7 +2723,7 @@ function InlineBookingChat({ open, onToggle, otherUid, chatId, messages, text, o
               <View style={{ alignItems: 'center', paddingVertical: 16 }}>
                 {load === 'wait' ? <ActivityIndicator color={accentColor} /> : (
                 <T style={{ fontSize: 13, color: TEXT.grey, textAlign: 'center' }}>
-                  {trNow('chatEmptyHint')}
+                  {trNow('firstMsgPrompt')}
                 </T>
                 )}
               </View>
@@ -4457,7 +4457,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
               ? <ListNotLoaded onAgain={again} />
               : load === 'wait'
                 ? <ActivityIndicator color={C.blue} style={{ marginTop: 20 }} />
-                : <T style={{ fontSize: 13, color: C.textSub, textAlign: 'center', marginTop: 16 }}>{trNow('chatEmptyHint')}</T>)}
+                : <T style={{ fontSize: 13, color: C.textSub, textAlign: 'center', marginTop: 16 }}>{trNow('firstMsgPrompt')}</T>)}
             {bits.rows.map((m, i) => {
               if (m.type === 'bit_payment') {
                 return (
