@@ -689,7 +689,7 @@ test('screens: the visitor\'s home reads nothing that needs an account', () => {
   assert.match(home, /onPress=\{\(\) => router\.push\('\/register'\)\}\n[^\n]*\n[^\n]*\n\s*>\n[^\n]*guestSignUpBtn/, 'the header: sign-up');
   assert.ok(read('app/register.tsx').includes("router.dismissTo('/login' as any)"), 'and from there to sign-in');
   assert.ok(!home.includes('setRealCleaners(pub.cleaners)'), 'never copied a frame late ("no providers" for a frame)');
-  assert.ok(home.includes('((visitor ? pub.loaded : cleanersLoaded) || ALL_CLEANERS.length > 0)'));
+  assert.ok(home.includes("((visitor ? pub.loaded : cleanersLoad === 'ready') || ALL_CLEANERS.length > 0)"));
   assert.match(home, /router\.setParams\(\{ editJobId: undefined \}\);\n(\s*\/\/.*\n)*\s*if \(visitor\) return;\n/,
     'a deep link to edit a job reads no booking for a visitor');
   assert.ok(home.includes('resumeGate({ role: myRole, cleanersLoaded, screenCovered })'), 'the resume waits as tested above');

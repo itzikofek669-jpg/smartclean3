@@ -901,6 +901,56 @@ test('the job board: "no jobs" only once the server answered for both of its lis
   }
 });
 
+/** The providers a client looks at: their listener, and what stands in the place of an empty list. */
+function providers(more = {}) {
+  const home = read('app/home.tsx');
+  const state = cut(home, 'const [realCleaners,  setRealCleaners]', 'const [cleanersTries, setCleanersTries] = useState(0);', 'what the list holds');
+  const listen = cut(home, 'useEffect(() => {\n    const myId = auth.currentUser?.uid;', '}, [myRole, cleanersTries]);', 'its listener');
+  const empty = cut(home, 'ListEmptyComponent={visitor &&', '\n          )}\n', 'the empty list').replace('ListEmptyComponent={', '').replace(/\}\s*$/, '');
+  const d = database();
+  const props = { myRole: 'client', whenOn: false, orderWaits: false, ...more };
+  const rig = mount((hooks) => screenPart(`function List({ myRole, whenOn, orderWaits }) { ${state} ${listen} const ALL_CLEANERS = realCleaners; return <View>{ALL_CLEANERS.length ? null : ${empty}}</View>; }`, 'List', {
+    ...hooks, ...d.firestore, ...signedIn, ...Object.fromEntries(['View', 'T', 'ActivityIndicator', 'ListNotLoaded', 'VisitorListFailed', 'EmptyBoard'].map((k) => [k, k])),
+    documentId: () => 'id', _geocodedCleaners: new Set(['c1']), shapeCleaner: docShape.shapeCleaner, getCoordsForCleaner: () => ({}), isAvailableNow: () => true, payWaysOf: () => [], normalizeLanguages: () => [], resolvePhoto: () => null,
+    visitor: false, pub: { cleaners: [] }, t: he, s: styles(), C: colors, listWatch: listLoad.listWatch, logError() {}, router: {}, trNow, emptyReasons: () => [], emptyReasonsBox: () => null,
+    openBookings: [], openUrgent: [], boardLoad: 'ready',
+  }), props);
+  return Object.assign(rig, lists(d), { d });
+}
+
+test('the providers: "nobody on the list" only once the server said so, and a list that did not load has "try again" (30.12.2026)', (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const rig = providers();
+  const seen = () => { rig.draw(); return [waiting(rig), !!lostLine(rig), rig.says(he.emptyListTitle)]; };
+  assert.deepEqual(seen(), [true, false, false], 'before any answer');
+  rig.say('users', EMPTY_COPY);
+  assert.deepEqual(seen(), [true, false, false], 'on the word of the empty copy');
+  ctx.mock.timers.tick(LIST_WAIT_MS);
+  assert.deepEqual(seen(), [false, true, false]);
+  rig.say('users', EMPTY);
+  assert.deepEqual(seen(), [false, false, true], 'the answer that came late');
+  // An error stays an error until it is asked again.
+  rig.say('users', 'error');
+  assert.deepEqual(seen(), [false, true, false]);
+  lostLine(rig).props.onAgain();
+  assert.deepEqual(seen(), [true, false, false]);
+  assert.deepEqual([rig.asked('users'), rig.d.on().length], [2, 1]);
+  rig.say('users', answer([{ id: 'c1', name: 'דנה' }]));
+  assert.deepEqual(seen(), [false, false, false]);
+  // Lost with a list on the screen: the list stays.
+  rig.say('users', 'error');
+  assert.deepEqual(seen(), [false, false, false]);
+  rig.leave();
+  assert.equal(rig.d.on().length, 0);
+  // With a day chosen, too: the card above says "nobody is free" only with an answer.
+  const day = providers({ whenOn: true });
+  day.draw();
+  assert.equal(waiting(day), true);
+  day.say('users', EMPTY); day.draw();
+  assert.deepEqual([waiting(day), !!lostLine(day)], [false, false]);
+  day.leave();
+});
+
 /** The whole diary screen. `d.line`: what a write waits for. */
 function diary(users = {}) {
   const d = saves(users);

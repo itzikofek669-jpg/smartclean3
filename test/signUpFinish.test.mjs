@@ -331,7 +331,7 @@ function form(server, over = {}) {
     Alert, auth, db: {}, t: words, trNow: (k) => k, lang: 'he', role: 'client', name: 'דנה', email: 'D@x.co', password: '12345678', phone: '0501234567', termsOk: true, ageOk: true, privacyOk: true,
     city: 'הרצל 5, חיפה', isPrivateHouse: true, clientFloor: '', clientApt: '', prefLang: 'he', addrGap: '', photoB64: '', types: [], servicePricing: {}, home: { address: '', town: '', gap: '' },
     signUpPlace: async () => ({ lat: 32.8, lng: 35 }), phonePlace: async () => null, devicePosition: async () => null, normalizePhone: (x) => x, console: { error: () => {} }, logError: () => {},
-    CITY_COORDS, cityFromAddress, unpricedService: price.unpricedService, pricesToSave: price.pricesToSave, validatePrice: () => null, DAY_KEYS: [], availability: {}, clearIntent: () => { orders.push('gone'); }, keepIntent: (uid) => { orders.push(`${uid}, ${steps.includes('mail') ? 'after' : 'before'} the mail`); },
+    CITY_COORDS, cityFromAddress, unpricedService: price.unpricedService, pricesToSave: price.pricesToSave, validatePrice: () => null, DAY_KEYS: [], availability: {}, clearIntent: () => { orders.push('gone'); }, signUpMade: (uid) => { orders.push(`${uid}, ${steps.includes('mail') ? 'after' : 'before'} the mail`); },
     firstError: () => null, validateName: () => null, validateEmail: () => null, validatePassword: () => null, validatePhone: () => null, validateDistance: () => null,
     madeHere: { current: null }, holdForSignUp: (on) => held.push(on), SAVE_WAIT_MS: 40, within, notSavedText,
     createUserWithEmailAndPassword: async (a, email, password) => {

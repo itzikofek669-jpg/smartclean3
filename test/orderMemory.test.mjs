@@ -297,8 +297,12 @@ test('the line of the usual price: right in every language, its amounts held lef
   const he = (said) => usualPriceLine(words.he, said);
   assert.equal(he({ lo: 60, hi: 80, near: true }), 'באזור שלך מבקשים בדרך כלל \u2066₪60–₪80\u2069 לשעה');
   assert.equal(he({ lo: 70, hi: 70, near: true }), 'באזור שלך מבקשים בדרך כלל \u2066₪70\u2069 לשעה');
-  assert.equal(he({ lo: 60, hi: 80, near: false }), 'נותני השירות כאן מבקשים \u2066₪60–₪80\u2069 לשעה');
-  assert.equal(he({ lo: 70, hi: 70, near: false }), 'נותני השירות כאן מבקשים \u2066₪70\u2069 לשעה');
+  assert.equal(he({ lo: 60, hi: 80, near: false }), 'נותני השירות כאן מבקשים בדרך כלל \u2066₪60–₪80\u2069 לשעה');
+  assert.equal(he({ lo: 70, hi: 70, near: false }), 'נותני השירות כאן מבקשים בדרך כלל \u2066₪70\u2069 לשעה');
+  // The middle half of the prices, and never what all of them ask: with 50 and 150 on the list too.
+  for (const [l, usual] of Object.entries({ he: 'בדרך כלל', en: 'usually', ru: 'обычно', ar: 'عادةً', fr: 'en général', hi: 'आम', uk: 'зазвичай' })) {
+    for (const said of [{ lo: 60, hi: 80, near: true }, { lo: 7, hi: 7, near: true }, { lo: 60, hi: 80, near: false }, { lo: 7, hi: 7, near: false }]) assert.ok(usualPriceLine(words[l], said).includes(usual), usualPriceLine(words[l], said));
+  }
   for (const l of LANGS) for (const near of [true, false]) {
     assert.match(usualPriceLine(words[l], { lo: 60, hi: 80, near }), /\u2066₪60–₪80\u2069/, l);
     assert.match(usualPriceLine(words[l], { lo: 70, hi: 70, near }), /\u2066₪70\u2069/, l);
@@ -350,6 +354,16 @@ test('every new word is there in the seven languages, with the slots it is fille
   for (const [l, already] of Object.entries({ he: 'כבר', en: 'already', ru: 'уже', ar: 'بالفعل', fr: 'déjà', hi: 'चुक', uk: 'вже' })) {
     assert.ok(!words[l].urgentAlertQuietHours.includes(already), `${l}: ${words[l].urgentAlertQuietHours}`);
     assert.equal(words[l].urgentAlertQuietHours.match(/08(:|h)00/g).length, 2, `${l}: until when, and when it rings`);
+  }
+  // Nobody promises that all are rung, or at eight: whoever is free and suits it, in her own hours (30.12.2026).
+  for (const [l, free, hours] of [['he', 'פנוי', 'בשעות העבודה שלו'], ['en', 'free', 'their working hours'], ['ru', 'свободные', 'рабочие часы'], ['ar', 'المتاحين', 'ساعات عملهم'], ['fr', 'disponibles', 'leurs heures de travail'], ['hi', 'खाली', 'काम के घंटों'], ['uk', 'вільні', 'робочий час']]) {
+    assert.ok(words[l].urgentAlertQuietHours.includes(free) && words[l].urgentAlertQuietHours.includes(hours), words[l].urgentAlertQuietHours);
+    // Busy is one of the reasons that no phone rang, and the other two stand by it.
+    assert.ok(words[l].urgentAlertOffHours.includes({ he: 'תפוסים', en: 'busy', ru: 'заняты', ar: 'مشغولون', fr: 'pris', hi: 'व्यस्त', uk: 'зайняті' }[l]), words[l].urgentAlertOffHours);
+    // The provider's setting: jobs on the board follow her hours as well, and are not rung at night either.
+    assert.equal(words[l].offHoursHint.split({ he: 'בלוח', en: 'on the board', ru: 'на доске', ar: 'على اللوحة', fr: 'sur le tableau', hi: 'बोर्ड', uk: 'на дошці' }[l]).length, 3, words[l].offHoursHint);
+    // An edited job is another one: hers has changed, or is gone.
+    assert.ok(words[l].openJobGone.includes({ he: 'השתנתה או', en: 'changed or', ru: 'изменился, или', ar: 'تغيّر العمل أو', fr: 'changé ou', hi: 'बदल गया है या', uk: 'змінилося, або' }[l]), words[l].openJobGone);
   }
   // A job nobody took lacks a day, an urgent request an hour.
   for (const l of LANGS) assert.notEqual(words[l].jobNobodyTook, words[l].urgentNobody, l);

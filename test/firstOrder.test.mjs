@@ -93,6 +93,32 @@ test('not closed: the order comes back from memory, search and all, and the copy
   assert.deepEqual(phone.has, {});
 });
 
+test('a sign-up form left open: a day for the account made in it, half an hour for whoever only signs in from it', async () => {
+  const now = Date.now();
+  const left = async (phone, ago) => { const app = await start(phone); app.saveIntent({ kind: 'urgent', when: WHEN, q: 'הרצל 5' }, app.memoryStore, now - ago); app.signUpBegan(app.memoryStore, now - ago + 5 * MIN); return app; };
+  // Walked away from, and hours later somebody else signs in (30.12.2026).
+  let phone = device(); let app = await left(phone, 10 * HOUR);
+  await app.recallIntent('u2');
+  app.keepIntent('u2'); // the door of an unconfirmed account that was there before
+  assert.equal(app.takeIntent(), null);
+  await rest(5);
+  assert.deepEqual(phone.has, {});
+  app = await left(phone, 20 * MIN);
+  await app.recallIntent('u2');
+  assert.equal(app.takeIntent().q, 'הרצל 5', 'at once, it is as ever');
+  // The account is made in it, that late.
+  phone = device(); app = await left(phone, 10 * HOUR);
+  app.signUpMade('u1');
+  await rest(5);
+  assert.equal(JSON.parse(phone.has[KEY]).uid, 'u1');
+  assert.equal(app.takeIntent(app.INTENT_MAX_AGE_MS, app.memoryStore, now + 13 * HOUR).q, 'הרצל 5');
+  // And what was left by another is not in the way of one's own, back from the device.
+  phone = device({ has: { [KEY]: JSON.stringify({ v: 1, kind: 'post', when: null, at: now, signUp: true, uid: 'u1' }) } });
+  app = await left(phone, 10 * HOUR);
+  await app.recallIntent('u1');
+  assert.equal(app.takeIntent()?.kind, 'post');
+});
+
 test('a day at the most, and never from the future', async () => {
   const kept = (at) => ({ [KEY]: JSON.stringify({ v: 1, kind: 'urgent', when: null, at, signUp: true, uid: 'u1' }) });
   const now = Date.now();
@@ -132,7 +158,7 @@ test('another account on this phone never meets it: not closed, closed, and with
   order(app);
   app.clearIntent();
   await rest(80);
-  assert.deepEqual([phone.did, phone.has, app.hasIntent()], [['set', 'delete'], {}, false]);
+  assert.deepEqual([phone.did, phone.has, app.hasIntent()], [['get', 'set', 'delete'], {}, false]);
   // Signed out while it was being read back.
   phone = device({ slow: 20, has: { [KEY]: JSON.stringify({ v: 1, kind: 'urgent', when: null, at: Date.now(), signUp: true, uid: 'u1' }) } });
   app = await start(phone);
@@ -148,6 +174,35 @@ test('another account on this phone never meets it: not closed, closed, and with
   app.keepIntent('u2');
   await looked; await rest(80);
   assert.equal(JSON.parse(phone.has[KEY]).uid, 'u2');
+});
+
+test('the device is read as the app loads: whoever is signed in waits for what is left of it, and not for all of it (30.12.2026)', async () => {
+  const was = { [KEY]: JSON.stringify({ v: 1, kind: 'urgent', when: null, at: Date.now(), signUp: true, uid: 'u1' }) };
+  // Said once, where the module loads, and before the layout is drawn.
+  const layoutSrc = read('app/_layout.tsx');
+  assert.equal(layoutSrc.split('\nkeepIntentsOn(SecureStore);\n').length, 2);
+  assert.ok(layoutSrc.indexOf('\nkeepIntentsOn(SecureStore);\n') < layoutSrc.indexOf('export default function'));
+  const phone = device({ slow: 300, has: was });
+  let app = await start(phone);
+  await rest(350); // the fonts, the settings, and the account
+  const from = Date.now();
+  await app.recallIntent('u1');
+  assert.ok(Date.now() - from < 100, `${Date.now() - from} ms`);
+  assert.ok(app.takeIntent());
+  assert.deepEqual(phone.did.filter((x) => x === 'get'), ['get'], 'read once');
+  // Changed since: what was read then is not put back, and the device is asked again.
+  const other = device({ has: was });
+  app = await start(other);
+  await rest(5);
+  app.clearIntent();
+  await app.recallIntent('u1');
+  assert.equal(app.takeIntent(), null);
+  // Signed out and in again in the same run: the first answer is not used twice.
+  app.saveIntent({ kind: 'post', when: null }); app.keepIntent('u1');
+  await rest(5);
+  app.memoryStore.removeItem(KEY);
+  await app.recallIntent('u1');
+  assert.equal(app.takeIntent()?.kind, 'post');
 });
 
 test('a device that does not answer holds nobody up, and one that refuses changes nothing', async (t) => {
@@ -190,7 +245,7 @@ async function layout(phone) {
     translateAccount() {}, tellUntold() {}, unlinkPhone() {}, registerPushToken() {}, pushRegisteredFor: { current: null }, signUpHeld: () => false,
     onAuthStateChanged: (_a, f) => { env.say = f; return () => {}; },
   };
-  screenPart(`${cut(read('app/_layout.tsx'), 'keepIntentsOn(SecureStore);', '\n    });\n', 'the answer of Auth')}\nconst it = 1;`, 'it', env);
+  screenPart(`${cut(read('app/_layout.tsx'), 'const open = () => { readyRef', '\n    });\n', 'the answer of Auth')}\nconst it = 1;`, 'it', env);
   return { app, told, env, say: (u) => env.say(u && { uid: u }) };
 }
 

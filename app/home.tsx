@@ -617,6 +617,8 @@ interface UrgentEdit {
   newId: string;
   /** The day and the hour the request is for, as it is out: that hour stays on offer (urgentMinHour). */
   at?: { day: string; hour: number };
+  /** Somebody was rung for it: they are not rung again, and the form says nothing of an alert to come (lib/urgentNight). */
+  rung?: boolean;
   /** What of it an order remembers, as it is out: only what the correction changes is kept (lib/orderMemory). */
   was?: OrderSent;
   /** The form as the request filled it, and as each press sent it, by the time of the press. */
@@ -5390,6 +5392,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // The first list of providers has arrived: until then an empty list on the
   // "when" card is a list still loading, not nobody free (review 21.12.2026).
   const [cleanersLoaded, setCleanersLoaded] = useState(false);
+  // And whether that was an answer (lib/listLoad): "nobody on the list" was said while
+  // it was being read, and for good once the reading failed (30.12.2026).
+  const [cleanersLoad,  setCleanersLoad]  = useState<ListLoad>('wait');
+  const [cleanersTries, setCleanersTries] = useState(0);
   // סדר ערבוב קבוע לכל הסשן — מחושב פעם אחת בפתיחת האפליקציה.
   // דרך rotationRank ולא sort(() => Math.random() - 0.5): הקומפרטור ההוא מחזיר
   // תשובה שונה לאותו זוג באותו מעבר, מה שאסור לקומפרטור, והתוצאה שלו אינה
@@ -6145,7 +6151,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   useEffect(() => {
     if (urgentOpen && urgentHour < urgentMinHour) setUrgentHour(urgentMinHour);
   }, [urgentOpen, urgentDate]);
-  const urgentNight = nightFormKey({ dateStr: urgentDay > ymdOf(israelNow()) ? urgentDay : ymdOf(israelNow()), startTime: hhOf(urgentHour) }, israelNow(new Date(nowMs)));
+  const urgentNight = nightFormKey({ dateStr: urgentDay > ymdOf(israelNow()) ? urgentDay : ymdOf(israelNow()), startTime: hhOf(urgentHour) }, israelNow(new Date(nowMs)), urgentEditing && !!urgentEdit.current?.rung);
   // The kinds he sent last, a regular cleaning on a first order (lib/orderMemory, 30.12.2026).
   // Of the kinds, the address and the price, as of the rooms below, only what was said in this
   // form is kept: undefined is nothing yet, and what is remembered stands, however late it comes.
@@ -6248,10 +6254,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     const tt = t as any;
     return outcome === 'sent' ? String(tt.urgentAlertSent ?? 'התראה נשלחה לנותני שירות: {n}').replace('{n}', String(sent ?? 0))
       : outcome === 'edited' ? (tt.urgentAlertEdited ?? 'הבקשה עודכנה. מי שכבר קיבל התראה רואה את השינוי, בלי התראה נוספת.')
-      : outcome === 'off-hours' ? (tt.urgentAlertOffHours ?? 'לא נשלחה התראה לטלפון, כי נותני השירות באזור לא עובדים כרגע או בשעה שביקשת. הבקשה מופיעה אצלם בלוח.')
+      : outcome === 'off-hours' ? (tt.urgentAlertOffHours ?? 'לא נשלחה התראה לטלפון, כי נותני השירות באזור תפוסים או לא עובדים בשעה שביקשת, או שהם לא עובדים כרגע. הבקשה מופיעה בלוח.')
       : outcome === 'no-device' ? (tt.urgentAlertNoDevice ?? 'לנותני השירות שנמצאו אין התראות פעילות בטלפון. הבקשה מופיעה אצלם בלוח.')
       // By the hour asked for: at 08:00, or not at all (lib/urgentNight).
-      : outcome === 'quiet-hours' ? (tt[nightSentKey(slot)] ?? 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה מופיעה בלוח מיד, וב-08:00 תישלח התראה לנותני השירות.')
+      : outcome === 'quiet-hours' ? (tt[nightSentKey(slot)] ?? 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה מופיעה בלוח גם בלילה, ומ-08:00 נשלחת התראה למי שפנוי ומתאים, בשעות העבודה שלו.')
       : (tt.urgentAlertFailed ?? 'לא הצלחנו לשלוח התראה לטלפונים של נותני השירות. הבקשה מופיעה אצלם בלוח.');
   };
   // The card with this line sits inside the sheet that sending closes, so when
@@ -6975,6 +6981,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       const hm = /^(\d{1,2}):(\d{2})$/.exec(String(sent?.startTime ?? ''));
       if (hm) setUrgentHour(Number(hm[1]) + (hm[2] === '30' ? 0.5 : 0));
       urgentEdit.current.at = { day: String(sent?.dateStr ?? ''), hour: hourOfTime(sent?.startTime) };
+      urgentEdit.current.rung = urgentEditContext(id, sent).alerted.length > 0;
       urgentEdit.current.was = urgentOrder(address, sent?.maxPrice, String(sent?.serviceType ?? '').split(' + ').filter(Boolean));
       fillUrgentForm(sent, address, true);
       setUrgentFoundName('');
@@ -9163,7 +9170,13 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     if (myRole === null || (myRole === 'cleaner' && !myId)) return;
     // The role stays in the query for her too: the rules allow a listing only of providers.
     const all = query(collection(db, 'users'), where('role', '==', 'cleaner'));
-    const unsub = onSnapshot(myRole === 'cleaner' ? query(all, where(documentId(), '==', myId)) : all, snap => {
+    const watch = listWatch(setCleanersLoad);
+    let drawn = false;
+    const unsub = onSnapshot(myRole === 'cleaner' ? query(all, where(documentId(), '==', myId)) : all, { includeMetadataChanges: true }, snap => {
+      watch.heard(snap);
+      // Only where the answer came from has changed: the list is the one on screen.
+      if (drawn && !snap.docChanges().length) return;
+      drawn = true;
       // false מופיע רק על חשבון שנרשם תחת דרישת אימות המייל ועדיין לא אימת — הוא
       // אינו יכול להתחבר, ולכן הצגתו הייתה מציעה ללקוחות מנקה שלעולם לא יענה.
       // לכל מסמך ישן אין את השדה הזה, והוא ממשיך להופיע.
@@ -9287,9 +9300,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           }
         } catch (err) { logError('home:write', err); }
       });
-    }, () => {});
-    return () => unsub();
-  }, [myRole]);
+    }, err => { logError('home:cleaners', err); watch.lost(); });
+    return () => { watch.stop(); unsub(); };
+  }, [myRole, cleanersTries]);
 
   // Zoom to user location whenever nearbyMode turns on (or coords arrive while mode is on)
   // ── מאזין הודעות לא נקראות ────────────────────────────────────────────────
@@ -9679,7 +9692,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       )}
       {/* Not before the providers have loaded: an empty list then is no answer.
           When his own search or filters hide them, he is told so below. */}
-      {whenOn && whenPick && !whenLate && !visitorChecking && filtered.length === 0 && ((visitor ? pub.loaded : cleanersLoaded) || ALL_CLEANERS.length > 0) && (
+      {whenOn && whenPick && !whenLate && !visitorChecking && filtered.length === 0 && ((visitor ? pub.loaded : cleanersLoad === 'ready') || ALL_CLEANERS.length > 0) && (
         <View style={{ alignItems: 'center', gap: 2, paddingVertical: 4 }}>
           <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark, textAlign: 'center' }}>
             {String(tw.whenNobody ?? 'אין כרגע מי שפנוי באזור שלך {day} ב-{at}').replace('{day}', whenDayPhrase(whenPick.ymd)).replace('{at}', hhOf(whenHour))}
@@ -9706,7 +9719,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               {tw.whenUrgentRow ?? 'ניקיון דחוף: בקשה אחת לכולם'}
             </T>
             <T style={{ color: 'rgba(255,255,255,0.92)', fontSize: 12, marginTop: 1, textAlign: 'center' }}>
-              {whenNight ? String(tw[whenNight] ?? 'בלילה לא מצלצלים. ההתראה תישלח ב-{to}')
+              {whenNight ? String(tw[whenNight] ?? 'בלילה לא מצלצלים. ההתראות נשלחות מ-{to}')
                     .replace('{from}', hhOf(URGENT_PUSH_LAST_HOUR)).replace('{to}', hhOf(URGENT_PUSH_FIRST_HOUR))
                 : (tw.whenUrgentRowSub ?? 'הראשון שמאשר מתאם איתך בצ\'אט')}
             </T>
@@ -10279,7 +10292,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             ? <VisitorListFailed onRetry={pub.retry} onLogin={() => router.push('/login' as any)} />
             : orderWaits || (visitor && pub.loading && pub.cleaners.length === 0)
               ? <ActivityIndicator style={{ marginTop: 40 }} size="large" color={C.blue} />
-              : whenOn ? null : myRole === 'cleaner' && !openBookings.length && !openUrgent.length && boardLoad !== 'ready' ? (
+              // "Nobody on the list" only on the word of the server, as on the website.
+              : !visitor && myRole === 'client' && !ALL_CLEANERS.length && cleanersLoad !== 'ready' ? (
+            cleanersLoad === 'wait' ? <ActivityIndicator style={{ marginTop: 40 }} size="large" color={C.blue} />
+              : <ListNotLoaded onAgain={() => { setCleanersLoad('wait'); setCleanersTries(n => n + 1); }} style={{ marginTop: 30 }} />
+          ) : whenOn ? null : myRole === 'cleaner' && !openBookings.length && !openUrgent.length && boardLoad !== 'ready' ? (
             // "No jobs" only on the word of the server (lib/listLoad).
             boardLoad === 'wait' ? <ActivityIndicator style={{ marginTop: 50 }} size="large" color={C.blue} />
               : <ListNotLoaded onAgain={() => setBoardTries(n => n + 1)} style={{ marginTop: 30 }} />
@@ -10295,7 +10312,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             // is on the list, and the card above still reaches everybody (30.12.2026).
             <View style={{ alignItems: 'center', marginTop: 40, paddingHorizontal: 16, gap: 6 }}>
               <T style={{ fontSize: 17, fontWeight: '800', color: C.textDark, textAlign: 'center' }}>{(t as any).emptyListTitle ?? 'אין כרגע נותני שירות ברשימה'}</T>
-              <T style={{ fontSize: 14, color: C.textSub, textAlign: 'center', lineHeight: 20 }}>{(t as any).emptyListSub ?? 'אפשר לשלוח למעלה בקשה אחת לכולם, ומי שמתאים יענה'}</T>
+              <T style={{ fontSize: 14, color: C.textSub, textAlign: 'center', lineHeight: 20 }}>{(t as any).emptyListSub ?? 'אפשר לשלוח למעלה בקשה אחת לכולם, ומי שמתאים יוכל לענות'}</T>
             </View>
           ) : (
             <View style={{ alignItems: 'center', marginTop: 40, paddingHorizontal: 16 }}>
@@ -11431,7 +11448,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               {!!urgentNight && (
                 <View style={{ backgroundColor: '#EEF2FF', borderWidth: 1, borderColor: '#C7D2FE', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 }}>
                   <T style={{ fontSize: 13, color: '#3730A3', lineHeight: 20 }}>
-                    {(t as any)[urgentNight] ?? 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה מופיעה בלוח מיד, וב-08:00 תישלח התראה לנותני השירות.'}
+                    {(t as any)[urgentNight] ?? 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה מופיעה בלוח גם בלילה, ומ-08:00 נשלחת התראה למי שפנוי ומתאים, בשעות העבודה שלו.'}
                   </T>
                 </View>
               )}

@@ -9,11 +9,13 @@
  * and carries on from there: the booking form on that provider at that time, the
  * urgent form, the post form or the chat.
  *
- * Half an hour, and only while the app runs — until a sign-up begins. The mail
- * that confirms the address is read in another app, and this one may be closed
- * meanwhile: from the sign-up on it is good for a day, and at the "confirm your
- * email" door a copy goes on the device (keepIntent), with the account it waits
- * for and without the search text, which can be a street. The next start of the
+ * Half an hour, and only while the app runs — until there is an account it waits
+ * for. The mail that confirms the address is read in another app, and this one may
+ * be closed meanwhile: from the sign-up on it is good for a day (signUpMade), and a
+ * copy goes on the device (keepIntent), with the account it waits for and without
+ * the search text, which can be a street. The sign-up form may stay open longer
+ * than the half hour (`signUp`), and that is for the account made in it alone:
+ * whoever only signs in from it, hours later, may be somebody else. The next start of the
  * app brings it back to memory for that account alone (recallIntent). Signing
  * out, another account, a provider or an admin, and going back to browsing put
  * an end to both.
@@ -45,7 +47,7 @@ export interface GuestIntent {
   q?: string;
   /** When it was saved (ms). */
   at: number;
-  /** A sign-up began with it: it waits for the mail to be confirmed. */
+  /** The sign-up form was opened for it: good for a day for the account made there (signUpMade). */
   signUp?: true;
 }
 
@@ -104,9 +106,18 @@ export interface DeviceStore {
 /** Longer than this for one answer of the device, and it is left for another start. */
 export const DEVICE_WAIT_MS = 1000;
 
+// Goes up with every change here: an answer of the device from before it is not put back.
+let turn = 0;
+
 let device: DeviceStore | null = null;
-/** Where the copy lives: app/_layout gives the device's, once. None (a test, a device without one): memory alone. */
-export function keepIntentsOn(store: DeviceStore | null): void { device = store; }
+// Read as the app loads, beside its fonts and settings: the first screen of whoever is
+// signed in waits for this answer, and stood for a slow device to give it (30.12.2026).
+let ahead: { turn: number; raw: Promise<string | null | undefined> } | null = null;
+/** Where the copy lives: app/_layout gives the device's, once, and what is there is read at once. None (a test, a device without one): memory alone. */
+export function keepIntentsOn(store: DeviceStore | null): void {
+  device = store;
+  ahead = store ? { turn, raw: onDevice((d) => d.getItemAsync(INTENT_KEY)) } : null;
+}
 
 // One at a time and in the order asked: a copy still being written when its owner
 // signs out would land after it was wiped. One that never answers holds nobody up.
@@ -122,8 +133,6 @@ function onDevice<R>(work: (d: DeviceStore) => Promise<R>): Promise<R | undefine
   line = mine;
   return mine;
 }
-// Goes up with every change here: an answer of the device from before it is not put back.
-let turn = 0;
 
 /** Remember what the visitor was about to do. Never throws. */
 export function saveIntent(
@@ -144,17 +153,22 @@ export function clearIntent(store: IntentStore | null = memoryStore): void {
   void onDevice((d) => d.deleteItemAsync(INTENT_KEY));
 }
 
-/** What was stored, and the account it waits for (once kept for one), when it is still good at `now`. */
-function good(raw: string | null | undefined, now: number, maxAgeMs: number): { it: GuestIntent; uid?: string } | null {
+/**
+ * What was stored, and the account it waits for (once kept for one), when it is
+ * still good at `now`: for that account a day; for nobody yet `maxAgeMs`, or a day
+ * too when the account was `made` in the sign-up form it waited under.
+ */
+function good(raw: string | null | undefined, now: number, maxAgeMs: number, made = false): { it: GuestIntent; uid?: string } | null {
   if (!raw) return null;
   let o: unknown = null;
   try { o = JSON.parse(raw); } catch { return null; }
   const it = shape(o);
   if (!it) return null;
   const age = now - it.at;
-  if (age < 0 || age > (it.signUp ? SIGNUP_MAX_AGE_MS : maxAgeMs)) return null;
   const uid = (o as { uid?: unknown }).uid;
-  return { it, ...(typeof uid === 'string' && uid ? { uid } : {}) };
+  const owned = typeof uid === 'string' && !!uid;
+  if (age < 0 || age > (owned || (made && it.signUp) ? SIGNUP_MAX_AGE_MS : maxAgeMs)) return null;
+  return { it, ...(owned ? { uid } : {}) };
 }
 function held(store: IntentStore | null): string | null {
   try { return store?.getItem(INTENT_KEY) ?? null; } catch { return null; }
@@ -162,8 +176,8 @@ function held(store: IntentStore | null): string | null {
 
 /**
  * Read the intent and forget it, in one go: it is acted on once at most. Null
- * when there is none, it is older than `maxAgeMs` (a day once a sign-up began;
- * or it is from the future), or it does not read as one.
+ * when there is none, it is older than `maxAgeMs` (a day once it waits for an
+ * account; or it is from the future), or it does not read as one.
  */
 export function takeIntent(
   maxAgeMs: number = INTENT_MAX_AGE_MS,
@@ -183,7 +197,7 @@ export function hasIntent(store: IntentStore | null = memoryStore): boolean {
   return !!held(store);
 }
 
-/** The sign-up form is open: an order still held is good for a day from when it was asked for. */
+/** The sign-up form is open: an order still held waits for the account made in it, a day from when it was asked for. */
 export function signUpBegan(store: IntentStore | null = memoryStore, now: number = Date.now()): void {
   const g = good(held(store), now, INTENT_MAX_AGE_MS);
   if (!g || g.it.signUp) return;
@@ -191,16 +205,21 @@ export function signUpBegan(store: IntentStore | null = memoryStore, now: number
 }
 
 /**
- * The account is there and its mail is on the way: a copy of the order goes on
- * the device, for that account alone. Nothing waits for it.
+ * Somebody whose mail is still to be read stands at the door: a copy of the order
+ * goes on the device, for that account alone. Nothing waits for it.
  */
-export function keepIntent(uid: string, store: IntentStore | null = memoryStore, now: number = Date.now()): void {
-  const g = good(held(store), now, INTENT_MAX_AGE_MS);
+export function keepIntent(uid: string, store: IntentStore | null = memoryStore, now: number = Date.now(), made = false): void {
+  const g = good(held(store), now, INTENT_MAX_AGE_MS, made);
   if (!g || !uid || g.uid === uid) return;
   turn++;
   const { q, ...rest } = { ...g.it, signUp: true, uid };
   try { store?.setItem(INTENT_KEY, JSON.stringify({ ...rest, ...(q ? { q } : {}) })); } catch { /* full or blocked */ }
   void onDevice((d) => d.setItemAsync(INTENT_KEY, JSON.stringify(rest)));
+}
+
+/** The account was made here, in the sign-up form the order waited under: theirs, however long the form was open. */
+export function signUpMade(uid: string, store: IntentStore | null = memoryStore, now: number = Date.now()): void {
+  keepIntent(uid, store, now, true);
 }
 
 /**
@@ -213,11 +232,14 @@ export async function recallIntent(uid: string, store: IntentStore | null = memo
   const here = good(held(store), now(), INTENT_MAX_AGE_MS);
   if (here?.uid && here.uid !== uid) { clearIntent(store); return; }
   const at = turn;
-  const raw = await onDevice((d) => d.getItemAsync(INTENT_KEY));
+  // What was read as the app loaded, once, and only if nothing has changed since.
+  const first = ahead?.turn === at ? ahead.raw : null;
+  ahead = null;
+  const raw = await (first ?? onDevice((d) => d.getItemAsync(INTENT_KEY)));
   if (!raw || at !== turn) return;
   const kept = good(raw, now(), INTENT_MAX_AGE_MS);
   if (kept?.uid !== uid) { void onDevice((d) => d.deleteItemAsync(INTENT_KEY)); return; }
-  if (held(store)) return;
+  if (good(held(store), now(), INTENT_MAX_AGE_MS)) return;
   try { store?.setItem(INTENT_KEY, raw); } catch { /* full or blocked */ }
 }
 

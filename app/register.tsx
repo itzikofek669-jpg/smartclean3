@@ -30,7 +30,7 @@ import { trNow } from '../lib/trNow';
 import { AppWindow } from '../lib/AppWindow';
 import { formCol } from '../lib/wide';
 import { takePhoto } from '../lib/JobPhotos';
-import { clearIntent, keepIntent, signUpBegan } from '../lib/guestIntent';
+import { clearIntent, signUpBegan, signUpMade } from '../lib/guestIntent';
 import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
 import { Lang } from '../lib/translations';
 import { TERMS_BY_LANG } from '../lib/terms';
@@ -787,7 +787,7 @@ export default function RegisterScreen() {
       }
       // What they came to order, kept for this account until its mail is read: on the
       // device too, before the mail goes, for the app may be closed while it is read.
-      if (role === 'client') keepIntent(user.uid);
+      if (role === 'client') signUpMade(user.uid);
       // תופס את המספר באינדקס — best-effort, ולעולם לא חוסם הרשמה.
       //
       // הכלל הוא שההרשמה לא נבדקת על ייחודיות: בדיקה כזו שברה אותה פעמיים.

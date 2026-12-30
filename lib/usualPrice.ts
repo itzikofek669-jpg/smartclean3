@@ -83,8 +83,8 @@ export function usualPriceFor<T extends UsualProvider>(
 const HEBREW = {
   usualPriceNear: 'באזור שלך מבקשים בדרך כלל ₪{lo}–₪{hi} לשעה',
   usualPriceNearOne: 'באזור שלך מבקשים בדרך כלל ₪{p} לשעה',
-  usualPriceAll: 'נותני השירות כאן מבקשים ₪{lo}–₪{hi} לשעה',
-  usualPriceAllOne: 'נותני השירות כאן מבקשים ₪{p} לשעה',
+  usualPriceAll: 'נותני השירות כאן מבקשים בדרך כלל ₪{lo}–₪{hi} לשעה',
+  usualPriceAllOne: 'נותני השירות כאן מבקשים בדרך כלל ₪{p} לשעה',
 };
 
 /**
