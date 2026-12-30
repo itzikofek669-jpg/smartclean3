@@ -33,7 +33,7 @@ const piece = (hooks, log, lang) => loadLib('lib/PayAsked.tsx', {
   './settleWords': { settleWords },
 });
 
-function banner(b, lang = 'he') {
+function banner(b, lang = 'he', others = []) {
   const log = { opened: [], errors: [], pays: [], rates: [], opens: [] };
   // The card and the piece are drawn in place: of what they keep, nothing is needed here.
   const still = { useState: (x) => [typeof x === 'function' ? x() : x, () => {}], useRef: (x) => ({ current: x }), useMemo: (fn) => fn() };
@@ -43,7 +43,7 @@ function banner(b, lang = 'he') {
     './logError': { logError: assert.fail }, './PayAsked': piece(still, log, lang), './payWays': payWays, './settleWords': { settleWords },
   });
   const rig = mount(() => JobBanner, {
-    bookings: [b], now: NOW, lang, onPay: (x, at) => log.pays.push([x.id, at]), onRate: (x) => log.rates.push(x.id), onOpen: () => log.opens.push(1), onNoShow: async () => {},
+    bookings: [b, ...others], now: NOW, lang, onPay: (x, at) => log.pays.push([x.id, at]), onRate: (x) => log.rates.push(x.id), onOpen: () => log.opens.push(1), onNoShow: async () => {},
   });
   return Object.assign(rig, { log });
 }
@@ -107,6 +107,25 @@ test('the two buttons share a row in equal halves, and the rating has a row of i
       assert.equal(text.props.numberOfLines, undefined, lang);
     }
   }
+});
+
+test('a cleaning that is over stays low: the way to it beside "still to pay", and the two small links on one line', () => {
+  // Ofek, 30.12.2026: room for more providers under it. This is how it stands most:
+  // over by the clock, and nobody pressed "finished".
+  const over = { status: 'confirmed', finishedAt: undefined, startTime: '08:00', payAskedWith: undefined };
+  const older = job({ ...over, id: 'b2', startTime: '07:00' });
+  for (const lang of SETTLE_LANGS) {
+    const w = settleWords(lang);
+    const rig = banner(job(over), lang, [older]);
+    /** The words of the innermost row these stand in. */
+    const together = (...words) => rig.all().some((e) => e.type === 'View' && style(e).flexDirection === 'row-reverse' && style(e).flexWrap === 'wrap'
+      && words.every((x) => [...elements(e)].some((i) => i.type === 'T' && i.props.children === x)));
+    assert.ok(together(w.leftBoth, t.nextJobOpen), `${lang}: the link is on the short line`);
+    assert.ok(together(w.noShow, w.more(1)), `${lang}: the two small links share a line`);
+  }
+  // A request that stands has no short line: the link is beside the names.
+  const asked = banner(job());
+  assert.equal(asked.all().filter((e) => e.type === 'T' && e.props.children === t.nextJobOpen).length, 1);
 });
 
 test('Bit did not open: said where it was pressed, and logged without an address', async () => {

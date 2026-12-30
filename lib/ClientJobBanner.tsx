@@ -99,6 +99,15 @@ function BannerCard({ job, now, lang, onPay, onRate, onOpen, onNoShow, toggle }:
     saving.current = false;
   };
 
+  // The way to the booking, at the end of the shortest line there is: "still to pay
+  // and rate", or the names when nothing is said there.
+  const short = !asks && !!left;
+  const details = (
+    <TouchableOpacity accessibilityRole="button" onPress={open} hitSlop={{ top: 12, bottom: 4, left: 10, right: 10 }} style={{ flexShrink: 0 }}>
+      <T style={bs.link}>{(t as any).nextJobOpen}</T>
+    </TouchableOpacity>
+  );
+
   return (
     // Not one element to a screen reader: the buttons inside would be out of its reach.
     <Pressable accessible={false} onPress={open} style={[bs.card, waits ? bs.cardWaits : bs.cardGoes]}>
@@ -109,13 +118,16 @@ function BannerCard({ job, now, lang, onPay, onRate, onOpen, onNoShow, toggle }:
       <T style={[bs.when, { color: text }]}>{side}{when}</T>
       <View style={bs.line}>
         {!!what && <T style={[bs.what, { color: text }]} numberOfLines={2}>{side}{what}</T>}
-        <TouchableOpacity accessibilityRole="button" onPress={open} hitSlop={{ top: 12, bottom: 8, left: 10, right: 10 }} style={{ flexShrink: 0 }}>
-          <T style={bs.link}>{(t as any).nextJobOpen}</T>
-        </TouchableOpacity>
+        {!short && details}
       </View>
       {asks
         ? <PayAsked asked={asks} banner={{ look: bs, text }} onPaid={() => onPay(b, 'paid')} onOther={() => onPay(b, 'ways')} />
-        : !!left && <T style={[bs.left, { color: text }]}>{left}</T>}
+        : short && (
+          <View style={[bs.line, { marginTop: 4 }]}>
+            <T style={[bs.left, bs.leftShort, { color: text }]}>{left}</T>
+            {details}
+          </View>
+        )}
       {/* A press between the buttons stays here: only the card's own lines open the booking. */}
       <View onStartShouldSetResponder={() => true}>
       <View style={bs.steps}>
@@ -123,12 +135,13 @@ function BannerCard({ job, now, lang, onPay, onRate, onOpen, onNoShow, toggle }:
         {step('rate', rate, rate === 'done' ? w.rated(Number(b.cleanerRating)) : w.rate, () => onRate(b))}
       </View>
       {!!hint && <T accessibilityLiveRegion="polite" style={[bs.hint, { color: text }]}>{hint}</T>}
-      {job.mayBeNoShow && (
+      {(job.mayBeNoShow || toggle) && (
         <View style={bs.foot}>
-          <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: noShow !== 'closed' }} disabled={noShow === 'saving'}
+          {job.mayBeNoShow && <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: noShow !== 'closed' }} disabled={noShow === 'saving'}
             onPress={() => setNoShow(noShow === 'closed' ? 'ask' : 'closed')} hitSlop={{ top: 8, bottom: 10, left: 10, right: 10 }}>
             <T style={[bs.link, { color: '#475569', fontWeight: '600' }]}>{w.noShow}</T>
-          </TouchableOpacity>
+          </TouchableOpacity>}
+          {toggle}
         </View>
       )}
       {job.mayBeNoShow && noShow !== 'closed' && (
@@ -145,7 +158,6 @@ function BannerCard({ job, now, lang, onPay, onRate, onOpen, onNoShow, toggle }:
           {noShow === 'failed' && <T accessibilityLiveRegion="polite" style={{ fontSize: 13, fontWeight: '700', textAlign: 'right', color: '#B91C1C', marginTop: 6 }}>{w.markFailed}</T>}
         </View>
       )}
-      {toggle}
       </View>
     </Pressable>
   );
@@ -164,7 +176,7 @@ export function JobBanner({ bookings, now, lang, ...on }: JobBannerProps) {
       {shown.map((job, i) => (
         <BannerCard key={String(job.b.id)} job={job} now={now} lang={lang} {...on}
           toggle={i === 0 && rest > 0 ? (
-            <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: all }} onPress={() => setAll(!all)} hitSlop={{ top: 6, bottom: 10, left: 10, right: 10 }} style={{ alignSelf: 'flex-end', marginTop: 8 }}>
+            <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: all }} onPress={() => setAll(!all)} hitSlop={{ top: 6, bottom: 10, left: 10, right: 10 }}>
               <T style={bs.link}>{all ? w.less : w.more(rest)}</T>
             </TouchableOpacity>
           ) : undefined} />
@@ -190,6 +202,8 @@ const bs = StyleSheet.create({
   line:      { flexDirection: 'row-reverse', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 10, rowGap: 4 },
   what:      { flexGrow: 1, flexShrink: 1, flexBasis: 170, fontSize: 14, fontWeight: '600', textAlign: 'right' },
   left:      { fontSize: 14, fontWeight: '800', textAlign: 'right', marginTop: 4 },
+  // …with the link beside it.
+  leftShort: { flexGrow: 1, flexShrink: 1, marginTop: 0 },
   steps:     { flexDirection: 'row-reverse', gap: 8, marginTop: 7 },
   step:      { flex: 1, minHeight: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, paddingVertical: 6 },
   stepOpen:  { backgroundColor: '#185FA5' },
@@ -199,7 +213,9 @@ const bs = StyleSheet.create({
   // Its border is taken off the padding of `step`: beside a filled one, both are equal halves.
   stepPlain: { backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#B5D4F4', paddingHorizontal: 6.5, paddingVertical: 4.5 },
   stepText:  { fontSize: 14, fontWeight: '800', textAlign: 'center' },
-  foot:      { flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8, marginTop: 8 },
+  // Two links side by side, or one under the other in the longer languages: apart by
+  // what their hitSlops take.
+  foot:      { flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 20, rowGap: 18, marginTop: 8 },
   ask:       { marginTop: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: 'rgba(4,44,83,0.15)' },
   link:      { fontSize: 13, fontWeight: '700', color: '#185FA5', textAlign: 'right' },
   hint:      { fontSize: 12.5, fontWeight: '700', textAlign: 'right', marginTop: 6 },
