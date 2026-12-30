@@ -8626,6 +8626,18 @@ const WHO_SEES_TEXT: Record<string, Record<string, string>> = {
 };
 for (const L of Object.keys(WHO_SEES_TEXT)) if ((translations as any)[L]) Object.assign((translations as any)[L], WHO_SEES_TEXT[L]);
 
+// A push about a job for another date, pressed once the job is gone from the board (30.12.2026).
+const JOB_NEWS_TEXT: Record<string, string> = {
+  he: 'העבודה כבר לא בלוח',
+  en: 'This job is no longer on the board',
+  ru: 'Этого заказа уже нет на доске',
+  ar: 'لم يعد هذا العمل على اللوحة',
+  fr: 'Cette mission n’est plus sur le tableau',
+  hi: 'यह काम अब बोर्ड पर नहीं है',
+  uk: 'Цього замовлення вже немає на дошці',
+};
+for (const L of Object.keys(JOB_NEWS_TEXT)) if ((translations as any)[L]) (translations as any)[L].openJobGone = JOB_NEWS_TEXT[L];
+
 // Ordering in fewer presses, and what a client is told on the way (30.12.2026): a visitor's
 // window and the page a confirmed email opens; a request sent at night, which rings at 08:00
 // when it starts at 09:00 or later (…Early: one that starts before, and rings nobody); what is

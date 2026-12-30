@@ -561,7 +561,7 @@ test('a cancelled cleaning posted again is on the board once, and is said to be,
   const src = cut(read('app/home.tsx'), 'const writeRepost = async', "\n  // ── The client's own cleanings", 'post again');
   const b = (id = 'b', o = {}) => ({ id, status: 'cancelled', cancelledBy: 'cleaner', clientUid: 'c', cleanerId: 'p', bookingDate: ymd(new Date(Date.now() + 5 * 86400000)), startTime: '10:00', hours: 3, total: 240, payment: 'cash', ...o });
   const posting = (is, docs = {}) => {
-    const line = { is }, log = [];
+    const line = { is }, log = [], told = [];
     const d = db_({ 'bookings/b/private/details': { address: 'הרצל 5, חיפה', phone: '0501234567' }, 'bookings/b2/private/details': { address: 'הרצל 5, חיפה' }, ...docs }, line);
     const { writeRepostCopy } = loadLib('lib/repostCopy.ts', { 'firebase/firestore': d, './firebase': { db: {} }, './bookingOrigin': bookingOrigin });
     const env = {
@@ -570,15 +570,16 @@ test('a cancelled cleaning posted again is on the board once, and is said to be,
       termsBeforeExtension: bookingAmount.termsBeforeExtension, jobPhotosOf: () => [], ownPhone: async () => '', logError: () => {}, notSavedText: statusChange.notSavedText, trNow: (k) => k,
       // The check itself is of another test: here, any live job of his but the ones left out.
       clashingRequests: async (_u, date, _s, _h, except = []) => Object.entries(d.docs).filter(([p, x]) => /^bookings\/[^/]+$/.test(p) && x.status === 'pending' && x.bookingDate === date && !except.includes(p.slice(9))), clashText: () => 'dup',
-      markCancelledSeen: () => {}, dropCancelled: () => log.push('closed'), Alert: sayTo(log), t: { error: 'error', repostErrMsg: 'failed', repostOkMsg: 'posted', replaceOkMsg: 'posted' },
+      notify: async (e) => { told.push(e); }, markCancelledSeen: () => {}, dropCancelled: () => log.push('closed'), Alert: sayTo(log), t: { error: 'error', repostErrMsg: 'failed', repostOkMsg: 'posted', replaceOkMsg: 'posted' },
     };
-    return { d, line, log, ...run(`${src}\n return { repostCancelledBooking, repostSeriesGroup };`, env) };
+    return { d, line, log, told, ...run(`${src}\n return { repostCancelledBooking, repostSeriesGroup };`, env) };
   };
   const up = (x) => Object.keys(x.d.docs).filter((p) => x.d.docs[p].status === 'pending');
   for (const is of ['ok', 'lost', 'again']) {
     const x = posting(is);
     await x.repostCancelledBooking(b());
     assert.deepEqual([x.log, up(x)], [['closed', 'posted'], ['bookings/b-r']], is);
+    assert.deepEqual(x.told, [{ event: 'open_job', bookingId: 'b-r' }], 'the providers are rung about it');
     assert.equal(x.d.docs['bookings/b-r/private/details'].address, 'הרצל 5, חיפה');
   }
   // No answer is said as that, no later than the wait; pressed again it is found, and said to be up.

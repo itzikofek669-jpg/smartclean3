@@ -307,7 +307,7 @@ test('the home screen: the same request, the same words, and the row\'s button o
   // two others a client presses for, rating and paying (23.12.2026)…
   const queue = home.indexOf('const { shown: shownWindow, busy: windowsBusy, onShow: windowShown } = useWindowQueue([');
   assert.ok(queue > 0);
-  assert.match(home.slice(queue, queue + 1200), /useWindowQueue\(\[\s*(?:\/\/[^\n]*\n\s*)*\['urgentWait', !!urgentAsk\],\s*(?:\/\/[^\n]*\n\s*)*\['review', !!rateAsked && !!pendingReviewBooking\],\s*\['pay', !!payFor\],\s*\['urgent', !!urgentPopupReq && !screenCovered\],/);
+  assert.match(home.slice(queue, queue + 1200), /useWindowQueue\(\[\s*(?:\/\/[^\n]*\n\s*)*\['urgentWait', !!urgentAsk\],\s*(?:\/\/[^\n]*\n\s*)*\['jobForm', !!jobForm\],\s*(?:\/\/[^\n]*\n\s*)*\['review', !!rateAsked && !!pendingReviewBooking\],\s*\['pay', !!payFor\],\s*\['urgent', !!urgentPopupReq && !screenCovered\],/);
   assert.equal(home.split("['urgentWait',").length - 1, 1);
   // …with no Modal of its own: its turn is what opens the urgent window.
   assert.doesNotMatch(home, /visible=\{shownWindow === 'urgentWait'\}/);
@@ -390,7 +390,7 @@ function homeRig({ role = 'client', visitor = false, knows = null, mount = true 
       const readUrgentWait = (uid, id) => P.read(id);
       ${cut(home, 'const [urgentAsk, setUrgentAsk] = useState<{ at: number; id: string; read: boolean } | null>(null);', '}, [urgentAsk]);', 'the ask')}
       ${cut(home, "useEffect(() => {\n    if (!urgentAsk || urgentAsk.read || myRole !== 'client') return;", '}, [urgentAsk, myRole]);', 'the read')}
-      const urgentPopupReq = null, newBookingModal = null, confirmedPopup = null, cancelledPopup = null, rebookOffer = null, boardHelpOpen = false;
+      const jobForm = null, urgentPopupReq = null, newBookingModal = null, confirmedPopup = null, cancelledPopup = null, rebookOffer = null, boardHelpOpen = false;
       const booking = null, profile = null, chatWith = null, a11yOpen = false, filterVisible = false, freeSheetOpen = false,
         quickRebookOpen = false, reportOpen = false, postJobOpen = false, extensionSheetUp = false;
       const showMandatoryReview = P.review, drawer = P.drawer;

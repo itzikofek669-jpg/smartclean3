@@ -115,6 +115,10 @@ export const SHARED = [
   // What an order remembers of the one before it, and what is usual to pay (30.12.2026).
   { name: 'orderMemory',    app: 'lib/orderMemory.ts',    web: 'src/lib/orderMemory.ts' },
   { name: 'usualPrice',     app: 'lib/usualPrice.ts',     web: 'src/lib/usualPrice.ts' },
+  // What an alert about the client's own job on the board opens, and what is said of
+  // an urgent request's alert at night (30.12.2026).
+  { name: 'jobNews',        app: 'lib/jobNews.ts',        web: 'src/lib/jobNews.ts' },
+  { name: 'urgentNight',    app: 'lib/urgentNight.ts',    web: 'src/lib/urgentNight.ts' },
   // Her bookings that can hold hours on a day (21.12.2026): that day's and the
   // day either side, as the same two-equality query on both products.
   { name: 'bookingsAround', app: 'lib/bookingsAround.ts', web: 'src/lib/bookingsAround.ts' },

@@ -3077,7 +3077,7 @@ test('the job board is measured, and its pins stand, by the town that was found'
   const board = cut(HOME_SRC, '  const boardJobs = ', '  const pickJob = ', 'the board');
   assert.match(board, /const placeOf = React\.useMemo\(\(\) => \{ void townsIn; void townsFound; return \(j: any\) => jobPoint\(j, getJobCoords\); \}, \[townsIn, townsFound\]\);/);
   assert.match(board, /const c = placeOf\(j\);[^\n]*\n\s+if \(!c\) return \{ \.\.\.j, _distKm: null, _city \};/);
-  assert.match(board, /boardDay, nowMs, placeOf\]\);/, 'made anew when a town is found');
+  assert.match(board, /boardDay, nowMs, placeOf, askedJob\]\);/, 'made anew when a town is found');
   assert.equal(HOME_SRC.match(/spreadStacked\(jobBoard(?:Ref\.current)?, placeOf\)/g)?.length, 2, 'the pins, and the way to one');
 });
 

@@ -16,3 +16,8 @@ export function bookingRoute(data: BookingPush): { pathname: '/profile'; params:
     openBookingId: typeof data.bookingId === 'string' ? data.bookingId : '',
   } };
 }
+
+/** The pushes about a job for another date (30.12.2026), each shown by the home screen (lib/jobNewsAsk); null for any other. */
+export function jobAskOf(type: unknown): 'job' | 'own' | null {
+  return type === 'open_job' ? 'job' : type === 'open_job_wait' || type === 'open_job_end' ? 'own' : null;
+}

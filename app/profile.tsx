@@ -132,7 +132,7 @@ import { todayYmd } from '../lib/workDiary';
 import { rejectionUpdate, occupiesCleanerTime, awaitsMyApproval, rejectionReleasesToBoard, busyFieldsOf, isBoardJobOfferable, requestsItDeclines } from '../lib/bookingActions';
 import { cityFromAddress } from '../lib/cityFromAddress';
 import { homeAddress, homeTown } from '../lib/homeTown';
-import { replacedByEdit } from '../lib/bookingOrigin';
+import { replacedByEdit, repostCopyId } from '../lib/bookingOrigin';
 import { bookingBusyWindow, windowsOverlap, CITY_COORDS } from '../lib/jobUtils';
 import { providerPlace, PLACE_SAY } from '../lib/phonePlace';
 import { releaseUrgentRequest } from '../lib/urgentRelease';
@@ -3000,7 +3000,11 @@ export default function ProfileScreen() {
         if (replacing) return;
         setReplacing(b.id);
         try {
-          await replaceRequest(b, () => { void notify({ event: 'booking_cancelled', bookingId: b.id }); });
+          await replaceRequest(b, () => {
+            void notify({ event: 'booking_cancelled', bookingId: b.id });
+            // Up on the board now: the others are rung (30.12.2026).
+            void notify({ event: 'open_job', bookingId: repostCopyId(String(b.id)) });
+          });
           setNote((t as any).replaceOkMsg ?? 'ההזמנה פורסמה — נותני שירות באזור שלך יראו אותה');
         } catch (err) {
           logError('profile:replace', err);

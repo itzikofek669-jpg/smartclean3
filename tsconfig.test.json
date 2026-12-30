@@ -69,6 +69,7 @@
     "lib/rooms.ts",
     "lib/orderMemory.ts",
     "lib/usualPrice.ts",
+    "lib/jobNews.ts", "lib/urgentNight.ts", "lib/jobNewsAsk.ts",
     "lib/payWays.ts",
     "lib/jobBanner.ts",
     "lib/firstName.ts",

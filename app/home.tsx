@@ -148,7 +148,6 @@ import { useEntry } from '../lib/useEntry';
 import { isUrgentRequestLive, releasedByMe, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, hourOfTime, urgentEditContext, urgentPushPlan, urgentAlertedAfter, urgentAlertOutcome, urgentPushQuiet, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, israelNow, urgentExpiresAt, expiryOf, slotOf, urgentBackOut } from '../lib/urgentRequest';
 import { canRateNow, startsLater, startDateOf, clashesWith } from '../lib/bookingSlot';
 import { clashText, clashingRequests, clientHeldAround, urgentOnly, type HeldRequest } from '../lib/clientClash';
-import { unansweredPast } from '../lib/bookingTabs';
 import { busyFieldsOf, busyWindowOf, occupiesCleanerTime, pendingSlotMissed, pendingSlotExpired, expiryUpdate, rejectionUpdate, isBoardJobOfferable, busySlotOf, heldRequests, declinedByCleaner } from '../lib/bookingActions';
 import { daysAround, diaryBusySlots, todayYmd, type DiaryEntry } from '../lib/workDiary';
 import { myBookingsAround } from '../lib/bookingsAround';
@@ -171,6 +170,9 @@ import { withSlowNotice } from '../lib/slowAnswer';
 import { sendOrSay } from '../lib/sendOrSay';
 import { listAnswer } from '../lib/listAnswer';
 import { onUrgentNews, takeUrgentNews } from '../lib/urgentNews';
+import { onJobAsk, takeJobAsk } from '../lib/jobNewsAsk';
+import { jobAgainForm, jobNewsOf, jobStanding, type JobNews } from '../lib/jobNews';
+import { nightFormKey, nightRowKey, nightSentKey, nightWaitKey, type NightSlot } from '../lib/urgentNight';
 import { homeAsk } from '../lib/homePlace';
 import { noRoleState, ROLE_WAIT_MS } from '../lib/noRole';
 import { handedBack, heldGone, heldJobs, isBackOnBoard, type HeldJob } from '../lib/heldReleased';
@@ -2006,8 +2008,14 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   const insets = useSafeAreaInsets();
   // Editing starts from the job's own values. The modal is keyed per job
   // (see <PostJobModal key=…>), so these initialisers run for each one.
-  const ej = editJob?.id ? editJob : null;
-  const again = !ej && sameAs?.id ? sameAs : null;
+  // `editJob.again`: not an edit, but the same job as one that nobody took, on another day
+  // (lib/jobNews jobAgainForm, 30.12.2026): it has no id, and is sent as a new job.
+  const ej = editJob?.id || editJob?.again ? editJob : null;
+  const editing = !!ej?.id;
+  // The same job again, on another day: one of his to go up again (sameAs), or one
+  // nobody took (`ej.again`, its day left blank). A new job on that one's own values;
+  // what it does not say is filled from what is remembered (lib/orderMemory).
+  const again = editing ? null : ej?.again ? ej : sameAs?.id ? sameAs : null;
   // Home closes this form and says so the moment the job is taken; a save still
   // in flight then must not say it a second time.
   const visibleRef = useRef(visible);
@@ -2028,7 +2036,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   // again on its own (lib/orderMemory, 30.12.2026). Only what is said in this form is kept
   // here, so what is remembered still lights when it comes after the form has opened.
   const lastKinds = useOrderServices();
-  const [pickedTypes, setTypes] = useState<string[] | undefined>(() => (ej ? bookedTypes(ej) : undefined));
+  const [pickedTypes, setTypes] = useState<string[] | undefined>(() => (editing ? bookedTypes(ej) : undefined));
   const types = pickedTypes ?? (again ? repeatServices(bookedTypes(again), lastKinds, SERVICE_KEYS) : formServices(undefined, lastKinds));
   // 20:00, the latest start of any cleaning in both products (Ofek, 2.12.2026);
   // it was 22 here and 23:30 on the website.
@@ -2045,18 +2053,24 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
     d.setHours(h, 0, 0, 0);
     return { d, h };
   })();
-  // The same job again: at its own hour, on the first day it is still ahead.
-  const [slotAgain] = useState(() => (again ? sameHourNext(again.startTime, israelNow(), BOARD_FIRST_HOUR, POST_LAST_HOUR) : null));
-  const [date, setDate]         = useState<Date>(ejDate ?? (slotAgain ? dateOfYmd(slotAgain.ymd) : defaultSlot.d));
+  // One of his to go up again: at its own hour, on the first day it is still ahead.
+  // One nobody took: at its own hour too, and its day is for him to choose.
+  const [slotAgain] = useState(() => (again && !ej ? sameHourNext(again.startTime, israelNow(), BOARD_FIRST_HOUR, POST_LAST_HOUR) : null));
+  const [date, setDate]         = useState<Date>(() => {
+    if (!ej?.again) return ejDate ?? (slotAgain ? dateOfYmd(slotAgain.ymd) : defaultSlot.d);
+    const n = israelNow(); n.setDate(n.getDate() + 1); n.setHours(8, 0, 0, 0); return n; // where the calendar opens
+  });
+  // …and its day is for him to choose: none is filled in for him.
+  const [dayMissing, setDayMissing] = useState(!!ej?.again);
   const [hour, setHour]         = useState(Number.isFinite(ejHour) ? ejHour : slotAgain?.h ?? defaultSlot.h);
   // "כמה חדרים בבית?" (21.12.2026): optional, an edited job starts from its own.
   // Only what was said in this form is kept; the rest follows the rooms the
   // client pressed last, in any of the three (lib/rooms formRooms, 23.12.2026).
   // `undefined` is "nothing said"; `null`, a job being edited that was sent without.
   const remembered = useHomeRooms();
-  const [pickedRooms, setPickedRooms] = useState<Rooms | null | undefined>(() => (ej ? roomsOf(ej.rooms) : roomsOf(again?.rooms) ?? undefined));
+  const [pickedRooms, setPickedRooms] = useState<Rooms | null | undefined>(() => (editing ? roomsOf(ej.rooms) : roomsOf(again?.rooms) ?? undefined));
   const [pickedHours, setPickedHours] = useState<number | undefined>(() => (
-    ej ? (Number(ej.hours) > 0 ? Number(ej.hours) : FORM_HOURS) : Number(again && termsBeforeExtension(again).hours) || undefined));
+    editing ? (Number(ej.hours) > 0 ? Number(ej.hours) : FORM_HOURS) : Number(again && termsBeforeExtension(again).hours) || undefined));
   const rooms = formRooms(pickedRooms, remembered);
   // Not said: from the rooms, and not past midnight (lib/whenDatePick).
   const hours = pickedHours ?? datePickStart({ lo: hour, hi: hour }, formHours(undefined, again ? rooms : remembered, types)).n;
@@ -2086,7 +2100,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
     const was = addressParts(again.address || again.addrStreet, CITY_COORDS);
     return addressWhole(repeatAddress(was, (saved ?? []).map(a => rowParts(a, CITY_COORDS)), a => !postAddressGap(addressWhole(a), CITY_COORDS)));
   };
-  const [typedCity, setCity]    = useState<string | undefined>(ej ? (ej.address || ej.addrCity || '') : undefined);
+  const [typedCity, setCity]    = useState<string | undefined>(editing ? (ej.address || ej.addrCity || '') : undefined);
   const city = typedCity ?? opensOn();
   // House or flat goes with the address: as that booking had it; as he said it the last time
   // he ordered there; as the address itself says; and then as his profile says of his home,
@@ -2094,7 +2108,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   // A new job always said "בית פרטי" once (25.11.2026).
   const here = (saved ?? []).find(a => a.address === city);
   const houseHere = again && typedCity === undefined && city === again.address ? again.isPrivateHouse ?? again.addrPrivate : undefined;
-  const [pickedPrivate, setIsPrivate] = useState<boolean | undefined>(ej ? ej.isPrivateHouse !== false : undefined);
+  const [pickedPrivate, setIsPrivate] = useState<boolean | undefined>(editing ? ej.isPrivateHouse !== false : undefined);
   const isPrivate = pickedPrivate ?? houseHere ?? here?.house
     ?? houseAt(here ? rowParts(here, CITY_COORDS) : addressParts(city, CITY_COORDS), own?.uid === auth.currentUser?.uid ? own?.house : undefined) ?? true;
   const [citySugg, setCitySugg] = useState<string[]>([]);
@@ -2105,9 +2119,11 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   // before saving: it used to come back as ₪80 without the client having chosen that.
   const lastPrice = useOrderPrice();
   const [pickedBudget, setBudget] = useState<number | undefined>(
-    ej ? (Number(ej.pricePerHour) > 0 ? Number(ej.pricePerHour) : 0) : Number(again?.pricePerHour) > 0 ? Number(again.pricePerHour) : undefined);
+    editing ? (Number(ej.pricePerHour) > 0 ? Number(ej.pricePerHour) : 0) : Number(again?.pricePerHour) > 0 ? Number(again.pricePerHour) : undefined);
   const budget = formPrice(pickedBudget, lastPrice);
-  // The same job again: only the notes that were on the board. Its private ones are not for everybody.
+  // One of his to go up again: only the notes that were on the board; its private ones
+  // are not for everybody. One nobody took opens on its own, and those that were kept
+  // private stay so (publicNotes, below).
   const [notes, setNotes]       = useState<string>(ej?.notes || again?.publicNotes || '');
   const [photos, setPhotos]     = useState<string[]>(jobPhotosOf((ej ?? again)?.photos));   // base64 (data URIs) — עד 3
   const [photoBusy, setPhotoBusy] = useState(false);   // a photo still being picked/compressed
@@ -2159,7 +2175,8 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   const svcYRef = useRef(0);
 
   // עריכה: הכתובת המלאה וההערות נטענו לפני שהטופס נפתח (editJobId).
-  const ejId = ej?.id;
+  // The same job again may lack an address, or whether it is a house: those are asked.
+  const ejId = editing ? ej.id : undefined;
 
   // מהפרופיל שלו: בית או דירה, והכתובת או העיר שמההרשמה למי שאין לו כתובת שמורה.
   useEffect(() => {
@@ -2201,10 +2218,11 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   // alone went up too, and whoever took the job got no street to go to
   // (24.12.2026): the same check as on the website, for an edit as well.
   const postGap = postAddressGap(city, CITY_COORDS);
-  const valid = types.length > 0 && !postGap && !isPastJob && budget > 0;
+  const valid = types.length > 0 && !postGap && !isPastJob && budget > 0 && !dayMissing;
   // מה חסר נאמר רק אחרי לחיצה על "פרסם", במקום אחד ליד הכפתור. אזהרה ליד כל שדה
   // הופיעה עוד לפני שנגעו בטופס, והכפתור היה אפור בלי להסביר למה.
   const missing = types.length === 0 ? ((t as any).pickServiceHint ?? 'יש לבחור לפחות סוג ניקיון אחד')
+    : dayMissing ? ((t as any).selectDate ?? 'בחר תאריך')
     : city.trim().length < 2 ? ((t as any).pickCityHint ?? 'יש להזין עיר')
     : postGap ? trNow(ADDRESS_GAP_TEXT[postGap])
     : budget <= 0 ? ((t as any).pickBudgetNote ?? 'בחר/י מחיר לשעה')
@@ -2290,6 +2308,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
       // a profile everyone can read. See lib/privateProfile.
       const details = { address: city.trim(), notes: notes.trim(), phone: await ownPhone(uid) };
       const detailsRef = doc(db, 'bookings', jobRef.id, 'private', 'details');
+      let postedId = jobRef.id;
       if (editJob?.id) {
         const sent = editsSent.current;
         const job = JSON.stringify([{ ...jobDoc, createdAt: '' }, details]);
@@ -2303,11 +2322,12 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
           // took it", or as saved with the new hour never written. (Past this press:
           // one after it has gone further.)
           for (let n = 0; (n = sent.findIndex(x => x.id === d?.replacedBy)) >= 0;) {
-            if (n >= nth || sent[n].job === job) return;
+            if (n >= nth || sent[n].job === job) { postedId = sent[n].id; return; }
             oldRef = doc(db, 'bookings', sent[n].id);
             d = (await tx.get(oldRef)).data();
           }
           if (!d || d.cleanerId || d.open !== true || d.status !== 'pending') throw new Error('JOB_TAKEN');
+          postedId = jobRef.id;
           tx.set(jobRef, jobDoc);
           tx.set(detailsRef, details);
           // `replacedBy`: an edit, not a cancellation — the client's list hides it.
@@ -2322,9 +2342,12 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
         await withSlowNotice(SAVE_WAIT_MS, jobBatch.commit(), () => Alert.alert('', trNow('bookNoNet')))
           .finally(() => dropUnsent(jobRef.id));
       }
+      // It is on the board: the server rings the providers it suits (worker/notify.js
+      // open_job, 30.12.2026). Not waited for: one it was not told of it finds by itself.
+      void notify({ event: 'open_job', bookingId: postedId });
       // …and what the next order opens on; of a correction, only what it changed.
       const now = { address: city.trim(), house: isPrivate, price: budget, services: types };
-      rememberOrder(!ej ? now : changedInEdit(now, {
+      rememberOrder(!editing ? now : changedInEdit(now, {
         address: ej.address || ej.addrCity, house: ej.isPrivateHouse !== false, price: Number(ej.pricePerHour) || 0, services: bookedTypes(ej),
       }));
       upsertAddress(city.trim()).then(rereadSaved).catch(() => {});   // שמור את הכתובת למילוי אוטומטי בפעם הבאה
@@ -2407,6 +2430,12 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
         ) : (
         <WindowKeys style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView ref={formScrollRef} contentContainerStyle={{ padding: 16, gap: 14 }} keyboardShouldPersistTaps="handled">
+          {/* Its hour came and nobody took it: the same job, with only the day to choose. */}
+          {!!ej?.again && (
+            <View accessibilityLiveRegion="polite" style={{ backgroundColor: '#EEF2FF', borderWidth: 1, borderColor: '#C7D2FE', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 }}>
+              <T style={{ fontSize: 13, color: '#3730A3', lineHeight: 20, textAlign: 'right' }}>{trNow('urgentNobody')}</T>
+            </View>
+          )}
 
           {/* תאריך, שעה ומספר שעות — שורה אחת. התאריך פותח את החודש בלוח שנה.
               The first thing in the form (Ofek, 22.12.2026): the day is what
@@ -2416,9 +2445,9 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
             <View style={{ flex: 1.3, gap: 6 }}>
               <T style={fieldLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{(t as any).dateLabel ?? 'תאריך'}</T>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).selectDate ?? 'בחר תאריך'} onPress={() => setCalOpen(true)}
-                style={{ minHeight: 46, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', gap: 4, paddingHorizontal: 8, backgroundColor: isPastJob ? '#FEF2F2' : C.white, borderRadius: 12, borderWidth: 1.5, borderColor: isPastJob ? '#DC2626' : C.blueBorder }}>
+                style={{ minHeight: 46, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', gap: 4, paddingHorizontal: 8, backgroundColor: isPastJob ? '#FEF2F2' : C.white, borderRadius: 12, borderWidth: 1.5, borderColor: isPastJob ? '#DC2626' : tried && dayMissing ? '#B45309' : C.blueBorder }}>
                 <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={1.2} style={{ flexShrink: 1, fontSize: 13, fontWeight: '800', color: isPastJob ? '#DC2626' : C.textDark }}>
-                  {date.toLocaleDateString(dayLocale, { weekday: 'short' })} {date.getDate()}.{date.getMonth() + 1}
+                  {dayMissing ? ((t as any).selectDate ?? 'בחר תאריך') : `${date.toLocaleDateString(dayLocale, { weekday: 'short' })} ${date.getDate()}.${date.getMonth() + 1}`}
                 </T>
               </TouchableOpacity>
             </View>
@@ -2522,7 +2551,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
           <View style={{ gap: 6 }}>
             <RecurBox value={jobRecurring} onChange={setJobRecurring} />
             {jobRecurring !== 'once' && (
-              <SeriesPreview date={dateStr} startTime={hhmm(hour)} hours={hours} recurring={jobRecurring} />
+              <SeriesPreview date={dayMissing ? '' : dateStr} startTime={hhmm(hour)} hours={hours} recurring={jobRecurring} />
             )}
           </View>
 
@@ -2584,7 +2613,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
             <T style={[fieldLabel, { flex: 1 }]}>{(t as any).jobPhotosLabel ?? 'תמונות (לא חובה)'}</T>
             <JobPhotosField photos={photos} onChange={setPhotos} onBusy={setPhotoBusy} />
           </View>
-          <JobPhotosNote date={dateStr} />
+          <JobPhotosNote date={dayMissing ? '' : dateStr} />
         </ScrollView>
 
         {/* הכפתור קבוע בתחתית, ומה שחסר נאמר לידו. באייפון SafeAreaView כבר מרחיק
@@ -2614,7 +2643,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
         </WindowKeys>
         )}
         {/* key: נפתח תמיד על החודש של התאריך שנבחר */}
-        <CalendarPicker key={calOpen ? `open-${dateStr}` : 'closed'} visible={calOpen} value={date} onChange={d => { const nd = new Date(d); nd.setHours(Math.floor(hour), 0, 0, 0); setDate(nd); }} onClose={() => setCalOpen(false)} />
+        <CalendarPicker key={calOpen ? `open-${dateStr}` : 'closed'} visible={calOpen} value={date} onChange={d => { const nd = new Date(d); nd.setHours(Math.floor(hour), 0, 0, 0); setDate(nd); setDayMissing(false); }} onClose={() => setCalOpen(false)} />
     </AppWindow>
   );
 }
@@ -5029,6 +5058,8 @@ function searchPlaceOf(query: string, lang: string, nameOf: (city: string) => st
  * `busy` says a window is up, waiting, or just gone — other sheets wait on it.
  */
 const WINDOW_RETRY_MS = 1500;
+/** How long a job that a push was about may be missing from the board before it is said to be gone. */
+const ASKED_WAIT_MS = 4000;
 const SOFT_HOLD_MAX_MS = 30000;
 function useWindowQueue(
   wants: ReadonlyArray<readonly [string, boolean]>,
@@ -5848,39 +5879,58 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // "ניקיון בזמן שלך". Reached from the profile's booking card, from the list
   // inside the form, and from the message right after posting.
   const editJobLoading = useRef(false);
+  /**
+   * A job of his own on the board as it is by now, and the form it opens
+   * (lib/jobNews): to change it; past its hour, the same job as a new one, with only
+   * the day to choose (30.12.2026); none when a provider has it, or it is over. No
+   * `id`: it is not his, or it is gone.
+   */
+  const readOwnJob = async (named: string): Promise<{ what: JobNews; id: string; form: any }> => {
+    const nothing = { what: 'none' as const, id: '', form: null };
+    const uid = auth.currentUser?.uid ?? '';
+    try {
+      const now = await jobStanding(named, uid, async (x) => {
+        const snap = await getDoc(doc(db, 'bookings', x));
+        return snap.exists() ? (snap.data() as any) : null;
+      });
+      if (!now || auth.currentUser?.uid !== uid) return nothing;
+      const { id, job: d } = now;
+      if (d.clientUid !== uid) return nothing;
+      const what = jobNewsOf(d, uid);
+      if (what === 'none' || what === 'taken') return { what, id, form: null };
+      // The street and the notes live in the private half. Read here, before
+      // the form opens, and NOT through fetchBookingDetails, which answers {}
+      // on failure: a form opened without them would save the city alone as
+      // the address and wipe the notes. Older jobs still carry them on top.
+      const det = shapeDetails((await getDoc(doc(db, 'bookings', id, 'private', 'details'))).data());
+      return { what, id, form: what === 'again' ? jobAgainForm(id, d, det)
+        : { ...d, id, address: det.address || d.address || '', notes: det.notes ?? d.notes ?? d.publicNotes ?? '' } };
+    } catch (err) {
+      // Refused: it is not his, or it is gone.
+      if ((err as { code?: string } | null)?.code === 'permission-denied') return nothing;
+      throw err;
+    }
+  };
+  const sayJobTaken = () => Alert.alert('', (t as any).jobEditTakenMsg ?? 'נותן שירות כבר לקח את העבודה, ולכן אי אפשר לערוך אותה. אפשר לדבר איתו בצ\'אט או לבטל את ההזמנה.');
   const openEditJob = async (id: string, fromForm = false) => {
     // One at a time: a second tap on ✏️ ran the whole thing twice, and the
     // second run re-keyed the form the first had just opened.
     if (editJobLoading.current) return;
     editJobLoading.current = true;
     try {
-      const snap = await getDoc(doc(db, 'bookings', id));
-      const d: any = snap.data();
-      if (!snap.exists() || d?.clientUid !== auth.currentUser?.uid) return;
-      if (d?.cleanerId || d?.open !== true || d?.status !== 'pending') {
-        Alert.alert('', (t as any).jobEditTakenMsg ?? 'נותן שירות כבר לקח את העבודה, ולכן אי אפשר לערוך אותה. אפשר לדבר איתו בצ\'אט או לבטל את ההזמנה.');
-        return;
-      }
-      // השעה שלה עברה ואיש לא לקח אותה: היא נגמרה, ואין מה לערוך.
-      if (unansweredPast(d)) {
-        Alert.alert('', (t as any).jobEditPastMsg ?? 'הזמן של המודעה הזאת כבר עבר, ולכן אי אפשר לערוך אותה. אפשר לפרסם מודעה חדשה.');
-        return;
-      }
-      // The street and the notes live in the private half. Read here, before
-      // the form opens, and NOT through fetchBookingDetails, which answers {}
-      // on failure: a form opened without them would save the city alone as
-      // the address and wipe the notes. Older jobs still carry them on top.
-      const det = shapeDetails((await getDoc(doc(db, 'bookings', id, 'private', 'details'))).data());
+      const own = await readOwnJob(id);
+      // Pressed for it: a job of his that is no longer open is said to be taken, as ever.
+      if (!own.form) { if (own.id) sayJobTaken(); return; }
       // From the list inside the form: the form on screen closes only now,
       // with the job in hand — on a slow connection it used to vanish first
       // and leave nothing on screen while the job loaded.
       if (fromForm) closePostJob();
       const wait = postJobClosedAt.current + 450 - Date.now();
       if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
-      setEditJob({ ...d, id: snap.id, address: det.address || d.address || '', notes: det.notes ?? d.notes ?? d.publicNotes ?? '' });
+      setEditJob(own.form);
       // A key of its own each time, so reopening the same job starts from the
       // job again and not from changes that were abandoned.
-      setPostJobKey(`edit:${snap.id}:${Date.now()}`);
+      setPostJobKey(`${own.what}:${own.id}:${Date.now()}`);
       setPostJobOpen(true);
     } catch (err) {
       logError('home:editJob', err);
@@ -5901,6 +5951,45 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // Everything it sets comes after its reads; nothing changes during the effect itself.
     void Promise.resolve().then(() => openEditJob(id));
   }, [navParams?.editJobId, visitor]);
+  // ── The pushes about a job for another date (lib/jobNewsAsk, 30.12.2026) ────
+  // Taken when home comes to the front, and at once when it is there already. A
+  // provider's: the board, on that job (askedJob, below the board). A client's own:
+  // the job is read, and its form waits for its turn among the windows (jobForm).
+  // For the other role, or another account's job: used up, and nothing opens.
+  const [askedJob, setAskedJob] = useState<{ id: string; at: number } | null>(null);
+  const [ownJobAsk, setOwnJobAsk] = useState<{ id: string; at: number } | null>(null);
+  const [jobForm, setJobForm] = useState<{ form: any; key: string } | null>(null);
+  useFocusEffect(useCallback(() => {
+    if (visitor || (myRole !== 'client' && myRole !== 'cleaner')) return;
+    const take = () => {
+      const ask = takeJobAsk(Date.now());
+      if (!ask) return;
+      // Here for this: the first run's help and the rating wait for the next visit.
+      cameForElse.current = true; rateAskSeen.current = true;
+      if (ask.kind === 'own') { if (myRole === 'client') setOwnJobAsk({ id: ask.id, at: Date.now() }); return; }
+      if (myRole !== 'cleaner') return;
+      const id = `b_${ask.id}`;
+      setHiddenJobIds(was => (was.has(id) ? new Set([...was].filter(x => x !== id)) : was));
+      setAskedJob({ id, at: Date.now() });
+    };
+    take();
+    return onJobAsk(take);
+  }, [visitor, myRole]));
+  useEffect(() => {
+    if (!ownJobAsk) return;
+    let alive = true;
+    readOwnJob(ownJobAsk.id).then(own => {
+      if (!alive) return;
+      if (own.what === 'taken') sayJobTaken();
+      else if (own.form) setJobForm({ form: own.form, key: `${own.what}:${own.id}:${Date.now()}` });
+    }).catch(err => {
+      logError('home:jobNews', err);
+      if (alive) Alert.alert(t.error, (t as any).jobEditLoadError ?? 'לא הצלחנו לטעון את פרטי המודעה — בדוק/י את החיבור ונסה/י שוב.');
+    });
+    return () => { alive = false; };
+    // Once per ask: the words are the ones of the moment it was opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownJobAsk]);
   // ── "מתי צריך ניקיון?" — the card at the top of the client's list ──────────
   // (Ofek, 21.12.2026: in place of the two header buttons.) Today or tomorrow
   // is an urgent request (purple, 07:00–22:00); a day picked in the calendar is
@@ -6019,6 +6108,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   useEffect(() => {
     if (urgentOpen && urgentHour < urgentMinHour) setUrgentHour(urgentMinHour);
   }, [urgentOpen, urgentDate]);
+  const urgentNight = nightFormKey({ dateStr: urgentDay > ymdOf(israelNow()) ? urgentDay : ymdOf(israelNow()), startTime: hhOf(urgentHour) }, israelNow(new Date(nowMs)));
   // The kinds he sent last, a regular cleaning on a first order (lib/orderMemory, 30.12.2026).
   // Of the kinds, the address and the price, as of the rooms below, only what was said in this
   // form is kept: undefined is nothing yet, and what is remembered stands, however late it comes.
@@ -6034,7 +6124,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const urgentHours = formHours(urgentHoursPicked, homeRooms, urgentServiceTypes);
   // The day and hour of the request that is out, for the waiting line on the
   // home screen (21.12.2026) — read from the request itself by its listener.
-  const [urgentWaitSlot, setUrgentWaitSlot] = useState<{ id: string; dateStr: string; startTime: string } | null>(null);
+  const [urgentWaitSlot, setUrgentWaitSlot] = useState<{ id: string; dateStr: string; startTime: string; createdAt: string; alertedBefore: string[] } | null>(null);
   const [urgentServiceDropOpen, setUrgentServiceDropOpen] = useState(false);
   const [urgentTried, setUrgentTried] = useState(false);   // נלחץ "שלח" על טופס חסר
   const urgentAddrYRef = useRef(0);
@@ -6113,21 +6203,22 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // מוצג בכרטיס ההמתנה — קודם המסך אמר "נשלחה" ולא אמר דבר על ההתראה, וכשאף
   // טלפון לא צלצל (כי אף אחד לא עובד בשעה הזאת, למשל) זה נראה כמו תקלה.
   const [urgentAlertInfo, setUrgentAlertInfo] = useState<{ id: string; asked: number; sent: number | null; skipped: number; before: number; quiet?: boolean } | null>(null);
-  const urgentAlertText = (outcome: NonNullable<ReturnType<typeof urgentAlertOutcome>>, sent: number | null) => {
+  const urgentAlertText = (outcome: NonNullable<ReturnType<typeof urgentAlertOutcome>>, sent: number | null, slot: NightSlot) => {
     const tt = t as any;
     return outcome === 'sent' ? String(tt.urgentAlertSent ?? 'התראה נשלחה לנותני שירות: {n}').replace('{n}', String(sent ?? 0))
       : outcome === 'edited' ? (tt.urgentAlertEdited ?? 'הבקשה עודכנה. מי שכבר קיבל התראה רואה את השינוי, בלי התראה נוספת.')
       : outcome === 'off-hours' ? (tt.urgentAlertOffHours ?? 'לא נשלחה התראה לטלפון, כי נותני השירות באזור לא עובדים כרגע או בשעה שביקשת. הבקשה מופיעה אצלם בלוח.')
       : outcome === 'no-device' ? (tt.urgentAlertNoDevice ?? 'לנותני השירות שנמצאו אין התראות פעילות בטלפון. הבקשה מופיעה אצלם בלוח.')
-      : outcome === 'quiet-hours' ? (tt.urgentAlertQuietHours ?? 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה כבר בלוח, וב-08:00 תישלח התראה לנותני השירות.')
+      // By the hour asked for: at 08:00, or not at all (lib/urgentNight).
+      : outcome === 'quiet-hours' ? (tt[nightSentKey(slot)] ?? 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה כבר בלוח, וב-08:00 תישלח התראה לנותני השירות.')
       : (tt.urgentAlertFailed ?? 'לא הצלחנו לשלוח התראה לטלפונים של נותני השירות. הבקשה מופיעה אצלם בלוח.');
   };
   // The card with this line sits inside the sheet that sending closes, so when
   // no phone was rung the client is told outright — a moment later, once the
   // sheet has gone.
-  const announceUrgentAlert = (outcome: ReturnType<typeof urgentAlertOutcome>) => {
+  const announceUrgentAlert = (outcome: ReturnType<typeof urgentAlertOutcome>, slot: NightSlot) => {
     if (outcome !== 'off-hours' && outcome !== 'failed' && outcome !== 'no-device' && outcome !== 'quiet-hours') return;
-    setTimeout(() => Alert.alert('', urgentAlertText(outcome, 0)), 600);
+    setTimeout(() => Alert.alert('', urgentAlertText(outcome, 0, slot)), 600);
   };
   const urgentSheetOpen = useRef(false);
   useEffect(() => {
@@ -6241,7 +6332,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       snap => {
         const d: any = snap.data();
         if (d?.status === 'open' && lastUrgentRef.current?.id === id) lastUrgentRef.current.sent = d;
-        if (d?.status === 'open') setUrgentWaitSlot({ id, dateStr: String(d.dateStr || ''), startTime: String(d.startTime || '') });
+        if (d?.status === 'open') setUrgentWaitSlot({ id, dateStr: String(d.dateStr || ''), startTime: String(d.startTime || ''), createdAt: String(d.createdAt || ''), alertedBefore: Array.isArray(d.alertedBefore) ? d.alertedBefore : [] });
         if (d?.status === 'taken') {
           // No Alert here. A cleaner taking the request in this app confirms the
           // booking in the same transaction, so the client got the "booking
@@ -6743,7 +6834,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         } catch (err) { logError('home:urgentNotified', err); }
         const alertedBefore = editCtx?.alerted.length ?? 0;
         setUrgentAlertInfo({ id, asked: plan.push.length, sent: null, skipped: 0, before: alertedBefore, quiet });
-        if (notified.length > 0) announceUrgentAlert(urgentAlertOutcome(plan.push.length, null, alertedBefore, 0, quiet));
+        if (notified.length > 0) announceUrgentAlert(urgentAlertOutcome(plan.push.length, null, alertedBefore, 0, quiet), slot);
         // הפוש עצמו — דרך שרת ההתראות, רק למי שעובד/ת ביום ובשעות האלה.
         // השרת קורא את הבקשה, בודק שהיא פתוחה ובחלון 07–22, ושהנמענים מנקים —
         // ובין 20:00 ל-08:00 (שעון ישראל) לא שולח, ועונה quiet.
@@ -6756,7 +6847,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               // The server left everyone out as off duty right now: no phone to ring.
               const asked = r.offHours ? 0 : r.asked ?? plan.push.length;
               setUrgentAlertInfo(cur => (cur && cur.id === id ? { ...cur, asked, sent: r.sent, skipped: r.skipped, quiet: q } : cur));
-              announceUrgentAlert(urgentAlertOutcome(asked, r.sent, alertedBefore, r.skipped, q));
+              announceUrgentAlert(urgentAlertOutcome(asked, r.sent, alertedBefore, r.skipped, q), slot);
               return r.sent > 0 ? updateDoc(reqDoc, { pushedCleaners: urgentAlertedAfter(plan, editCtx, r.sent, r.reached) }) : undefined;
             })
             .catch(err => logError('home:urgentPushed', err));
@@ -6775,7 +6866,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         // The request is out, but who to ring was never worked out: say that
         // no alert went, instead of a waiting card that implies one did.
         setUrgentAlertInfo(cur => (cur && cur.id === id ? cur : { id, asked: 1, sent: 0, skipped: 0, before: 0 }));
-        announceUrgentAlert('failed');
+        announceUrgentAlert('failed', r);
       }
 
       setUrgentEditing(false);
@@ -7167,6 +7258,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       phone: b?.phone || await ownPhone(uid),
     };
     const slot = b?.id ? await within(SAVE_WAIT_MS, writeRepostCopy(String(b.id), uid, job, details)) : 'elsewhere';
+    // Up on the board: the providers it suits are rung (open_job, 30.12.2026).
+    if (slot === 'write' || slot === 'duplicate') void notify({ event: 'open_job', bookingId: repostCopyId(String(b.id)) });
     if (slot !== 'elsewhere') return slot;
     // That id is taken by a copy cancelled since: under a new one, as before.
     const repostRef = doc(collection(db, 'bookings'));
@@ -7177,6 +7270,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     await keepUnsent({ uid, path: 'bookings', id: repostRef.id, name: '', date: job.bookingDate, time: job.startTime });
     await withSlowNotice(SAVE_WAIT_MS, repostBatch.commit(), () => Alert.alert('', trNow('bookNoNet')))
       .finally(() => dropUnsent(repostRef.id));
+    void notify({ event: 'open_job', bookingId: repostRef.id });
     return 'write';
   };
 
@@ -8312,6 +8406,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       serviceName: (k) => String((t.types as any)?.[k] || ''),
     });
 
+    // The one she was rung about is there whatever is typed in the search, and
+    // though she has moved since (30.12.2026).
+    if (askedJob && !searched.some((j: any) => j._id === askedJob.id)) searched.push(...jobs.filter(j => j._id === askedJob.id));
+
     // רצועת מרחק ואז רוטציה — ראה lib/displayOrder. מיון לפי מרחק מדויק ואז
     // לפי זמן השאיר את אותן עבודות בראש הלוח של כל מנקה כל היום, ועבודה שלא
     // נתפסה שקעה עוד ועוד עם כל פרסום חדש.
@@ -8326,7 +8424,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       order(b),
     ));
     return { jobBoard: searched, emptyBoard: emptyBoardReason(jobs, search) };
-  }, [openUrgent, openBookings, botJobs, hiddenJobIds, myCleanerCoords, myMaxKm, cleanerBusy, search, t, boardDay, nowMs, placeOf]);
+  }, [openUrgent, openBookings, botJobs, hiddenJobIds, myCleanerCoords, myMaxKm, cleanerBusy, search, t, boardDay, nowMs, placeOf, askedJob]);
 
   // Her next job, on the minute clock: one that ends drops off by itself.
   const upNext = React.useMemo(
@@ -8360,6 +8458,24 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     const idx = jobBoardRef.current.findIndex((x: any) => x._id === id);
     if (idx >= 0) setTimeout(() => scrollToCard(idx, 0.15), 60);
   }, [scrollToCard]);
+  // The job a push was about, once the board has it: marked, on the map and in the
+  // list. Not there — taken, called off, its hour passed: said, and only after the
+  // server has had time to answer.
+  const askedDone = useRef(0);
+  const askedHere = !!askedJob && jobBoard.some((j: any) => j._id === askedJob.id);
+  const askedGone = !!askedJob && boardLoad === 'ready'
+    && !openBookings.some(b => `b_${b.id}` === askedJob.id && isBoardJobOfferable(b, new Date(nowMs)));
+  useEffect(() => {
+    if (!askedJob || askedDone.current === askedJob.at || (!askedHere && !askedGone)) return;
+    const tm = setTimeout(() => {
+      askedDone.current = askedJob.at;
+      if (!askedHere) { showToast(trNow('openJobGone')); return; }
+      const j = jobBoardRef.current.find((x: any) => x._id === askedJob.id);
+      if (j) { focusJob(j); pickJob(j._id); }
+    }, askedHere ? SHEET_EXIT_MS : ASKED_WAIT_MS);
+    return () => clearTimeout(tm);
+    // showToast is new every render, and runs once per push.
+  }, [askedJob, askedHere, askedGone, focusJob, pickJob]);
 
   // ── תפיסת עבודה מהלוח ──────────────────────────────────────────────────────
   // צ'אט מנקה↔לקוח דרך מסך ההודעות הכללי (ניטרלי לתפקיד, ללא בוט תגובה אוטומטית)
@@ -8511,6 +8627,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // between. It has no Modal of its own — its turn is what opens the urgent
     // window (the effect below).
     ['urgentWait', !!urgentAsk],
+    // Pressed for too: the job a push was about, read and ready (30.12.2026). As
+    // above, its turn is what opens the form.
+    ['jobForm', !!jobForm],
     // Pressed for as well: the rating a push or the banner asked for, and paying.
     ['review', !!rateAsked && !!pendingReviewBooking],
     ['pay', !!payFor],
@@ -8551,6 +8670,23 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     }, opens ? Math.max(0, at + SHEET_EXIT_MS - Date.now()) : 0);
     return () => clearTimeout(tm);
   }, [shownWindow, urgentAsk, urgentWaiting, urgentRequestId, otherSheetUp, homeFocused, screenCovered, windowShown]);
+
+  // …and the turn of a job's form. Another sheet still up when the queue stops
+  // waiting for it: that one is kept, and this is let go.
+  useEffect(() => {
+    if (shownWindow !== 'jobForm' || !jobForm) return;
+    windowShown('jobForm');
+    const opens = !otherSheetUp && homeFocused && !screenCovered && !blocked;
+    const tm = setTimeout(() => {
+      setJobForm(null);
+      if (!opens) return;
+      setPostPreset(null);
+      setEditJob(jobForm.form);
+      setPostJobKey(jobForm.key);
+      setPostJobOpen(true);
+    }, 0);
+    return () => clearTimeout(tm);
+  }, [shownWindow, jobForm, otherSheetUp, homeFocused, screenCovered, blocked, windowShown]);
 
   // ── The rating window (lib/RateWindow, 23.12.2026) ────────────────────────
   const closeRating = () => { setPendingReviewBooking(null); setShowMandatoryReview(false); setRateAsked(false); };
@@ -9321,7 +9457,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const whenIsTodayChip = whenOn && whenUrgent && whenPick?.ymd === whenTodayYmd;
   const whenIsTomorrowChip = whenOn && whenUrgent && whenPick?.ymd === whenTomorrowYmd;
   const whenHourValues = whenRange ? Array.from({ length: whenRange.hi - whenRange.lo + 1 }, (_, i) => whenRange.lo + i) : [whenHour];
-  const whenQuiet = whenUrgent && urgentPushQuiet(israelNow(new Date(nowMs)));
+  // At night, by the hour chosen: rings at 08:00, or nobody (lib/urgentNight).
+  const whenNight = whenUrgent && whenPick ? nightRowKey({ dateStr: whenPick.ymd, startTime: hhOf(whenHour) }, israelNow(new Date(nowMs))) : null;
   // The request that is out, as its waiting line names it (its own day and hour).
   const urgentWaitShown = urgentWaiting && !!urgentRequestId;
   // The same words as its row in the client's bookings (lib/urgentWait, 23.12.2026).
@@ -9517,7 +9654,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               {tw.whenUrgentRow ?? 'ניקיון דחוף: בקשה אחת לכולם'}
             </T>
             <T style={{ color: 'rgba(255,255,255,0.92)', fontSize: 12, marginTop: 1, textAlign: 'center' }}>
-              {whenQuiet ? String(tw.whenUrgentRowQuiet ?? 'בלילה לא מצלצלים. ההתראה תישלח ב-{to}')
+              {whenNight ? String(tw[whenNight] ?? 'בלילה לא מצלצלים. ההתראה תישלח ב-{to}')
                     .replace('{from}', hhOf(URGENT_PUSH_LAST_HOUR)).replace('{to}', hhOf(URGENT_PUSH_FIRST_HOUR))
                 : (tw.whenUrgentRowSub ?? 'הראשון שמאשר מתאם איתך בצ\'אט')}
             </T>
@@ -11013,11 +11150,18 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 {(() => {
                   const info = urgentAlertInfo && urgentAlertInfo.id === urgentRequestId ? urgentAlertInfo : null;
                   const outcome = info ? urgentAlertOutcome(info.asked, info.sent, info.before, info.skipped, info.quiet) : null;
-                  if (!info || !outcome) return null;
-                  const text = urgentAlertText(outcome, info.sent);
+                  // Sent at night: by the request itself, so it is said after the app was
+                  // closed too, and "at 08:00" not after 08:00 (lib/urgentNight).
+                  if (!info || !outcome || outcome === 'quiet-hours') {
+                    const slot = urgentWaitSlot?.id === urgentRequestId ? urgentWaitSlot : null;
+                    const night = urgentStill || !slot ? null
+                      : nightWaitKey(slot) ?? (outcome && urgentPushQuiet(israelNow()) ? nightSentKey(slot) : null);
+                    return night && <T style={{ fontSize: 13, fontWeight: '700', lineHeight: 19, textAlign: 'center', color: '#3730A3' }}>{trNow(night)}</T>;
+                  }
+                  const text = urgentAlertText(outcome, info.sent, {});
                   const good = outcome === 'sent' || outcome === 'edited';
                   return (
-                    <T style={{ fontSize: 13, fontWeight: '700', lineHeight: 19, textAlign: 'center', color: good ? '#065F46' : outcome === 'quiet-hours' ? '#3730A3' : '#B45309' }}>{text}</T>
+                    <T style={{ fontSize: 13, fontWeight: '700', lineHeight: 19, textAlign: 'center', color: good ? '#065F46' : '#B45309' }}>{text}</T>
                   );
                 })()}
                 {/* עריכה וביטול זה לצד זה, באותו גודל */}
@@ -11230,11 +11374,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               {urgentTried && !!urgentMissing && (
                 <T style={{ color: '#B45309', fontSize: 13, fontWeight: '800', textAlign: 'center' }}>{urgentMissing}</T>
               )}
-              {/* 20:00–08:00: the request goes on the boards, and no phone rings for it. */}
-              {urgentPushQuiet(israelNow(new Date(nowMs))) && (
+              {/* 20:00–08:00: the request goes on the boards, and no phone rings for it
+                  before 08:00; whether one does then goes by the hour chosen (lib/urgentNight). */}
+              {!!urgentNight && (
                 <View style={{ backgroundColor: '#EEF2FF', borderWidth: 1, borderColor: '#C7D2FE', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 }}>
                   <T style={{ fontSize: 13, color: '#3730A3', lineHeight: 20 }}>
-                    {(t as any).urgentAlertQuietHours ?? 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה כבר בלוח, וב-08:00 תישלח התראה לנותני השירות.'}
+                    {(t as any)[urgentNight] ?? 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה כבר בלוח, וב-08:00 תישלח התראה לנותני השירות.'}
                   </T>
                 </View>
               )}
