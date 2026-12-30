@@ -181,6 +181,29 @@ test('the same job again: what it did not have comes from the last order, and on
   first.leave();
 });
 
+// The push that nobody took it (lib/jobNews jobAgainForm): its day is blank, for him to choose.
+test('a job nobody took, on another day: its own, and what it did not have from the last order; sent, it is a new order', async () => {
+  const again = (job, details) => lib.jobAgainForm('old', { clientUid: 'c1', ...job }, details);
+  const rig = await opened('PostJobModal', client(LAST), { editJob: again(JOB, { address: JOB.address, notes: 'יש חתול' }) });
+  assert.deepEqual(some(rig, 'types', 'rooms', 'hours', 'price', 'address', 'house', 'hour', 'notes', 'photos', 'valid'),
+    [[GLASS, REGULAR], '3', 5, 90, JOB.address, false, 15.5, 'יש חתול', 1, false], 'all but the day');
+  rig.leave();
+  const bare = again({ serviceType: 'סוג שאין', startTime: '08:00' }, {});
+  const docs = client(LAST);
+  const it = await opened('PostJobModal', docs, { editJob: bare });
+  assert.deepEqual(some(it, 'types', 'rooms', 'hours', 'price', 'address', 'house', 'hour', 'valid'),
+    [[REGULAR, GLASS], '4', lib.ROOM_HOURS['4'], 100, MOTHER.address, false, 8, false]);
+  await it.pick('CalendarPicker', 'onChange', new Date(2027, 0, 8));
+  assert.deepEqual(some(it, 'day', 'valid'), ['2027-01-08', true]);
+  await it.press('₪120');
+  await it.press(he.postJobBtn);
+  assert.deepEqual([it.sent[0].bookingDate, it.sent[0].startTime, docs[priv('c1')].orderPrice], ['2027-01-08', '08:00', 120], 'and the next one opens on it');
+  it.leave();
+  const first = await opened('PostJobModal', client(), { editJob: bare });
+  assert.deepEqual(some(first, 'types', 'rooms', 'hours', 'price', 'address'), [[REGULAR], null, 2, 80, HOME.address]);
+  first.leave();
+});
+
 test('its way there: read whole from its private half, once the window before it has gone; not for another account', async () => {
   const run = async (stored, { leaves } = {}) => {
     const log = [], auth = { currentUser: { uid: 'c1' } };

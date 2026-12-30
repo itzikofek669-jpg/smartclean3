@@ -107,6 +107,7 @@ function allowed(rel, n) {
 const files = DIRS.flatMap(function walk(dir) {
   return fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => {
     const rel = `${dir}/${e.name}`;
+    if (e.name === 'node_modules') return [];   // other people's code (the server's tools), 30.12.2026
     return e.isDirectory() ? walk(rel) : /\.(tsx?|js)$/.test(e.name) ? [rel] : [];
   });
 });

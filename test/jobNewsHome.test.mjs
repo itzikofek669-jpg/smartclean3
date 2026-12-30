@@ -11,6 +11,8 @@ import * as jobNews from '../.tsbuild/jobNews.mjs';
 import * as urgentNight from '../.tsbuild/urgentNight.mjs';
 import * as urgentRequest from '../.tsbuild/urgentRequest.mjs';
 import * as rooms from '../.tsbuild/rooms.mjs';
+import * as orderMemory from '../.tsbuild/orderMemory.mjs';
+import { addressParts, addressWhole } from '../.tsbuild/addressLine.mjs';
 import * as bookingAmount from '../.tsbuild/bookingAmount.mjs';
 import * as docShape from '../.tsbuild/docShape.mjs';
 import { datePickStart } from '../.tsbuild/whenDatePick.mjs';
@@ -221,20 +223,20 @@ test('the board: her job is marked and in view once it is there; gone, that is s
 // ── The form ─────────────────────────────────────────────────────────────────
 /** The form of a job for another date, drawn from its own lines. */
 function form(editJob, { clash = [], openJobs = [his({ id: 'other' })] } = {}) {
-  const log = { said: [], wrote: [], told: [], posted: [], closed: 0 };
+  const log = { said: [], wrote: [], told: [], posted: [], kept: [], closed: 0 };
   const names = parts();
-  const tags = Object.fromEntries(['View', 'ScrollView', 'TouchableOpacity', 'TextInput', 'T', 'HeaderButton', 'TimeWheelPicker', 'HoursWheelPicker', 'RoomsRow', 'RecurBox', 'SeriesPreview', 'JobPhotosField', 'JobPhotosNote', 'CalendarPicker', 'ActivityIndicator', 'AddressAutocomplete', 'WaitingJobs'].map((x) => [x, x]));
+  const tags = Object.fromEntries(['View', 'ScrollView', 'TouchableOpacity', 'TextInput', 'T', 'HeaderButton', 'TimeWheelPicker', 'HoursWheelPicker', 'RoomsRow', 'RecurBox', 'SeriesPreview', 'JobPhotosField', 'JobPhotosNote', 'CalendarPicker', 'ActivityIndicator', 'AddressAutocomplete', 'WaitingJobs', 'UsualPriceLine'].map((x) => [x, x]));
   const src = cut(home, 'function PostJobModal({', '\n}\n', 'the form');
   const rig = mount((hooks) => screenPart(src, 'PostJobModal', {
     ...names, ...tags, ...hooks, useLayoutEffect: hooks.useEffect, ...windowParts, ...rooms, ...urgentRequest, ...bookingAmount, datePickStart, cityFromAddress, firstNameOf, CITY_COORDS, countWords, limitWords, stripEmoji,
     useLanguage: () => ({ t: he, lang: 'he' }), useAppColors: () => new Proxy({}, { get: (_o, k) => String(k) }), useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Platform: { OS: 'android' }, BTN: {}, s: {},
     trNow: (k) => he[k], trLang: () => 'he', t: he, CAL_LOCALES: { he: 'he-IL' }, JOB_NOTES_MAX_WORDS: 15, SAVE_WAIT_MS: 50, SERVICE_DESCRIPTIONS: { 'ניקיון רגיל': 1, 'חלונות': 1 },
-    useHomeRooms: () => null, rememberRooms: () => {}, budgetChoices: () => [70, 80, 90, 100], jobPhotosOf: (x) => (Array.isArray(x) ? x : []), awaitingState: () => '', postAddressGap: () => null, ADDRESS_GAP_TEXT: {}, townTyped: (x) => ({ head: '', tail: x }), suggestTowns: () => [],
-    isRecurring: (x) => x !== 'once', dateOfYmd: (x) => new Date(`${x}T00:00`), dayPhrase: () => '', cityShown: (x) => x, formatJobDate: (x) => x, roomsWords: () => ({}), fetchOwnProfile: async () => ({}), getSavedAddresses: async () => { log.said.push('the saved address was asked for'); return []; }, upsertAddress: async () => {},
+    useHomeRooms: () => null, rememberRooms: () => {}, ...orderMemory, useOrderServices: () => [], useOrderPrice: () => null, rememberOrder: (x) => log.kept.push(x), SERVICE_KEYS: ['ניקיון רגיל', 'חלונות'], bookedTypes: (b) => b.serviceTypes, addressParts, addressWhole, rowParts: (a) => a, jobPhotosOf: (x) => (Array.isArray(x) ? x : []), awaitingState: () => '', postAddressGap: () => null, ADDRESS_GAP_TEXT: {}, townTyped: (x) => ({ head: '', tail: x }), suggestTowns: () => [],
+    isRecurring: (x) => x !== 'once', dateOfYmd: (x) => new Date(`${x}T00:00`), dayPhrase: () => '', cityShown: (x) => x, formatJobDate: (x) => x, roomsWords: () => ({}), fetchOwnProfile: async () => ({}), upsertAddress: async () => {},
     auth: { currentUser: { uid: 'c', displayName: 'אבי' } }, db: {}, collection: () => 'bookings', doc: (a, ...p) => (a === 'bookings' ? { id: 'new' } : { id: p.at(-1), path: p.join('/') }), getDoc: async () => ({ data: () => ({ name: 'אבי' }) }),
     writeBatch: () => ({ set: (r, d) => log.wrote.push([r.id, d]), commit: async () => {} }), runTransaction: async () => assert.fail('not an edit'), within: (_ms, w) => w, withSlowNotice: (_ms, w) => w, keepUnsent: async () => {}, dropUnsent: async () => {},
     clashingRequests: async (...a) => { log.clash = a; return clash; }, clashText: () => 'clash', ownPhone: async () => '050', notify: async (e) => { log.told.push(e); }, notSavedText: () => '', logError: (w, e) => assert.fail(`${w}: ${e.message}`), Alert: { alert: (_h, m) => log.said.push(m) }, removeOwnOpenJob: () => {},
-  }), { visible: true, editJob, onClose: () => { log.closed += 1; }, onPosted: (edited) => log.posted.push(edited), openJobs });
+  }), { visible: true, editJob, onClose: () => { log.closed += 1; }, onPosted: (edited) => log.posted.push(edited), openJobs, providers: [], addresses: { rows: [{ address: 'ביאליק 2, חולון' }], reread: async () => {} } });
   const of = (tag) => rig.all().find((e) => e.type === tag)?.props;
   return Object.assign(rig, { log, of });
 }
@@ -267,6 +269,8 @@ test('the same job again: its form is filled in, says why, and goes out as a new
   assert.deepEqual(priv, { ...half, phone: '050' });
   assert.deepEqual(f.log.clash.at(-1), [], 'nothing of his is passed over');
   assert.deepEqual([f.log.told, f.log.posted, f.log.closed], [[{ event: 'open_job', bookingId: 'new' }], [false], 1]);
+  // An order like any other: the next one opens on it.
+  assert.deepEqual(f.log.kept, [{ address: half.address, house: false, price: 100, services: ['חלונות'] }]);
 });
 
 test('an edit and a new job open as they did', async () => {
