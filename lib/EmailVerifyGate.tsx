@@ -15,6 +15,7 @@ import { useCoverScreen } from './screenCover';
 import { setSignedOutTo } from './authRoute';
 import { useSignUpHeld } from './signUpHold';
 import { fixEmail } from './fixEmail';
+import { keepIntent } from './guestIntent';
 import { notSavedText } from './statusChange';
 import TextInput from './DirTextInput';
 
@@ -128,6 +129,12 @@ export default function EmailVerifyGate() {
     const id = setInterval(() => { void recheck(); }, 4000);
     return () => clearInterval(id);
   }, [blocked, recheck]);
+
+  // The order they came for waits with them at this door, on the device too: the
+  // mail is read in another app, and this one may be closed meanwhile
+  // (lib/guestIntent, 30.12.2026). Signed in and not signed up now, the same.
+  const heldUid = blocked ? user?.uid : undefined;
+  useEffect(() => { if (heldUid) keepIntent(heldUid); }, [heldUid]);
 
   // Home is mounted under this gate — see lib/screenCover.
   useCoverScreen('email', blocked && !!user);

@@ -206,7 +206,7 @@ test('sign-out takes this phone\'s token off also when it could not be fetched, 
       './pushTokenStore': p.lib, './logError': { logError: (w, e) => assert.fail(`${w} ${e}`) },
       './phoneUnlink': { leftOn: async () => assert.fail('taken off, so nothing is left'), unlinkPhone: async () => {} },
       './translateMessage': { translator: { forget: async () => {} } }, './dayBeforeReminder': { forgetDayBefore: async () => {} },
-      './iconBadge': { iconBadge: async () => {} }, 'react-native': { Platform: { OS: 'android' } },
+      './iconBadge': { iconBadge: async () => {} }, 'react-native': { Platform: { OS: 'android' } }, './guestIntent': { clearIntent() {} },
     };
     const mod = { exports: {} };
     new Function('exports', 'require', 'module', js(read('lib/signOutDevice.ts')))(mod.exports, (n) => deps[n] ?? assert.fail(n), mod);
@@ -251,7 +251,7 @@ function unlinking(kept = {}) {
     './firebase': { auth: { currentUser: { uid: 'P' } }, db: {} },
     './pushTokenStore': { tokenPutHere: async () => p.mine ?? T1, clearPhoneToken: () => (p.online ? Promise.resolve() : new Promise(() => {})) },
     './translateMessage': { translator: { forget: async () => {} } }, './dayBeforeReminder': { forgetDayBefore: async () => {} },
-    './iconBadge': { iconBadge: async (n) => { p.did.push(`icon ${n}`); } }, 'react-native': { Platform: { OS: 'android' } },
+    './iconBadge': { iconBadge: async (n) => { p.did.push(`icon ${n}`); } }, 'react-native': { Platform: { OS: 'android' } }, './guestIntent': { clearIntent() {} },
   };
   const at = (f) => { const mod = { exports: {} }; new Function('exports', 'require', 'module', 'setTimeout', js(read(f)))(mod.exports, (n) => deps[n] ?? assert.fail(n), mod, (g, ms) => timer(g, ms >= 4000 ? 20 : ms)); return mod.exports; };
   deps['./phoneUnlink'] = p.lib = at('lib/phoneUnlink.ts');

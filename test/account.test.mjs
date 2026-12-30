@@ -166,7 +166,7 @@ function atTheDoor(t, server = {}) {
     'firebase/firestore': { doc: (_db, ...p) => p.join('/'), updateDoc: async (p, d) => { world.wrote.push([p, d]); } }, './firebase': { auth, db: {} },
     './signOutDevice': { signOutOfDevice: async () => { told.push('out'); } }, './emailVerification': { mustVerifyEmail, sendVerificationEmail: async (u) => { if (world.noMail) throw no('auth/too-many-requests'); told.push(`mail: ${u.email}${u === auth.currentUser ? '' : ' (the old session)'}`); } },
     './LanguageContext': { useLanguage: () => ({ t: words, lang: 'he', isRTL: true }), T: 'T', useAppColors: () => COLORS }, './BackIcon': {}, './logError': { logError() {} }, './buttonStyles': LOOKS['./buttonStyles'],
-    './screenCover': { useCoverScreen() {} }, './authRoute': { setSignedOutTo: (to) => told.push(`to ${to}`) }, './signUpHold': { useSignUpHeld: () => false }, './fixEmail': fixEmail, './statusChange': statusChange, './DirTextInput': { __esModule: true, default: 'TextInput' },
+    './screenCover': { useCoverScreen() {} }, './authRoute': { setSignedOutTo: (to) => told.push(`to ${to}`) }, './signUpHold': { useSignUpHeld: () => false }, './guestIntent': { keepIntent: (uid) => { world.keptFor = uid; } }, './fixEmail': fixEmail, './statusChange': statusChange, './DirTextInput': { __esModule: true, default: 'TextInput' },
   }).default, {});
   const settle = async () => { for (let n = 0; n < 40; n++) await new Promise((go) => setImmediate(go)); return rig.draw(); };
   return {

@@ -326,11 +326,12 @@ function form(server, over = {}) {
   const steps = [];
   const held = [];
   const kept = {};
+  const orders = [];
   const env = {
     Alert, auth, db: {}, t: words, trNow: (k) => k, lang: 'he', role: 'client', name: 'דנה', email: 'D@x.co', password: '12345678', phone: '0501234567', termsOk: true, ageOk: true, privacyOk: true,
     city: 'הרצל 5, חיפה', isPrivateHouse: true, clientFloor: '', clientApt: '', prefLang: 'he', addrGap: '', photoB64: '', types: [], servicePricing: {}, home: { address: '', town: '', gap: '' },
     signUpPlace: async () => ({ lat: 32.8, lng: 35 }), phonePlace: async () => null, devicePosition: async () => null, normalizePhone: (x) => x, console: { error: () => {} }, logError: () => {},
-    CITY_COORDS, cityFromAddress, unpricedService: price.unpricedService, pricesToSave: price.pricesToSave, validatePrice: () => null, DAY_KEYS: [], availability: {}, clearIntent: () => {},
+    CITY_COORDS, cityFromAddress, unpricedService: price.unpricedService, pricesToSave: price.pricesToSave, validatePrice: () => null, DAY_KEYS: [], availability: {}, clearIntent: () => { orders.push('gone'); }, keepIntent: (uid) => { orders.push(`${uid}, ${steps.includes('mail') ? 'after' : 'before'} the mail`); },
     firstError: () => null, validateName: () => null, validateEmail: () => null, validatePassword: () => null, validatePhone: () => null, validateDistance: () => null,
     madeHere: { current: null }, holdForSignUp: (on) => held.push(on), SAVE_WAIT_MS: 40, within, notSavedText,
     createUserWithEmailAndPassword: async (a, email, password) => {
@@ -355,7 +356,7 @@ function form(server, over = {}) {
     SecureStore: { setItemAsync: async (k, v) => { kept[k] = v; } },
     upsertStructuredAddress: async () => {}, mustVerifyEmail: () => true, sendVerificationEmail: async () => { steps.push('mail'); }, router: { replace: assert.fail }, ...over,
   };
-  return { press: screenFn(SIGN_UP, 'handleRegister', env), alerts, steps, held, auth, env, kept };
+  return { press: screenFn(SIGN_UP, 'handleRegister', env), alerts, steps, held, auth, env, kept, orders };
 }
 const newServer = () => {
   const s = { accounts: {}, profiles: {} };
@@ -372,12 +373,14 @@ test('a sign-up whose profile got no answer says so, keeps the form, and the nex
   assert.deepEqual(f.steps, ['create'], 'nothing is taken back: it may still get there');
   assert.deepEqual(f.held, [true], 'and the form stays');
   assert.deepEqual(f.kept, {}, 'not signed up yet');
+  assert.deepEqual(f.orders, [], 'and the order is nobody\'s yet');
   s.commit = save;
   await f.press();
   assert.deepEqual(f.steps, ['create', 'mail']);
   assert.equal(s.profiles['d@x.co'].name, 'דנה');
   assert.equal(f.held.at(-1), false, 'the layout goes home from here');
   assert.deepEqual(f.kept, { remember_email: 'D@x.co' }, 'the address is filled in on the sign-in form from now on');
+  assert.deepEqual(f.orders, ['d@x.co, before the mail'], 'the order waits for this account: the app may be closed while the mail is read (lib/guestIntent)');
   assert.equal(f.alerts.length, 1);
 });
 
@@ -456,6 +459,7 @@ test('a provider placed by where her phone is, for want of an answer, is told an
       signUpPlace: async (q) => { const at = await q.device(); return at && { ...at, ...(answered ? {} : { unsure: true }) }; } });
     const was = f.env.imported; f.env.imported = async (m) => (m === 'expo-location' ? Location : was(m));
     await f.press();
+    assert.deepEqual(f.orders, ['gone'], 'a visitor\'s order is a client\'s');
     return { saved: s.profiles['d@x.co'], first: f.alerts[0][1] };
   };
   const phoneAt = { devicePosition: async () => ({ lat: 32.08, lng: 34.78 }) };
