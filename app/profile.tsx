@@ -7,6 +7,8 @@ import { listWatch, type ListLoad } from '../lib/listLoad';
 import { sendOrSay } from '../lib/sendOrSay';
 import { useChatMessages } from '../lib/useChatMessages';
 import { useVoicePlayer } from '../lib/useVoicePlayer';
+import { useTyping } from '../lib/useTyping';
+import { typingWord } from '../lib/typing';
 import { onCloseChats } from '../lib/openChat';
 import { changeBooking, toStatus } from '../lib/bookingChange';
 import { BookingMovedError, SAVE_WAIT_MS, notSavedText } from '../lib/statusChange';
@@ -391,6 +393,12 @@ function createS(c: AppColors) {
     chatAudioBubble:       { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, maxWidth: '80%' },
     chatAudioBubbleMe:     { backgroundColor: c.blueLight, borderWidth: 1, borderColor: c.blueBorder },
     chatAudioBubbleOther:  { backgroundColor: c.blue },
+    // "Typing…" under the name of the chat, its line always there: as in messages.tsx (cs.headerWho).
+    chatHeaderWho:         { flex: 1, alignItems: 'center', marginHorizontal: 8, marginVertical: -16, paddingTop: 24 },
+    chatTyping:            { height: 24, fontSize: 13, lineHeight: 20, fontWeight: '700', color: c.white, textAlign: 'center' },
+    // And over the writing line of the approval window, whose header has no name: as in the
+    // booking's own chat (home.tsx), partly on the empty end of the messages.
+    pendingTyping:         { height: 22, marginTop: -6, backgroundColor: c.bg, paddingHorizontal: 16, fontSize: 13, lineHeight: 18, fontWeight: '700', color: c.textSub },
     chatInputRow:          { flexDirection: 'row', gap: 8, padding: 12, backgroundColor: c.white, borderTopWidth: 1, borderColor: c.blueBorder },
     chatField:             { backgroundColor: c.bluePale, borderRadius: CHAT_FIELD_RADIUS, borderWidth: 1, borderColor: c.blueBorder },
     chatSendBtn:           { ...CHAT_BTN, backgroundColor: c.blue },
@@ -977,6 +985,7 @@ export default function ProfileScreen() {
     const clientUid = pendingConfirmBooking.clientUid;
     const chatId = [uid, clientUid].sort().join('_');
     if (!overrideText) setPendingChatInput('');
+    pendingKeys.sent();
     try {
       await addDoc(collection(db, 'chats', chatId, 'messages'), {
         text: msg, from: 'cleaner', fromUid: uid,
@@ -2138,6 +2147,7 @@ export default function ProfileScreen() {
     const msg  = chatInput.trim();
     const chatId = [uid, chatClientUid].sort().join('_');
     setChatInput('');
+    chatKeys.sent();
     try {
       await addDoc(collection(db, 'chats', chatId, 'messages'), {
         text: msg, from: 'cleaner', fromUid: uid,
@@ -2240,6 +2250,18 @@ export default function ProfileScreen() {
   };
   const chatBlock = useChatBlock(chatClientUid);
   const pendingBlock = useChatBlock(pendingTo);
+  // "Typing…" in the two of them, both ways (lib/useTyping, 30.12.2026), as in
+  // messages.tsx. The other side here is a client, never a sample provider. One is
+  // asked at a time, the approval window's first, as with the chat on screen above:
+  // over the same client's chat there would be two listeners, and two that write.
+  const typingIn = (chat: typeof clientChat, said: any[], to: string, block: string) => ({
+    open: !blocked && !chat.gone && block === 'none',
+    begun: said.some(m => !m.pending),
+    // Not loaded yet, or not at all: what comes later was here before it opened.
+    theirs: chat.load !== 'ready' && !said.length ? null : said.filter(m => m.fromUid === to).length,
+  });
+  const pendingKeys = useTyping(isFocused ? pendingChatId : '', pendingTo, typingIn(pendingChat, pendingChatMsgs, pendingTo, pendingBlock));
+  const chatKeys = useTyping(isFocused && chatOpen && !pendingConfirmBooking ? clientChatId : '', chatClientUid, typingIn(clientChat, chatMessages, chatClientUid, chatBlock));
   const cleanerVoice = useHoldToRecord(sendCleanerVoice, 'profile:chat',
     chatOpen ? (chatBlock === 'none' ? `chat:${chatClientUid}` : '') : pendingConfirmBooking && pendingBlock === 'none' ? `confirm:${pendingConfirmBooking.id}` : '');
 
@@ -3858,7 +3880,10 @@ export default function ProfileScreen() {
                 />
 
                 {/* ─── שורת קלט ─── */}
-                {blocked ? <BlockedStrip onOpen={() => setPendingConfirmBooking(null)} /> : pendingChat.gone ? <ChatGone /> : pendingBlock !== 'none' ? <ChatBlockedLine otherUid={pendingTo} mine={pendingBlock === 'mine'} /> : <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.white, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 8, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
+                {blocked ? <BlockedStrip onOpen={() => setPendingConfirmBooking(null)} /> : pendingChat.gone ? <ChatGone /> : pendingBlock !== 'none' ? <ChatBlockedLine otherUid={pendingTo} mine={pendingBlock === 'mine'} /> : <>
+                {/* With the name while the keyboard is open: the booking's card, which has it, is hidden then. */}
+                <T accessibilityLiveRegion="polite" accessibilityElementsHidden={!pendingKeys.shown} numberOfLines={1} maxFontSizeMultiplier={1.2} style={s.pendingTyping}>{pendingKeys.shown ? `${keyboardOpen ? `\u2068${pendingConfirmBooking.clientName || t.clientWord}\u2069 · ` : ''}${typingWord(lang)}` : ''}</T>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.white, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 8, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
                   {cleanerVoice.recording && (
                     <View style={{ position: 'absolute', top: -30, start: 0, end: 0, alignItems: 'center' }}>
                       <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {cleanerVoice.clock}</T>
@@ -3870,7 +3895,7 @@ export default function ProfileScreen() {
                     inputStyle={{ color: C.textDark, maxHeight: 70 }}
                     textAlign={isRtlNow() ? 'right' : 'left'}
                     value={pendingChatInput}
-                    onChangeText={setPendingChatInput}
+                    onChangeText={(typed) => { setPendingChatInput(typed); pendingKeys.typed(typed); }}
                     placeholder={t.chatInputClientPh}
                     placeholderTextColor={C.textSub}
                     multiline
@@ -3892,7 +3917,7 @@ export default function ProfileScreen() {
                       <ChatIcon name="send" color={C.white} />
                     </TouchableOpacity>
                   )}
-                </View>}
+                </View></>}
 
                 {/* ─── כפתורים — אשר/דחה רק אם ההזמנה עדיין ממתינה; אחרת רק סגור ─── */}
                 {(() => {
@@ -4743,7 +4768,10 @@ export default function ProfileScreen() {
           <View style={{ backgroundColor: C.blue, paddingTop: insets.top }}>
             <View style={s.header}>
               <HeaderButton label={trNow('wordBack')} onPress={() => setChatOpen(false)} />
-              <T style={s.headerTitle}>{chatClientName || t.clientWord}</T>
+              <View style={s.chatHeaderWho}>
+                <T numberOfLines={2} style={[s.headerTitle, { textAlign: 'center' }]}>{chatClientName || t.clientWord}</T>
+                <T accessibilityLiveRegion="polite" accessibilityElementsHidden={!chatKeys.shown} numberOfLines={1} maxFontSizeMultiplier={1.2} style={s.chatTyping}>{chatKeys.shown ? typingWord(lang) : ''}</T>
+              </View>
               <ChatMore otherUid={chatClientUid} name={chatClientName || t.clientWord} onSaid={setNote} />
             </View>
           </View>
@@ -4824,7 +4852,7 @@ export default function ProfileScreen() {
                   inputStyle={{ color: C.textDark }}
                   placeholder={t.chatInputPh}
                   value={chatInput}
-                  onChangeText={setChatInput}
+                  onChangeText={(typed) => { setChatInput(typed); chatKeys.typed(typed); }}
                   placeholderTextColor={C.textSub}
                   textAlign={isRtlNow() ? 'right' : 'left'}
                   onSubmitEditing={sendCleanerMessage}
