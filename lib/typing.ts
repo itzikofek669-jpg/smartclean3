@@ -41,8 +41,8 @@ export function typingWriter(write: () => Promise<unknown>, clock: () => number 
       const free = () => { busy = false; };
       try { write().then(free, free); } catch { free(); }
     },
-    /** Sent: the next message starts anew. */
-    sent(): void { last = -Infinity; },
+    /** Sent: the next stamp goes once the other side no longer takes it for this message's. */
+    sent(): void { last = clock() - TYPING_AGAIN_MS + TYPING_AFTER_MESSAGE_MS + 500; },
   };
 }
 

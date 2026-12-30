@@ -94,8 +94,10 @@ test('the writer: the stamp of this side alone, as it starts and again after six
   s.sent();
   await s.type('');
   assert.equal(s.wrote.length, 2, 'a cleared line is nobody typing');
-  s.wait(3000); await s.type('ו');
-  assert.deepEqual(s.wrote.map((w) => w[2]), [0, 6000, 9000]);
+  s.wait(1900); await s.type('ו');
+  assert.equal(s.wrote.length, 2, 'too soon: the other side would take it for the last message\'s');
+  s.wait(100); await s.type('וע');
+  assert.deepEqual(s.wrote.map((w) => w[2]), [0, 6000, 8000]);
 });
 
 test('the writer: nothing with nobody to write to, with no thread, or before the server answered', async (ctx) => {
