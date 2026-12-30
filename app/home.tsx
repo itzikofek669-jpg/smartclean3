@@ -9476,7 +9476,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         </TouchableOpacity>
       ) : null}
       {!whenOn && filtered.length > 0 && (
-        <T style={{ fontSize: 14, fontWeight: '800', color: C.textDark, textAlign: 'right' }}>{tw.whenPickSelf ?? 'או לבחור בעצמך: סינון, מפה או גלילה ברשימה'}</T>
+        <T style={{ fontSize: 14, fontWeight: '800', color: C.textDark, textAlign: 'right' }}>{tw.whenPickSelf ?? 'או לבחור בעצמך: דרך הסינון, המפה או גלילה ברשימה'}</T>
       )}
 
       {/* "תאריך אחר": no past day, and not today once no board hour is left.
