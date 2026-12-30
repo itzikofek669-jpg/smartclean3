@@ -59,3 +59,15 @@ export function typingUntil(at: number | null, now: number, first: boolean, last
   const age = Math.abs(now - at);
   return age < TYPING_SHOWN_MS ? now + TYPING_SHOWN_MS - age : 0;
 }
+
+/**
+ * The stamp that was there when the conversation was opened is mostly the last one of a
+ * message that has come: opened from its push, the chat said "typing" for seconds with
+ * nobody there. It counts only when it is later than what they last sent. `theirs`: the
+ * other side's messages, the last one last; null until they are loaded.
+ */
+export function typedSince(at: number, theirs: readonly { createdAt?: unknown }[] | null): boolean {
+  if (!theirs) return false;
+  // Their phone's clock against the server's: by as much as `sent` keeps between the two.
+  return !(Date.parse(String(theirs[theirs.length - 1]?.createdAt)) > at - TYPING_AFTER_MESSAGE_MS);
+}

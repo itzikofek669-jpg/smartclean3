@@ -87,7 +87,7 @@ function createCS(c: AppColors) {
     // over the name, and both use the header's own padding: the name stands in the
     // middle as it did, and nothing moves when the word comes and goes, with large
     // text and a name of two lines as well. 24 is the line at the most it grows.
-    headerWho:   { flex: 1, alignItems: 'center', marginHorizontal: 8, marginVertical: -16, paddingTop: 24 },
+    headerWho:   { flex: 1, alignItems: 'center', marginVertical: -16, paddingTop: 24 },
     typing:      { height: 24, fontSize: 13, lineHeight: 20, fontWeight: '700', color: c.white, textAlign: 'center' },
     bubble:      { maxWidth: '80%', padding: 12, borderRadius: 16 },
     bubbleMe:    { backgroundColor: c.white, borderWidth: 1, borderColor: c.blueBorder },
@@ -162,7 +162,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
     open: !blocked && !gone && block === 'none' && !isDemoId(otherUid),
     begun: messages.some(m => !m.pending),
     // Not loaded yet, or not at all: what comes later was here before it opened.
-    theirs: load !== 'ready' && !messages.length ? null : messages.filter(m => m.fromUid === otherUid).length,
+    theirs: load !== 'ready' && !messages.length ? null : messages.filter(m => m.fromUid === otherUid),
   });
   const [viewerUri, setViewerUri]     = useState<string | null>(null);
 
@@ -578,7 +578,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
           <View style={[cs.header, flipSide && { flexDirection: 'row-reverse' }]}>
             <HeaderButton label={trNow('wordBack')} accessibilityLabel={t.a11yBack} onPress={onClose} />
             <View style={cs.headerWho}>
-              <T numberOfLines={2} style={cs.headerTitle}>{t.chatWithPrefix}{who}</T>
+              <T style={cs.headerTitle}>{t.chatWithPrefix}{who}</T>
               <T accessibilityLiveRegion="polite" accessibilityElementsHidden={!keys.shown} numberOfLines={1} maxFontSizeMultiplier={1.2} style={cs.typing}>{keys.shown ? typingWord(lang) : ''}</T>
             </View>
             <ChatMore otherUid={otherUid} name={who} onSaid={setNote} />

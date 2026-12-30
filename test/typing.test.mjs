@@ -9,7 +9,7 @@ import url from 'node:url';
 import * as typing from '../.tsbuild/typing.mjs';
 import { loadLib, mount } from './drawn.mjs';
 
-const { TYPING_AGAIN_MS, TYPING_SHOWN_MS, typingUntil, typingWord, typingWriter } = typing;
+const { TYPING_AGAIN_MS, TYPING_SHOWN_MS, typedSince, typingUntil, typingWord, typingWriter } = typing;
 const APP = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
 const SITE = process.env.SITE_REPO ?? path.resolve(APP, '..', 'A-M-Clean');
 const crossRepo = { skip: fs.existsSync(path.join(SITE, 'package.json')) ? false : `website repo not found at ${SITE}` };
@@ -41,6 +41,15 @@ test('it stands ten seconds, by what is left of it when the chat was opened on i
   assert.ok(TYPING_SHOWN_MS > TYPING_AGAIN_MS, 'or it blinks');
 });
 
+test('the stamp a chat was opened on: theirs to say only when it is later than what they last sent', () => {
+  const sent = (...ago) => ago.map((ms) => ({ createdAt: new Date(NOW - ms).toISOString() }));
+  assert.equal(typedSince(NOW, null), false, 'not known yet');
+  assert.equal(typedSince(NOW, []), true);
+  assert.deepEqual([typedSince(NOW - 5000, sent(90_000, 2000)), typedSince(NOW - 5000, sent(5000)), typedSince(NOW - 5000, sent(90_000))], [false, false, true]);
+  // Straight on after a message, by the writer's own two seconds, and a message with no time.
+  assert.deepEqual([typedSince(NOW, sent(2000)), typedSince(NOW, [{}])], [true, true]);
+});
+
 // ── The hook ────────────────────────────────────────────────────────────────
 
 /** The chat on screen: `me` here and `x` on the other side. `refuse`: the rules do not know of it yet. */
@@ -66,8 +75,10 @@ function side(ctx, props = {}, { refuse = false, me = 'me' } = {}) {
         },
       },
     });
-    return (p) => { box.now = useTyping(p.chatId, p.otherUid, { open: p.open, begun: p.begun, theirs: p.theirs }); return null; };
-  }, { chatId: 'me_x', otherUid: 'x', open: true, begun: true, theirs: 2, ...props });
+    // `theirs`: how many messages they have there, the last one sent at `sentAt`.
+    const said = (n, at) => n === null ? null : Array.from({ length: n }, () => ({ createdAt: new Date(at).toISOString() }));
+    return (p) => { box.now = useTyping(p.chatId, p.otherUid, { open: p.open, begun: p.begun, theirs: said(p.theirs, p.sentAt) }); return null; };
+  }, { chatId: 'me_x', otherUid: 'x', open: true, begun: true, theirs: 2, sentAt: NOW - 3_600_000, ...props });
   const on = () => s.listeners.filter((l) => l.live);
   Object.defineProperty(s, 'shown', { get: () => box.now.shown });
   return Object.assign(s, {
@@ -171,6 +182,22 @@ test('the reader: a chat opened while they type says so for what is left', (ctx)
   s.wait(5999);
   assert.equal(s.shown, true);
   s.wait(1);
+  assert.equal(s.shown, false);
+});
+
+test('the reader: a chat opened from the push of a message does not take its last stamp for typing', (ctx) => {
+  const s = side(ctx, { theirs: null });
+  s.hears(NOW - 4000);
+  assert.equal(s.shown, false, 'the messages are not here yet');
+  s.set({ theirs: 3, sentAt: NOW - 2000 });
+  assert.equal(s.shown, false);
+  s.wait(1000); s.hears(NOW + 1000);
+  assert.equal(s.shown, true, 'now they do type');
+  s.set({ chatId: 'me_y', otherUid: 'y', theirs: null });
+  s.hears(NOW - 4000);
+  s.set({ theirs: 3, sentAt: NOW - 60_000 });
+  assert.equal(s.shown, true, 'typed since the last one');
+  s.wait(TYPING_SHOWN_MS);
   assert.equal(s.shown, false);
 });
 

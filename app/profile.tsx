@@ -394,7 +394,7 @@ function createS(c: AppColors) {
     chatAudioBubbleMe:     { backgroundColor: c.blueLight, borderWidth: 1, borderColor: c.blueBorder },
     chatAudioBubbleOther:  { backgroundColor: c.blue },
     // "Typing…" under the name of the chat, its line always there: as in messages.tsx (cs.headerWho).
-    chatHeaderWho:         { flex: 1, alignItems: 'center', marginHorizontal: 8, marginVertical: -16, paddingTop: 24 },
+    chatHeaderWho:         { flex: 1, alignItems: 'center', marginVertical: -16, paddingTop: 24 },
     chatTyping:            { height: 24, fontSize: 13, lineHeight: 20, fontWeight: '700', color: c.white, textAlign: 'center' },
     // And over the writing line of the approval window, whose header has no name: as in the
     // booking's own chat (home.tsx), partly on the empty end of the messages.
@@ -2258,7 +2258,7 @@ export default function ProfileScreen() {
     open: !blocked && !chat.gone && block === 'none',
     begun: said.some(m => !m.pending),
     // Not loaded yet, or not at all: what comes later was here before it opened.
-    theirs: chat.load !== 'ready' && !said.length ? null : said.filter(m => m.fromUid === to).length,
+    theirs: chat.load !== 'ready' && !said.length ? null : said.filter(m => m.fromUid === to),
   });
   const pendingKeys = useTyping(isFocused ? pendingChatId : '', pendingTo, typingIn(pendingChat, pendingChatMsgs, pendingTo, pendingBlock));
   const chatKeys = useTyping(isFocused && chatOpen && !pendingConfirmBooking ? clientChatId : '', chatClientUid, typingIn(clientChat, chatMessages, chatClientUid, chatBlock));
@@ -4769,7 +4769,7 @@ export default function ProfileScreen() {
             <View style={s.header}>
               <HeaderButton label={trNow('wordBack')} onPress={() => setChatOpen(false)} />
               <View style={s.chatHeaderWho}>
-                <T numberOfLines={2} style={[s.headerTitle, { textAlign: 'center' }]}>{chatClientName || t.clientWord}</T>
+                <T style={[s.headerTitle, { textAlign: 'center' }]}>{chatClientName || t.clientWord}</T>
                 <T accessibilityLiveRegion="polite" accessibilityElementsHidden={!chatKeys.shown} numberOfLines={1} maxFontSizeMultiplier={1.2} style={s.chatTyping}>{chatKeys.shown ? typingWord(lang) : ''}</T>
               </View>
               <ChatMore otherUid={chatClientUid} name={chatClientName || t.clientWord} onSaid={setNote} />

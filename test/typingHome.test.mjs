@@ -100,9 +100,15 @@ function on(ctx, make, state = {}) {
     /** All that is drawn but the word itself, its line too: what it is, how it looks, and what it says. */
     rest: () => rig.all().map((e) => [e.type, flat(e.props.style), /^T/.test(String(e.type)) ? wordsOf(e).replace(WORD, '') : '']),
   });
-  w.hears(null);
+  w.hears(state.first ?? null);
   return w;
 }
+
+test('the header of the chat window is laid out as the one of the messages screen', () => {
+  const cs = screenPart(cut(read('app/messages.tsx'), 'function createCS(c: AppColors) {', '\n}\n', 'the styles'), 'createCS', { StyleSheet: { create: (x) => x }, TEXT, BTN: {}, BTN_SM: {}, CHAT_BTN: {}, CHAT_FIELD_RADIUS: 1, HEADER_BTN: {} })(palettes[0]);
+  const s = createS(palettes[0]);
+  assert.deepEqual([s.chatWho, s.chatTyping], [cs.headerWho, cs.typing]);
+});
 
 test('the booking\'s chat is drawn in two places, by one key, each under the name of the provider', () => {
   assert.equal(drawnAt.length, 2);
@@ -115,6 +121,7 @@ for (const [name, make] of PLACES) {
     const w = on(ctx, make);
     const before = w.rest();
     assert.deepEqual([w.word(), w.line().props.accessibilityElementsHidden], ['', true], 'its line is there before it');
+    if (make === chatModal) { const all = w.rig.all(); assert.equal(all[all.indexOf(w.line()) - 1].props.numberOfLines, undefined, 'the whole name over it, however long'); }
     w.hears();
     assert.deepEqual([w.word(), w.line().props.accessibilityElementsHidden, w.line().props.numberOfLines], [WORD, false, 1]);
     assert.deepEqual(w.rest(), before);
@@ -129,6 +136,16 @@ for (const [name, make] of PLACES) {
     assert.equal(w.word(), WORD, 'a message of this side\'s own is not theirs');
     w.set({ messages: [...w.messages, { id: '4', fromUid: 'x', text: 'בדרך' }] });
     assert.equal(w.word(), '', 'the message is here');
+  });
+
+  test(`${name}: opened from the push of a message, its last stamp is not somebody typing`, (ctx) => {
+    const said = (ago) => [{ id: '1', fromUid: 'x', text: 'בדרך', createdAt: new Date(NOW - ago).toISOString() }];
+    const w = on(ctx, make, { first: NOW - 4000, messages: said(2000) });
+    assert.equal(w.word(), '');
+    w.hears(NOW + 1);
+    assert.equal(w.word(), WORD, 'and now they do type');
+    ctx.mock.timers.reset();
+    assert.equal(on(ctx, make, { first: NOW - 4000, messages: said(60_000) }).word(), WORD, 'typed since the last one');
   });
 
   test(`${name}: only a person's keys are told`, async (ctx) => {

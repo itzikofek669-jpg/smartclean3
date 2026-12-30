@@ -129,6 +129,17 @@ both('the word comes, stands ten seconds and goes, and their message takes it aw
   assert.equal(says(), '');
 });
 
+both('opened from the push of a message, its last stamp is not somebody typing', ({ ctx, open }) => {
+  for (const [ago, says] of [[2000, ''], [60_000, 'מקליד…']]) {
+    const s = screen(ctx);
+    s.threads = { ...THREADS, me_x: [{ ...m('1', 'x'), createdAt: new Date(NOW - ago).toISOString() }] };
+    const w = open(s);
+    s.hears(NOW - 4000);
+    assert.equal(wordsOf(w.line()), says);
+    ctx.mock.timers.reset();
+  }
+});
+
 both('nothing moves with the word: its line is there without it, and nothing else in the window is any different', ({ ctx, open, approval }) => {
   const s = screen(ctx);
   const w = open(s);
@@ -162,7 +173,7 @@ both('nothing moves with the word: its line is there without it, and nothing els
     assert.equal(color, NORMAL.textSub);
     assert.equal(on.line.props.style.textAlign, undefined, 'T puts it on the reading side');
   } else {
-    assert.equal(wordsOf(off.before), 'דנה', 'under the name');
+    assert.deepEqual([wordsOf(off.before), off.before.props.numberOfLines], ['דנה', undefined], 'under the name, which is whole however long it is');
     assert.equal(color, [off.before.props.style].flat()[0].color, 'in its colour');
   }
 });
@@ -234,7 +245,7 @@ both('messages that come after it opened, but were there before, do not take the
   const s = screen(ctx, { threads: {}, load: 'wait' });
   const w = open(s);
   s.hears(NOW - 2000);
-  assert.equal(wordsOf(w.line()), 'מקליד…');
+  assert.equal(wordsOf(w.line()), '', 'it may be the stamp of a message that is not here yet');
   s.threads = THREADS; s.load = 'ready'; s.rig.draw();
   assert.equal(wordsOf(w.line()), 'מקליד…');
 });

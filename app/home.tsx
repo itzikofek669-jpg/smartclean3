@@ -2697,7 +2697,7 @@ function InlineBookingChat({ open, onToggle, otherUid, chatId, messages, text, o
     open: !gone && block === 'none' && !isDemoId(otherUid),
     begun: messages.some(m => !m.pending),
     // Not loaded yet, or not at all: what comes later was here before it opened.
-    theirs: load !== 'ready' && !messages.length ? null : messages.filter(m => m.fromUid === otherUid).length,
+    theirs: load !== 'ready' && !messages.length ? null : messages.filter(m => m.fromUid === otherUid),
   });
   const sendText = () => { if (text.trim()) keys.sent(); onSend(); };
 
@@ -4345,7 +4345,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
     open: !gone && block === 'none' && !isDemoId(partner),
     begun: messages.some(m => !m.pending),
     // Not loaded yet, or not at all: what comes later was here before it opened.
-    theirs: load !== 'ready' && !messages.length ? null : messages.filter(m => m.fromUid === partner).length,
+    theirs: load !== 'ready' && !messages.length ? null : messages.filter(m => m.fromUid === partner),
   });
   // The line belongs to the partner on screen: what was typed to one was still
   // there with the next. Adjusted during render, as the clock of the booking form.
@@ -4474,7 +4474,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
           <View style={s.modalHeader}>
             <HeaderButton label={trNow('closeBtn')} onPress={onClose} />
             <View style={s.chatWho}>
-              <T numberOfLines={2} style={[s.modalTitle, { textAlign: 'center' }]}>{t.chatWithPrefix}{cleaner.name}</T>
+              <T style={[s.modalTitle, { textAlign: 'center' }]}>{t.chatWithPrefix}{cleaner.name}</T>
               <T accessibilityLiveRegion="polite" accessibilityElementsHidden={!keys.shown} numberOfLines={1} maxFontSizeMultiplier={1.2} style={s.chatTyping}>{keys.shown ? typingWord(lang) : ''}</T>
             </View>
             <ChatMore otherUid={String(cleaner.uid || cleaner.id)} name={who} onSaid={setNote} />
@@ -11420,7 +11420,7 @@ function createS(c: AppColors) {
   // "Typing…" under the name of the chat window, as on the messages screen (its
   // headerWho): the line is always there, with as much over the name, and both use
   // the header's own padding, so the name stands where it stood and nothing moves.
-  chatWho:      { flex: 1, alignItems: 'center', marginHorizontal: 8, marginVertical: -16, paddingTop: 24 },
+  chatWho:      { flex: 1, alignItems: 'center', marginVertical: -16, paddingTop: 24 },
   chatTyping:   { height: 24, fontSize: 13, lineHeight: 20, fontWeight: '700', color: c.white, textAlign: 'center' },
   profileHeader:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.blueDark, padding: 16 },
   profileHeaderTitle:{ fontSize: 16, fontWeight: '800', color: c.white },

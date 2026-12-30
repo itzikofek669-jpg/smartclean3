@@ -591,10 +591,10 @@ test('typing: under the name, and nothing else of the window is any different', 
   const window = (typing) => {
     const all = messagesChat(SAID, { typing }).all();
     const at = all.findIndex((e) => e.props.style?.is === 'typing');
-    return { word: wordsOf(all[at]), props: all[at].props, before: wordsOf(all[at - 1]), rest: all.toSpliced(at, 1).map((e) => [e.type, e.props.style, typeof e.type === 'string' && /^T/.test(e.type) ? wordsOf(e) : '']) };
+    return { word: wordsOf(all[at]), props: all[at].props, before: wordsOf(all[at - 1]), lines: all[at - 1].props.numberOfLines, rest: all.toSpliced(at, 1).map((e) => [e.type, e.props.style, typeof e.type === 'string' && /^T/.test(e.type) ? wordsOf(e) : '']) };
   };
   const [on, off] = [window(true), window(false)];
-  assert.deepEqual([on.word, off.word, on.before], ['מקליד…', '', `${he.chatWithPrefix}דנה`]);
+  assert.deepEqual([on.word, off.word, on.before, on.lines], ['מקליד…', '', `${he.chatWithPrefix}דנה`, undefined], 'and the name is whole, however long');
   assert.deepEqual([on.props.accessibilityLiveRegion, on.props.accessibilityElementsHidden, on.props.numberOfLines], ['polite', false, 1]);
   assert.equal(off.props.accessibilityLiveRegion, 'polite', 'the line is there before the word, or it is not said');
   assert.deepEqual(on.rest, off.rest);
@@ -617,9 +617,9 @@ test('typing: only what a person writes in the line is told, and not a cleared l
 
 test('typing: asked for the chat on screen, and closed to whoever cannot write there', () => {
   const asked = (...x) => messagesChat(...x).log.typing;
-  assert.deepEqual(asked(SAID), ['me_x', 'x', { open: true, begun: true, theirs: 2 }]);
-  assert.deepEqual(asked([{ id: '1', fromUid: 'me', text: 'היי', pending: true }])[2], { open: true, begun: false, theirs: 0 }, 'the first message has not left yet');
-  assert.deepEqual([asked([])[2].theirs, asked([], { load: 'wait' })[2].theirs, asked([], { load: 'failed' })[2].theirs], [0, null, null]);
+  assert.deepEqual(asked(SAID), ['me_x', 'x', { open: true, begun: true, theirs: [SAID[0], SAID[2]] }]);
+  assert.deepEqual(asked([{ id: '1', fromUid: 'me', text: 'היי', pending: true }])[2], { open: true, begun: false, theirs: [] }, 'the first message has not left yet');
+  assert.deepEqual([asked([])[2].theirs, asked([], { load: 'wait' })[2].theirs, asked([], { load: 'failed' })[2].theirs], [[], null, null]);
   for (const [why, ...x] of [['deleted', { gone: true }], ['I blocked them', {}, 'mine'], ['they blocked me', {}, 'other'], ['the management blocked me', {}, 'none', true], ['a sample provider', { otherUid: 'bot_3' }]]) {
     assert.equal(asked(SAID, ...x)[2].open, false, why);
   }
