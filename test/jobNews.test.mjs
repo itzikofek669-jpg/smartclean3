@@ -3,7 +3,7 @@
 // products, as the two it tests are.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { jobAgainForm, jobNewsOf, jobNow, jobStanding, JOB_EDITS_MAX } from '../.tsbuild/jobNews.mjs';
+import { jobAgainForm, jobNewsOf, jobNotes, jobNotesSaved, jobNow, jobStanding, JOB_EDITS_MAX } from '../.tsbuild/jobNews.mjs';
 import { nightFormKey, nightRowKey, nightSentKey, nightWaitKey } from '../.tsbuild/urgentNight.mjs';
 
 const NOW = new Date(2027, 0, 5, 12, 0);
@@ -53,10 +53,33 @@ test('edited since the push went out: the job that took its place, however many 
 test('the same job again: everything as it was, with no id and no day', () => {
   const was = job({ serviceTypes: ['חלונות'], rooms: '4', hours: 5, pricePerHour: 90, isPrivateHouse: false, recurring: 'weekly', photos: ['p'], addrCity: 'חיפה', publicNotes: 'חתול' });
   const form = jobAgainForm('j1', was, { address: 'הרצל 5, חיפה', notes: 'חתול, קומה 2' });
-  assert.deepEqual(form, { ...was, id: '', again: 'j1', bookingDate: '', address: 'הרצל 5, חיפה', notes: 'חתול, קומה 2' });
+  assert.deepEqual(form, { ...was, id: '', again: 'j1', bookingDate: '', address: 'הרצל 5, חיפה', notes: 'חתול', privateNotes: 'חתול, קומה 2' });
   // One from before the private half: what the job itself has.
   assert.deepEqual([jobAgainForm('j1', was, null).address, jobAgainForm('j1', was, {}).notes], ['חיפה', 'חתול']);
   assert.equal(jobAgainForm('j1', { ...was, address: 'אלנבי 3, תל אביב', notes: '' }, undefined).address, 'אלנבי 3, תל אביב');
+});
+
+// 30.12.2026: an edit opened on the private notes over those of the board, and any
+// save put them on the board, for every provider.
+test('the notes of a job of his: the form shows the board\'s, and a save publishes nothing he was not shown', () => {
+  const save = (job_, details, typed) => { const form = { ...job_, ...jobNotes(job_, details) }; return jobNotesSaved(typed ?? form.notes, form); };
+  const B = { publicNotes: 'חתול' }, P = { notes: 'הקוד 1234' };
+  // [what, the job, its private half, what the form shows, saved as it is, saved with "כלב" typed]
+  for (const [what, j, d, shows, same, typed] of [
+    ['different ones', B, P, 'חתול', { notes: 'הקוד 1234', publicNotes: 'חתול' }, { notes: 'הקוד 1234', publicNotes: 'כלב' }],
+    ['the same on both, as the form writes them', B, { notes: 'חתול' }, 'חתול', { notes: 'חתול', publicNotes: 'חתול' }, { notes: 'כלב', publicNotes: 'כלב' }],
+    ['private alone', {}, P, 'הקוד 1234', { notes: 'הקוד 1234', publicNotes: '' }, { notes: 'כלב', publicNotes: 'כלב' }],
+    ['on the board alone', B, { notes: '' }, 'חתול', { notes: 'חתול', publicNotes: 'חתול' }, { notes: 'כלב', publicNotes: 'כלב' }],
+    ['no private half', B, null, 'חתול', { notes: 'חתול', publicNotes: 'חתול' }, { notes: 'כלב', publicNotes: 'כלב' }],
+    ['of the old kind, on the job itself', { notes: 'הקוד 1234' }, null, 'הקוד 1234', { notes: 'הקוד 1234', publicNotes: '' }, { notes: 'כלב', publicNotes: 'כלב' }],
+    ['none at all', {}, {}, '', { notes: '', publicNotes: '' }, { notes: 'כלב', publicNotes: 'כלב' }],
+  ]) {
+    assert.deepEqual([jobNotes(j, d).notes, save(j, d), save(j, d, ' כלב ')], [shows, same, typed], what);
+  }
+  // Wiped by him: gone from the board, and what is private stays his.
+  assert.deepEqual([save(B, P, ''), save(B, { notes: 'חתול' }, '')], [{ notes: 'הקוד 1234', publicNotes: '' }, { notes: '', publicNotes: '' }]);
+  // A new job: on both, as ever.
+  for (const none of [null, undefined]) assert.deepEqual(jobNotesSaved(' חתול ', none), { notes: 'חתול', publicNotes: 'חתול' });
 });
 
 // ── At night ─────────────────────────────────────────────────────────────────

@@ -107,7 +107,7 @@ function ownSaveLib(looks) {
 }
 
 /** The client's home, as far as the urgent request goes, with `docs` on the server; or `on` the server of another phone of his. */
-async function screen(docs, { looks = '[]', on, last = { ...LAST } } = {}) {
+async function screen(docs, { looks = '[]', on, last = { ...LAST }, answer = null } = {}) {
   const S = on ?? server({ 'users/c': { name: 'אבי' }, 'users/p1': { role: 'cleaner' }, 'users/p2': { role: 'cleaner' }, 'users/p3': { role: 'cleaner' }, ...docs });
   const R = miniReact();
   const log = { said: [], toasts: [], rung: [], errors: [], kept: [] };
@@ -146,7 +146,7 @@ async function screen(docs, { looks = '[]', on, last = { ...LAST } } = {}) {
     lookUpTown: async () => null, lookUpStreet: async () => { const go = S.meanwhile; S.meanwhile = null; await go?.(); for (let n = 0; n < 12; n++) await null; return null; }, publicCoord: (x) => x, ownPhone: async () => '050', keepUnsent: async () => {}, dropUnsent: async () => {},
     getCoordsForCleaner: () => ({ lat: 32.8, lng: 35 }), hasKnownPlace: () => true, getDistanceKm: () => 1, urgentReach: () => 'ring', blockWith: () => 'none', shapeJob: (x) => x,
     ...urgentWait, takeUrgentWaitAsk: () => null, whenNow: new Date(), tw: he, takeUrgentNews: () => '', onUrgentNews: () => nothing, URGENT_WAIT_ASK_MS: 1000,
-    notify: async (e) => { log.rung.push([e.requestId, ...e.recipients]); return { sent: e.recipients.length, asked: e.recipients.length, skipped: 0, reached: e.recipients }; },
+    notify: async (e) => { log.rung.push([e.requestId, ...e.recipients]); return answer ?? { sent: e.recipients.length, asked: e.recipients.length, skipped: 0, reached: e.recipients }; },
     showToast: (m) => log.toasts.push(m), setWhenPick: nothing, setWhenLen: nothing,
   };
   const Home = new Function(...Object.keys(env), compileTsx(src, ts.ModuleKind.ESNext))(...Object.values(env));
@@ -243,6 +243,31 @@ test('closing the form in any way: the main screen, no message, and the request 
     // Called off from the card: gone, and the next form carries neither its photos nor its notes.
     await rig.open(); await rig.press(CANCEL); await rig.open();
     assert.deepEqual([rig.boards, rig.shows, rig.line, rig.form.slice(4)], [[], 'form', '', [0, '']], way);
+    rig.leave();
+  }
+});
+
+test('the nearest are all at work and the others are asked soon: nothing is said, and nobody is counted as rung', async () => {
+  const ALERTS = [he.urgentAlertOffHours, he.urgentAlertNoDevice, he.urgentAlertFailed, he.urgentAlertQuietHours];
+  // [the server's answer, whether he hears of it, whom the request names as rung]
+  for (const [what, answer, heard, rung] of [
+    ['asking', { sent: 2, asked: 2, skipped: 0, reached: [], note: 'asking' }, false, undefined],
+    ['nobody works then', { sent: 0, asked: 0, skipped: 0, reached: [], note: 'off_hours', offHours: true }, true, undefined],
+    ['rung', { sent: 2, asked: 2, skipped: 0, reached: ['p2', 'p3'] }, false, ['p2', 'p3']],
+  ]) {
+    const rig = await editing({ pushedCleaners: [] }, { answer });
+    await rig.hour(12);
+    await rig.press(SEND);
+    await rig.later(700);   // it is said once the form has gone
+    const said = [...rig.log.said, ...rig.log.toasts];
+    assert.deepEqual([rig.log.rung.length, ALERTS.some((a) => said.includes(a)), rig.log.errors], [1, heard, []], `${what}: ${said.join(' | ')}`);
+    const id = rig.boards[0].split(' ')[0];
+    const named = rig.S.docs[`urgentRequests/${id}`].pushedCleaners;
+    assert.deepEqual(named?.length ? [...named].sort().slice(-2) : undefined, rung, what);
+    // On the card that waits: how many phones rang, once some did.
+    await rig.open();
+    const card = rig.all().filter((e) => e.type === 'T').map((e) => String([e.props.children].flat().join('')));
+    assert.equal(card.includes(he.urgentAlertSent.replace('{n}', '2')), what === 'rung', `${what}: ${card.join(' | ')}`);
     rig.leave();
   }
 });

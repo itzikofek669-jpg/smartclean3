@@ -171,7 +171,7 @@ import { sendOrSay } from '../lib/sendOrSay';
 import { listAnswer } from '../lib/listAnswer';
 import { onUrgentNews, takeUrgentNews } from '../lib/urgentNews';
 import { onJobAsk, takeJobAsk } from '../lib/jobNewsAsk';
-import { jobAgainForm, jobNewsOf, jobStanding, type JobNews } from '../lib/jobNews';
+import { jobAgainForm, jobNewsOf, jobNotes, jobNotesSaved, jobStanding, type JobNews } from '../lib/jobNews';
 import { nightFormKey, nightRowKey, nightSentKey, nightWaitKey, type NightSlot } from '../lib/urgentNight';
 import { homeAsk } from '../lib/homePlace';
 import { noRoleState, ROLE_WAIT_MS } from '../lib/noRole';
@@ -2280,6 +2280,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
       // One batch: written apart, a failed second write left the job live on
       // the board with no address at all, and nothing to heal it.
       const jobRef = doc(collection(db, 'bookings'));
+      const said = jobNotesSaved(notes, ej);
       const jobDoc = {
         open: true, cleanerId: '', clientUid: uid, clientName,
         origin: 'open',
@@ -2295,10 +2296,9 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
         photos,
         // The notes, for the cleaners deciding whether to take it: the form tells
         // the client they are visible to all. A copy — the private half keeps its own.
-        // Not the notes of a job posted before that, which stayed private: editing
-        // its hour must not publish them.
-        ...(notes.trim() && !(ej && !ej.publicNotes && notes.trim() === String(ej.notes || '').trim())
-          ? { publicNotes: notes.trim() } : {}),
+        // Not the notes a job keeps private: editing its hour must not publish them
+        // (lib/jobNews).
+        ...(said.publicNotes ? { publicNotes: said.publicNotes } : {}),
         // An edited job keeps its payment method (a repost may carry bit/paybox).
         payment: (ej ?? again)?.payment || 'cash', paymentStatus: awaitingState((ej ?? again)?.payment), status: 'pending',
         bookingDate: dateStr, startTime: startStr,
@@ -2306,7 +2306,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
       };
       // The phone too: the cleaner who takes the job reads it from here, not from
       // a profile everyone can read. See lib/privateProfile.
-      const details = { address: city.trim(), notes: notes.trim(), phone: await ownPhone(uid) };
+      const details = { address: city.trim(), notes: said.notes, phone: await ownPhone(uid) };
       const detailsRef = doc(db, 'bookings', jobRef.id, 'private', 'details');
       let postedId = jobRef.id;
       if (editJob?.id) {
@@ -2433,7 +2433,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
           {/* Its hour came and nobody took it: the same job, with only the day to choose. */}
           {!!ej?.again && (
             <View accessibilityLiveRegion="polite" style={{ backgroundColor: '#EEF2FF', borderWidth: 1, borderColor: '#C7D2FE', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 }}>
-              <T style={{ fontSize: 13, color: '#3730A3', lineHeight: 20, textAlign: 'right' }}>{trNow('urgentNobody')}</T>
+              <T style={{ fontSize: 13, color: '#3730A3', lineHeight: 20, textAlign: 'right' }}>{trNow('jobNobodyTook')}</T>
             </View>
           )}
 
@@ -5904,7 +5904,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // the address and wipe the notes. Older jobs still carry them on top.
       const det = shapeDetails((await getDoc(doc(db, 'bookings', id, 'private', 'details'))).data());
       return { what, id, form: what === 'again' ? jobAgainForm(id, d, det)
-        : { ...d, id, address: det.address || d.address || '', notes: det.notes ?? d.notes ?? d.publicNotes ?? '' } };
+        : { ...d, id, address: det.address || d.address || '', ...jobNotes(d, det) } };
     } catch (err) {
       // Refused: it is not his, or it is gone.
       if ((err as { code?: string } | null)?.code === 'permission-denied') return nothing;
@@ -6210,7 +6210,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       : outcome === 'off-hours' ? (tt.urgentAlertOffHours ?? 'לא נשלחה התראה לטלפון, כי נותני השירות באזור לא עובדים כרגע או בשעה שביקשת. הבקשה מופיעה אצלם בלוח.')
       : outcome === 'no-device' ? (tt.urgentAlertNoDevice ?? 'לנותני השירות שנמצאו אין התראות פעילות בטלפון. הבקשה מופיעה אצלם בלוח.')
       // By the hour asked for: at 08:00, or not at all (lib/urgentNight).
-      : outcome === 'quiet-hours' ? (tt[nightSentKey(slot)] ?? 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה כבר בלוח, וב-08:00 תישלח התראה לנותני השירות.')
+      : outcome === 'quiet-hours' ? (tt[nightSentKey(slot)] ?? 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה מופיעה בלוח מיד, וב-08:00 תישלח התראה לנותני השירות.')
       : (tt.urgentAlertFailed ?? 'לא הצלחנו לשלוח התראה לטלפונים של נותני השירות. הבקשה מופיעה אצלם בלוח.');
   };
   // The card with this line sits inside the sheet that sending closes, so when
@@ -6846,9 +6846,13 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               const q = !!r.quiet;   // the server's clock had already passed 20:00
               // The server left everyone out as off duty right now: no phone to ring.
               const asked = r.offHours ? 0 : r.asked ?? plan.push.length;
-              setUrgentAlertInfo(cur => (cur && cur.id === id ? { ...cur, asked, sent: r.sent, skipped: r.skipped, quiet: q } : cur));
-              announceUrgentAlert(urgentAlertOutcome(asked, r.sent, alertedBefore, r.skipped, q), slot);
-              return r.sent > 0 ? updateDoc(reqDoc, { pushedCleaners: urgentAlertedAfter(plan, editCtx, r.sent, r.reached) }) : undefined;
+              // The nearest are all at work, and the others are asked within a quarter of an hour
+              // (the server's 'asking', 30.12.2026): nobody was rung yet, and nothing is wrong.
+              const asking = r.note === 'asking';
+              const sent = asking ? null : r.sent;
+              setUrgentAlertInfo(cur => (cur && cur.id === id ? { ...cur, asked, sent, skipped: r.skipped, quiet: q } : cur));
+              announceUrgentAlert(urgentAlertOutcome(asked, sent, alertedBefore, r.skipped, q), slot);
+              return !asking && r.sent > 0 ? updateDoc(reqDoc, { pushedCleaners: urgentAlertedAfter(plan, editCtx, r.sent, r.reached) }) : undefined;
             })
             .catch(err => logError('home:urgentPushed', err));
         }
@@ -11379,7 +11383,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               {!!urgentNight && (
                 <View style={{ backgroundColor: '#EEF2FF', borderWidth: 1, borderColor: '#C7D2FE', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 }}>
                   <T style={{ fontSize: 13, color: '#3730A3', lineHeight: 20 }}>
-                    {(t as any)[urgentNight] ?? 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה כבר בלוח, וב-08:00 תישלח התראה לנותני השירות.'}
+                    {(t as any)[urgentNight] ?? 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה מופיעה בלוח מיד, וב-08:00 תישלח התראה לנותני השירות.'}
                   </T>
                 </View>
               )}

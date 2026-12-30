@@ -13,7 +13,8 @@ import * as bookingActions from '../.tsbuild/bookingActions.mjs';
 import * as bookingOrigin from '../.tsbuild/bookingOrigin.mjs';
 import * as payWays from '../.tsbuild/payWays.mjs';
 import * as amounts from '../.tsbuild/bookingAmount.mjs';
-import { unansweredPast } from '../.tsbuild/bookingTabs.mjs';
+import { bookingTabs, unansweredPast } from '../.tsbuild/bookingTabs.mjs';
+import { canOrderAgain } from '../.tsbuild/retention.mjs';
 import * as jobBanner from '../.tsbuild/jobBanner.mjs';
 import * as afterJob from '../.tsbuild/afterJob.mjs';
 import { settleWords } from '../.tsbuild/settleWords.mjs';
@@ -76,7 +77,7 @@ const job = (over = {}) => ({
   hours: 3, rooms: '3', total: 240, payment: 'bit', paymentStatus: 'pending', serviceType: 'חלונות', address: 'הרצל 5, נתניה', createdAt: '2026-12-20T10:00:00Z', ...over,
 });
 /** `forCleaner`, `compact` (the history) and the language, as the screen draws it. */
-function card(b, { forCleaner = false, compact = false, lang = 'he', blocked = false, highContrast = false, now = +NOW } = {}) {
+function card(b, { forCleaner = false, compact = false, lang = 'he', blocked = false, highContrast = false, now = +NOW, again = false, known = again } = {}) {
   const tr = { ...translations.he, ...translations[lang] };
   const nothing = () => {};
   const tree = screenPart(DRAW, 'renderBookingCard', {
@@ -85,7 +86,7 @@ function card(b, { forCleaner = false, compact = false, lang = 'he', blocked = f
     ...bookingSlot, ...payWays, ...jobBanner, ...amounts, unansweredPast: (x) => unansweredPast(x, NOW), settleWords, awaitsMyApproval: (x, me) => bookingActions.awaitsMyApproval(x, me, NOW), canReplace: (x) => x.replaceable === true,
     pastAndOver: () => false, myWays: ['bit'], myPay: null, roomsTagOf: () => '3 חדרים', trLang: () => lang, isRtlNow: () => lang === 'he', addressText: (a) => a, cityOf: (_t, c) => c || '',
     trNow: (k) => tr[k] ?? k, formatDate: () => '20/12/2026', formatTime: (x) => x, calcDuration: () => '3:00', formatJobDate: () => '28/12/2026', dateOnly: (d) => new Date(d),
-    navigationQuery: () => '', serviceLinesFor: () => [], canChatWithCleaner: () => true, gotMoneyLabel: () => 'got', jobDayText: () => '', overSheet: nothing,
+    navigationQuery: () => '', serviceLinesFor: () => [], canChatWithCleaner: () => true, behind: again ? [b] : [], bookable: new Set(known ? [b.cleanerId] : []), gotMoneyLabel: () => 'got', jobDayText: () => '', overSheet: nothing,
   })(b, forCleaner, compact);
   const all = [...elements(tree)];
   const buttons_ = all.filter((e) => e.type === 'TouchableOpacity').map((e) => ({ words: wordsOf(e.props.children), style: Object.assign({}, ...[e.props.style].flat(9).filter(Boolean)) }));
@@ -407,8 +408,72 @@ test('a blocked account: no button of the card ends in a refusal; what it still 
   assert.deepEqual(lost(job({ status: 'pending', startTime: '15:00' }), { forCleaner: true }), [he.approveBookingBtn]);
   assert.deepEqual(lost(job({ status: 'done', startTime: '06:00' }), { compact: true }), [he.rateTitle]);
   assert.deepEqual(lost(job({ status: 'expired', bookingDate: '2026-12-26' }), { compact: true }), [he.recurRebookBtn]);
+  for (const status of ['done', 'cancelled']) assert.ok(lost(job({ status, startTime: '06:00' }), { compact: true, again: true }).includes(he.recurRebookBtn), status);
   assert.deepEqual(lost(job({ status: 'pending', cleanerId: '', cleanerName: '', open: true, bookingDate: '2027-01-05' }), {}), [he.editJobBtn]);
   for (const forCleaner of [true, false]) assert.deepEqual(lost(job(), { forCleaner }), [], 'an approved job is finished, paid or called off as ever');
+});
+
+// ── "Order again" on what is behind him (30.12.2026) ─────────────────────────
+test('"order again": quiet, beside what comes first, on one that is over and on one called off', () => {
+  const look = (words, b, o) => { const x = card(b, o).buttons.find((y) => y.words === words); assert.ok(x, words); return [x.style.backgroundColor, x.style.borderWidth, x.style.borderColor]; };
+  for (const compact of [true, false]) {
+    const b = job({ status: 'done', startTime: '06:00', paymentStatus: 'pending' });
+    const [plain, more] = [card(b, { compact }).words, card(b, { compact, again: true }).words];
+    assert.deepEqual([more.filter((w) => w !== he.recurRebookBtn), more.filter((w) => w === he.recurRebookBtn).length, plain.includes(he.recurRebookBtn)], [plain, 1, false], 'nothing else on the card changes');
+    assert.deepEqual(look(he.recurRebookBtn, b, { compact, again: true }), look(he.chatBtn, b, { compact }), 'as quiet as the chat');
+    assert.ok(!card(b, { compact, again: true, known: false }).words.includes(he.recurRebookBtn), 'not known to be a provider still');
+    assert.notEqual(look(he.rateTitle, b, { compact })[0], look(he.recurRebookBtn, b, { compact, again: true })[0]);
+    const off = job({ status: 'cancelled', cancelledBy: 'client' });
+    assert.deepEqual(card(off, { compact, again: true }).words.filter((w) => !card(off, { compact }).words.includes(w)), [he.recurRebookBtn]);
+  }
+  // One nobody answered keeps the one it has, and she has none on hers.
+  const late = job({ status: 'expired', bookingDate: '2026-12-20' });
+  assert.deepEqual(card(late, { compact: true, again: true }).words, card(late, { compact: true }).words);
+  assert.ok(!card(job({ status: 'done', startTime: '06:00' }), { forCleaner: true, again: true }).words.includes(he.recurRebookBtn));
+  // It leads where that one leads: the form, filled from this booking.
+  assert.equal(profile.match(/cardBtn\(trNow\('recurRebookBtn'\), \(\) => rebookFrom\(b\), /g).length, 2);
+});
+
+test('"order again": asked of the cards on the list, by the screen\'s own lines', () => {
+  const src = cut(profile, "const isDemo = (id: unknown) =>", "String(b.cleanerId)));\n", 'whose');
+  const list = [job({ id: 'on', bookingDate: '2027-01-05' }), job({ id: 'over', status: 'done', startTime: '06:00' }), job({ id: 'demo', status: 'done', startTime: '06:00', cleanerId: '3' }), job({ id: 'bot', status: 'done', startTime: '06:00', cleanerId: 'bot_1' }),
+    job({ id: 'off', status: 'cancelled', cancelledBy: 'client', cleanerId: 'p2' }), job({ id: 'late', status: 'expired', bookingDate: '2026-12-20' }), job({ id: 'board', status: 'cancelled', cleanerId: '' })];
+  const of = (userRole, bookingsTab) => {
+    let asked;
+    const { behind, bookable } = screenPart(`${src}\nconst seen = { behind, bookable };`, 'seen', {
+      userRole, bookings: list, bookingsTab, bookingTabs, canOrderAgain, nowMs: +new Date('2026-12-28T11:00:00'), pastAndOver: () => false, unansweredPast: () => false, useStillBookable: (ids) => { asked = ids; return new Set(ids); },
+    });
+    assert.equal(behind.every((b) => list.includes(b)), true, 'the very cards that are drawn');
+    return [behind.map((b) => b.id), asked, bookable.size];
+  };
+  assert.deepEqual(of('client', 'history'), [['over', 'off'], ['p1', 'p2'], 2]);
+  assert.deepEqual(of('client', 'active'), [[], [], 0]);
+  assert.deepEqual(of('cleaner', 'history'), [[], [], 0], 'nobody is read for her');
+});
+
+test('whom he can still book: a provider as his list shows them, read once; one who left, was blocked or is not known is not', async () => {
+  const HER = { role: 'cleaner', emailVerified: true };
+  const users = { good: HER, old: { role: 'cleaner' }, client: { role: 'client' }, mail: { ...HER, emailVerified: false }, stopped: { ...HER, blocked: true }, hers: HER };
+  const reads = [];
+  let hidden = new Set();
+  const w = mount((hooks) => {
+    const { useStillBookable } = loadLib('lib/useStillBookable.ts', {
+      react: hooks, './firebase': { db: {} }, './useBlocks': { useBlocks: () => ({ hidden }) },
+      'firebase/firestore': { doc: (_d, ...p) => p.join('/'), getDoc: async (p) => { reads.push(p); if (p.endsWith('/lost')) throw new Error('offline'); return { data: () => users[p.split('/')[1]] }; } },
+    });
+    return ({ ids }) => ({ type: 'T', props: { children: [...useStillBookable(ids)].sort().join(' ') } });
+  }, { ids: ['good', 'good', 'old', 'client', 'mail', 'stopped', 'gone', 'lost'] });
+  assert.deepEqual(w.texts(), [''], 'not before the answer');
+  await w.answered(); await w.answered();
+  assert.deepEqual([w.texts(), reads.length], [['good old'], 7], 'each once');
+  // Another list: only those not read yet.
+  w.set({ ids: ['good', 'hers'] });
+  await w.answered();
+  assert.deepEqual([w.texts(), reads.length, reads.at(-1)], [['good hers old'], 8, 'users/hers']);
+  // A block between the two of them, from either side, while he looks.
+  hidden = new Set(['good']);
+  assert.deepEqual(w.draw().texts(), ['hers old']);
+  w.leave();
 });
 
 /** The strip's own hook and component, on a profile that answers when the test says. */

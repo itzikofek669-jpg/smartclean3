@@ -89,6 +89,7 @@ import { ChatBlockedLine, ChatMore, useChatBlock } from '../lib/ChatSafety';
 import { blockWith } from '../lib/chatBlock';
 import { needOpenPair } from '../lib/pairBlock';
 import { useBlocks } from '../lib/useBlocks';
+import { useStillBookable } from '../lib/useStillBookable';
 import ServiceInfoBtn from '../lib/ServiceInfoBtn';
 import { Lang } from '../lib/translations';
 import AccessibilityModal from '../lib/AccessibilityModal';
@@ -113,7 +114,7 @@ import { RebookOffer } from '../lib/RebookOffer';
 import { NoteToast } from '../lib/NoteToast';
 import { askRebook } from '../lib/rebookAsk';
 import { liveJob } from '../lib/liveJob';
-import { shouldOfferRebook } from '../lib/retention';
+import { canOrderAgain, shouldOfferRebook } from '../lib/retention';
 import { PayDetailsFields } from '../lib/PayDetailsFields';
 import { changedPayFields, linkProblem, payFormOf, storedPayField, type PayForm } from '../lib/payForm';
 import { askOffered, payOffered, phoneOffered } from '../lib/jobBanner';
@@ -3025,13 +3026,19 @@ export default function ProfileScreen() {
     router.dismissTo('/home');
   };
 
+  // "Order again": of the cards on this list, those behind him whose provider can still be booked (lib/retention).
+  const isDemo = (id: unknown) => /^(bot[-_]|\d{1,2}$)/.test(String(id));
+  const behind = userRole !== 'client' ? [] : bookingTabs(bookings, (b: any) => pastAndOver(b) || unansweredPast(b))[bookingsTab]
+    .filter((b: any) => !isDemo(b.cleanerId) && canOrderAgain(b, bookings, new Date(nowMs)));
+  const bookable = useStillBookable(behind.map((b: any) => String(b.cleanerId)));
+
   // ─── Booking Card ─────────────────────────────────────────────────────────────
   // צ'אט לקוח↔נותן שירות, דרך מסך ההודעות הכללי כמו בלוח העבודות. אותו תנאי
   // כמו באתר (ClientBookings): יש מי לדבר איתו, וההזמנה לא בוטלה. עבודה בלוח
   // שאיש לא לקח עדיין היא בלי cleanerId, ולמנקת הדגמה (bot_/bot-, או מספר
   // קטן בנתונים ישנים) אין מי שיענה.
   const canChatWithCleaner = (b: any) =>
-    !!b.cleanerId && !/^(bot[-_]|\d{1,2}$)/.test(String(b.cleanerId)) && b.status !== 'cancelled';
+    !!b.cleanerId && !isDemo(b.cleanerId) && b.status !== 'cancelled';
   const chatOpeningRef = useRef(false);
   // פרטי ההזמנה הם מודל, וכל מה שנפתח מכרטיס בתוכו נפתח מתחתיו: iOS לא מציג מודל
   // מעל מודל, לא קורה כלום והמסך נשאר תקוע. סוגרים קודם ומחכים. הדגל: בזמן שהחלון
@@ -3624,6 +3631,8 @@ export default function ProfileScreen() {
                 not answered, and "book again" once its hour went by unanswered. */}
             {toReplace && cardBtn(replacing === b.id ? '…' : trNow('replaceBtn'), () => handleReplace(b), { backgroundColor: C.blue })}
             {!forCleaner && !blocked && unanswered && canChatWithCleaner(b) && cardBtn(trNow('recurRebookBtn'), () => rebookFrom(b), { backgroundColor: C.blue })}
+            {/* The same on one that is over and on one called off (30.12.2026), quietly: to pay and to rate come first. */}
+            {!forCleaner && !blocked && !unanswered && behind.includes(b) && bookable.has(String(b.cleanerId)) && cardBtn(trNow('recurRebookBtn'), () => rebookFrom(b), s.cardBtnOutline, s.cardBtnOutlineText)}
 
             {/* Edit — the client's own job on the board, while nobody has taken it.
                 Opens "ניקיון בזמן שלך" with its details (home.tsx, editJobId). */}

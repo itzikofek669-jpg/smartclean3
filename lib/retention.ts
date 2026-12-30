@@ -7,12 +7,13 @@
  * Shared by the app and the website, byte for byte (scripts/shared-hash.mjs):
  *   shouldOfferRebook — once the client has rated a job, offer to book the
  *                       same cleaner again.
+ *   canOrderAgain     — "order again" on the card of a booking that is behind.
  *   pairRetention     — for the admin screen: how many client–cleaner pairs
  *                       came back, and how many stopped after one cleaning.
  *   cleanerLevel      — silver and gold, earned by jobs done through the app.
  */
 import { didNotHappen } from './bookingAmount';
-import { startDateOf } from './bookingSlot';
+import { jobOver, startDateOf } from './bookingSlot';
 
 /** Under way right now. */
 const UNDER_WAY = ['onway', 'active'];
@@ -80,6 +81,31 @@ export function shouldOfferRebook(
   const cleaner = cleanerOf(done);
   if (!cleaner) return false;
   return !mine.some((b) => !!b && b.id !== done.id && cleanerOf(b) === cleaner && bookedAhead(b, now));
+}
+
+/** A client's booking as its card holds it. */
+interface PastCard extends RetentionBooking { cancelledBy?: string; repostedFrom?: string }
+
+/**
+ * "Order again" on the card of a booking that is over, and of one that was called off
+ * (Ofek, 30.12.2026): the same provider, with the form filled from it. Whether she can
+ * still be booked is asked by the screen (its useStillBookable).
+ *
+ * Over as paying and rating have it (lib/bookingSlot jobOver); not one he said never took
+ * place. Of a cancelled one whose hour is still ahead there is one thing to do, and it is
+ * another: she or the management called it off — somebody else for that hour ("post
+ * again"); or it is up again already, as another booking of his (`mine`).
+ */
+export function canOrderAgain(
+  b: PastCard | null | undefined,
+  mine: readonly (PastCard | null | undefined)[],
+  now: Date = new Date(),
+): boolean {
+  if (!b?.cleanerId) return false;
+  if (b.status !== 'cancelled') return jobOver(b, now) && !didNotHappen(b);
+  if (!slotAhead(b, now)) return true;
+  if (b.cancelledBy === 'cleaner' || b.cancelledBy === 'admin') return false;
+  return !mine.some((x) => !!x && !!b.id && x.repostedFrom === b.id && x.status !== 'cancelled' && x.status !== 'expired');
 }
 
 export interface PairRetention {

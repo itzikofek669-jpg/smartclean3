@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { shouldOfferRebook, pairRetention, repeatRate, levelsNightLine, GONE_AFTER_DAYS } from '../.tsbuild/retention.mjs';
+import { canOrderAgain, shouldOfferRebook, pairRetention, repeatRate, levelsNightLine, GONE_AFTER_DAYS } from '../.tsbuild/retention.mjs';
 
 const done = { id: 'b1', status: 'done', clientUid: 'c1', cleanerId: 'k1', bookingDate: '2026-11-10', startTime: '09:00' };
 
@@ -39,6 +39,30 @@ test('not while something is already booked with her, nor for a job that is not 
   assert.equal(shouldOfferRebook({ ...done, status: 'active' }, 5, []), false);
   assert.equal(shouldOfferRebook({ ...done, cleanerId: '' }, 5, []), false);
   assert.equal(shouldOfferRebook(null, 5, []), false);
+});
+
+// 30.12.2026: "order again" on the cards of the history, as on one nobody answered.
+test('"order again" on a card: over, or called off; not where another button says what to do', () => {
+  const now = new Date('2026-11-10T14:00:00');
+  const can = (o, mine = []) => canOrderAgain({ ...done, hours: 3, ...o }, mine, now);
+  const ahead = { bookingDate: '2026-11-25' };
+  assert.equal(can({}), true);
+  assert.equal(can({ cleanerRating: 1 }), true, 'he decides, and is not asked');
+  for (const status of ['confirmed', 'onway', 'active']) assert.equal(can({ status }), true, `${status}, and its hours have gone by`);
+  for (const status of ['confirmed', 'onway', 'active']) assert.equal(can({ status, startTime: '13:00' }), false, `${status}, still running`);
+  assert.equal(can({ status: 'confirmed', ...ahead }), false);
+  for (const status of ['pending', 'expired']) for (const o of [{}, ahead]) assert.equal(can({ status, ...o }), false, `${status}: its card has its own`);
+  assert.equal(can({ clientNoShowAt: 'x' }), false, 'never took place');
+  assert.equal(can({ cleanerId: '' }), false, 'nobody to order from');
+  assert.equal(canOrderAgain(null, [], now), false);
+  // Called off by himself: at once.
+  assert.equal(can({ status: 'cancelled', cancelledBy: 'client', ...ahead }), true);
+  // By her or by the management: somebody else for that hour comes first, until it has gone.
+  for (const cancelledBy of ['cleaner', 'admin']) assert.deepEqual([can({ status: 'cancelled', cancelledBy, ...ahead }), can({ status: 'cancelled', cancelledBy })], [false, true], cancelledBy);
+  // It is up again ("find me somebody else"): not beside that one.
+  const copy = { id: 'b1-r', repostedFrom: 'b1', status: 'pending', ...ahead };
+  const off = { status: 'cancelled', cancelledBy: 'client', ...ahead };
+  assert.deepEqual([can(off, [copy]), can(off, [{ ...copy, status: 'cancelled' }]), can(off, [{ ...copy, repostedFrom: 'b9' }, null]), can({ ...off, bookingDate: done.bookingDate }, [copy])], [false, true, true, true]);
 });
 
 test('pairs: came back, stopped, stopped after a good rating, too early', () => {

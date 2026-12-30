@@ -228,7 +228,7 @@ function form(editJob, { clash = [], openJobs = [his({ id: 'other' })] } = {}) {
   const tags = Object.fromEntries(['View', 'ScrollView', 'TouchableOpacity', 'TextInput', 'T', 'HeaderButton', 'TimeWheelPicker', 'HoursWheelPicker', 'RoomsRow', 'RecurBox', 'SeriesPreview', 'JobPhotosField', 'JobPhotosNote', 'CalendarPicker', 'ActivityIndicator', 'AddressAutocomplete', 'WaitingJobs', 'UsualPriceLine'].map((x) => [x, x]));
   const src = cut(home, 'function PostJobModal({', '\n}\n', 'the form');
   const rig = mount((hooks) => screenPart(src, 'PostJobModal', {
-    ...names, ...tags, ...hooks, useLayoutEffect: hooks.useEffect, ...windowParts, ...rooms, ...urgentRequest, ...bookingAmount, datePickStart, cityFromAddress, firstNameOf, CITY_COORDS, countWords, limitWords, stripEmoji,
+    ...names, ...tags, ...hooks, useLayoutEffect: hooks.useEffect, ...windowParts, ...rooms, ...jobNews, ...urgentRequest, ...bookingAmount, datePickStart, cityFromAddress, firstNameOf, CITY_COORDS, countWords, limitWords, stripEmoji,
     useLanguage: () => ({ t: he, lang: 'he' }), useAppColors: () => new Proxy({}, { get: (_o, k) => String(k) }), useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Platform: { OS: 'android' }, BTN: {}, s: {},
     trNow: (k) => he[k], trLang: () => 'he', t: he, CAL_LOCALES: { he: 'he-IL' }, JOB_NOTES_MAX_WORDS: 15, SAVE_WAIT_MS: 50, SERVICE_DESCRIPTIONS: { 'ניקיון רגיל': 1, 'חלונות': 1 },
     useHomeRooms: () => null, rememberRooms: () => {}, ...orderMemory, useOrderServices: () => [], useOrderPrice: () => null, rememberOrder: (x) => log.kept.push(x), SERVICE_KEYS: ['ניקיון רגיל', 'חלונות'], bookedTypes: (b) => b.serviceTypes, addressParts, addressWhole, rowParts: (a) => a, jobPhotosOf: (x) => (Array.isArray(x) ? x : []), awaitingState: () => '', postAddressGap: () => null, ADDRESS_GAP_TEXT: {}, townTyped: (x) => ({ head: '', tail: x }), suggestTowns: () => [],
@@ -246,7 +246,7 @@ test('the same job again: its form is filled in, says why, and goes out as a new
   const f = form(jobNews.jobAgainForm('j1', was, half));
   await f.answered();
   assert.deepEqual(f.log.said, [], 'its own address, and not the one that is saved');
-  assert.ok(f.says(he.urgentNobody), 'why it is here');
+  assert.ok(f.says(he.jobNobodyTook) && !f.says(he.urgentNobody), 'why it is here: the day is what is missing');
   assert.ok(f.says(he.postJobTitle) && f.button(he.postJobBtn), 'a new job, and not an edit');
   assert.ok(f.says(he.selectDate));
   assert.deepEqual([f.of('TimeWheelPicker').value, f.of('HoursWheelPicker').value, f.of('RecurBox').value, f.of('SeriesPreview').date, f.of('JobPhotosField').photos], [9.5, 4, 'weekly', '', ['p1']]);
@@ -273,12 +273,34 @@ test('the same job again: its form is filled in, says why, and goes out as a new
   assert.deepEqual(f.log.kept, [{ address: half.address, house: false, price: 100, services: ['חלונות'] }]);
 });
 
+test('its notes: the form shows those of the board, and what is private does not go up with a new price', async () => {
+  const PRIVATE = 'הקוד 1234';
+  // Read for its form as the screen reads it.
+  const s = screen({ docs: { 'bookings/j1': his({ publicNotes: half.notes }), 'bookings/j1/private/details': { ...half, notes: PRIVATE } } });
+  await s.push('own');
+  const read_ = s.out.jobForm.form;
+  s.leave();
+  assert.deepEqual([read_.notes, read_.privateNotes, read_.publicNotes], [half.notes, PRIVATE, half.notes]);
+  // Sent again on another day, with what the form shows.
+  const f = form(jobNews.jobAgainForm('j1', his({ bookingDate: day(-1), publicNotes: half.notes }), { ...half, notes: PRIVATE }));
+  await f.answered();
+  assert.ok(f.all().some((e) => e.type === 'TextInput' && e.props.value === half.notes));
+  assert.ok(!f.all().some((e) => e.type === 'TextInput' && e.props.value === PRIVATE));
+  const on = new Date(); on.setDate(on.getDate() + 2);
+  f.of('CalendarPicker').onChange(on);
+  f.draw();
+  f.press(he.postJobBtn);
+  for (let n = 0; n < 6; n++) await f.answered();
+  const [[, sent], [, priv]] = f.log.wrote;
+  assert.deepEqual([sent.publicNotes, priv.notes, JSON.stringify(sent).includes(PRIVATE)], [half.notes, PRIVATE, false]);
+});
+
 test('an edit and a new job open as they did', async () => {
   const edit = form({ ...his(), id: 'j1', ...half });
-  assert.ok(edit.says(he.editJobTitle) && !edit.says(he.urgentNobody) && !edit.says(he.selectDate));
+  assert.ok(edit.says(he.editJobTitle) && !edit.says(he.jobNobodyTook) && !edit.says(he.selectDate));
   assert.equal(edit.of('RoomsRow'), undefined, 'windows alone: no rooms are asked');
   const fresh = form(null, { openJobs: [] });
-  assert.ok(fresh.says(he.postJobTitle) && !fresh.says(he.urgentNobody) && !fresh.says(he.selectDate));
+  assert.ok(fresh.says(he.postJobTitle) && !fresh.says(he.jobNobodyTook) && !fresh.says(he.selectDate));
 });
 
 test('every way a job goes up on the board tells the server', () => {

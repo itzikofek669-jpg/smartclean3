@@ -5948,13 +5948,13 @@ const ADDED: Record<string, Record<string, string>> = {
   // 20:00–08:00: an urgent request is posted and rings no phone until 08:00 (lib/urgentRequest
   // urgentRingsInMorning). One that starts before 09:00 rings nobody: urgentAlertQuietEarly.
   urgentAlertQuietHours: {
-    he: 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה כבר בלוח, וב-08:00 תישלח התראה לנותני השירות.',
-    en: 'No alerts are sent between 20:00 and 08:00. The request is on the board, and at 08:00 the service providers will get an alert.',
-    ru: 'С 20:00 до 08:00 уведомления не отправляются. Запрос виден на доске, а в 08:00 исполнители получат уведомление.',
-    ar: 'بين الساعة 20:00 و08:00 لا تُرسل تنبيهات. الطلب يظهر في اللوحة، وفي الساعة 08:00 يُرسل تنبيه إلى مقدمي الخدمة.',
-    fr: 'Entre 20h00 et 08h00, aucune alerte n’est envoyée. La demande est au tableau, et à 08h00 les prestataires recevront une alerte.',
-    hi: 'रात 20:00 से सुबह 08:00 तक अलर्ट नहीं भेजे जाते। अनुरोध बोर्ड पर दिखता है, और सुबह 08:00 बजे सेवा प्रदाताओं को अलर्ट भेजा जाएगा।',
-    uk: 'З 20:00 до 08:00 сповіщення не надсилаються. Запит видно на дошці, а о 08:00 виконавці отримають сповіщення.',
+    he: 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה מופיעה בלוח מיד, וב-08:00 תישלח התראה לנותני השירות.',
+    en: 'No alerts are sent between 20:00 and 08:00. The request goes on the board right away, and at 08:00 the service providers will get an alert.',
+    ru: 'С 20:00 до 08:00 уведомления не отправляются. Запрос сразу появляется на доске, а в 08:00 исполнители получат уведомление.',
+    ar: 'بين الساعة 20:00 و08:00 لا تُرسل تنبيهات. يظهر الطلب في اللوحة فورًا، وفي الساعة 08:00 يُرسل تنبيه إلى مقدمي الخدمة.',
+    fr: 'Entre 20h00 et 08h00, aucune alerte n’est envoyée. La demande apparaît tout de suite au tableau, et à 08h00 les prestataires recevront une alerte.',
+    hi: 'रात 20:00 से सुबह 08:00 तक अलर्ट नहीं भेजे जाते। अनुरोध तुरंत बोर्ड पर आ जाता है, और सुबह 08:00 बजे सेवा प्रदाताओं को अलर्ट भेजा जाएगा।',
+    uk: 'З 20:00 до 08:00 сповіщення не надсилаються. Запит одразу з’являється на дошці, а о 08:00 виконавці отримають сповіщення.',
   },
   // A provider in the middle of a job right now: the book button, instead of "unavailable".
   busyNowBtn: { he: 'תפוס כרגע', en: 'Busy right now', ru: 'Сейчас занят(а)', ar: 'مشغول الآن', fr: 'Occupé(e) en ce moment', hi: 'अभी व्यस्त', uk: 'Зараз зайнято' },
@@ -8637,6 +8637,18 @@ const JOB_NEWS_TEXT: Record<string, string> = {
   uk: 'Цього замовлення вже немає на дошці',
 };
 for (const L of Object.keys(JOB_NEWS_TEXT)) if ((translations as any)[L]) (translations as any)[L].openJobGone = JOB_NEWS_TEXT[L];
+// …and the line over the form of a job of his that nobody took: its day is what is to be
+// chosen, and the hour is as it was (30.12.2026).
+const JOB_NOBODY_TEXT: Record<string, string> = {
+  he: 'אף אחד לא לקח את העבודה. אפשר לבחור יום אחר ולפרסם שוב.',
+  en: 'Nobody took the job. You can choose another day and post it again.',
+  ru: 'Никто не взял этот заказ. Можно выбрать другой день и опубликовать его снова.',
+  ar: 'لم يأخذ أحد هذا العمل. يمكنك اختيار يوم آخر ونشره من جديد.',
+  fr: 'Personne n’a pris cette mission. Vous pouvez choisir un autre jour et la publier à nouveau.',
+  hi: 'यह काम किसी ने नहीं लिया। आप दूसरा दिन चुनकर इसे फिर से पोस्ट कर सकते हैं।',
+  uk: 'Ніхто не взяв це замовлення. Можна обрати інший день і опублікувати його знову.',
+};
+for (const L of Object.keys(JOB_NOBODY_TEXT)) if ((translations as any)[L]) (translations as any)[L].jobNobodyTook = JOB_NOBODY_TEXT[L];
 
 // Ordering in fewer presses, and what a client is told on the way (30.12.2026): a visitor's
 // window and the page a confirmed email opens; a request sent at night, which rings at 08:00
