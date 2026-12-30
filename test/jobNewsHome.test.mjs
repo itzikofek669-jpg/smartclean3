@@ -321,11 +321,12 @@ test('the row of the card and the form: by the hour chosen', () => {
   });
   assert.deepEqual([row(9), row(8.5), row(10, new Date(2027, 0, 5, 12, 0))], ['whenUrgentRowQuiet', 'whenUrgentRowQuietEarly', null]);
   assert.match(home, /\{whenNight \? String\(tw\[whenNight\] \?\? '[^']+'\)\s*\.replace\('\{from\}', hhOf\(URGENT_PUSH_LAST_HOUR\)\)\.replace\('\{to\}', hhOf\(URGENT_PUSH_FIRST_HOUR\)\)/);
-  const hint = (h, urgentDay, now = NIGHT) => screenPart(cut(home, 'const urgentNight = ', ';\n', 'the form'), 'urgentNight', {
-    ...urgentNight, urgentDay, urgentHour: h, hhOf: (x) => `${String(Math.floor(x)).padStart(2, '0')}:${x % 1 ? '30' : '00'}`, ymdOf: ymd, israelNow: () => now, nowMs: 0,
+  const hint = (h, urgentDay, now = NIGHT, edit = null) => screenPart(cut(home, 'const urgentNight = ', ';\n', 'the form'), 'urgentNight', {
+    ...urgentNight, urgentEditing: !!edit, urgentEdit: { current: edit }, urgentDay, urgentHour: h, hhOf: (x) => `${String(Math.floor(x)).padStart(2, '0')}:${x % 1 ? '30' : '00'}`, ymdOf: ymd, israelNow: () => now, nowMs: 0,
   });
   assert.deepEqual([hint(9, '2027-01-06'), hint(8, '2027-01-06'), hint(22, '2027-01-05'), hint(22, '')], ['urgentAlertQuietHours', 'urgentAlertQuietEarly', 'urgentAlertQuietEarly', 'urgentAlertQuietEarly']);
   assert.equal(hint(9, '2027-01-06', new Date(2027, 0, 5, 12, 0)), null);
+  assert.deepEqual([hint(9, '2027-01-06', NIGHT, { rung: true }), hint(9, '2027-01-06', NIGHT, { rung: false })], [null, 'urgentAlertQuietHours'], 'the correction of one that somebody was rung for');
 });
 
 test('what is said once it is sent, and on the card that waits', () => {

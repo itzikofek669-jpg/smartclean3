@@ -41,7 +41,7 @@ test('docShape: a provider profile keeps only the types the screens read', () =>
 test('docShape: a well-formed profile comes back unchanged', () => {
   const good = {
     name: 'דנה', city: 'תל אביב', workAreas: ['center'], types: ['ניקיון רגיל'], languages: ['he', 'en'], price: '95',
-    rating: 4.5, reviewCount: 4, reviews: [], available: true, availability: { sunday: { active: true, from: '08:00', to: '16:00' } },
+    rating: 4.5, reviewCount: 4, reviews: 4, available: true, availability: { sunday: { active: true, from: '08:00', to: '16:00' } },
     servicePricing: { 'ניקיון רגיל': 95 }, busySlots: [{ from: 'a', until: 'b', bookingId: 'x' }], freeSlots: [{ id: '1', date: '2026-12-21', s: 600, e: 720 }],
   };
   assert.deepEqual(shapeCleaner(good), good);
@@ -614,4 +614,9 @@ test('her stars and their count kept as text are numbers, and what is no number 
   assert.deepEqual(c, { rating: 4.8, reviewCount: 12, reviewsCount: 3, price: '120' }, 'a price kept as text stays as it is');
   for (const bad of ['abc', '', '  ', 'Infinity', MAP]) assert.deepEqual(shapeCleaner({ rating: bad, reviewCount: bad, reviewsCount: bad }), {}, JSON.stringify(bad));
   assert.deepEqual(shapeCleaner({ rating: 5, reviewCount: 0 }), { rating: 5, reviewCount: 0 });
+});
+
+test('an old profile\'s list of reviews is how many are in it: she is not "new" with a rating (30.12.2026)', () => {
+  assert.deepEqual(shapeCleaner({ rating: 4.5, reviews: [{ stars: 5 }, { stars: 4 }] }), { rating: 4.5, reviews: 2 });
+  assert.deepEqual([shapeCleaner({ reviews: [] }).reviews, shapeCleaner({ reviews: 7 }).reviews, shapeCleaner({ reviews: '7' }).reviews], [0, 7, undefined]);
 });

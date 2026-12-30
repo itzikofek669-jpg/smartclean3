@@ -1,8 +1,9 @@
 /**
  * What is said of the alert of an urgent request at night (30.12.2026): between
- * 20:00 and 08:00 nobody is rung, and one that starts at 09:00 or later rings at
- * 08:00 (lib/urgentRequest urgentRingsInMorning). So the words go by the hour
- * chosen. Each answer is a key of the dictionary, null by day.
+ * 20:00 and 08:00 nobody is rung, and one that starts at 09:00 or later rings
+ * from 08:00 on, each provider once her own day begins (lib/urgentRequest
+ * urgentRingsInMorning). So the words go by the hour chosen. Each answer is a
+ * key of the dictionary, null by day.
  *
  * SHARED: byte-identical in the app (lib/urgentNight.ts) and on the website
  * (src/lib/urgentNight.ts). Pure: no Firebase, no React.
@@ -19,9 +20,13 @@ export function nightRowKey(slot: NightSlot, now: Date = israelNow()): 'whenUrge
 
 export type NightAlertKey = 'urgentAlertQuietHours' | 'urgentAlertQuietEarly';
 
-/** The line of the form, before it is sent. */
-export function nightFormKey(slot: NightSlot, now: Date = israelNow()): NightAlertKey | null {
-  if (!urgentPushQuiet(now)) return null;
+/**
+ * The line of the form, before it is sent. None over the correction of a request
+ * that somebody was rung for already (`rung`), as on its card (nightWaitKey):
+ * they are not rung again.
+ */
+export function nightFormKey(slot: NightSlot, now: Date = israelNow(), rung = false): NightAlertKey | null {
+  if (rung || !urgentPushQuiet(now)) return null;
   return urgentRingsInMorning(slot, now) ? 'urgentAlertQuietHours' : 'urgentAlertQuietEarly';
 }
 
@@ -40,7 +45,7 @@ export function nightSentKey(slot: NightSlot, now: Date = israelNow()): NightAle
 }
 
 /**
- * The line of the card of a request that waits, by the moment it was sent. "At
+ * The line of the card of a request that waits, by the moment it was sent. "From
  * 08:00 an alert goes out" is said until then and not after; that nobody is rung
  * for it, for as long as it waits. Not of a corrected one that somebody was rung
  * for already.

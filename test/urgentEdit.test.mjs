@@ -130,7 +130,7 @@ async function screen(docs, { looks = '[]', on, last = { ...LAST }, answer = nul
   const tags = ['AppWindow', 'View', 'HeaderButton', 'T', 'WindowKeys', 'ScrollView', 'TouchableOpacity', 'RoomsRow', 'TimeWheelPicker', 'HoursWheelPicker', 'AddressAutocomplete', 'JobPhotosField', 'JobPhotosNote', 'TextInput', 'ActivityIndicator'];
   const env = {
     h, ...Object.fromEntries(tags.map((x) => [x, x])), ...R.hooks, useFocusEffect: (cb) => R.hooks.useEffect(cb, [cb]), React: { useMemo: (f) => f() },
-    ...S.api, ...await clashLib(S.api, (w) => log.errors.push(w)), ...urgentRequest, ...rooms, urgentPushQuiet: () => false, nightFormKey: () => null, nightWaitKey: () => null, nightSentKey: () => 'urgentAlertQuietHours', hhOf: String, ...ownSaveLib(looks), withSlowNotice, within, SAVE_WAIT_MS: WAIT, notSavedText: statusChange.notSavedText,
+    ...S.api, ...await clashLib(S.api, (w) => log.errors.push(w)), ...urgentRequest, ...rooms, urgentPushQuiet: () => false, nightFormKey: (_slot, _now, rung) => { log.wasRung = rung; return null; }, nightWaitKey: () => null, nightSentKey: () => 'urgentAlertQuietHours', hhOf: String, ...ownSaveLib(looks), withSlowNotice, within, SAVE_WAIT_MS: WAIT, notSavedText: statusChange.notSavedText,
     db: {}, auth: { currentUser: { uid: 'c' } }, urgentDetailsRef: (id) => S.api.doc({}, 'urgentRequests', id, 'private', 'details'),
     daysAround, jobTotal, firstNameOf, ymdOf: ymd, cityFromAddress, CITY_COORDS, countWords, limitWords, stripEmoji,
     logError: (w) => log.errors.push(w), t: { ...he, types: {} }, trNow: (k) => he[k], trLang: () => 'he', Alert: { alert: (_t, m) => log.said.push(m) },
@@ -224,7 +224,16 @@ test('✏️ reads the request into the form, and writes nothing', async () => {
   const rig = await editing();
   assert.deepEqual(rig.form, [10, 3, '3', ADDRESS, 1, 'יש חתול']);
   assert.deepEqual([rig.S.wrote, rig.boards, rig.log.said, rig.log.errors], [[], ['r 10:00'], [], []]);
+  // Somebody was rung for it, and is not rung again: at night the form promises no alert (lib/urgentNight).
+  assert.equal(rig.log.wasRung, true);
+  await rig.press(CLOSE);
+  assert.equal(rig.log.wasRung, false, 'a new request is another matter');
   rig.leave();
+  for (const [more, was] of [[{ pushedCleaners: [] }, false], [{ pushedCleaners: [], alertedBefore: ['p1'] }, true]]) {
+    const other = await editing(more);
+    assert.equal(other.log.wasRung, was, JSON.stringify(more));
+    other.leave();
+  }
 });
 
 test('closing the form in any way: the main screen, no message, and the request as it was, on its waiting line', async () => {

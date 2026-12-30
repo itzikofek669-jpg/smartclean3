@@ -241,8 +241,11 @@ export function shapeCleaner<T extends object>(raw: T): T {
     const n = d[k].trim() ? Number(d[k]) : NaN;
     if (Number.isFinite(n)) d[k] = n; else delete d[k];
   }
-  // `reviews` is a count on most documents and a list on some old ones.
-  if (d.reviews != null && typeof d.reviews !== 'number' && !Array.isArray(d.reviews)) delete d.reviews;
+  // `reviews` is a count on most documents and a list on some old ones: how many are in
+  // it, as the visitors' list counts it (worker/notify.js publicProvider). Read as a
+  // number it was none, and she had "new" for her stars once signed in (30.12.2026).
+  if (Array.isArray(d.reviews)) d.reviews = d.reviews.length;
+  else if (d.reviews != null && typeof d.reviews !== 'number') delete d.reviews;
   // Prices per service: numbers, or the short numeric strings older builds wrote.
   if (isPlain(d.servicePricing)) {
     d.servicePricing = pricesNow(Object.fromEntries(Object.entries(d.servicePricing)

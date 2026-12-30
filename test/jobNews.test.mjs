@@ -100,6 +100,8 @@ test('at night the words go by the hour chosen: rings at 08:00, or nobody', () =
       rings ? ['whenUrgentRowQuiet', 'urgentAlertQuietHours', 'urgentAlertQuietHours'] : ['whenUrgentRowQuietEarly', 'urgentAlertQuietEarly', 'urgentAlertQuietEarly'], what);
   }
   for (const now of [at(5, 8), at(5, 19, 59), at(5, 13)]) assert.deepEqual([nightRowKey(slot(6, '10:00'), now), nightFormKey(slot(6, '10:00'), now)], [null, null]);
+  // Over the correction of a request that somebody was rung for: they are not rung again, as its card says.
+  for (const s of [slot(6, '10:00'), slot(6, '08:00')]) assert.equal(nightFormKey(s, at(5, 21), true), null);
 });
 
 test('the server said "at night" with this device\'s clock still by day: by the end of the day it is nearer to', () => {

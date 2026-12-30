@@ -5928,13 +5928,13 @@ const ADDED: Record<string, Record<string, string>> = {
     uk: 'Запит оновлено. Ті, хто вже отримав сповіщення, бачать зміну без повторного сповіщення.',
   },
   urgentAlertOffHours: {
-    he: 'לא נשלחה התראה לטלפון, כי נותני השירות באזור לא עובדים כרגע או בשעה שביקשת. הבקשה מופיעה אצלם בלוח.',
-    en: "No phone alert was sent: the service providers in your area aren't working right now, or at the time you asked for. The request is on their board.",
-    ru: 'Уведомление на телефон не отправлено: исполнители поблизости сейчас не работают или не работают в выбранное время. Запрос виден у них на доске.',
-    ar: 'لم يُرسل تنبيه إلى الهاتف، لأن مقدمي الخدمة في منطقتك لا يعملون الآن أو في الوقت الذي طلبته. الطلب يظهر لديهم في اللوحة.',
-    fr: 'Aucune alerte n’a été envoyée sur leur téléphone : les prestataires de votre secteur ne travaillent pas en ce moment, ou pas à l’heure demandée. La demande apparaît sur leur tableau.',
-    hi: 'फ़ोन पर अलर्ट नहीं भेजा गया, क्योंकि आपके क्षेत्र के सेवा प्रदाता अभी या आपके चुने समय पर काम नहीं करते। अनुरोध उनके बोर्ड पर दिख रहा है।',
-    uk: 'Сповіщення на телефон не надіслано: виконавці поблизу зараз не працюють або не працюють у вибраний час. Запит видно в них на дошці.',
+    he: 'לא נשלחה התראה לטלפון, כי נותני השירות באזור תפוסים או לא עובדים בשעה שביקשת, או שהם לא עובדים כרגע. הבקשה מופיעה בלוח.',
+    en: "No phone alert was sent: the service providers in your area are busy or not working at the time you asked for, or are not working right now. The request is on the board.",
+    ru: 'Уведомление на телефон не отправлено: исполнители поблизости заняты или не работают в выбранное время либо не работают сейчас. Запрос виден на доске.',
+    ar: 'لم يُرسل تنبيه إلى الهاتف، لأن مقدمي الخدمة في منطقتك مشغولون أو لا يعملون في الوقت الذي طلبته، أو لا يعملون الآن. الطلب يظهر في اللوحة.',
+    fr: 'Aucune alerte n’a été envoyée sur leur téléphone : les prestataires de votre secteur sont pris ou ne travaillent pas à l’heure demandée, ou ne travaillent pas en ce moment. La demande apparaît au tableau.',
+    hi: 'फ़ोन पर अलर्ट नहीं भेजा गया, क्योंकि आपके क्षेत्र के सेवा प्रदाता आपके चुने समय पर व्यस्त हैं या काम नहीं करते, या अभी काम नहीं कर रहे हैं। अनुरोध बोर्ड पर दिख रहा है।',
+    uk: 'Сповіщення на телефон не надіслано: виконавці поблизу зайняті або не працюють у вибраний час чи не працюють зараз. Запит видно на дошці.',
   },
   urgentAlertFailed: {
     he: 'לא הצלחנו לשלוח התראה לטלפונים של נותני השירות. הבקשה מופיעה אצלם בלוח.',
@@ -5945,16 +5945,17 @@ const ADDED: Record<string, Record<string, string>> = {
     hi: 'सेवा प्रदाताओं के फ़ोन पर अलर्ट नहीं भेजा जा सका। अनुरोध उनके बोर्ड पर दिख रहा है।',
     uk: 'Не вдалося надіслати сповіщення на телефони виконавців. Запит видно в них на дошці.',
   },
-  // 20:00–08:00: an urgent request is posted and rings no phone until 08:00 (lib/urgentRequest
-  // urgentRingsInMorning). One that starts before 09:00 rings nobody: urgentAlertQuietEarly.
+  // 20:00–08:00: an urgent request is posted and rings no phone until 08:00, and each provider's
+  // from her own first hour (lib/urgentRequest urgentRingsInMorning). Read before it is sent and
+  // after. One that starts before 09:00 rings nobody: urgentAlertQuietEarly.
   urgentAlertQuietHours: {
-    he: 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה מופיעה בלוח מיד, וב-08:00 תישלח התראה לנותני השירות.',
-    en: 'No alerts are sent between 20:00 and 08:00. The request goes on the board right away, and at 08:00 the service providers will get an alert.',
-    ru: 'С 20:00 до 08:00 уведомления не отправляются. Запрос сразу появляется на доске, а в 08:00 исполнители получат уведомление.',
-    ar: 'بين الساعة 20:00 و08:00 لا تُرسل تنبيهات. يظهر الطلب في اللوحة فورًا، وفي الساعة 08:00 يُرسل تنبيه إلى مقدمي الخدمة.',
-    fr: 'Entre 20h00 et 08h00, aucune alerte n’est envoyée. La demande apparaît tout de suite au tableau, et à 08h00 les prestataires recevront une alerte.',
-    hi: 'रात 20:00 से सुबह 08:00 तक अलर्ट नहीं भेजे जाते। अनुरोध तुरंत बोर्ड पर आ जाता है, और सुबह 08:00 बजे सेवा प्रदाताओं को अलर्ट भेजा जाएगा।',
-    uk: 'З 20:00 до 08:00 сповіщення не надсилаються. Запит одразу з’являється на дошці, а о 08:00 виконавці отримають сповіщення.',
+    he: 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה מופיעה בלוח גם בלילה, ומ-08:00 נשלחת התראה למי שפנוי ומתאים, בשעות העבודה שלו.',
+    en: 'No alerts are sent between 20:00 and 08:00. The request shows on the board at night too, and from 08:00 an alert goes to the service providers who are free and suitable, during their working hours.',
+    ru: 'С 20:00 до 08:00 уведомления не отправляются. Запрос виден на доске и ночью, а с 08:00 уведомление получают свободные исполнители, которым он подходит, — в свои рабочие часы.',
+    ar: 'بين الساعة 20:00 و08:00 لا تُرسل تنبيهات. يظهر الطلب في اللوحة ليلًا أيضًا، وابتداءً من الساعة 08:00 يُرسل تنبيه إلى مقدمي الخدمة المتاحين والمناسبين، خلال ساعات عملهم.',
+    fr: 'Entre 20h00 et 08h00, aucune alerte n’est envoyée. La demande est visible au tableau même la nuit et, à partir de 08h00, une alerte est envoyée aux prestataires disponibles à qui la demande convient, pendant leurs heures de travail.',
+    hi: 'रात 20:00 से सुबह 08:00 तक अलर्ट नहीं भेजे जाते। अनुरोध रात में भी बोर्ड पर दिखता है, और सुबह 08:00 बजे से खाली और उपयुक्त सेवा प्रदाताओं को उनके काम के घंटों में अलर्ट भेजा जाता है।',
+    uk: 'З 20:00 до 08:00 сповіщення не надсилаються. Запит видно на дошці й уночі, а з 08:00 сповіщення отримують вільні виконавці, яким він підходить, — у свій робочий час.',
   },
   // A provider in the middle of a job right now: the book button, instead of "unavailable".
   busyNowBtn: { he: 'תפוס כרגע', en: 'Busy right now', ru: 'Сейчас занят(а)', ar: 'مشغول الآن', fr: 'Occupé(e) en ce moment', hi: 'अभी व्यस्त', uk: 'Зараз зайнято' },
@@ -6605,49 +6606,49 @@ const ALERT_WORDS: Record<string, Record<string, string>> = {
     notifOnBtn: 'הפעלה', notifOffBtn: 'כיבוי',
     offHoursTitle: 'התראות מחוץ לשעות העבודה', offHoursOn: 'מאושר', offHoursOff: 'מבוטל',
     offHoursAllow: 'אישור', offHoursDeny: 'ביטול',
-    offHoursHint: 'כשמבוטל, הזמנות חדשות, הודעות צ׳אט ובקשות דחופות מגיעות בפוש רק בשעות העבודה שהגדרת. כשמאושר — בכל שעה (בקשות דחופות לא נשלחות בין 20:00 ל-08:00). הודעה על הזמנה שבוטלה מגיעה תמיד.',
+    offHoursHint: 'כשמבוטל, הזמנות חדשות, הודעות צ׳אט, בקשות דחופות ועבודות חדשות בלוח מגיעות בפוש רק בשעות העבודה שהגדרת. כשמאושר — בכל שעה (בקשות דחופות ועבודות חדשות בלוח לא נשלחות בין 20:00 ל-08:00). הודעה על הזמנה שבוטלה מגיעה תמיד.',
   },
   en: {
     notifOffCancelNote: 'Even when off, you are alerted if a booking of yours is cancelled.',
     notifOnBtn: 'Turn on', notifOffBtn: 'Turn off',
     offHoursTitle: 'Alerts outside working hours', offHoursOn: 'Allowed', offHoursOff: 'Blocked',
     offHoursAllow: 'Allow', offHoursDeny: 'Block',
-    offHoursHint: 'When blocked, new bookings, chat messages and urgent requests alert you only during the working hours you set. When allowed, at any hour (urgent requests are never sent between 20:00 and 08:00). A cancelled booking always alerts you.',
+    offHoursHint: 'When blocked, new bookings, chat messages, urgent requests and new jobs on the board alert you only during the working hours you set. When allowed, at any hour (urgent requests and new jobs on the board are never sent between 20:00 and 08:00). A cancelled booking always alerts you.',
   },
   ru: {
     notifOffCancelNote: 'Даже когда выключено, вы получите уведомление, если ваш заказ отменён.',
     notifOnBtn: 'Включить', notifOffBtn: 'Выключить',
     offHoursTitle: 'Уведомления вне рабочего времени', offHoursOn: 'Разрешено', offHoursOff: 'Запрещено',
     offHoursAllow: 'Разрешить', offHoursDeny: 'Запретить',
-    offHoursHint: 'Если запрещено, новые заказы, сообщения чата и срочные запросы приходят push-уведомлением только в указанные вами рабочие часы. Если разрешено — в любое время (срочные запросы не отправляются с 20:00 до 08:00). Об отменённом заказе вы узнаете всегда.',
+    offHoursHint: 'Если запрещено, новые заказы, сообщения чата, срочные запросы и новые объявления на доске приходят push-уведомлением только в указанные вами рабочие часы. Если разрешено — в любое время (срочные запросы и новые объявления на доске не отправляются с 20:00 до 08:00). Об отменённом заказе вы узнаете всегда.',
   },
   ar: {
     notifOffCancelNote: 'حتى عند الإيقاف، يصلك إشعار إذا أُلغي أحد حجوزاتك.',
     notifOnBtn: 'تشغيل', notifOffBtn: 'إيقاف',
     offHoursTitle: 'الإشعارات خارج ساعات العمل', offHoursOn: 'مسموح', offHoursOff: 'ممنوع',
     offHoursAllow: 'السماح', offHoursDeny: 'منع',
-    offHoursHint: 'عند المنع، تصلك الحجوزات الجديدة ورسائل الدردشة والطلبات العاجلة كإشعار فقط خلال ساعات العمل التي حددتها. عند السماح — في أي وقت (لا تُرسل الطلبات العاجلة بين 20:00 و08:00). يصلك إشعار إلغاء الحجز دائمًا.',
+    offHoursHint: 'عند المنع، تصلك الحجوزات الجديدة ورسائل الدردشة والطلبات العاجلة والأعمال الجديدة على اللوحة كإشعار فقط خلال ساعات العمل التي حددتها. عند السماح — في أي وقت (لا تُرسل الطلبات العاجلة ولا الأعمال الجديدة على اللوحة بين 20:00 و08:00). يصلك إشعار إلغاء الحجز دائمًا.',
   },
   fr: {
     notifOffCancelNote: 'Même quand elles sont désactivées, vous recevez une alerte si l’une de vos réservations est annulée.',
     notifOnBtn: 'Activer', notifOffBtn: 'Désactiver',
     offHoursTitle: 'Alertes en dehors des heures de travail', offHoursOn: 'Autorisé', offHoursOff: 'Bloqué',
     offHoursAllow: 'Autoriser', offHoursDeny: 'Bloquer',
-    offHoursHint: 'Si bloqué, les nouvelles réservations, les messages et les demandes urgentes ne vous alertent que pendant les heures de travail que vous avez définies. Si autorisé, à toute heure (les demandes urgentes ne sont jamais envoyées entre 20h00 et 08h00). Une réservation annulée vous alerte toujours.',
+    offHoursHint: 'Si bloqué, les nouvelles réservations, les messages, les demandes urgentes et les nouvelles missions sur le tableau ne vous alertent que pendant les heures de travail que vous avez définies. Si autorisé, à toute heure (les demandes urgentes et les nouvelles missions sur le tableau ne sont jamais envoyées entre 20h00 et 08h00). Une réservation annulée vous alerte toujours.',
   },
   hi: {
     notifOffCancelNote: 'बंद होने पर भी, आपकी कोई बुकिंग रद्द होने पर सूचना आती है।',
     notifOnBtn: 'चालू करें', notifOffBtn: 'बंद करें',
     offHoursTitle: 'काम के घंटों के बाहर सूचनाएँ', offHoursOn: 'अनुमति है', offHoursOff: 'रोका गया',
     offHoursAllow: 'अनुमति दें', offHoursDeny: 'रोकें',
-    offHoursHint: 'रोकने पर, नई बुकिंग, चैट संदेश और तत्काल अनुरोधों की सूचना केवल आपके तय किए काम के घंटों में आती है। अनुमति देने पर — किसी भी समय (तत्काल अनुरोध 20:00 से 08:00 के बीच नहीं भेजे जाते)। रद्द हुई बुकिंग की सूचना हमेशा आती है।',
+    offHoursHint: 'रोकने पर, नई बुकिंग, चैट संदेश, तत्काल अनुरोध और बोर्ड पर नए काम की सूचना केवल आपके तय किए काम के घंटों में आती है। अनुमति देने पर — किसी भी समय (तत्काल अनुरोध और बोर्ड के नए काम की सूचना 20:00 से 08:00 के बीच नहीं भेजी जाती)। रद्द हुई बुकिंग की सूचना हमेशा आती है।',
   },
   uk: {
     notifOffCancelNote: 'Навіть коли вимкнено, ви отримаєте сповіщення, якщо ваше замовлення скасовано.',
     notifOnBtn: 'Увімкнути', notifOffBtn: 'Вимкнути',
     offHoursTitle: 'Сповіщення поза робочим часом', offHoursOn: 'Дозволено', offHoursOff: 'Заборонено',
     offHoursAllow: 'Дозволити', offHoursDeny: 'Заборонити',
-    offHoursHint: 'Якщо заборонено, нові замовлення, повідомлення чату й термінові запити надходять push-сповіщенням лише у вказаний вами робочий час. Якщо дозволено — будь-коли (термінові запити не надсилаються з 20:00 до 08:00). Про скасоване замовлення ви дізнаєтеся завжди.',
+    offHoursHint: 'Якщо заборонено, нові замовлення, повідомлення чату, термінові запити й нові оголошення на дошці надходять push-сповіщенням лише у вказаний вами робочий час. Якщо дозволено — будь-коли (термінові запити й нові оголошення на дошці не надсилаються з 20:00 до 08:00). Про скасоване замовлення ви дізнаєтеся завжди.',
   },
 };
 for (const L of Object.keys(ALERT_WORDS)) if ((translations as any)[L]) Object.assign((translations as any)[L], ALERT_WORDS[L]);
@@ -7169,7 +7170,7 @@ const WHEN_CARD: Record<string, Record<string, string>> = {
     whenStartLbl: 'שעת התחלה', whenLenLbl: 'כמה שעות',
     whenDayToday: 'היום', whenDayTomorrow: 'מחר', whenDayOn: 'ביום {wd}׳ {dm}', whenChipDate: 'יום {wd}׳ {dm}',
     whenUrgentRow: 'ניקיון דחוף: בקשה אחת לכולם', whenUrgentRowSub: 'הראשון שמאשר מתאם איתך בצ\'אט',
-    whenUrgentRowQuiet: 'בלילה לא מצלצלים. ההתראה תישלח ב-{to}',
+    whenUrgentRowQuiet: 'בלילה לא מצלצלים. ההתראות נשלחות מ-{to}',
     whenPostRow: 'ניקיון בזמן שלך: בקשה אחת לכולם', whenPostRowSub: 'מי שלוקח את העבודה מתאם איתך בצ\'אט',
     whenToAll: 'בקשה אחת מגיעה לכל נותני השירות באזור שלך', whenPickSelf: 'או לבחור בעצמך: דרך הסינון, המפה או גלילה ברשימה',
     whenListLine: 'או לבחור מהרשימה מי שפנוי {day} בין {from} ל-{to}',
@@ -7196,7 +7197,7 @@ const WHEN_CARD: Record<string, Record<string, string>> = {
     whenStartLbl: 'Start time', whenLenLbl: 'How many hours',
     whenDayToday: 'today', whenDayTomorrow: 'tomorrow', whenDayOn: 'on {wd} {dm}', whenChipDate: '{wd} {dm}',
     whenUrgentRow: 'Urgent cleaning: one request to all', whenUrgentRowSub: 'The first to accept arranges it with you in chat',
-    whenUrgentRowQuiet: 'No alerts at night. Yours goes out at {to}',
+    whenUrgentRowQuiet: 'No alerts at night. They go out from {to}',
     whenPostRow: 'Cleaning on your schedule: one request to all', whenPostRowSub: 'Whoever takes the job arranges it with you in chat',
     whenToAll: 'One request reaches all the providers in your area', whenPickSelf: 'Or choose for yourself: through the filter, the map or the list below',
     whenListLine: 'Or pick from the list someone free {day} from {from} to {to}',
@@ -7223,7 +7224,7 @@ const WHEN_CARD: Record<string, Record<string, string>> = {
     whenStartLbl: 'Начало', whenLenLbl: 'Сколько часов',
     whenDayToday: 'сегодня', whenDayTomorrow: 'завтра', whenDayOn: '{dm} ({wd})', whenChipDate: '{wd} {dm}',
     whenUrgentRow: 'Срочная уборка: один запрос всем', whenUrgentRowSub: 'Первый, кто примет, договорится с вами в чате',
-    whenUrgentRowQuiet: 'Ночью уведомлений нет. Отправим в {to}',
+    whenUrgentRowQuiet: 'Ночью уведомлений нет, только с {to}',
     whenPostRow: 'Уборка в удобное время: один запрос всем', whenPostRowSub: 'Тот, кто возьмёт заказ, договорится с вами в чате',
     whenToAll: 'Один запрос получают все исполнители в вашем районе', whenPickSelf: 'Или выберите сами: через фильтр, карту или список ниже',
     whenListLine: 'Или выберите в списке, кто свободен {day} с {from} до {to}',
@@ -7250,7 +7251,7 @@ const WHEN_CARD: Record<string, Record<string, string>> = {
     whenStartLbl: 'وقت البدء', whenLenLbl: 'كم ساعة',
     whenDayToday: 'اليوم', whenDayTomorrow: 'غدًا', whenDayOn: 'يوم ال{wd} {dm}', whenChipDate: '{wd} {dm}',
     whenUrgentRow: 'تنظيف عاجل: طلب واحد للجميع', whenUrgentRowSub: 'أول من يقبل ينسّق معك في الدردشة',
-    whenUrgentRowQuiet: 'لا إشعارات ليلًا. تُرسل الساعة {to}',
+    whenUrgentRowQuiet: 'لا إشعارات ليلًا. تُرسل ابتداءً من {to}',
     whenPostRow: 'تنظيف في وقتك: طلب واحد للجميع', whenPostRowSub: 'من يأخذ العمل ينسّق معك في الدردشة',
     whenToAll: 'طلب واحد يصل إلى جميع مقدّمي الخدمة في منطقتك', whenPickSelf: 'أو اختر بنفسك: عبر التصفية أو الخريطة أو القائمة أدناه',
     whenListLine: 'أو اختر من القائمة من هو متاح {day} من {from} إلى {to}',
@@ -7277,7 +7278,7 @@ const WHEN_CARD: Record<string, Record<string, string>> = {
     whenStartLbl: 'Début', whenLenLbl: 'Combien d’heures',
     whenDayToday: 'aujourd’hui', whenDayTomorrow: 'demain', whenDayOn: 'le {wd} {dm}', whenChipDate: '{wd} {dm}',
     whenUrgentRow: 'Ménage urgent : une demande à tous', whenUrgentRowSub: 'Le premier qui accepte s’organise avec vous dans le chat',
-    whenUrgentRowQuiet: 'Pas d’alertes la nuit. Envoi à {to}',
+    whenUrgentRowQuiet: 'Pas d’alertes la nuit. Envoi dès {to}',
     whenPostRow: 'Un ménage à votre horaire : une demande à tous', whenPostRowSub: 'Celui qui prend la mission s’organise avec vous dans le chat',
     whenToAll: 'Une seule demande va à tous les prestataires de votre secteur', whenPickSelf: 'Ou choisissez vous-même : via le filtre, la carte ou la liste ci-dessous',
     whenListLine: 'Ou choisissez dans la liste quelqu’un de libre {day} de {from} à {to}',
@@ -7304,7 +7305,7 @@ const WHEN_CARD: Record<string, Record<string, string>> = {
     whenStartLbl: 'शुरू का समय', whenLenLbl: 'कितने घंटे',
     whenDayToday: 'आज', whenDayTomorrow: 'कल', whenDayOn: '{wd} {dm} को', whenChipDate: '{wd} {dm}',
     whenUrgentRow: 'तत्काल सफ़ाई: सबको एक अनुरोध', whenUrgentRowSub: 'जो पहले स्वीकार करे, वह चैट में आपसे तय करता है',
-    whenUrgentRowQuiet: 'रात में सूचना नहीं जाती। {to} बजे भेजी जाएगी',
+    whenUrgentRowQuiet: 'रात में सूचना नहीं जाती। {to} बजे से भेजी जाएगी',
     whenPostRow: 'आपके समय पर सफ़ाई: सबको एक अनुरोध', whenPostRowSub: 'जो काम लेता है, वह चैट में आपसे तय करता है',
     whenToAll: 'एक अनुरोध आपके इलाके के सभी सेवा प्रदाताओं तक पहुँचता है', whenPickSelf: 'या खुद चुनें: फ़िल्टर, मैप या नीचे की सूची से',
     whenListLine: 'या सूची से चुनें कि {day} {from} से {to} तक कौन खाली है',
@@ -7331,7 +7332,7 @@ const WHEN_CARD: Record<string, Record<string, string>> = {
     whenStartLbl: 'Початок', whenLenLbl: 'Скільки годин',
     whenDayToday: 'сьогодні', whenDayTomorrow: 'завтра', whenDayOn: 'у {wd} {dm}', whenChipDate: '{wd} {dm}',
     whenUrgentRow: 'Термінове прибирання: один запит усім', whenUrgentRowSub: 'Перший, хто прийме, домовиться з вами в чаті',
-    whenUrgentRowQuiet: 'Вночі без сповіщень. Надішлемо о {to}',
+    whenUrgentRowQuiet: 'Вночі без сповіщень. Надсилаємо з {to}',
     whenPostRow: 'Прибирання у зручний час: один запит усім', whenPostRowSub: 'Той, хто візьме роботу, домовиться з вами в чаті',
     whenToAll: 'Один запит отримують усі виконавці у вашому районі', whenPickSelf: 'Або оберіть самі: через фільтр, карту чи список нижче',
     whenListLine: 'Або оберіть у списку, хто вільний {day} з {from} до {to}',
@@ -8626,15 +8627,16 @@ const WHO_SEES_TEXT: Record<string, Record<string, string>> = {
 };
 for (const L of Object.keys(WHO_SEES_TEXT)) if ((translations as any)[L]) Object.assign((translations as any)[L], WHO_SEES_TEXT[L]);
 
-// A push about a job for another date, pressed once the job is gone from the board (30.12.2026).
+// A push about a job for another date, pressed once that job is gone from the board (30.12.2026):
+// taken or called off, or edited, which puts another one in its place on the same board.
 const JOB_NEWS_TEXT: Record<string, string> = {
-  he: 'העבודה כבר לא בלוח',
-  en: 'This job is no longer on the board',
-  ru: 'Этого заказа уже нет на доске',
-  ar: 'لم يعد هذا العمل على اللوحة',
-  fr: 'Cette mission n’est plus sur le tableau',
-  hi: 'यह काम अब बोर्ड पर नहीं है',
-  uk: 'Цього замовлення вже немає на дошці',
+  he: 'העבודה השתנתה או שכבר לא בלוח',
+  en: 'The job has changed or is no longer on the board',
+  ru: 'Заказ изменился, или его уже нет на доске',
+  ar: 'تغيّر العمل أو لم يعد على اللوحة',
+  fr: 'La mission a changé ou n’est plus sur le tableau',
+  hi: 'काम बदल गया है या अब बोर्ड पर नहीं है',
+  uk: 'Замовлення змінилося, або його вже немає на дошці',
 };
 for (const L of Object.keys(JOB_NEWS_TEXT)) if ((translations as any)[L]) (translations as any)[L].openJobGone = JOB_NEWS_TEXT[L];
 // …and the line over the form of a job of his that nobody took: its day is what is to be
@@ -8651,7 +8653,7 @@ const JOB_NOBODY_TEXT: Record<string, string> = {
 for (const L of Object.keys(JOB_NOBODY_TEXT)) if ((translations as any)[L]) (translations as any)[L].jobNobodyTook = JOB_NOBODY_TEXT[L];
 
 // Ordering in fewer presses, and what a client is told on the way (30.12.2026): a visitor's
-// window and the page a confirmed email opens; a request sent at night, which rings at 08:00
+// window and the page a confirmed email opens; a request sent at night, which rings from 08:00
 // when it starts at 09:00 or later (…Early: one that starts before, and rings nobody); what is
 // usual to pay (lib/usualPrice writes the amounts in); a provider with no reviews; an empty list.
 const ORDER_EASY_TEXT: Record<string, Record<string, string>> = {
@@ -8663,11 +8665,11 @@ const ORDER_EASY_TEXT: Record<string, Record<string, string>> = {
     urgentAlertQuietEarly: 'בין 20:00 ל-08:00 לא נשלחות התראות לנותני השירות. הבקשה מופיעה אצלם בלוח באתר ובאפליקציה.',
     usualPriceNear: 'באזור שלך מבקשים בדרך כלל ₪{lo}–₪{hi} לשעה',
     usualPriceNearOne: 'באזור שלך מבקשים בדרך כלל ₪{p} לשעה',
-    usualPriceAll: 'נותני השירות כאן מבקשים ₪{lo}–₪{hi} לשעה',
-    usualPriceAllOne: 'נותני השירות כאן מבקשים ₪{p} לשעה',
+    usualPriceAll: 'נותני השירות כאן מבקשים בדרך כלל ₪{lo}–₪{hi} לשעה',
+    usualPriceAllOne: 'נותני השירות כאן מבקשים בדרך כלל ₪{p} לשעה',
     newTag: 'חדש',
     emptyListTitle: 'אין כרגע נותני שירות ברשימה',
-    emptyListSub: 'אפשר לשלוח למעלה בקשה אחת לכולם, ומי שמתאים יענה',
+    emptyListSub: 'אפשר לשלוח למעלה בקשה אחת לכולם, ומי שמתאים יוכל לענות',
     freeLine: 'בלי עמלה, בלי מנוי',
   },
   en: {
@@ -8678,11 +8680,11 @@ const ORDER_EASY_TEXT: Record<string, Record<string, string>> = {
     urgentAlertQuietEarly: 'Between 20:00 and 08:00 no alerts are sent to service providers. The request appears on their board, on the website and in the app.',
     usualPriceNear: 'Providers in your area usually ask ₪{lo}–₪{hi} an hour',
     usualPriceNearOne: 'Providers in your area usually ask ₪{p} an hour',
-    usualPriceAll: 'The service providers here ask ₪{lo}–₪{hi} an hour',
-    usualPriceAllOne: 'The service providers here ask ₪{p} an hour',
+    usualPriceAll: 'Providers here usually ask ₪{lo}–₪{hi} an hour',
+    usualPriceAllOne: 'Providers here usually ask ₪{p} an hour',
     newTag: 'New',
     emptyListTitle: 'No service providers on the list right now',
-    emptyListSub: 'Above you can send one request to everyone, and whoever it suits will answer',
+    emptyListSub: 'Above, you can send one request to everyone, and anyone it suits can answer',
     freeLine: 'No commission, no subscription',
   },
   ru: {
@@ -8693,11 +8695,11 @@ const ORDER_EASY_TEXT: Record<string, Record<string, string>> = {
     urgentAlertQuietEarly: 'С 20:00 до 08:00 уведомления исполнителям не отправляются. Запрос виден у них на доске на сайте и в приложении.',
     usualPriceNear: 'В вашем районе обычно просят ₪{lo}–₪{hi} в час',
     usualPriceNearOne: 'В вашем районе обычно просят ₪{p} в час',
-    usualPriceAll: 'Исполнители здесь просят ₪{lo}–₪{hi} в час',
-    usualPriceAllOne: 'Исполнители здесь просят ₪{p} в час',
+    usualPriceAll: 'Исполнители здесь обычно просят ₪{lo}–₪{hi} в час',
+    usualPriceAllOne: 'Исполнители здесь обычно просят ₪{p} в час',
     newTag: 'Новый',
     emptyListTitle: 'Сейчас в списке нет исполнителей',
-    emptyListSub: 'Вверху можно отправить один запрос всем, и ответит тот, кому он подойдёт',
+    emptyListSub: 'Вверху можно отправить один запрос всем, и на него сможет ответить тот, кому он подойдёт',
     freeLine: 'Без комиссии и без подписки',
   },
   ar: {
@@ -8708,11 +8710,11 @@ const ORDER_EASY_TEXT: Record<string, Record<string, string>> = {
     urgentAlertQuietEarly: 'بين الساعة 20:00 و08:00 لا تُرسل تنبيهات إلى مقدمي الخدمة. الطلب يظهر في لوحتهم على الموقع وفي التطبيق.',
     usualPriceNear: 'في منطقتك يطلبون عادةً ₪{lo}–₪{hi} للساعة',
     usualPriceNearOne: 'في منطقتك يطلبون عادةً ₪{p} للساعة',
-    usualPriceAll: 'مقدمو الخدمة هنا يطلبون ₪{lo}–₪{hi} للساعة',
-    usualPriceAllOne: 'مقدمو الخدمة هنا يطلبون ₪{p} للساعة',
+    usualPriceAll: 'مقدمو الخدمة هنا يطلبون عادةً ₪{lo}–₪{hi} للساعة',
+    usualPriceAllOne: 'مقدمو الخدمة هنا يطلبون عادةً ₪{p} للساعة',
     newTag: 'جديد',
     emptyListTitle: 'لا يوجد مقدمو خدمة في القائمة الآن',
-    emptyListSub: 'يمكنك في الأعلى إرسال طلب واحد للجميع، ومن يناسبه الطلب يرد',
+    emptyListSub: 'يمكنك في الأعلى إرسال طلب واحد للجميع، ويمكن لمن يناسبه أن يرد',
     freeLine: 'بلا عمولة وبلا اشتراك',
   },
   fr: {
@@ -8723,11 +8725,11 @@ const ORDER_EASY_TEXT: Record<string, Record<string, string>> = {
     urgentAlertQuietEarly: 'Entre 20h00 et 08h00, aucune alerte n’est envoyée aux prestataires. La demande apparaît sur leur tableau, sur le site et dans l’application.',
     usualPriceNear: 'Dans votre secteur, on demande en général ₪{lo}–₪{hi} de l’heure',
     usualPriceNearOne: 'Dans votre secteur, on demande en général ₪{p} de l’heure',
-    usualPriceAll: 'Les prestataires ici demandent ₪{lo}–₪{hi} de l’heure',
-    usualPriceAllOne: 'Les prestataires ici demandent ₪{p} de l’heure',
+    usualPriceAll: 'Les prestataires ici demandent en général ₪{lo}–₪{hi} de l’heure',
+    usualPriceAllOne: 'Les prestataires ici demandent en général ₪{p} de l’heure',
     newTag: 'Nouveau',
     emptyListTitle: 'Aucun prestataire dans la liste pour l’instant',
-    emptyListSub: 'Plus haut, vous pouvez envoyer une demande à tous : celui à qui elle convient répondra',
+    emptyListSub: 'Plus haut, vous pouvez envoyer une demande à tous : celui à qui elle convient pourra répondre',
     freeLine: 'Sans commission, sans abonnement',
   },
   hi: {
@@ -8738,11 +8740,11 @@ const ORDER_EASY_TEXT: Record<string, Record<string, string>> = {
     urgentAlertQuietEarly: 'रात 20:00 से सुबह 08:00 तक सेवा प्रदाताओं को अलर्ट नहीं भेजे जाते। अनुरोध वेबसाइट और ऐप में उनके बोर्ड पर दिखता है।',
     usualPriceNear: 'आपके इलाके में आम दर ₪{lo}–₪{hi} प्रति घंटा है',
     usualPriceNearOne: 'आपके इलाके में आम दर ₪{p} प्रति घंटा है',
-    usualPriceAll: 'यहाँ के सेवा प्रदाता ₪{lo}–₪{hi} प्रति घंटा लेते हैं',
-    usualPriceAllOne: 'यहाँ के सेवा प्रदाता ₪{p} प्रति घंटा लेते हैं',
+    usualPriceAll: 'यहाँ के सेवा प्रदाता आम तौर पर ₪{lo}–₪{hi} प्रति घंटा लेते हैं',
+    usualPriceAllOne: 'यहाँ के सेवा प्रदाता आम तौर पर ₪{p} प्रति घंटा लेते हैं',
     newTag: 'नया',
     emptyListTitle: 'अभी सूची में कोई सेवा प्रदाता नहीं है',
-    emptyListSub: 'ऊपर से आप सबको एक अनुरोध भेज सकते हैं, जिसे ठीक लगे वह जवाब देगा',
+    emptyListSub: 'ऊपर आप एक ही अनुरोध सभी को भेज सकते हैं, और जिसे ठीक लगे वह जवाब दे सकता है',
     freeLine: 'न कमीशन, न सब्सक्रिप्शन',
   },
   uk: {
@@ -8753,11 +8755,11 @@ const ORDER_EASY_TEXT: Record<string, Record<string, string>> = {
     urgentAlertQuietEarly: 'З 20:00 до 08:00 сповіщення виконавцям не надсилаються. Запит видно в них на дошці на сайті та в застосунку.',
     usualPriceNear: 'У вашому районі зазвичай просять ₪{lo}–₪{hi} за годину',
     usualPriceNearOne: 'У вашому районі зазвичай просять ₪{p} за годину',
-    usualPriceAll: 'Виконавці тут просять ₪{lo}–₪{hi} за годину',
-    usualPriceAllOne: 'Виконавці тут просять ₪{p} за годину',
+    usualPriceAll: 'Виконавці тут зазвичай просять ₪{lo}–₪{hi} за годину',
+    usualPriceAllOne: 'Виконавці тут зазвичай просять ₪{p} за годину',
     newTag: 'Новий',
     emptyListTitle: 'Зараз у списку немає виконавців',
-    emptyListSub: 'Угорі можна надіслати один запит усім, і відповість той, кому він підійде',
+    emptyListSub: 'Угорі можна надіслати один запит усім, і на нього зможе відповісти той, кому він підійде',
     freeLine: 'Без комісії та без підписки',
   },
 };

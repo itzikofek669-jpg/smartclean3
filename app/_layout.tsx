@@ -92,6 +92,9 @@ Notifications.setNotificationHandler({
 // ── ערוצי ההתראות באנדרואיד — נוצרים מיד אם חסרים, ושמם מתעדכן לשפה שנבחרה (LayoutDirection) ──
 ensureNotificationChannels();
 
+// An order kept on this device while its mail was read: read now, before Auth answers (lib/guestIntent).
+keepIntentsOn(SecureStore);
+
 /** Alerts of the app are off in the phone's own settings, all or one kind: the server is told (lib/pushTokenStore, 24.12.2026). */
 const phoneIsSilent = (uid: string) => cannotRing(uid, async () => (await Notifications.getPermissionsAsync()).status === 'denied')
   .catch(err => logError('layout:pushSilent', err));
@@ -373,12 +376,12 @@ export default function RootLayout() {
     // וגם אין כאן יותר התחברות אוטומטית מסיסמה שמורה: firebase.ts כבר מאתחל
     // את Auth עם getReactNativePersistence, אז הסשן שורד הפעלה מחדש בכוחות
     // עצמו. הסיסמה שנשמרה לשם כך לא קנתה כלום ונשמרה כטקסט גלוי.
-    keepIntentsOn(SecureStore);
     const open = () => { readyRef.current = true; setReady(true); };
     const unsubAuth = onAuthStateChanged(auth, user => {
       // Before the first screen: an order kept while its mail was read comes back
       // from the device, for this account alone, and the home screen asks for it
-      // once, as it opens (lib/guestIntent, 30.12.2026). A second at the most.
+      // once, as it opens (lib/guestIntent, 30.12.2026). It is read since the app loaded
+      // (keepIntentsOn, above), and waited for a second at the most.
       if (user) void recallIntent(user.uid).then(open);
       else open();
       setAuthUser(user);
