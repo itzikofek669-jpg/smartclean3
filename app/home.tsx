@@ -9332,6 +9332,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={whenChipText(false, false, '#185FA5')}>{tw.whenOtherDate ?? 'תאריך אחר'}</T>
           </TouchableOpacity>
         </View>
+        {/* The first of the two ways: whatever day he picks goes to everybody
+            (Ofek, 30.12.2026). The other one is said over the list. */}
+        <T style={{ fontSize: 13.5, fontWeight: '700', color: '#fff', textAlign: 'right' }}>{tw.whenToAll ?? 'בקשה אחת מגיעה לכל נותני השירות באזור שלך'}</T>
         {whenOn && (
           <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
             <View style={{ flex: 1, gap: 4 }}>
@@ -9472,6 +9475,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           <T style={{ alignSelf: 'stretch', color: C.blue, fontSize: 15, fontWeight: '900', textAlign: 'center' }}>{t.prevBookingsShort}</T>
         </TouchableOpacity>
       ) : null}
+      {!whenOn && filtered.length > 0 && (
+        <T style={{ fontSize: 14, fontWeight: '800', color: C.textDark, textAlign: 'right' }}>{tw.whenPickSelf ?? 'או לבחור בעצמך: סינון, מפה או גלילה ברשימה'}</T>
+      )}
 
       {/* "תאריך אחר": no past day, and not today once no board hour is left.
           A day picked opens "ניקיון בזמן שלך" on it at once (Ofek, 22.12.2026),
