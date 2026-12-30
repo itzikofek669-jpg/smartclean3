@@ -19,7 +19,7 @@ export const OPEN_DAYS = 3;
  * later than this, move it, here in both products. The server starts from this day
  * or from its own first run, whichever is later.
  */
-export const PHOTOS_FROM = '2027-01-01';
+export const PHOTOS_FROM = '2027-01-04';
 
 /** Agreed, and it took place or will: only then does either side see how to reach the other. */
 const APPROVED: readonly unknown[] = ['confirmed', 'onway', 'active', 'done'];
