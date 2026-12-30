@@ -86,8 +86,6 @@ function localYmd(d = israelNow()): string {
 
 type BookedAddress = {
   address?: string; addrCity?: string; addrStreet?: string; addrFloor?: string; addrApt?: string; addrPrivate?: boolean;
-  /** Of a job from the board. */
-  isPrivateHouse?: boolean;
 };
 
 /**
@@ -104,9 +102,8 @@ type BookedAddress = {
  * in it, and never guessed from the last comma, which is as often a flat number.
  */
 export function prefillFromBooking(b: BookedAddress) {
-  // A job from the board says house or flat in a field of its own: a house came back
-  // as a flat, asking for its floor (30.12.2026).
-  const isPrivate = !!(b.addrPrivate ?? b.isPrivateHouse);
+  // Not `isPrivateHouse`, of a job from the board: it may be nobody's answer (lib/orderMemory houseSaidIn).
+  const isPrivate = !!b.addrPrivate;
   if (b.addrStreet) {
     // A saved address of one line keeps its town inside the street
     // ("הרצל 5, תל אביב") with the form's town empty, and the booking's

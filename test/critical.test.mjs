@@ -2101,9 +2101,9 @@ test('a repeated booking opens on its own address and nothing else', () => {
   assert.deepEqual(prefillFromBooking({ addrCity: 'חריש' }),
     { city: 'חריש', street: '', floor: '', apt: '', isPrivate: false }, 'no street known: nothing borrowed');
 
-  // A house from the board is one (30.12.2026).
-  assert.equal(prefillFromBooking({ address: 'הדקל 3, חריש', addrCity: 'חריש', isPrivateHouse: true }).isPrivate, true);
-  assert.equal(prefillFromBooking({ addrStreet: 'הדקל 3', addrCity: 'חריש', addrPrivate: false, isPrivateHouse: true }).isPrivate, false, 'its own field first');
+  // "A house" of a job from the board may be nobody's answer; said there, it is in addrPrivate (30.12.2026).
+  assert.equal(prefillFromBooking({ address: 'הדקל 3, חריש', addrCity: 'חריש', isPrivateHouse: true }).isPrivate, false);
+  assert.equal(prefillFromBooking({ address: 'הדקל 3, חריש', addrCity: 'חריש', isPrivateHouse: true, addrPrivate: true }).isPrivate, true);
 });
 
 test('a repeated booking with a part missing is completed only by the same door (30.12.2026)', () => {

@@ -12,6 +12,7 @@ import { within } from '../.tsbuild/within.mjs';
 import { addressGap } from '../.tsbuild/addressLine.mjs';
 import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
 import { CITY_COORDS } from '../.tsbuild/jobUtils.mjs';
+import { rowParts } from '../.tsbuild/rebookList.mjs';
 import { ROOMS, roomsOf } from '../.tsbuild/rooms.mjs';
 import translations from '../.tsbuild/translations.mjs';
 import { cut } from './miniReact.mjs';
@@ -224,7 +225,7 @@ test('an edit that was saved after "no connection": pressed again it is saved, a
 test('a saved address with no floor opens its fields and the note as it is chosen', () => {
   const fill = (a) => {
     const set = {};
-    const env = { addressGap, CITY_COORDS };
+    const env = { addressGap, rowParts, CITY_COORDS };
     for (const k of ['AddrShort', 'SelectedAddrId', 'AddrLine', 'TypedAddr']) env[`set${k}`] = (v) => { set[k] = v; };
     const src = `${cut(home, 'const fieldsOf = (', ' });\n', 'its fields')} ${cut(home, 'const fillFromSaved = (a: OrderAddress) => {', '\n  };\n', 'the fill')} fillFromSaved(a);`;
     run(src, { ...env, a });

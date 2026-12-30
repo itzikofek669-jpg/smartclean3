@@ -27,7 +27,7 @@ const form = (name, before, told) => {
   return src.replace(before, () => `stands({ ${told} });\n${before}`);
 };
 const SRC = [
-  to('const MAX_BOOKING_HOUR = ', '\n'), to('const BOARD_FIRST_HOUR = ', '\n'), to('const ymdOf = ', '\n'), to('const dateOfYmd = ', '\n'), to('const bookedTypes = ', ';\n'), to('const NO_ROWS', 'isPrivate: a.isPrivate || false });\n'),
+  to('const MAX_BOOKING_HOUR = ', '\n'), to('const BOARD_FIRST_HOUR = ', '\n'), to('const ymdOf = ', '\n'), to('const dateOfYmd = ', '\n'), to('const bookedTypes = ', ';\n'), to('const NO_ROWS', '.isPrivate });\n'),
   form('PostJobModal', '  const fieldLabel = {', 'types, rooms, hours, price: budget, address: city, house: isPrivate, day: dateStr, hour, notes, photos: photos.length, valid'),
   form('BookingModal', '  if (!cleaner) return null;', 'types: serviceTypes, rooms, hours, address: [addrStreet, addrCity, addrFloor, addrApt], house: addrPrivate, edit: addrEditMode, short: addrShort, payment, hour: startHour, day: ymd(bookingDate), gone: goneSince'),
   'return { PostJobModal, BookingModal };',
@@ -204,26 +204,158 @@ test('a job nobody took, on another day: its own, and what it did not have from 
   first.leave();
 });
 
-test('its way there: read whole from its private half, once the window before it has gone; not for another account', async () => {
-  const run = async (stored, { leaves } = {}) => {
+test('its way there: the form opens at once on the booking in hand, and its address comes into it; not for another account', async () => {
+  const run = async (stored, { leaves, b = { id: 'old', address: '', hours: 5 }, first = false } = {}) => {
     const log = [], auth = { currentUser: { uid: 'c1' } };
+    let same = null;
     const set = (k) => (v) => log.push([k, typeof v === 'string' ? v.split(':')[0] : v]);
     const openSameJob = new Function('env', `with (env) { ${ts.transpileModule(to('const openSameJob = async (b: any) => {', '\n  };\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText} return openSameJob; }`)({
-      auth, SHEET_EXIT_MS: 5, SAVE_WAIT_MS: 20, within: lib.within, storedDetails: stored, logError: (w) => log.push(w), openNewPostJob: () => log.push('plain'),
-      setEditJob: set('edit'), setPostPreset: set('preset'), setPostSameAs: set('same'), setPostJobKey: set('key'), setPostJobOpen: set('open'),
+      auth, SHEET_EXIT_MS: 5, SAVE_WAIT_MS: 30, within: lib.within, storedDetails: stored, logError: (w) => log.push(w), openNewPostJob: () => log.push('plain'),
+      setPostSameAs: (v) => { const was = same; same = typeof v === 'function' ? v(same) : v; if (same !== was) log.push(['same', same]); },
+      setEditJob: set('edit'), setPostPreset: set('preset'), setPostJobKey: set('key'), setPostJobOpen: set('open'),
     });
-    const going = openSameJob({ id: 'old', address: '', hours: 5 });
+    const going = openSameJob(b);
     if (leaves) auth.currentUser = { uid: 'c2' };
     await going;
+    if (!first) await new Promise((go) => setTimeout(go, 50));
     return log;
   };
   const open_ = (same) => [['edit', null], ['preset', null], ['same', same], ['key', 'again'], ['open', true]];
-  assert.deepEqual(await run(async () => ({ address: JOB.address })), open_({ id: 'old', address: JOB.address, hours: 5 }));
-  assert.deepEqual(await run(async () => { throw new Error('x'); }), ['home:sameJob', ...open_({ id: 'old', address: '', hours: 5 })], 'no network: on all the rest, and the address of the last order');
-  assert.deepEqual((await run(() => new Promise(() => {}))).slice(1), open_({ id: 'old', address: '', hours: 5 }), 'nor does it wait for ever');
+  const bare = { id: 'old', address: '', hours: 5 };
+  // Its address in hand: nothing is read at all.
+  assert.deepEqual(await run(() => assert.fail('read'), { b: { ...bare, address: JOB.address } }), open_({ ...bare, address: JOB.address }));
+  assert.deepEqual(await run(async () => ({ address: JOB.address })), open_({ ...bare, address: JOB.address }), 'here before the window has gone');
+  // A bad line: the form is up all the same, and says where the address is.
+  assert.deepEqual(await run(() => new Promise(() => {}), { first: true }), open_({ ...bare, place: 'wait' }));
+  assert.deepEqual(await run(() => new Promise((go) => setTimeout(() => go({ address: JOB.address }), 15))), [...open_({ ...bare, place: 'wait' }), ['same', { ...bare, address: JOB.address }]]);
+  assert.deepEqual(await run(() => new Promise(() => {})), [...open_({ ...bare, place: 'wait' }), 'home:sameJob', ['same', { ...bare, place: 'unread' }]], 'nor does it wait for ever');
   assert.deepEqual(await run(async () => ({ address: 'א 1, חיפה' }), { leaves: true }), []);
   // Both ways to it: the hour had passed, and the management called it off.
   assert.equal([...home.matchAll(/void openSameJob\(b\);/g)].length, 2);
+  // …and the hour is looked at before anything is read.
+  const again = to('const repostCancelledBooking = async (', '\n  };\n');
+  assert.ok(again.indexOf('openSameJob(b)') < again.indexOf('readBookingDetails(b.id)'));
+});
+
+test('the same job again, its address on the way or not to be read: said, and no other address in its place', async () => {
+  const { address, addrStreet: _s, ...bare } = JOB;
+  const rig = await opened('PostJobModal', client(LAST), { sameAs: { ...bare, address: '', place: 'wait' } });
+  const says = (k) => rig.all().some((e) => wordsOf(e.props.children) === he[k]);
+  assert.deepEqual(some(rig, 'types', 'hours', 'price', 'address', 'house', 'valid'), [[GLASS, REGULAR], 5, 90, '', false, false], 'his mother\'s is another door');
+  assert.ok(says('sameJobPlaceWait') && !says('sameJobPlaceUnread'));
+  await rig.kind(GLASS);
+  // It is here: it stands in the form, and what he did meanwhile stays.
+  await rig.show({ sameAs: { ...bare, address } });
+  assert.deepEqual(some(rig, 'types', 'address', 'house', 'valid'), [[REGULAR], address, false, true]);
+  assert.ok(!says('sameJobPlaceWait'));
+  rig.leave();
+  const lost = await opened('PostJobModal', client(LAST), { sameAs: { ...bare, address: '', place: 'unread' } });
+  assert.deepEqual(some(lost, 'address', 'valid'), ['', false]);
+  assert.ok(lost.all().some((e) => wordsOf(e.props.children) === he.sameJobPlaceUnread));
+  await lost.press(he.postJobBtn);
+  assert.deepEqual(lost.sent, []);
+  lost.all().filter((e) => e.type === 'TextInput')[0].props.onChangeText('סוקולוב 9, רמת גן'); lost.draw();
+  assert.deepEqual(some(lost, 'address', 'house', 'valid'), ['סוקולוב 9, רמת גן', false, true], 'a flat, as that booking was');
+  // Its address comes after he has written one: his stays.
+  await lost.show({ sameAs: { ...bare, address } });
+  assert.equal(lost.stands.address, 'סוקולוב 9, רמת גן');
+  lost.leave();
+});
+
+// ── House or flat ────────────────────────────────────────────────────────────
+
+test('"private house" that nobody pressed is not kept and not passed on; pressed, it is not asked again', async () => {
+  const block = at('c', 'ז\'בוטינסקי 100', 'רמת גן');
+  const send = async (press) => {
+    const docs = client({}, [block]);   // his profile says nothing of house or flat
+    const rig = await opened('PostJobModal', docs);
+    assert.equal(rig.stands.house, true, 'lit, as ever');
+    if (press) await rig.press(press);
+    await rig.press(he.postJobBtn);
+    const [job] = rig.sent;
+    rig.leave();
+    const next = await opened('BookingModal', docs);
+    const again = await opened('BookingModal', client({}, [block]), { prebookData: { id: 'b', cleanerId: 'p1', ...job, address: block.address } });
+    const out = [[job.isPrivateHouse, job.addrPrivate, docs[priv('c1')].orderHouse], some(next, 'house', 'edit', 'short'), some(again, 'house', 'edit', 'short')];
+    next.leave(); again.leave();
+    return out;
+  };
+  const asked = [false, true, true], known = [true, false, false];
+  assert.deepEqual(await send(), [[true, undefined, undefined], asked, asked], 'her form asks the floor and the flat');
+  assert.deepEqual(await send(he.privateHouseLabel), [[true, true, true], known, known]);
+  assert.deepEqual(await send(he.aptBuildingLabel), [[false, undefined, false], asked, asked]);
+});
+
+test('who lives in a house, and his profile says so: he is never asked, and of another address nothing is taken for said', async () => {
+  const line = 'הדקל 3, חריש';
+  const own = () => client({}, [], { address: line, isPrivate: true });
+  const docs = own();
+  const rig = await opened('PostJobModal', docs);
+  assert.deepEqual(some(rig, 'address', 'house'), [line, true]);
+  await rig.press(he.postJobBtn);
+  assert.deepEqual([rig.sent[0].addrPrivate, docs[priv('c1')].orderHouse], [true, true]);
+  rig.leave();
+  const book = await opened('BookingModal', own());
+  assert.deepEqual(some(book, 'address', 'house', 'edit', 'short'), [[line, '', '', ''], true, false, false]);
+  book.leave();
+  const other = await opened('PostJobModal', Object.assign(docs, own()));
+  other.all().filter((e) => e.type === 'TextInput')[0].props.onChangeText('סוקולוב 9, רמת גן'); other.draw();
+  await other.press(he.postJobBtn);
+  assert.deepEqual([other.sent[0].isPrivateHouse, other.sent[0].addrPrivate, docs[priv('c1')].orderAddress, docs[priv('c1')].orderHouse ?? null], [true, undefined, 'סוקולוב 9, רמת גן', null]);
+  other.leave();
+});
+
+test('a saved line that says "private house" goes out with it once, and "flat" pressed on it asks which', async () => {
+  const line = 'הדקל 3, חריש, בית פרטי';
+  // As the website and the profile save it: the line alone, with nothing marked beside it.
+  const docs = () => client({}, [{ id: 'd', address: line, isPrimary: true }]);
+  const rig = await opened('BookingModal', docs());
+  assert.deepEqual(some(rig, 'house', 'edit', 'short'), [true, false, false]);
+  assert.ok(rig.all().some((e) => wordsOf(e.props.children) === line), 'on the screen, once');
+  await rig.press(line);
+  await rig.press(he.apartmentLabel);
+  assert.deepEqual(some(rig, 'address', 'house', 'edit'), [['הדקל 3', 'חריש', '', ''], false, true]);
+  assert.ok(rig.all().some((e) => e.props.accessibilityLabel === he.floorLabel));
+  await rig.press(he.privateHouseLabel);
+  assert.equal(rig.stands.house, true);
+  rig.leave();
+  // The one remembered, and marked a house beside its line.
+  const marked = await opened('BookingModal', client({ orderAddress: line, orderHouse: true }, [{ id: 'd', address: line, isPrimary: true }]));
+  assert.ok(marked.all().some((e) => wordsOf(e.props.children) === line));
+  marked.leave();
+  assert.equal(lib.buildFullAddress('', line, '', '', true), line);
+  assert.equal(lib.buildFullAddress('חריש', 'הדקל 3', '', '', true), line);
+});
+
+// ── What he has been shown ───────────────────────────────────────────────────
+
+test('what an open form has shown stays for that opening, whatever comes from another device; the next one opens on it', async () => {
+  for (const [name, extra] of [['PostJobModal', ['price']], ['BookingModal', []]]) {
+    const docs = client(LAST), keys = ['types', 'rooms', 'hours', 'address', 'house', ...extra];
+    const rig = await opened(name, docs);
+    const was = some(rig, ...keys);
+    Object.assign(docs[priv('c1')], { homeRooms: '3', orderAddress: HOME.address, orderHouse: null, orderPrice: 60, orderServices: [CAR] });
+    await rig.told();
+    assert.deepEqual(some(rig, ...keys), was, name);
+    await rig.show({ visible: false });
+    await rig.show({ visible: true });
+    assert.deepEqual([rig.stands.rooms, rig.stands.address], ['3', name === 'PostJobModal' ? HOME.address : ['הרצל 5', 'חיפה', '2', '7']], name);
+    rig.leave();
+  }
+});
+
+test('the next form opens on the order just sent, before anything is read again', async () => {
+  const docs = client(LAST);
+  const rig = await opened('PostJobModal', docs);
+  await rig.show({ visible: false });
+  rig.it.rememberOrder({ address: HOME.address, house: false });
+  await tick();
+  docs.hold = true;   // a slow line: the list is the one that was read before the order
+  rig.it.tell(priv('c1'));
+  await rig.show({ visible: true });
+  assert.equal(rig.stands.address, HOME.address);
+  docs.hold = false;
+  rig.leave();
 });
 
 test('a job being edited keeps its own, whatever is remembered', async () => {
@@ -308,10 +440,13 @@ test('book again: what it did not have, or what cannot be used any more, is fill
   const lost = await opened('BookingModal', client(LAST), { prebookData: { ...bare, address: '' } });
   assert.deepEqual(some(lost, 'address', 'edit'), [['ביאליק 2', 'חולון', '1', '3'], false]);
   lost.leave();
-  // A house on the board, booked again of her.
-  const yard = await opened('BookingModal', client(LAST), { prebookData: { ...bare, address: 'הדקל 3, חריש', addrCity: 'חריש', isPrivateHouse: true } });
-  assert.deepEqual(some(yard, 'address', 'house', 'short'), [['הדקל 3', 'חריש', '', ''], true, false]);
-  yard.leave();
+  // On the board as a house: lit by that form for everybody (30.12.2026), so it is asked. Said there, it is not.
+  const board = { ...bare, address: 'הדקל 3, חריש', addrCity: 'חריש', isPrivateHouse: true };
+  for (const [said, stands] of [[{}, [false, true]], [{ addrPrivate: true }, [true, false]]]) {
+    const yard = await opened('BookingModal', client(LAST), { prebookData: { ...board, ...said } });
+    assert.deepEqual(some(yard, 'address', 'house', 'short'), [['הדקל 3', 'חריש', '', ''], ...stands]);
+    yard.leave();
+  }
 });
 
 test('book again, and then a new booking of another: nothing of the repeat stays', async () => {

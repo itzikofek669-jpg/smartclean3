@@ -59,13 +59,20 @@ test('a saved row that says which flat is a flat, whatever was said of it', asyn
 });
 
 test('none saved yet: the forms open on his home from the profile, as on the website', async () => {
-  const of = (own, saved = []) => phone({ 'users/c1': { role: 'client' }, [priv('c1')]: { savedAddresses: saved, ...own } }).getOrderAddresses();
+  // House or flat is on the half that everybody reads; the address is on his own (lib/profileFields).
+  const of = ({ isPrivate, isPrivateHouse, ...own }, saved = []) => phone({ 'users/c1': { role: 'client', ...(isPrivate === undefined ? {} : { isPrivate }), ...(isPrivateHouse === undefined ? {} : { isPrivateHouse }) }, [priv('c1')]: { savedAddresses: saved, ...own } }).getOrderAddresses();
   const [a, ...more] = await of({ address: 'סוקולוב 9, רמת גן, קומה 2, דירה 5', isPrivate: false });
   assert.deepEqual([a.address, a.street, a.house, more.length], ['סוקולוב 9, רמת גן, קומה 2, דירה 5', 'סוקולוב 9, רמת גן, קומה 2, דירה 5', undefined, 0]);
   assert.deepEqual((await of({ address: 'סוקולוב 9, רמת גן', isPrivateHouse: true })).map((x) => [x.house, x.isPrivate]), [[true, true]]);
   assert.deepEqual(await of({ address: 'רמת גן' }), [], 'a town alone is no address');
   assert.deepEqual(await of({}), []);
   assert.deepEqual(lines(await of({ address: 'סוקולוב 9, רמת גן' }, [row('b', 'ביאליק 2, חולון')])), ['ביאליק 2, חולון']);
+  // In every field a profile keeps it in: the older sign-ups wrote the whole line as the city, or its parts.
+  assert.deepEqual(lines(await of({ city: 'סוקולוב 9, רמת גן' })), ['סוקולוב 9, רמת גן']);
+  assert.deepEqual(lines(await of({ city: 'רמת גן', street: 'סוקולוב 9', floor: 2, apt: '5' })), ['סוקולוב 9, רמת גן, קומה 2, דירה 5']);
+  assert.deepEqual((await of({ city: 'רמת גן', street: 'סוקולוב 9', floor: '2', isPrivate: true })).map((x) => [x.address, x.house]), [['סוקולוב 9, רמת גן', true]]);
+  // His home among the saved ones is a house where the profile says so, and only that one.
+  assert.deepEqual((await of({ address: 'סוקולוב 9, רמת גן', isPrivate: true }, [row('a', 'סוקולוב 9, רמת גן', true), row('b', 'ביאליק 2, חולון')])).map((x) => x.house), [true, undefined]);
   // It is not written for the asking.
   const it = phone({ 'users/c1': {}, [priv('c1')]: { address: 'סוקולוב 9, רמת גן' } });
   await it.getOrderAddresses();
@@ -149,4 +156,12 @@ test('moved home, saved in the profile: the next order opens on the new one, bef
   await it.upsertAddress('סוקולוב 9, רמת גן');   // as the profile does after it
   assert.equal('orderHouse' in it.docs[priv('c1')], false);
   assert.equal(lines(await it.getOrderAddresses())[0], 'סוקולוב 9, רמת גן');
+});
+
+test('five of his own saved, and the last order at a sixth address: the form opens on it, as on the website', async () => {
+  const five = ['א 1, חיפה', 'ב 2, חיפה', 'ג 3, חיפה', 'ד 4, חיפה', 'ה 5, חיפה'].map((a, i) => row(`r${i}`, a, i === 0));
+  const it = phone(home({ savedAddresses: five, addresses: ['סוקולוב 9, רמת גן', ...five.map((r) => r.address)], orderAddress: 'סוקולוב 9, רמת גן' }));
+  const got = lines(await it.getOrderAddresses());
+  assert.deepEqual([got[0], got.length], ['סוקולוב 9, רמת גן', 5]);
+  assert.deepEqual(lines(await it.getSavedAddresses()), five.map((r) => r.address), 'the profile\'s own list is as it was');
 });

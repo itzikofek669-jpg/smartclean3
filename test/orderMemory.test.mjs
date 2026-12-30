@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   FIRST_ORDER_PRICE, FIRST_ORDER_SERVICE, ORDER_PRICES, addressesForOrder, changedInEdit, changesHome, formPrice, formServices, homeForOrder, houseAt,
-  orderAddressOf, orderHouseAt, orderPriceOf, orderServicesOf, orderToKeep, priceChips, repeatAddress, repeatServices, repeatStart, sameHourNext,
+  orderAddressOf, orderHouseAt, orderPriceOf, orderServicesOf, orderToKeep, priceChips, repeatAddress, repeatServices, repeatStart, sameHourNext, homeIsHouse, homeLineOf, houseSaidIn,
 } from '../.tsbuild/orderMemory.mjs';
 import { ROOMS_SERVICE } from '../.tsbuild/rooms.mjs';
 import { usualPrice, usualPriceFor, usualPriceLine } from '../.tsbuild/usualPrice.mjs';
@@ -354,4 +354,23 @@ test('every new word is there in the seven languages, with the slots it is fille
   // A job nobody took lacks a day, an urgent request an hour.
   for (const l of LANGS) assert.notEqual(words[l].jobNobodyTook, words[l].urgentNobody, l);
   assert.equal(words.he.confirmedTitle, 'הוזמן בהצלחה!', 'the booking\'s own title is not the email\'s');
+});
+
+test('house or flat of a booking counts only when somebody said it; "a house" of a job from the board may be what the form lit by itself', () => {
+  assert.equal(houseSaidIn({ isPrivateHouse: true }), undefined);
+  assert.equal(houseSaidIn({ isPrivateHouse: false }), false, 'a flat is lit only when it was said');
+  assert.equal(houseSaidIn({ isPrivateHouse: true, addrPrivate: true }), true);
+  assert.equal(houseSaidIn({ addrPrivate: false }), false, 'of one provider, whose form asks it');
+  assert.equal(houseSaidIn({ addrPrivate: 'כן' }), undefined);
+  for (const x of [null, undefined, {}]) assert.equal(houseSaidIn(x), undefined);
+});
+
+test('his home as the profile holds it, in every field it was ever kept in, both halves together', () => {
+  const line = 'סוקולוב 9, רמת גן';
+  assert.equal(homeLineOf({ address: ` ${line} `, city: 'חיפה' }), line);
+  assert.equal(homeLineOf({ city: line }), line, 'an older sign-up: the whole of it as the city');
+  assert.equal(homeLineOf({ street: 'סוקולוב 9', city: 'רמת גן', floor: 0, apt: '5' }), `${line}, קומה 0, דירה 5`);
+  assert.equal(homeLineOf({ street: 'סוקולוב 9', city: 'רמת גן', floor: '2', apartment: '5', isPrivate: true }), line, 'a house has no floor');
+  for (const x of [null, undefined, {}]) assert.equal(homeLineOf(x), '');
+  assert.deepEqual([{ isPrivate: true }, { isPrivateHouse: true }, { isPrivate: false, isPrivateHouse: true }, {}, null].map(homeIsHouse), [true, true, false, false, false]);
 });

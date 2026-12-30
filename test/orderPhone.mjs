@@ -46,16 +46,19 @@ export function phone(docs = {}, { uid = 'c1', offline = false, hooks } = {}) {
     './orderMemory': orderMemory, './privateProfile': privateProfile, './profileFields': profileFields, './within': within, './statusChange': { SAVE_WAIT_MS: 50 },
   });
   let drawn = 0;
+  const useShown = loadLib('lib/useShown.ts', { react: hooks ?? { useState: (x) => [x, () => {}] } });
   const homeRooms = loadLib('lib/homeRooms.ts', {
     // A form on the screen: what it reads now, and how many times it was told of news.
-    react: hooks ? { useSyncExternalStore: onScreen(hooks) } : { useSyncExternalStore: (follow, read) => { follow(() => { drawn += 1; }); return read(); } },
+    react: hooks ? { useSyncExternalStore: onScreen(hooks) } : { useSyncExternalStore: (follow, read) => { follow(() => { drawn += 1; }); return read(); } }, './useShown': useShown,
     'firebase/auth': { onAuthStateChanged: (_a, f) => { signedIn = f; f(auth.currentUser); } },
     'firebase/firestore': firestore, './firebase': { auth }, './logError': logError, './orderMemory': orderMemory, './privateProfile': privateProfile, './rooms': rooms, './serviceDescriptions': serviceDescriptions,
   });
-  const useOrderAddresses = hooks && loadLib('lib/useOrderAddresses.ts', { react: hooks, './firebase': { auth }, './savedAddresses': saved }).useOrderAddresses;
+  const useOrderAddresses = hooks && loadLib('lib/useOrderAddresses.ts', { react: hooks, './firebase': { auth }, './homeRooms': homeRooms, './savedAddresses': saved }).useOrderAddresses;
   return {
-    docs, writes, useOrderAddresses, errors, auth, firestore, ...privateProfile, ...saved, ...homeRooms, drawn: () => drawn,
-    tell: (path) => { for (const f of follows) if (f.live && f.path === path) f.ok({ data: () => docs[path] }); },
+    docs, writes, useOrderAddresses, ...useShown, errors, auth, firestore, ...privateProfile, ...saved, ...homeRooms,
+    /** What an order form is given, as it was read. */
+    getOrderAddresses: async () => saved.orderRows(await saved.readAddresses()), drawn: () => drawn,
+    tell: (path) => { for (const f of follows) if (f.live && f.path === path) f.ok({ exists: () => path in docs, data: () => docs[path], metadata: { fromCache: false } }); },
     signIn: (next) => { auth.currentUser = next ? { uid: next } : null; signedIn(auth.currentUser); },
   };
 }

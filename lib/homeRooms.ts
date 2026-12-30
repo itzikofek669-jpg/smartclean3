@@ -11,7 +11,7 @@
  * And what his last order was sent with (30.12.2026, lib/orderMemory), kept and
  * followed in the same way: the address and house or flat, the kinds of cleaning,
  * and what he offered for an hour. A form takes the address from lib/savedAddresses
- * getOrderAddresses, with the list it stands in.
+ * orderRows, with the list it stands in.
  */
 import { useSyncExternalStore } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -22,13 +22,15 @@ import { orderAddressOf, orderPriceOf, orderServicesOf, orderToKeep, type OrderS
 import { privateProfileRef } from './privateProfile';
 import { homeRoomsOf, type Rooms } from './rooms';
 import { ALL_SERVICE_TYPES } from './serviceDescriptions';
+import { useShown } from './useShown';
 
 /** Every kind of cleaning there is. */
 export const SERVICE_KEYS: readonly string[] = ALL_SERVICE_TYPES.map((s) => s.key);
 
 let account: string | null = null;
-interface Kept { rooms: Rooms | null; orderAddress: string; orderHouse: boolean | null; orderPrice: number | null; orderServices: readonly string[] }
-const NOTHING: Kept = { rooms: null, orderAddress: '', orderHouse: null, orderPrice: null, orderServices: [] };
+/** `uid`: whose it is; '' while nothing is known. */
+interface Kept { uid: string; rooms: Rooms | null; orderAddress: string; orderHouse: boolean | null; orderPrice: number | null; orderServices: readonly string[] }
+const NOTHING: Kept = { uid: '', rooms: null, orderAddress: '', orderHouse: null, orderPrice: null, orderServices: [] };
 let kept = NOTHING;
 let stop: (() => void) | null = null;
 let retry: ReturnType<typeof setTimeout> | null = null;
@@ -38,7 +40,7 @@ const listeners = new Set<() => void>();
 const put = (v: Kept) => {
   // The same kinds stay the same list: a new one each time is news to every form.
   const same = v.orderServices.join() === kept.orderServices.join();
-  if (same && v.rooms === kept.rooms && v.orderAddress === kept.orderAddress && v.orderHouse === kept.orderHouse && v.orderPrice === kept.orderPrice) return;
+  if (same && v.uid === kept.uid && v.rooms === kept.rooms && v.orderAddress === kept.orderAddress && v.orderHouse === kept.orderHouse && v.orderPrice === kept.orderPrice) return;
   kept = same ? { ...v, orderServices: kept.orderServices } : v;
   listeners.forEach((f) => f());
 };
@@ -51,9 +53,11 @@ function follow(): void {
     privateProfileRef(uid),
     // The phone's own press is seen here before the server has it.
     (snap) => {
+      // The phone's own copy, with nothing in it: no answer yet.
+      if (!snap.exists() && snap.metadata.fromCache) return;
       const d = snap.data();
       put({
-        rooms: homeRoomsOf(d), orderAddress: orderAddressOf(d), orderHouse: typeof d?.orderHouse === 'boolean' ? d.orderHouse : null,
+        uid, rooms: homeRoomsOf(d), orderAddress: orderAddressOf(d), orderHouse: typeof d?.orderHouse === 'boolean' ? d.orderHouse : null,
         orderPrice: orderPriceOf(d), orderServices: orderServicesOf(d, SERVICE_KEYS),
       });
     },
@@ -82,19 +86,25 @@ function watch(): void {
 
 const subscribe = (f: () => void) => { watch(); listeners.add(f); return () => { listeners.delete(f); }; };
 
+/** What is remembered, as it is now. With `open`, for a form that is open: as that opening first knew it (lib/useShown). */
+export function useKept(open = false): Kept {
+  const live = useSyncExternalStore(subscribe, () => kept);
+  return useShown(open ? live.uid : '', live, true);
+}
+
 /** The remembered answer; null while it is not known, or there is none. */
-export function useHomeRooms(): Rooms | null {
-  return useSyncExternalStore(subscribe, () => kept.rooms);
+export function useHomeRooms(open = false): Rooms | null {
+  return useKept(open).rooms;
 }
 
 /** What he offered for an hour in his last order; null while it is not known, or there is none (lib/orderMemory formPrice). */
-export function useOrderPrice(): number | null {
-  return useSyncExternalStore(subscribe, () => kept.orderPrice);
+export function useOrderPrice(open = false): number | null {
+  return useKept(open).orderPrice;
 }
 
 /** The kinds of cleaning he sent last, one or several; [] while they are not known, or there are none (lib/orderMemory formServices). */
-export function useOrderServices(): readonly string[] {
-  return useSyncExternalStore(subscribe, () => kept.orderServices);
+export function useOrderServices(open = false): readonly string[] {
+  return useKept(open).orderServices;
 }
 
 /**

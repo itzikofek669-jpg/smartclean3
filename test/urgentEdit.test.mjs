@@ -14,7 +14,7 @@ import * as urgentRequest from '../.tsbuild/urgentRequest.mjs';
 import * as urgentWait from '../.tsbuild/urgentWait.mjs';
 import * as rooms from '../.tsbuild/rooms.mjs';
 import * as orderMemory from '../.tsbuild/orderMemory.mjs';
-import { addressParts } from '../.tsbuild/addressLine.mjs';
+import { addressParts, postAddressGap } from '../.tsbuild/addressLine.mjs';
 import { jobTotal } from '../.tsbuild/bookingAmount.mjs';
 import { firstNameOf } from '../.tsbuild/firstName.mjs';
 import { withSlowNotice } from '../.tsbuild/slowAnswer.mjs';
@@ -24,7 +24,7 @@ import { CITY_COORDS, countWords, limitWords, stripEmoji } from '../.tsbuild/job
 import { daysAround } from '../.tsbuild/workDiary.mjs';
 import translations from '../.tsbuild/translations.mjs';
 import { cut, miniReact } from './miniReact.mjs';
-import { clashLib, compileTsx, elements, fits, h } from './drawn.mjs';
+import { clashLib, compileTsx, elements, fits, h, loadLib } from './drawn.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const home = read('app/home.tsx');
@@ -139,7 +139,7 @@ async function screen(docs, { looks = '[]', on, last = { ...LAST }, answer = nul
     C: {}, s: {}, BTN: {}, TYPE_ICONS: { 'ניקיון רגיל': 1, 'חלונות': 1 }, pendingBtn: () => ({}), JOB_NOTES_MAX_WORDS: 15, jobPhotosOf: (x) => (Array.isArray(x) ? x : []), addressText: (x) => x,
     rememberRooms: nothing, openClientChat: nothing, urgentScrollRef: { current: null }, urgentPresetRef: preset, cameForElse: { current: false }, flatListRef: { current: null },
     // What is remembered of his last order (lib/orderMemory), and what this one leaves.
-    ...orderMemory, addressParts, NO_ROWS: [], UsualPriceLine: 'UsualPriceLine', ALL_CLEANERS: [], postJobOpen: false, useOrderServices: () => last.services, useOrderPrice: () => last.price, useHomeRooms: () => last.rooms, rememberOrder: (x) => log.kept.push(x),
+    ...orderMemory, ...loadLib('lib/useShown.ts', { react: R.hooks }), postAddressGap, addressParts, NO_ROWS: [], UsualPriceLine: 'UsualPriceLine', ALL_CLEANERS: [], postJobOpen: false, useOrderServices: () => last.services, useOrderPrice: () => last.price, useHomeRooms: () => last.rooms, rememberOrder: (x) => log.kept.push(x),
     useOrderAddresses: () => ({ rows: last.address === null ? null : last.address ? [{ id: '1', address: last.address, isPrimary: true }] : [], reread: nothing }), upsertAddress: async () => {}, SecureStore: { getItemAsync: async () => 'cash', setItemAsync: async () => {} },
     BackHandler: { addEventListener: (_e, fn) => { back.current = fn; return { remove: nothing }; }, exitApp: nothing },
     ...Object.fromEntries(['guestAsk', 'showSearchSugg', 'drawer', 'profile', 'booking', 'chatWith', 'filterVisible', 'photoViewerOpen', 'reportOpen'].map((k) => [k, false])), search: '',
@@ -982,6 +982,27 @@ test('what is remembered comes after the form has opened: it lights then, and ne
   await busy.press(CLOSE); await busy.open();
   assert.equal(busy.marked.address, ADDRESS);
   busy.leave();
+});
+
+test('the address an open form has shown stays for that opening; the next one opens on what is remembered by then', async () => {
+  const last = { ...LAST };
+  const rig = await screen({}, { last });
+  await rig.open();
+  assert.equal(rig.marked.address, LAST.address);
+  last.address = ADDRESS;   // ordered from another device meanwhile
+  await rig.tick();
+  assert.equal(rig.marked.address, LAST.address);
+  await rig.press(CLOSE); await rig.open();
+  assert.equal(rig.marked.address, ADDRESS);
+  rig.leave();
+  // One that no request can be sent with is not held: the whole one comes in its place.
+  const half = { ...LAST, address: 'חולון' };
+  const slow = await screen({}, { last: half });
+  await slow.open();
+  half.address = ADDRESS;
+  await slow.tick();
+  assert.equal(slow.marked.address, ADDRESS);
+  slow.leave();
 });
 
 test('a correction leaves what is remembered alone, but for what it changed', async () => {
