@@ -163,6 +163,8 @@ import { BlockedStrip } from '../lib/BlockedStrip';
 import { ListNotLoaded } from '../lib/ListNotLoaded';
 import { useChatMessages } from '../lib/useChatMessages';
 import { useVoicePlayer } from '../lib/useVoicePlayer';
+import { useTyping } from '../lib/useTyping';
+import { typingWord } from '../lib/typing';
 import { onCloseChats } from '../lib/openChat';
 import { listWatch, type ListLoad } from '../lib/listLoad';
 import { withSlowNotice } from '../lib/slowAnswer';
@@ -2681,13 +2683,23 @@ function InlineBookingChat({ open, onToggle, otherUid, chatId, messages, text, o
   recordingClock?: string;
 }) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
-  const { t, isRTL } = useLanguage();
+  const { t, lang, isRTL } = useLanguage();
   const unreadCount = messages.filter(m => m.fromUid !== clientUid).length;
   const stick = useStickToEnd(scrollRef, `${chatId}:${messages.length}`);
   // A recording is played and a photo opened here too, as in every other chat (24.12.2026).
   const { playingId, play } = useVoicePlayer(open ? chatId : '');
   const [viewerUri, setViewerUri] = useState<string | null>(null);
   const block = useChatBlock(otherUid);
+  // "Typing…" over the box, and this side's own told to them, while the chat is
+  // unfolded (30.12.2026). Asked here and not by the booking's window, which lives
+  // on with no chat on screen. For an account the management blocked it is not up.
+  const keys = useTyping(open ? chatId : '', otherUid, {
+    open: !gone && block === 'none' && !isDemoId(otherUid),
+    begun: messages.some(m => !m.pending),
+    // Not loaded yet, or not at all: what comes later was here before it opened.
+    theirs: load !== 'ready' && !messages.length ? null : messages.filter(m => m.fromUid === otherUid).length,
+  });
+  const sendText = () => { if (text.trim()) keys.sent(); onSend(); };
 
   return (
     <View style={{ width: '100%', borderRadius: 18, borderWidth: 1.5, borderColor, overflow: 'hidden', marginBottom: 4 }}>
@@ -2788,6 +2800,11 @@ function InlineBookingChat({ open, onToggle, otherUid, chatId, messages, text, o
 
           {/* Input row */}
           {gone ? <ChatGone /> : block !== 'none' ? <ChatBlockedLine otherUid={otherUid} mine={block === 'mine'} /> : <KeyboardAvoidingView behavior="padding">
+            {/* "Typing…" (lib/typing). Its line is always there, half of it on the empty end
+                of the messages, so nothing moves when the word comes and goes. With no name:
+                it stands in the booking's details above. */}
+            <T accessibilityLiveRegion="polite" accessibilityElementsHidden={!keys.shown} numberOfLines={1} maxFontSizeMultiplier={1.2}
+              style={{ height: 22, marginTop: -10, paddingHorizontal: 14, backgroundColor: '#FFFFFF', fontSize: 13, lineHeight: 18, fontWeight: '700', color: TEXT.grey, textAlign: 'right' }}>{keys.shown ? typingWord(lang) : ''}</T>
             {/* How long it has been recording, as in every other chat; it stops by
                 itself at 30 seconds. In the flow: this box cuts off what is above it. */}
             {isRecording && (
@@ -2798,7 +2815,7 @@ function InlineBookingChat({ open, onToggle, otherUid, chatId, messages, text, o
             <View style={{ flexDirection: 'row', gap: 6, padding: 10, borderTopWidth: 1, borderColor: '#F3F4F6', alignItems: 'center' }}>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn}
                 style={[CHAT_BTN, { backgroundColor: accentColor, opacity: text.trim() ? 1 : 0.5 }]}
-                onPress={onSend}
+                onPress={sendText}
               >
                 <ChatIcon name="send" color="#fff" />
               </TouchableOpacity>
@@ -2808,10 +2825,10 @@ function InlineBookingChat({ open, onToggle, otherUid, chatId, messages, text, o
                 inputStyle={{ color: '#1F2937' }}
                 placeholder={t.chatInputPh}
                 value={text}
-                onChangeText={onChangeText}
+                onChangeText={(x) => { onChangeText(x); keys.typed(x); }}
                 placeholderTextColor={TEXT.grey}
                 textAlign={isRtlNow() ? 'right' : 'left'}
-                onSubmitEditing={onSend}
+                onSubmitEditing={sendText}
                 returnKeyType="send"
                 onPhoto={onSendImage}
                 onRecordStart={onStartRecording}
@@ -4288,7 +4305,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
 
 // ─── Chat modal (real Firestore) ─────────────────────────────────────────────
 function ChatModal({ cleaner, visible, onClose }: any) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const C = useAppColors();
   const s = createS(C);
   const insets = useSafeAreaInsets();
@@ -4320,6 +4337,16 @@ function ChatModal({ cleaner, visible, onClose }: any) {
   const bits = useBitCards(messages, visible ? chatId : '', setNote);
   const { playingId, play } = useVoicePlayer(visible ? chatId : '');
   const stick = useStickToEnd(scrollRef, `${chatId}:${messages.length}`);
+  const partner = cleaner ? String(cleaner.uid || cleaner.id) : '';
+  const block = useChatBlock(partner);
+  // "Typing…" under the name, and this side's own told to them (30.12.2026). For an
+  // account the management blocked this window is not up at all.
+  const keys = useTyping(visible ? chatId : '', partner, {
+    open: !gone && block === 'none' && !isDemoId(partner),
+    begun: messages.some(m => !m.pending),
+    // Not loaded yet, or not at all: what comes later was here before it opened.
+    theirs: load !== 'ready' && !messages.length ? null : messages.filter(m => m.fromUid === partner).length,
+  });
   // The line belongs to the partner on screen: what was typed to one was still
   // there with the next. Adjusted during render, as the clock of the booking form.
   const [textFor, setTextFor] = useState('');
@@ -4377,6 +4404,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
       Alert.alert('', trNow(notSavedText(err) || 'msgNotSent'));
     }
   };
+  const sendText = () => { if (text.trim()) keys.sent(); void send(); };
 
   // Press and hold to record, let go to send (lib/useHoldToRecord). Throws only
   // when the note itself was not saved.
@@ -4397,7 +4425,6 @@ function ChatModal({ cleaner, visible, onClose }: any) {
     } catch (err) { logError('home:chat', err); }
     void notify({ event: 'message', chatId });   // an image or a voice note rings like text
   };
-  const block = useChatBlock(cleaner ? String(cleaner.uid || cleaner.id) : '');
   const voice = useHoldToRecord(sendVoice, 'home:chat', visible && block === 'none' ? chatId : '');
 
   const sendImage = async () => {
@@ -4446,7 +4473,10 @@ function ChatModal({ cleaner, visible, onClose }: any) {
         <View style={{ backgroundColor: C.blueDark, paddingTop: insets.top }}>
           <View style={s.modalHeader}>
             <HeaderButton label={trNow('closeBtn')} onPress={onClose} />
-            <T style={s.modalTitle}>{t.chatWithPrefix}{cleaner.name}</T>
+            <View style={s.chatWho}>
+              <T numberOfLines={2} style={[s.modalTitle, { textAlign: 'center' }]}>{t.chatWithPrefix}{cleaner.name}</T>
+              <T accessibilityLiveRegion="polite" accessibilityElementsHidden={!keys.shown} numberOfLines={1} maxFontSizeMultiplier={1.2} style={s.chatTyping}>{keys.shown ? typingWord(lang) : ''}</T>
+            </View>
             <ChatMore otherUid={String(cleaner.uid || cleaner.id)} name={who} onSaid={setNote} />
           </View>
         </View>
@@ -4525,8 +4555,8 @@ function ChatModal({ cleaner, visible, onClose }: any) {
                   <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {voice.clock}</T>
                 </View>
               )}
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn} style={[s.sendBtn, !text.trim() && { opacity: 0.5 }]} onPress={send}><ChatIcon name="send" color={C.white} /></TouchableOpacity>
-              <ChatField fieldStyle={s.chatField} inputStyle={{ color: C.textDark }} placeholder={t.chatPlaceholder} value={text} onChangeText={setText} placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} onSubmitEditing={send}
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn} style={[s.sendBtn, !text.trim() && { opacity: 0.5 }]} onPress={sendText}><ChatIcon name="send" color={C.white} /></TouchableOpacity>
+              <ChatField fieldStyle={s.chatField} inputStyle={{ color: C.textDark }} placeholder={t.chatPlaceholder} value={text} onChangeText={(x) => { setText(x); keys.typed(x); }} placeholderTextColor={C.textSub} textAlign={isRtlNow() ? 'right' : 'left'} onSubmitEditing={sendText}
                 onPhoto={sendImage} onRecordStart={voice.start} onRecordEnd={voice.stop} recording={voice.recording} />
             </View>}
           </View>
@@ -11387,6 +11417,11 @@ function createS(c: AppColors) {
   empty:        { textAlign: 'center', color: c.textSub, fontSize: 14, marginTop: 40 },
   modalHeader:  { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.blueDark, padding: 16 },
   modalTitle:   { fontSize: 16, fontWeight: '800', color: c.white },
+  // "Typing…" under the name of the chat window, as on the messages screen (its
+  // headerWho): the line is always there, with as much over the name, and both use
+  // the header's own padding, so the name stands where it stood and nothing moves.
+  chatWho:      { flex: 1, alignItems: 'center', marginHorizontal: 8, marginVertical: -16, paddingTop: 24 },
+  chatTyping:   { height: 24, fontSize: 13, lineHeight: 20, fontWeight: '700', color: c.white, textAlign: 'center' },
   profileHeader:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.blueDark, padding: 16 },
   profileHeaderTitle:{ fontSize: 16, fontWeight: '800', color: c.white },
   profileHero:       { backgroundColor: c.blue, padding: 24, alignItems: 'center', gap: 8 },
