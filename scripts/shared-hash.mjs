@@ -134,6 +134,7 @@ export const SHARED = [
   { name: 'jobPhotoRoom',   app: 'lib/jobPhotoRoom.ts',   web: 'src/lib/jobPhotoRoom.ts' },
   { name: 'rateAsk',        app: 'lib/rateAsk.ts',        web: 'src/lib/rateAsk.ts' },
   { name: 'settleWords',    app: 'lib/settleWords.ts',    web: 'src/lib/settleWords.ts' },
+  { name: 'typing', app: 'lib/typing.ts', web: 'src/lib/typing.ts' },
   // Her own payment details as the edit form holds and saves them (24.12.2026): a copy in each product, compared by nothing until now.
   { name: 'payForm',        app: 'lib/payForm.ts',        web: 'src/lib/payForm.ts' },
   // The booking a payment or rating window stands on, as it is now (24.12.2026).
