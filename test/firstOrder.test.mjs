@@ -22,7 +22,7 @@ const home = read('app/home.tsx');
 const LANGS = ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk'];
 const MIN = 60_000, HOUR = 60 * MIN;
 const KEY = 'amclean.intent';
-const WHEN = { urgent: true, ymd: '2027-01-03', h: 10, n: 3 };
+const WHEN = { urgent: true, ymd: '2027-01-03', h: 10, n: 3, picked: true };
 const rest = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
 /** The app started anew: a memory of its own (lib/guestIntent is this process's), on the phone it was. */
@@ -409,7 +409,7 @@ test('either way the order is kept first, and the window and the profile are out
   for (const [path, words] of [['/register', 'onSignUp'], ['/login', 'onLogin']]) {
     const did = [];
     const env = {
-      guestAsk: { kind: 'book', cleanerId: 'c1' }, whenOn: true, whenPick: { urgent: true, ymd: WHEN.ymd }, whenHour: 10, whenLen: 3, search: ' חיפה ', router: {}, GuestAskOverlay: 'GuestAskOverlay',
+      guestAsk: { kind: 'book', cleanerId: 'c1' }, whenOn: true, whenPick: { urgent: true, ymd: WHEN.ymd }, whenHour: 10, whenLen: 3, whenLenPicked: 3, search: ' חיפה ', router: {}, GuestAskOverlay: 'GuestAskOverlay',
       saveIntent: (x) => did.push(x), setGuestAsk: (x) => did.push(['ask', x]), setProfile: (x) => did.push(['profile', x]), pushAfterSheet: (_r, p) => did.push(p),
     };
     const win = screenPart(cut(home, 'const toAccount = (path', 'onClose={() => setGuestAsk(null)} />;', 'the two ways'), 'guestAskWindow', env);

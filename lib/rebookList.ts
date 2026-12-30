@@ -7,6 +7,7 @@
  */
 import { addressGap, addressParts, addressWhole, type AddressParts } from './addressLine';
 import { bookingOrigin } from './bookingOrigin';
+import { townNamed } from './cityNames';
 import { repeatAddress } from './orderMemory';
 import { seriesIdOf } from './recurringSeries';
 import { sameTown } from './townName';
@@ -132,6 +133,8 @@ type SavedRow = { address: string; street: string; city: string; floor: string; 
 export function rowParts(a: SavedRow, known: Record<string, unknown>): AddressParts {
   if (a.city) return { street: a.street, city: a.city, floor: a.floor, apt: a.apt, isPrivate: a.isPrivate };
   const p = addressParts(a.address || a.street, known);
+  // "רמת גן" alone is a town, not a street (the website's savedAsParts).
+  if (!p.city && townNamed(p.street)) { p.city = p.street; p.street = ''; }
   return { ...p, floor: p.floor || a.floor, apt: p.apt || a.apt, isPrivate: p.isPrivate || (a.isPrivate && !p.floor && !p.apt) };
 }
 

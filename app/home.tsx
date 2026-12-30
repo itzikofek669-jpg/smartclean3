@@ -95,7 +95,7 @@ import { isDemoId } from '../lib/chatName';
 import { suggestAddresses } from '../lib/addressSuggest';
 import { confirmLangChange } from '../lib/confirmLang';
 import { endJob } from '../lib/endJob';
-import { cityNamesFor } from '../lib/cityNames';
+import { cityNamesFor, townNamed } from '../lib/cityNames';
 import { townShown } from '../lib/townName';
 
 /**
@@ -2941,8 +2941,15 @@ const bookedTypes = (b: any): string[] => (Array.isArray(b?.serviceTypes) && b.s
   ? b.serviceTypes : String(b?.serviceType || '').split(' + ').filter(Boolean));
 const NO_ROWS: OrderAddress[] = [];
 const NO_ADDRESS: AddressParts = { street: '', city: '', floor: '', apt: '', isPrivate: false };
-/** A saved address as the booking form's fields. An old one is one line, kept whole in the street; whether it is a house, the line says itself (30.12.2026). */
-const fieldsOf = (a: OrderAddress): AddressParts => ({ street: a.street || a.address || '', city: a.city || '', floor: a.floor || '', apt: a.apt || '', isPrivate: rowParts(a, CITY_COORDS).isPrivate });
+/**
+ * A saved address as the booking form's fields. An old one is one line, kept whole in the street; whether it is a house, the line says itself (30.12.2026).
+ * A town alone is no street, and no home yet that could be a house: its own field, as on the website.
+ */
+const fieldsOf = (a: OrderAddress): AddressParts => {
+  const line = a.street || a.address || '';
+  const town = (!a.city || a.city === line) && townNamed(line) ? line : '';
+  return { street: town ? '' : line, city: a.city || town, floor: a.floor || '', apt: a.apt || '', isPrivate: !town && rowParts(a, CITY_COORDS).isPrivate };
+};
 
 function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData, presetSlot, addresses }: any) {
   const { t, lang, isRTL }  = useLanguage();
@@ -5509,7 +5516,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // Read once from outside React (lib/guestIntent), and the day it names put back.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (it.q) { setSearch(it.q); setShowSearchSugg(false); }
-    if (it.when?.urgent) { setWhenPick({ urgent: true, ymd: it.when.ymd }); setWhenHour(it.when.h); setWhenLen(it.when.n); }
+    // A length he did not press is his home's now, not what the visitor's card stood on.
+    if (it.when?.urgent) { setWhenPick({ urgent: true, ymd: it.when.ymd }); setWhenHour(it.when.h); setWhenLen(it.when.picked ? it.when.n : null); }
     setResume(it);
   }, [visitor, myRole, cleanersLoaded, screenCovered]);
   useEffect(() => {
@@ -9429,14 +9437,15 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const drawerRoom = openRow >= 0 && openRow >= Math.ceil(filtered.length / cols) - 2 ? drawerH + CARD_GAP : 0;
   const tw = t as any;
   // "הזמן" while a day is chosen: the booking form on that day, hour and length.
-  const bookAtChosen = (cl: any) => {
+  // `shown`: how long the card said she is free for.
+  const bookAtChosen = (cl: any, shown: number = whenLen) => {
     if (!whenPick) { setBooking(cl); return; }
     setPrebookData(null);
     // No length was picked on the card: the hours of the kinds her form opens on, when she is
     // free for all of them. By his last order, windows, a regular cleaning of four rooms was
     // booked for two hours (30.12.2026).
     const own = datePickStart({ lo: whenHour, hi: whenHour }, formHours(undefined, homeRooms, formServices(undefined, lastKinds, Array.isArray(cl?.types) ? cl.types : []))).n;
-    const n = whenLenPicked ?? (whenFreeVerdict(cl, own) ? own : whenLen);
+    const n = whenLenPicked ?? (whenFreeVerdict(cl, own) ? own : shown);
     setBookingPreset({ date: whenPick.ymd, s: whenHour * 60, e: (whenHour + n) * 60, exact: true });
     setBooking(cl);
   };
@@ -9451,7 +9460,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       kind: guestAsk.kind, cleanerId: guestAsk.cleanerId,
       // A calendar day travels with the ask; today / tomorrow is read off the card.
       when: guestAsk.when !== undefined ? guestAsk.when
-        : whenOn && whenPick ? { urgent: whenPick.urgent, ymd: whenPick.ymd, h: whenHour, n: whenLen } : null,
+        : whenOn && whenPick ? { urgent: whenPick.urgent, ymd: whenPick.ymd, h: whenHour, n: whenLen, ...(whenLenPicked ? { picked: true } : {}) } : null,
       q: search.trim() || undefined,
     });
     setGuestAsk(null);
@@ -9466,18 +9475,21 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const actOnIntent = (it: GuestIntent) => {
     const find = (id: string) => ALL_CLEANERS.find((c: any) => c.id === id || c.uid === id) ?? null;
     const inList = (id: string) => filtered.find((x: any) => x.id === id) ?? null;
+    // The visitor's list could not know his home: free for as long as he was shown her, and not
+    // for the hours of all his rooms, she is still his to book, for that long (30.12.2026).
+    const shown = it.when?.n ?? whenLen;
     // Where it leads (lib/guestIntent, tested); here it is only carried out.
     const step = resumeAction(it, {
       bookable: whenOn && !!whenPick && !whenLate,
       urgentCard: whenOn && !!whenPick?.urgent,
       inList: (id) => !!inList(id),
-      freeThen: (id) => { const c = find(id); return !!c && !!whenFreeVerdict(c); },
+      freeThen: (id) => { const c = find(id); return !!c && !!(whenFreeVerdict(c) || whenFreeVerdict(c, shown)); },
       boardRange: (ymd) => whenRangeOf({ urgent: false, ymd }),
     });
     switch (step.act) {
       case 'bookAt': {
         const c = inList(step.cleanerId) ?? find(step.cleanerId);
-        if (c) bookAtChosen(c);
+        if (c) bookAtChosen(c, whenFreeVerdict(c) ? whenLen : shown);
         return;
       }
       case 'taken':

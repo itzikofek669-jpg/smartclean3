@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  FIRST_ORDER_PRICE, FIRST_ORDER_SERVICE, ORDER_PRICES, addressesForOrder, changedInEdit, changesHome, formPrice, formServices, homeForOrder, houseAt,
+  FIRST_ORDER_PRICE, FIRST_ORDER_SERVICE, ORDER_PRICES, addressesForOrder, addressesToKeep, changedInEdit, changesHome, formPrice, formServices, homeForOrder, houseAt,
   orderAddressOf, orderHouseAt, orderPriceOf, orderServicesOf, orderToKeep, priceChips, repeatAddress, repeatServices, repeatStart, sameHourNext, homeIsHouse, homeLineOf, houseSaidIn,
 } from '../.tsbuild/orderMemory.mjs';
 import { ROOMS_SERVICE } from '../.tsbuild/rooms.mjs';
@@ -48,6 +48,22 @@ test('an order form opens on the last address ordered to, while it is still save
   // Whatever an account wrote there.
   assert.deepEqual(order('', [{ address: 7 }, { address: 'א', lastUsed: 5 }]).length, 2);
   assert.deepEqual(addressesForOrder([], 'א'), []);
+});
+
+test('more addresses than places: the last of the list goes, never the primary, the one ordered to last or the one being saved', () => {
+  const rows = (primary) => ['א', 'ב', 'ג', 'ד', 'ה', 'ו'].map((address) => ({ address, isPrimary: address === primary }));
+  const left = (primary, keep = [], places = 5) => addressesToKeep(rows(primary), keep, places).map((a) => a.address).join('');
+  assert.equal(left('א'), 'אבגדה');
+  assert.equal(left('ו'), 'אבגדו');
+  assert.equal(left('א', ['ו']), 'אבגדו');
+  assert.equal(left('ו', ['ה', 'ד']), 'אבדהו');
+  assert.equal(left('ו', ['ה', 'ד'], 3), 'דהו');
+  assert.equal(left('א', ['', 'מקום אחר']), 'אבגדה', 'nothing remembered, or of an address that is not here');
+  // There is room: as it is, and a list of its own.
+  const five = rows('ה').slice(0, 5);
+  assert.deepEqual(addressesToKeep(five, [], 5), five);
+  assert.notEqual(addressesToKeep(five, [], 5), five);
+  assert.deepEqual(addressesToKeep([], ['א'], 5), []);
 });
 
 test('a new home, or another primary one, takes the remembered address off; nothing else does', () => {

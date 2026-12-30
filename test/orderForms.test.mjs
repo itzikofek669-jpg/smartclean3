@@ -27,7 +27,7 @@ const form = (name, before, told) => {
   return src.replace(before, () => `stands({ ${told} });\n${before}`);
 };
 const SRC = [
-  to('const MAX_BOOKING_HOUR = ', '\n'), to('const BOARD_FIRST_HOUR = ', '\n'), to('const ymdOf = ', '\n'), to('const dateOfYmd = ', '\n'), to('const bookedTypes = ', ';\n'), to('const NO_ROWS', '.isPrivate });\n'),
+  to('const MAX_BOOKING_HOUR = ', '\n'), to('const BOARD_FIRST_HOUR = ', '\n'), to('const ymdOf = ', '\n'), to('const dateOfYmd = ', '\n'), to('const bookedTypes = ', ';\n'), to('const NO_ROWS', '\n};\n'),
   form('PostJobModal', '  const fieldLabel = {', 'types, rooms, hours, price: budget, address: city, house: isPrivate, day: dateStr, hour, notes, photos: photos.length, valid'),
   form('BookingModal', '  if (!cleaner) return null;', 'types: serviceTypes, rooms, hours, address: [addrStreet, addrCity, addrFloor, addrApt], house: addrPrivate, edit: addrEditMode, short: addrShort, payment, hour: startHour, day: ymd(bookingDate), gone: goneSince'),
   'return { PostJobModal, BookingModal };',
@@ -404,6 +404,27 @@ test('one provider: an address with a part missing opens its fields and the note
   const none = await opened('BookingModal', client({}, []));
   assert.deepEqual(some(none, 'address', 'edit', 'short'), [['', '', '', ''], true, false]);
   none.leave();
+});
+
+test('one provider: none saved, and a profile with only a town: the town stands in its own field, and the form says what is missing, as on the website', async () => {
+  // It opened on nothing at all, and the town was typed again at every order (30.12.2026).
+  // "Private house" is said of a home, and a town alone is none yet.
+  for (const own of [{ city: 'רמת גן' }, { address: 'רמת גן' }, { city: 'רמת גן', isPrivateHouse: true }]) {
+    const rig = await opened('BookingModal', client({}, [], own));
+    assert.deepEqual(some(rig, 'address', 'house', 'edit', 'short'), [['', 'רמת גן', '', ''], false, true, true], JSON.stringify(own));
+    // The street alone is left to type.
+    await rig.pick('AddressAutocomplete', 'onChange', 'הדקל 3, רמת גן');
+    assert.deepEqual(rig.stands.address, ['הדקל 3', 'רמת גן', '', '']);
+    rig.leave();
+  }
+  // Booked again with no address of its own: nothing better is known than the town, and it is no street.
+  const again = await opened('BookingModal', client({}, [], { city: 'רמת גן' }), { prebookData: { id: 'b', cleanerId: 'p1', serviceTypes: [REGULAR], address: '' } });
+  assert.deepEqual(some(again, 'address', 'short'), [['', 'רמת גן', '', ''], true]);
+  again.leave();
+  // One that is saved comes before it.
+  const saved = await opened('BookingModal', client({}, [HOME], { city: 'רמת גן' }));
+  assert.deepEqual(saved.stands.address, ['הרצל 5', 'חיפה', '2', '7']);
+  saved.leave();
 });
 
 // ── Book again ───────────────────────────────────────────────────────────────

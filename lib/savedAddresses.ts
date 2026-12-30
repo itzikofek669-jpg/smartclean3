@@ -22,7 +22,7 @@ import { deleteField, doc, getDoc, writeBatch } from 'firebase/firestore';
 import * as SecureStore from 'expo-secure-store';
 import { auth, db } from './firebase';
 import { logError } from './logError';
-import { addressesForOrder, homeForOrder, homeIsHouse, homeLineOf, orderAddressOf, orderHouseAt, type OrderMemory } from './orderMemory';
+import { addressesForOrder, addressesToKeep, homeIsHouse, homeLineOf, orderAddressOf, orderHouseAt, type OrderMemory } from './orderMemory';
 import { forgetOrderAddress, privateProfileRef } from './privateProfile';
 import { reconcile } from './profileFields';
 import { within } from './within';
@@ -119,7 +119,7 @@ async function readStrict(uid: string): Promise<SavedAddress[]> {
   return (await readWithLast(uid)).list;
 }
 
-/** `all`: before the list is cut to its places. */
+/** `all`: before the list is cut to its places (lib/orderMemory addressesToKeep). */
 export interface AddressRead { list: SavedAddress[]; all: SavedAddress[]; last: OrderMemory; home: { line: string; house: boolean } }
 const NO_HOME = { line: '', house: false };
 
@@ -139,7 +139,7 @@ async function readWithLast(uid: string): Promise<AddressRead> {
   // Of both halves together, as the website reads his profile: the line is in the private
   // one and "private house" in the public, and one half alone never had them both (30.12.2026).
   const own = { ...pub, ...priv };
-  const home = { line: homeForOrder({ address: homeLineOf(own) }), house: homeIsHouse(own) };
+  const home = { line: homeLineOf(own), house: homeIsHouse(own) };
   // Merged, not one or the other: an older build may have saved an address
   // to the public copy since the move, and persist() below deletes it.
   const data = {
@@ -161,17 +161,19 @@ async function readWithLast(uid: string): Promise<AddressRead> {
     // A stable id from the address itself: delete and "set as primary" look
     // an entry up by id after reading the list again, and an id made new on
     // every read matched nothing (review 22.11.2026).
-    const all = [...list, ...extra.map((a, i) => normalise({ address: a, id: `flat_${a}` }, i))];
-    return { last, home, all: withOnePrimary(all), list: withOnePrimary(all.slice(0, MAX_ADDRESSES)) };
+    // What is written back is the list: cut from its end, a change of any kind on it lost
+    // the address he had just ordered to on the website (30.12.2026).
+    const all = withOnePrimary([...list, ...extra.map((a, i) => normalise({ address: a, id: `flat_${a}` }, i))]);
+    return { last, home, all, list: addressesToKeep(all, [orderAddressOf(last)], MAX_ADDRESSES) };
   }
 
   // Nothing structured yet. The web has been writing plain strings to
   // `addresses` for a while, and the device may still hold a list.
   const flat: string[] = Array.isArray(data?.addresses) ? data.addresses : [];
   const merged = [...(await readLegacyLocal(uid)), ...flat.map(normalise)];
-  const deduped = withOnePrimary(
-    merged.filter((a, i, all) => a.address && all.findIndex(b => b.address === a.address) === i)
-          .slice(0, MAX_ADDRESSES),
+  const deduped = addressesToKeep(
+    withOnePrimary(merged.filter((a, i, all) => a.address && all.findIndex(b => b.address === a.address) === i)),
+    [orderAddressOf(last)], MAX_ADDRESSES,
   );
   if (deduped.length) await persist(uid, deduped);
   return { last, home, all: deduped, list: deduped };
@@ -196,6 +198,7 @@ export type OrderAddress = SavedAddress & { house?: boolean };
  *
  * With none saved yet, his home from the profile, as on the website: whoever signed up
  * there and orders here opened on an empty address. Shown only; it is saved with the order.
+ * A profile with a town and no street gives the town: the rest is left to type (30.12.2026).
  * And his home is a house where the profile says so, as there.
  *
  * Put in order first and cut to its places after, as there: the website adds what he
@@ -249,6 +252,10 @@ async function persist(uid: string, list: SavedAddress[], also: Record<string, u
   await within(SAVE_WAIT_MS, batch.commit());
 }
 
+/** The list as it is written with `saved` in it: the oldest makes room, never that one, the primary or the one ordered to last. */
+const toKeep = (rows: SavedAddress[], last: OrderMemory, saved: string): SavedAddress[] => (
+  addressesToKeep(withOnePrimary(rows), [orderAddressOf(last), saved.trim()], MAX_ADDRESSES));
+
 /**
  * Add or update an address, most-recently-used first. Like every change below,
  * says whether it was saved: a screen where it was asked for by hand tells the
@@ -260,20 +267,20 @@ export async function upsertStructuredAddress(
   const uid = auth.currentUser?.uid;
   if (!uid || !fields.address.trim()) return false;
   try {
-    const list = await readStrict(uid);
-    const existing = list.find(a => a.address === fields.address);
+    const { all, last } = await readWithLast(uid);
+    const existing = all.find(a => a.address === fields.address);
     let next: SavedAddress[];
     if (existing) {
-      next = list.map(a => (a.id === existing.id
+      next = all.map(a => (a.id === existing.id
         ? { ...a, ...fields, lastUsed: new Date().toISOString() }
         : a));
     } else {
       next = [
-        { ...fields, id: Date.now().toString(), isPrimary: list.length === 0, lastUsed: new Date().toISOString() },
-        ...list,
-      ].slice(0, MAX_ADDRESSES);
+        { ...fields, id: Date.now().toString(), isPrimary: all.length === 0, lastUsed: new Date().toISOString() },
+        ...all,
+      ];
     }
-    await persist(uid, withOnePrimary(next));
+    await persist(uid, toKeep(next, last, fields.address));
     return true;
   } catch (err) {
     logError('savedAddresses:upsert', err);
@@ -286,16 +293,17 @@ export async function upsertAddress(address: string): Promise<boolean> {
   const uid = auth.currentUser?.uid;
   if (!uid || !address.trim()) return false;
   try {
-    const list = await readStrict(uid);
-    const existing = list.find(a => a.address === address);
+    // Of all there are: one the list has no place for has its parts as well.
+    const { all, last } = await readWithLast(uid);
+    const existing = all.find(a => a.address === address);
     if (existing) {
       // Only the string to go by, for an address already saved with its parts:
       // keep them and mark it used. Merging the blanks below over it wiped its
       // city, street, floor, flat and house-or-flat on every job she posted,
       // and the next form read a house as a flat (review 25.11.2026).
-      await persist(uid, withOnePrimary(list.map(a => (a.id === existing.id
+      await persist(uid, toKeep(all.map(a => (a.id === existing.id
         ? { ...a, lastUsed: new Date().toISOString() }
-        : a))));
+        : a)), last, address));
       return true;
     }
   } catch (err) {

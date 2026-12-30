@@ -34,8 +34,13 @@ export interface IntentStore {
 
 export type IntentKind = 'book' | 'urgent' | 'post' | 'chat';
 
-/** The "when" card's choice: today/tomorrow (`urgent`) or a calendar day, its start hour and length. */
-export interface IntentWhen { urgent: boolean; ymd: string; h: number; n: number }
+/**
+ * The "when" card's choice: today/tomorrow (`urgent`) or a calendar day, its start hour and
+ * length. `picked`: he pressed the length himself. Without it `n` is only what the card showed
+ * a visitor, whose home nobody knew: it came back as if pressed, and a client of four rooms
+ * was asked for two hours (30.12.2026). An order kept before that has no such word: not pressed.
+ */
+export interface IntentWhen { urgent: boolean; ymd: string; h: number; n: number; picked?: true }
 
 export interface GuestIntent {
   v: 1;
@@ -84,7 +89,7 @@ function shape(raw: unknown): GuestIntent | null {
     const n = Number(w.n);
     if (typeof w.ymd === 'string' && YMD.test(w.ymd) && Number.isInteger(h) && h >= 0 && h <= 23
       && Number.isInteger(n) && n >= 1 && n <= 12) {
-      when = { urgent: w.urgent === true, ymd: w.ymd, h, n };
+      when = { urgent: w.urgent === true, ymd: w.ymd, h, n, ...(w.picked === true ? { picked: true } : {}) };
     }
   }
   const out: GuestIntent = { v: 1, kind: o.kind as IntentKind, when, at };

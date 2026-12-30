@@ -64,7 +64,7 @@ test('none saved yet: the forms open on his home from the profile, as on the web
   const [a, ...more] = await of({ address: 'סוקולוב 9, רמת גן, קומה 2, דירה 5', isPrivate: false });
   assert.deepEqual([a.address, a.street, a.house, more.length], ['סוקולוב 9, רמת גן, קומה 2, דירה 5', 'סוקולוב 9, רמת גן, קומה 2, דירה 5', undefined, 0]);
   assert.deepEqual((await of({ address: 'סוקולוב 9, רמת גן', isPrivateHouse: true })).map((x) => [x.house, x.isPrivate]), [[true, true]]);
-  assert.deepEqual(await of({ address: 'רמת גן' }), [], 'a town alone is no address');
+  assert.deepEqual([...await of({ address: 'רמת גן' }), ...await of({ city: 'רמת גן' })].map((x) => x.address), ['רמת גן', 'רמת גן'], 'a town alone too: the street is left to type');
   assert.deepEqual(await of({}), []);
   assert.deepEqual(lines(await of({ address: 'סוקולוב 9, רמת גן' }, [row('b', 'ביאליק 2, חולון')])), ['ביאליק 2, חולון']);
   // In every field a profile keeps it in: the older sign-ups wrote the whole line as the city, or its parts.
@@ -163,5 +163,42 @@ test('five of his own saved, and the last order at a sixth address: the form ope
   const it = phone(home({ savedAddresses: five, addresses: ['סוקולוב 9, רמת גן', ...five.map((r) => r.address)], orderAddress: 'סוקולוב 9, רמת גן' }));
   const got = lines(await it.getOrderAddresses());
   assert.deepEqual([got[0], got.length], ['סוקולוב 9, רמת גן', 5]);
-  assert.deepEqual(lines(await it.getSavedAddresses()), five.map((r) => r.address), 'the profile\'s own list is as it was');
+  // His own list, which every change of it writes back whole: that one is not the one left out.
+  const mine = [...five.slice(0, 4).map((r) => r.address), 'סוקולוב 9, רמת גן'];
+  assert.deepEqual(lines(await it.getSavedAddresses()), mine);
+  assert.equal(await it.placeSavedAddresses([{ address: five[1].address, lat: 32.8, lng: 35 }]), true);
+  assert.deepEqual(lines(it.docs[priv('c1')].savedAddresses), mine);
+});
+
+test('five saved and a new one: the primary and the one ordered to last are never the one that goes', async () => {
+  // The last on the list went, whichever it was (30.12.2026).
+  const streets = ['א 1, חיפה', 'ב 2, חיפה', 'ג 3, חיפה', 'ד 4, חיפה', 'ה 5, חיפה'];
+  const NEW = 'סוקולוב 9, רמת גן';
+  /** `primary`: which of the five; `last`: where he ordered last. What is left, and which of it is the primary. */
+  const after = async (primary, last, add = (it) => it.upsertStructuredAddress({ address: NEW, city: 'רמת גן', street: 'סוקולוב 9', floor: '2', apt: '7', isPrivate: false }), addresses = []) => {
+    const it = phone(home({ savedAddresses: streets.map((a, i) => row(`r${i}`, a, i === primary)), addresses, ...(last ? { orderAddress: last } : {}) }));
+    assert.equal(await add(it), true);
+    const left = it.docs[priv('c1')].savedAddresses;
+    assert.deepEqual(it.docs[priv('c1')].addresses, lines(left), 'and the website\'s list with it');
+    return [lines(left).map((a) => a[0]).join(''), left.filter((a) => a.isPrimary).map((a) => a.address[0]).join('')];
+  };
+  assert.deepEqual(await after(0, ''), ['סאבגד', 'א'], 'as before: the last of the list');
+  assert.deepEqual(await after(4, ''), ['סאבגה', 'ה']);
+  assert.deepEqual(await after(0, streets[4]), ['סאבגה', 'א']);
+  assert.deepEqual(await after(4, streets[3]), ['סאבדה', 'ה']);
+  assert.deepEqual(await after(4, NEW), ['סאבגה', 'ה'], 'the order that it was typed in is known already');
+  // From the one line of the other forms and of the profile, too.
+  assert.deepEqual(await after(4, streets[3], (it) => it.upsertAddress(NEW)), ['סאבדה', 'ה']);
+  // A sixth from the website, where he ordered last.
+  assert.deepEqual(await after(4, 'ו 6, חיפה', undefined, ['ו 6, חיפה', ...streets]), ['סאבהו', 'ה']);
+  // …and that very one again, from here: it is he who says it now, whatever was ordered to since.
+  assert.deepEqual(await after(4, streets[3], (it) => it.upsertAddress('ו 6, חיפה'), ['ו 6, חיפה', ...streets]), ['אבדהו', 'ה']);
+  // One that has no place on the list is saved all the same: ordered to again, it keeps its floor and its flat.
+  const flat = { ...row('r4', streets[4]), street: 'ה 5', city: 'חיפה', floor: '3', apt: '8' };
+  const it = phone(home({ savedAddresses: [...streets.slice(0, 4).map((a, i) => row(`r${i}`, a, i === 0)), flat], addresses: ['ו 6, חיפה'], orderAddress: 'ו 6, חיפה' }));
+  assert.ok(!lines(await it.getSavedAddresses()).includes(streets[4]));
+  assert.equal(await it.upsertAddress(streets[4]), true);
+  const { lastUsed: _l, ...again } = it.docs[priv('c1')].savedAddresses.find((a) => a.address === streets[4]);
+  const { lastUsed: _w, ...was } = flat;
+  assert.deepEqual(again, was);
 });

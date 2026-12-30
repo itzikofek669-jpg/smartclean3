@@ -60,6 +60,20 @@ export function addressesForOrder<T extends string | SavedRow>(saved: readonly T
 }
 
 /**
+ * …and as they are kept: `places` of them, in the order they stand in. The last of the list
+ * makes room for a new one, but never the primary, nor one of `keep`: the one he ordered to
+ * last, and the one being saved. With five saved, a sixth took the place of whichever stood
+ * last, and with it his primary was gone (30.12.2026).
+ */
+export function addressesToKeep<T extends SavedRow>(saved: readonly T[], keep: readonly string[], places: number): T[] {
+  const over = saved.length - places;
+  if (over <= 0) return [...saved];
+  const kept = keep.filter(Boolean);
+  const gone = new Set(saved.filter((a) => a.isPrimary !== true && !kept.includes(text(a.address))).slice(-over));
+  return saved.filter((a) => !gone.has(a));
+}
+
+/**
  * House or flat, as he said it when he ordered to this very address; undefined when
  * he did not. The form for another date asks it, and its address is one line that
  * says neither: at the next order it was asked again, and stood on "house".

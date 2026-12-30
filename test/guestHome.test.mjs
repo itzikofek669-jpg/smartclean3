@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { visitorHeaderText } from '../.tsbuild/visitorHeader.mjs';
 import {
-  saveIntent, takeIntent, hasIntent, clearIntent, INTENT_KEY, INTENT_MAX_AGE_MS, resumeGate, resumeAction,
+  saveIntent, takeIntent, hasIntent, clearIntent, memoryStore, INTENT_KEY, INTENT_MAX_AGE_MS, resumeGate, resumeAction,
 } from '../.tsbuild/guestIntent.mjs';
 import {
   PROD_NOTIFY_URL, PublicError, hostOf, publicBase, toAppCleaner, parseProviders, parseFree,
@@ -27,6 +27,9 @@ import { addressText } from '../.tsbuild/addressText.mjs';
 import * as retention from '../.tsbuild/retention.mjs';
 import * as providerPrice from '../.tsbuild/providerPrice.mjs';
 import * as traits from '../.tsbuild/cleanerTraits.mjs';
+import { datePickStart } from '../.tsbuild/whenDatePick.mjs';
+import { formHours } from '../.tsbuild/rooms.mjs';
+import { formServices } from '../.tsbuild/orderMemory.mjs';
 import { trNow } from '../.tsbuild/trNow.mjs';
 import { cut } from './miniReact.mjs';
 import { loadLib, mount, parts, screenPart, windowParts, wordsOf } from './drawn.mjs';
@@ -92,6 +95,11 @@ test('intent: only what makes sense is kept', () => {
   }
   saveIntent({ kind: 'post', when: { urgent: 'yes', ymd: '2026-12-30', h: 6, n: 12 } }, st, T0);
   assert.deepEqual(takeIntent(INTENT_MAX_AGE_MS, st, T0).when, { urgent: false, ymd: '2026-12-30', h: 6, n: 12 }, 'urgent only when true');
+  // "He pressed the length": only said outright.
+  for (const [picked, back] of [[true, { ...WHEN, picked: true }], [false, WHEN], ['yes', WHEN], [undefined, WHEN]]) {
+    saveIntent({ kind: 'urgent', when: { ...WHEN, picked } }, st, T0);
+    assert.deepEqual(takeIntent(INTENT_MAX_AGE_MS, st, T0).when, back, String(picked));
+  }
   // The search, trimmed and cut to 120.
   saveIntent({ kind: 'urgent', when: null, q: `  ${'ש'.repeat(200)}  ` }, st, T0);
   assert.equal(takeIntent(INTENT_MAX_AGE_MS, st, T0).q, 'ש'.repeat(120));
@@ -179,6 +187,53 @@ test('resume: the urgent form on the card\'s day when the order was for it; the 
   assert.deepEqual(resumeAction({ ...URG, when: null }, view()), { act: 'urgent', preset: false });
   assert.deepEqual(resumeAction({ ...URG, when: { ...URG.when, urgent: false } }, view()), { act: 'urgent', preset: false });
   assert.deepEqual(resumeAction({ v: 1, kind: 'chat', cleanerId: 'c9', when: null, at: T0 }, view({ bookable: false })), { act: 'chat', cleanerId: 'c9' });
+});
+
+test('resume: the length a visitor saw on the card and did not press is not his; one he pressed is', () => {
+  // A client of four rooms who came as a visitor. The card stood on two hours by itself, and they
+  // came back from the sign-in as if he had pressed them: four rooms, two hours (30.12.2026).
+  const REGULAR = 'ניקיון רגיל', home = read('app/home.tsx');
+  const src = [
+    cut(home, 'const toAccount = (', '\n  };\n', 'the way to the sign-in'), `const comesBack = () => {\n${cut(home, '    const it = takeIntent();\n', '    setResume(it);\n', 'what comes back')}};`,
+    cut(home, '  const whenFreeVerdict = (', '\n  };\n', 'free then'), cut(home, '  const bookAtChosen = (', '\n  };\n', 'the booking form'), cut(home, '  const actOnIntent = (', '\n  };\n', 'the order itself'),
+  ].join('\n');
+  /** `length`: pressed on the card. `old`: the order was kept by the build before this one. `busy`: hers, on that day. */
+  const order = (kind, { length = null, old = false, busy = [] } = {}) => {
+    clearIntent();
+    const card = { pick: { urgent: true, ymd: '2027-01-05' }, hour: 10, length };
+    const out = { urgent: { current: null } };
+    const her = { id: 'c1', available: true, availabilitySet: false, types: [REGULAR], busySlots: busy.map(([s, e]) => ({ date: '2027-01-05', s: s * 60, e: e * 60 })) };
+    /** The home screen's own lines, on the card as it stands. */
+    const screen = (visitor) => {
+      const homeRooms = visitor ? null : '4', whenLen = formHours(card.length, homeRooms, visitor ? [] : [REGULAR]);
+      const env = {
+        ...traits, saveIntent, takeIntent, resumeAction, datePickStart, formHours, formServices, visitor, homeRooms, lastKinds: [REGULAR], ALL_CLEANERS: [her], router: {}, search: '', t: {}, SHEET_EXIT_MS: 0, Alert: {},
+        guestAsk: { kind, cleanerId: kind === 'book' ? 'c1' : undefined }, setGuestAsk() {}, setProfile() {}, pushAfterSheet() {}, setSearch() {}, setShowSearchSugg() {}, whenOn: true, whenLate: false, whenTodayYmd: '2027-01-04', whenRangeOf: () => null,
+        whenPick: card.pick, whenHour: card.hour, whenLenPicked: card.length, whenLen, whenDay: new Date(2027, 0, 5), whenS0: card.hour * 60, setWhenPick: (x) => { card.pick = x; }, setWhenHour: (x) => { card.hour = x; }, setWhenLen: (x) => { card.length = x; }, setResume: (x) => { out.it = x; },
+        setPrebookData() {}, setBooking: (x) => { out.booking = x.id; }, setBookingPreset: (x) => { out.hours = (x.e - x.s) / 60; }, showToast: (m) => { out.said = m; }, urgentPresetRef: out.urgent,
+        // The hours of the urgent form, as its opening sets them.
+        setUrgentOpen: () => { out.hours = formHours(out.urgent.current.n, '4', [REGULAR]); },
+      };
+      env.filtered = [];
+      const own = screenPart(src, '{ toAccount, comesBack, whenFreeVerdict, actOnIntent }', env);
+      if (!visitor && own.whenFreeVerdict(her)) env.filtered = [her];
+      return own;
+    };
+    screen(true).toAccount('/login');
+    if (old) { const o = JSON.parse(memoryStore.getItem(INTENT_KEY)); o.when = { urgent: o.when.urgent, ymd: o.when.ymd, h: o.when.h, n: o.when.n }; memoryStore.setItem(INTENT_KEY, JSON.stringify(o)); }
+    card.length = null;   // the signed-in home is a screen of its own
+    screen(false).comesBack();
+    screen(false).actOnIntent(out.it);
+    return out.said ?? out.hours;
+  };
+  for (const kind of ['urgent', 'book']) {
+    assert.equal(order(kind), 4, `${kind}: not pressed, his own four rooms`);
+    assert.equal(order(kind, { length: 3 }), 3, `${kind}: pressed`);
+    assert.equal(order(kind, { length: 3, old: true }), 4, `${kind}: kept with no word of it, not pressed`);
+  }
+  // Free for what the card said and not for all of his home's: her form, for as long as he was shown her.
+  assert.equal(order('book', { busy: [[12.5, 16]] }), 2);
+  assert.match(String(order('book', { busy: [[11, 16]] })), /כבר לא פנוי/);
 });
 
 // ── 2. The providers, public fields only ────────────────────────────────────
