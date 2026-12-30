@@ -93,7 +93,7 @@
     "lib/jobPhotoRoom.ts",
     "lib/adminBlock.ts",
     "lib/reportKinds.ts",
-    "lib/chatPhoto.ts", "lib/chatBlock.ts",
+    "lib/chatPhoto.ts", "lib/chatBlock.ts", "lib/typing.ts",
     "lib/alertQueue.ts",
     "lib/statusPill.ts",
     "lib/bitLine.ts",

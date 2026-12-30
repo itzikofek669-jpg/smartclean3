@@ -57,6 +57,8 @@ import { useBlocked } from '../lib/useBlocked';
 import { BlockedStrip } from '../lib/BlockedStrip';
 import { useChatMessages } from '../lib/useChatMessages';
 import { useVoicePlayer } from '../lib/useVoicePlayer';
+import { useTyping } from '../lib/useTyping';
+import { typingWord } from '../lib/typing';
 import { listWatch, type ListLoad } from '../lib/listLoad';
 import { changeBooking, toStatus } from '../lib/bookingChange';
 import { notSavedText } from '../lib/statusChange';
@@ -80,7 +82,13 @@ import { TEXT } from '../lib/textColors';
 function createCS(c: AppColors) {
   return StyleSheet.create({
     header:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.blueDark, padding: 16 },
-    headerTitle: { fontSize: 16, fontWeight: '800', color: c.white },
+    headerTitle: { fontSize: 16, fontWeight: '800', color: c.white, textAlign: 'center' },
+    // "Typing…" under the name (lib/typing). Its line is always there, with as much
+    // over the name, and both use the header's own padding: the name stands in the
+    // middle as it did, and nothing moves when the word comes and goes, with large
+    // text and a name of two lines as well. 24 is the line at the most it grows.
+    headerWho:   { flex: 1, alignItems: 'center', marginHorizontal: 8, marginVertical: -16, paddingTop: 24 },
+    typing:      { height: 24, fontSize: 13, lineHeight: 20, fontWeight: '700', color: c.white, textAlign: 'center' },
     bubble:      { maxWidth: '80%', padding: 12, borderRadius: 16 },
     bubbleMe:    { backgroundColor: c.white, borderWidth: 1, borderColor: c.blueBorder },
     bubbleOther: { backgroundColor: c.blue },
@@ -126,7 +134,7 @@ function createS(c: AppColors) {
 const dmy = (d: unknown) => String(d || '').split('-').reverse().join('/') || '—';
 
 function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose, onDecided }: any) {
-  const { t, flipSide, isRTL } = useLanguage();
+  const { t, lang, flipSide, isRTL } = useLanguage();
   const C = useAppColors();
   const cs = createCS(C);
   // Blocked: the thread is read, and the strip stands where one writes.
@@ -149,6 +157,13 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
   const [deleting, setDeleting]       = useState(false);
   const { playingId, play }           = useVoicePlayer(visible ? chatId : '');
   const block                         = useChatBlock(otherUid);
+  // "Typing…" under the name, and this side's own told to them (30.12.2026).
+  const keys = useTyping(visible ? chatId : '', otherUid, {
+    open: !blocked && !gone && block === 'none' && !isDemoId(otherUid),
+    begun: messages.some(m => !m.pending),
+    // Not loaded yet, or not at all: what comes later was here before it opened.
+    theirs: load !== 'ready' && !messages.length ? null : messages.filter(m => m.fromUid === otherUid).length,
+  });
   const [viewerUri, setViewerUri]     = useState<string | null>(null);
 
   // ── הזמנה שממתינה לאישור שלי מול האדם הזה ────────────────────────────────
@@ -329,6 +344,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
     if (!text.trim() || !chatId || isSample()) return;
     const msg = text.trim();
     setText('');
+    keys.sent();
     // One time for the message and the thread, taken before any wait: taken
     // after the name lookup, a quick second message could land first and the
     // preview and its push went to the wrong one (audit 22.11.2026).
@@ -561,7 +577,10 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
         ) : (
           <View style={[cs.header, flipSide && { flexDirection: 'row-reverse' }]}>
             <HeaderButton label={trNow('wordBack')} accessibilityLabel={t.a11yBack} onPress={onClose} />
-            <T style={cs.headerTitle}>{t.chatWithPrefix}{who}</T>
+            <View style={cs.headerWho}>
+              <T numberOfLines={2} style={cs.headerTitle}>{t.chatWithPrefix}{who}</T>
+              <T accessibilityLiveRegion="polite" accessibilityElementsHidden={!keys.shown} numberOfLines={1} maxFontSizeMultiplier={1.2} style={cs.typing}>{keys.shown ? typingWord(lang) : ''}</T>
+            </View>
             <ChatMore otherUid={otherUid} name={who} onSaid={setNote} />
           </View>
         )}
@@ -818,7 +837,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
                 inputStyle={{ color: C.textDark }}
                 placeholder={t.chatPlaceholder}
                 value={text}
-                onChangeText={setText}
+                onChangeText={(typed) => { setText(typed); keys.typed(typed); }}
                 placeholderTextColor={C.textSub}
                 textAlign={isRtlNow() ? 'right' : 'left'}
                 onSubmitEditing={send}

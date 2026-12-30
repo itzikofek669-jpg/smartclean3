@@ -12,7 +12,7 @@ export function cut(src, from, to, what) {
   return src.slice(a, b + to.length);
 }
 
-/** useState, useRef, useCallback and useEffect, as much of them as these lines use. */
+/** useState, useRef, useCallback, useMemo and useEffect, as much of them as these lines use. */
 export function miniReact() {
   const slots = [];
   let at = 0;
@@ -30,6 +30,7 @@ export function miniReact() {
     },
     useRef: (init) => next(() => ({ current: init })),
     useCallback(fn, deps) { const s = next(() => ({})); if (differ(s.deps, deps)) { s.deps = deps; s.fn = fn; } return s.fn; },
+    useMemo(make, deps) { const s = next(() => ({})); if (differ(s.deps, deps)) { s.deps = deps; s.v = make(); } return s.v; },
     useEffect(fn, deps) { const s = next(() => ({ effect: true })); if (differ(s.deps, deps)) { s.deps = deps; s.run = fn; } },
   };
   // Render, then the effects whose inputs changed (their clean-ups first), and

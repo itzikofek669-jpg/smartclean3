@@ -149,6 +149,7 @@ const SHARED_PAIRS = [
   ['lib/statusChange.ts', 'src/lib/statusChange.ts'],
   ['lib/missedCancels.ts', 'src/lib/missedCancels.ts'],
   ['lib/chatPending.ts', 'src/lib/chatPending.ts'],
+  ['lib/typing.ts', 'src/lib/typing.ts'],
   ['lib/listLoad.ts', 'src/lib/listLoad.ts'],
   ['lib/bubbleTime.ts', 'src/lib/bubbleTime.ts'],
   ['lib/chatLinks.ts', 'src/lib/chatLinks.ts'],

@@ -31,6 +31,7 @@ import * as slowAnswer from '../.tsbuild/slowAnswer.mjs';
 import * as within from '../.tsbuild/within.mjs';
 import { SAVE_WAIT_MS } from '../.tsbuild/statusChange.mjs';
 import translations from '../.tsbuild/translations.mjs';
+import { typingWord } from '../.tsbuild/typing.mjs';
 import { cut } from './miniReact.mjs';
 import { elements, h, loadLib, mount, parts, screenPart, windowParts, wordsOf } from './drawn.mjs';
 
@@ -531,7 +532,7 @@ test('a message drawn: a link opens, a number calls, and holding a finger on it 
 
 /** The chat of the messages screen (app/messages.tsx), over `messages`. */
 function messagesChat(messages, over = {}, block = 'none', blocked = false) {
-  const log = { copied: [], deleted: [] };
+  const log = { copied: [], deleted: [], typed: [], said: [] };
   const d = database();
   const src = cut(read('app/messages.tsx'), 'function InlineChatModal({', '\n}\n', 'the chat window');
   const names = ['T', 'View', 'Modal', 'StatusBar', 'SafeAreaView', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ChatText', 'ChatGone', 'ListNotLoaded', 'ChatPhotoViewer', 'PhotoNote', 'BitCard', 'NoteToast', 'HeaderButton', 'ChatMore', 'ChatBlockedLine', 'SeriesApproveBox'];
@@ -542,8 +543,11 @@ function messagesChat(messages, over = {}, block = 'none', blocked = false) {
     useStickToEnd: () => ({}), useVoicePlayer: () => ({ playingId: null, play() {} }), useHoldToRecord: () => ({ recording: false }), useOwnBusyWindows: () => [],
     useChatMessages: () => ({ shownId: 'me_x', messages, load: 'ready', again() {}, gone: false, ...over }), useBitCards: () => ({ rows: messages, jobOf() {}, sheet: null }),
     Clipboard: { setString: (x) => log.copied.push(x) }, settleWords: settleWords.settleWords, trLang: () => 'he', trNow, isRtlNow: () => true, chatLine, chatImageUri: (m) => m.imageBase64,
-    logError: assert.fail, CHAT_TIME_ON_COLOR: {}, TRANSLATE_LAST: 5, BTN: {}, BTN_SM: {},
-  }), { chatId: 'me_x', otherUid: 'x', otherName: 'דנה', title: 'דנה', visible: true, onClose() {} });
+    // "Typing…": what the window asks lib/useTyping, and what it tells it (test/typing.test.mjs runs the hook).
+    useTyping: (...asked) => { log.typing = asked; return { shown: over.typing === true, typed: (x) => log.typed.push(x), sent: () => log.typed.push('sent') }; }, typingWord, isDemoId: chatName.isDemoId,
+    addDoc: async () => { if (over.lost) throw new Error('offline'); }, setDoc: async () => {}, threadNames: () => ({}), notify: async () => {}, notSavedText: () => '', Alert: { alert: (...x) => log.said.push(x) },
+    logError: over.lost ? () => {} : assert.fail, CHAT_TIME_ON_COLOR: {}, TRANSLATE_LAST: 5, BTN: {}, BTN_SM: {},
+  }), { chatId: 'me_x', otherUid: over.otherUid ?? 'x', otherName: 'דנה', title: 'דנה', visible: true, onClose() {} });
   const row = (n) => rig.all().filter((e) => e.type === 'TouchableOpacity' && e.props.onLongPress)[n].props;
   return Object.assign(rig, {
     log, hold: (n) => { row(n).onLongPress(); return rig.draw(); }, tap: (n) => { row(n).onPress(); return rig.draw(); },
@@ -577,6 +581,45 @@ test('a message is copied, whoever wrote it; only one\'s own is deleted', () => 
   hers().onTap(); rig.draw();
   assert.deepEqual(rig.header(), [he.closeBtn], 'hers was picked as well');
   assert.equal(messagesChat(SAID).all().find((e) => e.type === 'IncomingText').props.onTap, undefined);
+});
+
+// ── "Typing…" (30.12.2026) ─────────────────────────────────────────────────
+test('typing: under the name, and nothing else of the window is any different', () => {
+  const window = (typing) => {
+    const all = messagesChat(SAID, { typing }).all();
+    const at = all.findIndex((e) => e.props.style?.is === 'typing');
+    return { word: wordsOf(all[at]), props: all[at].props, before: wordsOf(all[at - 1]), rest: all.toSpliced(at, 1).map((e) => [e.type, e.props.style, typeof e.type === 'string' && /^T/.test(e.type) ? wordsOf(e) : '']) };
+  };
+  const [on, off] = [window(true), window(false)];
+  assert.deepEqual([on.word, off.word, on.before], ['מקליד…', '', `${he.chatWithPrefix}דנה`]);
+  assert.deepEqual([on.props.accessibilityLiveRegion, on.props.accessibilityElementsHidden, on.props.numberOfLines], ['polite', false, 1]);
+  assert.equal(off.props.accessibilityLiveRegion, 'polite', 'the line is there before the word, or it is not said');
+  assert.deepEqual(on.rest, off.rest);
+});
+
+test('typing: only what a person writes in the line is told, and not a cleared line or a text that came back', async () => {
+  const rig = messagesChat(SAID);
+  const field = () => rig.all().find((e) => e.type === 'ChatField').props;
+  const write = (x) => { field().onChangeText(x); rig.draw(); };
+  write('ש'); write('של');
+  rig.press(he.sendBtn);
+  await rig.answered();
+  assert.deepEqual([field().value, rig.log.typed], ['', ['ש', 'של', 'sent']]);
+  const lost = messagesChat(SAID, { lost: true });
+  lost.all().find((e) => e.type === 'ChatField').props.onChangeText('שלום'); lost.draw();
+  lost.press(he.sendBtn);
+  await lost.answered();
+  assert.deepEqual([lost.all().find((e) => e.type === 'ChatField').props.value, lost.log.typed, lost.log.said.length], ['שלום', ['שלום', 'sent'], 1]);
+});
+
+test('typing: asked for the chat on screen, and closed to whoever cannot write there', () => {
+  const asked = (...x) => messagesChat(...x).log.typing;
+  assert.deepEqual(asked(SAID), ['me_x', 'x', { open: true, begun: true, theirs: 2 }]);
+  assert.deepEqual(asked([{ id: '1', fromUid: 'me', text: 'היי', pending: true }])[2], { open: true, begun: false, theirs: 0 }, 'the first message has not left yet');
+  assert.deepEqual([asked([])[2].theirs, asked([], { load: 'wait' })[2].theirs, asked([], { load: 'failed' })[2].theirs], [0, null, null]);
+  for (const [why, ...x] of [['deleted', { gone: true }], ['I blocked them', {}, 'mine'], ['they blocked me', {}, 'other'], ['the management blocked me', {}, 'none', true], ['a sample provider', { otherUid: 'bot_3' }]]) {
+    assert.equal(asked(SAID, ...x)[2].open, false, why);
+  }
 });
 
 // ── A deleted account ───────────────────────────────────────────────────────
