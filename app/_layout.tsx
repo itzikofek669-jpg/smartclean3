@@ -998,7 +998,10 @@ function Column({ children }: { children: React.ReactNode }) {
           outlineWidth: 1, outlineStyle: 'solid', outlineColor: highContrast ? c.blueBorder : '#B9D2EA',
         }]}
       >
-        {children}
+        {/* A camera hole at the side of a lying foldable: the edges are measured on this column, that
+            clears it already, and not on the whole window, or a strip was left and the cards were cut
+            (31.12.2026). Until it has measured, it goes by the window's (the library does so itself). */}
+        {Platform.OS === 'android' ? <SafeAreaProvider>{children}</SafeAreaProvider> : children}
       </View>
     </View>
   );

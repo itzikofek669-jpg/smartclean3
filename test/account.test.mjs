@@ -375,10 +375,10 @@ test('an account deleted on a line that fell: what became of it is asked, and on
 
 // ── A client's address at sign-up ───────────────────────────────────────────
 test('the sign-up form marks a client\'s address that is missing, as it marks the floor and the flat', () => {
-  const jsx = cut(read('app/register.tsx'), '            <View style={s.clientBlock}>', '              <SectionTitle>', 'his fields').replace(/\s*<SectionTitle>$/, '\n</View>');
+  const jsx = cut(read('app/register.tsx'), '            <View style={s.clientBlock}', '              <SectionTitle>', 'his fields').replace(/\s*<SectionTitle>$/, '\n</View>');
   const form = (env) => [...elements(screenPart(`const Fields = () => (${jsx});`, 'Fields', {
     t: words, isRTL: true, C: COLORS, textScale: 1, s: new Proxy({}, { get: (_o, k) => String(k) }), T: 'T', Text: 'Text', View: 'View', TextInput: 'TextInput', TouchableOpacity: 'TouchableOpacity', TogglePill: 'TogglePill',
-    city: '', clientFloor: '', clientApt: '', isPrivateHouse: false, submitAttempted: false, addrSuggestions: [], handleCityChange() {}, setClientFloor() {}, setClientApt() {}, setIsPrivateHouse() {}, ...env,
+    city: '', clientFloor: '', clientApt: '', isPrivateHouse: false, submitAttempted: false, addrSuggestions: [], handleCityChange() {}, leaveAddr() {}, setClientFloor() {}, setClientApt() {}, setIsPrivateHouse() {}, ...env,
   })())];
   const red = (env) => form(env).filter((e) => e.type === 'TextInput' && [e.props.style].flat(9).includes('inputError')).map((e) => e.props.accessibilityLabel);
   assert.deepEqual(red({}), [], 'nothing before a press');

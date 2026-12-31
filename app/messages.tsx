@@ -137,7 +137,7 @@ function createS(c: AppColors) {
 /** "2026-12-28" as people write it: 28/12/2026. */
 const dmy = (d: unknown) => String(d || '').split('-').reverse().join('/') || '—';
 
-function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose, onDecided }: any) {
+function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose, onAside, onDecided }: any) {
   const { t, lang, flipSide, isRTL } = useLanguage();
   const C = useAppColors();
   const cs = createCS(C);
@@ -830,7 +830,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
                 }
               </TouchableOpacity>}
             </View>
-          ) : blocked ? <BlockedStrip onOpen={onClose} /> : gone ? <View style={{ backgroundColor: C.white }}><ChatGone /></View> : block !== 'none' ? <ChatBlockedLine otherUid={otherUid} mine={block === 'mine'} onSaid={setNote} /> : (
+          ) : blocked ? <BlockedStrip onOpen={onAside} /> : gone ? <View style={{ backgroundColor: C.white }}><ChatGone /></View> : block !== 'none' ? <ChatBlockedLine otherUid={otherUid} mine={block === 'mine'} onSaid={setNote} /> : (
             <View style={cs.inputRow}>
               {voice.recording && (
                 <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
@@ -1060,7 +1060,7 @@ export default function MessagesScreen() {
     const d = new Date(iso);
     const n = new Date();
     if (d.toDateString() === n.toDateString())
-      return d.toLocaleTimeString(LOCALE_MAP[lang] || 'he-IL', { hour: '2-digit', minute: '2-digit' });
+      return d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });   // 17:12 in every language, as in the chat and on the website (31.12.2026)
     return d.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit' }).replace(/\u200F/g, '');
   };
 
@@ -1224,6 +1224,9 @@ export default function MessagesScreen() {
         title={nameOf(activeOtherUid) ?? linkName}
         visible={!!activeChatId}
         onClose={closeChat}
+        // To another screen (support): closed without the way back a chat opened by a link has,
+        // or 0.35 seconds later it took that screen off instead (31.12.2026).
+        onAside={() => { openedFromLink.current = false; setActiveChatId(''); }}
         // Approved or rejected from the chat: out of the chat and back to the
         // main screen, as on the website. dismissTo goes back to the home screen
         // already under this one rather than stacking a second copy of it. Only

@@ -165,7 +165,7 @@ test('the screens stand in a column, in the same two views at every width: nothi
   const heard = () => {};
   const styles = run(`{${layout.match(/\n(  around: [^\n]*\n  column: [^\n]*\n)/)[1]}}`, {});
   const rig = mount(() => screenPart(cut(layout, 'function Column(', '\n}\n', 'the column'), 'Column', {
-    ...wide, useWindowDimensions: () => ({ width, height: 800 }), useLanguage: () => ({ highContrast }), useAppColors: () => COLORS, View: 'View', ls: styles, useRealWindow: () => heard,
+    ...wide, useWindowDimensions: () => ({ width, height: 800 }), useLanguage: () => ({ highContrast }), useAppColors: () => COLORS, View: 'View', ls: styles, useRealWindow: () => heard, Platform: { OS: 'ios' }, SafeAreaProvider: 'SafeAreaProvider',
   }), { children: h('Stack', {}) });
   const seen = (w) => { width = w; rig.draw(); const all = rig.all(); return { tree: all.map((e) => [e.type, e.key, e.props.collapsable]), outer: flat(all[0].props.style), inner: flat(all[1].props.style) }; };
   const phone = seen(375);
@@ -445,6 +445,27 @@ test('in half an iPad, narrow as it is, a window is a whole one, under the windo
   assert.equal(appWindow({}, 511, 'android', IPAD).now().style, 'pageSheet', 'Android as it was');
 });
 
+// ── Android tablets (31.12.2026) ─────────────────────────────────────────────
+
+test('on Android the edges of the screen are measured on the column, in the same views at every width', () => {
+  const draw = (width) => mount(() => screenPart(cut(read('app/_layout.tsx'), 'function Column(', '\n}\n', 'the column'), 'Column', {
+    ...wide, useWindowDimensions: () => ({ width, height: 800 }), useLanguage: () => ({ highContrast: false }), useAppColors: () => COLORS, View: 'View', ls: {}, useRealWindow: () => () => {}, Platform: { OS: 'android' }, SafeAreaProvider: 'SafeAreaProvider',
+  }), { children: h('Stack', {}) }).all().map((e) => e.type);
+  for (const w of [360, 600, 800, 1280]) assert.deepEqual(draw(w), ['View', 'View', 'SafeAreaProvider', 'Stack'], String(w));
+});
+
+test('no window goes by its height when the keyboard comes: turned with the keyboard up, it swung without end on Android', () => {
+  for (const f of FILES.filter((x) => x.endsWith('.tsx'))) assert.doesNotMatch(read(f), /behavior=(\{[^}]*)?["']height["']/, f);
+  // …and on Android too the line one writes in stands on the keyboard.
+  for (const f of ['app/support.tsx', 'app/diary.tsx', 'lib/ReportSheet.tsx']) assert.match(read(f), /<KeyboardAvoidingView[^>]*behavior="padding"/, f);
+});
+
+test('the windows "approved" and "called off" have round corners on Android as well: its scroll view knows left and right only', () => {
+  const home = read('app/home.tsx');
+  assert.equal(home.split('<ScrollView style={[NEWS_SHEET(C), sheetBox(winW), newsCorners(winW)]}').length, 4);
+  assert.match(home, /const newsCorners = \(w: number\) => \(w < MID \? \{ borderTopLeftRadius: 28, borderTopRightRadius: 28 \} : \{ borderTopLeftRadius: 24, borderTopRightRadius: 24, borderBottomLeftRadius: 24, borderBottomRightRadius: 24 \}\)/);
+});
+
 // ── The sheets, the pages and the forms ─────────────────────────────────────
 
 test('every sheet that slides up from below is a card in the middle from 560', () => {
@@ -453,7 +474,7 @@ test('every sheet that slides up from below is a card in the middle from 560', (
     for (const o of openings(f, 'Modal')) {
       if (!attr(o, 'transparent') || !/slide/.test(attr(o, 'animationType') ?? '')) continue;
       const body = o.parent.getText();
-      assert.match(body, /sheetBox\(winW\)\]/, `${f}: ${attr(o, 'visible')}`);
+      assert.match(body, /sheetBox\(winW\)(, newsCorners\(winW\))?\]/, `${f}: ${attr(o, 'visible')}`);
       if (f !== 'lib/AccessibilityModal.tsx') assert.match(body, /\.\.\.sheetHost\(winW\)/, `${f}: ${attr(o, 'visible')}`);
       assert.doesNotMatch(body, /justifyContent: 'flex-end', backgroundColor: 'rgba|'rgba\(0,0,0,0\.\d+\)', justifyContent: 'flex-end'/, f);
       sheets.push(f);

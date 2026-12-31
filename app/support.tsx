@@ -1399,7 +1399,8 @@ export default function SupportScreen() {
       <KeyboardAvoidingView
         // The page's column is here and not on the list: the writing line is in it too.
         style={{ ...PAGE_COL, flex: 1, backgroundColor: C.bg }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        // On Android too: the keyboard stood over the line one writes in (31.12.2026).
+        behavior="padding"
         keyboardVerticalOffset={0}
       >
         {/* Messages */}

@@ -148,7 +148,7 @@ test('"active" at the top is the count of the tab under it', () => {
 const WINDOW = cut(profile, '<AppWindow\n        kind="fullScreen"\n        visible={!!pendingConfirmBooking}', '</AppWindow>', 'the approval window');
 test('its details scroll and give way; the chat, "approve" and "turn down" are outside them', () => {
   const details = cut(WINDOW, '{!keyboardOpen && (<ScrollView', '</ScrollView>)}', 'the details');
-  assert.match(details, /^\{!keyboardOpen && \(<ScrollView key=\{pendingConfirmBooking\.id\} style=\{\{ flexGrow: 0, flexShrink: 1 \}\}>/);
+  assert.match(details, /^\{!keyboardOpen && \(<ScrollView persistentScrollbar key=\{pendingConfirmBooking\.id\} style=\{\{ flexGrow: 0, flexShrink: 1 \}\}>/);
   assert.match(details, /SeriesApproveBox[\s\S]*OneOffMove/);
   assert.doesNotMatch(details, /handleConfirmBooking|rejectBtn|ChatField/);
   // Under the keyboard the chat asks for no room of its own, or it would push the buttons down.

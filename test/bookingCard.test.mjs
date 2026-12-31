@@ -518,7 +518,9 @@ test('the screens of a blocked account: the strip in place of the home list and 
   for (const open of ['postJobOpen', '!!booking', '!!profile', '!!chatWith', 'quickRebookOpen']) assert.ok(home.includes(`visible={${open} && !blocked}`), open);
   assert.match(profile, /<\/>\)\}\s*\{blocked && <BlockedStrip \/>\}\s*\{\/\*[^\n]*\*\/\}\s*<View style=\{PAGE_COL\}[^\n]*\s*\{!bookingsOnly && \(<>/, 'over "my bookings" too');
   assert.match(profile, /\{blocked \? <BlockedStrip onOpen=\{\(\) => setChatOpen\(false\)\} \/> : clientChat\.gone [^\n]* : <View style=\{\[s\.chatInputRow/);
-  assert.match(read('app/messages.tsx'), /\) : blocked \? <BlockedStrip onOpen=\{onClose\} \/> : gone [^\n]* : \(\s*<View style=\{cs\.inputRow\}>/);
+  assert.match(read('app/messages.tsx'), /\) : blocked \? <BlockedStrip onOpen=\{onAside\} \/> : gone [^\n]* : \(\s*<View style=\{cs\.inputRow\}>/);
+  // Out of a chat that a card or a push opened: the way back it would take 0.35 seconds later took support off (31.12.2026).
+  assert.match(read('app/messages.tsx'), /onAside=\{\(\) => \{ openedFromLink\.current = false; setActiveChatId\(''\); \}\}/);
   // What opens by itself on the home screen, and ends in a refusal, does not wait there for its turn.
   const calls = [];
   const set = (n) => (v) => calls.push([n, v]);

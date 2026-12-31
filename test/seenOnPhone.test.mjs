@@ -92,7 +92,7 @@ test('the addresses offered under the field go with the keyboard, and one still 
 });
 
 test('at night, the note scrolls with the urgent form: over the button it left a sixth of the screen at large text', () => {
-  const form = cut(home, '<AppWindow visible={urgentOpen} onRequestClose={closeUrgentSheet} color={C.bluePale}>', '\n      </AppWindow>', 'the window');
+  const form = cut(home, '<AppWindow visible={urgentOpen} onRequestClose={askCloseUrgent} color={C.bluePale}>', '\n      </AppWindow>', 'the window');
   const note = form.indexOf('{!!urgentNight && (');
   assert.ok(note > 0 && form.indexOf('{!!urgentNight && (', note + 1) < 0, 'once');
   assert.ok(note > form.indexOf('value={urgentHours}') && note < form.indexOf('priceChips('), 'under the hour it goes by');

@@ -111,7 +111,8 @@ function ownSaveLib(looks) {
 async function screen(docs, { looks = '[]', on, last = { ...LAST }, answer = null, reach = 'ring' } = {}) {
   const S = on ?? server({ 'users/c': { name: 'אבי' }, 'users/p1': { role: 'cleaner' }, 'users/p2': { role: 'cleaner' }, 'users/p3': { role: 'cleaner' }, ...docs });
   const R = miniReact();
-  const log = { said: [], toasts: [], rung: [], errors: [], kept: [] };
+  // `asks`: "leave without saving?", as many times as it was asked; he leaves, unless `stays` (lib/leaveAsk).
+  const log = { said: [], toasts: [], rung: [], errors: [], kept: [], asks: 0, stays: false };
   const back = { current: null }, preset = { current: null }, keys = keyboard(R.hooks);
   const nothing = () => {};
   const src = `
@@ -125,12 +126,14 @@ async function screen(docs, { looks = '[]', on, last = { ...LAST }, answer = nul
       ${cut(home, 'const urgentWaitShown = ', ';', 'the waiting line')}
       ${cut(home, 'const urgentWaitName = ', ';', 'its name')}
       return { again: urgentAgainRef, urgentOpen, setUrgentOpen, urgentWaitShown, urgentWaitSlot, urgentRequestId, urgentEnded, urgentEdit,
-        window: urgentOpen ? (${cut(home, '<AppWindow visible={urgentOpen} onRequestClose={closeUrgentSheet} color={C.bluePale}>', '\n      </AppWindow>', 'the window')}) : null };
+        window: urgentOpen ? (${cut(home, '<AppWindow visible={urgentOpen} onRequestClose={askCloseUrgent} color={C.bluePale}>', '\n      </AppWindow>', 'the window')}) : null };
     }
     return Home;`;
   const tags = ['AppWindow', 'View', 'HeaderButton', 'T', 'WindowKeys', 'ScrollView', 'TouchableOpacity', 'RoomsRow', 'TimeWheelPicker', 'HoursWheelPicker', 'AddressAutocomplete', 'JobPhotosField', 'JobPhotosNote', 'TextInput', 'ActivityIndicator'];
   const env = {
-    h, ...Object.fromEntries(tags.map((x) => [x, x])), ...R.hooks, useFieldOnTop: keys.useFieldOnTop, useFocusEffect: (cb) => R.hooks.useEffect(cb, [cb]), React: { useMemo: (f) => f() },
+    h, ...Object.fromEntries(tags.map((x) => [x, x])), ...R.hooks, useFieldOnTop: keys.useFieldOnTop, ...loadLib('lib/leaveAsk.ts', { react: R.hooks, './trNow': { trNow: (k) => he[k] }, 'react-native': { Alert: { alert: (title, _m, buttons) => {
+      assert.equal(title, he.leaveAsk); log.asks += 1; buttons.find((b) => b.text === (log.stays ? he.stayBtn : he.leaveBtn)).onPress?.();
+    } } } }), useFocusEffect: (cb) => R.hooks.useEffect(cb, [cb]), React: { useMemo: (f) => f() },
     ...S.api, ...await clashLib(S.api, (w) => log.errors.push(w)), ...urgentRequest, ...rooms, urgentPushQuiet: () => false, nightFormKey: (_slot, _now, rung) => { log.wasRung = rung; return null; }, nightWaitKey: () => null, nightSentKey: () => 'urgentAlertQuietHours', hhOf: String, ...ownSaveLib(looks), withSlowNotice, within, SAVE_WAIT_MS: WAIT, notSavedText: statusChange.notSavedText,
     db: {}, auth: { currentUser: { uid: 'c' } }, urgentDetailsRef: (id) => S.api.doc({}, 'urgentRequests', id, 'private', 'details'),
     daysAround, jobTotal, firstNameOf, ymdOf: ymd, cityFromAddress, CITY_COORDS, countWords, limitWords, stripEmoji,
@@ -237,6 +240,38 @@ test('✏️ reads the request into the form, and writes nothing', async () => {
     assert.equal(other.log.wasRung, was, JSON.stringify(more));
     other.leave();
   }
+});
+
+// 31.12.2026, seen on an iPhone: one drag down, and all he had filled in was gone.
+test('the form closed by hand: asked before a change of his is lost, and only then', async () => {
+  for (const [what, start] of [['a new one', async () => { const rig = await screen({}); await rig.open(); return rig; }], ['one being edited', () => editing()]]) {
+    for (const [way, close] of [['swipe', (r) => { r.dismiss(); return r.settle(); }], ['button', (r) => r.press(CLOSE)]]) {
+      const rig = await start(), at = `${what}, ${way}`, was = rig.form;
+      // What the form opened on, by itself, is no change; nor one that was put back.
+      await rig.hour(was[0] + 1); await rig.hour(was[0]);
+      rig.log.stays = true;
+      await close(rig);
+      assert.deepEqual([rig.shows, rig.log.asks], ['home', 0], `${at}: nothing changed`);
+      rig.leave();
+      const his = await start();
+      await his.pick('TextInput', 'onChangeText', 'הכלב נחמד');
+      his.log.stays = true;
+      await close(his);
+      assert.deepEqual([his.shows, his.log.asks, his.form.at(-1)], ['form', 1, 'הכלב נחמד'], `${at}: he stays`);
+      his.log.stays = false;
+      await close(his);
+      assert.deepEqual([his.shows, his.log.asks], ['home', 2], `${at}: he leaves`);
+      his.leave();
+    }
+  }
+  // Sent: the form closes itself, and the card of the one that waits has nothing to lose.
+  const sent = await screen({});
+  await sent.open(); await sent.pick('TextInput', 'onChangeText', 'הכלב נחמד'); await sent.press(SEND);
+  await sent.open();
+  assert.equal(sent.shows, 'card');
+  await sent.press(CLOSE);
+  assert.deepEqual([sent.shows, sent.log.asks], ['home', 0]);
+  sent.leave();
 });
 
 test('closing the form in any way: the main screen, no message, and the request as it was, on its waiting line', async () => {

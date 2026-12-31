@@ -46,6 +46,7 @@ import {
 import { israelNow } from '../lib/urgentRequest';
 import { levelProgress, levelName as levelNameIn, levelNeedsText, levelExplain } from '../lib/retention';
 import { activeFreeSlots } from '../lib/freeSlots';
+import { AVAILABILITY_DAY_KEYS, normalizeAvailability } from '../lib/cleanerTraits';
 import { shapeJob, shapeOwnProfile } from '../lib/docShape';
 import { settleWords } from '../lib/settleWords';
 import { topInset } from '../lib/topInset';
@@ -401,10 +402,16 @@ export default function DiaryScreen() {
   /** A day to a screen reader: its dots are colours alone (24.12.2026). */
   const dayAria = (d: string) => [dayName(d), ...heldIn([itemsOf(d)]).said.map(c => c.text)].join(', ');
 
-  const hoursRange = (items: DiaryItem[]) => ({
-    startH: Math.min(8, ...items.map(i => Math.floor(minutesOfTime(i.startTime) / 60))),
-    endH: Math.min(24, Math.max(20, ...items.map(i => Math.ceil((minutesOfTime(i.startTime) + i.hours * 60) / 60)))),
-  });
+  // From 8 to 20, and as far as what the day holds or her own hours on it reach: of a day
+  // of 07:00–22:00 the free time before 8 and after 20 was nowhere (31.12.2026).
+  const hoursRange = (items: DiaryItem[]) => {
+    const own = normalizeAvailability(me?.availability)[AVAILABILITY_DAY_KEYS[weekdayOf(sel)]];
+    const works = own?.active ? own : { start: 8, end: 20 };
+    return {
+      startH: Math.min(8, Math.floor(works.start), ...items.map(i => Math.floor(minutesOfTime(i.startTime) / 60))),
+      endH: Math.min(24, Math.max(20, Math.ceil(works.end), ...items.map(i => Math.ceil((minutesOfTime(i.startTime) + i.hours * 60) / 60)))),
+    };
+  };
 
   // The day opened at 08:00 whatever it held: a job at 19:00 was 570 points
   // down, under the fold (21.12.2026). Where the chosen day should be seen
@@ -555,8 +562,9 @@ export default function DiaryScreen() {
           })}
           {sel === today && nowMin >= startH * 60 && nowMin <= endH * 60 && (
             <>
-              <View pointerEvents="none" style={{ position: 'absolute', top: top(nowMin), left: 0, right: -6, height: 2, backgroundColor: C.error }} />
-              <View pointerEvents="none" style={{ position: 'absolute', top: top(nowMin) - 4, right: -10, width: 10, height: 10, borderRadius: 5, backgroundColor: C.error }} />
+              {/* The dot is beside the hours: they are at the end in Hebrew, and the row is mirrored in English (31.12.2026). */}
+              <View pointerEvents="none" style={{ position: 'absolute', top: top(nowMin), start: 0, end: -6, height: 2, backgroundColor: C.error }} />
+              <View pointerEvents="none" style={{ position: 'absolute', top: top(nowMin) - 4, end: -10, width: 10, height: 10, borderRadius: 5, backgroundColor: C.error }} />
             </>
           )}
         </View>
@@ -815,7 +823,7 @@ export default function DiaryScreen() {
 
       {/* Block hours — several at once — or change one block. */}
       <Modal visible={!!form} transparent animationType="slide" onRequestClose={() => setForm(null)}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', ...sheetHost(winW) }}>
+        <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', ...sheetHost(winW) }}>
           <View style={[{ backgroundColor: C.white, borderTopStartRadius: 24, borderTopEndRadius: 24, maxHeight: '92%' }, sheetBox(winW)]}>
             <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 24, gap: 10 }} keyboardShouldPersistTaps="handled">
               {form && (

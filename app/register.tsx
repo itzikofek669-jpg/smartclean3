@@ -29,8 +29,9 @@ import {
 import { trNow } from '../lib/trNow';
 import { AppWindow } from '../lib/AppWindow';
 import { formCol } from '../lib/wide';
+import { useFieldOnTop } from '../lib/useFieldOnTop';
 import { useWindowBar } from '../lib/ownWindow';
-import { takePhoto } from '../lib/JobPhotos';
+import { mayPick, takePhoto } from '../lib/JobPhotos';
 import { clearIntent, signUpBegan, signUpMade } from '../lib/guestIntent';
 import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
 import { Lang } from '../lib/translations';
@@ -323,6 +324,17 @@ export default function RegisterScreen() {
   const [addrSuggestions, setAddrSuggestions] = useState<string[]>([]);
   const addrTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const addrAsk = useRef<AbortController | null>(null);
+  // The address goes to the top as it is written in: the list under it was behind the
+  // keyboard, all but its first line. And the list goes with the field, as on the order
+  // forms: it stayed open over the floor and the flat (31.12.2026).
+  const formRef = useRef<ScrollView>(null);
+  const addrY = useRef(0);
+  const addrKeys = useFieldOnTop(formRef, true);
+  const leaveAddr = () => { setTimeout(() => {
+    if (addrTimer.current) clearTimeout(addrTimer.current);
+    addrAsk.current?.abort();
+    setAddrSuggestions([]);
+  }, 200); };
   // כתובת לקוח — בית פרטי או בניין דירות (בבניין חובה קומה + מספר דירה)
   const [isPrivateHouse, setIsPrivateHouse] = useState(false);
   const [clientFloor,    setClientFloor]    = useState('');
@@ -439,8 +451,7 @@ export default function RegisterScreen() {
       {
         text: t.photoGallery,
         onPress: async () => {
-          const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-          if (!perm.granted) return Alert.alert(t.error, t.photoGallery);
+          if (!(await mayPick('library'))) return;
           const res = await ImagePicker.launchImageLibraryAsync({
             mediaTypes: ImagePicker.MediaTypeOptions.Images,
             allowsEditing: false, quality: 1, base64: false, exif: false,
@@ -451,8 +462,7 @@ export default function RegisterScreen() {
       {
         text: t.photoCamera,
         onPress: async () => {
-          const perm = await ImagePicker.requestCameraPermissionsAsync();
-          if (!perm.granted) return Alert.alert(t.error, t.photoCamera);
+          if (!(await mayPick('camera'))) return;
           const res = await takePhoto({
             allowsEditing: false, quality: 1, base64: false, exif: false,
           });
@@ -898,6 +908,7 @@ export default function RegisterScreen() {
         </View>
 
         <ScrollView
+          ref={formRef}
           style={s.card}
           keyboardShouldPersistTaps="handled"
           // iPhone: the field being written is brought above the keyboard (24.12.2026).
@@ -966,12 +977,13 @@ export default function RegisterScreen() {
               <View style={s.freePromoCard}>
                 <T style={s.freePromoText}>{t.freeClientPromo}</T>
               </View>
-            <View style={s.clientBlock}>
+            <View style={s.clientBlock} onLayout={e => { addrY.current = e.nativeEvent.layout.y; }}>
               <View style={s.field}>
                 <T style={s.label}>{t.clientAddressLabel}</T>
                 <TextInput
                   style={[s.input, (submitAttempted && city.trim().length < 5) && s.inputError]} placeholder={t.addressPlaceholder} accessibilityLabel={t.clientAddressLabel}
                   value={city} onChangeText={handleCityChange} maxLength={200}
+                  onFocus={() => addrKeys.show(() => addrY.current)} onBlur={leaveAddr}
                   placeholderTextColor={C.sub} textAlign={isRTL ? 'right' : 'left'}
                 />
                 {addrSuggestions.length > 0 && (

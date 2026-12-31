@@ -54,7 +54,7 @@ export function ReportSheet({ about, onClose, onBlock }: { about: ReportAbout; o
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={close}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
         <View accessibilityViewIsModal style={{ width: '100%', maxWidth: 420, maxHeight: '92%', backgroundColor: C.white, borderRadius: 16, overflow: 'hidden' }}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 18, gap: 8 }}>
             <T accessibilityRole="header" style={{ fontSize: 16, fontWeight: '900', color: C.textDark, textAlign: 'center', marginBottom: 6 }}>

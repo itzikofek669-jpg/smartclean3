@@ -33,7 +33,7 @@ const SCREEN = `function Screen({ blocked }: any) {
   ${cut(profile, 'const [keyboardOpen, setKeyboardOpen]', '\n  }, []);\n', 'the keyboard')}
   ${cut(profile, 'const pendingChatScrollRef ', '\n  };\n\n  // Edit profile modal', 'the chat of the approval window')}
   ${cut(profile, 'const [chatClientUid, setChatClientUid]', '\n  }, [chatShown]);\n', 'the chat with a client')}
-  ${cut(profile, 'const openCleanerChat = ', "` : '');\n", 'what the two of them do')}
+  ${cut(profile, 'const chatPress = ', "` : '');\n", 'what the two of them do')}
   // What the button of a card did until it went to the messages screen (31.12.2026): this
   // window has no opener of its own now, and is tried as it stands.
   const openWindow = (b: any) => { if (approvingRef.current) return; setChatClientUid(b.clientUid); setChatClientName(b.clientName); setChatOpen(true); };
@@ -297,6 +297,8 @@ test('the chat of a booking card is the conversation on the messages screen, as 
   const s = screen(ctx);
   s.does.openCleanerChat({ ...booking('x'), clientName: 'דנה כהן' }); s.rig.draw();
   assert.deepEqual(s.went, [{ pathname: '/messages', params: { openChatId: 'me_x', openOtherUid: 'x', openOtherName: 'דנה' } }]);
+  s.does.openCleanerChat({ ...booking('x'), clientName: 'דנה כהן' });
+  assert.equal(s.went.length, 1, 'pressed twice in a hurry: one screen (31.12.2026)');
   assert.equal(s.window(1).open, false, 'no window of its own');
   // What that screen reads, and what it lets her do with a message of hers.
   const messages = read('app/messages.tsx');
