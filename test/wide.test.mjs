@@ -100,8 +100,8 @@ test('the same numbers as the website\'s own stylesheet', { skip: fs.existsSync(
 // ── Read as it is now, never once ───────────────────────────────────────────
 
 test('no file reads the window once, when it is loaded', () => {
-  // The one file whose work is to correct it, at every layout.
-  for (const f of FILES.filter((x) => x !== 'lib/realWindow.ts')) assert.doesNotMatch(read(f), /Dimensions\.get\(|\bDimensions\b(?=[,\s]*[^}]*\} from 'react-native')/, f);
+  // Not the file whose work is to correct it, at every layout, nor the one that reads the screen beside it at every drawing.
+  for (const f of FILES.filter((x) => !['lib/realWindow.ts', 'lib/ownWindow.ts'].includes(x))) assert.doesNotMatch(read(f), /Dimensions\.get\(|\bDimensions\b(?=[,\s]*[^}]*\} from 'react-native')/, f);
 });
 
 test('the menu stands at the window\'s edge also after an iPad is turned', () => {
@@ -305,12 +305,13 @@ test('the provider\'s card: on a phone as it was, open and closed; one of three 
 // ── A window of the app's own ───────────────────────────────────────────────
 
 const AREA = { useSafeAreaInsets: () => INSETS, SafeAreaView: 'SafeAreaViewCtx' };
-function appWindow(props, width, OS = 'ios') {
+/** `screen`: of a tablet whose app has only a part of it; without it the window is the screen. */
+function appWindow(props, width, OS = 'ios', screen = null) {
   const win = { width, height: 900 };
-  const native = parts({ Platform: { OS }, useWindowDimensions: () => win, StatusBar: 'StatusBar' });
+  const native = parts({ Platform: { OS }, useWindowDimensions: () => win, Dimensions: { get: (k) => (k === 'screen' && screen) || win }, Keyboard: { addListener() {} }, StatusBar: 'StatusBar' });
   const topOf = { modalTop: (i) => (OS === 'android' ? { paddingTop: i.top } : null) };
   const rig = mount((hooks) => loadLib('lib/AppWindow.tsx', {
-    react: { __esModule: true, default: {}, ...hooks, createContext: () => ({ Provider: 'Provider' }), useContext: () => 0 }, 'react-native': native, 'react-native-safe-area-context': AREA, './modalTop': topOf,
+    react: { __esModule: true, default: {}, ...hooks, createContext: () => ({ Provider: 'Provider' }), useContext: () => 0 }, 'react-native': native, 'react-native-safe-area-context': AREA, './modalTop': topOf, './ownWindow': loadLib('lib/ownWindow.ts', { 'react-native': native }),
   }).AppWindow, { visible: true, color: 'ground', onRequestClose() {}, children: h('Content', {}), over: h('Over', {}), ...props });
   const seen = () => {
     const all = rig.all();
@@ -369,6 +370,81 @@ test('every full window goes through it, and what the keyboard pushes is measure
   assert.deepEqual(keys.all()[0].props, { behavior: 'padding', keyboardVerticalOffset: 59, children: 'x' });
 });
 
+// ── An iPad's app in a window of its own ─────────────────────────────────────
+const IPAD = { width: 1032, height: 1376 };
+const ownAt = (win, screen, OS = 'ios', heard = {}) => loadLib('lib/ownWindow.ts', { 'react-native': {
+  Platform: { OS }, useWindowDimensions: () => win, Dimensions: { get: (k) => (k === 'screen' ? screen : win) }, Keyboard: { addListener: (name, f) => { heard[name] = f; } },
+} });
+
+test('the room of the window buttons: in half an iPad and in a floating window, and nowhere else', () => {
+  const bar = (width, height, screen = { width, height }, OS) => { const it = ownAt({ width, height }, screen, OS); assert.equal(it.useWindowBar(), it.useOwnWindow() ? it.WINDOW_BAR : 0); return it.useWindowBar(); };
+  // Sizes measured on an iPad Pro 13 (31.12.2026).
+  for (const [w, h2, screen] of [[511, 1253, IPAD], [375, 1042, IPAD], [690, 1000, IPAD], [1133, 744, { width: 1376, height: 1032 }], [1338.5, 1000, { width: 1376, height: 1032 }]]) assert.equal(bar(w, h2, screen), 30, `${w}x${h2}`);
+  assert.equal(bar(1032, 1376), 0);
+  assert.equal(bar(1376, 1032, IPAD), 0, 'turned, and the screen has not heard of it yet');
+  for (const w of PHONES) assert.equal(bar(w, 800), 0, 'a phone');
+  assert.equal(bar(500, 1200, { width: 800, height: 1280 }, 'android'), 0, 'half an Android tablet has no such buttons');
+});
+
+test('the keyboard, in a window that fills the screen under the status bar: counted from the window, and only there', () => {
+  const LYING = { width: 1376, height: 1032 };
+  const kbY = (win, screen, top, kb, OS = 'ios') => {
+    const heard = {}; ownAt(win, screen, OS, heard).tellSystemTop(top);
+    assert.deepEqual(Object.keys(heard), OS === 'ios' ? ['keyboardWillShow', 'keyboardDidShow'] : []);
+    const e = { endCoordinates: { ...kb } };
+    heard.keyboardWillShow?.(e);
+    return e.endCoordinates.screenY;
+  };
+  // Every report here was read on an iPad Pro 13, iPadOS 26.5.
+  assert.equal(kbY({ width: 1338.5, height: 1000 }, LYING, 10, { screenY: 534, height: 498 }), 502);
+  assert.equal(kbY({ width: 1316.5, height: 1000 }, LYING, 10, { screenY: 502, height: 498 }), 502, 'told right already');
+  assert.equal(kbY({ width: 1034.5, height: 675 }, LYING, 10, { screenY: 339.5, height: 498 }), 339.5);
+  assert.equal(kbY({ width: 511, height: 1253 }, IPAD, 32, { screenY: 973, height: 403 }), 973, 'half of it starts at the very top');
+  assert.equal(kbY(IPAD, IPAD, 32, { screenY: 973, height: 403 }), 973, 'full screen');
+  assert.equal(kbY({ width: 390, height: 844 }, { width: 390, height: 844 }, 47, { screenY: 509, height: 335 }), 509, 'a phone');
+  assert.equal(kbY({ width: 500, height: 1200 }, { width: 800, height: 1280 }, 0, { screenY: 900, height: 380 }, 'android'), 900);
+});
+
+test('every screen reads that room in its safe area, and in full screen the numbers of the system themselves', () => {
+  const layout = read('app/_layout.tsx');
+  const told = [];
+  const area = (bar) => mount((hooks) => screenPart(cut(layout, 'function WindowInsets(', '\n}\n', 'the safe area'), 'WindowInsets', { ...hooks, useMemo: (f) => f(), useSafeAreaInsets: () => INSETS, useWindowBar: () => bar, tellSystemTop: (y) => told.push(y), SafeAreaInsetsContext: { Provider: 'Provider' } }), { children: h('Column', {}) }).all();
+  assert.deepEqual(area(30).map((e) => e.type), ['Provider', 'Column']);
+  assert.deepEqual(area(30)[0].props.value, { ...INSETS, top: 89 });
+  assert.equal(area(0)[0].props.value, INSETS);
+  assert.deepEqual([...new Set(told)], [INSETS.top], 'and the keyboard is told the system\'s own');
+  assert.match(layout, /<WindowInsets>\s*<Column>\s*<Stack /);
+  // The two that start at the system's own safe area leave the room themselves.
+  for (const f of ['login', 'register']) {
+    const src = read(`app/${f}.tsx`);
+    assert.match(src, /const bar = useWindowBar\(\);/, f);
+    assert.match(src.slice(src.search(/<SafeAreaView style=\{s\.wrap\}>/), src.indexOf('label={trNow(\'wordBack\')}')), /style=\{\{ flex: 1, paddingTop: bar \}\}/, `${f}: above "back"`);
+  }
+});
+
+test('"close" on a photo stands under the window buttons too', () => {
+  let seen = 0;
+  for (const f of FILES.filter((x) => x.endsWith('.tsx'))) for (const o of openings(f, 'HeaderButton')) {
+    const style = attr(o, 'style');
+    if (!/position: 'absolute'/.test(style)) continue;
+    seen++;
+    assert.deepEqual([0, 30].map((windowBar) => run(style, { windowBar }).top), [50, 80], f);
+    assert.match(read(f), /const windowBar = useWindowBar\(\);/, f);
+  }
+  assert.equal(seen, 5);
+});
+
+test('in half an iPad, narrow as it is, a window is a whole one, under the window buttons', () => {
+  const half = appWindow({}, 511, 'ios', IPAD).now();
+  assert.deepEqual([half.style, half.kb, half.frame, half.box.maxWidth, half.inside], ['fullScreen', 0, 'SafeAreaView', 511, ['View', 'Content']]);
+  const rig = appWindow({}, 511, 'ios', IPAD).rig;
+  assert.deepEqual(rig.all().find((e) => e.type === 'View').props.style, { height: 30 });
+  assert.deepEqual(appWindow({ kind: 'fullScreen' }, 511, 'ios', IPAD).now().inside, ['Content'], 'its header makes the room, from the safe area');
+  assert.deepEqual(appWindow({}, 820).now().inside, ['Content'], 'full screen: none');
+  assert.deepEqual(appWindow({}, 511, 'android', IPAD).now().inside, ['Content']);
+  assert.equal(appWindow({}, 511, 'android', IPAD).now().style, 'pageSheet', 'Android as it was');
+});
+
 // ── The sheets, the pages and the forms ─────────────────────────────────────
 
 test('every sheet that slides up from below is a card in the middle from 560', () => {
@@ -404,7 +480,8 @@ test('the accessibility window: at the bottom of a phone, in the middle from 560
 });
 
 test('pages of 760 and forms of 460; and a booking is still scrolled to from the top of the page', () => {
-  for (const f of ['messages', 'diary', 'admin']) assert.match(read(`app/${f}.tsx`), /contentContainerStyle=\{\{ \.\.\.PAGE_COL, /, f);
+  for (const f of ['diary', 'admin']) assert.match(read(`app/${f}.tsx`), /<ScrollView[^<]*>\s*(?:\{\/\*.*\*\/\}\s*)?<View style=\{\{ \.\.\.PAGE_COL, /, f);
+  assert.match(read('app/messages.tsx'), /convCol: +\{ \.\.\.PAGE_COL, paddingHorizontal: 12 \}/);
   assert.match(read('app/support.tsx'), /<KeyboardAvoidingView[\s\S]{0,200}style=\{\{ \.\.\.PAGE_COL, flex: 1/, 'the writing line too');
   for (const f of ['app/login.tsx', 'app/register.tsx', 'app/onboarding.tsx']) assert.match(read(f), /formCol\(winW\)/, f);
   for (const f of ['LocationGate', 'EmailVerifyGate', 'VersionGate']) {
@@ -416,6 +493,40 @@ test('pages of 760 and forms of 460; and a booking is still scrolled to from the
   const lines = cut(profile, 'const pageTopRef = useRef(0);', 'animated: false });', 'the way to a booking');
   assert.equal((lines.match(/pageTopRef\.current \+ /g) ?? []).length, 2);
   assert.match(profile, /<View style=\{PAGE_COL\} onLayout=\{e => \{ pageTopRef\.current = e\.nativeEvent\.layout\.y; \}\}>/);
+});
+
+test('no scroll is given a column on its own content: mirrored for English, an iPad put it at one side', () => {
+  let seen = 0;
+  for (const f of FILES.filter((x) => x.endsWith('.tsx'))) for (const tag of ['ScrollView', 'FlatList', 'SectionList']) for (const o of openings(f, tag)) {
+    // Side padding on the scroll itself narrows its content just the same: her chat, in the approval window, stood 12 to the side.
+    assert.doesNotMatch(attr(o, 'style') ?? '', /padding(Horizontal|Left|Right|Start|End)?:/, f);
+    let style = attr(o, 'contentContainerStyle');
+    if (!style) continue;
+    seen++;
+    for (const [, name] of [...style.matchAll(/\b(?:s|cs|ms|styles)\.(\w+)/g)]) style += read(f).match(new RegExp(`\\n +${name}: +\\{[^\\n]*`))?.[0] ?? '';
+    assert.doesNotMatch(style, /PAGE_COL|FORM_COL|formCol|smallCard|sheetBox|\bcol\b|maxWidth|alignSelf/, `${f}: ${attr(o, 'contentContainerStyle')}`);
+  }
+  assert.ok(seen > 30, String(seen));
+});
+
+test('the filter: "show" stands under the list and not at its end, with the room it had', () => {
+  const [win] = [...openings('app/home.tsx', 'Modal')].filter((o) => attr(o, 'visible') === 'filterVisible');
+  const all = []; const walk = (n, inScroll) => { if (ts.isJsxElement(n)) { const tag = n.openingElement.tagName.getText(); all.push({ tag, n, inScroll }); inScroll ||= tag === 'ScrollView'; } ts.forEachChild(n, (c) => walk(c, inScroll)); };
+  walk(win.parent, false);
+  const show = all.filter((e) => e.tag === 'TouchableOpacity' && /showLabel/.test(e.n.getText()));
+  assert.deepEqual(show.map((e) => e.inScroll), [false]);
+  const inside = run(attr(all.find((e) => e.tag === 'ScrollView').n.openingElement, 'contentContainerStyle'), {}), foot = run(attr(show[0].n.parent.openingElement, 'style'), {});
+  assert.deepEqual([inside.paddingBottom + foot.paddingTop, foot.paddingBottom, foot.paddingHorizontal], [inside.gap, 16, inside.paddingHorizontal], 'where all of it fits, as it was');
+});
+
+test('"apartment" and "private house": the word in the middle of its button, as on the website', () => {
+  let seen = 0;
+  for (const f of ['app/home.tsx', 'app/profile.tsx']) for (const o of openings(f, 'TouchableOpacity')) {
+    if (o.parent.getText().length > 1200 || !/>\{t\.(apartmentLabel|privateHouseLabel)\}</.test(o.parent.getText())) continue;
+    seen++;
+    assert.match(attr(o, 'style'), /alignItems: 'center', justifyContent: 'center'/, f);
+  }
+  assert.equal(seen, 4);
 });
 
 test('sign-in: the logo makes room only with the keyboard up on a window wider than it is tall', () => {

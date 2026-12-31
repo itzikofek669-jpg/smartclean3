@@ -727,11 +727,12 @@ export default function DiaryScreen() {
 
       <ScrollView
         ref={scrollRef}
-        contentContainerStyle={{ ...PAGE_COL, padding: 16, gap: 14, paddingBottom: insets.bottom + 40 }}
         onLayout={e => { viewH.current = e.nativeEvent.layout.height; applyFocus(); }}
         onScroll={e => { scrollY.current = e.nativeEvent.contentOffset.y; }}
         scrollEventThrottle={32}
       >
+        {/* The column on a view of its own (lib/wide, PAGE_COL). It starts where the scroll does: applyFocus counts from there. */}
+        <View style={{ ...PAGE_COL, padding: 16, gap: 14, paddingBottom: insets.bottom + 40 }}>
         {/* Her level — earned by rated jobs through the app only. */}
         <View style={card}>
           <View style={row}>
@@ -808,6 +809,7 @@ export default function DiaryScreen() {
           <React.Fragment key={view}>
             {view === 'day' ? renderDay() : view === 'week' ? renderWeek() : renderMonth()}
           </React.Fragment>
+        </View>
         </View>
       </ScrollView>
 

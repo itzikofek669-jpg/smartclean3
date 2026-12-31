@@ -152,6 +152,7 @@ import { StatePill } from '../lib/StatePill';
 import { topInset } from '../lib/topInset';
 import HeaderClock from '../lib/HeaderClock';
 import { AppWindow } from '../lib/AppWindow';
+import { useWindowBar } from '../lib/ownWindow';
 import { PAGE_COL, smallCard } from '../lib/wide';
 import { threadNames } from '../lib/sendChatLine';
 import { takeBoardJob } from '../lib/takeBoardJob';
@@ -556,6 +557,8 @@ export default function ProfileScreen() {
   const s = rtlRows(createS(C), isRTL, ['phoneToggleRow', 'bookingTop', 'bookingDetails', 'timesRow', 'ratedRow', 'referralCodeRow', 'chatAudioBubble', 'reportBtn']);
   const ep = rtlRows(createEP(C), isRTL, ['pfGrid']);
   const insets = useSafeAreaInsets();
+  // An iPad's own window has its buttons where a photo has its "close" (lib/ownWindow).
+  const windowBar = useWindowBar();
   const [a11yOpen, setA11yOpen] = useState(false);
 
   const uid    = auth.currentUser?.uid || '';
@@ -3889,8 +3892,8 @@ export default function ProfileScreen() {
                   ref={pendingChatScrollRef}
                   data={pendingBits.rows}
                   keyExtractor={m => m.id}
-                  style={{ flex: 1, paddingHorizontal: 12 }}
-                  contentContainerStyle={{ paddingVertical: 6, gap: 8 }}
+                  style={{ flex: 1 }}
+                  contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 6, gap: 8 }}
                   keyboardDismissMode="on-drag"
                   keyboardShouldPersistTaps="handled"
                   {...pendingStick}
@@ -4952,7 +4955,7 @@ export default function ProfileScreen() {
       {/* Photo Viewer Modal */}
       <Modal visible={photoViewerOpen} transparent animationType="fade" onRequestClose={() => setPhotoViewerOpen(false)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.93)', justifyContent: 'center', alignItems: 'center' }}>
-          <HeaderButton label={trNow('closeBtn')} onPress={() => setPhotoViewerOpen(false)} style={{ position: 'absolute', top: 50, end: 20, zIndex: 10 }} />
+          <HeaderButton label={trNow('closeBtn')} onPress={() => setPhotoViewerOpen(false)} style={{ position: 'absolute', top: 50 + windowBar, end: 20, zIndex: 10 }} />
           {photoViewerUris.length > 0 && (
             <Image
               source={{ uri: photoViewerUris[photoViewerIdx] }}
@@ -5040,14 +5043,14 @@ export default function ProfileScreen() {
                   {/* סוג דיור */}
                   <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
                     <TouchableOpacity
-                      style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: !editAddrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: !editAddrPrivate ? C.blue : C.blueBorder }}
+                      style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: !editAddrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: !editAddrPrivate ? C.blue : C.blueBorder }}
                       accessibilityRole="button" accessibilityState={{ selected: !editAddrPrivate }}
                       onPress={() => setEditAddrPrivate(false)}
                     >
                       <T style={{ fontWeight: '700', color: !editAddrPrivate ? C.white : C.textDark, fontSize: 14, textAlign: 'center' }}>{t.apartmentLabel}</T>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: editAddrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: editAddrPrivate ? C.blue : C.blueBorder }}
+                      style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: editAddrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: editAddrPrivate ? C.blue : C.blueBorder }}
                       accessibilityRole="button" accessibilityState={{ selected: editAddrPrivate }}
                       onPress={() => setEditAddrPrivate(true)}
                     >

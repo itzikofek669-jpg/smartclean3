@@ -31,7 +31,13 @@ export const mapHeight = (w: number, h: number, provider: boolean): number =>
   (w < WIDE ? h * 0.205 : provider ? Math.min(h * 0.24, 200) : Math.min(h * 0.26, 240));
 
 // "100% and no more than", not a computed margin: a list that has its own padding keeps it.
-/** Reading pages: the profile, the messages, the diary, support, the admin. Under 760 it changes nothing. */
+/**
+ * Reading pages: the profile, the messages, the diary, support, the admin. Under 760 it changes nothing.
+ *
+ * On a view inside the scroll and never on its contentContainerStyle, and so FORM_COL:
+ * where the app is mirrored (English, Russian…) an iPad puts a content narrower than its
+ * scroll at one side and not in the middle (31.12.2026). The margins still scroll the page.
+ */
 export const PAGE_COL = { width: '100%', maxWidth: 760, alignSelf: 'center' } as const;
 /** Pages with a form of a few fields: sign-in, sign-up, the locks. */
 export const FORM_COL = { width: '100%', maxWidth: 460, alignSelf: 'center' } as const;

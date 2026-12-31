@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
 import { modalTop } from './modalTop';
+import { useOwnWindow, WINDOW_BAR } from './ownWindow';
 import { MID, windowColumn } from './wide';
 
 /** What a KeyboardAvoidingView cannot know by itself: how far down the screen its window starts. */
@@ -18,7 +19,8 @@ export const useWindowKb = () => useContext(WindowKb);
  * on Android a whole window with the room for the clock (lib/modalTop). From 560
  * wide (lib/wide), a whole window with its content in a column in the middle, as on
  * the website. Not the iPad's own sheet: how far down that one starts is known to
- * nobody here, and the keyboard covers the line being written by just as much.
+ * nobody here, and the keyboard covers the line being written by just as much. The
+ * same in half an iPad, narrow as it is: the sheet there is Apple's too (31.12.2026).
  *
  * Sheet or whole is decided when it opens and stays while it is up: iOS does not
  * change a window that is on the screen, and an iPad can be turned or split under it.
@@ -40,11 +42,12 @@ export function AppWindow({ visible, onRequestClose, onShow, color, kind = 'shee
 }) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const own = useOwnWindow();
   const [open, setOpen] = useState(visible);
-  const [whole, setWhole] = useState(width >= MID);
+  const [whole, setWhole] = useState(width >= MID || own);
   if (visible !== open) {
     setOpen(visible);
-    if (visible) setWhole(width >= MID);
+    if (visible) setWhole(width >= MID || own);
   }
   const ios = Platform.OS === 'ios';
   const sheet = kind === 'sheet';
@@ -66,7 +69,11 @@ export function AppWindow({ visible, onRequestClose, onShow, color, kind = 'shee
       onShow={onShow}
     >
       <WindowKb.Provider value={ios && sheet && !whole ? insets.top : 0}>
-        <Frame style={style} {...(edges && { edges })}>{children}</Frame>
+        <Frame style={style} {...(edges && { edges })}>
+          {/* The room of the window buttons, on a view of its own: a SafeAreaView has no padding but the system's. */}
+          {sheet && whole && own && <View style={{ height: WINDOW_BAR }} />}
+          {children}
+        </Frame>
         {/* The clock stands over the window's light ground, whatever the screen under it or the
             chat inside asked for. After the content: the last one asked is the one that counts. */}
         {whole && (sheet || width >= MID) && <StatusBar barStyle="dark-content" />}

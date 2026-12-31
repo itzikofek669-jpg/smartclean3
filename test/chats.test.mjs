@@ -480,7 +480,7 @@ test('the list: a conversation with no message is not there: a block made it', a
   await x.answered();
   assert.ok(x.row('a').item);
   assert.equal(x.all().find((e) => e.type === 'FlatList').props.data.length, 1);
-  assert.equal(x.all().find((e) => e.type === 'FlatList').props.ListFooterComponent.type, 'BlockedList');
+  assert.equal(x.all().find((e) => e.type === 'FlatList').props.ListFooterComponent.props.children.type, 'BlockedList');
 });
 
 // ── A link, a phone number and copying ──────────────────────────────────────

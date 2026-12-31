@@ -154,6 +154,7 @@ import { daysAround, diaryBusySlots, todayYmd, type DiaryEntry } from '../lib/wo
 import { myBookingsAround } from '../lib/bookingsAround';
 import { nextJob, dayWord } from '../lib/nextJob';
 import { AppWindow, WindowKeys } from '../lib/AppWindow';
+import { useWindowBar } from '../lib/ownWindow';
 import { cardColumns, cardWidth, CARD_GAP, columnWidth, LIST_EDGE, mapHeight, sheetAway, sheetBox, sheetHost, windowColumn } from '../lib/wide';
 import { ChatWaiting } from '../lib/ChatWaiting';
 import { ChatTime, CHAT_TIME_ON_COLOR } from '../lib/ChatTime';
@@ -1372,6 +1373,8 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
   const C = useAppColors();
   const s = rtlRows(createS(C), isRTL, ['statsRow']);
   const insets = useSafeAreaInsets();
+  // An iPad's own window has its buttons where a photo has its "close" (lib/ownWindow).
+  const windowBar = useWindowBar();
   const [showReviews, setShowReviews] = useState(false);
   const [loadedReviews, setLoadedReviews] = React.useState<any[]>([]);
   const scrollRef = React.useRef<ScrollView>(null);
@@ -1439,7 +1442,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
             profile was up, and once the profile closed nothing on home answered (31.12.2026). */}
         <Modal visible={photoAt !== null} transparent animationType="fade" onRequestClose={() => setPhotoAt(null)}>
           <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.93)', justifyContent: 'center', alignItems: 'center' }}>
-            <HeaderButton label={trNow('closeBtn')} onPress={() => setPhotoAt(null)} style={{ position: 'absolute', top: 50, end: 20, zIndex: 10 }} />
+            <HeaderButton label={trNow('closeBtn')} onPress={() => setPhotoAt(null)} style={{ position: 'absolute', top: 50 + windowBar, end: 20, zIndex: 10 }} />
             {photoAt !== null && (
               <Image
                 source={{ uri: gallery[photoAt] }}
@@ -4411,7 +4414,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               {/* סוג דיור */}
               <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
                 <TouchableOpacity
-                  style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: !addrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: !addrPrivate ? C.blue : C.blueBorder }}
+                  style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: !addrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: !addrPrivate ? C.blue : C.blueBorder }}
                   accessibilityRole="button" accessibilityState={{ selected: !addrPrivate }}
                   onPress={() => {
                     // A saved line kept whole in the street says "private house" itself: read into its
@@ -4424,7 +4427,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                   <T style={{ fontWeight: '700', color: !addrPrivate ? C.white : C.textDark, fontSize: 14, textAlign: 'center' }}>{t.apartmentLabel}</T>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: addrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: addrPrivate ? C.blue : C.blueBorder }}
+                  style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: addrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: addrPrivate ? C.blue : C.blueBorder }}
                   accessibilityRole="button" accessibilityState={{ selected: addrPrivate }}
                   onPress={() => changeAddr({ isPrivate: true })}
                 >
@@ -5457,6 +5460,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // Blocked by the management: this screen's list, map and forms are not shown (lib/useBlocked).
   const blocked = useBlocked();
   const insets   = useSafeAreaInsets();
+  // An iPad's own window has its buttons where a photo has its "close" (lib/ownWindow).
+  const windowBar = useWindowBar();
   const { dark: themeDark } = useTheme();
   const mapRef      = useRef<MapView>(null);
   const flatListRef = useRef<FlatList>(null);
@@ -10723,7 +10728,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
 
       <Modal visible={!!enlargedPhoto} transparent animationType="fade" onRequestClose={() => setEnlargedPhoto(null)}>
         <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', alignItems: 'center', justifyContent: 'center' }} activeOpacity={1} onPress={() => setEnlargedPhoto(null)}>
-          <HeaderButton label={trNow('closeBtn')} onPress={() => setEnlargedPhoto(null)} style={{ position: 'absolute', top: 50, end: 20, zIndex: 10 }} />
+          <HeaderButton label={trNow('closeBtn')} onPress={() => setEnlargedPhoto(null)} style={{ position: 'absolute', top: 50 + windowBar, end: 20, zIndex: 10 }} />
           {enlargedPhoto && (
             <Image source={{ uri: enlargedPhoto }} style={{ width: '90%', height: '70%', borderRadius: 16 }} contentFit="contain" />
           )}
@@ -10777,7 +10782,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               {/* The same shape as "סגור" opposite it (30.11.2026); the ↺ was the last icon here. */}
               <HeaderButton label={t.filterReset} onDark={false} onPress={() => { setFilterMinRating(0); setFilterMaxPrice(999); setFilterAvailOnly(false); setFilterTypes([]); setFilterCity(''); setRegion('all'); setFreeOnly(false); showToast(t.filterReset, 'info'); }} />
             </View>
-            <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16, gap: 18 }} keyboardShouldPersistTaps="handled">
+            <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 8, gap: 18 }} keyboardShouldPersistTaps="handled">
 
             {/* "פנויים השבוע" (Ofek, 21.11.2026): here rather than on the main
                 screen — only who put up room this week, nearest first. What it
@@ -10883,10 +10888,13 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                   : ((t as any).noCleanersInFilter ?? 'אין נותני שירות בסינון הנוכחי')}
               </T>
             </View>
-            <TouchableOpacity accessibilityRole="button" style={{ ...BTN, backgroundColor: C.blue }} onPress={() => setFilterVisible(false)}>
-              <T style={{ color: C.white, fontSize: 15, fontWeight: '800', textAlign: 'center' }}>{(t as any).showLabel ?? 'הצג'} {filtered.length}</T>
-            </TouchableOpacity>
             </ScrollView>
+            {/* Under the list and not at its end: on a lying iPad mini the card ended before it, and nothing said there was more (31.12.2026). */}
+            <View style={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: 16 }}>
+              <TouchableOpacity accessibilityRole="button" style={{ ...BTN, backgroundColor: C.blue }} onPress={() => setFilterVisible(false)}>
+                <T style={{ color: C.white, fontSize: 15, fontWeight: '800', textAlign: 'center' }}>{(t as any).showLabel ?? 'הצג'} {filtered.length}</T>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>

@@ -29,6 +29,7 @@ import {
 import { trNow } from '../lib/trNow';
 import { AppWindow } from '../lib/AppWindow';
 import { formCol } from '../lib/wide';
+import { useWindowBar } from '../lib/ownWindow';
 import { takePhoto } from '../lib/JobPhotos';
 import { clearIntent, signUpBegan, signUpMade } from '../lib/guestIntent';
 import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
@@ -309,6 +310,8 @@ export default function RegisterScreen() {
   // a sliver for the form and hid the address suggestions (audit 22.11.2026).
   const [kbOpen, setKbOpen] = useState(false);
   const { width: winW } = useWindowDimensions();
+  // The system's window buttons over an iPad's own window: "back" stood under them.
+  const bar = useWindowBar();
   useEffect(() => {
     const a = Keyboard.addListener('keyboardDidShow', () => setKbOpen(true));
     const b = Keyboard.addListener('keyboardDidHide', () => setKbOpen(false));
@@ -880,7 +883,7 @@ export default function RegisterScreen() {
   return (
     <SafeAreaView style={s.wrap}>
       <StatusBar barStyle="dark-content" backgroundColor={C.white} />
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, paddingTop: bar }}>
 
         {/* With the logo folded the back button keeps a strip of its own: it lay over
             the form's title and the name (24.12.2026). */}
@@ -896,7 +899,6 @@ export default function RegisterScreen() {
 
         <ScrollView
           style={s.card}
-          contentContainerStyle={[{ padding: 24, paddingBottom: 60 }, formCol(winW)]}
           keyboardShouldPersistTaps="handled"
           // iPhone: the field being written is brought above the keyboard (24.12.2026).
           // Not together with a KeyboardAvoidingView, or an empty band is left.
@@ -904,6 +906,8 @@ export default function RegisterScreen() {
           nestedScrollEnabled
           showsVerticalScrollIndicator={false}
         >
+          {/* The column on a view of its own (lib/wide, PAGE_COL). */}
+          <View style={[{ padding: 24, paddingBottom: 60 }, formCol(winW)]}>
           <T style={s.cardTitle}>{t.createAccountTitle}</T>
 
           {/* תפקיד */}
@@ -1319,6 +1323,7 @@ export default function RegisterScreen() {
           <TouchableOpacity style={{ alignItems: 'center', marginTop: 16 }} onPress={() => router.dismissTo('/login' as any)}>
             <T style={{ color: C.sub, fontSize: 14, textAlign: 'center' }}>{t.alreadyAccount}</T>
           </TouchableOpacity>
+          </View>
         </ScrollView>
 
       </View>

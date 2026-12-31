@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { AppState, Platform, View, StyleSheet, Alert, LogBox, useWindowDimensions } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
@@ -28,8 +28,9 @@ import { followDayBefore, dropDayBefore } from '../lib/dayBeforeReminder';
 import { LanguageProvider, useAppColors, useLanguage, useStartPrefsReady } from '../lib/LanguageContext';
 import { columnWidth, MID } from '../lib/wide';
 import { useRealWindow } from '../lib/realWindow';
+import { tellSystemTop, useWindowBar } from '../lib/ownWindow';
 import { ThemeProvider } from '../lib/ThemeContext';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaInsetsContext, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFonts, NotoSansDevanagari_400Regular } from '@expo-google-fonts/noto-sans-devanagari';
 import ErrorBoundary from '../lib/ErrorBoundary';
 import LocationGate from '../lib/LocationGate';
@@ -926,9 +927,11 @@ export default function RootLayout() {
           <LanguageProvider>
             <LayoutDirection>
             <ErrorBoundary context="root">
+              <WindowInsets>
               <Column>
                 <Stack screenOptions={{ headerShown: false }} />
               </Column>
+              </WindowInsets>
               {/* אחרי ה-Stack ומעליו: מנקה בלי הרשאת מיקום מקבל נעילה על כל
                   מסך, כולל סרגל הניווט, ולא רק על המסך הראשי. בתוך הספקים כדי
                   שיוכל להציג עברית בערכת הנושא של המשתמש. */}
@@ -957,6 +960,18 @@ function LayoutDirection({ children }: { children: React.ReactNode }) {
   // The notification channels' names, in the language picked (lib/notifChannels).
   useEffect(() => { setupNotificationChannels(lang); }, [lang]);
   return <View style={{ flex: 1, direction: isRTL ? 'ltr' : 'rtl' }}>{children}</View>;
+}
+
+/**
+ * The safe area as every screen and window reads it, with the window buttons of an iPad's
+ * own window in it (lib/ownWindow). Elsewhere they are the numbers of the system.
+ */
+function WindowInsets({ children }: { children: React.ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const bar = useWindowBar();
+  useEffect(() => tellSystemTop(insets.top), [insets.top]);
+  const all = useMemo(() => (bar ? { ...insets, top: insets.top + bar } : insets), [insets, bar]);
+  return <SafeAreaInsetsContext.Provider value={all}>{children}</SafeAreaInsetsContext.Provider>;
 }
 
 /**

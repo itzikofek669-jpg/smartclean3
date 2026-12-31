@@ -19,6 +19,7 @@ import HeaderButton from '../lib/HeaderButton';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { topInset } from '../lib/topInset';
 import { formCol } from '../lib/wide';
+import { useWindowBar } from '../lib/ownWindow';
 
 function createS(c: AppColors) {
   return StyleSheet.create({
@@ -90,6 +91,8 @@ export default function LoginScreen() {
   // so the back button moves below the status bar there itself.
   const insets = useSafeAreaInsets();
   const { width: winW, height: winH } = useWindowDimensions();
+  // The system's window buttons over an iPad's own window: "back" stood under them.
+  const bar = useWindowBar();
   // A lying iPad with the keyboard up: under the logo some 90 points were left for the form.
   const [kbOpen, setKbOpen] = useState(false);
   useEffect(() => {
@@ -160,7 +163,7 @@ export default function LoginScreen() {
   return (
     <SafeAreaView style={s.wrap}>
       <StatusBar barStyle="dark-content" backgroundColor={C.white} />
-      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={Platform.OS === 'android' ? topInset(insets) : 0} style={{ flex: 1 }}>
+      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={Platform.OS === 'android' ? topInset(insets) : 0} style={{ flex: 1, paddingTop: bar }}>
 
         {/* Hero */}
         <View style={[s.hero, noLogo && { minHeight: 64 }]}>
@@ -173,7 +176,9 @@ export default function LoginScreen() {
         </View>
 
         {/* Card */}
-        <ScrollView style={s.card} contentContainerStyle={[{ padding: 28, paddingTop: 20, paddingBottom: 40 }, formCol(winW)]} keyboardShouldPersistTaps="handled">
+        <ScrollView style={s.card} keyboardShouldPersistTaps="handled">
+          {/* The column on a view of its own (lib/wide, PAGE_COL). */}
+          <View style={[{ padding: 28, paddingTop: 20, paddingBottom: 40 }, formCol(winW)]}>
           {/* Language button */}
           <View style={{ alignItems: 'center', marginBottom: 16 }}>
             <TouchableOpacity style={s.langBtn} onPress={() => setShowLangMenu(true)}>
@@ -251,6 +256,7 @@ export default function LoginScreen() {
             <T style={s.registerBtnText}>{t.registerLink}</T>
           </TouchableOpacity>
 
+          </View>
         </ScrollView>
 
       </KeyboardAvoidingView>

@@ -21,12 +21,14 @@ export const PHONE = { width: 390, height: 844, scale: 3, fontScale: 1 };
 /** A module of native parts: each component is its own name, each function of `fns` the test's. */
 export const parts = (fns = {}) => new Proxy({ __esModule: true, useWindowDimensions: () => PHONE, ...fns }, { get: (o, k) => (k in o ? o[k] : String(k)), has: () => true });
 
+/** lib/ownWindow for an app that has the whole screen, unless the test gives another. */
+const FULL_SCREEN = { WINDOW_BAR: 30, useOwnWindow: () => false, useWindowBar: () => 0 };
 /** lib/<file>, with `has` for what it imports. A name that is not there fails the test. */
 export function loadLib(file, has) {
   const mod = { exports: {} };
   // Not as `h`: a file may have an `h` of its own (the hours of the diary).
   new Function('require', 'module', 'exports', 'drawnAs', compileTsx(fs.readFileSync(path.join(APP, file), 'utf8'), ts.ModuleKind.CommonJS, 'drawnAs'))(
-    (m) => { if (/^\.\.?\/(lib\/)?wide$/.test(m) && !(m in has)) return wide; assert.ok(m in has, `${file} imports ${m}`); return has[m]; }, mod, mod.exports, h,
+    (m) => { if (/^\.\.?\/(lib\/)?wide$/.test(m) && !(m in has)) return wide; if (/^\.\.?\/(lib\/)?ownWindow$/.test(m) && !(m in has)) return FULL_SCREEN; assert.ok(m in has, `${file} imports ${m}`); return has[m]; }, mod, mod.exports, h,
   );
   return mod.exports;
 }
@@ -50,7 +52,7 @@ export const fits = (x, op, v) => (op === 'in' ? v.includes(x) : x === v);
 
 /** `name` out of a screen's own lines (`src`), on `env`. A name that is not there fails the test. */
 export function screenPart(src, name, env) {
-  const names = new Proxy({ h, ...env }, {
+  const names = new Proxy({ h, useWindowBar: FULL_SCREEN.useWindowBar, ...env }, {
     has: (o, k) => typeof k === 'string' && (k in o || !(k in globalThis)),
     get: (o, k) => { if (typeof k !== 'string') return undefined; assert.ok(k in o, `the screen uses ${k}`); return o[k]; },
   });

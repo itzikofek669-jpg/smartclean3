@@ -112,6 +112,8 @@ function createS(c: AppColors) {
     emptySub:    { fontSize: 14, color: c.textSub, textAlign: 'center', marginBottom: 24 },
     goHomeBtn:   { ...BTN, backgroundColor: c.blue, paddingHorizontal: 28 },
     goHomeBtnText:{ color: c.white, fontWeight: '800', fontSize: 15, textAlign: 'center' },
+    // The page's column on each line, not on the list's own content (lib/wide, PAGE_COL).
+    convCol:     { ...PAGE_COL, paddingHorizontal: 12 },
     convRow:     { backgroundColor: c.white, borderRadius: 14, padding: 14, flexDirection: 'row-reverse', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: c.blueBorder, elevation: 2 },
     convAvatar:  { width: 50, height: 50, borderRadius: 25, backgroundColor: c.blue, alignItems: 'center', justifyContent: 'center' },
     convAvatarText: { color: c.white, fontWeight: '900', fontSize: 20 },
@@ -1120,13 +1122,14 @@ export default function MessagesScreen() {
           <FlatList
             data={rows}
             keyExtractor={item => item.chatId}
-            contentContainerStyle={{ ...PAGE_COL, padding: 12, gap: 8, paddingBottom: insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16 }}
-            ListFooterComponent={convSelecting ? null : <BlockedList onSaid={setNote} />}
+            contentContainerStyle={{ paddingVertical: 12, gap: 8, paddingBottom: insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16 }}
+            ListFooterComponent={convSelecting ? null : <View style={s.convCol}><BlockedList onSaid={setNote} /></View>}
             renderItem={({ item }) => {
               const isSelected = selectedConvs.has(item.chatId);
               // The conversation and its "delete" stand side by side: as one button inside
               // the other, a screen reader on an iPhone never reached "delete" (24.12.2026).
               return (
+                <View style={s.convCol}>
                 <View
                   style={[
                     s.convRow,
@@ -1182,6 +1185,7 @@ export default function MessagesScreen() {
                         : <T style={s.convDelText}>{trNow('deleteBtn')}</T>}
                     </TouchableOpacity>
                   )}
+                </View>
                 </View>
               );
             }}

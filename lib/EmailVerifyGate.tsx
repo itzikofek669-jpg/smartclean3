@@ -250,7 +250,9 @@ export default function EmailVerifyGate() {
     return (
       <View style={[s.overlay, { backgroundColor: C.white, padding: 0, alignItems: 'stretch' }]}>
         <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-          <ScrollView contentContainerStyle={[s.form, col]} keyboardShouldPersistTaps="handled">
+          <ScrollView contentContainerStyle={s.form} keyboardShouldPersistTaps="handled">
+            {/* The column on a view of its own (lib/wide, PAGE_COL). */}
+            <View style={[{ padding: 32 }, col]}>
             <T style={[s.title, { color: C.textDark }]}>{tt.verifyEmailTitle || 'אימות כתובת המייל'}</T>
             <T style={[s.label, { color: C.textDark }]}>{tt.fixEmailLabel}</T>
             <TextInput
@@ -297,6 +299,7 @@ export default function EmailVerifyGate() {
               <T style={[s.linkText, { color: C.textSub }]}>{t.cancel}</T>
             </TouchableOpacity>
             {wayOut}
+            </View>
           </ScrollView>
         </KeyboardAvoidingView>
       </View>
@@ -353,7 +356,7 @@ const s = StyleSheet.create({
   btnText:  { color: '#fff', fontSize: 15, fontWeight: '800', textAlign: 'center' },
   linkBtn:  { marginTop: 14, padding: 6 },
   linkText: { fontSize: 15, fontWeight: '700', textAlign: 'center' },
-  form:     { flexGrow: 1, justifyContent: 'center', padding: 32 },
+  form:     { flexGrow: 1, justifyContent: 'center' },
   label:    { fontSize: 13, fontWeight: '700', marginBottom: 8, marginTop: 12, textAlign: 'right' },
   input:    { borderWidth: 1, borderRadius: 12, padding: 14, fontSize: 15 },
   eye:      { position: 'absolute', start: 8, top: 0, bottom: 0, justifyContent: 'center', paddingHorizontal: 8 },

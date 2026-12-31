@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Modal, ScrollView, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 import HeaderButton from './HeaderButton';
+import { useWindowBar } from './ownWindow';
 import { trNow } from './trNow';
 
 /**
@@ -15,12 +16,14 @@ import { trNow } from './trNow';
  */
 export function ChatPhotoViewer({ uri, onClose }: { uri: string | null; onClose: () => void }) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
+  // An iPad's own window has its buttons where a photo has its "close" (lib/ownWindow).
+  const windowBar = useWindowBar();
   const across = Math.min(useWindowDimensions().width, 1080);
   const [tall, setTall] = useState<{ uri: string; ratio: number } | null>(null);
   return (
     <Modal visible={!!uri} transparent animationType="fade" onRequestClose={onClose}>
       <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', alignItems: 'center', justifyContent: 'center' }} activeOpacity={1} onPress={onClose}>
-        <HeaderButton label={trNow('closeBtn')} onPress={onClose} style={{ position: 'absolute', top: 50, end: 20, zIndex: 10 }} />
+        <HeaderButton label={trNow('closeBtn')} onPress={onClose} style={{ position: 'absolute', top: 50 + windowBar, end: 20, zIndex: 10 }} />
         {!uri ? null : tall?.uri === uri ? (
           <ScrollView style={{ alignSelf: 'stretch' }} contentContainerStyle={{ alignItems: 'center' }}>
             <TouchableOpacity activeOpacity={1} onPress={onClose}>

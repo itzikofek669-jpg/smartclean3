@@ -9,6 +9,7 @@ import { logError } from './logError';
 import { trNow } from './trNow';
 import { BTN_SM, BTN_SM_TEXT } from './buttonStyles';
 import HeaderButton from './HeaderButton';
+import { useWindowBar } from './ownWindow';
 import { T, useAppColors, useLanguage } from './LanguageContext';
 
 /**
@@ -26,6 +27,8 @@ import { T, useAppColors, useLanguage } from './LanguageContext';
 export function BookingPhotos({ b, onOpen }: { b: any; onOpen?: (uris: string[], at: number) => void }) {
   const { t } = useLanguage();
   const C = useAppColors();
+  // An iPad's own window has its buttons where a photo has its "close" (lib/ownWindow).
+  const windowBar = useWindowBar();
   const [read, setRead] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [zoom, setZoom] = useState('');
@@ -62,7 +65,7 @@ export function BookingPhotos({ b, onOpen }: { b: any; onOpen?: (uris: string[],
       {!onOpen && (
         <Modal visible={!!zoom} transparent animationType="fade" onRequestClose={() => setZoom('')}>
           <TouchableOpacity activeOpacity={1} onPress={() => setZoom('')} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.93)', justifyContent: 'center', alignItems: 'center' }}>
-            <HeaderButton label={trNow('closeBtn')} onPress={() => setZoom('')} style={{ position: 'absolute', top: 50, end: 20, zIndex: 10 }} />
+            <HeaderButton label={trNow('closeBtn')} onPress={() => setZoom('')} style={{ position: 'absolute', top: 50 + windowBar, end: 20, zIndex: 10 }} />
             {!!zoom && <Image source={{ uri: zoom }} style={{ width: '90%', height: '70%', borderRadius: 12 }} contentFit="contain" />}
           </TouchableOpacity>
         </Modal>

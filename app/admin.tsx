@@ -492,7 +492,9 @@ export default function AdminScreen() {
         ))}
       </ScrollView>
 
-      <ScrollView style={s.body} contentContainerStyle={{ ...PAGE_COL, paddingBottom: insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16 }}>
+      <ScrollView style={s.body}>
+        {/* The column on a view of its own (lib/wide, PAGE_COL). */}
+        <View style={{ ...PAGE_COL, paddingBottom: insets.bottom + TAB_BAR_CONTENT_HEIGHT + 16 }}>
 
         {/* ══════════════════════════ TAB 0 — DASHBOARD ══════════════════════════ */}
         {tab === 0 && (
@@ -956,6 +958,7 @@ export default function AdminScreen() {
           </View>
         )}
 
+        </View>
       </ScrollView>
 
       {blocking && (
