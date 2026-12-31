@@ -181,6 +181,7 @@ import { handedBack, heldGone, heldJobs, isBackOnBoard, type HeldJob } from '../
 import { SAVE_WAIT_MS, notSavedText, whyNotSaved } from '../lib/statusChange';
 import { changeBooking } from '../lib/bookingChange';
 import { keepUnsent, dropUnsent } from '../lib/unsentBooking';
+import { sendChatText, useUnsentText } from '../lib/unsentChat';
 import { markSent, ownSave } from '../lib/ownSave';
 import { within } from '../lib/within';
 import { splitAddressLine, joinAddressLine, addressGap, addressParts, addressTidy, addressTyped, addressWhole, doorOwner, postAddressGap, ADDRESS_GAP_TEXT, type AddressParts, type DoorOwner } from '../lib/addressLine';
@@ -3849,7 +3850,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     setInlineChatOpen(true);   // פתח את הפאנל כדי שיראה את ההודעה
     setTimeout(() => inlineChatScroll.current?.scrollToEnd({ animated: true }), 150);
     try {
-      await addDoc(collection(db, 'chats', chatId, 'messages'), {
+      await sendChatText(chatId, {
         text: msg, from: 'client', fromUid: clientUid,
         createdAt: new Date().toISOString(),
       });
@@ -4604,6 +4605,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
   // there with the next. Adjusted during render, as the clock of the booking form.
   const [textFor, setTextFor] = useState('');
   if (chatId && textFor !== chatId) { setTextFor(chatId); setText(''); }
+  useUnsentText(visible ? chatId : '', load, text, setText);
   // Who is on screen when a send fails: the text goes back only to its own line.
   const chatOnScreen = useRef('');
   useEffect(() => { chatOnScreen.current = visible ? chatId : ''; }, [chatId, visible]);
@@ -4624,7 +4626,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
     setText('');
     const otherUid = cleaner.uid || cleaner.id;
     try {
-      await addDoc(collection(db, 'chats', chatId, 'messages'), {
+      await sendChatText(chatId, {
         text: msg, from: 'client', fromUid: clientUid,
         createdAt: new Date().toISOString(),
       });

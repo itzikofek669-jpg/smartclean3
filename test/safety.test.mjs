@@ -320,7 +320,7 @@ test('every place that writes a message in a chat, in both products where this r
   const files = ['app', 'lib'].flatMap((d) => fs.readdirSync(new URL(`../${d}`, import.meta.url)).map((f) => `${d}/${f}`)).filter((f) => /\.tsx?$/.test(f));
   const writes = Object.fromEntries(files.map((f) => {
     const src = read(`../${f}`);
-    return [f, (src.match(/addDoc\(collection\(db, 'chats', [^)]+, 'messages'\)/g) ?? []).length + (src.match(/tx\.set\(message, /g) ?? []).length];
+    return [f, (src.match(/addDoc\(collection\(db, 'chats', [^)]+, 'messages'\)|await sendChatText\(/g) ?? []).length + (src.match(/tx\.set\(message, /g) ?? []).length];
   }).filter(([, n]) => n));
   // home.tsx: three of the booking's chat, three of the chat window. A demo card answers by itself no more.
   assert.deepEqual(writes, { 'app/home.tsx': 6, 'app/messages.tsx': 3, 'app/profile.tsx': 4, 'lib/sendChatLine.ts': 1 });

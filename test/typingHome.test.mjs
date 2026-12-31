@@ -39,7 +39,7 @@ const phone = (hooks, s) => ({
   useLanguage: () => ({ t: he, lang: 'he', isRTL: true }), useChatBlock: () => s.block, useStickToEnd: () => ({}), useVoicePlayer: () => ({ playingId: null, play() {} }), isRtlNow: () => true,
   chatImageUri: () => '', CHAT_BTN: {}, CHAT_FIELD_RADIUS: 1, CHAT_TIME_ON_COLOR: {}, TRANSLATE_LAST: 5,
   collection: (_db, ...p) => p.join('/'), doc: (_db, ...p) => p.join('/'), arrayUnion: (x) => x, setDoc: async () => {}, getDoc: async () => ({ data: () => null }), threadNames: () => ({}), notify: async () => {},
-  addDoc: async (_where, m) => { if (s.lost) throw new Error('offline'); s.left.push(m.text); }, notSavedText: () => '', logError() {}, Alert: { alert: (...x) => s.said.push(x) },
+  sendChatText: async (_chat, m) => { if (s.lost) throw new Error('offline'); s.left.push(m.text); }, useUnsentText() {}, notSavedText: () => '', logError() {}, Alert: { alert: (...x) => s.said.push(x) },
 });
 
 function chatModal(hooks, s) {

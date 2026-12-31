@@ -367,7 +367,7 @@ test('no screen has a player of its own, and each that shows a recording can pla
 // ── The booking's own chat, drawn ───────────────────────────────────────────
 
 /** "Typing…" of the chats that have a test of their own for it (test/typingHome.test.mjs). */
-const QUIET = { useTyping: () => ({ shown: false, typed() {}, sent() {} }), typingWord, isDemoId: chatName.isDemoId };
+const QUIET = { useTyping: () => ({ shown: false, typed() {}, sent() {} }), typingWord, isDemoId: chatName.isDemoId, useUnsentText() {} };
 
 function bookingChat({ block = 'none', ...props }) {
   const home = read('app/home.tsx');
@@ -552,7 +552,7 @@ function messagesChat(messages, over = {}, block = 'none', blocked = false) {
     Clipboard: { setString: (x) => log.copied.push(x) }, settleWords: settleWords.settleWords, trLang: () => 'he', trNow, isRtlNow: () => true, chatLine, chatImageUri: (m) => m.imageBase64,
     // "Typing…": what the window asks lib/useTyping, and what it tells it (test/typing.test.mjs runs the hook).
     useTyping: (...asked) => { log.typing = asked; return { shown: over.typing === true, typed: (x) => log.typed.push(x), sent: () => log.typed.push('sent') }; }, typingWord, isDemoId: chatName.isDemoId,
-    addDoc: async () => { if (over.lost) throw new Error('offline'); }, setDoc: async () => {}, threadNames: () => ({}), notify: async () => {}, notSavedText: () => '', Alert: { alert: (...x) => log.said.push(x) },
+    sendChatText: async () => { if (over.lost) throw new Error('offline'); }, useUnsentText() {}, setDoc: async () => {}, threadNames: () => ({}), notify: async () => {}, notSavedText: () => '', Alert: { alert: (...x) => log.said.push(x) },
     logError: over.lost ? () => {} : assert.fail, CHAT_TIME_ON_COLOR: {}, TRANSLATE_LAST: 5, BTN: {}, BTN_SM: {},
   }), { chatId: 'me_x', otherUid: over.otherUid ?? 'x', otherName: 'דנה', title: 'דנה', visible: true, onClose() {} });
   const row = (n) => rig.all().filter((e) => e.type === 'TouchableOpacity' && e.props.onLongPress)[n].props;

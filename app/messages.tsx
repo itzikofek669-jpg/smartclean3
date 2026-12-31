@@ -58,6 +58,7 @@ import { BlockedStrip } from '../lib/BlockedStrip';
 import { useChatMessages } from '../lib/useChatMessages';
 import { useVoicePlayer } from '../lib/useVoicePlayer';
 import { useTyping } from '../lib/useTyping';
+import { sendChatText, useUnsentText } from '../lib/unsentChat';
 import { typingWord } from '../lib/typing';
 import { listWatch, type ListLoad } from '../lib/listLoad';
 import { changeBooking, toStatus } from '../lib/bookingChange';
@@ -152,6 +153,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
   const [draft, setDraft]             = useState({ to: '', text: '' });
   const text                          = draft.to === shownId ? draft.text : '';
   const setText                       = (typed: string) => setDraft({ to: shownId, text: typed });
+  useUnsentText(visible ? chatId : '', load, text, setText);
   // "Marked as paid", from the Bit card (lib/NoteToast).
   const [note, setNote] = useState('');
   const [selectedMsgs, setSelectedMsgs] = useState<Set<string>>(new Set());
@@ -352,9 +354,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
     // preview and its push went to the wrong one (audit 22.11.2026).
     const sentAt = new Date().toISOString();
     try {
-      await addDoc(collection(db, 'chats', chatId, 'messages'), {
-        text: msg, fromUid: myUid, createdAt: sentAt,
-      });
+      await sendChatText(chatId, { text: msg, fromUid: myUid, createdAt: sentAt });
       try {
         const myDoc = await getDoc(doc(db, 'users', myUid));
         const myName = myDoc.data()?.name || '';

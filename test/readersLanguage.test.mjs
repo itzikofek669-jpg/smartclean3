@@ -161,7 +161,7 @@ test('the chat on a provider\'s profile: the client\'s name goes to the thread o
     let rung = 0;
     const send = screenPart(cut(home, 'const send = async () => {', '\n  };', 'the send'), 'send', {
       text: 'שלום', setText() {}, chatId: 'c_p', clientUid: 'c', cleaner: { uid: 'p1234', storedName }, db: {}, logError() {}, threadNames, chatOnScreen: { current: '' },
-      collection: () => 'messages', addDoc: async () => {}, arrayUnion: (x) => x, doc: (_db, c) => c, notify: () => { rung++; },
+      sendChatText: async () => {}, arrayUnion: (x) => x, doc: (_db, c) => c, notify: () => { rung++; },
       getDoc: async () => { if (!profile) throw new Error('no connection'); return { data: () => profile }; },
       setDoc: async (_ref, x, how) => { assert.deepEqual(how, { merge: true }); Object.assign(thread.participantNames, x.participantNames); },
       Alert: { alert: (...a) => assert.fail(`not sent: ${a}`) }, trNow: (k) => k, notSavedText: () => '',

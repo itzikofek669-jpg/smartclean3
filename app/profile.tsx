@@ -8,6 +8,7 @@ import { sendOrSay } from '../lib/sendOrSay';
 import { useChatMessages } from '../lib/useChatMessages';
 import { useVoicePlayer } from '../lib/useVoicePlayer';
 import { useTyping } from '../lib/useTyping';
+import { sendChatText, useUnsentText } from '../lib/unsentChat';
 import { typingWord } from '../lib/typing';
 import { onCloseChats } from '../lib/openChat';
 import { changeBooking, toStatus } from '../lib/bookingChange';
@@ -973,6 +974,7 @@ export default function ProfileScreen() {
   approvingRef.current = !!pendingConfirmBooking;
   const pendingChatInput = pendingDraft.to === pendingTo ? pendingDraft.text : '';
   const setPendingChatInput = (text: string) => setPendingDraft({ to: pendingTo, text });
+  useUnsentText(pendingChatId, pendingChat.load, pendingChatInput, setPendingChatInput);
   const pendingBits = useBitCards(pendingChatMsgs, pendingChatId);
   const pendingStick = useStickToEnd(pendingChatScrollRef, `${pendingConfirmBooking?.clientUid ?? ''}:${pendingChatMsgs.length}`);
 
@@ -998,7 +1000,7 @@ export default function ProfileScreen() {
     if (!overrideText) setPendingChatInput('');
     pendingKeys.sent();
     try {
-      await addDoc(collection(db, 'chats', chatId, 'messages'), {
+      await sendChatText(chatId, {
         text: msg, from: 'cleaner', fromUid: uid,
         createdAt: new Date().toISOString(),
       });
@@ -1109,6 +1111,7 @@ export default function ProfileScreen() {
   const clientChat = useChatMessages(chatOpen ? clientChatId : '', chatClientName || t.clientWord,
     () => { setTimeout(() => chatScrollRef.current?.scrollToEnd({ animated: true }), 100); });
   const chatMessages = clientChat.shownId === clientChatId ? clientChat.messages : NO_MESSAGES;
+  useUnsentText(chatOpen ? clientChatId : '', clientChat.load, chatInput, setChatInput);
   const chatBits = useBitCards(chatMessages, chatOpen ? clientChatId : '');
   const chatStick = useStickToEnd(chatScrollRef, `${chatClientUid}:${chatMessages.length}`);
   // One player and one photo for the two windows that have a chat: the approval
@@ -2175,7 +2178,7 @@ export default function ProfileScreen() {
     setChatInput('');
     chatKeys.sent();
     try {
-      await addDoc(collection(db, 'chats', chatId, 'messages'), {
+      await sendChatText(chatId, {
         text: msg, from: 'cleaner', fromUid: uid,
         createdAt: new Date().toISOString(),
       });
