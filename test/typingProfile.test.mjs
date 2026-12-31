@@ -34,7 +34,10 @@ const SCREEN = `function Screen({ blocked }: any) {
   ${cut(profile, 'const pendingChatScrollRef ', '\n  };\n\n  // Edit profile modal', 'the chat of the approval window')}
   ${cut(profile, 'const [chatClientUid, setChatClientUid]', '\n  }, [chatShown]);\n', 'the chat with a client')}
   ${cut(profile, 'const openCleanerChat = ', "` : '');\n", 'what the two of them do')}
-  screen.does = { setPendingConfirmBooking, openCleanerChat };
+  // What the button of a card did until it went to the messages screen (31.12.2026): this
+  // window has no opener of its own now, and is tried as it stands.
+  const openWindow = (b: any) => { if (approvingRef.current) return; setChatClientUid(b.clientUid); setChatClientName(b.clientName); setChatOpen(true); };
+  screen.does = { setPendingConfirmBooking, openCleanerChat, openWindow };
   const closeApproval = () => setPendingConfirmBooking(null);
   return <>
     ${cut(profile, '<AppWindow\n        kind="fullScreen"\n        visible={!!pendingConfirmBooking}', '</AppWindow>', 'the approval window')}
@@ -53,7 +56,7 @@ const booking = (clientUid = 'x', clientName = 'דנה') => ({ id: `b-${clientUi
  */
 function screen(ctx, { threads = THREADS, blocked = false, block = {}, gone = false, load = 'ready' } = {}) {
   ctx.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: NOW });
-  const s = { listeners: [], stamps: [], sent: [], said: [], keyboard: {}, threads, load, front: true, most: 0 };
+  const s = { went: [], listeners: [], stamps: [], sent: [], said: [], keyboard: {}, threads, load, front: true, most: 0 };
   const firestore = {
     __esModule: true, collection: (_db, ...p) => p.join('/'), doc: (_db, ...p) => p.join('/'), serverTimestamp: () => 'the server\'s time', arrayUnion: (x) => [x],
     sendChatText: async (chatId, data) => { if (s.lost) throw new Error('offline'); s.sent.push([`chats/${chatId}/messages`, data.text]); }, useUnsentText() {},
@@ -74,7 +77,7 @@ function screen(ctx, { threads = THREADS, blocked = false, block = {}, gone = fa
     return screenPart(SCREEN, 'Screen', {
       ...windowParts, ...hooks, ...firestore, ...me, ...Object.fromEntries(NAMES.map((k) => [k, k])), screen: s, useTyping, typingWord: typing.typingWord,
       uid: 'me', userName: 'רותי כהן', t: he, lang: 'he', C: NORMAL, s: styles, insets: { top: 47, bottom: 34 }, BTN: {}, Platform: { OS: 'ios' }, NO_MESSAGES: [], TRANSLATE_LAST: 5, CHAT_TIME_ON_COLOR: {},
-      Keyboard: { addListener: (e, fn) => { s.keyboard[e] = fn; return { remove() {} }; } }, Alert: { alert: (...a) => s.said.push(a) },
+      Keyboard: { addListener: (e, fn) => { s.keyboard[e] = fn; return { remove() {} }; } }, Alert: { alert: (...a) => s.said.push(a) }, router: { push: (x) => s.went.push(x) },
       // The last chat stays in a window that slides away, as lib/useChatMessages keeps it.
       useChatMessages: (id) => { const last = hooks.useRef(''); if (id) last.current = id; const shownId = id || last.current; return { shownId, messages: s.threads[shownId] ?? [], load: s.load, gone, again() {} }; },
       useBitCards: (rows) => ({ rows, jobOf() {} }), useStickToEnd: () => ({}), useVoicePlayer: () => ({ playingId: null, play() {} }), useHoldToRecord: () => ({ recording: false }),
@@ -97,7 +100,7 @@ function screen(ctx, { threads = THREADS, blocked = false, block = {}, gone = fa
     };
   };
   s.approve = (b) => { s.does.setPendingConfirmBooking(b); s.rig.draw(); return s.window(0); };
-  s.chat = (b) => { s.does.openCleanerChat(b); s.rig.draw(); return s.window(1); };
+  s.chat = (b) => { s.does.openWindow(b); s.rig.draw(); return s.window(1); };
   s.hears = (at) => { s.on()[0].hears(at); s.rig.draw(); };
   s.wait = (ms) => { ctx.mock.timers.tick(ms); s.rig.draw(); };
   return s;
@@ -290,14 +293,23 @@ test('a booking to approve over an open chat, of the same client or another: one
   assert.equal(s.on().length, 0);
 });
 
-test('a request that is up stays in front: a chat that was on its way (400 ms after the payment window) does not open, and does not turn to its own client', async (ctx) => {
+test('the chat of a booking card is the conversation on the messages screen, as the client\'s and the website\'s: there she can delete her own messages', (ctx) => {
   const s = screen(ctx);
-  const approval = s.approve(booking('x'));
-  assert.equal(approval.open, true);
-  assert.equal(s.chat(booking('y', 'נועה')).open, false, 'the chat did not open under it');
-  assert.equal(s.window(0).open, true);
-  // The request's photo and recording go to the client the chat is set to: hers still.
+  s.does.openCleanerChat({ ...booking('x'), clientName: 'דנה כהן' }); s.rig.draw();
+  assert.deepEqual(s.went, [{ pathname: '/messages', params: { openChatId: 'me_x', openOtherUid: 'x', openOtherName: 'דנה' } }]);
+  assert.equal(s.window(1).open, false, 'no window of its own');
+  // What that screen reads, and what it lets her do with a message of hers.
+  const messages = read('app/messages.tsx');
+  for (const name of ['openChatId', 'openOtherUid', 'openOtherName']) assert.ok(messages.includes(`params.${name}`), name);
+  assert.match(messages, /onLongPress=/);
+});
+
+test('a request that is up stays in front: a chat that was on its way (400 ms after the payment window) does not open', (ctx) => {
+  const s = screen(ctx);
+  assert.equal(s.approve(booking('x')).open, true);
+  s.does.openCleanerChat(booking('y', 'נועה')); s.rig.draw();
+  assert.deepEqual([s.went, s.window(0).open], [[], true], 'the screen did not change under her answer');
   s.does.setPendingConfirmBooking(null); s.rig.draw();
-  assert.equal(s.chat(booking('y', 'נועה')).open, true, 'once the request has gone it opens as ever');
-  assert.match(profile, /if \(approvingRef\.current\) return;\n    setChatClientUid\(b\.clientUid\);/);
+  s.does.openCleanerChat(booking('y', 'נועה'));
+  assert.deepEqual(s.went.map((x) => x.params.openOtherUid), ['y'], 'once the request has gone it opens as ever');
 });

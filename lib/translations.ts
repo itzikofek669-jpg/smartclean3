@@ -8840,3 +8840,38 @@ const REPOST_SHORT_TEXT: Record<string, string> = {
   uk: 'Опублікувати знову',
 };
 for (const L of Object.keys(REPOST_SHORT_TEXT)) if ((translations as any)[L]) (translations as any)[L].repostBtnShort = REPOST_SHORT_TEXT[L];
+
+// Two questions before a press that would do less, or other, than she means (lib/declineAsk,
+// 31.12.2026): the first hour approved over the one the client offers, and one visit of a
+// regular cleaning called off while the rest stay. The website's words for them.
+const ASK_FIRST_TEXT: Record<string, Record<string, string>> = {
+  he: {
+    approveOldTime: 'הלקוח הציע מועד אחר: {new}. כאן מאשרים את המועד הקודם: {old}. לאשר את המועד הקודם?',
+    cancelOneVisit: 'לבטל רק את הביקור של {when}? שאר הביקורים של הניקיון הקבוע נשארים. כדי לבטל עוד ביקורים או את כולם: "ביטול ביקורים".',
+  },
+  en: {
+    approveOldTime: 'The client offered another time: {new}. This button approves the earlier time: {old}. Approve the earlier time?',
+    cancelOneVisit: 'Cancel only the visit on {when}? The other visits of this regular cleaning stay. To cancel more of them, or all: "Cancel visits".',
+  },
+  ru: {
+    approveOldTime: 'Клиент предложил другое время: {new}. Эта кнопка подтверждает прежнее время: {old}. Подтвердить прежнее время?',
+    cancelOneVisit: 'Отменить только визит {when}? Остальные визиты этой регулярной уборки остаются. Чтобы отменить ещё или все: «Отменить визиты».',
+  },
+  ar: {
+    approveOldTime: 'اقترح العميل موعدًا آخر: {new}. هذا الزر يؤكد الموعد السابق: {old}. هل تريد تأكيد الموعد السابق؟',
+    cancelOneVisit: 'إلغاء زيارة {when} فقط؟ تبقى باقي زيارات هذا التنظيف الدوري. لإلغاء زيارات أخرى أو كلها: "إلغاء زيارات".',
+  },
+  fr: {
+    approveOldTime: 'Le client a proposé un autre horaire : {new}. Ce bouton confirme l’horaire précédent : {old}. Confirmer l’horaire précédent ?',
+    cancelOneVisit: 'Annuler seulement la visite du {when} ? Les autres visites de ce ménage régulier restent. Pour en annuler d’autres, ou toutes : « Annuler des visites ».',
+  },
+  hi: {
+    approveOldTime: 'ग्राहक ने दूसरा समय सुझाया है: {new}। यह बटन पहले वाला समय पक्का करता है: {old}। क्या पहले वाला समय पक्का करें?',
+    cancelOneVisit: 'सिर्फ़ {when} की विज़िट रद्द करें? इस नियमित सफ़ाई की बाकी विज़िट बनी रहेंगी। और विज़िट या सभी रद्द करने के लिए: "विज़िट रद्द करें"।',
+  },
+  uk: {
+    approveOldTime: 'Клієнт запропонував інший час: {new}. Ця кнопка підтверджує попередній час: {old}. Підтвердити попередній час?',
+    cancelOneVisit: 'Скасувати лише візит {when}? Решта візитів цього регулярного прибирання залишається. Щоб скасувати ще або всі: «Скасувати візити».',
+  },
+};
+for (const L of Object.keys(ASK_FIRST_TEXT)) if ((translations as any)[L]) Object.assign((translations as any)[L], ASK_FIRST_TEXT[L]);

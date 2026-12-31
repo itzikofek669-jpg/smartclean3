@@ -82,7 +82,7 @@ import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/Languag
 import { bookingTabs, unansweredPast } from '../lib/bookingTabs';
 import { urgentForHer, type HerPlaces } from '../lib/urgentForHer';
 import { useTownsFound } from '../lib/useTownsFound';
-import { underWayNow, notOverYet, dayNotYet, pressedEarly, stampEarly, canRateNow, daysFromToday, jobOver, startDateOf } from '../lib/bookingSlot';
+import { notOverYet, dayNotYet, pressedEarly, stampEarly, canRateNow, daysFromToday, jobOver, startDateOf } from '../lib/bookingSlot';
 import { formatJobDate } from '../lib/jobUtils';
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
@@ -101,7 +101,7 @@ import { logError } from '../lib/logError';
 import { notify } from '../lib/notify';
 import { useBlocked } from '../lib/useBlocked';
 import { BlockedStrip } from '../lib/BlockedStrip';
-import { OneOffMove, SeriesApproveBox, SeriesStrip, collapseSeries, useOwnBusyWindows } from '../lib/SeriesUI';
+import { OneOffMove, SeriesApproveBox, SeriesStrip, collapseSeries, useOwnBusyWindows, visitLabel } from '../lib/SeriesUI';
 import { BlockedHoursLine } from '../lib/BlockedHoursLine';
 import { isRecurring, onePerEnding } from '../lib/recurringSeries';
 import { endJob } from '../lib/endJob';
@@ -158,7 +158,7 @@ import { PAGE_COL, smallCard } from '../lib/wide';
 import { threadNames } from '../lib/sendChatLine';
 import { takeBoardJob } from '../lib/takeBoardJob';
 import { tellApproved } from '../lib/tellApproved';
-import { declineAsk } from '../lib/declineAsk';
+import { approveAsk, declineAsk } from '../lib/declineAsk';
 import { ROOMS, ROOM_HOURS, ROOMS_SERVICE, roomsOf, roomsField, roomsWords, type Rooms } from '../lib/rooms';
 import { IncomingText } from '../lib/IncomingText';
 import { ChatGone, ChatText } from '../lib/ChatText';
@@ -546,7 +546,7 @@ export default function ProfileScreen() {
     ]);
   };
   const { tab, requestId, section, acceptReqId, takeJobId, confirmBookingId, openBookingId, edit } = useLocalSearchParams<{ tab?: string; requestId?: string; section?: string; acceptReqId?: string; takeJobId?: string; confirmBookingId?: string; openBookingId?: string; edit?: string }>();
-  const { t, lang, setLang, flipSide, isRTL, highContrast } = useLanguage();
+  const { t, lang, setLang, flipSide, isRTL, highContrast, textScale } = useLanguage();
   const { width: winW } = useWindowDimensions();
   // Blocked by the management: nothing that will be refused is offered here (lib/useBlocked).
   const blocked = useBlocked();
@@ -884,13 +884,14 @@ export default function ProfileScreen() {
         setAcceptOverlay(false);
         // Hers by now: in her bookings, and waiting for a yes there if an old build took it.
         if (d && d.cleanerId === uid) { setActiveTab('bookings'); return; }
-        if (!d || d.cleanerId || d.open !== true || d.status !== 'pending') { Alert.alert('', trNow('jobTakenMsg')); return; }
+        // Taken, edited by its client or called off: one line true of all three (31.12.2026).
+        if (!d || d.cleanerId || d.open !== true || d.status !== 'pending') { Alert.alert('', trNow('openJobGone')); return; }
         if (!isBoardJobOfferable(d)) { Alert.alert('', trNow('urgentPastMsg')); return; }
         setPendingConfirmBooking({ ...d, id: takeJobId, boardUnclaimed: true });
       } catch (err: any) {
         setAcceptOverlay(false);
-        // No longer readable: another provider holds it.
-        if (err?.code === 'permission-denied') { Alert.alert('', trNow('jobTakenMsg')); return; }
+        // No longer readable: another provider holds it, or it is off the board.
+        if (err?.code === 'permission-denied') { Alert.alert('', trNow('openJobGone')); return; }
         logError('profile:takeJob', err);
         sayNotSaved(err, trNow('jobClaimError'));
       }
@@ -2151,16 +2152,17 @@ export default function ProfileScreen() {
   };
 
   // ─── Cleaner: open chat with client ─────────────────────────────────────────
-  // The messages come by themselves with the state (useChatMessages above).
+  // On the messages screen, as the client's (openBookingChat) and as on the website: in the
+  // window of this screen she could not delete her own messages (31.12.2026).
   const openCleanerChat = (b: any) => {
-    // A request that came up in the 400 ms before a chat opens stays in front. The chat
-    // used to turn to its own client under it, and a photo or a recording sent from the
-    // request's own box went to that one (30.12.2026).
+    // A request that came up in the 400 ms before a chat opens stays in front (30.12.2026).
     if (approvingRef.current) return;
-    setChatClientUid(b.clientUid);
-    // The first name, as in every chat: an approved booking holds the whole one, and this name goes on the thread.
-    setChatClientName(firstNameOf(b.clientName));
-    setChatOpen(true);
+    router.push({ pathname: '/messages', params: {
+      openChatId: [uid, b.clientUid].sort().join('_'),
+      openOtherUid: b.clientUid,
+      // The first name, as in every chat: an approved booking holds the whole one.
+      openOtherName: firstNameOf(b.clientName),
+    } });
   };
 
   // The chat on screen — a booking's approval screen first, else the open chat
@@ -2480,9 +2482,6 @@ export default function ProfileScreen() {
     const today = israelNow(); today.setHours(0, 0, 0, 0);
     return d < today;
   };
-  // Still being cleaned past midnight (lib/bookingSlot underWayNow): under
-  // "פעילות" with its "more time" until its end, every kind of booking (21.12.2026).
-  const stillUnderWay = (b: any) => underWayNow(b, new Date(nowMs));
   // A day gone by, unless its booked hours are still running across midnight
   // (lib/bookingSlot notOverYet): such a job keeps its card under "פעילות",
   // and "בדרך", "התחל ניקיון" and "more time" on it (review 21.12.2026).
@@ -2499,7 +2498,8 @@ export default function ProfileScreen() {
   const cancelRate      = askedOfHer.length > 0 ? Math.round((askedOfHer.filter((b: any) => b.status === 'cancelled' && b.cancelledBy === 'cleaner').length / askedOfHer.length) * 100) : 0;
   const allTimeEarned   = incomingBks.filter(isWork).reduce((sum, b) => sum + bookingAmount(b), 0);
   const clientFreq: Record<string, number> = {};
-  incomingBks.forEach(b => { if (b.clientUid) clientFreq[b.clientUid] = (clientFreq[b.clientUid] || 0) + 1; });
+  // Of work that was done, as every number beside it: visits called off or still ahead made "returning" ones (31.12.2026).
+  completedBks.forEach(b => { if (b.clientUid) clientFreq[b.clientUid] = (clientFreq[b.clientUid] || 0) + 1; });
   const repeatClients   = Object.values(clientFreq).filter(n => n >= 2).length;
   // הדירוג שלה: הכוכבים שהלקוחות נתנו לה (cleanerRating), לא אלה שהיא נתנה להם.
   const ratedBks        = completedBks.filter(b => b.cleanerRating && !b.reviewRemovedAt);
@@ -2554,7 +2554,13 @@ export default function ProfileScreen() {
   // ─── Status display ───────────────────────────────────────────────────────────
   // One after the other: approved in a row on a slow line, two requests for one
   // hour both looked before either wrote (lib/crossing).
-  const handleConfirmBooking = (b: any) => takeTurn(() => approveBooking(b));
+  const handleConfirmBooking = (b: any) => {
+    const approve = () => { void takeTurn(() => approveBooking(b)); };
+    // The client has offered another hour: this button is the first one's (lib/declineAsk approveAsk, 31.12.2026).
+    const ask = approveAsk(incomingBks.find((x: any) => x.id === b.id) ?? b, t, israelNow().getTime(), visitLabel);
+    if (!ask) { approve(); return; }
+    Alert.alert(ask.title, ask.text, [{ text: ask.keep, style: 'cancel' }, { text: ask.yes, onPress: approve }]);
+  };
   const approveBooking = async (b: any) => {
     // ── מניעת חפיפה: אסור לאשר שתי הזמנות לאותו תאריך+שעה ──
     // רץ לפני כל מסלול, כולל הדחוף. קודם המסלול הדחוף יצא מהפונקציה בשורה
@@ -2947,7 +2953,7 @@ export default function ProfileScreen() {
 
   const handleCancelBooking = (b: any) => {
     // The words for each case, as in the approval window and on the website (lib/declineAsk).
-    const ask = declineAsk(b, t, userRole === 'cleaner');
+    const ask = declineAsk(b, t, userRole === 'cleaner', userRole === 'cleaner' ? incomingBks : bookings, visitLabel);
     Alert.alert(
       ask.title,
       ask.text,
@@ -3165,7 +3171,7 @@ export default function ProfileScreen() {
   // off: grey — the tap still answers, with the reason (accessibilityState.disabled
   // would swallow it), and a screen reader hears the reason with the name.
   const cardBtn = (label: string, onPress: () => void, box?: object, text?: object, off = false) => (
-    <TouchableOpacity style={[s.cardBtn, box]} hitSlop={{ top: 4, bottom: 4 }} onPress={onPress} {...(off ? { accessibilityRole: 'button' as const, accessibilityHint: trNow('dnyTitle') } : null)}>
+    <TouchableOpacity style={[s.cardBtn, box]} hitSlop={{ top: 4, bottom: 4 }} onPress={onPress} accessibilityRole="button" accessibilityHint={off ? trNow('dnyTitle') : undefined}>
       <T style={[s.cardBtnText, text]}>{label}</T>
     </TouchableOpacity>
   );
@@ -3820,8 +3826,9 @@ export default function ProfileScreen() {
                   (24.12.2026). The booking keeps waiting in the list. */}
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <HeaderButton label={trNow('closeBtn')} onDark={false} onPress={closeApproval} />
-                <T style={{ flex: 1, fontSize: 16, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
-                  {trNow(pendingConfirmBooking?.boardUnclaimed ? 'takeJobTitle' : 'newBookingAwaiting')}
+                {/* Two lines while she types: on a small phone with large text three or four pushed "approve" under the keyboard (31.12.2026). */}
+                <T numberOfLines={keyboardOpen ? 2 : undefined} style={{ flex: 1, fontSize: 16, fontWeight: '900', color: C.textDark, textAlign: 'center' }}>
+                  {trNow(notTakenYet(pendingConfirmBooking) ? 'takeJobTitle' : 'newBookingAwaiting')}
                 </T>
                 <View style={{ width: 72 }} />
               </View>
@@ -3830,7 +3837,9 @@ export default function ProfileScreen() {
             {pendingConfirmBooking && (
               <>
                 {/* החלק העליון מוסתר כשהמקלדת פתוחה — כדי שהצ'אט יקבל את כל המקום */}
-                {!keyboardOpen && (<>
+                {/* It scrolls: taller than the screen (a regular cleaning's dates, a note, larger
+                    text) it pushed "approve" and "turn down" below the edge (31.12.2026). */}
+                {!keyboardOpen && (<ScrollView key={pendingConfirmBooking.id} style={{ flexGrow: 0, flexShrink: 1 }}>
                 {/* ─── כרטיס הזמנה קומפקטי ─── */}
                 <View style={{ backgroundColor: C.blueLight, marginHorizontal: 12, marginTop: 10, borderRadius: 16, padding: 14, gap: 6, borderWidth: 1.5, borderColor: C.blueBorder }}>
                   <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -3869,12 +3878,13 @@ export default function ProfileScreen() {
                   </View>
                 </View>
 
-                {/* A job off the board: what the green button does. And, for that or an urgent
-                    request: whom it turns down — somebody who asked her for the same hours (24.12.2026). */}
+                {/* A job off the board, or an urgent request (31.12.2026: it read as a booking of hers):
+                    what the green button does, and whom it turns down — somebody who asked her for the
+                    same hours (24.12.2026). */}
                 {notTakenYet(pendingConfirmBooking) && (() => {
                   const declines = requestsItDeclines(pendingConfirmBooking, incomingBks as any[]);
                   const lines = [
-                    pendingConfirmBooking.boardUnclaimed ? trNow('takeJobNote') : '',
+                    trNow('takeJobNote'),
                     declines.length ? trNow('takeDeclines', { who: declines.map((x: any) => `${x.clientName || t.clientWord}, ${[formatJobDate(String(x.bookingDate || '')), x.startTime].filter(Boolean).join(' ')}`).join('; ') }) : '',
                   ].filter(Boolean);
                   return lines.map((line, i) => <T key={i} style={{ fontSize: 13, color: C.textDark, marginHorizontal: 16, marginTop: 8, lineHeight: 19 }}>{line}</T>);
@@ -3895,15 +3905,16 @@ export default function ProfileScreen() {
                     <OneOffMove b={incomingBks.find((x: any) => x.id === pendingConfirmBooking.id) ?? pendingConfirmBooking} forCleaner />
                   </View>
                 )}
-                </>)}
+                </ScrollView>)}
 
                 {/* ─── צ'אט ─── */}
-                <T style={{ fontSize: 12, fontWeight: '800', color: C.textSub, paddingHorizontal: 16, marginTop: 10, marginBottom: 2 }}>{t.chatWithClient}</T>
+                <T style={{ fontSize: 12, fontWeight: '800', color: C.textSub, paddingHorizontal: 16, marginTop: 10, marginBottom: 2, flexShrink: keyboardOpen ? 1 : 0 }}>{t.chatWithClient}</T>
                 <FlatList
                   ref={pendingChatScrollRef}
                   data={pendingBits.rows}
                   keyExtractor={m => m.id}
-                  style={{ flex: 1 }}
+                  // The last message stays in sight under long details; the keyboard needs the room itself.
+                  style={{ flex: 1, minHeight: keyboardOpen ? 0 : 64 }}
                   contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 6, gap: 8 }}
                   keyboardDismissMode="on-drag"
                   keyboardShouldPersistTaps="handled"
@@ -4020,7 +4031,7 @@ export default function ProfileScreen() {
                       <View style={{ paddingHorizontal: 12, paddingTop: 10, paddingBottom: keyboardOpen ? 8 : insets.bottom + 10, backgroundColor: C.white, borderTopWidth: 1, borderTopColor: C.blueBorder, gap: 8 }}>
                         {urgentTakenByOther && (
                           <View style={{ backgroundColor: '#FEF2F2', borderWidth: 1.5, borderColor: '#FCA5A5', borderRadius: 12, paddingVertical: 10, alignItems: 'center' }}>
-                            <T style={{ fontSize: 14, fontWeight: '900', color: '#DC2626', textAlign: 'center' }}>{trNow(pendingConfirmBooking?.boardUnclaimed ? 'jobTakenMsg' : 'urgentTakenByOther')}</T>
+                            <T style={{ fontSize: 14, fontWeight: '900', color: '#DC2626', textAlign: 'center' }}>{trNow(pendingConfirmBooking?.boardUnclaimed ? 'openJobGone' : 'urgentTakenByOther')}</T>
                           </View>
                         )}
                         <TouchableOpacity style={{ ...BTN, backgroundColor: C.blue }} onPress={closeApproval}>
@@ -4036,7 +4047,7 @@ export default function ProfileScreen() {
                     onPress={() => handleConfirmBooking(pendingConfirmBooking)}
                   >
                     <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>
-                      {isRecurring(pendingConfirmBooking?.recurring) && !pendingConfirmBooking?.seriesId ? trNow('serApproveBtn') : pendingConfirmBooking?.boardUnclaimed ? trNow('claimJobBtn') : t.approveBookingBtn}
+                      {isRecurring(pendingConfirmBooking?.recurring) && !pendingConfirmBooking?.seriesId ? trNow('serApproveBtn') : notTakenYet(pendingConfirmBooking) ? trNow('claimJobBtn') : t.approveBookingBtn}
                     </T>
                     {/* What "approve" books: the day and hour the client ordered, whatever stands in the panel above. */}
                     <T style={{ fontSize: 12, fontWeight: '700', color: '#fff', textAlign: 'center' }}>
@@ -4044,7 +4055,7 @@ export default function ProfileScreen() {
                     </T>
                   </TouchableOpacity>}
                   <TouchableOpacity
-                    style={{ ...BTN, flex: 1, ...(pendingConfirmBooking?.boardUnclaimed ? { backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue } : { backgroundColor: '#FEE2E2', borderWidth: 1.5, borderColor: '#FCA5A5' }) }}
+                    style={{ ...BTN, flex: 1, ...(notTakenYet(pendingConfirmBooking) ? { backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue } : { backgroundColor: '#FEE2E2', borderWidth: 1.5, borderColor: '#FCA5A5' }) }}
                     onPress={() => {
                       // עוד לא נלקחה — סגירה מיידית בלי אישור כפול (אין מה לבטל)
                       if (notTakenYet(pendingConfirmBooking)) { closeApproval(); return; }
@@ -4089,7 +4100,7 @@ export default function ProfileScreen() {
                       ]);
                     }}
                   >
-                    <T style={{ fontSize: 15, fontWeight: '800', color: pendingConfirmBooking?.boardUnclaimed ? C.blue : '#EF4444', textAlign: 'center' }}>{pendingConfirmBooking?.boardUnclaimed ? t.closeBtn : t.rejectBtn}</T>
+                    <T style={{ fontSize: 15, fontWeight: '800', color: notTakenYet(pendingConfirmBooking) ? C.blue : '#EF4444', textAlign: 'center' }}>{notTakenYet(pendingConfirmBooking) ? t.closeBtn : t.rejectBtn}</T>
                   </TouchableOpacity>
                 </View>
                   );
@@ -4246,8 +4257,10 @@ export default function ProfileScreen() {
             <View style={s.statDivider} />
             <View style={s.statBox}>
               <T style={s.statVal}>
+                {/* Hers, the count of the "פעילות" tab below: only a cleaning going on this
+                    minute was counted here, and "0" stood over "(3)" (31.12.2026). */}
                 {isCleaner
-                  ? incomingBks.filter(b => b.status === 'active' && (!isPastBooking(b) || stillUnderWay(b))).length
+                  ? collapseSeries(bookingTabs(incomingBks, (b: any) => pastAndOver(b) || unansweredPast(b)).active as any[]).shown.length
                   : bookings.filter(b => b.status === 'pending' && !isPastBooking(b)).length}
               </T>
               <T style={s.statLabel}>{isCleaner ? ((t as any).statActive ?? 'פעיל') : t.pendingLabel}</T>
@@ -4759,7 +4772,7 @@ export default function ProfileScreen() {
             </TouchableOpacity>
             {/* The privacy policy and the terms, on the website (8.12.2026: the
                 stores ask that the app reach them too). */}
-            <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 16 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 16 }}>
               <TouchableOpacity accessibilityRole="link" onPress={() => Linking.openURL(`https://smartclean1-db1fb.web.app/privacy?lang=${trLang()}`).catch(() => {})}>
                 <T style={{ fontSize: 13, fontWeight: '700', color: C.blue, textAlign: 'center' }}>{(t as any).privacyLink ?? 'מדיניות פרטיות'}</T>
               </TouchableOpacity>
@@ -4854,7 +4867,8 @@ export default function ProfileScreen() {
         />
       )}
 
-      {/* Cleaner Chat Modal */}
+      {/* Cleaner Chat Modal. Nothing opens it since 31.12.2026: the card's button goes to the
+          messages screen (openCleanerChat). Can go, with chatOpen, in a later round. */}
       <AppWindow kind="fullScreen" visible={chatOpen} onRequestClose={() => setChatOpen(false)} color={C.bluePale}>
           {/* safe-area-context insets are 0 inside a Modal, so use the screen's
               insets.top directly to clear the notch */}
@@ -5294,11 +5308,15 @@ export default function ProfileScreen() {
                 <T style={ep.label}>{t.editPaymentLabel}</T>
                 {/* ארבעה כפתורים קטנים בשורה אחת */}
                 <View style={{ flexDirection: 'row-reverse', gap: 6, marginTop: 6 }}>
-                  {[{ key: 'cash', label: '' + t.payCash }, { key: 'bit', label: '' + t.payBit }, { key: 'paybox', label: '' + t.payPaybox }, { key: 'bank', label: '' + t.payBank }].map(p => (
-                    <TouchableOpacity key={p.key} accessibilityRole="checkbox" accessibilityState={{ checked: editPayment.includes(p.key) }} style={[ep.pill, editPayment.includes(p.key) && ep.pillActive, { flex: 1, alignItems: 'center', paddingHorizontal: 4, paddingVertical: 7 }]} onPress={() => toggleEdit(editPayment, setEditPayment, p.key)}>
-                      <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[ep.pillText, { fontSize: 12 }, editPayment.includes(p.key) && ep.pillTextActive]}>{p.label}</T>
+                  {[{ key: 'cash', label: '' + t.payCash }, { key: 'bit', label: '' + t.payBit }, { key: 'paybox', label: '' + t.payPaybox }, { key: 'bank', label: '' + t.payBank }].map(p => {
+                    // "Bank transfer" on two lines where one cut it: its long names (ru, fr, uk), and large text on a small phone (31.12.2026).
+                    const two = p.label.includes(' ') && (p.label.length > 14 || winW < 350 * textScale);
+                    return (
+                    <TouchableOpacity key={p.key} accessibilityRole="checkbox" accessibilityState={{ checked: editPayment.includes(p.key) }} style={[ep.pill, editPayment.includes(p.key) && ep.pillActive, { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: two ? 2 : 4, paddingVertical: 7 }]} onPress={() => toggleEdit(editPayment, setEditPayment, p.key)}>
+                      <T numberOfLines={two ? 2 : 1} adjustsFontSizeToFit minimumFontScale={0.75} style={[ep.pillText, { fontSize: two ? 11 : 12 }, editPayment.includes(p.key) && ep.pillTextActive]}>{p.label}</T>
                     </TouchableOpacity>
-                  ))}
+                    );
+                  })}
                 </View>
                 {/* Where a client's Bit, PayBox or transfer goes. Gone from here on
                     15.6.2026, back with the client's payment sheet (23.12.2026). */}

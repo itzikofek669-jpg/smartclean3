@@ -28,7 +28,8 @@ import { logError } from '../lib/logError';
 import { BitCard, useBitCards } from '../lib/BitCard';
 import { NoteToast } from '../lib/NoteToast';
 import { notify } from '../lib/notify';
-import { SeriesApproveBox, useOwnBusyWindows } from '../lib/SeriesUI';
+import { SeriesApproveBox, useOwnBusyWindows, visitLabel } from '../lib/SeriesUI';
+import { israelNow } from '../lib/urgentRequest';
 import { isRecurring } from '../lib/recurringSeries';
 import { fetchDetailsWhenReadable } from '../lib/bookingDetails';
 import { PhotoNote } from '../lib/PhotoNote';
@@ -39,7 +40,7 @@ import { AppWindow, WindowKeys } from '../lib/AppWindow';
 import { PAGE_COL } from '../lib/wide';
 import { threadNames } from '../lib/sendChatLine';
 import { tellApproved } from '../lib/tellApproved';
-import { declineAsk } from '../lib/declineAsk';
+import { approveAsk, declineAsk } from '../lib/declineAsk';
 import { knownChatName, readChatName } from '../lib/chatNames';
 import { resolveRole, type Role } from '../lib/resolveRole';
 import { roomsOf, roomsWords } from '../lib/rooms';
@@ -679,7 +680,12 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
                   accessibilityRole="button"
                   accessibilityLabel={t.approveBookingBtn}
                   style={{ ...BTN, flex: 1, backgroundColor: deciding ? '#9CA3AF' : TEXT.green }}
-                  onPress={() => decide(true)}
+                  onPress={() => {
+                    // The client has offered another hour: this button is the first one's (31.12.2026).
+                    const ask = approveAsk(pendingBooking, t, israelNow().getTime(), visitLabel);
+                    if (!ask) { decide(true); return; }
+                    Alert.alert(ask.title, ask.text, [{ text: ask.keep, style: 'cancel' }, { text: ask.yes, onPress: () => decide(true) }]);
+                  }}
                 >
                   <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{pendingSeries ? trNow('serApproveBtn') : t.approveBookingBtn}</T>
                 </TouchableOpacity>}

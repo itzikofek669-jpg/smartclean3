@@ -11,6 +11,7 @@ import * as statusChange from '../.tsbuild/statusChange.mjs';
 import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
 import * as bookingActions from '../.tsbuild/bookingActions.mjs';
 import * as bookingOrigin from '../.tsbuild/bookingOrigin.mjs';
+import * as rescheduleOneOff from '../.tsbuild/rescheduleOneOff.mjs';
 import * as payWays from '../.tsbuild/payWays.mjs';
 import * as amounts from '../.tsbuild/bookingAmount.mjs';
 import { bookingTabs, unansweredPast } from '../.tsbuild/bookingTabs.mjs';
@@ -196,7 +197,7 @@ test('a request that waits for her answer: "approve" in one green and "turn down
   assert.equal(c.buttons[1].style.backgroundColor, '#047857');
   assert.equal(c.buttons[2].style.borderColor, '#DC2626');
   for (const f of ['app/profile.tsx', 'app/messages.tsx']) {
-    const greens = [...read(f).matchAll(/backgroundColor: (?:deciding \? '#9CA3AF' : )?(C\.greenText|TEXT\.green) \}\}\s*onPress=\{\(\) => (?:decide\(true\)|handleConfirmBooking\()/g)].map((m) => m[1]);
+    const greens = [...read(f).matchAll(/backgroundColor: (?:deciding \? '#9CA3AF' : )?(C\.greenText|TEXT\.green) \}\}\s*onPress=\{\(\) => (?:handleConfirmBooking\(|\{\s*(?:\/\/[^\n]*\s*)?const ask = approveAsk\()/g)].map((m) => m[1]);
     assert.equal(greens.length, 1, f);
   }
   for (const L of LANGS) assert.ok(translations[L].rejectBtn, L);
@@ -210,11 +211,11 @@ test('who may call a job off: the client until "on my way", the provider up to i
   assert.equal(cancel('confirmed', false, { startTime: '06:00' }), false, 'its hours are over');
   // …and what the question says: a job off the board goes back to it.
   // One she has not approved is turned down, not called off (24.12.2026).
-  const { declineAsk } = loadLib('lib/declineAsk.ts', { './bookingActions': bookingActions, './bookingOrigin': bookingOrigin });
+  const { declineAsk } = loadLib('lib/declineAsk.ts', { './bookingActions': bookingActions, './bookingOrigin': bookingOrigin, './bookingSlot': bookingSlot, './rescheduleOneOff': rescheduleOneOff });
   const asked = (role, b) => {
     let seen;
     screenPart(cut(profile, 'const handleCancelBooking = (b: any) => {', '\n  };\n', 'the cancel'), 'handleCancelBooking', {
-      Alert: { alert: (title, msg, keys) => { seen = [title, msg, ...keys.map((k) => k.text)]; } }, t: he, userRole: role, declineAsk,
+      Alert: { alert: (title, msg, keys) => { seen = [title, msg, ...keys.map((k) => k.text)]; } }, t: he, userRole: role, declineAsk, incomingBks: [], bookings: [], visitLabel: (d, h) => `${d} ${h}`,
     })(b);
     return seen;
   };
@@ -240,8 +241,8 @@ test("a client's post that a provider has just taken is not called off from the 
     const said = [], wrote = [];
     let go;
     screenPart(cut(profile, 'const handleCancelBooking = (b: any) => {', '\n  };\n', 'the cancel'), 'handleCancelBooking', {
-      declineAsk: loadLib('lib/declineAsk.ts', { './bookingActions': bookingActions, './bookingOrigin': bookingOrigin }).declineAsk,
-      Alert: { alert: (title, body, keys) => { if (keys) go = keys[1].onPress; else said.push(body); } }, t: he, userRole: 'client', trNow: (k) => k, logError() {}, sayNotSaved: (e) => said.push(e.name),
+      declineAsk: loadLib('lib/declineAsk.ts', { './bookingActions': bookingActions, './bookingOrigin': bookingOrigin, './bookingSlot': bookingSlot, './rescheduleOneOff': rescheduleOneOff }).declineAsk,
+      Alert: { alert: (title, body, keys) => { if (keys) go = keys[1].onPress; else said.push(body); } }, t: he, userRole: 'client', bookings: [], visitLabel: String, trNow: (k) => k, logError() {}, sayNotSaved: (e) => said.push(e.name),
       rejectionReleasesToBoard: () => false, rejectionUpdate: () => assert.fail('hers'), toStatus: (card_, write) => (now) => { if (now.status !== card_.status) throw Object.assign(new Error(), { name: 'BookingMovedError' }); return write; },
       changeBooking: async (_id, decide) => { const w = decide(live); if (w) wrote.push(w.status); return w ? 'written' : 'already'; },
       releaseUrgentRequest: async () => {}, notify() {}, setBookings() {}, setIncomingBks() {}, removeBookingFromCalendar: async () => {},

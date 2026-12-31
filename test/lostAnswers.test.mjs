@@ -371,9 +371,9 @@ test('"take the job" on the board: asked on the approval window first, and one y
     return log;
   };
   assert.deepEqual(await opening({ 'bookings/b': job }), [['b', true, 'חיפה']]);
-  assert.deepEqual(await opening({ 'bookings/b': { ...job, open: false, cleanerId: 'q' } }), ['jobTakenMsg']);
-  assert.deepEqual(await opening({ 'bookings/b': { ...job, status: 'cancelled' } }), ['jobTakenMsg']);
-  assert.deepEqual(await opening({}), ['jobTakenMsg']);
+  assert.deepEqual(await opening({ 'bookings/b': { ...job, open: false, cleanerId: 'q' } }), ['openJobGone'], 'taken by another');
+  assert.deepEqual(await opening({ 'bookings/b': { ...job, status: 'cancelled' } }), ['openJobGone']);
+  assert.deepEqual(await opening({}), ['openJobGone']);
   assert.deepEqual(await opening({ 'bookings/b': { ...job, bookingDate: ymd(new Date(Date.now() - 86400000)) } }), ['urgentPastMsg']);
   assert.deepEqual(await opening({ 'bookings/b': { ...job, open: false, cleanerId: 'p', status: 'confirmed' } }), ['tab bookings']);
   assert.deepEqual(await opening({ 'bookings/b': job }, { is: 'down' }), ['stNoNet']);
@@ -386,8 +386,8 @@ test('"take the job" on the board: asked on the approval window first, and one y
   const ask = { id: 'a', status: 'pending', open: false, cleanerId: 'p', clientUid: 'z', clientName: 'רותי', bookingDate: day, startTime: '11:00', hours: 2, origin: 'direct' };
   assert.deepEqual(say({ ...job, id: 'b', boardUnclaimed: true }, []), ['takeJobNote']);
   assert.deepEqual(say({ ...job, id: 'b', boardUnclaimed: true }, [ask, { ...ask, id: 'a2', startTime: '15:00' }]), ['takeJobNote', `takeDeclines: רותי, ${day} 11:00`]);
-  assert.deepEqual(say({ ...job, id: 'urgent_b', urgentUnclaimed: true }, [ask]), [`takeDeclines: רותי, ${day} 11:00`]);
-  assert.deepEqual(say({ ...job, id: 'urgent_b', urgentUnclaimed: true }, []), []);
+  assert.deepEqual(say({ ...job, id: 'urgent_b', urgentUnclaimed: true }, [ask]), ['takeJobNote', `takeDeclines: רותי, ${day} 11:00`]);
+  assert.deepEqual(say({ ...job, id: 'urgent_b', urgentUnclaimed: true }, []), ['takeJobNote']);
   // Her yes. An hour of hers that is blocked, or held by work, stops it; a request she never answered does not.
   const lines = cut(src, 'const notTakenYet =', ';\n', 'not taken yet') + handler('app/profile.tsx', 'approveBooking') + handler('app/profile.tsx', 'claimAndConfirmBoard');
   const yes = async (answer, { mine = [], busySlots = [] } = {}) => {
