@@ -15,24 +15,31 @@ const home = fs.readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8'
 const MODAL_EXIT_MS = 400;
 
 /** Home's own queue, the ask for a sheet and its turn, on a clock of the test's own and on iOS's rule for windows. */
-function rig({ cancelled = null, booking = null, focused = true, waits = [] } = {}) {
+function rig({ cancelled = null, booking = null, focused = true, waits = [], details = async () => ({}) } = {}) {
   const clock = { now: 1_000_000, seq: 0, timers: [] };
-  const P = { focused, waits };
+  const P = { focused, waits, details };
   const R = miniReact();
   const src = `
     ${cut(home, 'const WINDOW_RETRY_MS = 1500;', '\n  return { shown, onShow };\n}', 'the window queue')}
     function Home() {
       const homeFocused = P.focused, screenCovered = false, blocked = false;
       const [cancelledPopup, setCancelledPopup] = useState(P.cancelled), [booking, setBooking] = useState(P.booking), [drawer, setDrawer] = useState(false);
+      const [prebookData, setPrebookData] = useState(null), [bookingPreset, setBookingPreset] = useState(null), [whenCalOpen, setWhenCalOpen] = useState(false), [enlargedPhoto, setEnlargedPhoto] = useState(null), [guestAsk, setGuestAsk] = useState(null), [quickRebookOpen, setQuickRebookOpen] = useState(false);
+      const rebookOfferBusy = useRef(false), realCleaners = [DANA, RUTH], setRebookOffer = () => {}, blockWith = () => 'none', t = {}, trNow = (k) => k, storedDetails = P.details, logError = (_w, err) => { throw err; };
       const urgentAsk = null, jobForm = null, rateAsked = false, pendingReviewBooking = null, payFor = null, urgentPopupReq = null, newBookingModal = null, confirmedPopup = null, boardHelpOpen = P.help, showMandatoryReview = false, rebookOffer = null;
-      const profile = null, chatWith = null, a11yOpen = false, filterVisible = false, freeSheetOpen = false, quickRebookOpen = false, urgentOpen = false, reportOpen = false, postJobOpen = false;
+      const profile = null, chatWith = null, a11yOpen = false, filterVisible = false, freeSheetOpen = false, urgentOpen = false, reportOpen = false, [postJobOpen, setPostJobOpen] = useState(false);
       ${cut(home, 'const [nextSheet, setNextSheet] = ', 'setNextSheet({ at: Date.now(), open });', 'the ask')}
       const [extensionWaits, setExtensionWaits] = useState(false);
       ${cut(home, 'const otherSheetUp = ', ';', 'home\'s other sheets')}
       ${cut(home, 'const { shown: shownWindow, onShow: windowShown } = useWindowQueue([', 'soft: otherSheetUp });', 'the queue')}
       ${cut(home, "useEffect(() => {\n    if (shownWindow !== 'sheet' || !nextSheet) return;", 'homeFocused, screenCovered, windowShown]);', 'its turn')}
+      ${cut(home, 'const bookAgain = async (', '\n  };\n', '"order again"')}
+      const fromList = ${cut(home, '(cleaner, prevB) => {', '}}\n', '"order again" from the past bookings').slice(0, -2)};
+      const shut = ${cut(home, '() => { setBooking(null); setPrebookData(null);', '}}\n', 'the form closed').slice(0, -2)};
+      const cal = ${cut(home, "        onChange={d => {\n          const ymd = ymdOf(d);", '\n        }}\n', 'a day of the calendar').replace('onChange={', '').trimEnd().slice(0, -1)};
+      const visitor = false, ymdOf = (d) => d, whenRangeOf = () => ({}), datePickStart = () => ({ h: 10 }), setWhenPick = () => {}, openPostJobAt = (p) => setPostJobOpen(p), openNewPostJob = () => {}, requireAccount = () => {};
       const more = ExtensionAskSheet({ bookings: P.waits, onWaits: setExtensionWaits, shown: shownWindow === 'extension', onShow: () => windowShown('extension') });
-      return { shownWindow, windowShown, openInTurn, setBooking, setCancelledPopup, setDrawer, more, up: { booking: !!booking, drawer, extension: more.props.visible } };
+      return { shownWindow, windowShown, openInTurn, setBooking, setCancelledPopup, setDrawer, setWhenCalOpen, setEnlargedPhoto, setQuickRebookOpen, bookAgain, fromList, shut, cal, more, form: { of: booking?.id, prebookData, bookingPreset }, up: { booking: !!booking, post: !!postJobOpen, drawer, calendar: whenCalOpen, photo: !!enlargedPhoto, list: quickRebookOpen, extension: more.props.visible } };
     }`;
   const timers = {
     setTimeout: (fn, ms = 0) => { const id = ++clock.seq; clock.timers.push({ id, at: clock.now + Math.max(0, ms), fn }); return id; },
@@ -42,7 +49,7 @@ function rig({ cancelled = null, booking = null, focused = true, waits = [] } = 
     react: { __esModule: true, default: {}, ...R.hooks }, 'react-native': parts(),
     './bookingAmount': { pendingExtension: (b) => b.ask }, './LanguageContext': { useAppColors: () => ({}) }, './wide': wide,
   }, { has: () => true, get: (o, k) => o[k] ?? parts() }));
-  const Home = screenPart(src, 'Home', { P: Object.assign(P, { cancelled, booking, help: false }), ...R.hooks, ...timers, Date: { now: () => clock.now }, wasAnnounced: () => false, ExtensionAskSheet, SHEET_EXIT_MS: Number(home.match(/\nconst SHEET_EXIT_MS = (\d+);/)[1]) });
+  const Home = screenPart(src, 'Home', { P: Object.assign(P, { cancelled, booking, help: false }), ...R.hooks, ...timers, Date: { now: () => clock.now }, wasAnnounced: () => false, ExtensionAskSheet, DANA, RUTH, SHEET_EXIT_MS: Number(home.match(/\nconst SHEET_EXIT_MS = (\d+);/)[1]), SHEET_ASK_MS: eval(home.match(/\nconst SHEET_ASK_MS = ([\d* ]+);/)[1]) });
   const up = new Set(), refused = new Set(), events = [];
   let gone = -Infinity, out;
   const present = () => {
@@ -65,6 +72,8 @@ function rig({ cancelled = null, booking = null, focused = true, waits = [] } = 
     /** What stays set with nothing on screen: the state in which home no longer answered. */
     get stuck() { return [...refused]; },
     get up() { return [...up]; },
+    /** Whose booking form is set, and what it opens on. */
+    get form() { return out.form; },
     act(fn) { fn(out); settle(); return it; },
     set(more) { Object.assign(P, more); settle(); return it; },
     wait(ms) {
@@ -82,6 +91,7 @@ function rig({ cancelled = null, booking = null, focused = true, waits = [] } = 
   settle();
   return it;
 }
+const DANA = { id: 'p1' }, RUTH = { id: 'p2' };
 const orderAgain = (o) => o.openInTurn(() => o.setBooking({ id: 'p1' }));
 const CALLED_OFF = { id: 'b1' };
 
@@ -121,6 +131,54 @@ test('a sheet he opened meanwhile is kept, and what waited is let go; what opens
   assert.deepEqual([help.up, help.stuck], [['booking'], []]);
 });
 
+// 31.12.2026, found in review: what "order again" would have opened on was set before its turn.
+test('"order again" that never opened leaves nothing behind for the next form, and does not change one that is open', async () => {
+  const b = { id: 'b7', cleanerId: 'p1', serviceTypes: ['חלונות'], hours: 6 }, address = 'סוקולוב 9, רמת גן';
+  const ways = [async (it) => { await it.act((o) => { it.asked = o.bookAgain(b, () => true); }).asked; }, async (it) => { it.act((o) => o.fromList(DANA, { ...b, address })); }];
+  for (const ask of ways) {
+    const it = rig({ details: async () => ({ address }) });
+    await ask(it);
+    it.wait(0).act((o) => o.setDrawer(true)).wait(60_000).act((o) => o.setDrawer(false)).wait(2000);
+    assert.deepEqual([it.up, it.form], [[], { of: undefined, prebookData: null, bookingPreset: null }]);
+    // Ruth's form, opened from her card meanwhile.
+    const open = rig({ booking: RUTH, details: async () => ({ address }) });
+    await ask(open);
+    open.wait(60_000);
+    assert.deepEqual([open.up, open.form], [['booking'], { of: 'p2', prebookData: null, bookingPreset: null }]);
+    // And in its turn it opens with all of it, on no other day; closed, it lets go of it.
+    const own = rig({ details: async () => ({ address }) });
+    await ask(own);
+    own.wait(2000);
+    assert.deepEqual([own.up, own.form], [['booking'], { of: 'p1', prebookData: { ...b, address }, bookingPreset: null }]);
+    own.act((o) => o.shut());
+    assert.equal(own.form.prebookData, null);
+  }
+});
+
+test('the calendar of the "when" card, or a large photo, is up when a form\'s turn comes: nothing is refused, and home answers', () => {
+  for (const [on, off] of [[(o) => o.setWhenCalOpen(true), (o) => o.setWhenCalOpen(false)], [(o) => o.setEnlargedPhoto('x'), (o) => o.setEnlargedPhoto(null)]]) {
+    const it = rig();
+    it.act(orderAgain).act(on).wait(3000).act(off).wait(3000);
+    assert.deepEqual([it.stuck, it.events.filter((e) => e.startsWith('refused'))], [[], []]);
+    it.act((o) => o.setBooking(RUTH)).wait(1000);
+    assert.deepEqual([it.up, it.stuck], [['booking'], []], 'the next "book" opens');
+  }
+  // A day pressed in that calendar: its own form still opens, once it has faded.
+  const day = rig();
+  day.act((o) => o.setWhenCalOpen(true)).wait(5000).act((o) => { o.cal('2027-01-06'); o.setWhenCalOpen(false); }).wait(1200);
+  assert.deepEqual([day.up, day.stuck, day.events], [['post'], [], ['up calendar', 'gone calendar', 'up post']]);
+});
+
+test('back on home long after, nothing he asked for then opens by itself', () => {
+  const it = rig({ cancelled: CALLED_OFF });
+  it.wait(1000).act(orderAgain).wait(1000).set({ focused: false }).wait(10 * 60_000).set({ focused: true }).wait(1000);
+  it.act((o) => o.setCancelledPopup(null)).wait(5000);
+  assert.deepEqual([it.up, it.stuck, it.form.of], [[], [], undefined]);
+  const soon = rig({ cancelled: CALLED_OFF });
+  soon.wait(1000).act(orderAgain).wait(60_000).act((o) => o.setCancelledPopup(null)).wait(1500);
+  assert.deepEqual(soon.up, ['booking'], 'a minute of reading it first is not long');
+});
+
 test('more time asked while a form is open: the question comes after the form, and home answers', () => {
   const it = rig({ booking: { id: 'p1' } });
   it.set({ waits: [{ id: 'b2', ask: { at: 't1' } }] }).wait(10_000);
@@ -135,7 +193,7 @@ test('more time asked while a form is open: the question comes after the form, a
 test('no sheet of home opens on a timer of its own', () => {
   const late = /setTimeout\(\s*(?:\(\) => \{?\s*)?(?:set(?:Booking|PostJobOpen|UrgentOpen|ReportOpen|A11yOpen|ChatWith|Profile|FreeSheetOpen|QuickRebookOpen)\((?!null|false)|openNewPostJob|openPostJobAt|openChat\()/g;
   assert.deepEqual([...home.matchAll(late)].map((m) => home.slice(m.index, m.index + 80)), []);
-  for (const asks of ['openInTurn(() => setBooking(cleaner)); }}', 'openInTurn(() => setReportOpen(true)); }}', 'openInTurn(() => setA11yOpen(true)); }}', 'openInTurn(() => actOnIntentRef.current(it));', 'openInTurn(openNewPostJob);'])
+  for (const asks of ['openInTurn(() => setReportOpen(true)); }}', 'openInTurn(() => setA11yOpen(true)); }}', 'openInTurn(() => actOnIntentRef.current(it));', 'openInTurn(openNewPostJob);'])
     assert.ok(home.includes(asks), asks);
 });
 

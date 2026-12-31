@@ -1,6 +1,6 @@
 import { cityFromAddress, readTownsWith } from './cityFromAddress';
 import { foldText as normText, townNamed } from './cityNames';
-import { addressParts } from './addressLine';
+import { addressWhole } from './addressLine';
 /**
  * Pure helpers shared by the app's screens — geography, job time windows and
  * small text utilities.
@@ -376,11 +376,6 @@ export function limitWords(text: string, max: number): string {
 }
 
 export function buildFullAddress(city: string, street: string, floor: string, apt: string, isPrivate: boolean): string {
-  const parts: string[] = [];
-  if (street.trim()) parts.push(street.trim());
-  if (city.trim()) parts.push(city.trim());
-  // Once: a saved address of one line, whole in the street, may say it already (30.12.2026).
-  if (isPrivate) { if (!addressParts(street, {}).isPrivate) parts.push('בית פרטי'); }
-  else { if (floor.trim()) parts.push(`קומה ${floor.trim()}`); if (apt.trim()) parts.push(`דירה ${apt.trim()}`); }
-  return parts.join(', ');
+  // Each once: a saved address of one line, whole in the street, may say it already (30.12.2026).
+  return addressWhole({ street, city, floor, apt, isPrivate });
 }

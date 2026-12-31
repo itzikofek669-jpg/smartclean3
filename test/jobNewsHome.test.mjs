@@ -22,7 +22,7 @@ import { firstNameOf } from '../.tsbuild/firstName.mjs';
 import { CITY_COORDS, countWords, limitWords, stripEmoji } from '../.tsbuild/jobUtils.mjs';
 import translations from '../.tsbuild/translations.mjs';
 import { cut, miniReact } from './miniReact.mjs';
-import { elements, mount, parts, screenPart, windowParts, wordsOf } from './drawn.mjs';
+import { elements, keyboard, mount, parts, screenPart, windowParts, wordsOf } from './drawn.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const home = read('app/home.tsx');
@@ -246,11 +246,11 @@ function form(editJob, { clash = [], openJobs = [his({ id: 'other' })] } = {}) {
   const tags = Object.fromEntries(['View', 'ScrollView', 'TouchableOpacity', 'TextInput', 'T', 'HeaderButton', 'TimeWheelPicker', 'HoursWheelPicker', 'RoomsRow', 'RecurBox', 'SeriesPreview', 'JobPhotosField', 'JobPhotosNote', 'CalendarPicker', 'ActivityIndicator', 'AddressAutocomplete', 'WaitingJobs', 'UsualPriceLine'].map((x) => [x, x]));
   const src = cut(home, 'function PostJobModal({', '\n}\n', 'the form');
   const rig = mount((hooks) => screenPart(src, 'PostJobModal', {
-    ...names, ...tags, ...hooks, useLayoutEffect: hooks.useEffect, ...windowParts, ...rooms, ...jobNews, ...urgentRequest, ...bookingAmount, datePickStart, cityFromAddress, firstNameOf, CITY_COORDS, countWords, limitWords, stripEmoji,
+    ...names, ...tags, ...hooks, useLayoutEffect: hooks.useEffect, useFieldOnTop: keyboard(hooks).useFieldOnTop, ...windowParts, ...rooms, ...jobNews, ...urgentRequest, ...bookingAmount, datePickStart, cityFromAddress, firstNameOf, CITY_COORDS, countWords, limitWords, stripEmoji,
     useLanguage: () => ({ t: he, lang: 'he' }), useAppColors: () => new Proxy({}, { get: (_o, k) => String(k) }), useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Platform: { OS: 'android' }, BTN: {}, s: {},
     trNow: (k) => he[k], trLang: () => 'he', t: he, CAL_LOCALES: { he: 'he-IL' }, JOB_NOTES_MAX_WORDS: 15, SAVE_WAIT_MS: 50, SERVICE_DESCRIPTIONS: { 'ניקיון רגיל': 1, 'חלונות': 1 },
     useHomeRooms: () => null, useShown: (_opening, now) => now, rememberRooms: () => {}, ...orderMemory, useOrderServices: () => [], useOrderPrice: () => null, rememberOrder: (x) => log.kept.push(x), SERVICE_KEYS: ['ניקיון רגיל', 'חלונות'], bookedTypes: (b) => b.serviceTypes, addressParts, addressWhole, rowParts: (a) => a, jobPhotosOf: (x) => (Array.isArray(x) ? x : []), awaitingState: () => '', postAddressGap: () => null, ADDRESS_GAP_TEXT: {}, townTyped: (x) => ({ head: '', tail: x }), suggestTowns: () => [],
-    isRecurring: (x) => x !== 'once', dateOfYmd: (x) => new Date(`${x}T00:00`), dayPhrase: () => '', cityShown: (x) => x, formatJobDate: (x) => x, roomsWords: () => ({}), fetchOwnProfile: async () => ({}), upsertAddress: async () => {},
+    isRecurring: (x) => x !== 'once', ymdOf: (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, dateOfYmd: (x) => new Date(`${x}T00:00`), dayPhrase: () => '', cityShown: (x) => x, formatJobDate: (x) => x, roomsWords: () => ({}), fetchOwnProfile: async () => ({}), upsertAddress: async () => {},
     auth: { currentUser: { uid: 'c', displayName: 'אבי' } }, db: {}, collection: () => 'bookings', doc: (a, ...p) => (a === 'bookings' ? { id: 'new' } : { id: p.at(-1), path: p.join('/') }), getDoc: async () => ({ data: () => ({ name: 'אבי' }) }),
     writeBatch: () => ({ set: (r, d) => log.wrote.push([r.id, d]), commit: async () => {} }), runTransaction: async () => assert.fail('not an edit'), within: (_ms, w) => w, withSlowNotice: (_ms, w) => w, keepUnsent: async () => {}, dropUnsent: async () => {},
     clashingRequests: async (...a) => { log.clash = a; return clash; }, clashText: () => 'clash', ownPhone: async () => '050', notify: async (e) => { log.told.push(e); }, notSavedText: () => '', logError: (w, e) => assert.fail(`${w}: ${e.message}`), Alert: { alert: (_h, m) => log.said.push(m) }, removeOwnOpenJob: () => {},

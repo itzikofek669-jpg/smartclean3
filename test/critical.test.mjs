@@ -2111,7 +2111,7 @@ test('a repeated booking with a part missing is completed only by the same door 
   const home = row('הרצל 5', 'חיפה', '2', '7'), mother = row('ביאליק 2', 'חולון', '1', '3');
   const of = (b, saved = [home, mother]) => { const p = repeatPlace(b, saved, CITY_COORDS); return [p.street, p.city, p.floor, p.apt, p.isPrivate]; };
   assert.deepEqual(of({ address: 'ביאליק 2, חולון', addrCity: 'חולון' }), ['ביאליק 2', 'חולון', '1', '3', false], 'from the board: the same door, saved whole');
-  assert.deepEqual(of({ address: 'סוקולוב 9, רמת גן, קומה 4, דירה 12', addrCity: 'רמת גן' }), ['סוקולוב 9, רמת גן, קומה 4, דירה 12', '', '', '', false], 'whole: word for word');
+  assert.deepEqual(of({ address: 'סוקולוב 9, רמת גן, קומה 4, דירה 12', addrCity: 'רמת גן' }), ['סוקולוב 9, רמת גן', '', '4', '12', false], 'whole: its own, the floor and the flat in their fields (31.12.2026)');
   assert.deepEqual(of({ address: 'סוקולוב 9, רמת גן', addrCity: 'רמת גן' }), ['סוקולוב 9', 'רמת גן', '', '', false], 'not his home in its place');
   assert.deepEqual(of({ addrCity: 'חריש' }), ['הרצל 5', 'חיפה', '2', '7', false], 'only a town, and it may be the provider\'s: the one he ordered to last');
   assert.deepEqual(of({}, []), ['', '', '', '', false]);
@@ -2786,7 +2786,7 @@ test('home holds its own windows while a gate covers the screen (13.12.2026)', (
   // The review steps aside for news (Ofek, 7.11.2026).
   assert.ok(home.includes("['review', showMandatoryReview && !confirmedPopup && !cancelledPopup],"));
   // A button closing a window opens the next sheet only once the window has gone (test/windowTurn).
-  assert.ok(home.includes('openInTurn(() => setBooking(cleaner));'));
+  assert.equal(home.split(/openInTurn\(\(\) => \{[^;]*?setPrebookData\([^;]*; setBookingPreset\(null\); setBooking\(cleaner\);/).length, 3, 'from the offer, and from the past bookings');
   assert.ok(home.includes('openInTurn(openNewPostJob);'));
   // …and is marked read when it shows, not when it is asked for.
   assert.ok(home.includes("onShow={() => { if (myRole) AsyncStorage.setItem(`am-help-seen-${myRole}`, '1')"));

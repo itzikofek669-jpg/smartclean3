@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import ts from 'typescript';
 import translations from '../.tsbuild/translations.mjs';
 import { miniReact } from './miniReact.mjs';
-import { compileTsx, elements, h, wordsOf, windowParts } from './drawn.mjs';
+import { compileTsx, elements, h, keyboard, wordsOf, windowParts } from './drawn.mjs';
 import { lines, phone, priv, tick } from './orderPhone.mjs';
 
 const home = fs.readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
@@ -35,6 +35,7 @@ const SRC = [
 const JS = compileTsx(SRC, ts.ModuleKind.ESNext);
 
 const NOW = new Date(2027, 0, 5, 9, 10);   // a Tuesday morning
+let clock = NOW;   // moved by a test for its own time
 const REGULAR = 'ניקיון רגיל', GLASS = 'חלונות', CAR = 'שטיפת רכב';
 const at = (id, street, city, over = {}) => ({
   id, street, city, floor: '', apt: '', isPrivate: false, isPrimary: false, lastUsed: '2026-01-01',
@@ -49,15 +50,15 @@ const SARA = { id: 'p1', uid: 'p1', name: 'שרה', price: 80, types: [REGULAR, 
 /** `name` on the screen of a phone with `docs`. `paid`: the last way he paid, on this phone. */
 function open(name, docs, props = {}, { paid = null, busy = [], offline } = {}) {
   const R = miniReact();
-  const it = phone(docs, { hooks: R.hooks, offline });
+  const it = phone(docs, { hooks: R.hooks, offline }), keys = keyboard(R.hooks);
   const sent = [], said = [], store = { last_payment_method: paid };
   let form;
   const env = {
-    h, ...lib, ...R.hooks, stands: (x) => { form = x; }, db: {}, auth: it.auth, ...it, ALL_CLEANERS: [], SAVE_WAIT_MS: 50, townTyped: (x) => ({ head: '', tail: x }), suggestTowns: () => [],
+    h, ...lib, ...R.hooks, useFieldOnTop: keys.useFieldOnTop, stands: (x) => { form = x; }, db: {}, auth: it.auth, ...it, ALL_CLEANERS: [], SAVE_WAIT_MS: 50, townTyped: (x) => ({ head: '', tail: x }), suggestTowns: () => [],
     useLanguage: () => ({ t: { ...he, types: {} }, lang: 'he', isRTL: true }), useAppColors: () => ({}), createS: () => ({}), useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Platform: { OS: 'ios' },
-    trNow: (k) => he[k] ?? k, israelNow: () => new Date(NOW), Alert: { alert: (_t, m) => said.push(m) }, logError: () => {}, TYPE_ICONS: { [REGULAR]: 1, [GLASS]: 1, [CAR]: 1 },
+    trNow: (k) => he[k] ?? k, israelNow: () => new Date(clock), Alert: { alert: (_t, m) => said.push(m) }, logError: () => {}, TYPE_ICONS: { [REGULAR]: 1, [GLASS]: 1, [CAR]: 1 },
     SecureStore: { getItemAsync: async (k) => store[k] ?? null, setItemAsync: async (k, v) => { store[k] = v; } }, useAvatar: () => null, BTN: {}, PixelRatio: windowParts.PixelRatio, priceChipBox: windowParts.priceChipBox, pendingBtn: () => ({}),
-    useChatMessages: () => ({ messages: [], shownId: '' }), useVoice: () => ({}), jobPhotosOf: (x) => (Array.isArray(x) ? x : []), clientHeldAround: async () => [],
+    useChatMessages: () => ({ messages: [], shownId: '' }), useHoldToRecord: () => ({}), useVoice: () => ({}), jobPhotosOf: (x) => (Array.isArray(x) ? x : []), clientHeldAround: async () => [],
     getDoc: async (p) => ({ exists: () => true, data: () => (p === 'users/p1' ? { busySlots: busy } : it.docs[p]) }), clashingRequests: async () => [], ownPhone: async () => '050', keepUnsent: async () => {}, dropUnsent: async () => {},
     collection: (_d, c) => c, doc: (a, ...p) => (typeof a === 'string' ? { id: 'new', path: `${a}/new` } : p.join('/')), withSlowNotice: (_ms, p) => p,
     writeBatch: () => { const w = []; return { set: (r, d) => w.push(d), commit: async () => { sent.push(...w); } }; },
@@ -73,7 +74,7 @@ function open(name, docs, props = {}, { paid = null, busy = [], offline } = {}) 
   const Screen = () => { const addresses = env.useOrderAddresses(now.visible, true); return forms[name]({ ...now, addresses }); };
   const draw = () => { tree = R.flush(Screen); };
   const rig = {
-    it, sent, said, store,
+    it, sent, said, store, keys,
     get stands() { return form; },
     draw: () => { draw(); return rig; },
     async settle() { for (let n = 0; n < 12; n++) { await tick(); if (R.dirty) draw(); } return rig; },
@@ -325,6 +326,226 @@ test('a saved line that says "private house" goes out with it once, and "flat" p
   marked.leave();
   assert.equal(lib.buildFullAddress('', line, '', '', true), line);
   assert.equal(lib.buildFullAddress('חריש', 'הדקל 3', '', '', true), line);
+});
+
+// 31.12.2026, on a phone: "ביאליק 20, רמת גן, קומה 3, דירה 8, קומה 3, דירה 8" was sent, and kept as a third address.
+test('one provider: the floor and the flat go out once, wherever they were written, and the list has no second row of that door', async () => {
+  const whole = 'ביאליק 20, רמת גן, קומה 3, דירה 8', twice = `${whole}, קומה 3, דירה 8`;
+  const row = (id, address, over) => ({ id, address, street: address, city: '', floor: '', apt: '', isPrivate: false, isPrimary: true, lastUsed: '2026-01-01', ...over });
+  const field = (rig, label) => rig.all().find((e) => e.type === 'TextInput' && e.props.accessibilityLabel === label);
+  const fill = async (rig, label, x) => { field(rig, label).props.onChangeText(x); rig.draw(); await rig.settle(); };
+  const send = async (rig, docs) => {
+    await rig.press(he.confirmBtnText);
+    const [booking, details] = rig.sent;
+    assert.ok(booking, `sent: ${rig.said}`);
+    assert.deepEqual([details.address, details.addrStreet, details.addrFloor, details.addrApt, booking.addrPrivate, booking.addrCity], [whole, 'ביאליק 20', '3', '8', false, 'רמת גן']);
+    assert.deepEqual([docs[priv('c1')].orderAddress, lines(docs[priv('c1')].savedAddresses)], [whole, [whole]]);
+    rig.leave();
+  };
+  // Kept as one line; with the town apart and the rest in the street; at the app's sign-up; said twice; in another language.
+  for (const r of [row('a', whole), row('b', 'ביאליק 20, קומה 3, דירה 8, רמת גן', { street: 'ביאליק 20, קומה 3, דירה 8', city: 'רמת גן' }),
+    row('c', twice, { street: 'ביאליק 20, רמת גן, קומה 3', city: 'דירה 8', floor: '3', apt: '8' }), row('d', twice, { floor: '3', apt: '8' }), row('e', twice),
+    row('f', 'ביאליק 20, רמת גן, floor 3, apt 8'), row('g', 'ביאליק 20, רמת גן, étage 3, appt 8'), row('h', 'ביאליק 20, רמת גן, этаж 3, кв. 8')]) {
+    const docs = client({}, [r]);
+    const rig = await opened('BookingModal', docs);
+    const [street, city, floor, apt] = rig.stands.address;
+    assert.deepEqual([[street, city].filter(Boolean).join(', '), floor, apt, rig.stands.short], ['ביאליק 20, רמת גן', '3', '8', false], r.address);
+    if (r.id !== 'c') { await send(rig, docs); continue; }
+    rig.leave();
+  }
+  // Typed on one line: the fields under it fill as he leaves it, and what he types there stands.
+  for (const line of [whole, 'ביאליק 20, קומה 3, דירה 8, רמת גן', 'ביאליק 20, רמת גן, קומה 3 דירה 8']) {
+    const docs = client({}, []);
+    const rig = await opened('BookingModal', docs);
+    await rig.pick('AddressAutocomplete', 'onChange', line);
+    rig.all().find((e) => e.type === 'AddressAutocomplete').props.onBlur(); rig.draw();
+    assert.deepEqual([rig.stands.address, field(rig, he.floorLabel).props.value, field(rig, he.aptLabel).props.value], [['ביאליק 20', 'רמת גן', '3', '8'], '3', '8'], line);
+    await fill(rig, he.floorLabel, '3'); await fill(rig, he.aptLabel, '8');
+    await send(rig, docs);
+  }
+  // Sent with the line still open; and with both filled in under it all the same.
+  for (const also of [false, true]) {
+    const docs = client({}, [row('a', whole)]);
+    const rig = await opened('BookingModal', docs);
+    await rig.press(whole);
+    await rig.pick('AddressAutocomplete', 'onChange', whole);
+    if (also) { await fill(rig, he.floorLabel, '3'); await fill(rig, he.aptLabel, '8'); }
+    await send(rig, docs);
+  }
+  // Another flat of that building, said in the fields: that is the one.
+  const docs = client({}, [row('a', whole)]);
+  const other = await opened('BookingModal', docs);
+  await other.press(whole);
+  await other.pick('AddressAutocomplete', 'onChange', whole);
+  await fill(other, he.floorLabel, '4'); await fill(other, he.aptLabel, '11');
+  await other.press(he.confirmBtnText);
+  assert.equal(other.sent[1].address, 'ביאליק 20, רמת גן, קומה 4, דירה 11');
+  assert.deepEqual(lines(docs[priv('c1')].savedAddresses).sort(), ['ביאליק 20, רמת גן, קומה 4, דירה 11', whole].sort());
+  other.leave();
+});
+
+// 31.12.2026, found in review: "קומה 3, דירה 8" typed over a saved floor 2 and flat 7 went out as 2 and 7.
+test('one provider: another address typed over the saved one goes out with its own floor and flat', async () => {
+  const asked = async (docs, line, { left = true, then } = {}) => {
+    const rig = await opened('BookingModal', docs);
+    await rig.press('הרצל 5, חיפה, קומה 2, דירה 7');
+    for (let n = 0; n <= line.length; n++) await rig.pick('AddressAutocomplete', 'onChange', line.slice(0, n));
+    if (left) { rig.all().find((e) => e.type === 'AddressAutocomplete').props.onBlur(); rig.draw(); await rig.settle(); }
+    if (then) { rig.all().find((e) => e.type === 'TextInput' && e.props.accessibilityLabel === he.floorLabel).props.onChangeText(then); rig.draw(); await rig.settle(); }
+    await rig.press(he.confirmBtnText);
+    const [booking, details] = rig.sent;
+    assert.ok(booking, `sent: ${rig.said}`);
+    rig.leave();
+    return [details.address, details.addrFloor, details.addrApt, booking.addrPrivate, docs[priv('c1')].orderAddress];
+  };
+  const whole = 'ביאליק 20, רמת גן, קומה 3, דירה 8';
+  for (const left of [true, false]) assert.deepEqual(await asked(client(), whole, { left }), [whole, '3', '8', false, whole], `left: ${left}`);
+  assert.deepEqual(await asked(client(), 'ביאליק 20 קומה 3 דירה 8 רמת גן'), [whole, '3', '8', false, whole], 'the town last, and no comma');
+  assert.equal((await asked(client(), whole, { then: '4' }))[0], 'ביאליק 20, רמת גן, קומה 4, דירה 8', 'a field changed after it');
+  assert.equal((await asked(client(), 'הרצל 7, חיפה'))[0], 'הרצל 7, חיפה, קומה 2, דירה 7', 'and only the street');
+});
+
+// ── The day and the hour (31.12.2026) ────────────────────────────────────────
+
+/** Another day, from the calendar. */
+const onDay = async (rig, y, m, d) => { rig.all().find((e) => e.type === 'CalendarPicker').props.onChange(new Date(y, m, d)); rig.draw(); return rig.settle(); };
+const wheel = async (rig, h) => { rig.all().find((e) => e.type === 'TimeWheelPicker').props.onChange(h); rig.draw(); return rig.settle(); };
+const busyOn = (date, s, e) => ({ date, s: s * 60, e: e * 60 });
+
+test('one provider: another day keeps the hour he chose, and the length, when she is free for all of it', async () => {
+  const rig = await opened('BookingModal', client(), {}, { busy: [busyOn('2027-01-07', 15, 17), busyOn('2027-01-10', 9, 11)] });
+  const slot = () => some(rig, 'day', 'hour', 'hours');
+  assert.deepEqual(slot(), ['2027-01-05', 10, 2]);
+  await onDay(rig, 2027, 0, 6);
+  assert.deepEqual(slot(), ['2027-01-06', 9, 2], 'he chose no hour: her first free one, as ever');
+  await wheel(rig, 14);
+  await rig.pick('HoursWheelPicker', 'onChange', 3);
+  await onDay(rig, 2027, 0, 8);
+  assert.deepEqual(slot(), ['2027-01-08', 14, 3]);
+  await onDay(rig, 2027, 0, 7);
+  assert.deepEqual(slot(), ['2027-01-07', 9, 3], '14:00 for three hours runs into her job: her first free one');
+  await onDay(rig, 2027, 0, 9);
+  assert.deepEqual(slot(), ['2027-01-09', 14, 3], 'and his again on a day it is free');
+  rig.leave();
+  // Come with from the card on the home screen; and of a repeat, over that booking's own.
+  const from = await opened('BookingModal', client(), { presetSlot: { date: '2027-01-06', s: 13 * 60, e: 16 * 60, exact: true } });
+  await onDay(from, 2027, 0, 8);
+  assert.deepEqual(some(from, 'day', 'hour', 'hours'), ['2027-01-08', 13, 3]);
+  from.leave();
+  const again = await opened('BookingModal', client(), { prebookData: PAST });
+  await wheel(again, 16);
+  await onDay(again, 2027, 0, 6);
+  assert.equal(again.stands.hour, 16);
+  again.all().find((e) => e.type === 'AppWindow').props.onRequestClose(); again.draw();
+  await again.show({ visible: true });
+  assert.equal(again.stands.hour, 14, 'the next opening is that booking\'s own again');
+  again.leave();
+});
+
+test('an app left open overnight: no form opens on a day that has passed, nor stands on one', async (t) => {
+  t.after(() => { clock = NOW; });
+  const morning = new Date(2027, 0, 6, 8, 5);
+  // One provider: the form lives with the home screen, closed since yesterday.
+  const rig = await opened('BookingModal', client(), { visible: false });
+  assert.equal(rig.stands.day, '2027-01-05');
+  clock = morning;
+  await rig.show({ visible: true });
+  assert.deepEqual(some(rig, 'day', 'hour'), ['2027-01-06', 9]);
+  // …and open over the night, on an hour he chose for that day.
+  await wheel(rig, 15);
+  clock = new Date(2027, 0, 7, 8, 5);
+  await rig.show({});
+  assert.deepEqual(some(rig, 'day', 'hour'), ['2027-01-07', 15]);
+  await onDay(rig, 2027, 0, 9);
+  assert.equal(rig.stands.day, '2027-01-09', 'a day ahead is left alone');
+  rig.leave();
+  // Nothing left today: her next free day, as in any opening. And a day and an hour come with, over all of it.
+  clock = NOW;
+  const late = await opened('BookingModal', client(), { visible: false });
+  clock = new Date(2027, 0, 6, 21, 40);
+  await late.show({ visible: true });
+  assert.equal(late.stands.day, '2027-01-07');
+  late.leave();
+  clock = NOW;
+  const preset = await opened('BookingModal', client(), { visible: false });
+  clock = morning;
+  await preset.show({ visible: true, presetSlot: { date: '2027-01-08', s: 13 * 60, e: 15 * 60, exact: true } });
+  assert.deepEqual(some(preset, 'day', 'hour'), ['2027-01-08', 13]);
+  preset.leave();
+
+  // Another date: closed since yesterday, or since an hour that has passed.
+  clock = NOW;
+  const post = await opened('PostJobModal', client(), { visible: false });
+  assert.deepEqual(some(post, 'day', 'hour'), ['2027-01-05', 10]);
+  clock = new Date(2027, 0, 5, 14, 20);
+  await post.show({ visible: true });
+  assert.deepEqual(some(post, 'day', 'hour', 'valid'), ['2027-01-05', 15, true]);
+  await post.show({ visible: false });
+  clock = morning;
+  await post.show({ visible: true });
+  assert.deepEqual(some(post, 'day', 'hour', 'valid'), ['2027-01-06', 9, true]);
+  // Open over the night; a draft for a day ahead stays; the card's own day comes before it.
+  clock = new Date(2027, 0, 7, 8, 5);
+  await post.show({});
+  assert.deepEqual(some(post, 'day', 'hour'), ['2027-01-07', 9]);
+  await onDay(post, 2027, 0, 9); await wheel(post, 12);
+  await post.show({ visible: false }); await post.show({ visible: true });
+  assert.deepEqual(some(post, 'day', 'hour'), ['2027-01-09', 12]);
+  await post.show({ visible: false });
+  clock = new Date(2027, 0, 10, 8, 5);
+  await post.show({ visible: true, startAt: { ymd: '2027-01-12', h: 11, seq: 1 } });
+  assert.deepEqual(some(post, 'day', 'hour'), ['2027-01-12', 11]);
+  post.leave();
+  // A job being edited whose hour has passed keeps it, and says so.
+  const edit = await opened('PostJobModal', client(LAST), { editJob: JOB });
+  assert.equal(edit.stands.day, JOB.bookingDate);
+  edit.leave();
+});
+
+test('the address being written stands at the top of the form over the keyboard, and the foot keeps to its button', async () => {
+  const soon = (ms) => new Promise((go) => { setTimeout(go, ms); });
+  const at = (y) => ({ nativeEvent: { layout: { y } } });
+  for (const [name, tag, foot] of [['PostJobModal', 'TextInput', true], ['BookingModal', 'AddressAutocomplete', false]]) {
+    const rig = await opened(name, client({}, name === 'BookingModal' ? [] : [HOME]));
+    const went = [];
+    rig.all().find((e) => e.type === 'ScrollView' && e.props.ref).props.ref.current = { scrollTo: ({ y }) => went.push(y) };
+    // The part of the form the field is the first line of.
+    const parts = rig.all().filter((e) => e.type === 'View' && e.props.onLayout && [...elements(e)].some((x) => x.type === tag));
+    parts.at(-1).props.onLayout(at(700));
+    rig.all().filter((e) => e.type === tag)[0].props.onFocus();
+    rig.keys.comes(); rig.draw();
+    const total = () => rig.all().some((e) => wordsOf(e.props.children) === he.estimatedTotal);
+    if (foot) assert.ok(!total() && rig.all().some((e) => e.props.onPress && wordsOf(e.props.children) === he.postJobBtn), 'the button alone');
+    await soon(140);
+    assert.deepEqual(went, [692], `${name}: as the keyboard has come, and the form has the room`);
+    await soon(220);
+    assert.deepEqual(went, [692, 692], name);
+    // Another height of it, or one that comes for another field: the form stays where he is.
+    rig.keys.comes(); await soon(140);
+    rig.keys.goes(); rig.draw();
+    if (foot) assert.ok(total());
+    rig.keys.comes(); await soon(140);
+    assert.deepEqual(went, [692, 692], name);
+    // From another field, with the keyboard up.
+    rig.all().filter((e) => e.type === tag)[0].props.onFocus();
+    await soon(320);
+    assert.deepEqual(went, [692, 692, 692], name);
+    rig.leave();
+  }
+});
+
+test('the calendar opens on the month of the day in the form, each time', () => {
+  const R = miniReact();
+  const src = to('function CalendarPicker(', '\n}\n');
+  const js = compileTsx(`${to('const CAL_LOCALES', '\n')}${src}\nreturn CalendarPicker;`, ts.ModuleKind.ESNext);
+  const env = { h, ...lib, ...R.hooks, israelNow: () => new Date(2027, 0, 1, 8, 5), useLanguage: () => ({ t: he, lang: 'he', textScale: 1 }), ...windowParts, trNow: (k) => he[k], monthTitle: (y, m) => `${y}-${m + 1}`, BTN: {}, TEXT: {} };
+  const Calendar = new Function('names', `with (names) { ${js} }`)(new Proxy(env, { has: (o, k) => typeof k === 'string' && (k in o || !(k in globalThis)), get: (o, k) => (typeof k !== 'string' ? undefined : k in o ? o[k] : k) }));
+  let now = { visible: false, value: new Date(2026, 11, 31), onChange() {}, onClose() {} };
+  const month = () => wordsOf(R.flush(() => Calendar(now)).props.children).match(/\d{4}-\d+/)[0];
+  assert.equal(month(), '2026-12');
+  now = { ...now, visible: true, value: new Date(2027, 0, 1) };
+  assert.equal(month(), '2027-1');
+  R.leave();
 });
 
 // ── What he has been shown ───────────────────────────────────────────────────

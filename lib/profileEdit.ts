@@ -1,5 +1,6 @@
-import { addressParts } from './addressLine';
+import { addressParts, addressTidy, addressWhole } from './addressLine';
 import { cityFromAddress } from './cityFromAddress';
+import { townInHebrew } from './cityNames';
 import { normalizePhone } from './validate';
 
 /**
@@ -45,24 +46,19 @@ export function clientHome(p: Record<string, any>, known: Record<string, unknown
   const city = whole ? cityFromAddress(saved, known) || from.city : saved;
   // "רקפת 27 חריש", with no comma: the town is at the end of the street still.
   const inLine = !from.city && !!city && from.street.endsWith(city);
-  return {
+  return addressTidy({
     street: String(p.street || '') || (inLine ? from.street.slice(0, -city.length).trim() : from.street),
     city,
     floor: String(p.floor || was.floor),
     apt: String(p.apt || p.apartment || was.apt),
     // A line that says which flat is not a private house's, whatever an old form marked.
     isPrivate: (p.isPrivate ?? p.isPrivateHouse ?? was.isPrivate) === true && !was.floor && !was.apt,
-  };
+  });
 }
 
 /** A client's address on one line, as every screen prints it. */
 export function clientAddressLine(f: Pick<EditForm, 'street' | 'city' | 'floor' | 'apt' | 'isPrivate'>): string {
-  return [
-    f.street.trim(),
-    f.city.trim(),
-    f.isPrivate ? 'בית פרטי' : (f.floor.trim() ? `קומה ${f.floor.trim()}` : ''),
-    (!f.isPrivate && f.apt.trim()) ? `דירה ${f.apt.trim()}` : '',
-  ].filter(Boolean).join(', ');
+  return addressWhole(f);
 }
 
 /** The fields of the document this form holds, for that role. */
@@ -74,17 +70,21 @@ export function editFields(f: EditForm, isCleaner: boolean): Record<string, unkn
     phone: normalizePhone(f.phone),
   };
   if (!isCleaner) {
+    // The floor and the flat written in the street are kept in their own fields (31.12.2026).
+    const at = addressTidy({ street: f.street, city: f.city, floor: f.floor, apt: f.apt, isPrivate: f.isPrivate });
+    // Read off the end of the street, where no town was written: stored in Hebrew, as any other.
+    if (!f.city.trim()) at.city = townInHebrew(at.city);
     return {
       ...both,
-      city: f.city.trim(),
-      address: clientAddressLine(f),
-      street: f.street.trim(),
-      floor: f.floor.trim(),
-      apt: f.apt.trim(),
+      city: at.city.trim(),
+      address: clientAddressLine(at),
+      street: at.street.trim(),
+      floor: at.floor.trim(),
+      apt: at.apt.trim(),
       // Both spellings: sign-up writes the second pair.
-      apartment: f.isPrivate ? '' : f.apt.trim(),
-      isPrivate: f.isPrivate,
-      isPrivateHouse: f.isPrivate,
+      apartment: at.isPrivate ? '' : at.apt.trim(),
+      isPrivate: at.isPrivate,
+      isPrivateHouse: at.isPrivate,
     };
   }
   return {

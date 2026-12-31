@@ -11,6 +11,7 @@ import { datePickStart, DATE_PICK_HOUR, DATE_PICK_HOURS } from '../.tsbuild/when
 import { formHours } from '../.tsbuild/rooms.mjs';
 import { formServices } from '../.tsbuild/orderMemory.mjs';
 import { busyWindowsOn, workingHoursVerdict } from '../.tsbuild/cleanerTraits.mjs';
+import * as urgentRequest from '../.tsbuild/urgentRequest.mjs';
 
 const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
 const between = (from, to) => {
@@ -78,6 +79,20 @@ test('the rooms and the hours: a form keeps what was pressed in it, and every re
   // …and every press is kept, in the three forms.
   assert.equal([...home.matchAll(/<RoomsRow [^\n]*rememberRooms\(r\);/g)].length, 3);
   assert.equal(home.split('<RoomsRow ').length - 1, 3);
+});
+
+test('the day on the card is let go once it has passed, also in an app left open overnight (31.12.2026)', () => {
+  const js = ts.transpileModule(`function card(nowMs, whenPick, whenHour) { let pick = whenPick, hour = whenHour; const setWhenPick = (x) => { pick = x; }, setWhenHour = (x) => { hour = x; };
+    ${between('const whenNow = israelNow(', '// Past the last start of a direct booking')} return [pick?.ymd ?? null, hour, whenOn]; }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const ymdOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const card = new Function('israelNow', 'ymdOf', 'urgentFirstSlot', 'URGENT_FIRST_START_HOUR', 'URGENT_LAST_START_HOUR', 'BOARD_FIRST_HOUR', 'MAX_BOOKING_HOUR', 'C', `${js} return card;`)(
+    (d) => d, ymdOf, urgentRequest.urgentFirstSlot, 7, 22, 6, 20, {});
+  const at = (day, h, m = 0) => new Date(2027, 0, day, h, m).getTime();
+  assert.deepEqual(card(at(5, 9), { urgent: true, ymd: '2027-01-05' }, 14), ['2027-01-05', 14, true]);
+  assert.deepEqual(card(at(6, 0, 1), { urgent: true, ymd: '2027-01-05' }, 14), [null, 14, false], 'let go as it is seen');
+  assert.deepEqual(card(at(6, 0, 1), { urgent: true, ymd: '2027-01-06' }, 14), ['2027-01-06', 14, true], 'tomorrow is today now, the same day');
+  // What is drawn is on the minute, and again as the app comes back.
+  assert.match(home, /const nowMs = useNow\(\);/);
 });
 
 test('"תאריך אחר" opens the post form on its day and leaves the card at rest', () => {

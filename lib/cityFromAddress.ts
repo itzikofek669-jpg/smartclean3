@@ -82,7 +82,7 @@ const STREET_AFTER = /(^|\s)(street|st|str|road|rd|blvd|boulevard|avenue|ave|lan
 // Towns whose name is a word of its own, or a person's: with another word after
 // it, it is something else ("אזור התעשייה", "מגדל עוז", "Ariel Sharon 5").
 const WORD_TOWNS = ['מגדל', 'אזור', 'מסעדה'];
-const NAME_TOWNS = [...WORD_TOWNS, 'שדרות', 'אריאל', 'עמנואל', 'אלעד', 'עומר', 'אפרת', 'נשר', 'ערד', 'שוהם', 'מיתר', 'זמר', 'ראמה', 'תקוע', 'טירה', 'שלומי', 'חורה'];
+export const NAME_TOWNS = [...WORD_TOWNS, 'שדרות', 'אריאל', 'עמנואל', 'אלעד', 'עומר', 'אפרת', 'נשר', 'ערד', 'שוהם', 'מיתר', 'זמר', 'ראמה', 'תקוע', 'טירה', 'שלומי', 'חורה'];
 
 function norm(s: string): string {
   return s

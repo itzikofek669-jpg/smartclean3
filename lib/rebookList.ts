@@ -5,7 +5,7 @@
  * rebookableBookings has something in it, once the bookings have loaded
  * (app/home.tsx, hasRebookable) — not on hasBookedACleaner.
  */
-import { addressGap, addressParts, addressWhole, type AddressParts } from './addressLine';
+import { addressGap, addressParts, addressTidy, addressWhole, type AddressParts } from './addressLine';
 import { bookingOrigin } from './bookingOrigin';
 import { townNamed } from './cityNames';
 import { repeatAddress } from './orderMemory';
@@ -131,7 +131,7 @@ type SavedRow = { address: string; street: string; city: string; floor: string; 
 
 /** …as the form's fields, a line read into them, to tell one door from another. */
 export function rowParts(a: SavedRow, known: Record<string, unknown>): AddressParts {
-  if (a.city) return { street: a.street, city: a.city, floor: a.floor, apt: a.apt, isPrivate: a.isPrivate };
+  if (a.city) return addressTidy({ street: a.street, city: a.city, floor: a.floor, apt: a.apt, isPrivate: a.isPrivate });
   const p = addressParts(a.address || a.street, known);
   // "רמת גן" alone is a town, not a street (the website's savedAsParts).
   if (!p.city && townNamed(p.street)) { p.city = p.street; p.street = ''; }
@@ -145,7 +145,7 @@ export function rowParts(a: SavedRow, known: Record<string, unknown>): AddressPa
  * One that is whole is that booking's, word for word. As the website's BookingModal.
  */
 export function repeatPlace(b: BookedAddress, saved: readonly SavedRow[], known: Record<string, unknown>): AddressParts {
-  const was = prefillFromBooking(b);
+  const was = addressTidy(prefillFromBooking(b));
   const whole = (a: AddressParts) => !addressGap(a, known);
   if (whole(was)) return was;
   if (!was.street) {

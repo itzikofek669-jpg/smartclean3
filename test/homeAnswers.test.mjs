@@ -23,6 +23,9 @@ import { busyFieldsOf, declinedByCleaner } from '../.tsbuild/bookingActions.mjs'
 import { isRecurring } from '../.tsbuild/recurringSeries.mjs';
 import { jobTotal } from '../.tsbuild/bookingAmount.mjs';
 import { stripEmoji } from '../.tsbuild/jobUtils.mjs';
+import * as addressLine from '../.tsbuild/addressLine.mjs';
+import * as jobUtils from '../.tsbuild/jobUtils.mjs';
+import * as rebookList from '../.tsbuild/rebookList.mjs';
 import * as profileFields from '../.tsbuild/profileFields.mjs';
 import * as orderMemory from '../.tsbuild/orderMemory.mjs';
 import * as within from '../.tsbuild/within.mjs';
@@ -31,7 +34,7 @@ import translations from '../.tsbuild/translations.mjs';
 import { bookingRoute } from '../.tsbuild/pushRoute.mjs';
 import { cut, miniReact } from './miniReact.mjs';
 import { onEveryClock } from './clocks.mjs';
-import { elements, loadLib, mount, parts, screenPart, wordsOf } from './drawn.mjs';
+import { clashLib, elements, loadLib, mount, parts, screenPart, wordsOf, fits } from './drawn.mjs';
 
 const APP = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(APP, p), 'utf8');
@@ -398,7 +401,7 @@ function addresses({ priv, pub = {}, cache = false, commit = async () => {} } = 
       writeBatch: () => { const w = []; return { set: (r, d) => w.push([r, d]), update: (r, d) => w.push([r, d]), commit: () => { writes.push(w); return commit(); } }; },
     },
     'expo-secure-store': store(), './firebase': { auth: { currentUser: { uid: 'c1' } }, db: {} }, './logError': { logError: () => {} }, './privateProfile': { privateProfileRef: () => 'priv', forgetOrderAddress: () => ({ orderAddress: 'gone' }) }, './orderMemory': orderMemory,
-    './profileFields': profileFields, './within': within, './statusChange': { SAVE_WAIT_MS: 20 },
+    './addressLine': addressLine, './jobUtils': jobUtils, './rebookList': rebookList, './profileFields': profileFields, './within': within, './statusChange': { SAVE_WAIT_MS: 20 },
   });
   return { lib, writes, saved: () => writes.at(-1)?.find(([r]) => r === 'priv')?.[1].savedAddresses.map((a) => a.address) };
 }
@@ -468,8 +471,19 @@ test('a booking that has not left the phone does not say "sent"', () => {
   assert.match(home, /trNow\('urgentSending'\)/);
 });
 
+/** What the server has of his at these hours, when it is asked again. */
+const SERVER = { bookings: [], urgentRequests: [], says: null, asked: 0 };
+const clashOwn = await clashLib({
+  collection: (_d, c) => c, where: (...w) => w, query: (c, ...w) => ({ c, w }), getDocs: async () => assert.fail('not from the phone\'s own memory'),
+  getDocsFromServer: async ({ c, w }) => {
+    SERVER.asked += 1;
+    if (SERVER.says) throw Object.assign(new Error('x'), { code: SERVER.says });
+    return { docs: SERVER[c].filter((r) => w.every(([f, op, v]) => fits(r[f], op, v))).map((r) => ({ id: r.id, data: () => r })) };
+  },
+});
+const { clashText, HoursHeldError, OffElsewhereError, postComesOff, PostStaysError, sendInPlaceOf } = clashOwn;
 /** The send itself, run as it is: `go` answers for the server. */
-function sending({ wait = 15, insteadOf = [], reqs = {}, line = () => {}, startsIn = 86400000 } = {}) {
+function sending({ wait = 15, insteadOf = [], insteadOfPost = '', reqs = {}, line = () => {}, startsIn = 86400000 } = {}) {
   const log = { kept: [], docs: { ...reqs }, tries: 0, removed: [], screen: [], alerts: [], created: [], notified: [], listening: 0 };
   let ok, bad;
   const server = new Promise((a, b) => { ok = a; bad = b; });
@@ -478,7 +492,7 @@ function sending({ wait = 15, insteadOf = [], reqs = {}, line = () => {}, starts
   const env = {
     cleaner: { id: 'p1', name: 'שרה' }, startHour: 10, bookingDate: new Date(2027, 0, 5), LOCALE_MAP: {}, lang: 'he', hours: 3, total: 240, address: 'הרצל 5, חריש', placeForCleaner: 'חריש',
     busyFieldsOf, payment: 'cash', addrPrivate: true, addrStreet: 'הרצל 5', addrFloor: '', addrApt: '', addrCity: 'חריש', recurring: 'none', serviceTypes: ['a'], rooms: 3, effectivePrice: 80, t: he, isRecurring,
-    insteadOf, trNow: (k) => k, localDateStr: '2027-01-05', selectedDateTime: new Date(Date.now() + startsIn), whyNotSaved: statusChange.whyNotSaved, notSavedText: statusChange.notSavedText,
+    insteadOf, insteadOfPost, clashText, HoursHeldError, OffElsewhereError, postComesOff, PostStaysError, sendInPlaceOf, trNow: (k) => k, localDateStr: '2027-01-05', selectedDateTime: new Date(Date.now() + startsIn), whyNotSaved: statusChange.whyNotSaved, notSavedText: statusChange.notSavedText,
     goneIfRefused: run(`${cut(home, 'function goneIfRefused(', '\n}\n', 'not there')} return goneIfRefused;`, {}), removeUrgentRequest: async (id) => { log.removed.push(id); },
     setTimeout: (fn, ms) => setTimeout(fn, ms === 5000 ? 5 : ms),
     // The rules answer "denied" for a document that is not there. `line(n)`: what becomes of try `n` once it is saved, or before it ('no' — it never left).
@@ -581,6 +595,65 @@ test('run: a booking in place of his urgent request — both or neither, and the
   assert.deepEqual([late.alerts, late.kept.length, late.docs], [['stNoNet'], 1, open]);
 });
 
+// 31.12.2026: the job on the board that stood in the way makes way as the request does.
+test('run: a booking in place of his own job on the board — off as he takes it down himself, or left as it was', async () => {
+  const post = { status: 'pending', open: true, cleanerId: '' };
+  const book = async (o) => { const s = sending({ insteadOfPost: 'p1', reqs: { 'bookings/p1': post }, wait: 60, ...o }); await s.done; return s.log; };
+  const ends = (l) => { const { cancelledAt, ...p } = l.docs['bookings/p1'] ?? {}; return [p, typeof cancelledAt, l.docs['bookings/b1']?.status, l.alerts, l.notified, l.removed]; };
+  const off = [{ ...post, status: 'cancelled', cancelledBy: 'client' }, 'string', 'pending', [], ['new_booking'], []];
+  assert.deepEqual(ends(await book()), off);
+  // Saved, and the answer lost: his own doing, and written once.
+  const lost = await book({ line: (n) => (n === 1 ? 'lost' : '') });
+  assert.deepEqual([ends(lost), lost.wrote.length, lost.tries], [off, 3, 2]);
+  // Taken or edited a moment before, or the whole refused: as it was, and nothing sent.
+  for (const [now, says] of [[{ ...post, status: 'confirmed', cleanerId: 'q', open: false }, 'postSwapTaken'], [{ ...post, status: 'cancelled', cancelledBy: 'client', replacedBy: 'p2' }, 'stMovedOther']]) {
+    assert.deepEqual(ends(await book({ reqs: { 'bookings/p1': now } })), [now, 'undefined', undefined, [says], [], []]);
+  }
+  assert.deepEqual(ends(await book({ line: () => 'refused' })).slice(0, 3), [post, 'undefined', undefined]);
+  // Off the board already, by its hour: booked.
+  assert.equal((await book({ reqs: { 'bookings/p1': { ...post, status: 'expired' } } })).docs['bookings/b1'].status, 'pending');
+});
+
+// 31.12.2026, found in review: the question stood open on his phone, and he made the swap with
+// another provider on his computer. "Off already" was read as this press's own doing, and two
+// providers were booked for the same hours.
+test('run: what the booking takes the place of went off elsewhere — his hours are asked again, and no second provider is booked', async (t) => {
+  t.after(() => Object.assign(SERVER, { bookings: [], urgentRequests: [], says: null, asked: 0 }));
+  const other = { id: 'w9', clientUid: 'c1', cleanerId: 'p2', status: 'confirmed', bookingDate: '2027-01-05', startTime: '11:00', hours: 2 };
+  const off = [
+    { insteadOfPost: 'p1', reqs: { 'bookings/p1': { status: 'cancelled', cancelledBy: 'client', open: true, cleanerId: '' } } },
+    { insteadOf: ['u1'], reqs: { 'urgentRequests/u1': { status: 'expired' } } },
+    { insteadOf: ['u1'], reqs: {} },
+  ];
+  for (const o of off) {
+    const book = async (more = {}) => { const s = sending({ ...o, wait: 60, ...more }); await s.done; return s; };
+    Object.assign(SERVER, { bookings: [other], says: null, asked: 0 });
+    const two = await book();
+    assert.deepEqual([two.log.docs, two.log.notified, two.log.alerts, two.log.kept, two.env.bookingLock.current], [o.reqs, [], [clashText([{ ...other, kind: 'booking', date: '2027-01-05' }])], [], false]);
+    assert.match(two.log.alerts[0], /^כבר יש לך ניקיון בשעות האלה/);
+    // A provider had taken the request, and the cleaning it became is all that is left of it.
+    SERVER.bookings = [{ ...other, urgentRequestId: 'u1' }];
+    assert.deepEqual((await book()).log.docs, o.reqs);
+    // He only took it down there: the hours are free, and this one is booked.
+    SERVER.bookings = [{ ...other, startTime: '15:00' }];
+    const free = await book();
+    assert.deepEqual([free.log.docs['bookings/b1']?.cleanerId, free.log.alerts, free.log.notified], ['p1', [], ['new_booking']]);
+    // The line fell as it was asked: no answer is not "free".
+    Object.assign(SERVER, { bookings: [other], says: 'unavailable' });
+    const s = sending({ ...o, wait: 60 });
+    await new Promise((r) => setTimeout(r, 40));
+    assert.deepEqual([s.log.docs, s.env.bookingLock.current], [o.reqs, true]);
+    SERVER.says = null;
+    await s.done;
+    assert.deepEqual([s.log.docs, s.log.alerts.length], [o.reqs, 1]);
+  }
+  // This press's own doing, its answer lost on the way: found, and nothing is asked again.
+  Object.assign(SERVER, { bookings: [other], asked: 0 });
+  const own = sending({ insteadOfPost: 'p1', reqs: { 'bookings/p1': { status: 'pending', open: true, cleanerId: '' } }, wait: 60, line: (n) => (n === 1 ? 'lost' : '') });
+  await own.done;
+  assert.deepEqual([own.log.alerts, own.log.notified, own.log.wrote.length, SERVER.asked], [[], ['new_booking'], 3, 0]);
+});
+
 test('both chats of the home screen say which message is still waiting', () => {
   assert.equal(home.split('<ChatWaiting pending=').length - 1 >= 2, true);
   // The rows come from the one listener (lib/useChatMessages, test/chats.test.mjs).
@@ -598,11 +671,12 @@ const piece = (from, to, env) => {
 };
 
 test('the form of a job for the board says what it comes to, and that a regular one is by the visit', () => {
-  const foot = (env) => piece('budget > 0 && (\n            <View', '\n            </View>\n          )', { jobRecurring: 'once', ...env });
+  const foot = (env) => piece('budget > 0 && !formKeys.up && (\n            <View', '\n            </View>\n          )', { jobRecurring: 'once', formKeys: {}, ...env });
   assert.deepEqual(foot({ budget: 80, hours: 3 }), [tHe.estimatedTotal, '₪240']);
   assert.equal(foot({ budget: 79.9, hours: 3 })[1], '₪240', 'whole shekels');
   assert.equal(foot({ budget: 80, hours: 3, jobRecurring: 'weekly' })[1], `₪240 ${tHe.serPerVisit}`);
   assert.deepEqual(foot({ budget: 0, hours: 3 }), [], 'no price chosen yet');
+  assert.deepEqual(foot({ budget: 80, hours: 3, formKeys: { up: true } }), [], 'nor while he writes: the room is the form\'s');
   // Above the button that publishes, and what is written is the same number.
   const form = home.slice(home.indexOf('function PostJobModal('));
   assert.ok(form.indexOf('t.estimatedTotal') < form.indexOf('onPress={pressPublish}'));

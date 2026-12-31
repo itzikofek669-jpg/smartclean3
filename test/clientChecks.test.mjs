@@ -23,6 +23,9 @@ import {
 import { bookingBusyWindow, windowsOverlap } from '../.tsbuild/jobUtils.mjs';
 import { shapeOwnProfile } from '../.tsbuild/docShape.mjs';
 import { NOMINATIM_REST_MS, SUGGEST_LIMIT_MS, offerText, suggestAddresses } from '../.tsbuild/addressSuggest.mjs';
+import * as addressLine from '../.tsbuild/addressLine.mjs';
+import * as jobUtils from '../.tsbuild/jobUtils.mjs';
+import * as rebookList from '../.tsbuild/rebookList.mjs';
 import * as orderMemory from '../.tsbuild/orderMemory.mjs';
 import { reconcile } from '../.tsbuild/profileFields.mjs';
 import { loadLib } from './drawn.mjs';
@@ -358,7 +361,7 @@ const savedOn = (phone, docs = {}) => {
     'expo-secure-store': { getItemAsync: async (k) => phone[k] ?? null, deleteItemAsync: async (k) => { log.gone.push(k); delete phone[k]; } },
     './firebase': { auth: { currentUser: { uid: 'new1' } }, db: {} }, './logError': { logError() {} },
     './privateProfile': { privateProfileRef: (uid) => `users/${uid}/private/profile` }, './orderMemory': orderMemory,
-    './profileFields': { reconcile }, './within': { within: (_ms, p) => p }, './statusChange': { SAVE_WAIT_MS: 1 },
+    './addressLine': addressLine, './jobUtils': jobUtils, './rebookList': rebookList, './profileFields': { reconcile }, './within': { within: (_ms, p) => p }, './statusChange': { SAVE_WAIT_MS: 1 },
   });
   return { ...lib, log, phone };
 };

@@ -1,4 +1,4 @@
-import { cityFromAddress } from './cityFromAddress';
+import { cityFromAddress, NAME_TOWNS } from './cityFromAddress';
 import { townNamed } from './cityNames';
 
 /**
@@ -78,25 +78,77 @@ const FLOOR_LAST = new RegExp(`^(\\S+)\\s+(?:${FLOOR})$`, 'i');
 // A space or the number right after it: "Flathead 5" is a street.
 const FLAT_FIRST = new RegExp(`^(?:${FLAT})(?:\\s+|(?=\\d))(\\S.*)$`, 'i');
 // Which flat: a number, or one letter ("דירה ב", "apt B").
-const FLAT_IS = /\d|^[A-Za-z\u05D0-\u05EA\u0400-\u04FF\u0620-\u064A]['׳]?$/;
+const LETTER = "[A-Za-z\\u05D0-\\u05EA\\u0400-\\u04FF\\u0620-\\u064A]['׳]?";
+const FLAT_IS = new RegExp(`\\d|^${LETTER}$`);
+
+// Written with no comma before it: "ביאליק 20 רמת גן קומה 3 דירה 8", "קומה 3 דירה ב".
+const DOOR_NEXT = new RegExp(`\\s+(?=(?:${FLOOR}|${FLAT})\\s*\\d|(?:${FLAT})\\s+${LETTER}(?:[\\s,]|$))`, 'gi');
+
+/**
+ * "3 חיפה" as what stands before a town's name, and the town; no town, and all of it is the
+ * first. Nor when that is a word of its own or a person's: "דירה 5 עומר" is a name on the door.
+ */
+function townAfter(text: string): [string, string] {
+  const words = text.split(/\s+/);
+  for (let n = Math.min(words.length - 1, 5); n > 0; n--) {
+    // Beside another word, one word of a town's name is not the town (lib/cityNames townNamed).
+    const before = words[words.length - n - 1], name = words.slice(-n).join(' ');
+    const town = townNamed(name, !/\d/.test(before) && before.length > 2);
+    if (town && !NAME_TOWNS.includes(town)) return [words.slice(0, -n).join(' '), name];
+  }
+  return [text, ''];
+}
+
+interface Door { rest: string; floor: string; apt: string; isPrivate: boolean; after: string }
+
+/**
+ * What a line says of the door, and the rest of it. The last word stands: a line that
+ * says the floor and the flat twice was joined from one that had them and from fields
+ * that were filled in again under it (31.12.2026).
+ *
+ * `after`: the town, written after the door with no comma: "הרצל 5 קומה 2 דירה 3 חיפה" had
+ * the flat "3 חיפה" and no town (31.12.2026). Only where no other town is said, there or in
+ * `town`, the field beside it.
+ */
+function doorIn(line: unknown, town: unknown = ''): Door {
+  const read = (towns: boolean): Door => {
+    const out = { floor: '', apt: '', isPrivate: false, after: '' };
+    const rest: string[] = [];
+    const door = (x: string) => {
+      const [is, name] = towns ? townAfter(x.trim()) : [x.trim(), ''];
+      if (name) out.after = name;
+      return is;
+    };
+    for (let part of String(line ?? '').replace(/،/g, ',').replace(DOOR_NEXT, ', ').split(',').map((p) => p.trim())) {
+      if (HOUSE_AFTER.test(part)) { out.isPrivate = true; part = part.replace(HOUSE_AFTER, '').trim(); }
+      if (!part) continue;
+      if (HOUSE.test(part)) { out.isPrivate = true; continue; }
+      const floor = FLOOR_FIRST.exec(part) ?? FLOOR_LAST.exec(part);
+      if (floor) { out.floor = door(floor[1]); continue; }
+      const flat = FLAT_FIRST.exec(part);
+      if (flat && FLAT_IS.test(towns ? townAfter(flat[1].trim())[0] : flat[1].trim())) { out.apt = door(flat[1]); continue; }
+      rest.push(part);
+    }
+    return { ...out, rest: rest.join(', ') };
+  };
+  const at = read(true);
+  if (!at.after) return at;
+  const own = String(town ?? '').trim() ? [String(town).trim()]
+    : at.rest.split(', ').flatMap((p) => [p, townAfter(p)[1]]).filter((p) => townNamed(p));
+  if (own.some((p) => townNamed(p) !== townNamed(at.after))) return read(false);
+  return own.length ? { ...at, after: '' } : at;
+}
 
 /** A saved line, "הרצל 5, רמת גן, קומה 2, דירה 3", as the form's fields. What is not read stays in the street. */
 export function addressParts(line: unknown, known: Record<string, unknown>): AddressParts {
-  const out: AddressParts = { street: '', city: '', floor: '', apt: '', isPrivate: false };
-  const rest: string[] = [];
-  for (let part of String(line ?? '').replace(/،/g, ',').split(',').map((p) => p.trim())) {
-    if (HOUSE_AFTER.test(part)) { out.isPrivate = true; part = part.replace(HOUSE_AFTER, '').trim(); }
-    if (!part) continue;
-    if (HOUSE.test(part)) { out.isPrivate = true; continue; }
-    const floor = FLOOR_FIRST.exec(part) ?? FLOOR_LAST.exec(part);
-    if (floor && !out.floor) { out.floor = floor[1].trim(); continue; }
-    const flat = FLAT_FIRST.exec(part);
-    if (flat && FLAT_IS.test(flat[1].trim()) && !out.apt) { out.apt = flat[1].trim(); continue; }
-    rest.push(part);
+  let { rest: text, after, ...door } = doorIn(line);
+  let at = splitAddressLine(text, known);
+  if (after && at.city && townNamed(at.city) !== townNamed(after)) {
+    ({ rest: text, after, ...door } = doorIn(line, at.city));
+    at = splitAddressLine(text, known);
   }
-  const split = splitAddressLine(rest.join(', '), known);
-  out.street = split.street;
-  out.city = split.city;
+  const rest = text.split(', ');
+  const out: AddressParts = { street: at.street, city: at.city || after, ...door };
   // The town written first: "רמת גן, הרצל 5".
   if (!out.city && rest.length > 1 && !/\d/.test(rest[0])) {
     if (townNamed(rest[0])) { out.city = rest[0]; out.street = rest.slice(1).join(', '); }
@@ -105,8 +157,54 @@ export function addressParts(line: unknown, known: Record<string, unknown>): Add
   return out;
 }
 
-/** The fields as the one line both products save. */
-export function addressWhole(p: AddressParts): string {
+/** What the street and the town say of the door between them, and the two without it. */
+function doorOf(p: AddressParts): AddressParts {
+  const town = doorIn(p.city), city = town.rest || town.after;
+  const line = doorIn(p.street, city);
+  return {
+    street: line.rest, city: city || line.after,
+    floor: town.floor || line.floor, apt: town.apt || line.apt, isPrivate: line.isPrivate || town.isPrivate,
+  };
+}
+
+/**
+ * The street or the town being typed over. The floor, the flat or "private house" written
+ * there now is the last word on the door, and stands in place of what its fields held: over
+ * a saved address with floor 2 and flat 7, "ביאליק 20, רמת גן, קומה 3, דירה 8" went out as
+ * the new street with the old door (31.12.2026). What it said already is no news: a field
+ * that was changed after it stays.
+ */
+export function addressTyped(p: AddressParts, typed: Partial<Pick<AddressParts, 'street' | 'city'>>): AddressParts {
+  const next = { ...p, ...typed };
+  const was = doorOf(p), now = doorOf(next);
+  if (now.isPrivate && !now.apt && !was.isPrivate) return { ...next, floor: '', apt: '', isPrivate: true };
+  const flat = !!now.apt && now.apt !== was.apt;
+  return {
+    ...next,
+    floor: now.floor && now.floor !== was.floor ? now.floor : p.floor,
+    apt: flat ? now.apt : p.apt,
+    isPrivate: p.isPrivate && !flat,
+  };
+}
+
+/**
+ * The fields, with the floor and the flat that were written in the street or in the town
+ * in their own. Under such a line the two stood empty, were filled in again, and the
+ * provider was sent "…, קומה 3, דירה 8, קומה 3, דירה 8" (31.12.2026). What a field says
+ * itself stands, and a line that says which flat is not a private house's. The very same
+ * object when there is nothing to move.
+ */
+export function addressTidy(p: AddressParts): AddressParts {
+  const { street, city, ...said } = doorOf(p);
+  if (p.isPrivate ? !said.apt && !said.isPrivate : !said.floor && !said.apt && !said.isPrivate) return p;
+  if (p.isPrivate && !said.apt) return { ...p, street, city };
+  const floor = String(p.floor ?? '').trim() || said.floor, apt = String(p.apt ?? '').trim() || said.apt;
+  return { ...p, street, city, floor, apt, isPrivate: said.isPrivate && !floor && !apt };
+}
+
+/** The fields as the one line both products save: the floor and the flat once, wherever they were written. */
+export function addressWhole(fields: AddressParts): string {
+  const p = addressTidy(fields);
   const f = (x: unknown) => String(x ?? '').trim();
   return [
     f(p.street), f(p.city),
