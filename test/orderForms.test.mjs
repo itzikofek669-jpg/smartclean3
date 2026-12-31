@@ -384,6 +384,27 @@ test('one provider: the floor and the flat go out once, wherever they were writt
   other.leave();
 });
 
+// 31.12.2026, found in review: "קומה 3, דירה 8" typed over a saved floor 2 and flat 7 went out as 2 and 7.
+test('one provider: another address typed over the saved one goes out with its own floor and flat', async () => {
+  const asked = async (docs, line, { left = true, then } = {}) => {
+    const rig = await opened('BookingModal', docs);
+    await rig.press('הרצל 5, חיפה, קומה 2, דירה 7');
+    for (let n = 0; n <= line.length; n++) await rig.pick('AddressAutocomplete', 'onChange', line.slice(0, n));
+    if (left) { rig.all().find((e) => e.type === 'AddressAutocomplete').props.onBlur(); rig.draw(); await rig.settle(); }
+    if (then) { rig.all().find((e) => e.type === 'TextInput' && e.props.accessibilityLabel === he.floorLabel).props.onChangeText(then); rig.draw(); await rig.settle(); }
+    await rig.press(he.confirmBtnText);
+    const [booking, details] = rig.sent;
+    assert.ok(booking, `sent: ${rig.said}`);
+    rig.leave();
+    return [details.address, details.addrFloor, details.addrApt, booking.addrPrivate, docs[priv('c1')].orderAddress];
+  };
+  const whole = 'ביאליק 20, רמת גן, קומה 3, דירה 8';
+  for (const left of [true, false]) assert.deepEqual(await asked(client(), whole, { left }), [whole, '3', '8', false, whole], `left: ${left}`);
+  assert.deepEqual(await asked(client(), 'ביאליק 20 קומה 3 דירה 8 רמת גן'), [whole, '3', '8', false, whole], 'the town last, and no comma');
+  assert.equal((await asked(client(), whole, { then: '4' }))[0], 'ביאליק 20, רמת גן, קומה 4, דירה 8', 'a field changed after it');
+  assert.equal((await asked(client(), 'הרצל 7, חיפה'))[0], 'הרצל 7, חיפה, קומה 2, דירה 7', 'and only the street');
+});
+
 // ── The day and the hour (31.12.2026) ────────────────────────────────────────
 
 /** Another day, from the calendar. */

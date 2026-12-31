@@ -43,16 +43,17 @@ const day = '2027-01-05';
 const later_ = new Date(Date.now() + 86400000).toISOString();
 const openReq = (more = {}) => ({ clientUid: 'c', status: 'open', dateStr: day, startTime: '10:00', hours: 2, expiresAt: later_, createdAt: new Date().toISOString(), ...more });
 
-async function clash({ bookings = [], urgent = [], press = 1 } = {}) {
+async function clash({ bookings = [], urgent = [], press = 1, stands = 0 } = {}) {
   const log = { asked: [], said: [] };
+  let now = new Date(2027, 0, 5, 9, 0);
   const env = {
     ...await clashLib({
       collection: (_d, c) => c, where: (...w) => w, query: (c, ...w) => ({ c, w }),
       getDocs: async ({ c, w }) => ({ docs: (c === 'bookings' ? bookings : urgent).filter((r) => w.every(([f, op, v]) => fits(r[f], op, v))).map((r) => ({ id: r.id, data: () => r })) }),
     }),
-    auth: { currentUser: { uid: 'c' } }, localDateStr: day, selectedDateTime: new Date(2027, 0, 5, 10, 30), hours: 2, cleaner: { name: 'שרה' },
+    auth: { currentUser: { uid: 'c' } }, localDateStr: day, selectedDateTime: new Date(2027, 0, 5, 10, 30), hours: 2, cleaner: { name: 'שרה' }, israelNow: () => now,
     bookingLock: { current: true }, t: { ...translations.he }, trNow: (k, v) => String(translations.he[k]).replace('{name}', v?.name),
-    Alert: { alert: (title, m, buttons) => { if (buttons) { log.asked.push(m); if (press === 'read') { log.on = buttons.map((b) => b.text); buttons[0].onPress(); } else buttons[press].onPress(); } else log.said.push(m); } },
+    Alert: { alert: (title, m, buttons) => { if (buttons) { log.asked.push(m); now = new Date(now.getTime() + stands * 60000); if (press === 'read') { log.on = buttons.map((b) => b.text); buttons[0].onPress(); } else buttons[press].onPress(); } else log.said.push(m); } },
   };
   const block = cut(home, '    // The urgent requests this booking takes the place of', '\n    // ── ולידציה: בדיקת חפיפה מצד המנקה', 'the check');
   const got = await run(`return (async () => { ${block}\n return { insteadOf, insteadOfPost }; })();`, env);
@@ -94,6 +95,17 @@ test('only his own job on the board is in the way: the way out is offered, by it
   }
   // The line under the clock says the same before he presses, and not in red.
   assert.match(home, /color: swap \? '#92400E' : '#DC2626'[^>]+>\s*\{post \? postSwapText\(clash, cleaner\?\.name \?\? ''\) : swap \?/);
+});
+
+// 31.12.2026: a "yes" after the hour had come called the job off, and booked an hour that was gone.
+test('the hour came while the question stood open: said, and nothing is called off or booked', async () => {
+  const post = { id: 'p1', clientUid: 'c', bookingDate: day, startTime: '11:00', hours: 2, status: 'pending', open: true, cleanerId: '' };
+  for (const what of [{ bookings: [post] }, { urgent: [{ id: 'u1', ...openReq() }] }]) {
+    const late = await clash({ ...what, stands: 91 });
+    assert.deepEqual([late.insteadOf, late.post, late.locked, late.asked.length, late.said], [null, undefined, false, 1, [translations.he.pastHourError]]);
+    const inTime = await clash({ ...what, stands: 89 });
+    assert.deepEqual([inTime.locked, inTime.said, inTime.post ?? inTime.insteadOf[0]], [true, [], what.urgent ? 'u1' : 'p1']);
+  }
 });
 
 test('his own cancel of the request is a transaction, and not of one a provider took', async () => {

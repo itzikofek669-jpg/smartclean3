@@ -392,7 +392,7 @@ function homeRig({ role = 'client', visitor = false, knows = null, mount = true 
       ${cut(home, "useEffect(() => {\n    if (!urgentAsk || urgentAsk.read || myRole !== 'client') return;", '}, [urgentAsk, myRole]);', 'the read')}
       const jobForm = null, nextSheet = null, extensionWaits = false, urgentPopupReq = null, newBookingModal = null, confirmedPopup = null, cancelledPopup = null, rebookOffer = null, boardHelpOpen = false;
       const booking = null, profile = null, chatWith = null, a11yOpen = false, filterVisible = false, freeSheetOpen = false,
-        quickRebookOpen = false, reportOpen = false, postJobOpen = false;
+        quickRebookOpen = false, reportOpen = false, postJobOpen = false, whenCalOpen = false, enlargedPhoto = null, guestAsk = null;
       const showMandatoryReview = P.review, drawer = P.drawer;
       const rateAsked = false, pendingReviewBooking = null, payFor = null;
       ${cut(home, 'const otherSheetUp = ', ';', 'home\'s other sheets')}

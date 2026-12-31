@@ -12,7 +12,7 @@
  * and they had drifted. The same file in the app (lib/) and on the website
  * (src/lib/).
  */
-import { collection, getDocs, query, where } from 'firebase/firestore';
+import { collection, getDocs, getDocsFromServer, query, where } from 'firebase/firestore';
 import { db } from './firebase';
 import { logError } from './logError';
 import { bookingHoldsHours, bookingHours, clashesWith, heldByClient, type HeldRequest } from './bookingSlot';
@@ -27,10 +27,10 @@ export type { HeldRequest };
  * after: a request is stored under the day it starts, so one that runs past
  * midnight belongs to the day before. Throws when a read fails.
  */
-export async function clientHeldAround(uid: string, date: string, except: readonly string[] = []): Promise<HeldRequest[]> {
+export async function clientHeldAround(uid: string, date: string, except: readonly string[] = [], read: typeof getDocs = getDocs): Promise<HeldRequest[]> {
   if (!uid || !date) return [];
   const mine = async (coll: string, day: string) =>
-    (await getDocs(query(collection(db, coll), where('clientUid', '==', uid), where(day, 'in', daysAround(date)))))
+    (await read(query(collection(db, coll), where('clientUid', '==', uid), where(day, 'in', daysAround(date)))))
       .docs.map((d) => ({ ...d.data(), id: d.id }));
   const [bookings, urgents] = await Promise.all([mine('bookings', 'bookingDate'), mine('urgentRequests', 'dateStr')]);
   const now = new Date();
@@ -77,14 +77,48 @@ export class PostStaysError extends Error {
 
 /**
  * Read in the transaction that sends the booking: is there still a job to take off the
- * board? No when it is off already (this very press, its answer lost on the way). Throws
- * when a provider took it a moment before, or it was edited and the new one holds the hour.
+ * board? No when it is off already: by this very press, its answer lost on the way, or
+ * elsewhere (sendInPlaceOf). Throws when a provider took it a moment before, or it was
+ * edited and the new one holds the hour.
  */
 export function postComesOff(b: { status?: unknown; cleanerId?: unknown; open?: unknown; replacedBy?: unknown } | undefined): boolean {
   if (b?.replacedBy) throw new PostStaysError('stMovedOther');
   if (!b || b.status === 'cancelled' || b.status === 'expired') return false;
   if (b.cleanerId || b.open !== true || b.status !== 'pending') throw new PostStaysError('postSwapTaken');
   return true;
+}
+
+/** What the booking was to take the place of is off already, and not by this press. */
+export class OffElsewhereError extends Error {
+  constructor() { super('OFF_ELSEWHERE'); this.name = 'OffElsewhereError'; }
+}
+
+/** Another cleaning of his holds these hours by now: `clash` says which (clashText). */
+export class HoursHeldError extends Error {
+  readonly clash: readonly HeldRequest[];
+  constructor(clash: readonly HeldRequest[]) { super('HOURS_HELD'); this.name = 'HoursHeldError'; this.clash = clash; }
+}
+
+/**
+ * One try at a booking that takes the place of his own job on the board, or of his urgent
+ * request (`insteadOf`). `send` is its transaction. Finding that one off already, not by
+ * this press, it throws OffElsewhereError and writes nothing: he may have swapped it for
+ * another provider on his computer while the question stood open on his phone, and two were
+ * booked for the same hours (31.12.2026). His hours are asked again then, of the server
+ * alone and with no "none" for a read that failed, and only free ones are sent (`asked`).
+ */
+export async function sendInPlaceOf(
+  send: (asked: boolean) => Promise<void>, uid: string, at: { date: string; startTime: string; hours: number }, insteadOf: readonly string[],
+): Promise<void> {
+  try {
+    return await send(false);
+  } catch (err) {
+    if (!(err instanceof OffElsewhereError)) throw err;
+  }
+  // Not as `except`: that leaves out the cleaning his urgent request became, too.
+  const clash = clashesWith(at, await clientHeldAround(uid, at.date, [], getDocsFromServer)).filter((d) => !insteadOf.includes(d.id));
+  if (clash.length) throw new HoursHeldError(clash);
+  await send(true);
 }
 
 const TEXT = { booking: 'clashBooking', post: 'clashPost', urgent: 'clashUrgent' };

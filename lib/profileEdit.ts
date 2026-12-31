@@ -1,5 +1,6 @@
 import { addressParts, addressTidy, addressWhole } from './addressLine';
 import { cityFromAddress } from './cityFromAddress';
+import { townInHebrew } from './cityNames';
 import { normalizePhone } from './validate';
 
 /**
@@ -71,6 +72,8 @@ export function editFields(f: EditForm, isCleaner: boolean): Record<string, unkn
   if (!isCleaner) {
     // The floor and the flat written in the street are kept in their own fields (31.12.2026).
     const at = addressTidy({ street: f.street, city: f.city, floor: f.floor, apt: f.apt, isPrivate: f.isPrivate });
+    // Read off the end of the street, where no town was written: stored in Hebrew, as any other.
+    if (!f.city.trim()) at.city = townInHebrew(at.city);
     return {
       ...both,
       city: at.city.trim(),

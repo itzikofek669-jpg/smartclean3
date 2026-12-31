@@ -2786,7 +2786,7 @@ test('home holds its own windows while a gate covers the screen (13.12.2026)', (
   // The review steps aside for news (Ofek, 7.11.2026).
   assert.ok(home.includes("['review', showMandatoryReview && !confirmedPopup && !cancelledPopup],"));
   // A button closing a window opens the next sheet only once the window has gone (test/windowTurn).
-  assert.ok(home.includes('openInTurn(() => setBooking(cleaner));'));
+  assert.equal(home.split(/openInTurn\(\(\) => \{[^;]*?setPrebookData\([^;]*; setBookingPreset\(null\); setBooking\(cleaner\);/).length, 3, 'from the offer, and from the past bookings');
   assert.ok(home.includes('openInTurn(openNewPostJob);'));
   // …and is marked read when it shows, not when it is asked for.
   assert.ok(home.includes("onShow={() => { if (myRole) AsyncStorage.setItem(`am-help-seen-${myRole}`, '1')"));

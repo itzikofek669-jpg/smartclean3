@@ -14,6 +14,7 @@ import { changeBooking, toStatus } from '../lib/bookingChange';
 import { BookingMovedError, SAVE_WAIT_MS, notSavedText } from '../lib/statusChange';
 import { within } from '../lib/within';
 import { settingSaver } from '../lib/settingSaver';
+import { addressTyped } from '../lib/addressLine';
 import { clientAddressLine, clientHome, editFields, editPatch, emptied, type EditForm } from '../lib/profileEdit';
 import { belowMin, openedPrices, priceEdit, pricesToSave, unpricedService } from '../lib/providerPrice';
 import { photoRoom, sidePhotosOf, withPhoto } from '../lib/jobPhotoRoom';
@@ -1030,6 +1031,12 @@ export default function ProfileScreen() {
   const [editFloor,        setEditFloor]        = useState('');
   const [editApt,          setEditApt]          = useState('');
   const [editAddrPrivate,  setEditAddrPrivate]  = useState(false);
+  // The street or the town typed over: a floor or a flat written in it is of that door, and
+  // stands in place of what the two fields held (lib/addressLine addressTyped, 31.12.2026).
+  const typeHome = (typed: { street?: string; city?: string }) => {
+    const at = addressTyped({ street: editStreet, city: editCity, floor: editFloor, apt: editApt, isPrivate: editAddrPrivate }, typed);
+    setEditStreet(at.street); setEditCity(at.city); setEditFloor(at.floor); setEditApt(at.apt); setEditAddrPrivate(at.isPrivate);
+  };
   const [editPhone,        setEditPhone]        = useState('');
   const [editBio,          setEditBio]          = useState('');
   const [editTypes,        setEditTypes]        = useState<string[]>([]);
@@ -5000,7 +5007,7 @@ export default function ProfileScreen() {
                     <TextInput
                       style={ep.input}
                       value={editCity}
-                      onChangeText={setEditCity}
+                      onChangeText={v => typeHome({ city: v })}
                       accessibilityLabel={t.cityRequiredLabel}
                       placeholder={t.cityExamplePh}
                       placeholderTextColor={C.textSub}
@@ -5014,7 +5021,7 @@ export default function ProfileScreen() {
                     <TextInput
                       style={ep.input}
                       value={editStreet}
-                      onChangeText={setEditStreet}
+                      onChangeText={v => typeHome({ street: v })}
                       accessibilityLabel={t.streetNumLabel}
                       placeholder={t.streetExamplePh}
                       placeholderTextColor={C.textSub}

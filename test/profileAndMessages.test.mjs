@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import ts from 'typescript';
 import { settingSaver } from '../.tsbuild/settingSaver.mjs';
 import * as firstName from '../.tsbuild/firstName.mjs';
+import { addressTyped } from '../.tsbuild/addressLine.mjs';
 import { clientAddressLine, clientHome, editFields, editPatch, emptied } from '../.tsbuild/profileEdit.mjs';
 import { photoRoom, withPhoto, SIDE_PHOTOS_MAX, SIDE_PHOTO_CHARS, BOOKING_PHOTOS_CHARS } from '../.tsbuild/jobPhotoRoom.mjs';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
@@ -163,6 +164,23 @@ test('the form opens on the whole home of an old profile, and a new street keeps
   assert.deepEqual(editPatch(opened, editFields({ ...FORM, ...home, street: 'ביאליק 3' }, false)), { street: 'ביאליק 3', address: 'ביאליק 3, חיפה, קומה 2, דירה 5' });
   // The screen opens on it.
   assert.match(read('app/profile.tsx'), /const home = clientHome\(d, CITY_COORDS\);[\s\S]{0,900}\.\.\.home, city: town,/);
+});
+
+test('another address typed in the profile over the saved one is kept with the floor and the flat typed in it', () => {
+  const p = read('app/profile.tsx');
+  const js = ts.transpileModule(cut(p, 'const typeHome = (', '\n  };\n', 'the address typed over'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+  const typed = (...steps) => {
+    const at = { editStreet: 'הרצל 5', editCity: 'חיפה', editFloor: '2', editApt: '7', editAddrPrivate: false };
+    for (const step of steps) {
+      const sets = Object.keys(at).map((k) => [`set${k[0].toUpperCase()}${k.slice(1)}`, (v) => { at[k] = v; }]);
+      new Function('addressTyped', ...Object.keys(at), ...sets.map(([n]) => n), `${js}\nreturn typeHome;`)(addressTyped, ...Object.values(at), ...sets.map(([, f]) => f))(step);
+    }
+    return editFields({ ...FORM, street: at.editStreet, city: at.editCity, floor: at.editFloor, apt: at.editApt, isPrivate: at.editAddrPrivate }, false).address;
+  };
+  assert.equal(typed({ street: 'ביאליק 20, קומה 3, דירה 8' }, { city: 'רמת גן' }), 'ביאליק 20, רמת גן, קומה 3, דירה 8');
+  assert.equal(typed({ street: 'ביאליק 20' }), 'ביאליק 20, חיפה, קומה 2, דירה 7');
+  assert.equal(typed({ city: '' }, { street: 'ביאליק 20 קומה 3 דירה 8 Ramat Gan' }), 'ביאליק 20, רמת גן, קומה 3, דירה 8', 'a town at the end of the street, stored in Hebrew');
+  for (const field of ['city', 'street']) assert.ok(p.includes(`onChangeText={v => typeHome({ ${field}: v })}`), field);
 });
 
 test('a list emptied in the form is told apart from one that opened empty', () => {

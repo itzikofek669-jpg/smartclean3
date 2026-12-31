@@ -148,7 +148,7 @@ import { busyUntilNow, compareCleaners, compareJobs, fixPlace, holdOff, holdReac
 import { useEntry } from '../lib/useEntry';
 import { isUrgentRequestLive, releasedByMe, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, hourOfTime, urgentEditContext, urgentPushPlan, urgentAlertedAfter, urgentAlertOutcome, urgentPushQuiet, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, israelNow, urgentExpiresAt, expiryOf, slotOf, urgentBackOut } from '../lib/urgentRequest';
 import { canRateNow, startsLater, startDateOf, clashesWith } from '../lib/bookingSlot';
-import { clashText, clashingRequests, clientHeldAround, postComesOff, postOnly, PostStaysError, postSwapText, urgentOnly, type HeldRequest } from '../lib/clientClash';
+import { clashText, clashingRequests, clientHeldAround, HoursHeldError, OffElsewhereError, postComesOff, postOnly, PostStaysError, postSwapText, sendInPlaceOf, urgentOnly, type HeldRequest } from '../lib/clientClash';
 import { busyFieldsOf, busyWindowOf, occupiesCleanerTime, pendingSlotMissed, pendingSlotExpired, expiryUpdate, rejectionUpdate, isBoardJobOfferable, busySlotOf, heldRequests, declinedByCleaner } from '../lib/bookingActions';
 import { daysAround, diaryBusySlots, todayYmd, type DiaryEntry } from '../lib/workDiary';
 import { myBookingsAround } from '../lib/bookingsAround';
@@ -182,7 +182,7 @@ import { changeBooking } from '../lib/bookingChange';
 import { keepUnsent, dropUnsent } from '../lib/unsentBooking';
 import { markSent, ownSave } from '../lib/ownSave';
 import { within } from '../lib/within';
-import { splitAddressLine, joinAddressLine, addressGap, addressParts, addressTidy, addressWhole, postAddressGap, ADDRESS_GAP_TEXT, type AddressParts } from '../lib/addressLine';
+import { splitAddressLine, joinAddressLine, addressGap, addressParts, addressTidy, addressTyped, addressWhole, postAddressGap, ADDRESS_GAP_TEXT, type AddressParts } from '../lib/addressLine';
 import { shownPrice, withinMaxPrice, bookingRate } from '../lib/providerPrice';
 import { resolveRole } from '../lib/resolveRole';
 import { MAP_STYLE_LIGHT, MAP_STYLE_DARK } from '../lib/mapStyle';
@@ -460,6 +460,8 @@ const NEARBY_KM = 30;
 // invisible layer over home — back from "ההזמנות שלי" after booking, not one
 // button on home answered (found making the tutorial video, 25.11.2026).
 const SHEET_EXIT_MS = 500;
+/** How long a sheet that waits for its turn is still what he asked for (nextSheet), as the ask of "order again" (lib/rebookAsk). */
+const SHEET_ASK_MS = 2 * 60000;
 /** How long an order kept from before the sign-in waits for the client's home to be read. */
 const RESUME_HOME_MS = 4000;
 function pushAfterSheet(router: { push: (p: any) => void }, path: string) {
@@ -3567,6 +3569,11 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
         if (!yes) { bookingLock.current = false; return; }
         insteadOf = clash.map(d => d.id);
       }
+      // The question can stand open for as long as he likes: the hour may have come under it (31.12.2026).
+      if ((insteadOfPost || insteadOf.length) && selectedDateTime <= israelNow()) {
+        bookingLock.current = false;
+        return Alert.alert(t.error, t.pastHourError);
+      }
     }
 
     // ── ולידציה: בדיקת חפיפה מצד המנקה ──────────────────────────────────
@@ -3661,19 +3668,20 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
         let went = false;
         for (;;) {
           try {
-            await runTransaction(db, async (tx) => {
+            await sendInPlaceOf((asked) => runTransaction(db, async (tx) => {
+              if (went && (await tx.get(bookingRef).catch(goneIfRefused))?.exists()) return;   // saved, and its answer lost
               const reqs = await Promise.all(insteadOf.map(id => tx.get(doc(db, 'urgentRequests', id)).catch(goneIfRefused)));
               if (reqs.some(r => r?.data()?.status === 'taken')) throw new Error('URGENT_TAKEN');
               const post = insteadOfPost ? await tx.get(doc(db, 'bookings', insteadOfPost)).catch(goneIfRefused) : undefined;
               const postOff = !!post && postComesOff(post.data());
-              if (went && (await tx.get(bookingRef).catch(goneIfRefused))?.exists()) return;   // saved, and its answer lost
+              if (!asked && (reqs.some(r => r?.data()?.status !== 'open') || (!!insteadOfPost && !postOff))) throw new OffElsewhereError();
               for (const r of reqs) if (r?.data()?.status === 'open') tx.update(r.ref, { status: 'cancelled' });
               // As he takes it down himself (removeOwnOpenJob).
               if (post && postOff) tx.update(post.ref, { status: 'cancelled', cancelledBy: 'client', cancelledAt: new Date().toISOString() });
               tx.set(bookingRef, booking);
               tx.set(detailsRef, details);
               went = true;
-            });
+            }), clientUid, { date: localDateStr, startTime: booking.startTime, hours }, [...insteadOf, insteadOfPost]);
             break;
           } catch (err) {
             // Not for an hour that has come meanwhile.
@@ -3768,6 +3776,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       if (err?.message === 'URGENT_TAKEN') { Alert.alert('', trNow('urgentCancelTakenMsg')); return; }
       // Or his job on the board was: nothing was called off and nothing sent.
       if (err instanceof PostStaysError) { Alert.alert('', trNow(err.text)); return; }
+      // Or he has another cleaning at these hours by now, booked elsewhere meanwhile.
+      if (err instanceof HoursHeldError) { Alert.alert('' + t.overlapTitle, clashText(err.clash)); return; }
       Alert.alert(why ? '' : t.error, why ? trNow(why) : t.bookingCreateError ?? 'שגיאה ביצירת ההזמנה — נסה שוב');
     }
   };
@@ -4357,8 +4367,9 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                 value={addrLine ?? joinAddressLine(addrStreet, addrCity)}
                 onChange={v => {
                   setAddrLine(v);
-                  const parts = splitAddressLine(v, CITY_COORDS);
-                  changeAddr(parts); setSelectedAddrId('');
+                  // A floor or a flat written in it is of this door, and no longer the one the fields held.
+                  setTypedAddr(was => addressTyped(was ?? opens, splitAddressLine(v, CITY_COORDS)));
+                  setSelectedAddrId('');
                 }}
                 onBlur={settleAddr}
                 onFocus={() => bookingKeys.show(() => addrFieldYRef.current)}
@@ -5602,7 +5613,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // window or list it was asked for in. It opens on its turn in the window queue
   // (31.12.2026). On a timer of its own it met a window of the queue: an iPhone refused
   // the second, it stayed set with nothing on screen, and once the first was closed not
-  // one button on home answered until the app was started again.
+  // one button on home answered until the app was started again. Whatever the sheet opens
+  // on is set in `open` too: left from one that never opened, the next opened on it.
   const [nextSheet, setNextSheet] = useState<{ at: number; open: () => void } | null>(null);
   const openInTurn = (open: () => void) => setNextSheet({ at: Date.now(), open });
   // Signed in from the visitor's home to order: what they pressed comes back
@@ -6686,7 +6698,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       if (showSearchSugg || search.trim()) { setSearch(''); setSearchSugg([]); setShowSearchSugg(false); return true; }
       if (drawer)        { setDrawer(false);       return true; }
       if (profile)       { setProfile(null);        return true; }
-      if (booking)       { setBooking(null);         return true; }
+      if (booking)       { setBooking(null); setPrebookData(null); setBookingPreset(null); return true; }
       if (chatWith)      { setChatWith(null);        return true; }
       if (filterVisible) { setFilterVisible(false); return true; }
       if (urgentOpen)       { closeUrgentSheet();         return true; }
@@ -7502,12 +7514,15 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       const details = await storedDetails(b.id);
       if (!wanted()) return;
       setRebookOffer(null);
-      // As text (lib/docShape): a series' next visit carries details its provider copied in.
-      setPrebookData({ ...b, ...details });
       // Opened while this window was still closing, iOS refused the booking
       // sheet and every "book" button stayed dead (review, 13.12.2026). In its
       // turn: beside a cancellation's window the whole screen did (31.12.2026).
-      openInTurn(() => setBooking(cleaner));
+      openInTurn(() => {
+        // As text (lib/docShape): a series' next visit carries details its provider copied in.
+        // Only now, with her form: set before it, and let go with the drawer opened meanwhile,
+        // it filled the form of the next provider he pressed (31.12.2026).
+        setPrebookData({ ...b, ...details }); setBookingPreset(null); setBooking(cleaner);
+      });
     } catch (err) {
       logError('home:rebookOffer', err);
       Alert.alert('', t.rebookLoadError);
@@ -8667,8 +8682,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // read as the review's own result (Ofek, 7.11.2026); the stars and comment
   // are kept here meanwhile. "Book again" after the review it follows.
   const [extensionWaits, setExtensionWaits] = useState(false);
+  // Every window of home that is not the queue's own. The calendar of the "when" card, a
+  // photo made large and a visitor's ask were missing (31.12.2026): a form whose turn came
+  // under one of them was refused by the iPhone, stayed set, and home no longer answered.
   const otherSheetUp = !!booking || !!profile || !!chatWith || a11yOpen || filterVisible || drawer
-    || freeSheetOpen || quickRebookOpen || urgentOpen || reportOpen || postJobOpen;
+    || freeSheetOpen || quickRebookOpen || urgentOpen || reportOpen || postJobOpen || whenCalOpen || !!enlargedPhoto || !!guestAsk;
   // The booking form said "confirmed" itself (lib/confirmPresence). Its listener
   // and this screen's hear the same change in no set order: when this one ran
   // first, the dialog waited behind the form and said it again once the form
@@ -8773,14 +8791,15 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   }, [shownWindow, jobForm, otherSheetUp, homeFocused, screenCovered, blocked, windowShown]);
 
   // …and the turn of any other sheet that was asked for, as the two above: once what it
-  // was asked from has slid away, and not over a sheet he opened himself meanwhile.
+  // was asked from has slid away, and not over a sheet he opened himself meanwhile. Nor long
+  // after: back on this screen ten minutes later, a booking form opened by itself (31.12.2026).
   useEffect(() => {
     if (shownWindow !== 'sheet' || !nextSheet) return;
     windowShown('sheet');
     const opens = !otherSheetUp && homeFocused && !screenCovered;
     const tm = setTimeout(() => {
       setNextSheet(null);
-      if (opens) nextSheet.open();
+      if (opens && Date.now() - nextSheet.at < SHEET_ASK_MS) nextSheet.open();
     }, opens ? Math.max(0, nextSheet.at + SHEET_EXIT_MS - Date.now()) : 0);
     return () => clearTimeout(tm);
   }, [shownWindow, nextSheet, otherSheetUp, homeFocused, screenCovered, windowShown]);
@@ -10667,7 +10686,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         bookingsState={bookingsState}
         allCleaners={[...staticCleanerOrder, ...realCleaners]}
         cleanersReady={realCleaners.length > 0}
-        onBook={(cleaner, prevB) => { setQuickRebookOpen(false); setPrebookData(prevB || null); openInTurn(() => setBooking(cleaner)); }}
+        onBook={(cleaner, prevB) => { setQuickRebookOpen(false); openInTurn(() => { setPrebookData(prevB || null); setBookingPreset(null); setBooking(cleaner); }); }}
         onHistory={() => { setQuickRebookOpen(false); setTimeout(() => router.push({ pathname: '/profile', params: { section: 'history' } }), SHEET_EXIT_MS); }}
       />
       )}
