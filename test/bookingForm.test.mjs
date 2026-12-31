@@ -9,7 +9,7 @@ import ts from 'typescript';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
 import { withSlowNotice } from '../.tsbuild/slowAnswer.mjs';
 import { within } from '../.tsbuild/within.mjs';
-import { addressGap } from '../.tsbuild/addressLine.mjs';
+import { addressGap, addressTidy } from '../.tsbuild/addressLine.mjs';
 import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
 import { townNamed } from '../.tsbuild/cityNames.mjs';
 import { CITY_COORDS } from '../.tsbuild/jobUtils.mjs';
@@ -26,7 +26,7 @@ const soon = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const LANGS = ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk'];
 
 test('the texts are there in all seven languages, with what they name', () => {
-  for (const [key, vars] of [['msgNotSent', []], ['urgentSwapAsk', ['name']], ['bookStillSending', []], ['bookNeverSent', ['name', 'date', 'time']], ['postNeverSent', ['date', 'time']], ['placeByDevice', []], ['placeNotChecked', []], ['bookNoNet', []], ['stNoNet', []], ['noPriceYet', []]]) {
+  for (const [key, vars] of [['msgNotSent', []], ['urgentSwapAsk', ['name']], ['postSwapAsk', ['when', 'name']], ['postSwapBtn', []], ['postSwapTaken', []], ['bookStillSending', []], ['bookNeverSent', ['name', 'date', 'time']], ['postNeverSent', ['date', 'time']], ['placeByDevice', []], ['placeNotChecked', []], ['bookNoNet', []], ['stNoNet', []], ['noPriceYet', []]]) {
     const all = LANGS.map((l) => translations[l][key]);
     assert.ok(all.every((x) => typeof x === 'string' && x.length > 3), key);
     assert.equal(new Set(all).size, 7, `${key}: each in its own language`);
@@ -52,10 +52,11 @@ async function clash({ bookings = [], urgent = [], press = 1 } = {}) {
     }),
     auth: { currentUser: { uid: 'c' } }, localDateStr: day, selectedDateTime: new Date(2027, 0, 5, 10, 30), hours: 2, cleaner: { name: 'שרה' },
     bookingLock: { current: true }, t: { ...translations.he }, trNow: (k, v) => String(translations.he[k]).replace('{name}', v?.name),
-    Alert: { alert: (title, m, buttons) => { if (buttons) { log.asked.push(m); buttons[press].onPress(); } else log.said.push(m); } },
+    Alert: { alert: (title, m, buttons) => { if (buttons) { log.asked.push(m); if (press === 'read') { log.on = buttons.map((b) => b.text); buttons[0].onPress(); } else buttons[press].onPress(); } else log.said.push(m); } },
   };
   const block = cut(home, '    // The urgent requests this booking takes the place of', '\n    // ── ולידציה: בדיקת חפיפה מצד המנקה', 'the check');
-  return run(`return (async () => { ${block}\n return insteadOf; })();`, env).then((r) => ({ insteadOf: Array.isArray(r) ? r : null, locked: env.bookingLock.current, ...log }));
+  const got = await run(`return (async () => { ${block}\n return { insteadOf, insteadOfPost }; })();`, env);
+  return { insteadOf: got?.insteadOf ?? null, locked: env.bookingLock.current, ...log, ...(got?.insteadOfPost && { post: got.insteadOfPost }) };
 }
 
 test('only his own urgent request is in the way: asked, and it makes way for the booking', async () => {
@@ -76,6 +77,23 @@ test('only his own urgent request is in the way: asked, and it makes way for the
   assert.equal([...home.matchAll(/await clashingRequests\(/g)].length, 4);
   assert.equal([...read('lib/repostJob.ts').matchAll(/await clashingRequests\(/g)].length, 1);
   assert.equal([...home.matchAll(/clashText\((?:clash|got)\)/g)].length, 5, 'and each says which');
+});
+
+// 31.12.2026: the server told him to take the job off the board and choose a provider from the
+// list, and the form refused him there because of that very job. The website: test/providerSide.
+test('only his own job on the board is in the way: the way out is offered, by its name', async () => {
+  const post = { id: 'p1', clientUid: 'c', bookingDate: day, startTime: '11:00', hours: 2, status: 'pending', open: true, cleanerId: '' };
+  const said = 'יש לך מודעה בלוח לשעות האלה: \u20665/1\u2069 \u206611:00\u2060–\u206013:00\u2069. אפשר לבטל אותה ולהזמין את שרה, לערוך אותה או לבחור שעה אחרת.';
+  assert.deepEqual(await clash({ bookings: [post] }), { insteadOf: [], locked: true, asked: [said], said: [], post: 'p1' });
+  assert.deepEqual(await clash({ bookings: [post], press: 'read' }), { insteadOf: null, locked: false, asked: [said], said: [], on: ['סגור', 'לבטל את המודעה ולהזמין'] });
+  // Two of his, or one a provider has: refused as before, each by its name.
+  for (const [bookings, urgent, says] of [[[post, { ...post, id: 'p2', startTime: '09:00' }], [], /^כבר יש לך מודעה בלוח/], [[post], [{ id: 'u1', ...openReq() }], /^כבר יש לך מודעה בלוח/], [[{ ...post, cleanerId: 'q', open: false }], [], /^כבר יש לך ניקיון/]]) {
+    const r = await clash({ bookings, urgent });
+    assert.deepEqual([r.insteadOf, r.post, r.locked, r.asked, r.said.length], [null, undefined, false, [], 1]);
+    assert.match(r.said[0], says);
+  }
+  // The line under the clock says the same before he presses, and not in red.
+  assert.match(home, /color: swap \? '#92400E' : '#DC2626'[^>]+>\s*\{post \? postSwapText\(clash, cleaner\?\.name \?\? ''\) : swap \?/);
 });
 
 test('his own cancel of the request is a transaction, and not of one a provider took', async () => {
@@ -227,7 +245,7 @@ test('an edit that was saved after "no connection": pressed again it is saved, a
 test('a saved address with no floor opens its fields and the note as it is chosen', () => {
   const fill = (a) => {
     const set = {};
-    const env = { addressGap, rowParts, townNamed, CITY_COORDS };
+    const env = { addressGap, addressTidy, rowParts, townNamed, CITY_COORDS };
     for (const k of ['AddrShort', 'SelectedAddrId', 'AddrLine', 'TypedAddr']) env[`set${k}`] = (v) => { set[k] = v; };
     const src = `${cut(home, 'const fieldsOf = (', '\n};\n', 'its fields')} ${cut(home, 'const fillFromSaved = (a: OrderAddress) => {', '\n  };\n', 'the fill')} fillFromSaved(a);`;
     run(src, { ...env, a });
@@ -241,7 +259,7 @@ test('a saved address with no floor opens its fields and the note as it is chose
   assert.deepEqual(fill({ id: 'a', address: 'ביאליק 20, רמת גן, קומה 3, דירה 8', street: 'ביאליק 20, רמת גן, קומה 3, דירה 8', city: '', floor: '', apt: '' }), [false, 'ביאליק 20', 'a', 'רמת גן', '3', '8']);
   assert.deepEqual(fill({ id: 'a', address: 'ביאליק 20, רמת גן', street: 'ביאליק 20, רמת גן', city: '', floor: '', apt: '' }), [true, 'ביאליק 20', 'a', 'רמת גן', '', '']);
   // A town alone is a town, however it was kept; a street that is called as one is a street.
-  const parts = (a) => { let p; run(`${cut(home, 'const fieldsOf = (', '\n};\n', 'its fields')} got(fieldsOf(a));`, { rowParts, townNamed, CITY_COORDS, a: { address: '', street: '', city: '', isPrivate: false, ...a }, got: (x) => { p = x; } }); return [p.street, p.city, p.isPrivate]; };
+  const parts = (a) => { let p; run(`${cut(home, 'const fieldsOf = (', '\n};\n', 'its fields')} got(fieldsOf(a));`, { addressTidy, rowParts, townNamed, CITY_COORDS, a: { address: '', street: '', city: '', isPrivate: false, ...a }, got: (x) => { p = x; } }); return [p.street, p.city, p.isPrivate]; };
   for (const a of [{ address: 'רמת גן', street: 'רמת גן' }, { address: 'רמת גן', city: 'רמת גן' }, { address: 'רמת גן', street: 'רמת גן', isPrivate: true }]) assert.deepEqual(parts(a), ['', 'רמת גן', false]);
   assert.deepEqual(parts({ address: 'ירושלים, תל אביב', street: 'ירושלים', city: 'תל אביב' }), ['ירושלים', 'תל אביב', false]);
   // "ב" can be typed as a flat.

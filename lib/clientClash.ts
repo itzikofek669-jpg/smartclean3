@@ -60,18 +60,53 @@ export function urgentOnly(clash: readonly HeldRequest[]): boolean {
   return clash.length > 0 && clash.every((d) => d.kind === 'urgent');
 }
 
+/**
+ * Nothing but one job of his own on the board, which nobody has taken: a booking may
+ * take its place too, when he says so (31.12.2026). The server tells him to choose a
+ * provider from the list, and the form refused him there because of that very job.
+ */
+export function postOnly(clash: readonly HeldRequest[]): boolean {
+  return clash.length === 1 && clash[0].kind === 'post';
+}
+
+/** That job did not make way for the booking: neither was touched. `text` says why. */
+export class PostStaysError extends Error {
+  readonly text: 'postSwapTaken' | 'stMovedOther';
+  constructor(text: 'postSwapTaken' | 'stMovedOther') { super('POST_STAYS'); this.name = 'PostStaysError'; this.text = text; }
+}
+
+/**
+ * Read in the transaction that sends the booking: is there still a job to take off the
+ * board? No when it is off already (this very press, its answer lost on the way). Throws
+ * when a provider took it a moment before, or it was edited and the new one holds the hour.
+ */
+export function postComesOff(b: { status?: unknown; cleanerId?: unknown; open?: unknown; replacedBy?: unknown } | undefined): boolean {
+  if (b?.replacedBy) throw new PostStaysError('stMovedOther');
+  if (!b || b.status === 'cancelled' || b.status === 'expired') return false;
+  if (b.cleanerId || b.open !== true || b.status !== 'pending') throw new PostStaysError('postSwapTaken');
+  return true;
+}
+
 const TEXT = { booking: 'clashBooking', post: 'clashPost', urgent: 'clashUrgent' };
 
-/** What is said of a clash: which of his own it is, and when. '' of none. */
-export function clashText(clash: readonly HeldRequest[]): string {
-  // An urgent request is the one he can take back: the others are named first.
-  const d = clash.find((x) => x.kind !== 'urgent') ?? clash[0];
-  if (!d) return '';
+/** Its day and its hours. */
+function whenOf(d: HeldRequest): string {
   const [h, m] = String(d.startTime ?? '').split(':').map(Number);
   const from = h * 60 + (m || 0);
   const hhmm = (x: number) => `${String(Math.floor(x / 60) % 24).padStart(2, '0')}:${String(Math.round(x % 60)).padStart(2, '0')}`;
   const [, mo, day] = d.date.split('-').map(Number);
   // Kept left to right and in one piece, or a right-to-left line shows it backwards.
-  const when = `\u2066${day}/${mo}\u2069 \u2066${hhmm(from)}\u2060–\u2060${hhmm(from + bookingHours({ hours: d.hours as number }) * 60)}\u2069`;
-  return trNow(TEXT[d.kind], { when });
+  return `\u2066${day}/${mo}\u2069 \u2066${hhmm(from)}\u2060–\u2060${hhmm(from + bookingHours({ hours: d.hours as number }) * 60)}\u2069`;
+}
+
+/** What is said of a clash: which of his own it is, and when. '' of none. */
+export function clashText(clash: readonly HeldRequest[]): string {
+  // An urgent request is the one he can take back: the others are named first.
+  const d = clash.find((x) => x.kind !== 'urgent') ?? clash[0];
+  return d ? trNow(TEXT[d.kind], { when: whenOf(d) }) : '';
+}
+
+/** The same of the one job a booking may take the place of (postOnly), with that way out in it. */
+export function postSwapText(clash: readonly HeldRequest[], name: string): string {
+  return trNow('postSwapAsk', { when: whenOf(clash[0]), name });
 }

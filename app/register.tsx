@@ -44,6 +44,7 @@ import { holdForSignUp, useSignUpHeld } from '../lib/signUpHold';
 import { SAVE_WAIT_MS, notSavedText } from '../lib/statusChange';
 import { within } from '../lib/within';
 import { homeAddress } from '../lib/homeTown';
+import { addressParts, addressWhole } from '../lib/addressLine';
 import { CITY_COORDS } from '../lib/jobUtils';
 import { cityFromAddress } from '../lib/cityFromAddress';
 import { offerText, suggestAddresses } from '../lib/addressSuggest';
@@ -704,7 +705,8 @@ export default function RegisterScreen() {
         // כתובת מלאה — כולל קומה ומספר דירה אם גר בבניין
         const fullAddress = isPrivateHouse
           ? `${city.trim()} (בית פרטי)`
-          : `${city.trim()}, קומה ${clientFloor.trim()}, דירה ${clientApt.trim()}`;
+          // Once each: the line may say them itself (31.12.2026).
+          : addressWhole({ street: city, city: '', floor: clientFloor, apt: clientApt, isPrivate: false });
         data.address       = fullAddress;
         data.city          = city.trim();   // גם לאחור-תאימות
         data.isPrivateHouse = isPrivateHouse;
@@ -808,9 +810,8 @@ export default function RegisterScreen() {
           // booking from it said so to the cleaner (review, 7.11.2026).
           const typed = city.trim();
           const fullAddr = (data.address || typed);
-          const lastComma = typed.lastIndexOf(',');
-          const addrStreetPart = lastComma > 0 ? typed.slice(0, lastComma).trim() : typed;
-          const addrCityPart   = lastComma > 0 ? typed.slice(lastComma + 1).trim() : '';
+          // A line that says them itself had its last word as the town all the same (31.12.2026).
+          const { street: addrStreetPart, city: addrCityPart } = addressParts(typed, CITY_COORDS);
           // Onto the account, not the device: registering on one phone and
           // booking on another used to lose this.
           await upsertStructuredAddress({

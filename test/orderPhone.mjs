@@ -2,6 +2,9 @@
 // the real lib/homeRooms, lib/savedAddresses, lib/privateProfile and lib/useOrderAddresses
 // over documents in memory.
 import { loadLib } from './drawn.mjs';
+import * as addressLine from '../.tsbuild/addressLine.mjs';
+import * as jobUtils from '../.tsbuild/jobUtils.mjs';
+import * as rebookList from '../.tsbuild/rebookList.mjs';
 import * as orderMemory from '../.tsbuild/orderMemory.mjs';
 import * as profileSplit from '../.tsbuild/profileSplit.mjs';
 import * as rooms from '../.tsbuild/rooms.mjs';
@@ -43,7 +46,7 @@ export function phone(docs = {}, { uid = 'c1', offline = false, hooks } = {}) {
   const privateProfile = loadLib('lib/privateProfile.ts', { 'firebase/firestore': firestore, './firebase': { db: {} }, './logError': logError, './orderMemory': orderMemory, './profileFields': profileFields, './docShape': { shapeOwnProfile: (a, b) => ({ ...a, ...b }) } });
   const saved = loadLib('lib/savedAddresses.ts', {
     'firebase/firestore': firestore, 'expo-secure-store': { getItemAsync: async () => null, deleteItemAsync: async () => {} }, './firebase': { auth, db: {} }, './logError': logError,
-    './orderMemory': orderMemory, './privateProfile': privateProfile, './profileFields': profileFields, './within': within, './statusChange': { SAVE_WAIT_MS: 50 },
+    './addressLine': addressLine, './jobUtils': jobUtils, './rebookList': rebookList, './orderMemory': orderMemory, './privateProfile': privateProfile, './profileFields': profileFields, './within': within, './statusChange': { SAVE_WAIT_MS: 50 },
   });
   let drawn = 0;
   const useShown = loadLib('lib/useShown.ts', { react: hooks ?? { useState: (x) => [x, () => {}] } });

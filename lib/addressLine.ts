@@ -80,23 +80,35 @@ const FLAT_FIRST = new RegExp(`^(?:${FLAT})(?:\\s+|(?=\\d))(\\S.*)$`, 'i');
 // Which flat: a number, or one letter ("דירה ב", "apt B").
 const FLAT_IS = /\d|^[A-Za-z\u05D0-\u05EA\u0400-\u04FF\u0620-\u064A]['׳]?$/;
 
-/** A saved line, "הרצל 5, רמת גן, קומה 2, דירה 3", as the form's fields. What is not read stays in the street. */
-export function addressParts(line: unknown, known: Record<string, unknown>): AddressParts {
-  const out: AddressParts = { street: '', city: '', floor: '', apt: '', isPrivate: false };
+// Written with no comma before it: "ביאליק 20 רמת גן קומה 3 דירה 8".
+const DOOR_NEXT = new RegExp(`\\s+(?=(?:${FLOOR}|${FLAT})\\s*\\d)`, 'gi');
+
+/**
+ * What a line says of the door, and the rest of it. The last word stands: a line that
+ * says the floor and the flat twice was joined from one that had them and from fields
+ * that were filled in again under it (31.12.2026).
+ */
+function doorIn(line: unknown): { rest: string; floor: string; apt: string; isPrivate: boolean } {
+  const out = { floor: '', apt: '', isPrivate: false };
   const rest: string[] = [];
-  for (let part of String(line ?? '').replace(/،/g, ',').split(',').map((p) => p.trim())) {
+  for (let part of String(line ?? '').replace(/،/g, ',').replace(DOOR_NEXT, ', ').split(',').map((p) => p.trim())) {
     if (HOUSE_AFTER.test(part)) { out.isPrivate = true; part = part.replace(HOUSE_AFTER, '').trim(); }
     if (!part) continue;
     if (HOUSE.test(part)) { out.isPrivate = true; continue; }
     const floor = FLOOR_FIRST.exec(part) ?? FLOOR_LAST.exec(part);
-    if (floor && !out.floor) { out.floor = floor[1].trim(); continue; }
+    if (floor) { out.floor = floor[1].trim(); continue; }
     const flat = FLAT_FIRST.exec(part);
-    if (flat && FLAT_IS.test(flat[1].trim()) && !out.apt) { out.apt = flat[1].trim(); continue; }
+    if (flat && FLAT_IS.test(flat[1].trim())) { out.apt = flat[1].trim(); continue; }
     rest.push(part);
   }
-  const split = splitAddressLine(rest.join(', '), known);
-  out.street = split.street;
-  out.city = split.city;
+  return { ...out, rest: rest.join(', ') };
+}
+
+/** A saved line, "הרצל 5, רמת גן, קומה 2, דירה 3", as the form's fields. What is not read stays in the street. */
+export function addressParts(line: unknown, known: Record<string, unknown>): AddressParts {
+  const { rest: text, ...door } = doorIn(line);
+  const rest = text.split(', ');
+  const out: AddressParts = { ...splitAddressLine(text, known), ...door };
   // The town written first: "רמת גן, הרצל 5".
   if (!out.city && rest.length > 1 && !/\d/.test(rest[0])) {
     if (townNamed(rest[0])) { out.city = rest[0]; out.street = rest.slice(1).join(', '); }
@@ -105,8 +117,25 @@ export function addressParts(line: unknown, known: Record<string, unknown>): Add
   return out;
 }
 
-/** The fields as the one line both products save. */
-export function addressWhole(p: AddressParts): string {
+/**
+ * The fields, with the floor and the flat that were written in the street or in the town
+ * in their own. Under such a line the two stood empty, were filled in again, and the
+ * provider was sent "…, קומה 3, דירה 8, קומה 3, דירה 8" (31.12.2026). What a field says
+ * itself stands, and a line that says which flat is not a private house's. The very same
+ * object when there is nothing to move.
+ */
+export function addressTidy(p: AddressParts): AddressParts {
+  const { rest: street, ...line } = doorIn(p.street), { rest: city, ...town } = doorIn(p.city);
+  const said = { floor: town.floor || line.floor, apt: town.apt || line.apt, isPrivate: line.isPrivate || town.isPrivate };
+  if (p.isPrivate ? !said.apt && !said.isPrivate : !said.floor && !said.apt && !said.isPrivate) return p;
+  if (p.isPrivate && !said.apt) return { ...p, street, city };
+  const floor = String(p.floor ?? '').trim() || said.floor, apt = String(p.apt ?? '').trim() || said.apt;
+  return { ...p, street, city, floor, apt, isPrivate: said.isPrivate && !floor && !apt };
+}
+
+/** The fields as the one line both products save: the floor and the flat once, wherever they were written. */
+export function addressWhole(fields: AddressParts): string {
+  const p = addressTidy(fields);
   const f = (x: unknown) => String(x ?? '').trim();
   return [
     f(p.street), f(p.city),

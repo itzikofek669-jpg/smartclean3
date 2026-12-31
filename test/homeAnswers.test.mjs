@@ -23,6 +23,9 @@ import { busyFieldsOf, declinedByCleaner } from '../.tsbuild/bookingActions.mjs'
 import { isRecurring } from '../.tsbuild/recurringSeries.mjs';
 import { jobTotal } from '../.tsbuild/bookingAmount.mjs';
 import { stripEmoji } from '../.tsbuild/jobUtils.mjs';
+import * as addressLine from '../.tsbuild/addressLine.mjs';
+import * as jobUtils from '../.tsbuild/jobUtils.mjs';
+import * as rebookList from '../.tsbuild/rebookList.mjs';
 import * as profileFields from '../.tsbuild/profileFields.mjs';
 import * as orderMemory from '../.tsbuild/orderMemory.mjs';
 import * as within from '../.tsbuild/within.mjs';
@@ -31,7 +34,7 @@ import translations from '../.tsbuild/translations.mjs';
 import { bookingRoute } from '../.tsbuild/pushRoute.mjs';
 import { cut, miniReact } from './miniReact.mjs';
 import { onEveryClock } from './clocks.mjs';
-import { elements, loadLib, mount, parts, screenPart, wordsOf } from './drawn.mjs';
+import { clashLib, elements, loadLib, mount, parts, screenPart, wordsOf } from './drawn.mjs';
 
 const APP = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(APP, p), 'utf8');
@@ -398,7 +401,7 @@ function addresses({ priv, pub = {}, cache = false, commit = async () => {} } = 
       writeBatch: () => { const w = []; return { set: (r, d) => w.push([r, d]), update: (r, d) => w.push([r, d]), commit: () => { writes.push(w); return commit(); } }; },
     },
     'expo-secure-store': store(), './firebase': { auth: { currentUser: { uid: 'c1' } }, db: {} }, './logError': { logError: () => {} }, './privateProfile': { privateProfileRef: () => 'priv', forgetOrderAddress: () => ({ orderAddress: 'gone' }) }, './orderMemory': orderMemory,
-    './profileFields': profileFields, './within': within, './statusChange': { SAVE_WAIT_MS: 20 },
+    './addressLine': addressLine, './jobUtils': jobUtils, './rebookList': rebookList, './profileFields': profileFields, './within': within, './statusChange': { SAVE_WAIT_MS: 20 },
   });
   return { lib, writes, saved: () => writes.at(-1)?.find(([r]) => r === 'priv')?.[1].savedAddresses.map((a) => a.address) };
 }
@@ -468,8 +471,9 @@ test('a booking that has not left the phone does not say "sent"', () => {
   assert.match(home, /trNow\('urgentSending'\)/);
 });
 
+const { postComesOff, PostStaysError } = await clashLib({});
 /** The send itself, run as it is: `go` answers for the server. */
-function sending({ wait = 15, insteadOf = [], reqs = {}, line = () => {}, startsIn = 86400000 } = {}) {
+function sending({ wait = 15, insteadOf = [], insteadOfPost = '', reqs = {}, line = () => {}, startsIn = 86400000 } = {}) {
   const log = { kept: [], docs: { ...reqs }, tries: 0, removed: [], screen: [], alerts: [], created: [], notified: [], listening: 0 };
   let ok, bad;
   const server = new Promise((a, b) => { ok = a; bad = b; });
@@ -478,7 +482,7 @@ function sending({ wait = 15, insteadOf = [], reqs = {}, line = () => {}, starts
   const env = {
     cleaner: { id: 'p1', name: 'שרה' }, startHour: 10, bookingDate: new Date(2027, 0, 5), LOCALE_MAP: {}, lang: 'he', hours: 3, total: 240, address: 'הרצל 5, חריש', placeForCleaner: 'חריש',
     busyFieldsOf, payment: 'cash', addrPrivate: true, addrStreet: 'הרצל 5', addrFloor: '', addrApt: '', addrCity: 'חריש', recurring: 'none', serviceTypes: ['a'], rooms: 3, effectivePrice: 80, t: he, isRecurring,
-    insteadOf, trNow: (k) => k, localDateStr: '2027-01-05', selectedDateTime: new Date(Date.now() + startsIn), whyNotSaved: statusChange.whyNotSaved, notSavedText: statusChange.notSavedText,
+    insteadOf, insteadOfPost, postComesOff, PostStaysError, trNow: (k) => k, localDateStr: '2027-01-05', selectedDateTime: new Date(Date.now() + startsIn), whyNotSaved: statusChange.whyNotSaved, notSavedText: statusChange.notSavedText,
     goneIfRefused: run(`${cut(home, 'function goneIfRefused(', '\n}\n', 'not there')} return goneIfRefused;`, {}), removeUrgentRequest: async (id) => { log.removed.push(id); },
     setTimeout: (fn, ms) => setTimeout(fn, ms === 5000 ? 5 : ms),
     // The rules answer "denied" for a document that is not there. `line(n)`: what becomes of try `n` once it is saved, or before it ('no' — it never left).
@@ -581,6 +585,25 @@ test('run: a booking in place of his urgent request — both or neither, and the
   assert.deepEqual([late.alerts, late.kept.length, late.docs], [['stNoNet'], 1, open]);
 });
 
+// 31.12.2026: the job on the board that stood in the way makes way as the request does.
+test('run: a booking in place of his own job on the board — off as he takes it down himself, or left as it was', async () => {
+  const post = { status: 'pending', open: true, cleanerId: '' };
+  const book = async (o) => { const s = sending({ insteadOfPost: 'p1', reqs: { 'bookings/p1': post }, wait: 60, ...o }); await s.done; return s.log; };
+  const ends = (l) => { const { cancelledAt, ...p } = l.docs['bookings/p1'] ?? {}; return [p, typeof cancelledAt, l.docs['bookings/b1']?.status, l.alerts, l.notified, l.removed]; };
+  const off = [{ ...post, status: 'cancelled', cancelledBy: 'client' }, 'string', 'pending', [], ['new_booking'], []];
+  assert.deepEqual(ends(await book()), off);
+  // Saved, and the answer lost: his own doing, and written once.
+  const lost = await book({ line: (n) => (n === 1 ? 'lost' : '') });
+  assert.deepEqual([ends(lost), lost.wrote.length, lost.tries], [off, 3, 2]);
+  // Taken or edited a moment before, or the whole refused: as it was, and nothing sent.
+  for (const [now, says] of [[{ ...post, status: 'confirmed', cleanerId: 'q', open: false }, 'postSwapTaken'], [{ ...post, status: 'cancelled', cancelledBy: 'client', replacedBy: 'p2' }, 'stMovedOther']]) {
+    assert.deepEqual(ends(await book({ reqs: { 'bookings/p1': now } })), [now, 'undefined', undefined, [says], [], []]);
+  }
+  assert.deepEqual(ends(await book({ line: () => 'refused' })).slice(0, 3), [post, 'undefined', undefined]);
+  // Off the board already, by its hour: booked.
+  assert.equal((await book({ reqs: { 'bookings/p1': { ...post, status: 'expired' } } })).docs['bookings/b1'].status, 'pending');
+});
+
 test('both chats of the home screen say which message is still waiting', () => {
   assert.equal(home.split('<ChatWaiting pending=').length - 1 >= 2, true);
   // The rows come from the one listener (lib/useChatMessages, test/chats.test.mjs).
@@ -598,11 +621,12 @@ const piece = (from, to, env) => {
 };
 
 test('the form of a job for the board says what it comes to, and that a regular one is by the visit', () => {
-  const foot = (env) => piece('budget > 0 && (\n            <View', '\n            </View>\n          )', { jobRecurring: 'once', ...env });
+  const foot = (env) => piece('budget > 0 && !formKeys.up && (\n            <View', '\n            </View>\n          )', { jobRecurring: 'once', formKeys: {}, ...env });
   assert.deepEqual(foot({ budget: 80, hours: 3 }), [tHe.estimatedTotal, '₪240']);
   assert.equal(foot({ budget: 79.9, hours: 3 })[1], '₪240', 'whole shekels');
   assert.equal(foot({ budget: 80, hours: 3, jobRecurring: 'weekly' })[1], `₪240 ${tHe.serPerVisit}`);
   assert.deepEqual(foot({ budget: 0, hours: 3 }), [], 'no price chosen yet');
+  assert.deepEqual(foot({ budget: 80, hours: 3, formKeys: { up: true } }), [], 'nor while he writes: the room is the form\'s');
   // Above the button that publishes, and what is written is the same number.
   const form = home.slice(home.indexOf('function PostJobModal('));
   assert.ok(form.indexOf('t.estimatedTotal') < form.indexOf('onPress={pressPublish}'));

@@ -7,7 +7,10 @@ import fs from 'node:fs';
 import translations from '../.tsbuild/translations.mjs';
 import { priceChips } from '../.tsbuild/orderMemory.mjs';
 import { cut } from './miniReact.mjs';
-import { elements, loadLib, mount, screenPart, wordsOf } from './drawn.mjs';
+import { elements, loadLib, mount, screenPart, windowParts, wordsOf } from './drawn.mjs';
+import * as statusPill from '../.tsbuild/statusPill.mjs';
+import { unansweredPast } from '../.tsbuild/bookingTabs.mjs';
+import { settleWords } from '../.tsbuild/settleWords.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const home = read('app/home.tsx');
@@ -98,4 +101,64 @@ for (const [file, make] of Object.entries(languages)) test(`${file}: the languag
   assert.deepEqual(rows.map((r) => [r.props.accessibilityRole, r.props.accessibilityLabel, r.props.accessibilityState.checked]), LANGS.map((L) => ['radio', L, L === 'he']));
   rows[2].props.onPress();
   assert.deepEqual([picked, w.open()], [['ru'], false]);
+});
+
+// ── At 360 points on an Android (31.12.2026) ─────────────────────────────────
+test('previous orders: a request nobody answered in time says so, as in the history; the pill and the button leave the name its room', () => {
+  const now = new Date(2027, 0, 5, 12, 0);
+  const job = (id, status, bookingDate, more) => ({ id, cleanerId: 'c1', cleanerName: 'נועם חדש', status, bookingDate, startTime: '10:00', hours: 3, serviceType: '', address: '', ...more });
+  const w = mount((hooks) => screenPart(cut(home, 'function QuickRebookModal(', '\n}\n', 'the window'), 'QuickRebookModal', {
+    ...hooks, ...windowParts, ...statusPill, unansweredPast, settleWords, View: 'View', T: 'T', ScrollView: 'ScrollView', TouchableOpacity: 'TouchableOpacity', ActivityIndicator: 'ActivityIndicator', HeaderButton: 'HeaderButton', StatePill: 'StatePill',
+    useLanguage: () => ({ t: he, isRTL: true }), useAppColors: () => ({}), createS: () => ({}), useSafeAreaInsets: () => ({ bottom: 0 }), useNow: () => now.getTime(), rebookableBookings: (x) => x, trLang: () => 'he', trNow: (k) => he[k],
+    isRtlNow: () => true, formatJobDate: String, addressText: String, bookingAmount: () => 0, BTN: {}, BTN_SM: {},
+  }), { visible: true, onClose() {}, bookingsState: 'ready', allCleaners: [], cleanersReady: true, onBook() {}, onHistory() {}, myBookings: [
+    job('b1', 'pending', '2027-01-05'), job('b2', 'pending', '2027-01-06'), job('b3', 'confirmed', '2027-01-04'), job('b4', 'done', '2027-01-03'), job('b5', 'confirmed', '2027-01-04', { noShow: true }),
+  ] });
+  const pills = w.all().filter((e) => e.type === 'StatePill').map((e) => [e.props.status, e.props.words]);
+  assert.deepEqual(pills.slice(0, 4), [['expired', he.reqExpired], ['pending', he.pendingStatus], ['confirmed', settleWords('he').over], ['done', he.doneStatus]]);
+  // The one child of a row that both grows and shrinks has no width of its own to Yoga
+  // (CalculateLayout.cpp, singleFlexChild): the row never wrapped, and the name got what was left.
+  const rows = w.all().filter((e) => e.type === 'View' && [e.props.children].flat().some((k) => k?.type === 'T' && wordsOf(k) === 'נועם חדש'));
+  assert.equal(rows.length, 5);
+  for (const row of rows) {
+    const [name, rest] = [row.props.children].flat();
+    assert.equal(row.props.style.flexWrap, 'wrap');
+    assert.deepEqual([name.props.style.flexGrow, name.props.style.flexShrink, name.props.style.flexBasis, name.props.style.maxWidth], [1, undefined, undefined, '100%'], 'as wide as it is, never wider than the card');
+    assert.deepEqual([rest.props.style.flexWrap, rest.props.style.maxWidth], ['wrap', '100%'], 'the long answer and the button one under the other');
+  }
+  w.leave?.();
+});
+
+test('the calendar\'s heading: the month between its two buttons, and over them where the three have no room', () => {
+  const heading = (lang, textScale, width, fontScale = 1) => {
+    const t = translations[lang];
+    const w = mount((hooks) => screenPart(`${cut(home, 'const CAL_LOCALES', '\n\n', 'the names')}\n${cut(home, 'function CalendarPicker(', '\n}\n', 'the calendar')}`, 'CalendarPicker', {
+      ...hooks, View: 'View', T: 'T', Modal: 'Modal', TouchableOpacity: 'TouchableOpacity', israelNow: () => new Date(2027, 0, 5), useLanguage: () => ({ t, lang, isRTL: false, textScale }), trNow: (k) => t[k],
+      useWindowDimensions: () => ({ width, height: 780 }), PixelRatio: { getFontScale: () => fontScale }, BTN: {}, TEXT: {},
+    }), { visible: true, value: new Date(2027, 8, 5), onChange() {}, onClose() {} });
+    const row = w.all().find((e) => e.type === 'View' && [e.props.children].flat().some((k) => k?.props?.accessibilityLabel === t.a11yPrev));
+    const kids = [row.props.children].flat().filter(Boolean);
+    w.leave?.();
+    return { order: kids.map((k) => (k.type === 'T' ? 'month' : wordsOf(k))), month: kids.find((k) => k.type === 'T'), wraps: row.props.style.flexWrap, words: wordsOf(kids.find((k) => k.type === 'T')) };
+  };
+  for (const lang of LANGS) {
+    const { a11yPrev: prev, a11yNext: next } = translations[lang];
+    const usual = heading(lang, 1, 360);
+    assert.deepEqual(usual.order, [prev, 'month', next], lang);
+    // What is left between them, and on two lines there: it was as wide as its words.
+    assert.deepEqual([usual.month.props.style.flex, usual.month.props.style.textAlign], [1, 'center'], lang);
+    for (const [scale, width, font] of [[1.3, 360, 1], [1.15, 390, 1], [1, 360, 1.3], [1, 320, 1]]) {
+      const large = heading(lang, scale, width, font);
+      assert.deepEqual([large.order, large.month.props.style.width, large.month.props.style.flex, large.wraps], [['month', prev, next], '100%', undefined, 'wrap'], `${lang} ${scale} ${width} ${font}`);
+    }
+  }
+  assert.match(heading('fr', 1.3, 360).words, /septembre 2027/);
+});
+
+test('a visitor picks a day: the language button is not over the line under the card, and is back when the day is let go', () => {
+  const button = (visitor, whenOn) => [...elements(screenPart(`const it = <View>{${/\{(visitor &&[^\n]*<LangFab \/>)\}\n/.exec(home)[1]}}</View>;`, 'it', { View: 'View', LangFab: 'LangFab', visitor, whenOn }))].some((e) => e.type === 'LangFab');
+  assert.deepEqual([button(true, false), button(true, true), button(false, false)], [true, false, false]);
+  // The language is in the visitor's own menu.
+  const menu = home.slice(home.indexOf('onProviders(); }}'), home.indexOf('ds.langList'));
+  assert.ok(menu.includes('{t.drawerLanguage}'));
 });

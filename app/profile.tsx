@@ -14,7 +14,7 @@ import { changeBooking, toStatus } from '../lib/bookingChange';
 import { BookingMovedError, SAVE_WAIT_MS, notSavedText } from '../lib/statusChange';
 import { within } from '../lib/within';
 import { settingSaver } from '../lib/settingSaver';
-import { clientHome, editFields, editPatch, emptied, type EditForm } from '../lib/profileEdit';
+import { clientAddressLine, clientHome, editFields, editPatch, emptied, type EditForm } from '../lib/profileEdit';
 import { belowMin, openedPrices, priceEdit, pricesToSave, unpricedService } from '../lib/providerPrice';
 import { photoRoom, sidePhotosOf, withPhoto } from '../lib/jobPhotoRoom';
 import { openDay, photosGo } from '../lib/afterJob';
@@ -5077,7 +5077,7 @@ export default function ProfileScreen() {
                     <View style={{ backgroundColor: C.bluePale, borderRadius: 10, padding: 10, borderWidth: 1, borderColor: C.blueBorder }}>
                       <T style={{ fontSize: 11, color: C.textSub, marginBottom: 2, textAlign: 'right' }}>{t.fullAddrLabel}</T>
                       <T style={{ fontSize: 13, fontWeight: '700', color: C.textDark, textAlign: 'right' }}>
-                        {addressText([editStreet.trim(), townInHebrew(editCity), editAddrPrivate ? 'בית פרטי' : (editFloor ? `קומה ${editFloor}` : ''), (!editAddrPrivate && editApt) ? `דירה ${editApt}` : ''].filter(Boolean).join(', '), trLang())}
+                        {addressText(clientAddressLine({ street: editStreet, city: townInHebrew(editCity), floor: editFloor, apt: editApt, isPrivate: editAddrPrivate }), trLang())}
                       </T>
                     </View>
                   )}

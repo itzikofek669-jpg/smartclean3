@@ -136,7 +136,7 @@ test('its hours have gone by and nobody closed it: the pill says so, everywhere'
   assert.equal(statusPill.hoursOver(job({ status: 'done', startTime: '06:00' }), NOW), false);
   for (const status of ['pending', 'cancelled']) assert.equal(statusPill.hoursOver(job({ status, startTime: '06:00' }), NOW), false, status);
   assert.match(profile, /words=\{saidNoShow\(b\) \? settleWords\(lang\)\.didNotHappen : late \? settleWords\(lang\)\.over : statusLabel\(b\.status, t\)\} said=\{late\}/, 'the details window');
-  assert.match(read('app/home.tsx'), /words=\{saidNoShow\(b\) \? settleWords\(trLang\(\)\)\.didNotHappen : hoursOver\(b, now\) \? settleWords\(trLang\(\)\)\.over : statusLabel\(b\.status, t\)\} said=\{hoursOver\(b, now\)\} \/>/, 'the list of past bookings');
+  assert.match(read('app/home.tsx'), /words=\{saidNoShow\(b\) \? settleWords\(trLang\(\)\)\.didNotHappen : unanswered \? trNow\('reqExpired'\) : hoursOver\(b, now\) \? settleWords\(trLang\(\)\)\.over : statusLabel\(b\.status, t\)\} said=\{unanswered \|\| hoursOver\(b, now\)\} \/>/, 'the list of past bookings');
 });
 
 // 24.12.2026: the client's "it did not take place" showed on nobody's card, and she was
@@ -511,7 +511,7 @@ test('"the account is blocked": only once its own profile says so, at once, and 
 
 test('the screens of a blocked account: the strip in place of the home list and of where one writes', () => {
   const home = read('app/home.tsx');
-  const body = home.slice(home.indexOf('{blocked ? <BlockedStrip /> : (<>'), home.indexOf('</>)}\n      </View>\n      {visitor && <LangFab />}'));
+  const body = home.slice(home.indexOf('{blocked ? <BlockedStrip /> : (<>'), home.indexOf('</>)}\n      </View>\n      {/* Not over the "when" card'));
   for (const part of ['<View style={[s.mapWrap, ', '<FlatList', 'myPriceMissing', 'myPlaceUnknown']) assert.ok(body.includes(part), part);
   assert.match(home, /\{!blocked && <View style=\{\{ zIndex: 999, elevation: 999 \}\}>/, 'the search');
   for (const open of ['postJobOpen', '!!booking', '!!profile', '!!chatWith', 'quickRebookOpen']) assert.ok(home.includes(`visible={${open} && !blocked}`), open);

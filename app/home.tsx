@@ -18,10 +18,11 @@ import {
   View, StyleSheet, FlatList, TouchableOpacity,
    ScrollView, Modal, StatusBar,
   Alert, useWindowDimensions, PixelRatio, Animated, Platform, Linking, Switch,
-  KeyboardAvoidingView, ActivityIndicator, BackHandler, Keyboard, AppState, Pressable,
+  KeyboardAvoidingView, ActivityIndicator, BackHandler, Keyboard, AppState, Pressable, type LayoutChangeEvent,
 } from 'react-native';
 import TextInput from '../lib/DirTextInput';
 import { useAnimatedValue } from '../lib/useAnimatedValue';
+import { useFieldOnTop } from '../lib/useFieldOnTop';
 import { useNow } from '../lib/useNow';
 import { markHasBooked } from '../lib/firstBooking';
 import { firstNameOf } from '../lib/firstName';
@@ -147,7 +148,7 @@ import { busyUntilNow, compareCleaners, compareJobs, fixPlace, holdOff, holdReac
 import { useEntry } from '../lib/useEntry';
 import { isUrgentRequestLive, releasedByMe, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, hourOfTime, urgentEditContext, urgentPushPlan, urgentAlertedAfter, urgentAlertOutcome, urgentPushQuiet, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, israelNow, urgentExpiresAt, expiryOf, slotOf, urgentBackOut } from '../lib/urgentRequest';
 import { canRateNow, startsLater, startDateOf, clashesWith } from '../lib/bookingSlot';
-import { clashText, clashingRequests, clientHeldAround, urgentOnly, type HeldRequest } from '../lib/clientClash';
+import { clashText, clashingRequests, clientHeldAround, postComesOff, postOnly, PostStaysError, postSwapText, urgentOnly, type HeldRequest } from '../lib/clientClash';
 import { busyFieldsOf, busyWindowOf, occupiesCleanerTime, pendingSlotMissed, pendingSlotExpired, expiryUpdate, rejectionUpdate, isBoardJobOfferable, busySlotOf, heldRequests, declinedByCleaner } from '../lib/bookingActions';
 import { daysAround, diaryBusySlots, todayYmd, type DiaryEntry } from '../lib/workDiary';
 import { myBookingsAround } from '../lib/bookingsAround';
@@ -181,7 +182,7 @@ import { changeBooking } from '../lib/bookingChange';
 import { keepUnsent, dropUnsent } from '../lib/unsentBooking';
 import { markSent, ownSave } from '../lib/ownSave';
 import { within } from '../lib/within';
-import { splitAddressLine, joinAddressLine, addressGap, addressParts, addressWhole, postAddressGap, ADDRESS_GAP_TEXT, type AddressParts } from '../lib/addressLine';
+import { splitAddressLine, joinAddressLine, addressGap, addressParts, addressTidy, addressWhole, postAddressGap, ADDRESS_GAP_TEXT, type AddressParts } from '../lib/addressLine';
 import { shownPrice, withinMaxPrice, bookingRate } from '../lib/providerPrice';
 import { resolveRole } from '../lib/resolveRole';
 import { MAP_STYLE_LIGHT, MAP_STYLE_DARK } from '../lib/mapStyle';
@@ -211,6 +212,7 @@ import { closedAsDone, pendingExtension, bookingAmount, jobTotal, termsBeforeExt
 import { ExtensionAskSheet } from '../lib/JobExtensionUI';
 import { BTN, BTN_SM, priceChipBox } from '../lib/buttonStyles';
 import { hoursOver, saidNoShow, statusLabel } from '../lib/statusPill';
+import { unansweredPast } from '../lib/bookingTabs';
 import { StatePill } from '../lib/StatePill';
 import { threadNames } from '../lib/sendChatLine';
 import { topInset } from '../lib/topInset';
@@ -1756,8 +1758,8 @@ function Toast({ msg, visible, type = 'success' }: { msg: string; visible: boole
 // ─── Hourglass Animation ─────────────────────────────────────────────────────
 
 // ─── Address Autocomplete (OpenStreetMap Nominatim — חינמי, ללא מפתח) ─────────
-function AddressAutocomplete({ value, onChange, placeholder, onFocus, error }: {
-  value: string; onChange: (v: string) => void; placeholder?: string; onFocus?: () => void; error?: boolean;
+function AddressAutocomplete({ value, onChange, placeholder, onFocus, onBlur, onLayout, error }: {
+  value: string; onChange: (v: string) => void; placeholder?: string; onFocus?: () => void; onBlur?: () => void; onLayout?: (e: LayoutChangeEvent) => void; error?: boolean;
 }) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const C = useAppColors();
@@ -1799,7 +1801,7 @@ function AddressAutocomplete({ value, onChange, placeholder, onFocus, error }: {
   };
 
   return (
-    <View style={{ position: 'relative', zIndex: 999 }}>
+    <View style={{ position: 'relative', zIndex: 999 }} onLayout={onLayout}>
       <TextInput
         style={[s.input, { textAlign: 'right' }, error && { borderColor: '#DC2626', borderWidth: 1.5 }]}
         accessibilityLabel={trNow('addressLabel')}
@@ -1809,7 +1811,7 @@ function AddressAutocomplete({ value, onChange, placeholder, onFocus, error }: {
         onChangeText={handleChange}
         onFocus={onFocus}
         // An answer still on its way does not open the list again once she has left it.
-        onBlur={() => setTimeout(() => { askRef.current?.abort(); setSuggestions([]); setShowSugg(false); }, 200)}
+        onBlur={() => { onBlur?.(); setTimeout(() => { askRef.current?.abort(); setSuggestions([]); setShowSugg(false); }, 200); }}
       />
       {showSugg && suggestions.length > 0 && (
         <View style={acStyles.dropdown}>
@@ -1839,12 +1841,20 @@ function CalendarPicker({ visible, value, onChange, onClose, minDate }: {
   minDate?: Date;
 }) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
-  const { t, lang, isRTL } = useLanguage();
+  const { t, lang, isRTL, textScale } = useLanguage();
+  const { width: winW } = useWindowDimensions();
   const today = israelNow(); today.setHours(0,0,0,0);
   const firstDay0 = minDate ? new Date(minDate.getFullYear(), minDate.getMonth(), minDate.getDate()) : today;
   const firstOpen = firstDay0 > today ? firstDay0 : today;
   const [viewYear,  setViewYear]  = useState(value.getFullYear());
   const [viewMonth, setViewMonth] = useState(value.getMonth());
+  // On the month of the day in the form, each time it opens: it kept the one it was first
+  // drawn on, and on the first of the month every day in it had passed (31.12.2026).
+  const [wasOpen, setWasOpen] = useState(visible);
+  if (visible !== wasOpen) {
+    setWasOpen(visible);
+    if (visible) { setViewYear(value.getFullYear()); setViewMonth(value.getMonth()); }
+  }
 
   const prevMonth = () => {
     if (viewMonth === 0) { setViewMonth(11); setViewYear(y => y - 1); }
@@ -1867,6 +1877,15 @@ function CalendarPicker({ visible, value, onChange, onClose, minDate }: {
 
   const selY = value.getFullYear(), selM = value.getMonth(), selD = value.getDate();
 
+  // Larger text, or a narrow phone: the month over its two buttons. Between them it pushed
+  // "Suivant" out of the window (31.12.2026). The website's .mcal-head does the same.
+  const monthAbove = textScale * PixelRatio.getFontScale() > 1 || winW < 360;
+  const month = (
+    <T style={{ fontSize:17, fontWeight:'900', color:'#1E3A5F', textAlign: 'center', ...(monthAbove ? { width: '100%', marginBottom: 6 } : { flex: 1 }) }}>
+      {monthTitle(viewYear, viewMonth, lang)}
+    </T>
+  );
+
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={{ flex:1, backgroundColor:'rgba(0,0,0,0.45)', justifyContent:'center', alignItems:'center', padding:20 }}>
@@ -1875,13 +1894,12 @@ function CalendarPicker({ visible, value, onChange, onClose, minDate }: {
               shadowColor:'#000', shadowOpacity:0.2, shadowRadius:12, elevation:10 }}>
 
             {/* Header */}
-            <View style={{ flexDirection: 'row-reverse', alignItems:'center', justifyContent:'space-between', marginBottom:16 }}>
+            <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', alignItems:'center', justifyContent:'space-between', marginBottom:16 }}>
+              {monthAbove && month}
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yPrev')} onPress={prevMonth} style={{ padding:8 }}>
                 <T style={{ fontSize:14, color:'#2563EB', fontWeight:'800', textAlign: 'center' }}>{trNow('a11yPrev')}</T>
               </TouchableOpacity>
-              <T style={{ fontSize:17, fontWeight:'900', color:'#1E3A5F' }}>
-                {monthTitle(viewYear, viewMonth, lang)}
-              </T>
+              {!monthAbove && month}
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yNext')} onPress={nextMonth} style={{ padding:8 }}>
                 <T style={{ fontSize:14, color:'#2563EB', fontWeight:'800', textAlign: 'center' }}>{trNow('a11yNext')}</T>
               </TouchableOpacity>
@@ -2105,6 +2123,17 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   const rooms = formRooms(pickedRooms, remembered);
   // Not said: from the rooms, and not past midnight (lib/whenDatePick).
   const hours = pickedHours ?? datePickStart({ lo: hour, hi: hour }, formHours(undefined, again ? rooms : remembered, types)).n;
+  // The draft lives with the home screen, and its day and hour were those of the moment the
+  // app came up: left open overnight, the form opened on yesterday and could not be sent
+  // (31.12.2026). An hour that has passed as it opens, or a day that passes under it: the
+  // first slot, as a new form's. An edited job says so instead, and keeps its own.
+  const jobAt = new Date(date.getFullYear(), date.getMonth(), date.getDate(), Math.floor(hour), Math.round((hour % 1) * 60));
+  const [wasVisible, setWasVisible] = useState(false);
+  if (visible !== wasVisible) setWasVisible(visible);
+  if (visible && !ej && (wasVisible ? ymdOf(date) < ymdOf(israelNow()) : jobAt <= israelNow())) {
+    setDate(defaultSlot.d);
+    setHour(defaultSlot.h);
+  }
   // The card's choice, applied once per press of its send row — adjusted during
   // render, so the form never paints the draft's old day first.
   const [presetSeen, setPresetSeen] = useState(0);
@@ -2220,6 +2249,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   const svcKeys = [...new Set([...Object.keys(SERVICE_DESCRIPTIONS), ...types])];
   const cityYRef = useRef(0);
   const svcYRef = useRef(0);
+  const formKeys = useFieldOnTop(formScrollRef, visible);
 
   // עריכה: הכתובת המלאה וההערות נטענו לפני שהטופס נפתח (editJobId).
   // The same job again may lack an address, or whether it is a house: those are asked.
@@ -2438,7 +2468,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   // נשאר מוסתר מתחת לכפתור הקבוע. לעיר גוללים אליה, כי במסך קטן סוף הטופס רחוק
   // ממנה יותר מהמקום שנשאר מעל המקלדת.
   const revealNotes = () => { setTimeout(() => formScrollRef.current?.scrollToEnd({ animated: true }), 300); };
-  const revealCity = () => { setTimeout(() => formScrollRef.current?.scrollTo({ y: Math.max(0, cityYRef.current - 8), animated: true }), 300); };
+  const revealCity = () => formKeys.show(() => cityYRef.current);
 
   const fieldLabel = { fontSize: 13, fontWeight: '700', color: C.textDark, textAlign: 'right' } as const;
 
@@ -2675,7 +2705,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
 
         {/* הכפתור קבוע בתחתית, ומה שחסר נאמר לידו. באייפון SafeAreaView כבר מרחיק
             אותו מהקצה; באנדרואיד הוא View רגיל, והכפתור היה נופל תחת סרגל הניווט. */}
-        <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: (Platform.OS === 'ios' ? 0 : insets.bottom) + 12, gap: 8, backgroundColor: C.bluePale, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
+        <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: (Platform.OS === 'ios' || formKeys.up ? 0 : insets.bottom) + 12, gap: 8, backgroundColor: C.bluePale, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
           {isPastJob ? (
             <T style={{ color: '#991B1B', fontSize: 13, fontWeight: '800', textAlign: 'center' }}>
               {(t as any).pastTimeError ?? 'לא ניתן לפרסם לתאריך/שעה שכבר עברו'}
@@ -2684,8 +2714,9 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
             <T style={{ color: '#B45309', fontSize: 13, fontWeight: '800', textAlign: 'center' }}>{missing}</T>
           )}
           {/* What it comes to, as the urgent form says it: an hour's price and the hours
-              were chosen apart, and the sum was nowhere (24.12.2026). */}
-          {budget > 0 && (
+              were chosen apart, and the sum was nowhere (24.12.2026). Not while he writes: the
+              room is the form's, for the field and what is suggested under it. */}
+          {budget > 0 && !formKeys.up && (
             <View style={{ backgroundColor: C.blueLight, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8, flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
               <T style={{ fontSize: 14, color: '#0C447C' }}>{t.estimatedTotal}</T>
               <T style={{ fontSize: 20, fontWeight: '900', color: C.blue }}>
@@ -2979,7 +3010,8 @@ const fieldsOf = (a: OrderAddress): AddressParts => {
   if (!a.city) { const p = rowParts(a, CITY_COORDS); return p.street ? p : { ...p, isPrivate: false }; }
   const line = a.street || a.address || '';
   const town = a.city === line && townNamed(line) ? line : '';
-  return { street: town ? '' : line, city: a.city, floor: a.floor || '', apt: a.apt || '', isPrivate: !town && a.isPrivate };
+  // One typed as a line keeps the floor and the flat in its street, with the town in its own field.
+  return addressTidy({ street: town ? '' : line, city: a.city, floor: a.floor || '', apt: a.apt || '', isPrivate: !town && a.isPrivate });
 };
 
 function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData, presetSlot, addresses }: any) {
@@ -2989,6 +3021,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const bookingScrollRef = useRef<ScrollView>(null);
+  const addrFieldYRef = useRef(0);
+  const bookingKeys = useFieldOnTop(bookingScrollRef, !!visible);
   // The photo isn't on the cleaner document any more — see lib/useAvatar.
   const avatarUri = useAvatar(cleaner?.uid || cleaner?.id, cleaner);
   const [payment,        setPayment]        = useState('cash');
@@ -3025,6 +3059,14 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const addrShort = saidShort ?? opensShort;
   const [saidEdit,       setAddrEditMode]   = useState<boolean | undefined>(undefined); // false = הצג סיכום כתובת ראשית; true = עריכה/בחירה
   const addrEditMode = saidEdit ?? (!!typedAddr || opensShort || !(opens.street || opens.city));
+  // The line is left: the floor and the flat written in it go to their own fields. They
+  // stood empty under it, and what was filled in there was sent a second time (31.12.2026).
+  const settleAddr = () => {
+    const now = typedAddr ?? opens, tidy = addressTidy(now);
+    if (tidy === now) return;
+    setAddrLine(null);
+    setTypedAddr(tidy);
+  };
   const resetAddress = () => {
     setTypedAddr(undefined); setSelectedAddrId(undefined); setAddrLine(null); setAddrShort(undefined); setAddrEditMode(undefined);
   };
@@ -3107,6 +3149,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const [bookingDate,   setBookingDate]   = useState<Date>(() => israelNow());
   const [showDatePicker,setShowDatePicker]= useState(false);
   const [startHour,     setStartHour]     = useState(9);
+  // The hour he chose himself, or came with: kept on another day too, while she is free at it.
+  const [saidHour,      setSaidHour]      = useState<number | null>(null);
   const [recurring,     setRecurring]     = useState<'once' | 'weekly' | 'monthly'>('once');
   // Something is chosen from the start (9.12.2026): nothing was, and "choose a service" came
   // up only after the whole form was filled and sent. The kinds he sent last, those she
@@ -3268,8 +3312,9 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   //     to her next working day that has a free hour — late in the evening
   //     too, which used to jump to "tomorrow" even when tomorrow was her day
   //     off. A day the client picked herself never moves.
-  //   • Each new day (or cleaner): the first free hour; of a repeat, that booking's own
-  //     hour while she is free at it (30.12.2026, lib/orderMemory repeatStart).
+  //   • Each new day (or cleaner): the hour he chose, while she is free at it for all of the
+  //     cleaning (31.12.2026: another day threw it away); of a repeat, that booking's own
+  //     (30.12.2026, lib/orderMemory repeatStart); else the first free hour.
   //   • Her busy hours arrived after the clock was already showing, or the
   //     job's length changed: the hour on the clock stays if it is still free
   //     — the client may have chosen it meanwhile, and on a slow connection it
@@ -3278,6 +3323,10 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   //     in, to the nearest free one when the length changed (as the website).
   //   • Otherwise an hour the range no longer holds is pulled back into it.
   const [advancedFor, setAdvancedFor] = useState('');
+  // A day that has passed is no day to book: this form lives with the home screen, and in an
+  // app left open overnight it opened on yesterday, and "book" was refused (31.12.2026).
+  // Today then, or her next free day, as in any opening.
+  if (!saving && !bookedDetails && ymd(bookingDate) < ymd(israelNow())) { setBookingDate(israelNow()); setAdvancedFor(''); }
   if (cleanerKey && cleanerSlots !== null && advancedFor !== cleanerKey) {
     setAdvancedFor(cleanerKey);
     if (isToday && (!bookWindow || bookWindow.allBusy)) {
@@ -3299,7 +3348,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     setSuggestedFor(suggestKey);
     setSuggestedWithSlots(slotsIn);
     setCheckedLen(hours);
-    if (bookWindow) setStartHour(repeatStart(prebookData?.startTime, bookWindow, busyWindowsOn(cleanerSlots ?? [], ymd(bookingDate)), hours) ?? bookWindow.first);
+    const freeThen = (at: unknown) => repeatStart(at, bookWindow, busyWindowsOn(cleanerSlots ?? [], ymd(bookingDate)), hours);
+    if (bookWindow) setStartHour(freeThen(saidHour === null ? '' : `${Math.floor(saidHour)}:${saidHour % 1 ? '30' : '00'}`) ?? freeThen(prebookData?.startTime) ?? bookWindow.first);
   } else if (checkedLen !== hours || (slotsIn && !suggestedWithSlots)) {
     const lenChanged = checkedLen !== hours;
     setCheckedLen(hours);
@@ -3357,7 +3407,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     setPickedHours(presetSlot.exact ? fit : undefined);
     setSlotLen(presetSlot.exact ? null : len);
     setCheckedLen(fit);
-    setStartHour(presetSlot.exact ? Math.round(Number(presetSlot.s) / 30) / 2 : Math.floor(Number(presetSlot.s) / 60));
+    const from = presetSlot.exact ? Math.round(Number(presetSlot.s) / 30) / 2 : Math.floor(Number(presetSlot.s) / 60);
+    setStartHour(from); setSaidHour(from);
   }
   // Taken by someone else since the card was drawn: said, rather than the hour
   // quietly moving to another one.
@@ -3365,7 +3416,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     && busyWindowsOn(cleanerSlots, String(presetSlot.date)).some((b: { s: number; e: number }) => b.s < Number(presetSlot.e ?? presetSlot.s + 60) && Number(presetSlot.s) < b.e);
   // Every way the form closes: the next opening reads her busy hours afresh
   // and suggests from scratch.
-  const resetClock = () => { setSlotsOf(null); setSuggestedFor(''); setAdvancedFor(''); setPresetFor(''); setSlotLen(null); };
+  const resetClock = () => { setSlotsOf(null); setSaidHour(null); setSuggestedFor(''); setAdvancedFor(''); setPresetFor(''); setSlotLen(null); };
   const [pendingBookingId, setPendingBookingId] = useState<string | null>(null);
   const [cancellingBooking, setCancellingBooking] = useState(false);
   const unsubBookingRef = useRef<(() => void) | null>(null);
@@ -3402,6 +3453,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     if (blockWith(cleaner.id) !== 'none') return Alert.alert('', trNow('bookBlockedPair'));
     // אותה בדיקה לכתובת שנערכה ולכתובת שמורה (lib/addressLine addressGap): רחוב,
     // מספר, עיר, ובבניין גם קומה ודירה. שמורה שחסר בה פרט נפתחת לעריכה, עם הסבר.
+    // As the line says it, sent with the field still open.
+    const { street: addrStreet, city: addrCity, floor: addrFloor, apt: addrApt, isPrivate: addrPrivate } = addressTidy(typedAddr ?? opens);
     const gap = addressGap({ street: addrStreet, city: addrCity, floor: addrFloor, apt: addrApt, isPrivate: addrPrivate }, CITY_COORDS);
     if (gap) {
       if (!addrEditMode && (addrStreet.trim() || addrCity.trim())) setAddrShort(true);
@@ -3472,6 +3525,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
 
     // The urgent requests this booking takes the place of (asked below).
     let insteadOf: string[] = [];
+    let insteadOfPost = '';   // …and the job on the board
 
     // כל הוולידציות הסינכרוניות עברו — נעל מיד (לפני הבדיקות האסינכרוניות)
     // כדי שלחיצה כפולה מהירה לא תיצור שתי הזמנות
@@ -3487,14 +3541,25 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       const pad = (n: number) => String(n).padStart(2, '0');
       const myStart = `${pad(selectedDateTime.getHours())}:${pad(selectedDateTime.getMinutes())}`;
       const clash = await clashingRequests(auth.currentUser?.uid || '', localDateStr, myStart, hours);
-      if (clash.length && !urgentOnly(clash)) {
+      const post = postOnly(clash);
+      if (clash.length && !post && !urgentOnly(clash)) {
         bookingLock.current = false;
         return Alert.alert('' + t.overlapTitle, clashText(clash));
+      }
+      // Or his own job on the board, which nobody has taken: the server tells him to choose
+      // a provider from the list, and here he was refused because of it (31.12.2026).
+      if (post) {
+        const yes = await new Promise<boolean>(answer => Alert.alert('', postSwapText(clash, cleaner.name), [
+          { text: t.closeBtn, style: 'cancel', onPress: () => answer(false) },
+          { text: trNow('postSwapBtn'), onPress: () => answer(true) },
+        ], { cancelable: true, onDismiss: () => answer(false) }));
+        if (!yes) { bookingLock.current = false; return; }
+        insteadOfPost = clash[0].id;
       }
       // Only his own urgent request, which nobody has taken: choosing a provider
       // himself is the way out it was told to offer, so this booking takes its
       // place (24.12.2026). It stays out until this one is about to be sent.
-      if (clash.length) {
+      if (clash.length && !post) {
         const yes = await new Promise<boolean>(answer => Alert.alert('', trNow('urgentSwapAsk', { name: cleaner.name }), [
           { text: t.cancel, style: 'cancel', onPress: () => answer(false) },
           { text: t.confirmBtnText, onPress: () => answer(true) },
@@ -3588,8 +3653,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       // Until it is there: closed before that, the client is told at the next opening.
       unsentId = bookingRef.id;
       await keepUnsent({ uid: clientUid, path: 'bookings', id: unsentId, name: String(cleaner.name || ''), date: localDateStr, time: startTimeStr });
-      if (insteadOf.length) {
-        // The request off and the booking made, both or neither, as on the website: a
+      if (insteadOf.length || insteadOfPost) {
+        // The request (or his job on the board) off and the booking made, both or neither, as on the website: a
         // booking that was refused left the client with neither (24.12.2026). A
         // transaction does not wait in the phone for a connection as a batch does, so
         // it is tried again until there is an answer, and the form stays shut till then.
@@ -3599,8 +3664,12 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
             await runTransaction(db, async (tx) => {
               const reqs = await Promise.all(insteadOf.map(id => tx.get(doc(db, 'urgentRequests', id)).catch(goneIfRefused)));
               if (reqs.some(r => r?.data()?.status === 'taken')) throw new Error('URGENT_TAKEN');
+              const post = insteadOfPost ? await tx.get(doc(db, 'bookings', insteadOfPost)).catch(goneIfRefused) : undefined;
+              const postOff = !!post && postComesOff(post.data());
               if (went && (await tx.get(bookingRef).catch(goneIfRefused))?.exists()) return;   // saved, and its answer lost
               for (const r of reqs) if (r?.data()?.status === 'open') tx.update(r.ref, { status: 'cancelled' });
+              // As he takes it down himself (removeOwnOpenJob).
+              if (post && postOff) tx.update(post.ref, { status: 'cancelled', cancelledBy: 'client', cancelledAt: new Date().toISOString() });
               tx.set(bookingRef, booking);
               tx.set(detailsRef, details);
               went = true;
@@ -3697,6 +3766,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       }
       // His urgent request was taken a moment before: that is the cleaning he has.
       if (err?.message === 'URGENT_TAKEN') { Alert.alert('', trNow('urgentCancelTakenMsg')); return; }
+      // Or his job on the board was: nothing was called off and nothing sent.
+      if (err instanceof PostStaysError) { Alert.alert('', trNow(err.text)); return; }
       Alert.alert(why ? '' : t.error, why ? trNow(why) : t.bookingCreateError ?? 'שגיאה ביצירת ההזמנה — נסה שוב');
     }
   };
@@ -4139,7 +4210,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               </View>
               <View style={{ flex: 1, gap: 6 }}>
                 <T style={s.fieldLabel}>{t.timeLabel}</T>
-                <TimeWheelPicker compact accent={C.blue} value={startHour} onChange={setStartHour} minHour={clockMin} maxHour={clockMax} />
+                <TimeWheelPicker compact accent={C.blue} value={startHour} onChange={(h) => { setStartHour(h); setSaidHour(h); }} minHour={clockMin} maxHour={clockMax} />
               </View>
             </View>
             <CalendarPicker
@@ -4217,11 +4288,11 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               const start = `${pad(Math.floor(startHour))}:${startHour % 1 ? '30' : '00'}`;
               const clash = clashesWith({ date: pickedDay, startTime: start, hours }, myDay.held);
               if (!clash.length) return null;
-              // His urgent request alone does not stop him: this booking takes its place.
-              const swap = urgentOnly(clash);
+              // His urgent request alone does not stop him, nor one job of his on the board: this booking takes its place.
+              const post = postOnly(clash), swap = post || urgentOnly(clash);
               return (
                 <T style={{ fontSize: 12.5, color: swap ? '#92400E' : '#DC2626', fontWeight: '700', textAlign: 'right', marginTop: 6 }}>
-                  {swap ? trNow('urgentSwapAsk', { name: cleaner?.name }) : clashText(clash)}
+                  {post ? postSwapText(clash, cleaner?.name ?? '') : swap ? trNow('urgentSwapAsk', { name: cleaner?.name }) : clashText(clash)}
                 </T>
               );
             })()}
@@ -4277,7 +4348,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
             )}
 
             {/* שדות כתובת מובנים */}
-            <View style={{ gap: 8 }}>
+            <View style={{ gap: 8 }} onLayout={e => { addrFieldYRef.current = e.nativeEvent.layout.y; }}>
               {/* Street, number and town in one line with suggestions, as the
                   urgent form takes it (lib/addressLine). There were two fields
                   here, town and street; the two forms asked differently for
@@ -4289,6 +4360,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                   const parts = splitAddressLine(v, CITY_COORDS);
                   changeAddr(parts); setSelectedAddrId('');
                 }}
+                onBlur={settleAddr}
+                onFocus={() => bookingKeys.show(() => addrFieldYRef.current)}
                 placeholder={t.addressPlaceholder}
               />
               {/* סוג דיור */}
@@ -5045,13 +5118,19 @@ function QuickRebookModal({ visible, onClose, myBookings, bookingsState, allClea
                 </T>
               </View>
               {pastBookings.map((b: any) => {
+                // As the history says it: a request nobody answered in time is not waiting (31.12.2026).
+                const unanswered = unansweredPast(b, now);
                 return (
                   <View key={b.id} style={{ backgroundColor: C.white, borderRadius: 18, padding: 16, borderWidth: 1.5, borderColor: C.blueBorder, gap: 10, elevation: 2, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 6 }}>
                     {/* שורת כותרת + סטטוס + כפתור הסרה מהרשימה */}
+                    {/* The pill and the button go to a line of their own when the name has no room beside
+                        them: at large text it was broken inside the word (31.12.2026). No flexShrink on
+                        it: the only child of a row that both grows and shrinks counts as having no width
+                        of its own, and the row never wraps. */}
                     <View style={{ flexDirection: row, flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                      <T style={{ fontSize: 16, fontWeight: '900', color: C.textDark, flexGrow: 1, flexShrink: 1, flexBasis: 100, textAlign: align }}>{b.cleanerName || t.cleanerLabel}</T>
-                      <View style={{ flexDirection: row, alignItems: 'center', gap: 8 }}>
-                        <StatePill status={saidNoShow(b) ? 'noshow' : b.status} words={saidNoShow(b) ? settleWords(trLang()).didNotHappen : hoursOver(b, now) ? settleWords(trLang()).over : statusLabel(b.status, t)} said={hoursOver(b, now)} />
+                      <T style={{ fontSize: 16, fontWeight: '900', color: C.textDark, flexGrow: 1, maxWidth: '100%', textAlign: align }}>{b.cleanerName || t.cleanerLabel}</T>
+                      <View style={{ flexDirection: row, flexWrap: 'wrap', maxWidth: '100%', alignItems: 'center', gap: 8 }}>
+                        <StatePill status={saidNoShow(b) ? 'noshow' : unanswered ? 'expired' : b.status} words={saidNoShow(b) ? settleWords(trLang()).didNotHappen : unanswered ? trNow('reqExpired') : hoursOver(b, now) ? settleWords(trLang()).over : statusLabel(b.status, t)} said={unanswered || hoursOver(b, now)} />
                         {/* "Remove from the list", in the ordinary colours: in red it said "delete" about
                             a cleaning still ahead, which stayed booked (24.12.2026). */}
                         <TouchableOpacity
@@ -6219,6 +6298,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const [urgentServiceDropOpen, setUrgentServiceDropOpen] = useState(false);
   const [urgentTried, setUrgentTried] = useState(false);   // נלחץ "שלח" על טופס חסר
   const urgentAddrYRef = useRef(0);
+  const urgentFieldYRef = useRef(0);   // the address field, in its own part of the form
+  const urgentKeys = useFieldOnTop(urgentScrollRef, urgentOpen);
   const urgentNotesYRef = useRef(0);
   // His saved addresses, for the three forms: the one he ordered to last, then the primary.
   const orderAddresses = useOrderAddresses(urgentOpen || postJobOpen || !!booking, !visitor && myRole === 'client');
@@ -10423,7 +10504,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         </OpenCard.Provider>
         </>)}
       </View>
-      {visitor && <LangFab />}
+      {/* Not over the "when" card once a day is chosen: at large text it stood on the line under it
+          that says nobody is rung at night (31.12.2026). The menu has the language too. */}
+      {visitor && !whenOn && <LangFab />}
 
       {/* פרסום עבודה פתוחה (לקוח) */}
       {/* Keyed: switching between editing a job and posting a new one starts
@@ -11334,7 +11417,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                     </View>
                   )}
                   <AddressAutocomplete value={urgentAddress} onChange={setUrgentAddress} placeholder={t.addressPlaceholder}
-                    onFocus={() => setTimeout(() => urgentScrollRef.current?.scrollTo({ y: Math.max(0, urgentAddrYRef.current - 8), animated: true }), 300)}
+                    onLayout={e => { urgentFieldYRef.current = e.nativeEvent.layout.y; }}
+                    onFocus={() => urgentKeys.show(() => urgentAddrYRef.current + urgentFieldYRef.current)}
                     error={urgentTried && !urgentAddrOk}
                   />
                   <T style={{ fontSize: 12, lineHeight: 17, color: C.textSub, textAlign: 'right' }}>{(t as any).addressPrivateNote}</T>
@@ -11388,14 +11472,17 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           {/* הכפתור קבוע בתחתית, ומה שחסר נאמר לידו. באייפון SafeAreaView כבר מרחיק
               אותו מהקצה; באנדרואיד הוא View רגיל. */}
           {(!urgentWaiting || urgentEditing) && urgentFoundName === '' && (
-            <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: (Platform.OS === 'ios' ? 0 : insets.bottom) + 12, gap: 8, backgroundColor: C.bluePale, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
+            <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: (Platform.OS === 'ios' || urgentKeys.up ? 0 : insets.bottom) + 12, gap: 8, backgroundColor: C.bluePale, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
               {urgentTried && !!urgentMissing && (
                 <T style={{ color: '#B45309', fontSize: 13, fontWeight: '800', textAlign: 'center' }}>{urgentMissing}</T>
               )}
+              {/* While he writes, the button alone: the rest is the form's, for the field and what is suggested under it. */}
+              {!urgentKeys.up && (
               <View style={{ backgroundColor: '#EDE9FE', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 7, flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
                 <T style={{ fontSize: 13, color: '#5B21B6' }}>{t.estimatedTotal}</T>
                 <T style={{ fontSize: 17, fontWeight: '900', color: '#7C3AED' }}>₪{jobTotal(urgentMaxPrice, urgentHours)}</T>
               </View>
+              )}
               <TouchableOpacity
                 style={{ ...BTN, backgroundColor: (urgentSending || urgentPhotoBusy) ? '#94A3B8' : '#7C3AED', elevation: 4, shadowColor: '#7C3AED', shadowOpacity: 0.4, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } }}
                 onPress={pressSendUrgent}

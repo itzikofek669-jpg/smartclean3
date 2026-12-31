@@ -24,7 +24,7 @@ import { CITY_COORDS, countWords, limitWords, stripEmoji } from '../.tsbuild/job
 import { daysAround } from '../.tsbuild/workDiary.mjs';
 import translations from '../.tsbuild/translations.mjs';
 import { cut, miniReact } from './miniReact.mjs';
-import { clashLib, compileTsx, elements, fits, h, loadLib, windowParts } from './drawn.mjs';
+import { clashLib, compileTsx, elements, fits, h, keyboard, loadLib, windowParts } from './drawn.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const home = read('app/home.tsx');
@@ -111,7 +111,7 @@ async function screen(docs, { looks = '[]', on, last = { ...LAST }, answer = nul
   const S = on ?? server({ 'users/c': { name: 'אבי' }, 'users/p1': { role: 'cleaner' }, 'users/p2': { role: 'cleaner' }, 'users/p3': { role: 'cleaner' }, ...docs });
   const R = miniReact();
   const log = { said: [], toasts: [], rung: [], errors: [], kept: [] };
-  const back = { current: null }, preset = { current: null };
+  const back = { current: null }, preset = { current: null }, keys = keyboard(R.hooks);
   const nothing = () => {};
   const src = `
     ${cut(home, 'async function removeUrgentRequest(', '\n  return replaceUrgentRequest(edit, form, request, details, onOut);\n}\n', 'the guard and the saves')}
@@ -129,7 +129,7 @@ async function screen(docs, { looks = '[]', on, last = { ...LAST }, answer = nul
     return Home;`;
   const tags = ['AppWindow', 'View', 'HeaderButton', 'T', 'WindowKeys', 'ScrollView', 'TouchableOpacity', 'RoomsRow', 'TimeWheelPicker', 'HoursWheelPicker', 'AddressAutocomplete', 'JobPhotosField', 'JobPhotosNote', 'TextInput', 'ActivityIndicator'];
   const env = {
-    h, ...Object.fromEntries(tags.map((x) => [x, x])), ...R.hooks, useFocusEffect: (cb) => R.hooks.useEffect(cb, [cb]), React: { useMemo: (f) => f() },
+    h, ...Object.fromEntries(tags.map((x) => [x, x])), ...R.hooks, useFieldOnTop: keys.useFieldOnTop, useFocusEffect: (cb) => R.hooks.useEffect(cb, [cb]), React: { useMemo: (f) => f() },
     ...S.api, ...await clashLib(S.api, (w) => log.errors.push(w)), ...urgentRequest, ...rooms, urgentPushQuiet: () => false, nightFormKey: (_slot, _now, rung) => { log.wasRung = rung; return null; }, nightWaitKey: () => null, nightSentKey: () => 'urgentAlertQuietHours', hhOf: String, ...ownSaveLib(looks), withSlowNotice, within, SAVE_WAIT_MS: WAIT, notSavedText: statusChange.notSavedText,
     db: {}, auth: { currentUser: { uid: 'c' } }, urgentDetailsRef: (id) => S.api.doc({}, 'urgentRequests', id, 'private', 'details'),
     daysAround, jobTotal, firstNameOf, ymdOf: ymd, cityFromAddress, CITY_COORDS, countWords, limitWords, stripEmoji,
@@ -154,7 +154,7 @@ async function screen(docs, { looks = '[]', on, last = { ...LAST }, answer = nul
   const all = () => [...elements(now.window)];
   const words = (n) => (Array.isArray(n) ? n.map(words).join('') : n && typeof n === 'object' ? words(n.props.children) : n === null || n === undefined || typeof n === 'boolean' ? '' : String(n));
   const rig = {
-    S, log, env, back, last, preset,
+    S, log, env, back, last, preset, keys,
     /** Every answer on its way has come, and the screen is drawn. */
     async settle() { for (let n = 0; n < 200; n++) { await null; if (R.dirty) now = R.flush(Home); } return rig; },
     /** The same, with the short waits over. */
@@ -858,6 +858,41 @@ test('open over midnight: "tomorrow" stays the day that was picked, "today" is t
   await rig.hour(12);
   await rig.press(SEND);
   assert.deepEqual([rig.log.said.length, saved(rig), rig.shows], [1, ['today 2027-01-06 12:00'], 'home']);
+  rig.leave();
+});
+
+test('an app left open overnight: the urgent form opens on the new day, and its hour is ahead', async (t) => {
+  const at = clock(t);
+  at(5, 12, 0);
+  const rig = await screen({});
+  at(6, 8, 5);
+  await rig.open();
+  assert.deepEqual([days(rig), rig.form[0]], [['today', true], 9]);
+  await rig.pick('AddressAutocomplete', 'onChange', ADDRESS);
+  await rig.press(SEND);
+  assert.deepEqual(saved(rig), ['today 2027-01-06 09:00']);
+  rig.leave();
+});
+
+test('the address of an urgent request: with saved ones over it, the field itself goes to the top, and the foot keeps to its button', async () => {
+  const rig = await screen({});
+  await rig.open();
+  const went = [];
+  rig.env.urgentScrollRef.current = { scrollTo: ({ y }) => went.push(y) };
+  const field = () => rig.all().find((e) => e.type === 'AddressAutocomplete').props;
+  const section = rig.all().filter((e) => e.type === 'View' && e.props.onLayout && [...elements(e)].some((x) => x.type === 'AddressAutocomplete')).at(-1);
+  // As on a phone 360 wide: three saved addresses, each a line of its own, stand between the title and the field.
+  section.props.onLayout({ nativeEvent: { layout: { y: 640 } } });
+  field().onLayout({ nativeEvent: { layout: { y: 175 } } });
+  const total = () => rig.all().some((e) => e.type === 'T' && e.props.children === he.estimatedTotal);
+  assert.ok(total());
+  field().onFocus();
+  rig.keys.comes(); await rig.settle();
+  assert.ok(!total() && rig.all().some((e) => e.type === 'T' && e.props.children === SEND), 'the button alone');
+  await soon(350);
+  assert.deepEqual(went, [807, 807]);
+  rig.keys.goes(); await rig.settle();
+  assert.ok(total());
   rig.leave();
 });
 

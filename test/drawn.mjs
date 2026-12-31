@@ -71,6 +71,15 @@ export const wordsOf = (node) => {
   return typeof node === 'object' ? wordsOf(node.props.children) : String(node);
 };
 
+/** The keyboard of a phone, under the real lib/useFieldOnTop on a screen's `hooks`: it comes and goes when the test says. */
+export function keyboard(hooks) {
+  const on = { keyboardDidShow: new Set(), keyboardDidHide: new Set() };
+  let up = false;
+  const turn = (to) => { up = to; for (const f of [...on[to ? 'keyboardDidShow' : 'keyboardDidHide']]) f(); };
+  const Keyboard = { isVisible: () => up, addListener: (e, f) => { on[e].add(f); return { remove: () => on[e].delete(f) }; } };
+  return { ...loadLib('lib/useFieldOnTop.ts', { react: hooks, 'react-native': { Keyboard } }), comes: () => turn(true), goes: () => turn(false) };
+}
+
 /**
  * One window on screen. `make(hooks)`: its component, loaded on these hooks.
  * `rig.set(props)` draws it again with new props; `rig.gone` once `leave`d.

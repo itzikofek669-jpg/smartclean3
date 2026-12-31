@@ -8201,6 +8201,9 @@ const NOT_SENT_TEXT: Record<string, Record<string, string>> = {
   he: {
     msgNotSent: "ההודעה לא נשלחה. אפשר לנסות שוב.",
     urgentSwapAsk: "הבקשה הדחופה תבוטל והניקיון יוזמן אצל {name}.",
+    postSwapAsk: "יש לך מודעה בלוח לשעות האלה: {when}. אפשר לבטל אותה ולהזמין את {name}, לערוך אותה או לבחור שעה אחרת.",
+    postSwapBtn: "לבטל את המודעה ולהזמין",
+    postSwapTaken: "נותן שירות כבר לקח את העבודה מהלוח. היא לא בוטלה, וההזמנה הזאת לא נשלחה.",
     bookStillSending: "ההזמנה הקודמת עדיין נשלחת. אפשר לנסות שוב בעוד רגע.",
     bookNeverSent: "ההזמנה אצל {name} לתאריך {date} בשעה {time} לא נשלחה. אפשר להזמין שוב.",
     postNeverSent: "הפרסום לתאריך {date} בשעה {time} לא נשלח. אפשר לפרסם שוב.",
@@ -8211,6 +8214,9 @@ const NOT_SENT_TEXT: Record<string, Record<string, string>> = {
   en: {
     msgNotSent: "The message was not sent. You can try again.",
     urgentSwapAsk: "The urgent request will be cancelled and the cleaning will be booked with {name}.",
+    postSwapAsk: "You have a listing on the board for these hours: {when}. You can cancel it and book {name}, edit it, or choose another time.",
+    postSwapBtn: "Cancel the listing and book",
+    postSwapTaken: "A service provider has already taken the job from the board. It was not cancelled, and this booking was not sent.",
     bookStillSending: "The previous booking is still being sent. You can try again in a moment.",
     bookNeverSent: "The booking with {name} for {date} at {time} was not sent. You can book again.",
     postNeverSent: "The job for {date} at {time} was not posted. You can post it again.",
@@ -8221,6 +8227,9 @@ const NOT_SENT_TEXT: Record<string, Record<string, string>> = {
   ru: {
     msgNotSent: "Сообщение не отправлено. Можно попробовать ещё раз.",
     urgentSwapAsk: "Срочный запрос будет отменён, и уборка будет заказана у исполнителя {name}.",
+    postSwapAsk: "На эти часы у вас есть объявление на доске: {when}. Можно отменить его и заказать уборку у исполнителя {name}, изменить его или выбрать другое время.",
+    postSwapBtn: "Отменить объявление и заказать",
+    postSwapTaken: "Исполнитель уже взял заказ с доски. Он не отменён, а этот заказ не отправлен.",
     bookStillSending: "Предыдущий заказ ещё отправляется. Попробуйте ещё раз через минуту.",
     bookNeverSent: "Заказ у исполнителя {name} на {date} в {time} не был отправлен. Можно заказать ещё раз.",
     postNeverSent: "Объявление на {date} в {time} не было опубликовано. Можно опубликовать ещё раз.",
@@ -8231,6 +8240,9 @@ const NOT_SENT_TEXT: Record<string, Record<string, string>> = {
   ar: {
     msgNotSent: "لم تُرسل الرسالة. يمكنك المحاولة مرة أخرى.",
     urgentSwapAsk: "سيُلغى الطلب العاجل وسيُحجز التنظيف لدى {name}.",
+    postSwapAsk: "لديك إعلان على اللوحة لهذه الساعات: {when}. يمكن إلغاؤه والحجز لدى {name}، أو تعديله، أو اختيار ساعة أخرى.",
+    postSwapBtn: "إلغاء الإعلان والحجز",
+    postSwapTaken: "لقد أخذ مقدم خدمة العمل من اللوحة بالفعل. لم يُلغَ، ولم يُرسل هذا الحجز.",
     bookStillSending: "ما زال الحجز السابق قيد الإرسال. يمكنك المحاولة مرة أخرى بعد لحظة.",
     bookNeverSent: "لم يُرسل الحجز لدى {name} ليوم {date} الساعة {time}. يمكنك الحجز مرة أخرى.",
     postNeverSent: "لم يُنشر الطلب ليوم {date} الساعة {time}. يمكنك نشره مرة أخرى.",
@@ -8241,6 +8253,9 @@ const NOT_SENT_TEXT: Record<string, Record<string, string>> = {
   fr: {
     msgNotSent: "Le message n’a pas été envoyé. Vous pouvez réessayer.",
     urgentSwapAsk: "La demande urgente sera annulée et le ménage sera réservé auprès de {name}.",
+    postSwapAsk: "Vous avez une annonce au tableau pour ces heures : {when}. Vous pouvez l’annuler et réserver auprès de {name}, la modifier ou choisir une autre heure.",
+    postSwapBtn: "Annuler l’annonce et réserver",
+    postSwapTaken: "Un prestataire a déjà pris la mission du tableau. Elle n’a pas été annulée, et cette réservation n’a pas été envoyée.",
     bookStillSending: "La réservation précédente est encore en cours d’envoi. Réessayez dans un instant.",
     bookNeverSent: "La réservation auprès de {name} pour le {date} à {time} n’a pas été envoyée. Vous pouvez réserver de nouveau.",
     postNeverSent: "L’annonce pour le {date} à {time} n’a pas été publiée. Vous pouvez la publier de nouveau.",
@@ -8251,6 +8266,9 @@ const NOT_SENT_TEXT: Record<string, Record<string, string>> = {
   hi: {
     msgNotSent: "संदेश नहीं भेजा गया। आप फिर कोशिश कर सकते हैं।",
     urgentSwapAsk: "तत्काल अनुरोध रद्द हो जाएगा और सफ़ाई {name} के साथ बुक होगी।",
+    postSwapAsk: "इन घंटों के लिए बोर्ड पर आपका विज्ञापन है: {when}। उसे रद्द करके {name} के साथ बुक किया जा सकता है, उसे बदला जा सकता है या दूसरा समय चुना जा सकता है।",
+    postSwapBtn: "विज्ञापन रद्द करके बुक करें",
+    postSwapTaken: "एक सेवा प्रदाता बोर्ड से यह काम पहले ही ले चुका है। वह रद्द नहीं हुआ, और यह बुकिंग नहीं भेजी गई।",
     bookStillSending: "पिछली बुकिंग अभी भेजी जा रही है। थोड़ी देर में फिर कोशिश करें।",
     bookNeverSent: "{name} के साथ {date} को {time} बजे की बुकिंग नहीं भेजी गई। आप फिर से बुक कर सकते हैं।",
     postNeverSent: "{date} को {time} बजे का काम पोस्ट नहीं हुआ। आप फिर से पोस्ट कर सकते हैं।",
@@ -8261,6 +8279,9 @@ const NOT_SENT_TEXT: Record<string, Record<string, string>> = {
   uk: {
     msgNotSent: "Повідомлення не надіслано. Можна спробувати ще раз.",
     urgentSwapAsk: "Терміновий запит буде скасовано, а прибирання замовлено у виконавця {name}.",
+    postSwapAsk: "На ці години у вас є оголошення на дошці: {when}. Можна скасувати його й замовити прибирання у виконавця {name}, змінити його або обрати інший час.",
+    postSwapBtn: "Скасувати оголошення й замовити",
+    postSwapTaken: "Виконавець уже взяв роботу з дошки. Її не скасовано, а це замовлення не надіслано.",
     bookStillSending: "Попереднє замовлення ще надсилається. Спробуйте ще раз за хвилину.",
     bookNeverSent: "Замовлення у виконавця {name} на {date} о {time} не надіслано. Можна замовити ще раз.",
     postNeverSent: "Оголошення на {date} о {time} не опубліковано. Можна опублікувати ще раз.",

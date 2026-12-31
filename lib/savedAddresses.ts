@@ -21,10 +21,13 @@
 import { deleteField, doc, getDoc, writeBatch } from 'firebase/firestore';
 import * as SecureStore from 'expo-secure-store';
 import { auth, db } from './firebase';
+import { addressWhole } from './addressLine';
+import { CITY_COORDS } from './jobUtils';
 import { logError } from './logError';
 import { addressesForOrder, addressesToKeep, homeIsHouse, homeLineOf, orderAddressOf, orderHouseAt, type OrderMemory } from './orderMemory';
 import { forgetOrderAddress, privateProfileRef } from './privateProfile';
 import { reconcile } from './profileFields';
+import { rowParts } from './rebookList';
 import { within } from './within';
 import { SAVE_WAIT_MS } from './statusChange';
 
@@ -268,7 +271,10 @@ export async function upsertStructuredAddress(
   if (!uid || !fields.address.trim()) return false;
   try {
     const { all, last } = await readWithLast(uid);
-    const existing = all.find(a => a.address === fields.address);
+    // Or the very same door in other words: "floor 3" for "קומה 3", or the floor and the flat
+    // said twice. Beside it, it stood in the list as one more address (31.12.2026).
+    const door = addressWhole(fields);
+    const existing = all.find(a => a.address === fields.address) ?? all.find(a => addressWhole(rowParts(a, CITY_COORDS)) === door);
     let next: SavedAddress[];
     if (existing) {
       next = all.map(a => (a.id === existing.id

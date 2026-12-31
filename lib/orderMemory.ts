@@ -125,7 +125,7 @@ export function homeLineOf(p: Home): string {
   const street = text(p?.street), city = text(p?.city);
   if (!street) return city;
   const floor = of('floor'), apt = of('apt') || of('apartment');
-  return [street, city, floor && `קומה ${floor}`, apt && `דירה ${apt}`].filter(Boolean).join(', ');
+  return addressWhole({ street, city, floor, apt, isPrivate: false });
 }
 
 /** …and is it a private house? Of that address alone, and of no other. */
