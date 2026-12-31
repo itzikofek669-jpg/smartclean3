@@ -225,7 +225,28 @@ test('a flat rubbed out letter by letter does not come back by its first digit',
 test('the name of a street he is writing put right keeps the floor and the flat he filled in for it, and another name does not', () => {
   const door = (first, second) => { const p = at({ street: `${first} 5`, city: 'חיפה', floor: '3', apt: '8' }), x = addressTyped(p, { street: `${second} 5` }, doorOwner(p, at({}))); return x.floor + x.apt; };
   for (const [a, b] of [['שד רוטשילד', 'שדרות רוטשילד'], ['ביאלקי', 'ביאליק'], ['סוקלב', 'סוקולוב'], ['דגם', 'דגן']]) assert.equal(door(a, b), '38', b);
-  for (const [a, b] of [['הרצל', 'הדקל'], ['האלון', 'האורן'], ['דוד המלך', 'שלמה המלך'], ['בן גוריון', 'בן יהודה'], ['ביאליק', 'ויצמן'], ['הגפן', 'הזית']]) assert.equal(door(a, b), '', b);
+  for (const [a, b] of [['הרצל', 'הדקל'], ['האלון', 'האורן'], ['דוד המלך', 'שאול המלך'], ['בן גוריון', 'בן יהודה'], ['ביאליק', 'ויצמן'], ['הגפן', 'הזית'], ['יצחק רבין', 'יצחק שמיר']]) {
+    // The word that is before both of them is no part of the name.
+    for (const kind of ['', 'רחוב ', "רח' ", 'שדרות ', 'דרך ', 'הרב ']) assert.equal(door(kind + a, kind + b), '', kind + b);
+  }
+  assert.equal(door('רחוב ביאלקי', 'רחוב ביאליק'), '38');
+  // Rubbed out from its end to the word before it, and another written.
+  const p = at({ street: 'רחוב הגפן 5', city: 'חיפה', floor: '3', apt: '8' });
+  const x = byLetter({ ...p, city: '' }, 'רחוב הזית 12', doorOwner(p, at({})));
+  assert.deepEqual([x.floor, x.apt], ['', '']);
+});
+
+test('a floor or a flat put right on the saved address is back with it, and not the one that was saved', () => {
+  const saved = at({ street: 'הרצל 5', city: 'חיפה', floor: '2', apt: '7' });
+  for (const his of [{ floor: '3', apt: '7' }, { floor: '2', apt: '9' }, { floor: '3', apt: '9' }]) {
+    const p = { ...saved, ...his }, owner = doorOwner(p, saved);
+    for (const lines of [['הרצל ', 'הרצל 5, חיפה'], ['', 'הרצל 5, חיפה']]) {
+      const x = byLetter(p, lines, owner);
+      assert.deepEqual([x.floor, x.apt], [his.floor, his.apt], JSON.stringify([his, lines]));
+    }
+  }
+  // Untouched, it is the very same owner.
+  assert.equal(doorOwner(saved, saved), saved);
 });
 
 test('a floor written over a saved house is a building, whose flat is asked for; back on the house it is one again', () => {

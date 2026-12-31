@@ -199,17 +199,24 @@ function apart(a: string, b: string): number {
   return row[b.length];
 }
 
+/** What kind of street, and not its name. */
+const KIND = /^(רחוב|רח|שדרות|שדרת|שד|דרך|סמטת|סמטה|סמ|כיכר|ככר|street|st|avenue|ave|road|rd|rue|улица|ул|вулиця|вул|شارع)$/i;
+
 /**
  * Is `b` still on the street of `a`: by its name or a part of it ("הרצל", "שדרות הרצל"), and in no
  * other town? `his`: he is writing it himself, so its town may still change, and a name of which
- * two letters in three stand is put right and not another: "שד רוטשילד", "שדרות רוטשילד".
+ * two letters in three stand is put right and not another: "ביאלקי", "ביאליק". Of the words that
+ * differ alone: with "רחוב" before both, "הזית" was "הגפן" put right.
  */
 function sameStreet(a: AddressParts, b: AddressParts, his = false): boolean {
   const x = buildingOf(a), y = buildingOf(b);
   // A town's name that is still being written is no other town yet.
   if (!x.words.length || !y.words.length || (!his && x.town && townNamed(y.town) && !sameTown(x.town, y.town))) return false;
-  return x.words.every((w) => y.words.includes(w)) || y.words.every((w) => x.words.includes(w)) || nearly(x.words.join(' '), y.words.join(' '))
-    || (his && apart(x.words.join(' '), y.words.join(' ')) * 3 <= Math.max(x.words.join(' ').length, y.words.join(' ').length));
+  if (x.words.every((w) => y.words.includes(w)) || y.words.every((w) => x.words.includes(w)) || nearly(x.words.join(' '), y.words.join(' '))) return true;
+  if (!his) return false;
+  const own = (of: string[], other: string[]) => of.filter((w) => !KIND.test(w) && !other.includes(w)).join(' ');
+  const m = own(x.words, y.words), n = own(y.words, x.words);
+  return m && n ? apart(m, n) * 3 <= Math.max(m.length, n.length) : !m && !n;
 }
 
 /** …and at its number, where it has one. */
@@ -235,19 +242,26 @@ function replaced(a: string, b: string): number {
  * it, and they did not come with it: its number put right keeps them, and so does its town, which
  * on the website is written after the street; another street does not.
  */
-export interface DoorOwner extends AddressParts { own?: boolean }
+export interface DoorOwner extends AddressParts {
+  own?: boolean;
+  /** Of a saved address: what he last put in its two fields, to be back with it. */
+  last?: { floor: string; apt: string };
+}
 
 /**
  * A floor or a flat was filled in, or the line was left with one: from now on they are of the
  * address that stands there. `from`: whose they were. Filled in for "ביאליק 20, רמת גן" they went
  * out with "ויצמן 5, חולון" that he wrote after it (31.12.2026).
  *
- * On the saved address itself, whose door is known, nothing changes: what is written there may be
+ * On the saved address itself, whose door is known, it stays the owner: what is written there may be
  * put right, or be the door of the next one, filled in before its street (addressTyped).
  */
 export function doorOwner(p: AddressParts, from: DoorOwner): DoorOwner {
   const here = sameBuilding(from, p);
-  if (here && !from.own && hasDoor(from)) return from;
+  if (here && !from.own && hasDoor(from)) {
+    const last = from.last ?? from;
+    return p.floor === last.floor && p.apt === last.apt ? from : { ...from, last: hasDoor(p) ? { floor: p.floor, apt: p.apt } : undefined };
+  }
   if (hasDoor(p)) return { ...p, own: true };
   // Rubbed out letter by letter: the "1" of a flat 12 is not one to bring back.
   return here && from.own ? { ...from, floor: '', apt: '' } : from;
@@ -288,7 +302,7 @@ export function addressTyped(p: AddressParts, typed: Partial<Pick<AddressParts, 
     // Said in words that are not read: never the saved one beside them.
     if (hasWord(now, k) && !hasWord(was, k)) return '';
     if (left) return '';
-    return back ? from[k] : p[k];
+    return back ? (from.last ?? from)[k] : p[k];
   };
   return {
     ...next, floor: field('floor'), apt: field('apt'),
