@@ -455,6 +455,16 @@ test('one provider: a floor and a flat filled in for one address are asked again
       rig.leave();
     }
   }
+  // Chosen from the list, which does not leave the line: and another street in it.
+  const rig = await opened('BookingModal', client({}, []));
+  const line = (...x) => { rig.all().find((e) => e.type === 'AddressAutocomplete').props.onChange(...x); rig.draw(); return rig.settle(); };
+  const at = 'ביאליק 20 קומה 3 דירה 8';
+  for (let n = 1; n <= at.length; n++) await line(at.slice(0, n));
+  await line('ביאליק 20, רמת גן', true);
+  assert.deepEqual(rig.stands.address, ['ביאליק 20', 'רמת גן', '3', '8']);
+  await write(rig, 'ויצמן 5, חולון');
+  assert.deepEqual(rig.stands.address, ['ויצמן 5', 'חולון', '', '']);
+  rig.leave();
 });
 
 // 31.12.2026, seen on an Android phone: "ויצמן 5, חולון" over a saved floor 4 and flat 11 went out with them.

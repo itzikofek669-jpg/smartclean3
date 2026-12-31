@@ -202,8 +202,30 @@ test('a floor and a flat he filled in are of the address that stood there then: 
   // On the saved address itself a field put right is still of that building: its number written over asks for both.
   const right = { ...saved, floor: '3' };
   assert.deepEqual(door(byLetter(right, 'הרצל 9, חיפה', doorOwner(right, saved))), ['', '']);
+  // Both filled in anew, and then the town and the street above them: they are of the address he comes to write.
+  const moved = { ...saved, floor: '3', apt: '8' };
+  assert.deepEqual(door(byLetter(moved, 'ביאליק 20, רמת גן', doorOwner(moved, saved))), ['3', '8']);
+  assert.deepEqual(door(byLetter(addressTyped(moved, { city: 'רמת גן' }, doorOwner(moved, saved)), 'ביאליק 20, רמת גן', saved)), ['3', '8']);
+  // A saved address that said none, and he filled it in: of that street.
+  const short = at({ street: 'הרצל 5', city: 'חיפה' }), whole = { ...short, floor: '3', apt: '8' };
+  assert.deepEqual(door(byLetter(whole, 'ויצמן 5, חולון', doorOwner(whole, short))), ['', '']);
   // Nothing filled in is nobody's.
   assert.equal(doorOwner(at({ street: 'ביאליק 20' }), saved), saved);
+  assert.equal(doorOwner(none, none), none);
+});
+
+test('a flat rubbed out letter by letter does not come back by its first digit', () => {
+  const none = at({}), at20 = at({ street: 'ביאליק 20', city: 'רמת גן' });
+  let owner = none;
+  for (const [floor, apt] of [['3', ''], ['3', '1'], ['3', '12'], ['', '12'], ['', '1'], ['', '']]) owner = doorOwner({ ...at20, floor, apt }, owner);
+  const p = byLetter(at20, ['ביאליק 2', 'ביאליק 20, רמת גן'], owner);
+  assert.deepEqual([p.floor, p.apt], ['', '']);
+});
+
+test('the name of a street he is writing put right keeps the floor and the flat he filled in for it, and another name does not', () => {
+  const door = (first, second) => { const p = at({ street: `${first} 5`, city: 'חיפה', floor: '3', apt: '8' }), x = addressTyped(p, { street: `${second} 5` }, doorOwner(p, at({}))); return x.floor + x.apt; };
+  for (const [a, b] of [['שד רוטשילד', 'שדרות רוטשילד'], ['ביאלקי', 'ביאליק'], ['סוקלב', 'סוקולוב'], ['דגם', 'דגן']]) assert.equal(door(a, b), '38', b);
+  for (const [a, b] of [['הרצל', 'הדקל'], ['האלון', 'האורן'], ['דוד המלך', 'שלמה המלך'], ['בן גוריון', 'בן יהודה'], ['ביאליק', 'ויצמן'], ['הגפן', 'הזית']]) assert.equal(door(a, b), '', b);
 });
 
 test('a floor written over a saved house is a building, whose flat is asked for; back on the house it is one again', () => {

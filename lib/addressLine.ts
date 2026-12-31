@@ -188,12 +188,28 @@ function nearly(a: string, b: string): boolean {
   return a === b || (s.length > 3 && l.length - s.length < 2 && s.slice(s.length === l.length ? i + 1 : i) === l.slice(i + 1));
 }
 
-/** Is `b` still on the street of `a`: by its name or a part of it ("הרצל", "שדרות הרצל"), and in no other town (`anyTown`: wherever)? */
-function sameStreet(a: AddressParts, b: AddressParts, anyTown = false): boolean {
+/** How many letters apart two names are. */
+function apart(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
+/**
+ * Is `b` still on the street of `a`: by its name or a part of it ("הרצל", "שדרות הרצל"), and in no
+ * other town? `his`: he is writing it himself, so its town may still change, and a name of which
+ * two letters in three stand is put right and not another: "שד רוטשילד", "שדרות רוטשילד".
+ */
+function sameStreet(a: AddressParts, b: AddressParts, his = false): boolean {
   const x = buildingOf(a), y = buildingOf(b);
   // A town's name that is still being written is no other town yet.
-  if (!x.words.length || !y.words.length || (!anyTown && x.town && townNamed(y.town) && !sameTown(x.town, y.town))) return false;
-  return x.words.every((w) => y.words.includes(w)) || y.words.every((w) => x.words.includes(w)) || nearly(x.words.join(' '), y.words.join(' '));
+  if (!x.words.length || !y.words.length || (!his && x.town && townNamed(y.town) && !sameTown(x.town, y.town))) return false;
+  return x.words.every((w) => y.words.includes(w)) || y.words.every((w) => x.words.includes(w)) || nearly(x.words.join(' '), y.words.join(' '))
+    || (his && apart(x.words.join(' '), y.words.join(' ')) * 3 <= Math.max(x.words.join(' ').length, y.words.join(' ').length));
 }
 
 /** …and at its number, where it has one. */
@@ -201,6 +217,9 @@ function sameBuilding(a: AddressParts, b: AddressParts): boolean {
   const { numbers } = buildingOf(a);
   return sameStreet(a, b) && (!numbers || numbers === buildingOf(b).numbers);
 }
+
+/** Does it say a floor or a flat? */
+const hasDoor = (p: AddressParts) => [p.floor, p.apt].some((x) => !!String(x ?? '').trim());
 
 /** How much of a line was replaced: what stands between its common beginning and its common end, the longer of the two. */
 function replaced(a: string, b: string): number {
@@ -222,10 +241,16 @@ export interface DoorOwner extends AddressParts { own?: boolean }
  * A floor or a flat was filled in, or the line was left with one: from now on they are of the
  * address that stands there. `from`: whose they were. Filled in for "ביאליק 20, רמת גן" they went
  * out with "ויצמן 5, חולון" that he wrote after it (31.12.2026).
+ *
+ * On the saved address itself, whose door is known, nothing changes: what is written there may be
+ * put right, or be the door of the next one, filled in before its street (addressTyped).
  */
 export function doorOwner(p: AddressParts, from: DoorOwner): DoorOwner {
-  if (![p.floor, p.apt].some((x) => String(x ?? '').trim())) return from;
-  return { ...p, own: !!from.own || !sameBuilding(from, p) };
+  const here = sameBuilding(from, p);
+  if (here && !from.own && hasDoor(from)) return from;
+  if (hasDoor(p)) return { ...p, own: true };
+  // Rubbed out letter by letter: the "1" of a flat 12 is not one to bring back.
+  return here && from.own ? { ...from, floor: '', apt: '' } : from;
 }
 
 /**
@@ -253,15 +278,16 @@ export function addressTyped(p: AddressParts, typed: Partial<Pick<AddressParts, 
   const flat = (['floor', 'apt'] as const).some((k) => !!now[k] && now[k] !== was[k]);
   const erased = replaced(joinAddressLine(p.street, p.city), joinAddressLine(next.street, next.city)) <= 2 || !sameStreet(p, next);
   const at = (x: AddressParts) => (from.own ? sameStreet(from, x, true) : sameBuilding(from, x));
-  const left = at(p) && !at(next);
-  const bare = ![p.floor, p.apt].some((x) => String(x ?? '').trim()) && !p.isPrivate;
+  // Both of them others than its own were filled in for the address that he comes to write now.
+  const left = at(p) && !at(next) && (p.floor === from.floor || p.apt === from.apt);
+  const bare = !hasDoor(p) && !p.isPrivate;
   const back = bare && !sameBuilding(from, p) && sameBuilding(from, next);
   const field = (k: 'floor' | 'apt'): string => {
     if (now[k]) return now[k] !== was[k] ? now[k] : p[k];
     if (was[k] && p[k] === was[k] && erased) return '';
     // Said in words that are not read: never the saved one beside them.
     if (hasWord(now, k) && !hasWord(was, k)) return '';
-    if (left && p[k] === from[k]) return '';
+    if (left) return '';
     return back ? from[k] : p[k];
   };
   return {

@@ -1761,7 +1761,7 @@ function Toast({ msg, visible, type = 'success' }: { msg: string; visible: boole
 
 // ─── Address Autocomplete (OpenStreetMap Nominatim — חינמי, ללא מפתח) ─────────
 function AddressAutocomplete({ value, onChange, placeholder, onFocus, onBlur, onLayout, error }: {
-  value: string; onChange: (v: string) => void; placeholder?: string; onFocus?: () => void; onBlur?: () => void; onLayout?: (e: LayoutChangeEvent) => void; error?: boolean;
+  value: string; onChange: (v: string, chosen?: boolean) => void; placeholder?: string; onFocus?: () => void; onBlur?: () => void; onLayout?: (e: LayoutChangeEvent) => void; error?: boolean;
 }) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const C = useAppColors();
@@ -1807,7 +1807,7 @@ function AddressAutocomplete({ value, onChange, placeholder, onFocus, onBlur, on
 
   const select = (item: { main: string; secondary: string }) => {
     const full = item.secondary ? `${item.main}, ${item.secondary}` : item.main;
-    onChange(full);
+    onChange(full, true);
     askRef.current?.abort();
     setSuggestions([]); setShowSugg(false);
   };
@@ -4395,10 +4395,13 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                   the same thing. Behind the line they are still kept apart. */}
               <AddressAutocomplete
                 value={addrLine ?? joinAddressLine(addrStreet, addrCity)}
-                onChange={v => {
+                onChange={(v, chosen) => {
                   setAddrLine(v);
                   // A floor or a flat written in it is of this door, and no longer the one the fields held.
-                  typeAddr(splitAddressLine(v, CITY_COORDS));
+                  const line = splitAddressLine(v, CITY_COORDS);
+                  typeAddr(line);
+                  // One chosen from the list is whole, and the line is not left by the press.
+                  if (chosen) setPickedAddr(was => doorOwner(addressTyped(typedAddr ?? opens, line, was ?? opens), was ?? opens));
                   setSelectedAddrId('');
                 }}
                 onBlur={settleAddr}
