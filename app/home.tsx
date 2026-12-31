@@ -4890,8 +4890,8 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
       <View style={{ gap: 8 }}>
         {/* top row: price pill (left) · identity (right) · gradient avatar (far right) */}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          {/* price pill */}
-          <LinearGradient colors={['#3E8DE3', '#1E6FB8']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.pricePill}>
+          {/* price pill. White is read on all of it: on #3E8DE3 it was 3.4 to 1 (31.12.2026, as on the website). */}
+          <LinearGradient colors={['#2A70BC', '#1E6FB8']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.pricePill}>
             <T style={s.pricePillNum}>{shownPrice(cleaner) === null ? '—' : `₪${shownPrice(cleaner)}`}</T>
             <T style={s.pricePillSub}>{shownPrice(cleaner) !== null ? t.perHour : trNow('noPriceYet')}</T>
           </LinearGradient>
@@ -11800,7 +11800,7 @@ function createS(c: AppColors) {
   pricePill:    { borderRadius: 14, paddingHorizontal: 12, paddingVertical: 7, alignItems: 'center', justifyContent: 'center', shadowColor: '#185FA5', shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 3 }, elevation: 3 },
   pricePillNum: { color: '#fff', fontWeight: '900', fontSize: 16 },
   // "No price yet" on two lines where it is long, as on the website (.cc-price small).
-  pricePillSub: { color: 'rgba(255,255,255,0.9)', fontWeight: '600', fontSize: 9, marginTop: 1, maxWidth: 84, textAlign: 'center' },
+  pricePillSub: { color: '#fff', fontWeight: '600', fontSize: 9, marginTop: 1, maxWidth: 84, textAlign: 'center' },
   avatarText:   { color: c.white, fontWeight: '900', fontSize: 15 },
   cardName:     { fontSize: 14, fontWeight: '700', color: c.blue },
   cardCity:     { fontSize: 11, color: c.textSub },
