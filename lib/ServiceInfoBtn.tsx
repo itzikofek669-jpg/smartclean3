@@ -1,5 +1,5 @@
 import { trNow } from './trNow';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View, TouchableOpacity, Modal, StyleSheet, ScrollView,
 } from 'react-native';
@@ -20,6 +20,9 @@ interface Props {
   // כשמוגדר — לחיצה מפעילה את זה במקום לפתוח את פירוט השירות
   // (כרטיס מכווץ: לחיצה ראשונה מרחיבה, ורק במורחב לחיצה פותחת פירוט)
   onPressOverride?: () => void;
+  // Told while its window is up. The screen holds its own other windows meanwhile
+  // (app/home otherSheetUp, 31.12.2026): an iPhone refuses a second one.
+  onOpenChange?: (open: boolean) => void;
 }
 
 // The service's name in the reader's language. The key itself is Hebrew, and
@@ -31,13 +34,20 @@ function serviceName(t: any, key: string): string {
   return String(v ?? key).replace(EMOJI, '').replace(/\s+/g, ' ').trim() || key;
 }
 
-export default function ServiceInfoBtn({ serviceKey, inlinePill, label, pillStyle, pillTextStyle, hideInfo, onPressOverride }: Props) {
+export default function ServiceInfoBtn({ serviceKey, inlinePill, label, pillStyle, pillTextStyle, hideInfo, onPressOverride, onOpenChange }: Props) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const C = useAppColors();
   const { isRTL, lang, t } = useLanguage();
   const [open, setOpen] = useState(false);
   const desc = SERVICE_DESCRIPTIONS[serviceKey] ? serviceLinesFor(serviceKey, lang) : undefined;
   const icon = SERVICE_ICONS[serviceKey] || '';
+  // A service with no lines has no window; and one whose button leaves the screen goes with it.
+  const up = open && !!desc;
+  useEffect(() => {
+    if (!up) return;
+    onOpenChange?.(true);
+    return () => onOpenChange?.(false);
+  }, [up, onOpenChange]);
 
   // ─── מצב פיל מובנה ───────────────────────────────────────────────────────
   if (inlinePill) {

@@ -71,10 +71,10 @@ test('while his request waits, nothing offers to send one to everybody: the row 
 /** A window of languages, open, drawn from its screen's lines. */
 const languages = {
   'app/home.tsx': (picked) => {
-    const w = mount((hooks) => screenPart(cut(home, 'function LangFab() {', '\n}\n', 'the button'), 'LangFab', {
+    const w = mount((hooks) => screenPart(cut(home, 'function LangFab(', '\n}\n', 'the button'), 'LangFab', {
       ...hooks, View: 'View', T: 'T', TouchableOpacity: 'TouchableOpacity', Modal: 'Modal', MaterialIcons: 'MaterialIcons', StyleSheet: { absoluteFill: 'fill' }, useAppColors: () => ({}), useSafeAreaInsets: () => ({ bottom: 0 }), rtlRows: (x) => x, createLangSheetS: () => ({}),
       LANGS: LANGS.map((code) => ({ code, nativeName: code, flag: '' })), useLanguage: () => ({ t: he, lang: 'he', setLang: (l) => picked.push(l), isRTL: true }), trNow: (k) => he[k],
-    }), {});
+    }), { onOpenChange() {} });
     w.all().find((e) => e.type === 'TouchableOpacity').props.onPress();
     w.draw();
     return { all: () => w.all(), open: () => { w.draw(); return w.all().find((e) => e.type === 'Modal').props.visible; } };
@@ -156,7 +156,7 @@ test('the calendar\'s heading: the month between its two buttons, and over them 
 });
 
 test('a visitor picks a day: the language button is not over the line under the card, and is back when the day is let go', () => {
-  const button = (visitor, whenOn) => [...elements(screenPart(`const it = <View>{${/\{(visitor &&[^\n]*<LangFab \/>)\}\n/.exec(home)[1]}}</View>;`, 'it', { View: 'View', LangFab: 'LangFab', visitor, whenOn }))].some((e) => e.type === 'LangFab');
+  const button = (visitor, whenOn) => [...elements(screenPart(`const it = <View>{${/\{(visitor &&[^\n]*<LangFab [^\n>]*\/>)\}\n/.exec(home)[1]}}</View>;`, 'it', { View: 'View', LangFab: 'LangFab', setPartWindowUp: null, visitor, whenOn }))].some((e) => e.type === 'LangFab');
   assert.deepEqual([button(true, false), button(true, true), button(false, false)], [true, false, false]);
   // The language is in the visitor's own menu.
   const menu = home.slice(home.indexOf('onProviders(); }}'), home.indexOf('ds.langList'));

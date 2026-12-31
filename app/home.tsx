@@ -4749,7 +4749,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
 /** One empty list for every card, so the memo below is not broken by a new [] each render. */
 const NO_TYPES: string[] = [];
 const NO_MESSAGES: any[] = [];
-function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat, isPending, onShowOnMap, onEnlarge, onReviews, onBookSlot, askedQuery = '', askedTypes = NO_TYPES, atChosenTime = false, wide = false, onDrawer }: any) {
+function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat, isPending, onShowOnMap, onEnlarge, onReviews, onBookSlot, askedQuery = '', askedTypes = NO_TYPES, atChosenTime = false, wide = false, onDrawer, onInfoOpen }: any) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const { t, flipSide, highContrast, textScale, isRTL } = useLanguage();
   const C = useAppColors();
@@ -4903,6 +4903,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               pillTextStyle={{ fontSize: 10, fontWeight: '600', color: C.blue }}
               label={String(t.types[tp] || tp).replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu, '').replace(/\s+/g, ' ').trim()}
               hideInfo
+              onOpenChange={onInfoOpen}
               onPressOverride={!isSel ? () => { onShowOnMap?.(cleaner); onSelect(cleaner.id); } : undefined}
             />
           ))}
@@ -5340,13 +5341,19 @@ function VisitorListFailed({ onRetry, onLogin }: { onRetry: () => void; onLogin:
 // the reading direction. A pick switches at once, with no "change the language?"
 // — before signing in there is nothing to lose (as on the sign-in screen), also
 // for the language on screen, which on a first launch is the phone's guess.
-function LangFab() {
+function LangFab({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const { t, lang, setLang, isRTL } = useLanguage();
   const C = useAppColors();
   const insets = useSafeAreaInsets();
   const ls = rtlRows(createLangSheetS(C), isRTL, ['langMenuItem']);
   const [open, setOpen] = useState(false);
+  // Home's window queue waits for it (otherSheetUp), also when the button leaves with it open.
+  useEffect(() => {
+    if (!open) return;
+    onOpenChange(true);
+    return () => onOpenChange(false);
+  }, [open, onOpenChange]);
   const cur = LANGS.find(l => l.code === lang) || LANGS[0];
   return (
     <>
@@ -8689,8 +8696,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // Every window of home that is not the queue's own. The calendar of the "when" card, a
   // photo made large and a visitor's ask were missing (31.12.2026): a form whose turn came
   // under one of them was refused by the iPhone, stayed set, and home no longer answered.
+  // Two keep their own state and tell of it: a service's details, opened from a card
+  // (lib/ServiceInfoBtn), and the visitor's languages (LangFab).
+  const [partWindowUp, setPartWindowUp] = useState(false);
   const otherSheetUp = !!booking || !!profile || !!chatWith || a11yOpen || filterVisible || drawer
-    || freeSheetOpen || quickRebookOpen || urgentOpen || reportOpen || postJobOpen || whenCalOpen || !!enlargedPhoto || !!guestAsk;
+    || freeSheetOpen || quickRebookOpen || urgentOpen || reportOpen || postJobOpen || whenCalOpen || !!enlargedPhoto || !!guestAsk || partWindowUp;
   // The booking form said "confirmed" itself (lib/confirmPresence). Its listener
   // and this screen's hear the same change in no set order: when this one ran
   // first, the dialog waited behind the form and said it again once the form
@@ -10517,7 +10527,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               onShowOnMap={handleShowOnMap} onEnlarge={setEnlargedPhoto}
               onBookSlot={visitor ? visitorBook : (cl: any, f: { date: string; s: number; e: number }) => { setPrebookData(null); setBookingPreset({ date: f.date, s: f.s, e: f.e }); setBooking(cl); }}
               askedQuery={searchQ} askedTypes={filterTypes}
-              wide={cols > 1} onDrawer={setDrawerH}
+              wide={cols > 1} onDrawer={setDrawerH} onInfoOpen={setPartWindowUp}
             />
             );
             // While the visitor's "who is free" is on its way: the last answer, dimmed.
@@ -10529,7 +10539,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       </View>
       {/* Not over the "when" card once a day is chosen: at large text it stood on the line under it
           that says nobody is rung at night (31.12.2026). The menu has the language too. */}
-      {visitor && !whenOn && <LangFab />}
+      {visitor && !whenOn && <LangFab onOpenChange={setPartWindowUp} />}
 
       {/* פרסום עבודה פתוחה (לקוח) */}
       {/* Keyed: switching between editing a job and posting a new one starts

@@ -7,6 +7,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import * as retention from '../.tsbuild/retention.mjs';
+import * as providerPrice from '../.tsbuild/providerPrice.mjs';
+import * as traits from '../.tsbuild/cleanerTraits.mjs';
+import * as serviceDescriptions from '../.tsbuild/serviceDescriptions.mjs';
+import * as serviceLines from '../.tsbuild/serviceLines.mjs';
+import { stripEmoji } from '../.tsbuild/jobUtils.mjs';
+import translations from '../.tsbuild/translations.mjs';
 import { cut, miniReact } from './miniReact.mjs';
 import { loadLib, mount, parts, screenPart, wide, windowParts } from './drawn.mjs';
 
@@ -29,7 +36,7 @@ function rig({ cancelled = null, booking = null, focused = true, waits = [], det
       const urgentAsk = null, jobForm = null, rateAsked = false, pendingReviewBooking = null, payFor = null, urgentPopupReq = null, newBookingModal = null, confirmedPopup = null, boardHelpOpen = P.help, showMandatoryReview = false, rebookOffer = null;
       const profile = null, chatWith = null, a11yOpen = false, filterVisible = false, freeSheetOpen = false, urgentOpen = false, reportOpen = false, [postJobOpen, setPostJobOpen] = useState(false);
       ${cut(home, 'const [nextSheet, setNextSheet] = ', 'setNextSheet({ at: Date.now(), open });', 'the ask')}
-      const [extensionWaits, setExtensionWaits] = useState(false);
+      const [extensionWaits, setExtensionWaits] = useState(false), [partWindowUp, setPartWindowUp] = useState(false);
       ${cut(home, 'const otherSheetUp = ', ';', 'home\'s other sheets')}
       ${cut(home, 'const { shown: shownWindow, onShow: windowShown } = useWindowQueue([', 'soft: otherSheetUp });', 'the queue')}
       ${cut(home, "useEffect(() => {\n    if (shownWindow !== 'sheet' || !nextSheet) return;", 'homeFocused, screenCovered, windowShown]);', 'its turn')}
@@ -39,7 +46,7 @@ function rig({ cancelled = null, booking = null, focused = true, waits = [], det
       const cal = ${cut(home, "        onChange={d => {\n          const ymd = ymdOf(d);", '\n        }}\n', 'a day of the calendar').replace('onChange={', '').trimEnd().slice(0, -1)};
       const visitor = false, ymdOf = (d) => d, whenRangeOf = () => ({}), datePickStart = () => ({ h: 10 }), setWhenPick = () => {}, openPostJobAt = (p) => setPostJobOpen(p), openNewPostJob = () => {}, requireAccount = () => {};
       const more = ExtensionAskSheet({ bookings: P.waits, onWaits: setExtensionWaits, shown: shownWindow === 'extension', onShow: () => windowShown('extension') });
-      return { shownWindow, windowShown, openInTurn, setBooking, setCancelledPopup, setDrawer, setWhenCalOpen, setEnlargedPhoto, setQuickRebookOpen, bookAgain, fromList, shut, cal, more, form: { of: booking?.id, prebookData, bookingPreset }, up: { booking: !!booking, post: !!postJobOpen, drawer, calendar: whenCalOpen, photo: !!enlargedPhoto, list: quickRebookOpen, extension: more.props.visible } };
+      return { shownWindow, windowShown, openInTurn, setBooking, setCancelledPopup, setDrawer, setWhenCalOpen, setEnlargedPhoto, setQuickRebookOpen, setPartWindowUp, bookAgain, fromList, shut, cal, more, form: { of: booking?.id, prebookData, bookingPreset }, up: { booking: !!booking, post: !!postJobOpen, drawer, calendar: whenCalOpen, photo: !!enlargedPhoto, list: quickRebookOpen, part: !!P.part?.(), extension: more.props.visible } };
     }`;
   const timers = {
     setTimeout: (fn, ms = 0) => { const id = ++clock.seq; clock.timers.push({ id, at: clock.now + Math.max(0, ms), fn }); return id; },
@@ -72,6 +79,8 @@ function rig({ cancelled = null, booking = null, focused = true, waits = [], det
     /** What stays set with nothing on screen: the state in which home no longer answered. */
     get stuck() { return [...refused]; },
     get up() { return [...up]; },
+    /** What home gives a part of it to tell of a window of its own (`part`: whether that one is drawn). */
+    get tell() { return out.setPartWindowUp; },
     /** Whose booking form is set, and what it opens on. */
     get form() { return out.form; },
     act(fn) { fn(out); settle(); return it; },
@@ -167,6 +176,66 @@ test('the calendar of the "when" card, or a large photo, is up when a form\'s tu
   const day = rig();
   day.act((o) => o.setWhenCalOpen(true)).wait(5000).act((o) => { o.cal('2027-01-06'); o.setWhenCalOpen(false); }).wait(1200);
   assert.deepEqual([day.up, day.stuck, day.events], [['post'], [], ['up calendar', 'gone calendar', 'up post']]);
+});
+
+// Found in review the same day: two windows keep their own state, and the queue knew of neither.
+const he = translations.he;
+const hebrew = () => ({ t: he, lang: 'he', isRTL: true, flipSide: true, textScale: 1, setLang() {} });
+const part = (w) => ({
+  up: () => w.all().some((e) => e.type === 'Modal' && e.props.visible),
+  open() { w.all().find((e) => e.type === 'TouchableOpacity').props.onPress(); w.draw(); },
+  close() { w.press(he.closeBtn); },
+  leave: w.leave,
+});
+/** The details of a service, from the open card of a provider as home lists her. */
+function serviceDetails(tell, types = ['חלונות']) {
+  const nothing = Object.fromEntries(['visitorBook', 'onBookCard', 'visitorChat', 'openChat', 'openProfileReviews', 'handleSelectCleaner', 'handleShowOnMap', 'setEnlargedPhoto', 'setDrawerH', 'setProfile', 'setProfileReviews', 'setPrebookData', 'setBookingPreset', 'setBooking'].map((x) => [x, () => {}]));
+  const listed = screenPart(`const it = ${cut(home, '<CleanerCard\n', '\n            />', 'a card of the list')};`, 'it', {
+    ...nothing, CleanerCard: 'CleanerCard', setPartWindowUp: tell, c: { id: 'p1', uid: 'p1', name: 'דנה', city: 'חיפה', types, payment: [], price: 90, available: true }, selected: 'p1', visitor: false, whenOn: false, pendingCleanerIds: new Set(), searchQ: '', filterTypes: [], cols: 1,
+  });
+  const blank = new Proxy({}, { get: () => ({}) });
+  const card = mount((hooks) => screenPart(cut(home, 'function CleanerCardInner(', '\n}\n', 'the card'), 'CleanerCardInner', {
+    ...retention, ...providerPrice, ...traits, ...hooks, useAvatar: () => null, cityNameOf: (x) => x.city, cityOf: (_t, x) => x, stripEmoji, trNow: (k) => he[k], trLang: () => 'he', servicesAsked: () => [], NO_TYPES: [],
+    useLanguage: hebrew, useAppColors: () => blank, createS: () => blank, TEXT: blank, HC: blank, FREE_TEAL: '', FREE_TEAL_BG: '', FREE_TEAL_TEXT: '',
+    ...Object.fromEntries(['View', 'T', 'TouchableOpacity', 'LinearGradient', 'Image', 'ServiceInfoBtn', 'HeaderButton', 'Stars'].map((x) => [x, x])),
+  }), listed.props);
+  return part(mount((hooks) => loadLib('lib/ServiceInfoBtn.tsx', {
+    react: { __esModule: true, default: {}, ...hooks }, 'react-native': parts({ StyleSheet: { create: (x) => x } }), 'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
+    './trNow': { trNow: (k) => he[k] }, './LanguageContext': { T: 'T', useAppColors: () => ({}), useLanguage: hebrew }, './serviceDescriptions': serviceDescriptions, './serviceLines': serviceLines, './buttonStyles': { BTN: {} },
+  }).default, card.all().find((e) => e.type === 'ServiceInfoBtn').props));
+}
+/** The visitor's window of languages, from its button as home draws it. */
+const languages = (tell) => part(mount((hooks) => screenPart(cut(home, 'function LangFab(', '\n}\n', 'the button'), 'LangFab', {
+  ...hooks, View: 'View', T: 'T', TouchableOpacity: 'TouchableOpacity', Modal: 'Modal', MaterialIcons: 'MaterialIcons', StyleSheet: {}, useAppColors: () => ({}), useSafeAreaInsets: () => ({ bottom: 0 }), rtlRows: (x) => x, createLangSheetS: () => ({}),
+  LANGS: [{ code: 'he', nativeName: 'עברית', flag: '' }], useLanguage: hebrew, trNow: (k) => he[k],
+}), screenPart(`const it = ${cut(home, '<LangFab', '/>', 'the button on home')};`, 'it', { LangFab: 'LangFab', setPartWindowUp: tell }).props));
+
+for (const [what, make] of [['the details of a service', serviceDetails], ['the languages', languages]]) {
+  test(`${what}, up when a form's turn comes: nothing is refused, and home answers`, () => {
+    const it = rig(), own = make(it.tell);
+    it.act(orderAgain).set({ part: own.up });
+    it.act(own.open).wait(3000);
+    assert.deepEqual([it.up, it.stuck], [['part'], []]);
+    it.act(own.close).wait(3000);
+    assert.deepEqual([it.up, it.stuck, it.events], [[], [], ['up part', 'gone part']]);
+    it.act((o) => o.setBooking(RUTH)).wait(1000);
+    assert.deepEqual([it.up, it.stuck], [['booking'], []], 'the next "book" opens');
+    it.act((o) => o.setBooking(null)).wait(1000);
+    // News comes once it is closed.
+    it.act(own.open).act((o) => o.setCancelledPopup(CALLED_OFF)).wait(5000);
+    assert.deepEqual(it.up, ['part']);
+    it.act(own.close).wait(1500);
+    assert.deepEqual([it.up, it.events.filter((e) => e.startsWith('refused'))], [['cancelled'], []]);
+    it.act((o) => o.setCancelledPopup(null)).wait(1000);
+    // Its button left the screen with it open: home is not left waiting for it.
+    it.act(own.open).wait(100).act(own.leave).set({ part: () => false }).wait(1000).act(orderAgain).wait(1500);
+    assert.deepEqual([it.up, it.stuck], [['booking'], []]);
+  });
+}
+test('a service with no details to show: a press on it opens nothing, and holds nothing', () => {
+  const it = rig(), own = serviceDetails(it.tell, ['אחר']);
+  it.set({ part: own.up }).act(own.open).act(orderAgain).wait(1500);
+  assert.deepEqual(it.events, ['up booking']);
 });
 
 test('back on home long after, nothing he asked for then opens by itself', () => {
