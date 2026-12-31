@@ -1269,7 +1269,9 @@ export default function SupportScreen() {
           const body = encodeURIComponent(`${t.supportEmailGreeting},\n\n${ctx.userName ? `${ctx.userName}\n\n` : ''}`);
           setTimeout(() => openMail(emailAddr, subject, body), 1200);
         }
-        if (resp.navigateTo) {
+        // Only where the answer ends with "taking you to…": the others left the chat 1.2 seconds
+        // after they came, before they could be read. In Hebrew they stay as well (31.12.2026).
+        if (resp.navigateTo && resp.text.endsWith('…')) {
           const to = resp.navigateTo;
           setTimeout(() => router.push(to as any), 1200);
         }

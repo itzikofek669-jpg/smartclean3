@@ -3153,7 +3153,7 @@ test("Android's Back closes every window: one without it held whoever opened it"
 test('iPhone: the long forms bring the field being written above the keyboard, by one way and never by two', () => {
   const read = (f) => readFileSync(new URL(`../app/${f}`, import.meta.url), 'utf8');
   const scrolls = openings('ScrollView').filter((x) => /automaticallyAdjustKeyboardInsets/.test(x.tag));
-  assert.deepEqual(scrolls.map((x) => x.at.split(':')[0]).sort(), ['app/home.tsx', 'app/home.tsx', 'app/profile.tsx', 'app/profile.tsx', 'app/register.tsx'], 'the booking, the profile, the sign-up and the two reports');
+  assert.deepEqual(scrolls.map((x) => x.at.split(':')[0]).sort(), ['app/home.tsx', 'app/home.tsx', 'app/home.tsx', 'app/home.tsx', 'app/profile.tsx', 'app/profile.tsx', 'app/register.tsx'], 'the booking, its two windows with a chat, the profile, the sign-up and the two reports');
   for (const x of scrolls) assert.match(x.tag, /keyboardShouldPersistTaps="handled"/, x.at);
   // The view around such a scroll leaves an iPhone alone; Android's is as it was.
   for (const f of ['home.tsx', 'profile.tsx', 'register.tsx']) {

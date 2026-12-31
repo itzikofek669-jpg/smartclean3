@@ -39,7 +39,7 @@ const phone = (hooks, s) => ({
   useLanguage: () => ({ t: he, lang: 'he', isRTL: true }), useChatBlock: () => s.block, useStickToEnd: () => ({}), useVoicePlayer: () => ({ playingId: null, play() {} }), isRtlNow: () => true,
   chatImageUri: () => '', CHAT_BTN: {}, CHAT_FIELD_RADIUS: 1, CHAT_TIME_ON_COLOR: {}, TRANSLATE_LAST: 5,
   collection: (_db, ...p) => p.join('/'), doc: (_db, ...p) => p.join('/'), arrayUnion: (x) => x, setDoc: async () => {}, getDoc: async () => ({ data: () => null }), threadNames: () => ({}), notify: async () => {},
-  addDoc: async (_where, m) => { if (s.lost) throw new Error('offline'); s.left.push(m.text); }, notSavedText: () => '', logError() {}, Alert: { alert: (...x) => s.said.push(x) },
+  sendChatText: async (_chat, m) => { if (s.lost) throw new Error('offline'); s.left.push(m.text); }, useUnsentText() {}, notSavedText: () => '', logError() {}, Alert: { alert: (...x) => s.said.push(x) },
 });
 
 function chatModal(hooks, s) {
@@ -276,7 +276,7 @@ test('the booking\'s chat: a line right over the box, on the reading side, twelv
     const all = w.rig.all();
     const at = all.indexOf(w.line());
     const line = flat(w.line().props.style);
-    assert.equal(all[at - 1].type, 'KeyboardAvoidingView');
+    assert.equal(all[at - 1].type, 'View');
     assert.ok(all[at + 1].type === 'View' && [all[at + 1].props.children].flat().some((e) => e?.type === 'ChatField'), 'the box is next');
     const body = all.find((e) => e.type === 'View' && [e.props.children].flat().some((x) => x?.type === 'ScrollView'));
     const messages = all.find((e) => e.type === 'ScrollView').props.contentContainerStyle;

@@ -56,7 +56,7 @@ function screen(ctx, { threads = THREADS, blocked = false, block = {}, gone = fa
   const s = { listeners: [], stamps: [], sent: [], said: [], keyboard: {}, threads, load, front: true, most: 0 };
   const firestore = {
     __esModule: true, collection: (_db, ...p) => p.join('/'), doc: (_db, ...p) => p.join('/'), serverTimestamp: () => 'the server\'s time', arrayUnion: (x) => [x],
-    addDoc: async (ref, data) => { if (s.lost) throw new Error('offline'); s.sent.push([ref, data.text]); },
+    sendChatText: async (chatId, data) => { if (s.lost) throw new Error('offline'); s.sent.push([`chats/${chatId}/messages`, data.text]); }, useUnsentText() {},
     setDoc: async (ref, data) => { if (ref.includes('/typing/')) s.stamps.push([ref, data]); },
     onSnapshot: (ref, _options, next) => {
       const l = { ref, live: true, hears: (at) => next({ metadata: { fromCache: false, hasPendingWrites: false }, data: () => (at === null ? undefined : { at: { toMillis: () => at } }) }) };
