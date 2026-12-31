@@ -118,10 +118,12 @@ export async function changeBooking(id: string, decide: Decide, onWritten?: () =
  * The management's answer on a cleaning the client says never took place and the
  * provider says she finished (lib/bookingAmount noShowToCheck; Ofek, 24.12.2026):
  * the mark of the one who was wrong is taken off, and every screen and the server
- * count it by what is left. Nothing when one of the two has gone already.
+ * count it by what is left. Nothing when one of the two has gone already — but for
+ * a cleaning she never finished, which closed by itself: it did take place, so his
+ * mark goes (31.12.2026: her card sends her to the support, which had nothing to press).
  */
 export function settleNoShow(id: string, happened: boolean) {
-  return changeBooking(id, (live) => (noShowToCheck(live) ? { [happened ? 'clientNoShowAt' : 'finishedAt']: deleteField() } : null));
+  return changeBooking(id, (live) => ((happened ? !!live?.clientNoShowAt : noShowToCheck(live)) ? { [happened ? 'clientNoShowAt' : 'finishedAt']: deleteField() } : null));
 }
 
 /** The connection fell for longer than the tries lasted: is it there after all? Then the other side is told now. */

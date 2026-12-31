@@ -309,9 +309,16 @@ test('he says it never took place, she says it did: the admin sees it, and a but
     await settleNoShow('b1', happened);
     assert.equal(wrote.length, 1, 'a second press writes nothing');
   }
+  // It closed by itself, and she never pressed "finished" (31.12.2026): it took place, so his mark goes; nothing to take off for the other answer.
+  live = { status: 'done', clientNoShowAt: 'a' }; wrote.length = 0;
+  await settleNoShow('b1', false);
+  assert.deepEqual([wrote, live], [[], { status: 'done', clientNoShowAt: 'a' }]);
+  await settleNoShow('b1', true);
+  assert.deepEqual([wrote.length, 'clientNoShowAt' in live, live.status], [1, false, 'done']);
   const admin = read('app/admin.tsx');
   assert.match(admin, /const toCheck = bookings\.filter\(noShowToCheck\);/);
   assert.match(admin, /\{toCheck\.length > 0 && \(/, 'only when there is one');
+  assert.match(admin, /\{b\.status === 'done' && saidNoShow\(b\) && \(\s*<TouchableOpacity [^\n]*onPress=\{\(\) => handleNoShow\(b\.id, true\)\}>/, 'and on the row of one that closed by itself');
   assert.match(admin, /try \{ await settleNoShow\(id, happened\); \} catch \(e\) \{ actionFailed\(e\); \}/);
   assert.doesNotMatch(admin, /status === 'done'\)\.length/, 'counted by closedAsDone');
 });

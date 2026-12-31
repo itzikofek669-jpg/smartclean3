@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import ts from 'typescript';
 import { settingSaver } from '../.tsbuild/settingSaver.mjs';
 import * as firstName from '../.tsbuild/firstName.mjs';
-import { addressTidy, addressTyped, doorOwner } from '../.tsbuild/addressLine.mjs';
+import { addressLeft, addressTyped, doorOwner } from '../.tsbuild/addressLine.mjs';
 import { clientAddressLine, clientHome, editFields, editPatch, emptied } from '../.tsbuild/profileEdit.mjs';
 import { photoRoom, withPhoto, SIDE_PHOTOS_MAX, SIDE_PHOTO_CHARS, BOOKING_PHOTOS_CHARS } from '../.tsbuild/jobPhotoRoom.mjs';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
@@ -174,7 +174,7 @@ test('another address typed in the profile over the saved one is kept with the f
     const homeOfRef = { current: { street: 'הרצל 5', city: 'חיפה', floor: '2', apt: '7', isPrivate: false } };
     for (const step of steps) {
       const sets = Object.keys(at).map((k) => [`set${k[0].toUpperCase()}${k.slice(1)}`, (v) => { at[k] = v; }]);
-      new Function('addressTidy', 'addressTyped', 'doorOwner', 'homeOfRef', ...Object.keys(at), ...sets.map(([n]) => n), `${js}\nreturn { typeHome, fillHome, settleHome };`)(addressTidy, addressTyped, doorOwner, homeOfRef, ...Object.values(at), ...sets.map(([, f]) => f))[step === 'left' ? 'settleHome' : 'floor' in step || 'apt' in step ? 'fillHome' : 'typeHome'](step);
+      new Function('addressLeft', 'addressTyped', 'doorOwner', 'homeOfRef', ...Object.keys(at), ...sets.map(([n]) => n), `${js}\nreturn { typeHome, fillHome, settleHome };`)(addressLeft, addressTyped, doorOwner, homeOfRef, ...Object.values(at), ...sets.map(([, f]) => f))[step === 'left' ? 'settleHome' : 'floor' in step || 'apt' in step ? 'fillHome' : 'typeHome'](step);
     }
     return editFields({ ...FORM, street: at.editStreet, city: at.editCity, floor: at.editFloor, apt: at.editApt, isPrivate: at.editAddrPrivate }, false).address;
   };
@@ -188,8 +188,12 @@ test('another address typed in the profile over the saved one is kept with the f
   assert.equal(typed({ street: 'ביאליק 20' }, { floor: '3' }, { apt: '8' }, { street: 'ביאליק 22' }), 'ביאליק 22, חיפה, קומה 3, דירה 8', 'its number put right');
   // Written in the street, and one of them put right in its field: the street keeps none of it once it is left.
   assert.equal(typed({ street: 'ביאליק 20 קומה 3 דירה 8' }, 'left', { floor: '4' }, { street: 'ביאליק 20 ' }), 'ביאליק 20, חיפה, קומה 4, דירה 8');
+  // Another town, that is not on the list: asked for once its field is left (31.12.2026).
+  assert.equal(typed({ city: 'נהלל' }, 'left'), 'הרצל 5, נהלל');
+  assert.equal(typed({ city: 'נהלל' }, 'left', { floor: '2' }, { apt: '7' }, 'left'), 'הרצל 5, נהלל, קומה 2, דירה 7');
+  assert.equal(typed({ city: 'Haifa' }, 'left'), 'הרצל 5, Haifa, קומה 2, דירה 7');
   for (const field of ['floor', 'apt']) assert.ok(p.includes(`onChangeText={v => fillHome({ ${field}: v })}`), field);
-  assert.ok(p.includes('onBlur={settleHome}'));
+  for (const field of ['city', 'street']) assert.match(p, new RegExp(`onChangeText=\\{v => typeHome\\(\\{ ${field}: v \\}\\)\\}\\s*onBlur=\\{settleHome\\}`), field);
   for (const field of ['city', 'street']) assert.ok(p.includes(`onChangeText={v => typeHome({ ${field}: v })}`), field);
 });
 

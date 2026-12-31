@@ -791,6 +791,12 @@ export default function AdminScreen() {
                       <T style={s.cancelBtnText}>בטל</T>
                     </TouchableOpacity>
                   )}
+                  {/* It closed by itself, he said it never took place, and it did (31.12.2026). */}
+                  {b.status === 'done' && saidNoShow(b) && (
+                    <TouchableOpacity style={{ ...BTN_SM, paddingHorizontal: 12, backgroundColor: C.greenText }} onPress={() => handleNoShow(b.id, true)}>
+                      <T style={{ fontSize: 13, fontWeight: '800', color: '#fff' }}>התקיים</T>
+                    </TouchableOpacity>
+                  )}
                 </View>
               ))}
           </View>

@@ -399,13 +399,13 @@ test('the app asks her for her address under the search, as the website does, an
 
 test('the notice is written in all seven languages, in the website\'s words', () => {
   const texts = {
-    he: ['חסרה כתובת בפרופיל', 'בלי כתובת לא יגיעו אליך התראות על ניקיון דחוף באזור שלך. הקש/י כדי לעדכן.'],
-    en: ['Your profile has no address', 'Without an address, alerts for urgent cleanings in your area will not reach you. Tap to update.'],
-    ru: ['В профиле нет адреса', 'Без адреса уведомления о срочных уборках в вашем районе не будут приходить. Нажмите, чтобы обновить.'],
-    ar: ['لا يوجد عنوان في ملفك', 'بدون عنوان لن تصلك تنبيهات التنظيف العاجل في منطقتك. اضغط للتحديث.'],
-    fr: ['Votre profil n’a pas d’adresse', 'Sans adresse, les alertes de ménage urgent dans votre secteur ne vous parviendront pas. Appuyez pour la mettre à jour.'],
-    hi: ['आपकी प्रोफ़ाइल में पता नहीं है', 'पते के बिना आपके इलाके की तत्काल सफ़ाई के अलर्ट आप तक नहीं पहुँचेंगे। अपडेट करने के लिए टैप करें।'],
-    uk: ['У профілі немає адреси', 'Без адреси сповіщення про термінові прибирання у вашому районі не надходитимуть. Натисніть, щоб оновити.'],
+    he: ['חסרה כתובת בפרופיל', 'בלי כתובת לא יגיעו אליך התראות על ניקיונות באזור שלך. הקש/י כדי לעדכן.'],
+    en: ['Your profile has no address', 'Without an address, alerts for cleanings in your area will not reach you. Tap to update.'],
+    ru: ['В профиле нет адреса', 'Без адреса уведомления об уборках в вашем районе не будут приходить. Нажмите, чтобы обновить.'],
+    ar: ['لا يوجد عنوان في ملفك', 'بدون عنوان لن تصلك تنبيهات التنظيف في منطقتك. اضغط للتحديث.'],
+    fr: ['Votre profil n’a pas d’adresse', 'Sans adresse, les alertes de ménage dans votre secteur ne vous parviendront pas. Appuyez pour la mettre à jour.'],
+    hi: ['आपकी प्रोफ़ाइल में पता नहीं है', 'पते के बिना आपके इलाके की सफ़ाई के अलर्ट आप तक नहीं पहुँचेंगे। अपडेट करने के लिए टैप करें।'],
+    uk: ['У профілі немає адреси', 'Без адреси сповіщення про прибирання у вашому районі не надходитимуть. Натисніть, щоб оновити.'],
   };
   for (const [L, [title, sub]] of Object.entries(texts)) {
     assert.equal(translations[L]?.placeNeededTitle, title, `${L}.placeNeededTitle`);

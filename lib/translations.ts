@@ -95,7 +95,7 @@ const he = {
   // ── Email verification (registration) ─────────────────────────────────
   verifyEmailTitle: 'אימות כתובת המייל',
   verifyEmailSentTo: 'שלחנו קישור אימות לכתובת:',
-  verifyEmailInstructions: 'יש לפתוח את הקישור שבמייל ואז להתחבר. אם המייל לא הגיע תוך כמה דקות, בדקו גם בתיקיית הספאם.',
+  verifyEmailInstructions: 'יש לפתוח את הקישור שבמייל ולחזור לכאן. אם המייל לא הגיע תוך כמה דקות, בדקו גם בתיקיית הספאם.',
   verifyEmailNotVerified: 'כתובת המייל עדיין לא אומתה. פתחו את קישור האימות ששלחנו ונסו שוב.',
   verifyEmailResend: 'שליחת מייל אימות שוב',
   verifyEmailResent: 'שלחנו מייל אימות חדש.',
@@ -1038,7 +1038,7 @@ const en: typeof he = {
   // ── Email verification (registration) ─────────────────────────────────
   verifyEmailTitle: 'Verify your email address',
   verifyEmailSentTo: 'We sent a verification link to:',
-  verifyEmailInstructions: 'Open the link in that email, then sign in. If it has not arrived within a few minutes, check your spam folder.',
+  verifyEmailInstructions: 'Open the link in that email and come back here. If it has not arrived within a few minutes, check your spam folder.',
   verifyEmailNotVerified: 'This email address has not been verified yet. Open the verification link we sent, then try again.',
   verifyEmailResend: 'Send the verification email again',
   verifyEmailResent: 'A new verification email is on its way.',
@@ -1821,7 +1821,7 @@ const ru: typeof he = {
   // ── Email verification (registration) ─────────────────────────────────
   verifyEmailTitle: 'Подтвердите адрес эл. почты',
   verifyEmailSentTo: 'Мы отправили ссылку для подтверждения на адрес:',
-  verifyEmailInstructions: 'Откройте ссылку из письма, затем войдите. Если письмо не пришло за несколько минут, проверьте папку «Спам».',
+  verifyEmailInstructions: 'Откройте ссылку из письма и вернитесь сюда. Если письмо не пришло за несколько минут, проверьте папку «Спам».',
   verifyEmailNotVerified: 'Этот адрес эл. почты ещё не подтверждён. Откройте отправленную нами ссылку и попробуйте снова.',
   verifyEmailResend: 'Отправить письмо с подтверждением ещё раз',
   verifyEmailResent: 'Новое письмо с подтверждением отправлено.',
@@ -2603,7 +2603,7 @@ const ar: typeof he = {
   // ── Email verification (registration) ─────────────────────────────────
   verifyEmailTitle: 'تأكيد عنوان البريد الإلكتروني',
   verifyEmailSentTo: 'أرسلنا رابط تأكيد إلى:',
-  verifyEmailInstructions: 'افتح الرابط الموجود في الرسالة ثم سجّل الدخول. إذا لم تصل خلال بضع دقائق، تحقّق من مجلد الرسائل غير المرغوب فيها.',
+  verifyEmailInstructions: 'افتح الرابط الموجود في الرسالة ثم عُد إلى هنا. إذا لم تصل خلال بضع دقائق، تحقّق من مجلد الرسائل غير المرغوب فيها.',
   verifyEmailNotVerified: 'لم يتم تأكيد هذا البريد الإلكتروني بعد. افتح رابط التأكيد الذي أرسلناه ثم حاول مرة أخرى.',
   verifyEmailResend: 'إعادة إرسال رسالة التأكيد',
   verifyEmailResent: 'تم إرسال رسالة تأكيد جديدة.',
@@ -3385,7 +3385,7 @@ const fr: typeof he = {
   // ── Email verification (registration) ─────────────────────────────────
   verifyEmailTitle: 'Vérifiez votre adresse e-mail',
   verifyEmailSentTo: 'Nous avons envoyé un lien de vérification à :',
-  verifyEmailInstructions: 'Ouvrez le lien contenu dans cet e-mail, puis connectez-vous. S’il n’arrive pas d’ici quelques minutes, vérifiez vos spams.',
+  verifyEmailInstructions: 'Ouvrez le lien contenu dans cet e-mail, puis revenez ici. S’il n’arrive pas d’ici quelques minutes, vérifiez vos spams.',
   verifyEmailNotVerified: 'Cette adresse e-mail n’a pas encore été vérifiée. Ouvrez le lien de vérification que nous avons envoyé, puis réessayez.',
   verifyEmailResend: 'Renvoyer l’e-mail de vérification',
   verifyEmailResent: 'Un nouvel e-mail de vérification vient d’être envoyé.',
@@ -4108,7 +4108,7 @@ const hi: typeof he = {
   // ── Email verification (registration) ─────────────────────────────────
   verifyEmailTitle: 'अपना ईमेल पता सत्यापित करें',
   verifyEmailSentTo: 'हमने इस पते पर सत्यापन लिंक भेजा है:',
-  verifyEmailInstructions: 'उस ईमेल में दिए गए लिंक को खोलें, फिर लॉग इन करें। यदि कुछ मिनटों में ईमेल न आए तो अपना स्पैम फ़ोल्डर देखें।',
+  verifyEmailInstructions: 'उस ईमेल में दिए गए लिंक को खोलें और यहाँ वापस आएँ। यदि कुछ मिनटों में ईमेल न आए तो अपना स्पैम फ़ोल्डर देखें।',
   verifyEmailNotVerified: 'यह ईमेल पता अभी तक सत्यापित नहीं हुआ है। हमने जो सत्यापन लिंक भेजा है उसे खोलें और फिर से प्रयास करें।',
   verifyEmailResend: 'सत्यापन ईमेल फिर से भेजें',
   verifyEmailResent: 'नया सत्यापन ईमेल भेज दिया गया है।',
@@ -5939,14 +5939,15 @@ const ADDED: Record<string, Record<string, string>> = {
     hi: 'अनुरोध अपडेट हो गया। जिन्हें पहले अलर्ट मिला था, वे बदलाव देख रहे हैं — दोबारा अलर्ट नहीं भेजा गया।',
     uk: 'Запит оновлено. Ті, хто вже отримав сповіщення, бачать зміну без повторного сповіщення.',
   },
+  // The price too (31.12.2026): one who asks more than he offers is not rung either (lib/urgentReach).
   urgentAlertOffHours: {
-    he: 'לא נשלחה התראה לטלפון, כי נותני השירות באזור תפוסים, לא עובדים בשעה שביקשת או כרגע, או לא מציעים את סוג הניקיון שביקשת. הבקשה מופיעה בלוח.',
-    en: "No phone alert was sent: the service providers in your area are busy, not working at the time you asked for or right now, or don't offer the kind of cleaning you asked for. The request is on the board.",
-    ru: 'Уведомление на телефон не отправлено: исполнители поблизости заняты, не работают в выбранное время или сейчас либо не предлагают выбранный вид уборки. Запрос виден на доске.',
-    ar: 'لم يُرسل تنبيه إلى الهاتف، لأن مقدمي الخدمة في منطقتك مشغولون، أو لا يعملون في الوقت الذي طلبته أو الآن، أو لا يقدمون نوع التنظيف الذي طلبته. الطلب يظهر في اللوحة.',
-    fr: 'Aucune alerte n’a été envoyée sur leur téléphone : les prestataires de votre secteur sont pris, ne travaillent pas à l’heure demandée ou en ce moment, ou ne proposent pas le type de ménage demandé. La demande apparaît au tableau.',
-    hi: 'फ़ोन पर अलर्ट नहीं भेजा गया, क्योंकि आपके क्षेत्र के सेवा प्रदाता व्यस्त हैं, आपके चुने समय पर काम नहीं करते या अभी काम नहीं कर रहे हैं, या आपके चुने प्रकार की सफ़ाई नहीं करते। अनुरोध बोर्ड पर दिख रहा है।',
-    uk: 'Сповіщення на телефон не надіслано: виконавці поблизу зайняті, не працюють у вибраний час чи зараз або не пропонують вибраний вид прибирання. Запит видно на дошці.',
+    he: 'לא נשלחה התראה לטלפון, כי נותני השירות באזור תפוסים, מבקשים מחיר גבוה יותר, לא עובדים בשעה שביקשת או כרגע, או לא מציעים את סוג הניקיון שביקשת. הבקשה מופיעה בלוח.',
+    en: "No phone alert was sent: the service providers in your area are busy, ask for a higher price, are not working at the time you asked for or right now, or don't offer the kind of cleaning you asked for. The request is on the board.",
+    ru: 'Уведомление на телефон не отправлено: исполнители поблизости заняты, просят более высокую цену, не работают в выбранное время или сейчас либо не предлагают выбранный вид уборки. Запрос виден на доске.',
+    ar: 'لم يُرسل تنبيه إلى الهاتف، لأن مقدمي الخدمة في منطقتك مشغولون، أو يطلبون سعرًا أعلى، أو لا يعملون في الوقت الذي طلبته أو الآن، أو لا يقدمون نوع التنظيف الذي طلبته. الطلب يظهر في اللوحة.',
+    fr: 'Aucune alerte n’a été envoyée sur leur téléphone : les prestataires de votre secteur sont pris, demandent un prix plus élevé, ne travaillent pas à l’heure demandée ou en ce moment, ou ne proposent pas le type de ménage demandé. La demande apparaît au tableau.',
+    hi: 'फ़ोन पर अलर्ट नहीं भेजा गया, क्योंकि आपके क्षेत्र के सेवा प्रदाता व्यस्त हैं, ज़्यादा कीमत माँगते हैं, आपके चुने समय पर काम नहीं करते या अभी काम नहीं कर रहे हैं, या आपके चुने प्रकार की सफ़ाई नहीं करते। अनुरोध बोर्ड पर दिख रहा है।',
+    uk: 'Сповіщення на телефон не надіслано: виконавці поблизу зайняті, просять вищу ціну, не працюють у вибраний час чи зараз або не пропонують вибраний вид прибирання. Запит видно на дошці.',
   },
   urgentAlertFailed: {
     he: 'לא הצלחנו לשלוח התראה לטלפונים של נותני השירות. הבקשה מופיעה אצלם בלוח.',
@@ -6056,7 +6057,8 @@ const ADDED: Record<string, Record<string, string>> = {
     uk: 'Не вдалося ввімкнути сповіщення на цьому пристрої. Спробуйте ще раз за мить.',
   },
   // A provider nothing places — no saved position, no town the table lists — is
-  // not rung for an urgent cleaning, and the banner on her home screen asks her
+  // not rung for an urgent cleaning, nor for one on another date (31.12.2026: it
+  // said urgent ones only), and the banner on her home screen asks her
   // for her address (Ofek, 22.12.2026; app/home.tsx). The website's strip says
   // the same, word for word.
   placeNeededTitle: {
@@ -6069,13 +6071,13 @@ const ADDED: Record<string, Record<string, string>> = {
     uk: 'У профілі немає адреси',
   },
   placeNeededSub: {
-    he: 'בלי כתובת לא יגיעו אליך התראות על ניקיון דחוף באזור שלך. הקש/י כדי לעדכן.',
-    en: 'Without an address, alerts for urgent cleanings in your area will not reach you. Tap to update.',
-    ru: 'Без адреса уведомления о срочных уборках в вашем районе не будут приходить. Нажмите, чтобы обновить.',
-    ar: 'بدون عنوان لن تصلك تنبيهات التنظيف العاجل في منطقتك. اضغط للتحديث.',
-    fr: 'Sans adresse, les alertes de ménage urgent dans votre secteur ne vous parviendront pas. Appuyez pour la mettre à jour.',
-    hi: 'पते के बिना आपके इलाके की तत्काल सफ़ाई के अलर्ट आप तक नहीं पहुँचेंगे। अपडेट करने के लिए टैप करें।',
-    uk: 'Без адреси сповіщення про термінові прибирання у вашому районі не надходитимуть. Натисніть, щоб оновити.',
+    he: 'בלי כתובת לא יגיעו אליך התראות על ניקיונות באזור שלך. הקש/י כדי לעדכן.',
+    en: 'Without an address, alerts for cleanings in your area will not reach you. Tap to update.',
+    ru: 'Без адреса уведомления об уборках в вашем районе не будут приходить. Нажмите, чтобы обновить.',
+    ar: 'بدون عنوان لن تصلك تنبيهات التنظيف في منطقتك. اضغط للتحديث.',
+    fr: 'Sans adresse, les alertes de ménage dans votre secteur ne vous parviendront pas. Appuyez pour la mettre à jour.',
+    hi: 'पते के बिना आपके इलाके की सफ़ाई के अलर्ट आप तक नहीं पहुँचेंगे। अपडेट करने के लिए टैप करें।',
+    uk: 'Без адреси сповіщення про прибирання у вашому районі не надходитимуть. Натисніть, щоб оновити.',
   },
 };
 for (const [key, byLang] of Object.entries(ADDED)) {
@@ -6297,7 +6299,7 @@ const UK_APP: Record<string, string> = {
   locationLockOpenSettings: 'Відкрити налаштування',
   verifyEmailTitle: 'Підтвердьте адресу ел. пошти',
   verifyEmailSentTo: 'Ми надіслали посилання для підтвердження на адресу:',
-  verifyEmailInstructions: 'Відкрийте посилання з листа, а потім увійдіть. Якщо лист не надійшов за кілька хвилин, перевірте папку «Спам».',
+  verifyEmailInstructions: 'Відкрийте посилання з листа й поверніться сюди. Якщо лист не надійшов за кілька хвилин, перевірте папку «Спам».',
   verifyEmailNotVerified: 'Цю адресу ел. пошти ще не підтверджено. Відкрийте надіслане нами посилання і спробуйте ще раз.',
   verifyEmailResend: 'Надіслати лист для підтвердження ще раз',
   verifyEmailResent: 'Новий лист для підтвердження надіслано.',

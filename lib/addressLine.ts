@@ -325,6 +325,29 @@ export function addressTidy(p: AddressParts): AddressParts {
   return { ...p, street, city, floor, apt, isPrivate: said.isPrivate && !floor && !apt };
 }
 
+/** Is the town another one? Asked once nobody is writing it: a letter more or less is a slip, on or off the list. */
+function otherTown(a: AddressParts, b: AddressParts): boolean {
+  const x = buildingOf(a).town, y = buildingOf(b).town;
+  return !!x && !!y && !sameTown(x, y) && !nearly(foldText(x), foldText(y));
+}
+
+/**
+ * The street or the town is left: the address as it stands (addressTidy), and whose its floor
+ * and flat are from now on (doorOwner).
+ *
+ * While a town's name is being written, one that is not on our list may still become the saved
+ * one, and the old floor and flat stayed beside it (addressTyped). Left, it is another town:
+ * "ביאליק 20, נהלל" went out to floor 4, flat 11 of רמת גן, and nothing was asked (31.12.2026).
+ */
+export function addressLeft(p: AddressParts, from: DoorOwner): { at: AddressParts; of: DoorOwner } {
+  if (from.own || !otherTown(from, p)) { const at = addressTidy(p); return { at, of: doorOwner(at, from) }; }
+  const said = doorOf(p);
+  // As in addressTyped: both of them others than its own were filled in for the new one.
+  const old = !said.floor && !said.apt && hasDoor(p) && (p.floor === from.floor || p.apt === from.apt);
+  const at = addressTidy(old ? { ...p, floor: '', apt: '' } : p);
+  return { at, of: { ...at, own: true } };
+}
+
 /** The fields as the one line both products save: the floor and the flat once, wherever they were written. */
 export function addressWhole(fields: AddressParts): string {
   const p = addressTidy(fields);

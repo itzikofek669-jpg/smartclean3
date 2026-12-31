@@ -12,6 +12,7 @@ import * as price from '../.tsbuild/providerPrice.mjs';
 import * as validate from '../.tsbuild/validate.mjs';
 import * as homeTownLib from '../.tsbuild/homeTown.mjs';
 import * as edit from '../.tsbuild/profileEdit.mjs';
+import * as line from '../.tsbuild/addressLine.mjs';
 import * as payForm from '../.tsbuild/payForm.mjs';
 import { cityFromAddress } from '../.tsbuild/cityFromAddress.mjs';
 import { CITY_COORDS } from '../.tsbuild/jobUtils.mjs';
@@ -187,6 +188,27 @@ test('the form is not saved with every service, or every way to be paid, taken o
   // One that opened with neither still saves another field.
   const none = await saveForm({ ...HERS, types: [], payment: [], servicePricing: {} }, { bio: 'חדש' });
   assert.deepEqual(none.wrote, { bio: 'חדש' });
+});
+
+// 31.12.2026: with another street the old floor and flat are emptied, and it was saved without them and nothing said.
+test('a client who changed his address in the profile is asked for what is missing of it; an old one he did not touch, or emptied, stops no save', async () => {
+  const save = async (d, now) => {
+    const { env, alerts, wrote } = formOn({ cleanerAddress: '', ...d }, now);
+    const form = { ...edit.editFields({ name: 'דנה', phone: '0501234567', city: 'חיפה', street: '', floor: '', apt: '', isPrivate: false, ...d }, false) };
+    const at = { street: env.editStreet, city: env.editCity, floor: env.editFloor, apt: env.editApt, isPrivate: env.editAddrPrivate };
+    for (const v of ['validateName', 'validatePhone', 'validateDistance']) env[v] = () => null;
+    await screenFn(SAVE, 'saveEditProfile', { ...env, ...line, isCleaner: false, editOpenedRef: { current: { ...env.editOpenedRef.current, fields: form } }, settleHome: () => line.addressLeft(at, { ...at, ...d }).at, upsertAddress: async () => {}, loadAddrs: async () => {} })();
+    return [wrote[0] ?? null, alerts.map(([, m]) => m)];
+  };
+  const flat = { city: 'חיפה', street: 'הרצל 5', floor: '2', apt: '3' };
+  for (const [now, says] of [[{ street: 'ביאליק 3', floor: '', apt: '' }, 'fillFloorRequired'], [{ street: 'ביאליק 3', floor: '4', apt: '' }, 'fillAptRequired'], [{ street: 'ביאליק' }, 'addressNoNumber'], [{ city: '' }, 'addressNeedsCity'], [{ street: '' }, 'fillStreetRequired'], [{ city: 'נהלל' }, 'fillFloorRequired']]) {
+    assert.deepEqual(await save(flat, now), [null, [says]], says);
+  }
+  assert.equal((await save(flat, { street: 'ביאליק 3', floor: '4', apt: '9' }))[0].address, 'ביאליק 3, חיפה, קומה 4, דירה 9');
+  assert.equal((await save(flat, { street: 'ביאליק 3', floor: '', apt: '', isPrivate: true }))[0].address, 'ביאליק 3, חיפה, בית פרטי');
+  // Not whole, and from before: his name is saved.
+  assert.deepEqual((await save({ street: 'הרצל' }, { name: 'דני' }))[0], { name: 'דני' });
+  assert.equal((await save({ street: 'הרצל' }, { street: '', city: '' }))[0].city, '');
 });
 
 // Closing lost all of it without a word (24.12.2026).

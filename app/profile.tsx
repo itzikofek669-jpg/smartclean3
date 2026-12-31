@@ -14,7 +14,7 @@ import { changeBooking, toStatus } from '../lib/bookingChange';
 import { BookingMovedError, SAVE_WAIT_MS, notSavedText } from '../lib/statusChange';
 import { within } from '../lib/within';
 import { settingSaver } from '../lib/settingSaver';
-import { addressTidy, addressTyped, doorOwner, type AddressParts, type DoorOwner } from '../lib/addressLine';
+import { ADDRESS_GAP_TEXT, addressGap, addressLeft, addressTyped, doorOwner, type AddressParts, type DoorOwner } from '../lib/addressLine';
 import { clientAddressLine, clientHome, editFields, editPatch, emptied, type EditForm } from '../lib/profileEdit';
 import { belowMin, openedPrices, priceEdit, pricesToSave, unpricedService } from '../lib/providerPrice';
 import { photoRoom, sidePhotosOf, withPhoto } from '../lib/jobPhotoRoom';
@@ -1042,8 +1042,8 @@ export default function ProfileScreen() {
   const showHome = (at: AddressParts) => { setEditStreet(at.street); setEditCity(at.city); setEditFloor(at.floor); setEditApt(at.apt); setEditAddrPrivate(at.isPrivate); };
   const typeHome = (typed: { street?: string; city?: string }) => showHome(addressTyped(homeNow, typed, homeOfRef.current));
   const fillHome = (filled: { floor?: string; apt?: string }) => { const at = { ...homeNow, ...filled }; showHome(at); homeOfRef.current = doorOwner(at, homeOfRef.current); };
-  // The street is left: the floor and the flat written in it go to their own fields, as in the booking form.
-  const settleHome = () => { const at = addressTidy(homeNow); if (at !== homeNow) showHome(at); homeOfRef.current = doorOwner(at, homeOfRef.current); };
+  // The street or the town is left: the floor and the flat written in it go to their own fields, as in the booking form.
+  const settleHome = () => { const { at, of } = addressLeft(homeNow, homeOfRef.current); if (at !== homeNow) showHome(at); homeOfRef.current = of; return at; };
   const [editPhone,        setEditPhone]        = useState('');
   const [editBio,          setEditBio]          = useState('');
   const [editTypes,        setEditTypes]        = useState<string[]>([]);
@@ -1307,6 +1307,14 @@ export default function ProfileScreen() {
       setPayChecked(true);
       showEditPay();
       return Alert.alert(t.error, bad);
+    }
+    // A client's address that was changed here is whole, as an order asks for it: with another
+    // street the old floor and flat are emptied, and it was saved without them and nothing said
+    // (31.12.2026). One he did not touch never stops the save, nor one he emptied.
+    if (!isCleaner) {
+      const at = settleHome();
+      const gap = editPatch(opened.fields, editFields(editNow(''), false)).address ? addressGap(at, CITY_COORDS) : '';
+      if (gap) return Alert.alert(t.error, trNow(ADDRESS_GAP_TEXT[gap]));
     }
     // Nor is the address she signed up with emptied from here (23.12.2026), or
     // changed to one that names no town: the town's own field opens, as in the
@@ -5018,6 +5026,7 @@ export default function ProfileScreen() {
                       style={ep.input}
                       value={editCity}
                       onChangeText={v => typeHome({ city: v })}
+                      onBlur={settleHome}
                       accessibilityLabel={t.cityRequiredLabel}
                       placeholder={t.cityExamplePh}
                       placeholderTextColor={C.textSub}

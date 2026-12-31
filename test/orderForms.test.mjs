@@ -428,6 +428,28 @@ test('one provider: another address typed over the saved one goes out with its o
   assert.equal((await asked(client(), whole, { then: '4' }))[0], 'ביאליק 20, רמת גן, קומה 4, דירה 8', 'a field changed after it');
 });
 
+// 31.12.2026: "ביאליק 20, נהלל", a town that is not on the list, went out to the floor and the flat of the saved address.
+test('one provider: another town that is not on the list, written over the saved one, asks for the floor and the flat', async () => {
+  for (const way of ['left', 'sent', 'offered']) {
+    const docs = client();
+    const rig = await opened('BookingModal', docs);
+    await rig.press('הרצל 5, חיפה, קומה 2, דירה 7');
+    const line = 'הרצל 5, נהלל', field = () => rig.all().find((e) => e.type === 'AddressAutocomplete').props;
+    if (way === 'offered') { field().onChange(line, true); rig.draw(); await rig.settle(); }
+    else for (let n = 0; n <= line.length; n++) await rig.pick('AddressAutocomplete', 'onChange', line.slice(0, n));
+    if (way === 'left') { field().onBlur(); rig.draw(); await rig.settle(); }
+    if (way !== 'sent') assert.deepEqual(rig.stands.address, ['הרצל 5', 'נהלל', '', ''], way);
+    await rig.press(he.confirmBtnText);
+    assert.deepEqual([rig.sent, rig.said.at(-1), rig.stands.address], [[], he.fillFloorRequired, ['הרצל 5', 'נהלל', '', '']], way);
+    // The very same door there: his own now.
+    for (const [label, x] of [[he.floorLabel, '2'], [he.aptLabel, '7']]) { rig.all().find((e) => e.type === 'TextInput' && e.props.accessibilityLabel === label).props.onChangeText(x); rig.draw(); await rig.settle(); }
+    field().onBlur(); rig.draw(); await rig.settle();
+    await rig.press(he.confirmBtnText);
+    assert.equal(rig.sent[1]?.address, 'הרצל 5, נהלל, קומה 2, דירה 7', way);
+    rig.leave();
+  }
+});
+
 // 31.12.2026, found before the release: "ויצמן 5, חולון" written after ביאליק 20 went out to its floor 3 and flat 8.
 test('one provider: a floor and a flat filled in for one address are asked again for the next one he writes', async () => {
   const field = (rig, label) => rig.all().find((e) => e.type === 'TextInput' && e.props.accessibilityLabel === label);

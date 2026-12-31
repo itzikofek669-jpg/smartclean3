@@ -183,7 +183,7 @@ import { changeBooking } from '../lib/bookingChange';
 import { keepUnsent, dropUnsent } from '../lib/unsentBooking';
 import { markSent, ownSave } from '../lib/ownSave';
 import { within } from '../lib/within';
-import { splitAddressLine, joinAddressLine, addressGap, addressParts, addressTidy, addressTyped, addressWhole, doorOwner, postAddressGap, ADDRESS_GAP_TEXT, type AddressParts, type DoorOwner } from '../lib/addressLine';
+import { splitAddressLine, joinAddressLine, addressGap, addressLeft, addressParts, addressTidy, addressTyped, addressWhole, doorOwner, postAddressGap, ADDRESS_GAP_TEXT, type AddressParts, type DoorOwner } from '../lib/addressLine';
 import { shownPrice, withinMaxPrice, bookingRate } from '../lib/providerPrice';
 import { resolveRole } from '../lib/resolveRole';
 import { MAP_STYLE_LIGHT, MAP_STYLE_DARK } from '../lib/mapStyle';
@@ -3090,11 +3090,11 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   // The line is left: the floor and the flat written in it go to their own fields. They
   // stood empty under it, and what was filled in there was sent a second time (31.12.2026).
   const settleAddr = () => {
-    const now = typedAddr ?? opens, tidy = addressTidy(now);
-    if (typedAddr) setPickedAddr(was => doorOwner(tidy, was ?? opens));
-    if (tidy === now) return;
-    setAddrLine(null);
-    setTypedAddr(tidy);
+    // A town that is not on the list is another town once it is left (addressLeft).
+    const now = typedAddr ?? opens, { at, of } = addressLeft(now, pickedAddr ?? opens);
+    if (typedAddr) setPickedAddr(of);
+    if (at !== now) { setAddrLine(null); setTypedAddr(at); }
+    return at;
   };
   const resetAddress = () => {
     setTypedAddr(undefined); setPickedAddr(undefined); setSelectedAddrId(undefined); setAddrLine(null); setAddrShort(undefined); setAddrEditMode(undefined);
@@ -3487,7 +3487,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     // אותה בדיקה לכתובת שנערכה ולכתובת שמורה (lib/addressLine addressGap): רחוב,
     // מספר, עיר, ובבניין גם קומה ודירה. שמורה שחסר בה פרט נפתחת לעריכה, עם הסבר.
     // As the line says it, sent with the field still open.
-    const { street: addrStreet, city: addrCity, floor: addrFloor, apt: addrApt, isPrivate: addrPrivate } = addressTidy(typedAddr ?? opens);
+    const { street: addrStreet, city: addrCity, floor: addrFloor, apt: addrApt, isPrivate: addrPrivate } = settleAddr();
     const gap = addressGap({ street: addrStreet, city: addrCity, floor: addrFloor, apt: addrApt, isPrivate: addrPrivate }, CITY_COORDS);
     if (gap) {
       if (!addrEditMode && (addrStreet.trim() || addrCity.trim())) setAddrShort(true);
@@ -4404,7 +4404,10 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                   const line = splitAddressLine(v, CITY_COORDS);
                   typeAddr(line);
                   // One chosen from the list is whole, and the line is not left by the press.
-                  if (chosen) setPickedAddr(was => doorOwner(addressTyped(typedAddr ?? opens, line, was ?? opens), was ?? opens));
+                  if (chosen) {
+                    const owner = pickedAddr ?? opens, { at, of } = addressLeft(addressTyped(typedAddr ?? opens, line, owner), owner);
+                    setTypedAddr(at); setPickedAddr(of);
+                  }
                   setSelectedAddrId('');
                 }}
                 onBlur={settleAddr}
@@ -6439,7 +6442,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     const tt = t as any;
     return outcome === 'sent' ? String(tt.urgentAlertSent ?? 'התראה נשלחה לנותני שירות: {n}').replace('{n}', String(sent ?? 0))
       : outcome === 'edited' ? (tt.urgentAlertEdited ?? 'הבקשה עודכנה. מי שכבר קיבל התראה רואה את השינוי, בלי התראה נוספת.')
-      : outcome === 'off-hours' ? (tt.urgentAlertOffHours ?? 'לא נשלחה התראה לטלפון, כי נותני השירות באזור תפוסים, לא עובדים בשעה שביקשת או כרגע, או לא מציעים את סוג הניקיון שביקשת. הבקשה מופיעה בלוח.')
+      : outcome === 'off-hours' ? (tt.urgentAlertOffHours ?? 'לא נשלחה התראה לטלפון, כי נותני השירות באזור תפוסים, מבקשים מחיר גבוה יותר, לא עובדים בשעה שביקשת או כרגע, או לא מציעים את סוג הניקיון שביקשת. הבקשה מופיעה בלוח.')
       : outcome === 'no-device' ? (tt.urgentAlertNoDevice ?? 'לנותני השירות שנמצאו אין התראות פעילות בטלפון. הבקשה מופיעה אצלם בלוח.')
       // By the hour asked for: at 08:00, or not at all (lib/urgentNight).
       : outcome === 'quiet-hours' ? (tt[nightSentKey(slot)] ?? 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה מופיעה בלוח גם בלילה, ומ-08:00 נשלחת התראה למי שפנוי ומתאים, בשעות העבודה שלו.')
@@ -10212,7 +10215,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           >
             <View style={{ flex: 1, gap: 2 }}>
               <T style={{ color: '#042C53', fontSize: 15, fontWeight: '900' }}>{(t as any).placeNeededTitle ?? 'חסרה כתובת בפרופיל'}</T>
-              <T style={{ color: '#042C53', fontSize: 13, fontWeight: '600' }}>{(t as any).placeNeededSub ?? 'בלי כתובת לא יגיעו אליך התראות על ניקיון דחוף באזור שלך. הקש/י כדי לעדכן.'}</T>
+              <T style={{ color: '#042C53', fontSize: 13, fontWeight: '600' }}>{(t as any).placeNeededSub ?? 'בלי כתובת לא יגיעו אליך התראות על ניקיונות באזור שלך. הקש/י כדי לעדכן.'}</T>
             </View>
           </TouchableOpacity>
         )}

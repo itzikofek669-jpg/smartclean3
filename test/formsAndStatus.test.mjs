@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { addressText } from '../.tsbuild/addressText.mjs';
-import { addressGap, addressParts, addressTidy, addressTyped, addressWhole, doorOwner, postAddressGap, splitAddressLine, ADDRESS_GAP_TEXT } from '../.tsbuild/addressLine.mjs';
+import { addressGap, addressLeft, addressParts, addressTidy, addressTyped, addressWhole, doorOwner, postAddressGap, splitAddressLine, ADDRESS_GAP_TEXT } from '../.tsbuild/addressLine.mjs';
 import * as price from '../.tsbuild/providerPrice.mjs';
 import * as st from '../.tsbuild/statusChange.mjs';
 import * as can from '../.tsbuild/missedCancels.mjs';
@@ -247,6 +247,56 @@ test('a floor or a flat put right on the saved address is back with it, and not 
   }
   // Untouched, it is the very same owner.
   assert.equal(doorOwner(saved, saved), saved);
+});
+
+// 31.12.2026: "ביאליק 20, נהלל" went out to floor 4, flat 11 of רמת גן: the town is not on our list.
+test('a town that is not on the list is another town once it is left: the floor and the flat of the old one are asked for', async () => {
+  const saved = at({ street: 'ביאליק 20', city: 'רמת גן', floor: '4', apt: '11' });
+  const door = (p) => [p.floor, p.apt];
+  const town = (p, name, owner) => ['', ...[...name].map((_, i) => name.slice(0, i + 1))].reduce((x, city) => addressTyped(x, { city }, owner), p);
+  for (const name of ['נהלל', 'נחלת יהודה', 'מושב נהלל', 'Nahalal', 'Нахалаль']) {
+    const typed = town(saved, name, saved);
+    assert.deepEqual(door(typed), ['4', '11'], 'while it is written it may still become the saved one');
+    const { at: left, of } = addressLeft(typed, saved);
+    assert.deepEqual([door(left), left.city, addressGap(left, KNOWN)], [['', ''], name, 'floor'], name);
+    // What he fills in now is of the new one, and stays: the same floor, or the very same door.
+    for (const [floor, apt] of [['4', '2'], ['4', '11']]) {
+      const half = { ...left, floor }, own = doorOwner(half, of), whole = { ...half, apt }, owner = doorOwner(whole, own);
+      for (const p of [whole, town(whole, name, owner), addressTyped(whole, { street: 'ביאליק 22' }, owner)]) assert.deepEqual(door(addressLeft(p, owner).at), [floor, apt], name);
+      assert.deepEqual(door(addressTyped(whole, { street: 'ויצמן 5' }, owner)), ['', ''], 'and another street asks again');
+    }
+    // As the app writes it, on one line, and as one that was offered and pressed.
+    assert.deepEqual(door(addressLeft(byLetter(saved, `ביאליק 20, ${name}`), saved).at), ['', ''], name);
+    assert.deepEqual(door(addressLeft(addressTyped(saved, splitAddressLine(`ביאליק 20, ${name}`, KNOWN), saved), saved).at), ['', ''], name);
+  }
+  // The same town by any of its names, a letter that slipped, or none yet: nothing is asked.
+  for (const name of ['רמת גן', 'רמת-גן', 'Ramat Gan', 'Рамат-Ган', 'רמת ג', 'רמת גןן', '']) assert.deepEqual(door(addressLeft(town(saved, name, saved), saved).at), ['4', '11'], name);
+  // Written in the line itself, or both filled in anew before the town: they are of the new one, the first time it is left and the second.
+  for (const p of [byLetter(saved, 'ביאליק 20, נהלל, קומה 4, דירה 11'), { ...town({ ...saved, floor: '4', apt: '11' }, 'נהלל', saved), city: 'נהלל, קומה 4, דירה 11' }]) {
+    const once = addressLeft(p, saved), twice = addressLeft(once.at, once.of);
+    assert.deepEqual([door(once.at), addressWhole(twice.at)], [['4', '11'], 'ביאליק 20, נהלל, קומה 4, דירה 11']);
+  }
+  const anew = { ...saved, floor: '1', apt: '2' };
+  assert.deepEqual(door(addressLeft(town(anew, 'נהלל', doorOwner(anew, saved)), doorOwner(anew, saved)).at), ['1', '2']);
+  // A flat put right on the saved one is still the saved one's.
+  const right = { ...saved, apt: '12' };
+  assert.deepEqual(door(addressLeft(town(right, 'נהלל', doorOwner(right, saved)), doorOwner(right, saved)).at), ['', '']);
+  // Filled in for the address he is writing: its town put right keeps them, as one on the list does. A house stays a house.
+  const his = { ...saved, own: true };
+  assert.deepEqual(door(addressLeft(town(saved, 'נהלל', his), his).at), ['4', '11']);
+  const house = at({ street: 'הדקל 3', city: 'חריש', isPrivate: true });
+  assert.deepEqual(addressLeft(town(house, 'נהלל', house), house).at, { ...house, city: 'נהלל' });
+  // Left as it was, it is the very same object, with the very same owner.
+  for (const from of [saved, house, at({}), at({ street: 'ביאליק 20', city: 'נהלל', floor: '1', apt: '2' })]) { const x = addressLeft(from, from); assert.ok(x.at === from && x.of === from, from.city); }
+  // The profile writes the town in the reader's language, over one that is stored in Hebrew: no town is another one for that
+  // (but טול כרם, which has a name to show and is not one of ours).
+  const texts = await dictionary();
+  let n = 0;
+  for (const lang of Object.keys(texts)) for (const [he, shown] of Object.entries(texts[lang].cities ?? {}).filter(([he]) => he !== 'טול כרם')) {
+    const from = { ...saved, city: he }, p = { ...saved, city: shown };
+    assert.equal(addressLeft(p, from).at, p, `${lang}: ${he} / ${shown}`); n += 1;
+  }
+  assert.ok(n > 500, `${n}`);
 });
 
 test('a floor written over a saved house is a building, whose flat is asked for; back on the house it is one again', () => {

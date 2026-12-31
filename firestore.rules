@@ -2537,7 +2537,11 @@ service cloud.firestore {
             // takenByUid=me and takenBy=someone-else passed a check on either
             // field alone, and readers disagree about which one holds it.
             && request.resource.data.get('takenByUid', '') == uid()
-            && request.resource.data.get('takenBy', '') == uid())
+            && request.resource.data.get('takenBy', '') == uid()
+            // With the booking it makes, as both products write the two together. Alone
+            // it took the request off every board, and its client waited for a cleaning
+            // that nobody holds (31.12.2026).
+            && existsAfter(/databases/$(database)/documents/bookings/$(reqId + '_' + uid())))
         // The cleaner holding it lets it go — back to the board when the slot is
         // still ahead, cancelled when it is not. Only 'open' was allowed here,
         // and releaseUrgentRequest writes 'cancelled' for a slot already past

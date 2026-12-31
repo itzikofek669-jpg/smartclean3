@@ -318,7 +318,7 @@ export default function EmailVerifyGate() {
       </TouchableOpacity>
       <T style={[s.body, { color: C.textSub }, col]}>
         {tt.verifyEmailInstructions
-          || 'יש לפתוח את הקישור שבמייל ואז להתחבר. אם המייל לא הגיע תוך כמה דקות, בדקו גם בתיקיית הספאם.'}
+          || 'יש לפתוח את הקישור שבמייל ולחזור לכאן. אם המייל לא הגיע תוך כמה דקות, בדקו גם בתיקיית הספאם.'}
       </T>
 
       <T style={[s.note, { color: C.textSub }, col]}>
