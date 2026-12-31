@@ -23,6 +23,7 @@ import * as voiceFile from '../.tsbuild/voiceFile.mjs';
 import * as workDiary from '../.tsbuild/workDiary.mjs';
 import * as retention from '../.tsbuild/retention.mjs';
 import * as freeSlots from '../.tsbuild/freeSlots.mjs';
+import * as cleanerTraits from '../.tsbuild/cleanerTraits.mjs';
 import * as urgentRequest from '../.tsbuild/urgentRequest.mjs';
 import * as docShape from '../.tsbuild/docShape.mjs';
 import * as rooms from '../.tsbuild/rooms.mjs';
@@ -674,6 +675,10 @@ test('a long screenshot is as wide as the screen and scrolls; any other picture 
   }).ChatPhotoViewer, { uri: 'a', onClose() {} });
   const image = () => rig.all().find((e) => e.type === 'Image').props;
   const scrolls = () => rig.all().some((e) => e.type === 'ScrollView');
+  // The way out has a dark ground of its own: over a light picture as long as the screen it was white on white (31.12.2026).
+  const ground = rig.all().find((e) => e.type === 'HeaderButton').props.tint;
+  assert.match(ground, /^#[0-9A-F]{6}$/, 'and nothing of the picture through it');
+  assert.ok([1, 3, 5].every((i) => parseInt(ground.slice(i, i + 2), 16) < 0x60), ground);
   image().onLoad({ source: { width: 1080, height: 1920 } }); rig.draw();
   assert.deepEqual([scrolls(), image().style], [false, { width: '92%', height: '75%' }]);
   rig.set({ uri: 'b' });
@@ -951,9 +956,12 @@ test('the providers: "nobody on the list" only once the server said so, and a li
   day.leave();
 });
 
-/** The whole diary screen. `d.line`: what a write waits for. */
-function diary(users = {}) {
+/** The whole diary screen. `d.line`: what a write waits for. `now`: what its clock says. */
+function diary(users = {}, now = () => Date.now()) {
   const d = saves(users);
+  // Her own document, where the test gives her one.
+  const list = d.firestore.onSnapshot;
+  if (users.me) d.firestore.onSnapshot = (path, ...a) => { if (path !== 'users/me') return list(path, ...a); a[0]({ exists: () => true, data: () => users.me }); return () => {}; };
   const alerts = [];
   const rig = mount((hooks) => {
     const react = { __esModule: true, default: { Fragment: 'Fragment' }, ...hooks, useMemo: (f) => f() };
@@ -964,7 +972,7 @@ function diary(users = {}) {
       '../lib/HeaderButton': { __esModule: true, default: 'HeaderButton' }, '../lib/HeaderClock': { __esModule: true, default: 'HeaderClock' }, '../lib/DirTextInput': { __esModule: true, default: 'TextInput' }, '../lib/logError': { logError() {} },
       '../lib/listLoad': listLoad, '../lib/ListNotLoaded': { ListNotLoaded: 'ListNotLoaded' }, '../lib/sendOrSay': sendOrSay(Alert),
       '../lib/LanguageContext': { T: 'T', useLanguage: () => ({ t: he, lang: 'he', textScale: 1 }), useAppColors: () => colors }, '../lib/trNow': { trNow, trLang: () => 'he' },
-      '../lib/jobUtils': { formatJobDate: (x) => x }, '../lib/useNow': { useNow: () => Date.now() }, '../lib/workDiary': workDiary, '../lib/urgentRequest': urgentRequest, '../lib/retention': retention, '../lib/freeSlots': freeSlots, '../lib/docShape': docShape,
+      '../lib/jobUtils': { formatJobDate: (x) => x }, '../lib/useNow': { useNow: now }, '../lib/workDiary': workDiary, '../lib/urgentRequest': urgentRequest, '../lib/retention': retention, '../lib/freeSlots': freeSlots, '../lib/cleanerTraits': cleanerTraits, '../lib/docShape': docShape,
       '../lib/settleWords': settleWords, '../lib/topInset': { topInset: () => 0 }, '../lib/rooms': rooms, '../lib/FreeSlotSheet': {}, '../lib/buttonStyles': { BTN: {} },
     }).default;
   }, {});
@@ -993,6 +1001,28 @@ test('the diary: "no jobs on this day" only when her jobs and her blocks have bo
   rig.say(BLOCKS, EMPTY); rig.say(JOBS, EMPTY);
   assert.deepEqual(seen(), ['', true]);
   rig.leave();
+});
+
+// 31.12.2026, seen on an iPhone: a day of 07:00–22:00 was drawn from 8 to 20, and the hours before and after were nowhere.
+test('the diary: a day is as long as her own hours on it, and the free time runs to their end', (ctx) => {
+  globalThis.requestAnimationFrame = () => 0;   // it scrolls to its hour once it is drawn
+  ctx.after(() => { delete globalThis.requestAnimationFrame; });
+  const noon = new Date(); noon.setHours(12, 0, 0, 0);
+  const week = (over) => Object.fromEntries(cleanerTraits.AVAILABILITY_DAY_KEYS.map((k) => [k, { active: true, start: 7, end: 22, ...over }]));
+  for (const [what, availability, from, to] of [
+    ['7 to 22', week({}), '07:00', '22:00'], ['her halves', week({ start: 6.5, end: 21.5 }), '06:00', '22:00'], ['a shorter day', week({ start: 10, end: 15 }), '08:00', '20:00'],
+    ['a day off', week({ active: false }), '08:00', '20:00'], ['hours never chosen', undefined, '08:00', '20:00'], ['no hours at all', 'x', '08:00', '20:00'],
+  ]) {
+    const rig = diary({ me: { role: 'cleaner', availability } }, () => noon.getTime());
+    rig.say(BLOCKS, EMPTY); rig.say(JOBS, EMPTY); rig.draw();
+    const hours = rig.texts().filter((x) => /^\d\d:00$/.test(x));
+    assert.deepEqual([hours[0], hours.at(-1)], [from, to], what);
+    assert.ok(rig.words().includes(`פנוי · ${parseInt(to, 10) - 12} שעות`), `${what}: free from noon to the end of it`);
+    // The dot of "now" is beside the hours in every language: by the row's own direction, never by the side of the screen.
+    const dot = rig.all().find((e) => e.props.style?.borderRadius === 5 && e.props.style.width === 10 && e.props.style.position === 'absolute').props.style;
+    assert.deepEqual([dot.end, dot.left, dot.right], [-10, undefined, undefined], what);
+    rig.leave();
+  }
 });
 
 /** The bookings of the profile screen: their listeners, and the two tabs as they are drawn. */

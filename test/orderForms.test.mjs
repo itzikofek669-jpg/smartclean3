@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import ts from 'typescript';
 import translations from '../.tsbuild/translations.mjs';
 import { miniReact } from './miniReact.mjs';
-import { clashLib, compileTsx, elements, h, keyboard, wordsOf, windowParts } from './drawn.mjs';
+import { clashLib, compileTsx, elements, h, keyboard, loadLib, wordsOf, windowParts } from './drawn.mjs';
 import { lines, phone, priv, tick } from './orderPhone.mjs';
 
 const home = fs.readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
@@ -48,14 +48,17 @@ const MOTHER = at('b', 'ביאליק 2', 'חולון', { floor: '1', apt: '3' })
 const client = (remembered = {}, saved = [HOME, MOTHER], own = {}) => ({ 'users/c1': { role: 'client', ...own }, [priv('c1')]: { savedAddresses: saved, addresses: [], ...remembered } });
 const SARA = { id: 'p1', uid: 'p1', name: 'שרה', price: 80, types: [REGULAR, GLASS], payment: ['cash', 'bit'], availabilitySet: false };
 
+/** The real lib/leaveAsk on a screen's hooks; what it asks goes to `asked`. */
+const leaveLib = (hooks, asked) => loadLib('lib/leaveAsk.ts', { react: hooks, 'react-native': { Alert: { alert: (title, _m, buttons) => asked.push({ title, buttons }) } }, './trNow': { trNow: (k) => he[k] } });
+
 /** `name` on the screen of a phone with `docs`. `paid`: the last way he paid, on this phone. */
 function open(name, docs, props = {}, { paid = null, busy = [], offline, held = async () => [], clash = async () => [] } = {}) {
   const R = miniReact();
   const it = phone(docs, { hooks: R.hooks, offline }), keys = keyboard(R.hooks);
-  const sent = [], said = [], store = { last_payment_method: paid };
+  const sent = [], said = [], asked = [], store = { last_payment_method: paid };
   let form;
   const env = {
-    h, ...lib, ...R.hooks, useFieldOnTop: keys.useFieldOnTop, stands: (x) => { form = x; }, db: {}, auth: it.auth, ...it, ALL_CLEANERS: [], SAVE_WAIT_MS: 50, townTyped: (x) => ({ head: '', tail: x }), suggestTowns: () => [],
+    h, ...lib, ...R.hooks, useFieldOnTop: keys.useFieldOnTop, ...leaveLib(R.hooks, asked), stands: (x) => { form = x; }, db: {}, auth: it.auth, ...it, ALL_CLEANERS: [], SAVE_WAIT_MS: 50, townTyped: (x) => ({ head: '', tail: x }), suggestTowns: () => [],
     useLanguage: () => ({ t: { ...he, types: {} }, lang: 'he', isRTL: true }), useAppColors: () => ({}), createS: () => ({}), useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Platform: { OS: 'ios' },
     trNow: (k) => he[k] ?? k, israelNow: () => new Date(clock), Alert: { alert: (_t, m) => said.push(m) }, logError: () => {}, TYPE_ICONS: { [REGULAR]: 1, [GLASS]: 1, [CAR]: 1 },
     SecureStore: { getItemAsync: async (k) => store[k] ?? null, setItemAsync: async (k, v) => { store[k] = v; } }, useAvatar: () => null, BTN: {}, PixelRatio: windowParts.PixelRatio, priceChipBox: windowParts.priceChipBox, pendingBtn: () => ({}),
@@ -75,7 +78,17 @@ function open(name, docs, props = {}, { paid = null, busy = [], offline, held = 
   const Screen = () => { const addresses = env.useOrderAddresses(now.visible, true); return forms[name]({ ...now, addresses }); };
   const draw = () => { tree = R.flush(Screen); };
   const rig = {
-    it, sent, said, store, keys,
+    it, sent, said, asked, store, keys,
+    get up() { return now.visible; },
+    /** The form closed by hand: a swipe or Android's Back; its close button; and, in the form of one provider, "cancel" under it. */
+    async shut(way = 'swipe') {
+      const at = rig.all();
+      if (way === 'swipe') at.find((e) => e.type === 'AppWindow').props.onRequestClose();
+      else at.find((e) => (way === 'button' ? e.type === 'HeaderButton' : e.type === 'TouchableOpacity' && wordsOf(e.props.children) === he.cancel)).props.onPress();
+      draw(); return rig.settle();
+    },
+    /** What he answers when he is asked. */
+    async answer(words) { asked.at(-1).buttons.find((b) => b.text === words).onPress?.(); draw(); return rig.settle(); },
     get stands() { return form; },
     draw: () => { draw(); return rig; },
     async settle() { for (let n = 0; n < 12; n++) { await tick(); if (R.dirty) draw(); } return rig; },
@@ -542,7 +555,7 @@ test('one provider: another day keeps the hour he chose, and the length, when sh
   await wheel(again, 16);
   await onDay(again, 2027, 0, 6);
   assert.equal(again.stands.hour, 16);
-  again.all().find((e) => e.type === 'AppWindow').props.onRequestClose(); again.draw();
+  await again.shut(); await again.answer(he.leaveBtn);
   await again.show({ visible: true });
   assert.equal(again.stands.hour, 14, 'the next opening is that booking\'s own again');
   again.leave();
@@ -801,7 +814,7 @@ test('book again, and then a new booking of another: nothing of the repeat stays
   const rig = await opened('BookingModal', client(LAST), { prebookData: PAST }, { paid: 'bit' });
   await rig.kind(GLASS);
   assert.deepEqual(rig.stands.types, [REGULAR]);
-  rig.all().find((e) => e.type === 'AppWindow').props.onRequestClose(); rig.draw();
+  await rig.shut(); await rig.answer(he.leaveBtn);
   await rig.show({ visible: true, prebookData: null });
   assert.deepEqual(some(rig, 'types', 'rooms', 'hours', 'address', 'payment'), [[REGULAR, GLASS], '4', lib.ROOM_HOURS['4'], ['ביאליק 2', 'חולון', '1', '3'], 'bit']);
   rig.leave();
@@ -836,4 +849,63 @@ test('the one list of the three forms: ahead for a client, the last read stands,
   it.auth.currentUser = { uid: 'c2' }; draw();
   assert.equal(got.rows, null);
   R.leave();
+});
+
+// ── Closed by hand (31.12.2026) ──────────────────────────────────────────────
+
+/** Each form, a change of his in it, and the same one put back. */
+const FORMS = [
+  ['PostJobModal', ['swipe', 'button'], (rig) => rig.press('₪100'), (rig) => rig.press('₪80')],
+  ['BookingModal', ['swipe', 'button', 'cancel'], (rig) => rig.kind(GLASS), (rig) => rig.kind(GLASS)],
+];
+
+test('a form closed by hand: asked before what he changed in it is lost, by every way out', async () => {
+  for (const [name, ways, change, back] of FORMS) for (const way of ways) {
+    // As it opened, with what is remembered lit in it: nothing of his to lose.
+    const rig = await opened(name, client());
+    await rig.shut(way);
+    assert.deepEqual([rig.up, rig.asked.length], [false, 0], `${name} ${way}: untouched`);
+    await rig.show({ visible: true });
+    await change(rig);
+    const now = JSON.stringify(rig.stands);
+    await rig.shut(way);
+    assert.deepEqual([rig.up, rig.asked.length, rig.asked[0]?.title, rig.asked[0]?.buttons.map((b) => b.text)], [true, 1, he.leaveAsk, [he.stayBtn, he.leaveBtn]], `${name} ${way}`);
+    await rig.answer(he.stayBtn);
+    assert.deepEqual([rig.up, JSON.stringify(rig.stands)], [true, now], 'he stays, and it is as he left it');
+    // Put back as it was, there is nothing to lose again.
+    await back(rig); await rig.shut(way);
+    assert.deepEqual([rig.up, rig.asked.length], [false, 1], `${name} ${way}: put back`);
+    await rig.show({ visible: true });
+    await change(rig); await rig.shut(way); await rig.answer(he.leaveBtn);
+    assert.deepEqual([rig.up, rig.asked.length], [false, 2], `${name} ${way}: he leaves`);
+    // The next opening starts over: what was changed in the last one is not asked about.
+    await rig.show({ visible: true }); await rig.shut(way);
+    assert.deepEqual([rig.up, rig.asked.length], [false, 2], `${name} ${way}: the next opening`);
+    rig.leave();
+  }
+});
+
+test('a form closed by hand: what came into it by itself is no change of his, and what he wrote is', async () => {
+  for (const [name] of FORMS) {
+    const docs = client({ ...LAST });
+    docs.hold = true;
+    const rig = open(name, docs);
+    await rig.settle();
+    docs.hold = false;
+    await rig.told();
+    assert.deepEqual(rig.stands.types, [REGULAR, GLASS], 'what he ordered last came late');
+    await rig.shut();
+    assert.deepEqual([rig.up, rig.asked.length], [false, 0], name);
+    await rig.show({ visible: true });
+    await rig.pick('RecurBox', 'onChange', 'weekly'); await rig.shut();
+    assert.deepEqual([rig.up, rig.asked.length], [true, 1], name);
+    rig.leave();
+  }
+});
+
+test('a form the app closes itself asks nothing: the job was sent', async () => {
+  const rig = await opened('PostJobModal', client());
+  await rig.press('₪100'); await rig.press(he.postJobBtn);
+  assert.deepEqual([rig.sent.length > 0, rig.up, rig.asked.length], [true, false, 0]);
+  rig.leave();
 });

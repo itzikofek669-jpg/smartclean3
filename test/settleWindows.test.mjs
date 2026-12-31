@@ -372,12 +372,18 @@ test('a star says its number in every language of the app', () => {
 
 // ── Their frame ─────────────────────────────────────────────────────────────
 
+/** The frame, with nothing in it. `at`: how far down it stands; a spring has already come back. */
+const frame = (props, at = { y: 0 }) => mount((hooks) => loadLib('lib/SettleSheet.tsx', {
+  react: { __esModule: true, default: {}, ...hooks }, 'react-native': parts({
+    useWindowDimensions: () => ({ height: 800 }), StyleSheet: { absoluteFill: {} }, PanResponder: { create: (o) => ({ panHandlers: o }) },
+    Animated: { View: 'Animated.View', spring: (v, to) => ({ start: () => v.setValue(to.toValue) }) },
+  }),
+  'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) }, './LanguageContext': language, './useAnimatedValue': { useAnimatedValue: () => ({ setValue: (y) => { at.y = y; } }) },
+}).SettleSheet, { children: null, ...props });
+
 test('the frame: a screen reader has a way out, by the escape gesture and by a named button', () => {
   const log = [];
-  const sheet = (props) => mount((hooks) => loadLib('lib/SettleSheet.tsx', {
-    react: { __esModule: true, default: {}, ...hooks }, 'react-native': parts({ useWindowDimensions: () => ({ height: 800 }), StyleSheet: { absoluteFill: {} } }),
-    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) }, './LanguageContext': language,
-  }).SettleSheet, { children: null, onBack: () => log.push('back'), ...props });
+  const sheet = (props) => frame({ onBack: () => log.push('back'), ...props });
   const rig = sheet({ onBackdrop: () => log.push('beside') });
   rig.all().find((e) => e.props.accessibilityViewIsModal).props.onAccessibilityEscape();
   const out = rig.button(t.closeBtn);
@@ -386,6 +392,30 @@ test('the frame: a screen reader has a way out, by the escape gesture and by a n
   assert.deepEqual(log, ['back', 'beside']);
   // A line is typed: beside it nothing closes, and neither does the handle.
   assert.equal(sheet({}).all().find((e) => e.props.accessibilityLabel === t.closeBtn).props.accessible, false);
+});
+
+// 31.12.2026, seen on an iPhone: the line over the sheet looks like a handle, and did not come with the finger.
+test('the frame: its handle is one: it comes down with the finger, closes far enough or fast enough, and goes back', () => {
+  const log = [], at = { y: 0 };
+  const drag = (rig, dy, vy = 0.1) => {
+    const hand = rig.all().find((e) => e.props.onMoveShouldSetPanResponder)?.props;
+    assert.ok(hand, 'the handle answers to a drag');
+    if (!hand.onMoveShouldSetPanResponder(null, { dy })) return null;
+    hand.onPanResponderMove(null, { dy });
+    const was = at.y;
+    hand.onPanResponderRelease(null, { dy, vy });
+    return [was, at.y, log.splice(0).join()];
+  };
+  const rig = frame({ onBack: () => log.push('back'), onBackdrop: () => log.push('old') }, at);
+  rig.set({ onBackdrop: () => log.push('beside') });
+  assert.equal(drag(rig, 3), null, 'a press is a press');
+  assert.equal(drag(rig, -60), null, 'and it does not go up');
+  assert.deepEqual(drag(rig, 60), [60, 0, ''], 'let go too soon: back in its place');
+  assert.deepEqual(drag(rig, 120), [120, 0, 'beside'], 'as a press outside, by what is on the screen now');
+  assert.deepEqual(drag(rig, 30, 1.5), [30, 0, 'beside'], 'a flick');
+  // A line is typed: beside it nothing closes, and the handle stays too.
+  rig.set({ onBackdrop: undefined });
+  assert.equal(drag(rig, 200), null);
 });
 
 // ── The Bit card in the chat ────────────────────────────────────────────────

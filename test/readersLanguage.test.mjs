@@ -196,9 +196,9 @@ test('a failure is said in the reader\'s words, not in the system\'s English', (
   assert.match(read('app/register.tsx'), /logError\('register:auth', e\);/);
 });
 
-test('the iPhone\'s permission windows: the same texts in every language but the two of the default', () => {
+test('the iPhone\'s permission windows: the same texts in every language, and Hebrew is one of the app\'s own', () => {
   const { locales } = JSON.parse(read('app.json')).expo;
-  assert.deepEqual(Object.keys(locales).sort(), LANGS.filter((L) => L !== 'he' && L !== 'en').sort());
+  assert.deepEqual(Object.keys(locales).sort(), LANGS.filter((L) => L !== 'en').sort());
   const keys = Object.keys(JSON.parse(read('locales/ru.json')).ios).sort();
   // Face ID, motion and reminders too: never asked for today, but the libraries that
   // could are in the app, and without a text of ours each came in their English.
@@ -206,6 +206,11 @@ test('the iPhone\'s permission windows: the same texts in every language but the
   for (const [L, p] of Object.entries(locales)) {
     const { ios } = JSON.parse(read(p.replace('./', '')));
     assert.deepEqual(Object.keys(ios).sort(), keys, L);
-    for (const [k, v] of Object.entries(ios)) assert.ok(v.trim() && !/[\u0590-\u05FF]/.test(v), `${L} ${k}`);
+    for (const [k, v] of Object.entries(ios)) assert.ok(v.trim() && /[\u0590-\u05FF]/.test(v) === (L === 'he'), `${L} ${k}`);
   }
+  // Hebrew said the same without a file, by the default. But an iPhone lays its own windows —
+  // an alert, the map's words, the photo picker — by the languages the app says it has: a
+  // Hebrew alert stood to the left (31.12.2026). So it has one, and it says what the default says.
+  const declared = new Set(JSON.parse(read('app.json')).expo.plugins.flatMap((p) => Object.values(p[1] ?? {})));
+  for (const [k, v] of Object.entries(JSON.parse(read('locales/he.json')).ios)) assert.ok(declared.has(v), k);
 });

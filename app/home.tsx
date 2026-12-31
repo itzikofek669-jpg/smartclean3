@@ -228,6 +228,7 @@ import { rememberOrder, rememberRooms, SERVICE_KEYS, useHomeKnown, useHomeRooms,
 import { changedInEdit, formPrice, formServices, houseAt, houseSaidIn, priceChips, repeatAddress, repeatServices, repeatStart, sameHourNext, type OrderSent } from '../lib/orderMemory';
 import { useOrderAddresses, type OrderAddresses } from '../lib/useOrderAddresses';
 import { useShown } from '../lib/useShown';
+import { useLeaveAsk } from '../lib/leaveAsk';
 import UsualPriceLine from '../lib/UsualPriceLine';
 import { awaitingState, payWaysOf, payWordKey } from '../lib/payWays';
 import { TEXT } from '../lib/textColors';
@@ -1465,7 +1466,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
     >
         <View style={s.profileHeader}>
           <HeaderButton label={trNow('wordBack')} accessibilityLabel={trNow('a11yBack')} onPress={onClose} />
-          <T style={s.profileHeaderTitle}>{t.cleanerProfileTitle}</T>
+          <T style={s.profileHeaderTitle} numberOfLines={2}>{t.cleanerProfileTitle}</T>
           <View style={{ width: 72 }} />
         </View>
         <ScrollView ref={scrollRef} onScrollBeginDrag={() => { movedByHand.current = true; }} contentContainerStyle={{ paddingBottom: insets.bottom + 100 }}>
@@ -2493,10 +2494,16 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
 
   const fieldLabel = { fontSize: 13, fontWeight: '700', color: C.textDark, textAlign: 'right' } as const;
 
+  // Closed by hand with something changed in it: asked first (lib/leaveAsk, 31.12.2026). One
+  // on its way is not asked about, nor the list of those that wait.
+  const { by, leave } = useLeaveAsk(visible && !pendingNow ? 'open' : '', () => JSON.stringify([
+    [...types].sort(), rooms, hours, dayMissing || dateStr, hour, jobRecurring, budget, isPrivate, city.trim(), notes.trim(), photos]));
+  const askClose = () => (busy ? onClose() : leave(onClose));
+
   return (
-    <AppWindow visible={visible} onRequestClose={onClose} color={C.bluePale}>
+    <AppWindow visible={visible} onRequestClose={askClose} color={C.bluePale}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: C.blueDark, padding: 16 }}>
-          <HeaderButton label={trNow('closeBtn')} onPress={onClose} />
+          <HeaderButton label={trNow('closeBtn')} onPress={askClose} />
           <T style={{ fontSize: 17, fontWeight: '900', color: '#fff', flex: 1, marginHorizontal: 8, textAlign: 'center' }} numberOfLines={2}>{editJob?.id ? `${(t as any).editJobTitle ?? 'עריכת מודעה'}` : `${(t as any).postJobTitle ?? 'פרסם עבודה פתוחה'}`}</T>
           <View style={{ width: 72 }} />
         </View>
@@ -2557,11 +2564,11 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
             </View>
             <View style={{ flex: 1.25, gap: 6 }}>
               <T style={fieldLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{(t as any).whenStartLbl ?? 'שעת התחלה'}</T>
-              <TimeWheelPicker compact accent={C.blue} value={hour} onChange={setHour} minHour={postMinHour} maxHour={POST_LAST_HOUR} />
+              <TimeWheelPicker compact accent={C.blue} value={hour} onChange={by(setHour)} minHour={postMinHour} maxHour={POST_LAST_HOUR} />
             </View>
             <View style={{ flex: 0.9, gap: 6 }}>
               <T style={fieldLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{(t as any).whenLenLbl ?? 'כמה שעות'}</T>
-              <HoursWheelPicker compact accent={C.blue} value={hours} onChange={setPickedHours} values={[...new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, hours])].sort((x, y) => x - y)} />
+              <HoursWheelPicker compact accent={C.blue} value={hours} onChange={by(setPickedHours)} values={[...new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, hours])].sort((x, y) => x - y)} />
             </View>
           </View>
 
@@ -2633,7 +2640,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
                   return (
                     <TouchableOpacity
                       key={k}
-                      onPress={() => toggle(k)}
+                      onPress={by(() => toggle(k))}
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: on }}
                       style={{ width: '48.5%', minHeight: 42, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, borderRadius: 12, borderWidth: 1.5, borderColor: on ? C.blue : C.blueBorder, backgroundColor: on ? C.blue : C.white }}
@@ -2648,12 +2655,12 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
 
           {/* כמה חדרים — fills the hours on the top row (since 22.12.2026 the day
               and the hours sit above the service types); optional (21.12.2026). */}
-          {roomsApply(types) && <RoomsRow value={rooms} accent={C.blue} onPick={r => { setPickedRooms(r); setPickedHours(ROOM_HOURS[r]); rememberRooms(r); }} />}
+          {roomsApply(types) && <RoomsRow value={rooms} accent={C.blue} onPick={by((r: Rooms) => { setPickedRooms(r); setPickedHours(ROOM_HOURS[r]); rememberRooms(r); })} />}
 
           {/* תדירות — ניקיון קבוע גם בלוח (17.12.2026), as its own framed
               question since 21.12.2026 (RecurBox). */}
           <View style={{ gap: 6 }}>
-            <RecurBox value={jobRecurring} onChange={setJobRecurring} />
+            <RecurBox value={jobRecurring} onChange={by(setJobRecurring)} />
             {jobRecurring !== 'once' && (
               <SeriesPreview date={dayMissing ? '' : dateStr} startTime={hhmm(hour)} hours={hours} recurring={jobRecurring} />
             )}
@@ -2666,7 +2673,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
               {priceChips(budget).map(p => (
                 <TouchableOpacity
                   key={p}
-                  onPress={() => setBudget(p)}
+                  onPress={by(() => setBudget(p))}
                   activeOpacity={0.8}
                   style={{ ...priceChipBox(textScale * PixelRatio.getFontScale()), alignItems: 'center', paddingVertical: 10, borderRadius: 10, borderWidth: 1.5, backgroundColor: budget === p ? C.blue : C.white, borderColor: budget === p ? C.blue : C.blueBorder }}
                 >
@@ -2680,18 +2687,18 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
           <View style={{ gap: 6 }}>
             <T style={fieldLabel}>{(t as any).propertyTypeLabel ?? 'סוג נכס'}</T>
             <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
-              <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: isPrivate }} onPress={() => setIsPrivate(true)} style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: isPrivate ? C.blue : C.blueBorder, backgroundColor: isPrivate ? C.blue : C.white, alignItems: 'center' }}><T style={{ fontSize: 13, fontWeight: '700', color: isPrivate ? '#fff' : C.textDark, textAlign: 'center' }}>{(t as any).privateHouseLabel ?? 'בית פרטי'}</T></TouchableOpacity>
-              <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: !isPrivate }} onPress={() => setIsPrivate(false)} style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: !isPrivate ? C.blue : C.blueBorder, backgroundColor: !isPrivate ? C.blue : C.white, alignItems: 'center' }}><T style={{ fontSize: 13, fontWeight: '700', color: !isPrivate ? '#fff' : C.textDark, textAlign: 'center' }}>{(t as any).aptBuildingLabel ?? 'דירה'}</T></TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: isPrivate }} onPress={by(() => setIsPrivate(true))} style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: isPrivate ? C.blue : C.blueBorder, backgroundColor: isPrivate ? C.blue : C.white, alignItems: 'center' }}><T style={{ fontSize: 13, fontWeight: '700', color: isPrivate ? '#fff' : C.textDark, textAlign: 'center' }}>{(t as any).privateHouseLabel ?? 'בית פרטי'}</T></TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: !isPrivate }} onPress={by(() => setIsPrivate(false))} style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: !isPrivate ? C.blue : C.blueBorder, backgroundColor: !isPrivate ? C.blue : C.white, alignItems: 'center' }}><T style={{ fontSize: 13, fontWeight: '700', color: !isPrivate ? '#fff' : C.textDark, textAlign: 'center' }}>{(t as any).aptBuildingLabel ?? 'דירה'}</T></TouchableOpacity>
             </View>
           </View>
 
           <View style={{ gap: 6 }} onLayout={e => { cityYRef.current = e.nativeEvent.layout.y; }}>
             <T style={fieldLabel}>{(t as any).cityStreetLabel ?? 'עיר ורחוב'}</T>
-            <TextInput style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1.5, borderColor: tried && !!postGap ? '#B45309' : C.blueBorder, padding: 12, textAlign: 'right', color: C.textDark }} value={city} onChangeText={computeCitySugg} onFocus={revealCity} accessibilityLabel={(t as any).cityStreetLabel ?? 'עיר ורחוב'} onBlur={() => setTimeout(() => setCitySugg([]), 180)} placeholder={(t as any).cityStreetPh ?? 'הקלד עיר ורחוב…'} placeholderTextColor={C.textSub} />
+            <TextInput style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1.5, borderColor: tried && !!postGap ? '#B45309' : C.blueBorder, padding: 12, textAlign: 'right', color: C.textDark }} value={city} onChangeText={by(computeCitySugg)} onFocus={revealCity} accessibilityLabel={(t as any).cityStreetLabel ?? 'עיר ורחוב'} onBlur={() => setTimeout(() => setCitySugg([]), 180)} placeholder={(t as any).cityStreetPh ?? 'הקלד עיר ורחוב…'} placeholderTextColor={C.textSub} />
             {citySugg.length > 0 && (
               <View style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1, borderColor: C.blueBorder, overflow: 'hidden' }}>
                 {citySugg.map((c, i) => (
-                  <TouchableOpacity key={c} onPress={() => pickCity(c)} style={{ paddingVertical: 11, paddingHorizontal: 14, borderBottomWidth: i < citySugg.length - 1 ? 1 : 0, borderBottomColor: C.blueBorder }}>
+                  <TouchableOpacity key={c} onPress={by(() => pickCity(c))} style={{ paddingVertical: 11, paddingHorizontal: 14, borderBottomWidth: i < citySugg.length - 1 ? 1 : 0, borderBottomColor: C.blueBorder }}>
                     <T style={{ fontSize: 14, color: C.textDark, textAlign: 'right' }}>{cityOf(t, c)}</T>
                   </TouchableOpacity>
                 ))}
@@ -2713,14 +2720,14 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
                 {countWords(notes)}/{JOB_NOTES_MAX_WORDS} {(t as any).bioWordCount ?? 'מילים'}
               </T>
             </View>
-            <TextInput style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1.5, borderColor: C.blueBorder, padding: 12, textAlign: 'right', color: C.textDark, height: 56, textAlignVertical: 'top' }} value={notes} onChangeText={v => setNotes(limitWords(v, JOB_NOTES_MAX_WORDS))} onFocus={revealNotes} accessibilityLabel={(t as any).notesLabel ?? 'הערות (לא חובה)'} multiline placeholder={(t as any).notesPh ?? 'פרטים נוספים לנותן השירות…'} placeholderTextColor={C.textSub} />
+            <TextInput style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1.5, borderColor: C.blueBorder, padding: 12, textAlign: 'right', color: C.textDark, height: 56, textAlignVertical: 'top' }} value={notes} onChangeText={by((v: string) => setNotes(limitWords(v, JOB_NOTES_MAX_WORDS)))} onFocus={revealNotes} accessibilityLabel={(t as any).notesLabel ?? 'הערות (לא חובה)'} multiline placeholder={(t as any).notesPh ?? 'פרטים נוספים לנותן השירות…'} placeholderTextColor={C.textSub} />
             <T style={{ fontSize: 12, color: '#B45309' }}>{(t as any).notesPublicHint ?? 'ההערות גלויות לכל נותני השירות — בלי קוד כניסה או מספר טלפון.'}</T>
           </View>
 
           {/* צירוף תמונות (לא חובה) — מצלמה או גלריה, lib/JobPhotos */}
           <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
             <T style={[fieldLabel, { flex: 1 }]}>{(t as any).jobPhotosLabel ?? 'תמונות (לא חובה)'}</T>
-            <JobPhotosField photos={photos} onChange={setPhotos} onBusy={setPhotoBusy} />
+            <JobPhotosField photos={photos} onChange={by(setPhotos)} onBusy={setPhotoBusy} />
           </View>
           <JobPhotosNote date={dayMissing ? '' : dateStr} />
         </ScrollView>
@@ -2753,7 +2760,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
         </WindowKeys>
         )}
         {/* key: נפתח תמיד על החודש של התאריך שנבחר */}
-        <CalendarPicker key={calOpen ? `open-${dateStr}` : 'closed'} visible={calOpen} value={date} onChange={d => { const nd = new Date(d); nd.setHours(Math.floor(hour), 0, 0, 0); setDate(nd); setDayMissing(false); }} onClose={() => setCalOpen(false)} />
+        <CalendarPicker key={calOpen ? `open-${dateStr}` : 'closed'} visible={calOpen} value={date} onChange={by((d: Date) => { const nd = new Date(d); nd.setHours(Math.floor(hour), 0, 0, 0); setDate(nd); setDayMissing(false); })} onClose={() => setCalOpen(false)} />
     </AppWindow>
   );
 }
@@ -3966,6 +3973,11 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     setPickedHours(undefined); setPickedRooms(undefined); setServiceTypes(undefined); resetAddress();
     onClose();
   };
+  // The form closed by hand with something changed in it: asked first (lib/leaveAsk,
+  // 31.12.2026). One already pressed goes out, asked or not.
+  const { by, leave } = useLeaveAsk(visible ? 'open' : '', () => JSON.stringify([
+    [...serviceTypes].sort(), rooms, hours, ymd(bookingDate), startHour, recurring, payment, addressTidy(typedAddr ?? opens)]));
+  const askClose = () => (saving || bookingLock.current ? handleClose() : leave(handleClose));
   if (!cleaner) return null;
 
   // ── מסך המתנה לאישור ──
@@ -4189,9 +4201,9 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const sectionLabel = { fontSize: 13, fontWeight: '800' as const, color: C.textSub, textAlign: 'right' as const };
 
   return (
-    <AppWindow visible={visible} onRequestClose={handleClose} color={C.bluePale}>
+    <AppWindow visible={visible} onRequestClose={askClose} color={C.bluePale}>
         <View style={s.modalHeader}>
-          <HeaderButton label={trNow('closeBtn')} onPress={handleClose} />
+          <HeaderButton label={trNow('closeBtn')} onPress={askClose} />
           <T style={s.modalTitle}>{(t as any).bookingCleaningTitle ?? 'הזמנת ניקיון'}</T>
           <View style={{ width: 72 }} />
         </View>
@@ -4220,7 +4232,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                   {cleaner.types.map((tp: string) => {
                     const sel = serviceTypes.includes(tp);
                     return (
-                      <TouchableOpacity key={tp} accessibilityRole="checkbox" accessibilityState={{ checked: sel }} onPress={() => toggleServiceType(tp)} style={pill(sel)}>
+                      <TouchableOpacity key={tp} accessibilityRole="checkbox" accessibilityState={{ checked: sel }} onPress={by(() => toggleServiceType(tp))} style={pill(sel)}>
                         {/* With what this provider charges for it — the price above and in the
                             summary follows the type chosen. */}
                         <T style={pillText(sel)}>{stripEmoji(t.types[tp] || tp)}{bookingRate(cleaner, [tp]) === null ? '' : ` · ₪${bookingRate(cleaner, [tp])}`}</T>
@@ -4253,13 +4265,13 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               </View>
               <View style={{ flex: 1, gap: 6 }}>
                 <T style={s.fieldLabel}>{t.timeLabel}</T>
-                <TimeWheelPicker compact accent={C.blue} value={startHour} onChange={(h) => { setStartHour(h); setSaidHour(h); }} minHour={clockMin} maxHour={clockMax} />
+                <TimeWheelPicker compact accent={C.blue} value={startHour} onChange={by((h: number) => { setStartHour(h); setSaidHour(h); })} minHour={clockMin} maxHour={clockMax} />
               </View>
             </View>
             <CalendarPicker
               visible={showDatePicker}
               value={bookingDate}
-              onChange={setBookingDate}
+              onChange={by(setBookingDate)}
               onClose={() => setShowDatePicker(false)}
             />
             {isToday && (
@@ -4342,18 +4354,18 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
 
 
             {/* כמה חדרים — fills the hours below; optional (21.12.2026). */}
-            {showRooms && <RoomsRow value={rooms} accent={C.blue} onPick={r => { setPickedRooms(r); setPickedHours(ROOM_HOURS[r]); rememberRooms(r); }} />}
+            {showRooms && <RoomsRow value={rooms} accent={C.blue} onPick={by((r: Rooms) => { setPickedRooms(r); setPickedHours(ROOM_HOURS[r]); rememberRooms(r); })} />}
 
             {/* מספר שעות */}
             <View style={{ gap: 6 }}>
               <T style={s.fieldLabel}>{t.hoursLabel}</T>
-              <HoursWheelPicker compact accent={C.blue} value={hours} onChange={setPickedHours} values={[1,2,3,4,5,6,7,8,9,10,11,12]} />
+              <HoursWheelPicker compact accent={C.blue} value={hours} onChange={by(setPickedHours)} values={[1,2,3,4,5,6,7,8,9,10,11,12]} />
             </View>
 
             {/* תדירות — one time or the same provider every week or month, right
                 after the hours and before the address (21.12.2026). */}
             <View style={{ gap: 8 }}>
-              <RecurBox value={recurring} onChange={setRecurring} />
+              <RecurBox value={recurring} onChange={by(setRecurring)} />
               {/* The visits that will be booked, and how it works (17.12.2026) —
                   in place of a calendar whose dates nothing ever booked. */}
               {recurring !== 'once' && (
@@ -4383,7 +4395,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
             {savedAddresses.length > 0 && (
               <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
                 {savedAddresses.map(a => (
-                  <TouchableOpacity key={a.id} accessibilityRole="button" onPress={() => fillFromSaved(a)} style={pill(selectedAddrId === a.id)}>
+                  <TouchableOpacity key={a.id} accessibilityRole="button" onPress={by(() => fillFromSaved(a))} style={pill(selectedAddrId === a.id)}>
                     <T numberOfLines={1} style={pillText(selectedAddrId === a.id)}>{addressText(a.address, trLang())}</T>
                   </TouchableOpacity>
                 ))}
@@ -4398,7 +4410,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                   the same thing. Behind the line they are still kept apart. */}
               <AddressAutocomplete
                 value={addrLine ?? joinAddressLine(addrStreet, addrCity)}
-                onChange={(v, chosen) => {
+                onChange={by((v: string, chosen?: boolean) => {
                   setAddrLine(v);
                   // A floor or a flat written in it is of this door, and no longer the one the fields held.
                   const line = splitAddressLine(v, CITY_COORDS);
@@ -4406,7 +4418,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                   // One chosen from the list is whole, and the line is not left by the press.
                   if (chosen) setPickedAddr(was => doorOwner(addressTyped(typedAddr ?? opens, line, was ?? opens), was ?? opens));
                   setSelectedAddrId('');
-                }}
+                })}
                 onBlur={settleAddr}
                 onFocus={() => bookingKeys.show(() => addrFieldYRef.current)}
                 placeholder={t.addressPlaceholder}
@@ -4416,20 +4428,20 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                 <TouchableOpacity
                   style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: !addrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: !addrPrivate ? C.blue : C.blueBorder }}
                   accessibilityRole="button" accessibilityState={{ selected: !addrPrivate }}
-                  onPress={() => {
+                  onPress={by(() => {
                     // A saved line kept whole in the street says "private house" itself: read into its
                     // parts, or the floor and the flat were not asked for, and it went out as a house.
                     const line = addressParts(joinAddressLine(addrStreet, addrCity), CITY_COORDS);
                     if (line.isPrivate) setAddrLine(null);
                     changeAddr({ ...(line.isPrivate ? line : {}), isPrivate: false });
-                  }}
+                  })}
                 >
                   <T style={{ fontWeight: '700', color: !addrPrivate ? C.white : C.textDark, fontSize: 14, textAlign: 'center' }}>{t.apartmentLabel}</T>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: addrPrivate ? C.blue : C.bluePale, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: addrPrivate ? C.blue : C.blueBorder }}
                   accessibilityRole="button" accessibilityState={{ selected: addrPrivate }}
-                  onPress={() => changeAddr({ isPrivate: true })}
+                  onPress={by(() => changeAddr({ isPrivate: true }))}
                 >
                   <T style={{ fontWeight: '700', color: addrPrivate ? C.white : C.textDark, fontSize: 14, textAlign: 'center' }}>{t.privateHouseLabel}</T>
                 </TouchableOpacity>
@@ -4442,7 +4454,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                     accessibilityLabel={t.floorLabel}
                     placeholder={t.floorPh}
                     value={addrFloor}
-                    onChangeText={t => { changeAddr({ floor: t }); setSelectedAddrId(''); }}
+                    onChangeText={by((t: string) => { changeAddr({ floor: t }); setSelectedAddrId(''); })}
                     placeholderTextColor={C.textSub}
                   />
                   <TextInput
@@ -4450,7 +4462,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                     accessibilityLabel={t.aptLabel}
                     placeholder={t.aptNumberPh}
                     value={addrApt}
-                    onChangeText={t => { changeAddr({ apt: t }); setSelectedAddrId(''); }}
+                    onChangeText={by((t: string) => { changeAddr({ apt: t }); setSelectedAddrId(''); })}
                     placeholderTextColor={C.textSub}
                   />
                 </View>
@@ -4477,7 +4489,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                     cash: t.payCash, bit: t.payBit, paybox: 'PayBox', bank: t.payBank, card: t.payCard
                   };
                   return (
-                    <TouchableOpacity key={p} accessibilityRole="button" accessibilityState={{ selected: payment === p }} onPress={() => setPayment(p)} style={[pill(payment === p), { flexDirection: 'row-reverse', alignItems: 'center', gap: 6 }]}>
+                    <TouchableOpacity key={p} accessibilityRole="button" accessibilityState={{ selected: payment === p }} onPress={by(() => setPayment(p))} style={[pill(payment === p), { flexDirection: 'row-reverse', alignItems: 'center', gap: 6 }]}>
                       
                       <T style={pillText(payment === p)}>{PAY_LABEL[p] || p}</T>
                     </TouchableOpacity>
@@ -4505,7 +4517,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               <TouchableOpacity accessibilityRole="button" style={{ ...BTN, flex: 1, backgroundColor: C.blue, opacity: saving || noPrice ? 0.7 : 1 }} onPress={handleBook} disabled={saving}>
                 <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>{saving ? t.savingText : t.confirmBtnText}</T>
               </TouchableOpacity>
-              <TouchableOpacity accessibilityRole="button" style={{ ...BTN, flex: 1, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue }} onPress={handleClose} disabled={saving}>
+              <TouchableOpacity accessibilityRole="button" style={{ ...BTN, flex: 1, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue }} onPress={askClose} disabled={saving}>
                 <T style={{ fontSize: 15, fontWeight: '800', color: C.blue, textAlign: 'center' }}>{t.cancel}</T>
               </TouchableOpacity>
             </View>
@@ -5373,7 +5385,8 @@ function VisitorListFailed({ onRetry, onLogin }: { onRetry: () => void; onLogin:
 }
 
 // The website's floating language button: a globe and the language's own name,
-// bottom left in every language (`left` is physical), the globe at the start of
+// bottom left in every language (by the tree's own direction, app/_layout: a plain
+// `left` turns over on a Hebrew iPhone, 31.12.2026), the globe at the start of
 // the reading direction. A pick switches at once, with no "change the language?"
 // — before signing in there is nothing to lose (as on the sign-in screen), also
 // for the language on screen, which on a first launch is the phone's guess.
@@ -5397,7 +5410,7 @@ function LangFab({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
         onPress={() => setOpen(true)}
         accessibilityRole="button"
         accessibilityLabel={`${t.drawerLanguage}: ${cur.nativeName}`}
-        style={{ position: 'absolute', left: 12, bottom: insets.bottom + 12, zIndex: 45, height: 40, paddingHorizontal: 12,
+        style={{ position: 'absolute', [isRTL ? 'start' : 'end']: 12, bottom: insets.bottom + 12, zIndex: 45, height: 40, paddingHorizontal: 12,
           borderRadius: 999, backgroundColor: '#FFFFFF', borderWidth: 1.5, borderColor: '#B5D4F4',
           flexDirection: 'row-reverse', alignItems: 'center', gap: 8,
           shadowColor: '#185FA5', shadowOpacity: 0.25, shadowRadius: 9, shadowOffset: { width: 0, height: 6 }, elevation: 6 }}>
@@ -6796,6 +6809,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     if (urgentEditing && urgentEdit.current && !urgentEdit.current.press) urgentEdit.current.form = urgentForm();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urgentEditing]);
+  // The form closed by hand with something changed in it: asked first (lib/leaveAsk,
+  // 31.12.2026). Not the screens of one that waits or was taken, nor one on its way.
+  const urgentFormUp = urgentOpen && (!urgentWaiting || urgentEditing) && !urgentFoundName;
+  const { by: urgentBy, leave: urgentLeave } = useLeaveAsk(!urgentFormUp ? '' : urgentEditing ? 'edit' : 'new', urgentForm);
+  const askCloseUrgent = () => (urgentSending ? closeUrgentSheet() : urgentLeave(closeUrgentSheet));
 
   /** What is remembered of a request. House or flat only where its address says it. */
   const urgentOrder = (address: string, price: unknown, services: string[]): OrderSent =>
@@ -8032,6 +8050,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       );
     } catch (_) { if (visitor) guestBlocked(); else Alert.alert(t.error, t.locationError); }
   };
+  // The phone may look for its place for a quarter of a minute: the button says so (31.12.2026).
+  const [finding, setFinding] = useState(false);
+  const pressRecenter = () => { setFinding(true); void handleRecenter().then(() => setFinding(false)); };
 
   // ביצועי מפה — אפשר מעקב סמנים לזמן קצר אחרי שינוי, ואז כבה (גלילה חלקה)
   useEffect(() => {
@@ -9455,6 +9476,19 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // an iPhone, and the home stayed on a map from Cairo to Damascus (25.12.2026).
   }, [nearbyMode, userCoords, mapReady]);
 
+  // A provider whose phone gives no place: the map on the place of her profile, which her
+  // kilometres are measured from. It stayed from Cairo to Damascus, with every job on one
+  // dot (31.12.2026). Once; not over the phone's own place, nor over a map she has moved.
+  const ownPlaceShown = useRef(false);
+  useEffect(() => {
+    if (ownPlaceShown.current || !mapReady || !myCleanerCoords || myPlaceUnknown || userCoords || visitorMapFitted.current) return;
+    ownPlaceShown.current = true;
+    mapRef.current?.animateToRegion(
+      { latitude: myCleanerCoords.lat, longitude: myCleanerCoords.lng, latitudeDelta: 0.5, longitudeDelta: 0.58 },
+      700,
+    );
+  }, [mapReady, myCleanerCoords, myPlaceUnknown, userCoords]);
+
   const handleNearby = () => {
     if (!userCoords) {
       // Location not ready yet — try to fetch again
@@ -10313,9 +10347,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           </MapView>
           {/* כפתור חזרה למיקום שלי */}
           <TouchableOpacity
-            onPress={handleRecenter}
+            onPress={pressRecenter}
+            disabled={finding}
             activeOpacity={0.8}
             accessibilityRole="button"
+            accessibilityState={{ busy: finding }}
             accessibilityLabel={t.myLocationBtn ?? 'המיקום שלי'}
             // An icon again, not the words (Ofek, 9.12.2026); the label above still reads it aloud.
             style={{ position: 'absolute', bottom: 14, start: 14,
@@ -10325,7 +10361,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               elevation: 5, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4,
             }}
           >
-            <MaterialIcons name="my-location" size={24} color="#fff" />
+            {finding ? <ActivityIndicator color="#fff" /> : <MaterialIcons name="my-location" size={24} color="#fff" />}
           </TouchableOpacity>
         </View>
         <OpenCard.Provider value={selected}>
@@ -10820,7 +10856,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                     <TouchableOpacity
                       key={idx}
                       style={[s.searchSuggItem, idx < filterCitySugg.length - 1 && { borderBottomWidth: 1, borderBottomColor: C.grayBorder }]}
-                      onPress={() => { setFilterCity(city); setShowFilterCitySugg(false); setFilterCitySugg([]); focusCityRef.current(city); }}
+                      // The keyboard goes too, as in the home's search: it stayed over the button that shows the list (31.12.2026).
+                      onPress={() => { setFilterCity(city); setShowFilterCitySugg(false); setFilterCitySugg([]); Keyboard.dismiss(); focusCityRef.current(city); }}
                     >
                       <T style={s.searchSuggText}>{city}</T>
                     </TouchableOpacity>
@@ -11295,11 +11332,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
 
       {/* ── מודל ניקוי דחוף ── */}
       {!visitor && (
-      <AppWindow visible={urgentOpen} onRequestClose={closeUrgentSheet} color={C.bluePale}>
+      <AppWindow visible={urgentOpen} onRequestClose={askCloseUrgent} color={C.bluePale}>
           {/* Header */}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#7C3AED', padding: 16 }}>
             {/* ✕ תמיד, גם כשהבקשה ממתינה: הסגירה לא נוגעת בבקשה, היא נשארת בחוץ */}
-            <HeaderButton label={trNow('closeBtn')} accessibilityLabel={t.closeBtn} onPress={closeUrgentSheet} />
+            <HeaderButton label={trNow('closeBtn')} accessibilityLabel={t.closeBtn} onPress={askCloseUrgent} />
             <T style={{ fontSize: 17, fontWeight: '900', color: C.white, flex: 1, marginHorizontal: 8, textAlign: 'center' }} numberOfLines={2}>{t.urgentTitle}</T>
             <View style={{ width: 72 }} />
           </View>
@@ -11405,7 +11442,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                         return (
                           <TouchableOpacity
                             key={tp}
-                            onPress={() => toggleUrgentServiceType(tp)}
+                            onPress={urgentBy(() => toggleUrgentServiceType(tp))}
                             accessibilityRole="checkbox"
                             accessibilityState={{ checked: sel }}
                             style={{ width: '48.5%', minHeight: 42, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, borderRadius: 12, borderWidth: 1.5, borderColor: sel ? '#7C3AED' : C.blueBorder, backgroundColor: sel ? '#7C3AED' : C.white }}
@@ -11419,7 +11456,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 </View>
 
                 {/* כמה חדרים — fills the hours on the row below; optional (21.12.2026). */}
-                {roomsApply(urgentServiceTypes) && <RoomsRow value={urgentRooms} accent="#7C3AED" onPick={r => { setUrgentRooms(r); setUrgentHours(ROOM_HOURS[r]); rememberRooms(r); }} />}
+                {roomsApply(urgentServiceTypes) && <RoomsRow value={urgentRooms} accent="#7C3AED" onPick={urgentBy((r: Rooms) => { setUrgentRooms(r); setUrgentHours(ROOM_HOURS[r]); rememberRooms(r); })} />}
 
                 {/* תאריך, שעה ומספר שעות — שורה אחת */}
                 <View style={{ flexDirection: 'row-reverse', alignItems: 'flex-end', gap: 8 }}>
@@ -11434,7 +11471,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                           key={opt.key}
                           disabled={opt.key === 'today' && urgentTodayIsClosed && !(urgentOwnHour >= 0)}
                           style={{ flex: 1, minHeight: 46, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2, borderRadius: 12, borderWidth: 1.5, backgroundColor: urgentDate === opt.key ? '#7C3AED' : C.white, borderColor: urgentDate === opt.key ? '#7C3AED' : C.blueBorder, opacity: opt.key === 'today' && urgentTodayIsClosed && !(urgentOwnHour >= 0) ? 0.4 : 1 }}
-                          onPress={() => setUrgentDate(opt.key)}
+                          onPress={urgentBy(() => setUrgentDate(opt.key))}
                         >
                           <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={{ fontSize: 13, fontWeight: '800', color: urgentDate === opt.key ? '#fff' : C.textDark, textAlign: 'center' }}>{opt.label}</T>
                         </TouchableOpacity>
@@ -11443,11 +11480,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                   </View>
                   <View style={{ flex: 1.1, gap: 6 }}>
                     <T style={s.fieldLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{t.timeLabel}</T>
-                    <TimeWheelPicker compact value={urgentHour} onChange={setUrgentHour} minHour={urgentMinHour} maxHour={URGENT_LAST_START_HOUR} />
+                    <TimeWheelPicker compact value={urgentHour} onChange={urgentBy(setUrgentHour)} minHour={urgentMinHour} maxHour={URGENT_LAST_START_HOUR} />
                   </View>
                   <View style={{ flex: 0.9, gap: 6 }}>
                     <T style={s.fieldLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{t.hoursLabel}</T>
-                    <HoursWheelPicker compact value={urgentHours} onChange={setUrgentHours} values={[1,2,3,4,5,6,7,8,9,10,11,12]} />
+                    <HoursWheelPicker compact value={urgentHours} onChange={urgentBy(setUrgentHours)} values={[1,2,3,4,5,6,7,8,9,10,11,12]} />
                   </View>
                 </View>
                 {/* 20:00–08:00: the request goes on the boards, and no phone rings for it
@@ -11469,7 +11506,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                     {priceChips(urgentMaxPrice).map(p => (
                       <TouchableOpacity
                         key={p}
-                        onPress={() => setUrgentMaxPrice(p)}
+                        onPress={urgentBy(() => setUrgentMaxPrice(p))}
                         activeOpacity={0.8}
                         style={{ ...priceChipBox(textScale * PixelRatio.getFontScale()), alignItems: 'center', paddingVertical: 10, borderRadius: 10, borderWidth: 1.5, backgroundColor: urgentMaxPrice === p ? '#7C3AED' : C.white, borderColor: urgentMaxPrice === p ? '#7C3AED' : C.blueBorder }}
                       >
@@ -11489,7 +11526,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                       {urgentSavedAddresses.map(a => {
                         const on = urgentAddress.trim() === a.address.trim();
                         return (
-                          <TouchableOpacity key={a.id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setUrgentAddress(a.address)}
+                          <TouchableOpacity key={a.id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={urgentBy(() => setUrgentAddress(a.address))}
                             style={{ maxWidth: '100%', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999, borderWidth: 1.5, borderColor: on ? '#7C3AED' : C.blueBorder, backgroundColor: on ? '#7C3AED' : C.white }}>
                             <T numberOfLines={1} style={{ fontSize: 14, fontWeight: '800', color: on ? '#fff' : C.textDark }}>{addressText(a.address, trLang())}</T>
                           </TouchableOpacity>
@@ -11497,7 +11534,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                       })}
                     </View>
                   )}
-                  <AddressAutocomplete value={urgentAddress} onChange={setUrgentAddress} placeholder={t.addressPlaceholder}
+                  <AddressAutocomplete value={urgentAddress} onChange={urgentBy(setUrgentAddress)} placeholder={t.addressPlaceholder}
                     onLayout={e => { urgentFieldYRef.current = e.nativeEvent.layout.y; }}
                     onFocus={() => urgentKeys.show(() => urgentAddrYRef.current + urgentFieldYRef.current)}
                     error={urgentTried && !urgentAddrOk}
@@ -11508,7 +11545,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 {/* תמונות (לא חובה) */}
                 <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
                   <T style={[s.fieldLabel, { flex: 1 }]}>{(t as any).jobPhotosLabel ?? 'תמונות (לא חובה)'}</T>
-                  <JobPhotosField photos={urgentPhotos} onChange={setUrgentPhotos} onBusy={setUrgentPhotoBusy} />
+                  <JobPhotosField photos={urgentPhotos} onChange={urgentBy(setUrgentPhotos)} onBusy={setUrgentPhotoBusy} />
                 </View>
                 <JobPhotosNote date={urgentDay > ymdOf(israelNow()) ? urgentDay : ymdOf(israelNow())} />
 
@@ -11520,7 +11557,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                       {countWords(urgentNotes)}/{JOB_NOTES_MAX_WORDS} {(t as any).bioWordCount ?? 'מילים'}
                     </T>
                   </View>
-                  <TextInput style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1.5, borderColor: C.blueBorder, padding: 12, textAlign: 'right', color: C.textDark, height: 56, textAlignVertical: 'top' }} value={urgentNotes} onChangeText={v => setUrgentNotes(limitWords(v, JOB_NOTES_MAX_WORDS))} accessibilityLabel={(t as any).notesLabel ?? 'הערות (לא חובה)'}
+                  <TextInput style={{ backgroundColor: C.white, borderRadius: 12, borderWidth: 1.5, borderColor: C.blueBorder, padding: 12, textAlign: 'right', color: C.textDark, height: 56, textAlignVertical: 'top' }} value={urgentNotes} onChangeText={urgentBy((v: string) => setUrgentNotes(limitWords(v, JOB_NOTES_MAX_WORDS)))} accessibilityLabel={(t as any).notesLabel ?? 'הערות (לא חובה)'}
                     // Under the photos and above the payment: to its own place, as the address, and not to the end (24.12.2026).
                     onFocus={() => setTimeout(() => urgentScrollRef.current?.scrollTo({ y: Math.max(0, urgentNotesYRef.current - 8), animated: true }), 300)}
                     multiline placeholder={(t as any).notesPh ?? 'פרטים נוספים לנותן השירות…'} placeholderTextColor={C.textSub} />
@@ -11532,7 +11569,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                   <T style={s.fieldLabel}>{t.paymentMethodLabel}</T>
                   <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
                     {(['cash','bit','paybox','bank'] as const).map(p => (
-                      <TouchableOpacity key={p} accessibilityRole="button" accessibilityState={{ selected: urgentPayment === p }} style={[s.hourBtn, { flex: 1, flexDirection: 'row-reverse', justifyContent: 'center', alignItems: 'center', gap: 4 }, urgentPayment === p && { backgroundColor: '#7C3AED', borderColor: '#7C3AED' }]} onPress={() => setUrgentPayment(p)}>
+                      <TouchableOpacity key={p} accessibilityRole="button" accessibilityState={{ selected: urgentPayment === p }} style={[s.hourBtn, { flex: 1, flexDirection: 'row-reverse', justifyContent: 'center', alignItems: 'center', gap: 4 }, urgentPayment === p && { backgroundColor: '#7C3AED', borderColor: '#7C3AED' }]} onPress={urgentBy(() => setUrgentPayment(p))}>
                         <T
                           style={[{ fontSize: 13, fontWeight: '700', color: C.textDark, textAlign: 'center' }, urgentPayment === p && { color: C.white }]}
                           numberOfLines={2}
@@ -11794,7 +11831,8 @@ function createS(c: AppColors) {
   chatWho:      { flex: 1, alignItems: 'center', marginVertical: -16, paddingTop: 24 },
   chatTyping:   { height: 24, fontSize: 13, lineHeight: 20, fontWeight: '700', color: c.white, textAlign: 'center' },
   profileHeader:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.blueDark, padding: 16 },
-  profileHeaderTitle:{ fontSize: 16, fontWeight: '800', color: c.white },
+  // Beside the back button and not on it, on two lines at the largest text (31.12.2026).
+  profileHeaderTitle:{ fontSize: 16, fontWeight: '800', color: c.white, flex: 1, marginHorizontal: 8, textAlign: 'center' },
   profileHero:       { backgroundColor: c.blue, padding: 24, alignItems: 'center', gap: 8 },
   profileAvatar:     { width: 80, height: 80, borderRadius: 40, backgroundColor: 'rgba(255,255,255,0.25)', alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
   profileAvatarText: { color: c.white, fontWeight: '900', fontSize: 28 },

@@ -1054,7 +1054,7 @@ export default function MessagesScreen() {
     const d = new Date(iso);
     const n = new Date();
     if (d.toDateString() === n.toDateString())
-      return d.toLocaleTimeString(LOCALE_MAP[lang] || 'he-IL', { hour: '2-digit', minute: '2-digit' });
+      return d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });   // 17:12 in every language, as in the chat and on the website (31.12.2026)
     return d.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit' }).replace(/\u200F/g, '');
   };
 

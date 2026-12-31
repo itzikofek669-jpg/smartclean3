@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Alert, Modal, Platform, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Modal, Platform, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { trNow } from './trNow';
@@ -79,6 +79,23 @@ export async function takePhoto(opts: ImagePicker.ImagePickerOptions): Promise<I
 }
 
 /**
+ * May the camera or the gallery be opened? An iPhone hands over the photos he picks with
+ * no permission at all, and was asked for one: refused once, the gallery never opened
+ * again, and nothing led to the phone's settings, where that is changed (31.12.2026).
+ */
+export async function mayPick(source: Source): Promise<boolean> {
+  const camera = source === 'camera';
+  if (!camera && Platform.OS === 'ios') return true;
+  const perm = camera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
+  if (perm.granted) return true;
+  Alert.alert(trNow('error'), trNow(camera ? 'cameraPermDenied' : 'galleryPermDenied'), [
+    { text: trNow('cancel'), style: 'cancel' },
+    { text: trNow('openSettingsBtn'), onPress: () => { Linking.openSettings().catch(() => {}); } },
+  ]);
+  return false;
+}
+
+/**
  * Camera or gallery, asked first, then the photo's local uri — or null when the
  * user cancelled or refused the permission (after saying so). The chats used
  * the gallery alone: Android's newer photo picker has no camera in it, so the
@@ -88,13 +105,7 @@ export async function pickPhotoUri(t: any): Promise<string | null> {
   const source = await askSource(t);
   if (!source) return null;
   if (Platform.OS === 'ios') await new Promise(resolve => setTimeout(resolve, 400));
-  const perm = source === 'camera'
-    ? await ImagePicker.requestCameraPermissionsAsync()
-    : await ImagePicker.requestMediaLibraryPermissionsAsync();
-  if (!perm.granted) {
-    Alert.alert(t.error, source === 'camera' ? t.cameraPermDenied : t.galleryPermDenied);
-    return null;
-  }
+  if (!(await mayPick(source))) return null;
   const opts: ImagePicker.ImagePickerOptions = {
     mediaTypes: ImagePicker.MediaTypeOptions.Images, allowsEditing: false, quality: 1, base64: false, exif: false,
   };
@@ -125,13 +136,7 @@ export async function pickJobPhoto(t: any, chosen?: Source, fit: PhotoFit = JOB_
   // a camera or gallery presented at that moment — from inside the form's own
   // sheet — can be dropped without a word. A beat lets it finish.
   if (Platform.OS === 'ios') await new Promise(resolve => setTimeout(resolve, 400));
-  const perm = source === 'camera'
-    ? await ImagePicker.requestCameraPermissionsAsync()
-    : await ImagePicker.requestMediaLibraryPermissionsAsync();
-  if (!perm.granted) {
-    Alert.alert(t.error, source === 'camera' ? t.cameraPermDenied : t.galleryPermDenied);
-    return null;
-  }
+  if (!(await mayPick(source))) return null;
   const opts: ImagePicker.ImagePickerOptions = {
     mediaTypes: ImagePicker.MediaTypeOptions.Images, allowsEditing: false, quality: 1, base64: false, exif: false,
   };

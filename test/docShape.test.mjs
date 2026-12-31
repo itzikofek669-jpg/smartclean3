@@ -473,7 +473,9 @@ test('the work diary reads her own profile through the shape, as the home screen
   assert.match(diary, /activeFreeSlots\(me\?\.freeSlots, me\?\.busySlots, me\?\.pendingSlots, israelNow\(new Date\(nowMs\)\)\)/);
   assert.match(diary, /const progress = levelProgress\(me\);/);
   const fields = [...diary.matchAll(/\bme\?\.(\w+)/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(fields)].sort(), ['busySlots', 'freeSlots', 'pendingSlots'], 'no other field is read off it directly');
+  assert.deepEqual([...new Set(fields)].sort(), ['availability', 'busySlots', 'freeSlots', 'pendingSlots'], 'no other field is read off it directly');
+  // Her hours, for how long the day is drawn (31.12.2026): whatever is stored, through the one reader of them.
+  assert.equal(diary.split('me?.availability').length, diary.split('normalizeAvailability(me?.availability)').length);
   assert.doesNotMatch(diary, /\bme\.\w/);
 });
 

@@ -25,7 +25,7 @@ import { PhotoNote } from '../lib/PhotoNote';
 import { markSent, ownSave } from '../lib/ownSave';
 import { canReplace, replaceRequest } from '../lib/replaceRequest';
 import { heldGone, heldJobs, isBackOnBoard, type HeldJob } from '../lib/heldReleased';
-import { SIDE_FIT, jobPhotosOf, pickJobPhoto, takePhoto } from '../lib/JobPhotos';
+import { SIDE_FIT, jobPhotosOf, mayPick, pickJobPhoto, takePhoto } from '../lib/JobPhotos';
 import { BookingPhotos } from '../lib/BookingPhotos';
 import { townShown } from '../lib/townName';
 import { takeTurn } from '../lib/crossing';
@@ -466,9 +466,10 @@ function formatDate(iso: string, lang = 'he') {
   return d.toLocaleDateString(LOCALE_MAP[lang] || 'he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\u200F/g, '');
 }
 
-function formatTime(iso: string, lang = 'he') {
+/** 17:12 in every language, as in the chats and on the website: Arabic said "5:12 م" (31.12.2026). */
+function formatTime(iso: string) {
   const d = new Date(iso);
-  return d.toLocaleTimeString(LOCALE_MAP[lang] || 'he-IL', { hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
 }
 
 function calcDuration(startIso: string, endIso: string): string {
@@ -1662,10 +1663,7 @@ export default function ProfileScreen() {
 
   const pickAvatarFrom = async (source: 'gallery' | 'camera') => {
     try {
-      const perm = source === 'gallery'
-        ? await ImagePicker.requestMediaLibraryPermissionsAsync()
-        : await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) return Alert.alert(t.error, source === 'gallery' ? t.galleryPermDenied : t.cameraPermDenied);
+      if (!(await mayPick(source === 'gallery' ? 'library' : 'camera'))) return;
       const options = { allowsEditing: true, aspect: [1, 1] as [number, number], quality: 1, base64: false, exif: false };
       const res = source === 'gallery'
         ? await ImagePicker.launchImageLibraryAsync({ ...options, mediaTypes: ImagePicker.MediaTypeOptions.Images })
@@ -1841,13 +1839,7 @@ export default function ProfileScreen() {
     portfolioBusyRef.current = true;
     setPortfolioBusy(true);
     try {
-      const perm = source === 'gallery'
-        ? await ImagePicker.requestMediaLibraryPermissionsAsync()
-        : await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) {
-        Alert.alert(t.error, source === 'gallery' ? t.galleryPermDenied : t.cameraPermDenied);
-        return;
-      }
+      if (!(await mayPick(source === 'gallery' ? 'library' : 'camera'))) return;
       const res = source === 'gallery'
         ? await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 1, exif: false })
         : await takePhoto({ quality: 1, exif: false });
@@ -1983,8 +1975,7 @@ export default function ProfileScreen() {
       {
         text: `${t.galleryOption}`,
         onPress: async () => {
-          const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-          if (!perm.granted) return Alert.alert(t.error, t.galleryPermDenied);
+          if (!(await mayPick('library'))) return;
           const res = await ImagePicker.launchImageLibraryAsync({
             mediaTypes: ImagePicker.MediaTypeOptions.Images,
             allowsEditing: false, quality: 1, base64: false,
@@ -1995,8 +1986,7 @@ export default function ProfileScreen() {
       {
         text: `${t.cameraOption}`,
         onPress: async () => {
-          const perm = await ImagePicker.requestCameraPermissionsAsync();
-          if (!perm.granted) return Alert.alert(t.error, t.cameraPermDenied);
+          if (!(await mayPick('camera'))) return;
           const res = await takePhoto({ allowsEditing: false, quality: 1, base64: false });
           if (!res.canceled) saveIdPhoto(res.assets[0]?.uri);
         },
@@ -2204,8 +2194,7 @@ export default function ProfileScreen() {
 
   const sendCleanerImage = async () => {
     if (!chatClientUid) return;
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) return Alert.alert(t.error, t.galleryPermDenied);
+    if (!(await mayPick('library'))) return;
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsEditing: false,
@@ -3539,13 +3528,13 @@ export default function ProfileScreen() {
               {b.startedAt && (
                 <View style={s.timeChip}>
                   <T style={s.timeChipLabel}>{t.startedAtLabel}</T>
-                  <T style={s.timeChipVal}>{formatTime(b.startedAt, lang)}</T>
+                  <T style={s.timeChipVal}>{formatTime(b.startedAt)}</T>
                 </View>
               )}
               {b.finishedAt && (
                 <View style={s.timeChip}>
                   <T style={s.timeChipLabel}>{t.finishedAtLabel}</T>
-                  <T style={s.timeChipVal}>{formatTime(b.finishedAt, lang)}</T>
+                  <T style={s.timeChipVal}>{formatTime(b.finishedAt)}</T>
                 </View>
               )}
               {b.startedAt && b.finishedAt && !stampEarly(b, b.startedAt) && (
@@ -4488,7 +4477,7 @@ export default function ProfileScreen() {
                     };
                     const expiresIn = Math.max(0, Math.ceil((new Date(req.expiresAt).getTime() - nowMs) / 60000));
                     const receivedAt = req.createdAt
-                      ? new Date(req.createdAt).toLocaleTimeString(LOCALE_MAP[lang] || 'he-IL', { hour: '2-digit', minute: '2-digit' })
+                      ? formatTime(req.createdAt)
                       : '';
                     return (
                       <View key={req.id} style={{ backgroundColor: '#F5F3FF', borderRadius: 16, padding: 16, marginBottom: 12, borderWidth: 2, borderColor: '#7C3AED', gap: 8 }}>

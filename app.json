@@ -2,6 +2,7 @@
   "expo": {
     "name": "A&M Clean",
     "locales": {
+      "he": "./locales/he.json",
       "ru": "./locales/ru.json",
       "ar": "./locales/ar.json",
       "fr": "./locales/fr.json",

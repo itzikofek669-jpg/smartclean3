@@ -1,0 +1,16 @@
+{
+  "ios": {
+    "NSLocationWhenInUseUsageDescription": "המיקום משמש להצגת נותני שירות ועבודות בקרבתך, לפי מרחק.\nYour location is used to show service providers and jobs near you, by distance.",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "המיקום משמש להצגת נותני שירות ועבודות בקרבתך, לפי מרחק.\nYour location is used to show service providers and jobs near you, by distance.",
+    "NSLocationAlwaysUsageDescription": "המיקום משמש להצגת נותני שירות ועבודות בקרבתך, לפי מרחק.\nYour location is used to show service providers and jobs near you, by distance.",
+    "NSCameraUsageDescription": "המצלמה משמשת לצילום תמונת פרופיל ותמונות שתרצו לצרף להזמנה.\nThe camera is used for your profile photo and photos you attach to a booking.",
+    "NSPhotoLibraryUsageDescription": "הגלריה משמשת לבחירת תמונת פרופיל ותמונות שתרצו לצרף להזמנה או לשלוח בצ'אט.\nYour photo library is used to pick a profile photo and photos to attach to a booking or send in the chat.",
+    "NSMicrophoneUsageDescription": "המיקרופון משמש להקלטת הודעות קוליות בצ'אט.\nThe microphone is used to record voice messages in the chat.",
+    "NSCalendarsUsageDescription": "מאפשר להוסיף את מועד הניקיון המאושר ליומן שלך.\nLets the app add a confirmed cleaning to your calendar.",
+    "NSCalendarsFullAccessUsageDescription": "מאפשר להוסיף את מועד הניקיון המאושר ליומן שלך.\nLets the app add a confirmed cleaning to your calendar.",
+    "NSFaceIDUsageDescription": "זיהוי הפנים שומר על פרטי הכניסה שנשמרו במכשיר.\nFace ID protects the sign-in details saved on this device.",
+    "NSMotionUsageDescription": "זיהוי התנועה משמש לדיוק המיקום שלך.\nMotion activity is used to make your location more accurate.",
+    "NSRemindersUsageDescription": "מאפשר להוסיף את מועד הניקיון המאושר לתזכורות שלך.\nLets the app add a confirmed cleaning to your reminders.",
+    "NSRemindersFullAccessUsageDescription": "מאפשר להוסיף את מועד הניקיון המאושר לתזכורות שלך.\nLets the app add a confirmed cleaning to your reminders."
+  }
+}

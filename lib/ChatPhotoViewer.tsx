@@ -23,7 +23,8 @@ export function ChatPhotoViewer({ uri, onClose }: { uri: string | null; onClose:
   return (
     <Modal visible={!!uri} transparent animationType="fade" onRequestClose={onClose}>
       <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', alignItems: 'center', justifyContent: 'center' }} activeOpacity={1} onPress={onClose}>
-        <HeaderButton label={trNow('closeBtn')} onPress={onClose} style={{ position: 'absolute', top: 50 + windowBar, end: 20, zIndex: 10 }} />
+        {/* Its own dark ground: over a light photo as long as the screen it was white on white (31.12.2026). */}
+        <HeaderButton label={trNow('closeBtn')} onPress={onClose} tint="#2E2E2E" style={{ position: 'absolute', top: 50 + windowBar, end: 20, zIndex: 10 }} />
         {!uri ? null : tall?.uri === uri ? (
           <ScrollView style={{ alignSelf: 'stretch' }} contentContainerStyle={{ alignItems: 'center' }}>
             <TouchableOpacity activeOpacity={1} onPress={onClose}>
