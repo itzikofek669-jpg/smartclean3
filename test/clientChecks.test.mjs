@@ -328,6 +328,9 @@ test('a street typed asks Photon; Nominatim only when it failed or found nothing
     assert.deepEqual([b.got, b.hosts], [['רקפת 27, חריש', 'מצפה, הגליל'], ['photon.komoot.io', 'nominatim.openstreetmap.org']]);
     assert.equal(b.asked[1].searchParams.get('countrycodes'), 'il');
   }
+  // The same town with a longer dash, or with none (31.12.2026: "דיזנגוף 50" stood in the list twice).
+  const dash = await offers(t, 'דיזנגוף 50', { photon: { features: ['תל אביב-יפו', 'תל אביב–יפו', 'תל־אביב – יפו', 'רמת גן'].map((city) => street({ street: 'דיזנגוף', housenumber: '50', city })) } });
+  assert.deepEqual(dash.got, ['דיזנגוף 50, תל אביב-יפו', 'דיזנגוף 50, רמת גן']);
   // A Photon that never answers is given up on, and the other is asked.
   const slow = await offers(t, 'רקפת 27', { photon: 'never', nominatim });
   assert.deepEqual([slow.got.length, slow.hosts.length], [2, 2]); assert.ok(slow.waited >= SUGGEST_LIMIT_MS + NOMINATIM_REST_MS);

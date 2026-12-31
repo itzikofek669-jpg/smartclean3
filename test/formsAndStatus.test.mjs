@@ -95,29 +95,91 @@ test('the floor and the flat are said once, wherever they were written, in all s
   for (const p of [door, at({}), at({ street: 'שדרות התקומה 5', city: 'רמת גן' }), at({ street: 'Flathead 5', city: 'Haifa' })]) assert.equal(addressTidy(p), p);
 });
 
+/** The line rubbed out from its end and another written, letter by letter, as the one line of the app comes to its fields; and then the next of `lines`. `from`: what the form opened on. */
+const byLetter = (p, lines, from = p) => {
+  let now = p, on = [p.street, p.city].filter(Boolean).join(', ');
+  const show = (x) => { on = x; now = addressTyped(now, splitAddressLine(x, KNOWN), from); };
+  for (const line of [lines].flat()) {
+    while (!line.startsWith(on)) show(on.slice(0, -1));
+    while (on.length < line.length) show(line.slice(0, on.length + 1));
+  }
+  return now;
+};
+
 // 31.12.2026: over a saved address with floor 2 and flat 7 another was typed, with its own
 // floor and flat; they were dropped from the line, and the new street went out with 2 and 7.
 test('another address typed over a saved one goes out with the floor and the flat he typed, and a field changed after it stands', () => {
   const old = at({ street: 'הרצל 5', city: 'חיפה', floor: '2', apt: '7' });
-  /** Letter by letter, as the one line of the app comes to its fields. */
-  const type = (p, line) => { let now = p; for (let n = 0; n <= line.length; n++) now = addressTyped(now, splitAddressLine(line.slice(0, n), KNOWN)); return now; };
+  const type = (p, line) => byLetter(p, line, old);
   const sent = (p, line) => addressWhole(type(p, line));
   assert.equal(sent(old, 'ביאליק 20, רמת גן, קומה 3, דירה 8'), 'ביאליק 20, רמת גן, קומה 3, דירה 8');
   assert.equal(sent(old, 'ביאליק 20 קומה 3 דירה 8 רמת גן'), 'ביאליק 20, רמת גן, קומה 3, דירה 8');
   assert.equal(sent(old, 'ביאליק 20, רמת גן, קומה 3 דירה ב'), 'ביאליק 20, רמת גן, קומה 3, דירה ב');
   assert.equal(sent(old, 'ביאליק 20, רמת גן, בית פרטי'), 'ביאליק 20, רמת גן, בית פרטי');
   assert.equal(sent({ ...old, floor: '', apt: '', isPrivate: true }, 'ביאליק 20, רמת גן, קומה 3, דירה 8'), 'ביאליק 20, רמת גן, קומה 3, דירה 8');
-  assert.equal(sent(old, 'ביאליק 20, רמת גן'), 'ביאליק 20, רמת גן, קומה 2, דירה 7', 'said nothing of the door: the fields on the screen stand');
   for (const lang of ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk']) {
-    const shown = addressText('ביאליק 20, רמת גן, קומה 3, דירה 8', lang), p = addressTyped(old, { street: shown });
+    const shown = addressText('ביאליק 20, רמת גן, קומה 3, דירה 8', lang), p = addressTyped(old, { street: shown }, old);
     assert.deepEqual([p.floor, p.apt], ['3', '8'], shown);
   }
   // The street alone, or the town, as the website's form and both profiles have them.
-  assert.equal(addressWhole(addressTyped(old, { street: 'ביאליק 20, קומה 3, דירה 8' })), 'ביאליק 20, חיפה, קומה 3, דירה 8');
-  assert.equal(addressWhole(addressTyped(old, { city: 'רמת גן, דירה 8' })), 'הרצל 5, רמת גן, קומה 2, דירה 8');
+  assert.equal(addressWhole(addressTyped(old, { street: 'ביאליק 20, קומה 3, דירה 8' }, old)), 'ביאליק 20, חיפה, קומה 3, דירה 8');
+  assert.equal(addressWhole(addressTyped(old, { city: 'חיפה, דירה 8' }, old)), 'הרצל 5, חיפה, קומה 2, דירה 8');
   // Changed in its field after the line, and the line touched again: the field was the last.
   const field = { ...type(old, 'ביאליק 20, רמת גן, קומה 3, דירה 8'), floor: '4', apt: '11' };
-  assert.equal(addressWhole(addressTyped(field, { street: 'ביאליק 21', city: 'רמת גן, קומה 3, דירה 8' })), 'ביאליק 21, רמת גן, קומה 4, דירה 11');
+  assert.equal(addressWhole(addressTyped(field, { street: 'ביאליק 21', city: 'רמת גן, קומה 3, דירה 8' }, old)), 'ביאליק 21, רמת גן, קומה 4, דירה 11');
+});
+
+// 31.12.2026, seen on an Android phone: "ויצמן 5, חולון" over a saved floor 4 and flat 11 went out
+// with them, under a list of suggestions that covered the fields.
+test('the floor and the flat are of the building they came with: another street, number or town asks for them, a letter put right does not', () => {
+  const saved = at({ street: 'סוקולוב 7', city: 'חולון', floor: '4', apt: '11' });
+  const door = (line, from = saved) => { const p = byLetter(from, line, from); return [p.floor, p.apt]; };
+  const kept = ['4', '11'], asked = ['', ''];
+  for (const line of ['ויצמן 5, חולון', 'ויצמן 7, חולון', 'סוקולוב 9, חולון', 'סוקולוב 7א, חולון', 'סוקולוב 7, רמת גן', 'סוקולוב 7 רמת גן', 'ויצמן 5 חולון', 'סוקולוב, חולון', 'סוקולוב 20/8, חולון', '']) assert.deepEqual(door(line), asked, line);
+  assert.equal(addressGap(byLetter(saved, 'ויצמן 5, חולון'), KNOWN), 'floor', 'and the form asks');
+  // The same building: another spelling, a fuller name, the town without its comma or in another language, an entrance; and all of it rubbed out and written again.
+  for (const line of ['סוקולב 7, חולון', 'שדרות סוקולוב 7, חולון', 'סוקולוב 7 חולון', 'סוקולוב 7, Holon', 'סוקולוב 7 כניסה ב, חולון', 'סוקולוב 7, חולון']) assert.deepEqual(door(line), kept, line);
+  // Chosen from a list, all at once.
+  const pick = (p, line) => { const x = addressTyped(p, splitAddressLine(line, KNOWN), saved); return [x.floor, x.apt]; };
+  assert.deepEqual([pick(saved, 'ויצמן 5, חולון'), pick(saved, 'נחום סוקולוב 7, חולון')], [asked, kept]);
+  // A saved one that is not whole is filled in, not written over: its floor and flat stand.
+  assert.deepEqual(door('הרצל 5, חיפה', at({ street: 'הרצל', city: 'חיפה', floor: '2', apt: '7' })), ['2', '7']);
+  assert.deepEqual(door('הרצל 5, חיפה', at({ street: 'הרצל 5', floor: '2', apt: '7' })), ['2', '7']);
+  // What he filled in himself is of the address he is writing.
+  const his = { ...byLetter(saved, 'ויצמן 5, חולון'), floor: '4', apt: '3' };
+  assert.deepEqual([byLetter(his, 'ויצמן 15, חולון', saved), byLetter(his, 'סוקולוב 7, חולון', saved)].map((p) => [p.floor, p.apt]), [['4', '3'], ['4', '3']]);
+  // The town in a field of its own, as on the website.
+  const town = addressTyped(saved, { city: 'רמת גן' }, saved);
+  assert.deepEqual([[town.floor, town.apt], ['ח', 'חולו', 'חולון'].reduce((p, city) => addressTyped(p, { city }, saved), saved)], [asked, saved]);
+  // A house stays one: that is no floor, and it is lit where he sees it.
+  const house = at({ street: 'הדקל 3', city: 'חריש', isPrivate: true });
+  assert.equal(addressWhole(byLetter(house, 'ויצמן 5, חולון')), 'ויצמן 5, חולון, בית פרטי');
+  // A door in words that are not read is no door of the saved one either: asked, never two floors in one address.
+  for (const line of ['סוקולוב 7 קומת קרקע דירה 1, חולון', 'סוקולוב 7 קומה ראשונה דירה 1, חולון', 'ויצמן 5 קומת קרקע דירה 1, חולון']) {
+    const p = byLetter(saved, line);
+    assert.deepEqual([p.floor, p.apt, addressGap(p, KNOWN)], ['', '1', 'floor'], line);
+  }
+});
+
+// 31.12.2026, found in review: "דירה 12" rubbed out letter by letter left a 1 in the field, nothing was asked, and it went out so.
+test('a door written in the line and rubbed out again is said no more, and one in a line that a suggestion replaced stands', () => {
+  const none = at({}), saved = at({ street: 'ביאליק 20', city: 'רמת גן', floor: '2', apt: '7' });
+  for (const from of [none, saved]) {
+    for (const door of ['קומה 3, דירה 12', 'קומה 11, דירה 12', 'קומה 3 דירה מספר 8', 'קומה 2, דירה ימנית', 'בית פרטי']) {
+      for (const line of [`ביאליק 20, רמת גן, ${door}`, `ביאליק 20, ${door}, רמת גן`]) {
+        const p = byLetter(from, [line, 'ביאליק 20', 'ביאליק 20, רמת גן']);
+        assert.deepEqual([p.floor, p.apt, p.isPrivate, addressGap(p, KNOWN)], ['', '', false, 'floor'], line);
+      }
+    }
+    // Put right, and not taken out.
+    const p = byLetter(from, ['ביאליק 20, רמת גן, קומה 3, דירה 12', 'ביאליק 20, רמת גן, קומה 3, דירה 8']);
+    assert.deepEqual([p.floor, p.apt], ['3', '8']);
+  }
+  const typed = byLetter(none, 'ביאליק 20 קומה 3 דירה 12');
+  const pick = (line) => { const p = addressTyped(typed, splitAddressLine(line, KNOWN), none); return [p.floor, p.apt]; };
+  assert.deepEqual([pick('ביאליק 20, רמת גן'), pick('שדרות ביאליק, רמת גן')], [['3', '12'], ['3', '12']]);
+  // All of it marked, and another street begun over it: that door went with it.
+  assert.deepEqual([pick('ו'), pick('')], [['', ''], ['', '']]);
 });
 
 test('a town written after the floor or the flat, with no comma, is the town', () => {

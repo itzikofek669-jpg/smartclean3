@@ -171,14 +171,17 @@ test('another address typed in the profile over the saved one is kept with the f
   const js = ts.transpileModule(cut(p, 'const typeHome = (', '\n  };\n', 'the address typed over'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
   const typed = (...steps) => {
     const at = { editStreet: 'הרצל 5', editCity: 'חיפה', editFloor: '2', editApt: '7', editAddrPrivate: false };
+    const homeOpenedRef = { current: { street: 'הרצל 5', city: 'חיפה', floor: '2', apt: '7', isPrivate: false } };
     for (const step of steps) {
       const sets = Object.keys(at).map((k) => [`set${k[0].toUpperCase()}${k.slice(1)}`, (v) => { at[k] = v; }]);
-      new Function('addressTyped', ...Object.keys(at), ...sets.map(([n]) => n), `${js}\nreturn typeHome;`)(addressTyped, ...Object.values(at), ...sets.map(([, f]) => f))(step);
+      new Function('addressTyped', 'homeOpenedRef', ...Object.keys(at), ...sets.map(([n]) => n), `${js}\nreturn typeHome;`)(addressTyped, homeOpenedRef, ...Object.values(at), ...sets.map(([, f]) => f))(step);
     }
     return editFields({ ...FORM, street: at.editStreet, city: at.editCity, floor: at.editFloor, apt: at.editApt, isPrivate: at.editAddrPrivate }, false).address;
   };
   assert.equal(typed({ street: 'ביאליק 20, קומה 3, דירה 8' }, { city: 'רמת גן' }), 'ביאליק 20, רמת גן, קומה 3, דירה 8');
-  assert.equal(typed({ street: 'ביאליק 20' }), 'ביאליק 20, חיפה, קומה 2, דירה 7');
+  assert.equal(typed({ street: 'ביאליק 20' }), 'ביאליק 20, חיפה', 'the floor and the flat were of the old street: the two fields are empty, and asked for');
+  assert.equal(typed({ street: 'הרצול 5' }), 'הרצול 5, חיפה, קומה 2, דירה 7', 'a letter put right');
+  assert.match(p, /const home = clientHome\(d, CITY_COORDS\);[\s\S]{0,1800}homeOpenedRef\.current = home;/);
   assert.equal(typed({ city: '' }, { street: 'ביאליק 20 קומה 3 דירה 8 Ramat Gan' }), 'ביאליק 20, רמת גן, קומה 3, דירה 8', 'a town at the end of the street, stored in Hebrew');
   for (const field of ['city', 'street']) assert.ok(p.includes(`onChangeText={v => typeHome({ ${field}: v })}`), field);
 });

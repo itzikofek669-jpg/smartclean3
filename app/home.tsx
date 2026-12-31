@@ -1776,6 +1776,16 @@ function AddressAutocomplete({ value, onChange, placeholder, onFocus, onBlur, on
   const [showSugg,    setShowSugg]    = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const askRef = useRef<AbortController | null>(null);
+  // Android's Back shuts the keyboard and leaves the field focused: the list stayed over the
+  // floor, the flat and the whole address, which nobody saw as he pressed "book" (31.12.2026).
+  useEffect(() => {
+    const sub = Keyboard.addListener('keyboardDidHide', () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      askRef.current?.abort();
+      setSuggestions([]); setShowSugg(false);
+    });
+    return () => sub.remove();
+  }, []);
 
   const fetchSuggestions = (text: string) => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -2184,8 +2194,12 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   // was sent to a block of flats with no floor and no flat (30.12.2026).
   const jobLine = String(ej?.address || ej?.addrCity || again?.address || '');
   const saidAt = (line: string) => (line === jobLine ? houseSaidIn(ej ?? again) : undefined) ?? houseOf(line);
-  const jobHouse = again && (again.place || city === jobLine) ? again.isPrivateHouse ?? again.addrPrivate : undefined;
-  const isPrivate = pickedPrivate ?? (editing ? ej.isPrivateHouse !== false : saidAt(city) ?? jobHouse)
+  const litAt = (line: string) => saidAt(line) ?? (again && (again.place || line === jobLine) ? again.isPrivateHouse ?? again.addrPrivate : undefined);
+  // What was said of the address he began to write over stays lit while nothing is said of the
+  // new one. It turned by itself to "private house", with the two buttons out of sight over
+  // the keyboard, and the job went up so (31.12.2026).
+  const [litThen, setLitThen] = useState<boolean | undefined>(undefined);
+  const isPrivate = pickedPrivate ?? (editing ? ej.isPrivateHouse !== false : litAt(city) ?? litThen)
     ?? houseAt(null, own?.uid === auth.currentUser?.uid ? own?.house : undefined) ?? true;
   /** …at this address, of what is lit: undefined when nobody said it. */
   const houseSaid = (line: string, lit: boolean) => (saidAt(line) === lit ? lit : undefined);
@@ -2271,6 +2285,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   // when the street became required), and a town is found by any of its names
   // and spellings (lib/search suggestTowns), each offered once.
   const computeCitySugg = (txt: string) => {
+    if (typedCity === undefined) setLitThen(litAt(city));
     setCity(txt);
     setCitySugg(suggestTowns(townTyped(txt).tail, CITY_COORDS));
   };
@@ -2360,7 +2375,8 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
       // the board with no address at all, and nothing to heal it.
       const jobRef = doc(collection(db, 'bookings'));
       const said = jobNotesSaved(notes, ej);
-      const house = pickedPrivate ?? houseSaid(city, isPrivate);
+      // A flat that stayed lit is kept as he sent it: the next form opens on it.
+      const house = pickedPrivate ?? houseSaid(city, isPrivate) ?? (litThen === false && !isPrivate ? false : undefined);
       const jobDoc = {
         open: true, cleanerId: '', clientUid: uid, clientName,
         origin: 'open',
@@ -2439,7 +2455,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
       // נשלח: חזרה למסך הראשי, בלי חלון נוסף. לחיצה חוזרת על "ניקיון בזמן שלך"
       // מראה את המודעה ממתינה, עם ✏️ וביטול, כל עוד אף נותן שירות לא לקח אותה.
       onClose();
-      setTypes(undefined); setCity(undefined); setIsPrivate(undefined); setCitySugg([]); setBudget(undefined); setNotes(''); setPhotos([]);
+      setTypes(undefined); setCity(undefined); setIsPrivate(undefined); setLitThen(undefined); setCitySugg([]); setBudget(undefined); setNotes(''); setPhotos([]);
       setPickedRooms(undefined); setPickedHours(undefined);
       setSvcOpen(true); setTried(false);
     } catch (err: any) {
@@ -2524,8 +2540,9 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
           {/* תאריך, שעה ומספר שעות — שורה אחת. התאריך פותח את החודש בלוח שנה.
               The first thing in the form (Ofek, 22.12.2026): the day is what
               the client came with, and the "when" card's words name the hour
-              and the length — "שעת התחלה", "כמה שעות". */}
-          <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
+              and the length — "שעת התחלה", "כמה שעות". The three boxes on one line
+              also where a long label is drawn smaller (French, large text). */}
+          <View style={{ flexDirection: 'row-reverse', alignItems: 'flex-end', gap: 8 }}>
             <View style={{ flex: 1.3, gap: 6 }}>
               <T style={fieldLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{(t as any).dateLabel ?? 'תאריך'}</T>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).selectDate ?? 'בחר תאריך'} onPress={() => setCalOpen(true)}
@@ -3049,6 +3066,9 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const [typedAddr, setTypedAddr] = useState<AddressParts | undefined>(undefined);
   const { street: addrStreet, city: addrCity, floor: addrFloor, apt: addrApt, isPrivate: addrPrivate } = typedAddr ?? opens;
   const changeAddr = (p: Partial<AddressParts>) => setTypedAddr(was => ({ ...(was ?? opens), ...p }));
+  // Whose the floor and the flat in the fields are: of the address it opened on, or of the saved one chosen since.
+  const [pickedAddr, setPickedAddr] = useState<AddressParts | undefined>(undefined);
+  const typeAddr = (p: { street: string; city: string }) => setTypedAddr(was => addressTyped(was ?? opens, p, pickedAddr ?? opens));
   const [pickedAddrId, setSelectedAddrId] = useState<string | undefined>(undefined);
   const selectedAddrId = pickedAddrId ?? opensRow;
   // What is typed in the one-line address field; null while it shows a saved or
@@ -3070,7 +3090,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     setTypedAddr(tidy);
   };
   const resetAddress = () => {
-    setTypedAddr(undefined); setSelectedAddrId(undefined); setAddrLine(null); setAddrShort(undefined); setAddrEditMode(undefined);
+    setTypedAddr(undefined); setPickedAddr(undefined); setSelectedAddrId(undefined); setAddrLine(null); setAddrShort(undefined); setAddrEditMode(undefined);
   };
   const [detectingLoc,   setDetectingLoc]   = useState(false);
 
@@ -3081,7 +3101,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     setAddrShort(!!addressGap(p, CITY_COORDS));
     setSelectedAddrId(a.id);
     setAddrLine(null);
-    setTypedAddr(p);
+    setTypedAddr(p); setPickedAddr(p);
   };
 
   const detectMyLocation = async () => {
@@ -3281,6 +3301,9 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   // when booking still runs on its own; a read that fails here just says nothing.
   const pickedDay = ymd(bookingDate);
   const [myDay, setMyDay] = useState<{ day: string; held: HeldRequest[] } | null>(null);
+  // Read once more when "book" found his day otherwise: his job on the board was taken
+  // meanwhile, and the line under the hour still offered to call it off (31.12.2026).
+  const [dayRead, setDayRead] = useState(0);
   useEffect(() => {
     const uid = auth.currentUser?.uid || '';
     if (!visible || !uid) return;
@@ -3289,7 +3312,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       .then(held => { if (alive) setMyDay({ day: pickedDay, held }); })
       .catch(() => { if (alive) setMyDay({ day: pickedDay, held: [] }); });
     return () => { alive = false; };
-  }, [visible, pickedDay]);
+  }, [visible, pickedDay, dayRead]);
   const dayOpts = (d: Date, isTodayDate: boolean) => ({
     earliest: isTodayDate ? rawMinHour : 0,
     fallback: { min: 7, max: MAX_BOOKING_HOUR, first: 9 },
@@ -3546,6 +3569,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       const post = postOnly(clash);
       if (clash.length && !post && !urgentOnly(clash)) {
         bookingLock.current = false;
+        setDayRead(n => n + 1);
         return Alert.alert('' + t.overlapTitle, clashText(clash));
       }
       // Or his own job on the board, which nobody has taken: the server tells him to choose
@@ -3774,6 +3798,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       }
       // His urgent request was taken a moment before: that is the cleaning he has.
       if (err?.message === 'URGENT_TAKEN') { Alert.alert('', trNow('urgentCancelTakenMsg')); return; }
+      if (err instanceof PostStaysError || err instanceof HoursHeldError) setDayRead(n => n + 1);
       // Or his job on the board was: nothing was called off and nothing sent.
       if (err instanceof PostStaysError) { Alert.alert('', trNow(err.text)); return; }
       // Or he has another cleaning at these hours by now, booked elsewhere meanwhile.
@@ -4368,7 +4393,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
                 onChange={v => {
                   setAddrLine(v);
                   // A floor or a flat written in it is of this door, and no longer the one the fields held.
-                  setTypedAddr(was => addressTyped(was ?? opens, splitAddressLine(v, CITY_COORDS)));
+                  typeAddr(splitAddressLine(v, CITY_COORDS));
                   setSelectedAddrId('');
                 }}
                 onBlur={settleAddr}
@@ -11375,7 +11400,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 {roomsApply(urgentServiceTypes) && <RoomsRow value={urgentRooms} accent="#7C3AED" onPick={r => { setUrgentRooms(r); setUrgentHours(ROOM_HOURS[r]); rememberRooms(r); }} />}
 
                 {/* תאריך, שעה ומספר שעות — שורה אחת */}
-                <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
+                <View style={{ flexDirection: 'row-reverse', alignItems: 'flex-end', gap: 8 }}>
                   <View style={{ flex: 1.2, gap: 6 }}>
                     <T style={s.fieldLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{t.dateLabel}</T>
                     <View style={{ flexDirection: 'row-reverse', gap: 4 }}>
@@ -11698,7 +11723,7 @@ function createS(c: AppColors) {
   onlineDot:    { position: 'absolute', bottom: 1, end: 1, width: 13, height: 13, borderRadius: 7, backgroundColor: '#22C55E', borderWidth: 2, borderColor: '#fff' },
   verifiedBadge:{ width: 17, height: 17, borderRadius: 9, backgroundColor: '#3B82F6', alignItems: 'center', justifyContent: 'center' },
   pricePill:    { borderRadius: 14, paddingHorizontal: 12, paddingVertical: 7, alignItems: 'center', justifyContent: 'center', shadowColor: '#185FA5', shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 3 }, elevation: 3 },
-  pricePillNum: { color: '#fff', fontWeight: '900', fontSize: 16, lineHeight: 18 },
+  pricePillNum: { color: '#fff', fontWeight: '900', fontSize: 16 },
   // "No price yet" on two lines where it is long, as on the website (.cc-price small).
   pricePillSub: { color: 'rgba(255,255,255,0.9)', fontWeight: '600', fontSize: 9, marginTop: 1, maxWidth: 84, textAlign: 'center' },
   avatarText:   { color: c.white, fontWeight: '900', fontSize: 15 },

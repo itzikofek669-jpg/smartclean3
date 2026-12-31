@@ -34,10 +34,11 @@ async function getJson(url: string, signal: AbortSignal): Promise<any> {
   }
 }
 
-/** Once each: several entries read the same once shortened ("הרצל 10, תל־אביב–יפו" three times). */
+/** Once each: several entries read the same once shortened ("הרצל 10, תל־אביב–יפו" three times), a longer dash or not. */
 const once = (offers: AddressOffer[]): AddressOffer[] => {
   const seen = new Set<string>();
-  return offers.filter((o) => o.main && !seen.has(offerText(o)) && !!seen.add(offerText(o))).slice(0, MOST);
+  const read = (o: AddressOffer) => offerText(o).replace(/[\s\u05BE\u2010-\u2015-]+/g, ' ');
+  return offers.filter((o) => o.main && !seen.has(read(o)) && !!seen.add(read(o))).slice(0, MOST);
 };
 
 /** What fits the typed text; `signal`: something else was typed, or the form was closed. */

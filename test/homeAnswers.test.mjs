@@ -512,6 +512,7 @@ function sending({ wait = 15, insteadOf = [], insteadOfPost = '', reqs = {}, lin
     auth: { currentUser: { uid: 'c1' } }, db: {}, getDoc: async () => ({ data: () => ({ name: 'דנה' }) }), doc: (_d, ...p) => (p.length ? { path: p.join('/'), id: p[1] } : { path: 'bookings/b1', id: 'b1' }), collection: () => 'c', addDoc: async () => {}, setDoc: async () => {},
     writeBatch: () => ({ set: (_r, x) => { log.set = [...(log.set ?? []), x]; }, commit: () => server }), awaitingState: () => 'pending', roomsField: () => ({}), ownPhone: async () => '', markHasBooked: () => {}, setAnnouncedBooking: () => {},
     rememberOrder: (o) => { log.remembered = [...(log.remembered ?? []), o]; }, onBookingCreated: (id, b) => { if (b) log.created.push(b.id); }, onSnapshot: () => { log.listening++; return () => {}; }, notify: async (e) => { log.notified.push(e.event); }, askToRemind: async () => {},
+    setDayRead: () => { log.readAgain = true; },
     logError: () => {}, Alert: { alert: (_t, m) => log.alerts.push(m) },
   };
   const done = run(`return (async () => { ${cut(home, 'const cleanerUid = cleaner.uid || cleaner.id;\n    const stH', "t.bookingCreateError ?? 'שגיאה ביצירת ההזמנה — נסה שוב');\n    }", 'the send')} })();`, env);
@@ -607,7 +608,8 @@ test('run: a booking in place of his own job on the board — off as he takes it
   assert.deepEqual([ends(lost), lost.wrote.length, lost.tries], [off, 3, 2]);
   // Taken or edited a moment before, or the whole refused: as it was, and nothing sent.
   for (const [now, says] of [[{ ...post, status: 'confirmed', cleanerId: 'q', open: false }, 'postSwapTaken'], [{ ...post, status: 'cancelled', cancelledBy: 'client', replacedBy: 'p2' }, 'stMovedOther']]) {
-    assert.deepEqual(ends(await book({ reqs: { 'bookings/p1': now } })), [now, 'undefined', undefined, [says], [], []]);
+    const l = await book({ reqs: { 'bookings/p1': now } });
+    assert.deepEqual([...ends(l), l.readAgain], [now, 'undefined', undefined, [says], [], [], true]);
   }
   assert.deepEqual(ends(await book({ line: () => 'refused' })).slice(0, 3), [post, 'undefined', undefined]);
   // Off the board already, by its hour: booked.

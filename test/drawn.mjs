@@ -77,7 +77,7 @@ export function keyboard(hooks) {
   let up = false;
   const turn = (to) => { up = to; for (const f of [...on[to ? 'keyboardDidShow' : 'keyboardDidHide']]) f(); };
   const Keyboard = { isVisible: () => up, addListener: (e, f) => { on[e].add(f); return { remove: () => on[e].delete(f) }; } };
-  return { ...loadLib('lib/useFieldOnTop.ts', { react: hooks, 'react-native': { Keyboard } }), comes: () => turn(true), goes: () => turn(false) };
+  return { ...loadLib('lib/useFieldOnTop.ts', { react: hooks, 'react-native': { Keyboard } }), Keyboard, comes: () => turn(true), goes: () => turn(false) };
 }
 
 /**

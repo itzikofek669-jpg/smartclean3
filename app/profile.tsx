@@ -14,7 +14,7 @@ import { changeBooking, toStatus } from '../lib/bookingChange';
 import { BookingMovedError, SAVE_WAIT_MS, notSavedText } from '../lib/statusChange';
 import { within } from '../lib/within';
 import { settingSaver } from '../lib/settingSaver';
-import { addressTyped } from '../lib/addressLine';
+import { addressTyped, type AddressParts } from '../lib/addressLine';
 import { clientAddressLine, clientHome, editFields, editPatch, emptied, type EditForm } from '../lib/profileEdit';
 import { belowMin, openedPrices, priceEdit, pricesToSave, unpricedService } from '../lib/providerPrice';
 import { photoRoom, sidePhotosOf, withPhoto } from '../lib/jobPhotoRoom';
@@ -1032,9 +1032,11 @@ export default function ProfileScreen() {
   const [editApt,          setEditApt]          = useState('');
   const [editAddrPrivate,  setEditAddrPrivate]  = useState(false);
   // The street or the town typed over: a floor or a flat written in it is of that door, and
-  // stands in place of what the two fields held (lib/addressLine addressTyped, 31.12.2026).
+  // stands in place of what the two fields held, and those are of the home it opened on
+  // (lib/addressLine addressTyped, 31.12.2026).
+  const homeOpenedRef = useRef<AddressParts>({ street: '', city: '', floor: '', apt: '', isPrivate: false });
   const typeHome = (typed: { street?: string; city?: string }) => {
-    const at = addressTyped({ street: editStreet, city: editCity, floor: editFloor, apt: editApt, isPrivate: editAddrPrivate }, typed);
+    const at = addressTyped({ street: editStreet, city: editCity, floor: editFloor, apt: editApt, isPrivate: editAddrPrivate }, typed, homeOpenedRef.current);
     setEditStreet(at.street); setEditCity(at.city); setEditFloor(at.floor); setEditApt(at.apt); setEditAddrPrivate(at.isPrivate);
   };
   const [editPhone,        setEditPhone]        = useState('');
@@ -1189,6 +1191,7 @@ export default function ProfileScreen() {
         maxDistance: d.maxDistance != null ? String(Math.min(Number(d.maxDistance) || 0, 200) || d.maxDistance) : '',
         cleanerAddress: String(d.cleanerAddress || ''),
       };
+      homeOpenedRef.current = home;
       setEditName(form.name); setEditPhone(form.phone);
       setEditCity(townRef.current.shown);
       setEditStreet(form.street); setEditFloor(form.floor); setEditApt(form.apt); setEditAddrPrivate(form.isPrivate);

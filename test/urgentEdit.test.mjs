@@ -157,6 +157,8 @@ async function screen(docs, { looks = '[]', on, last = { ...LAST }, answer = nul
     S, log, env, back, last, preset, keys,
     /** Every answer on its way has come, and the screen is drawn. */
     async settle() { for (let n = 0; n < 200; n++) { await null; if (R.dirty) now = R.flush(Home); } return rig; },
+    /** Until he has been told `n` things: a wait that is over is known by what it says, and not by the clock of a busy machine. */
+    async told(n) { for (let turn = 0; turn < 1000 && log.said.length < n; turn++) { await soon(4); await rig.settle(); } return rig; },
     /** The same, with the short waits over. */
     async later(ms = WAIT * 3) { const end = Date.now() + ms; while (Date.now() < end) { await soon(4); await rig.settle(); } return rig; },
     leave: R.leave,
@@ -371,7 +373,7 @@ test('no answer, and not pressed again: it is found, whoever has to be is rung, 
   for (const line of ['late', 'slow']) {
     rig = await editing();
     rig.S.line = line; rig.S.deaf = true;
-    await rig.hour(12); await rig.press(SEND); await rig.later(WAIT * 1.5);
+    await rig.hour(12); await rig.press(SEND); await rig.told(1);
     assert.deepEqual([rig.log.said, rig.shows, rig.boards.map((x) => x.split(' ')[1])], [[he.stNoNet], 'form', [line === 'late' ? '10:00' : '12:00']], line);
     rig.S.land(); await rig.settle();
     [id] = rig.boards[0].split(' ');
@@ -421,7 +423,7 @@ test('two presses with other details, the first of them late: the last one stand
       const rig = await editing();
       rig.S.line = line;
       rig.S.deaf = true;
-      await rig.hour(12); await rig.press(SEND); await rig.later(WAIT * 1.3);
+      await rig.hour(12); await rig.press(SEND); await rig.told(1);
       assert.deepEqual(rig.log.said, [he.stNoNet]);
       rig.S.line = 'ok';
       await rig.hour(14);
@@ -443,7 +445,7 @@ test('no answer, and the request is called off: both are, and nothing goes out a
     const rig = await editing();
     rig.S.line = line; rig.S.deaf = true;
     await rig.hour(12); await rig.press(SEND);
-    if (line === 'late') await rig.later(WAIT * 1.5);
+    if (line === 'late') await rig.told(1);
     assert.deepEqual(rig.log.said, [he.stNoNet], line);
     const { land } = rig.S;
     rig.S.line = 'ok';
@@ -481,7 +483,7 @@ test('no answer, and the request is called off: both are, and nothing goes out a
   rig.S.line = 'last'; rig.S.deaf = true;
   await rig.hour(12); await rig.press(SEND); await rig.press(CLOSE); await rig.open();
   rig.S.line = 'late';
-  await rig.press(CANCEL); rig.S.hear(); await rig.later(WAIT * 1.5);
+  await rig.press(CANCEL); rig.S.hear(); await rig.told(2);
   assert.deepEqual([rig.boards.map((x) => x.split(' ')[1]), rig.line, rig.log.rung.length, rig.log.said], [['12:00'], rig.boards[0].split(' ')[0], 1, [he.stNoNet, he.stNoNet]]);
   rig.leave();
   // The cancel had no answer either: the one that is out is found, and can be called off.
@@ -538,7 +540,7 @@ test('sent, closed, and called off while the address is still looked up: nothing
   // The send gives way to a cancel that is itself given up: the request is as it was, and can be called off.
   rig = await onItsWay();
   rig.S.line = 'late'; await rig.press(CANCEL);
-  rig.S.line = 'ok'; rig.found(); await rig.later(WAIT * 1.5);
+  rig.S.line = 'ok'; rig.found(); await rig.told(1); await rig.later(WAIT / 2);
   assert.deepEqual([rig.boards, rig.shows, rig.line, rig.log.said, rig.log.rung], [['r 10:00'], 'card', 'r', [he.stNoNet], []]);
   await rig.press(CANCEL); await rig.later();
   assert.deepEqual([rig.boards, rig.shows, rig.line, rig.log.rung], [[], 'home', '', []]);

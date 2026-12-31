@@ -1,5 +1,6 @@
 import { cityFromAddress, NAME_TOWNS } from './cityFromAddress';
-import { townNamed } from './cityNames';
+import { foldText, townNamed } from './cityNames';
+import { sameTown } from './townName';
 
 /**
  * The booking form's address as one line, the way the urgent form takes it
@@ -167,23 +168,77 @@ function doorOf(p: AddressParts): AddressParts {
   };
 }
 
+/** The word for a floor, for a flat: standing in a line that says none that can be read ("קומת קרקע" with no comma). */
+const DOOR_WORD = { floor: FLOOR, apt: FLAT } as const;
+const hasWord = (p: AddressParts, k: 'floor' | 'apt') => new RegExp(`(?:^|[\\s,])(?:${DOOR_WORD[k]})(?=[\\s,]|$)`, 'i').test(joinAddressLine(p.street, p.city));
+
+/** The words of the street's name, the numbers beside it, and the town. */
+function buildingOf(p: AddressParts): { words: string[]; numbers: string; town: string } {
+  const at = doorOf(p);
+  const [street, town] = at.city ? [at.street, at.city] : townAfter(at.street);
+  const number = /\d+[a-z\u05D0-\u05EA]?(?![\da-z\u05D0-\u05EA])/gi;
+  return { words: foldText(street.replace(number, ' ')).split(/[^\p{L}\p{M}"]+/u).filter(Boolean), numbers: (street.match(number) ?? []).join(' '), town };
+}
+
+/** One letter more, less or other: a slip put right, and not another street. */
+function nearly(a: string, b: string): boolean {
+  const [s, l] = a.length < b.length ? [a, b] : [b, a];
+  let i = 0;
+  while (i < s.length && s[i] === l[i]) i++;
+  return a === b || (s.length > 3 && l.length - s.length < 2 && s.slice(s.length === l.length ? i + 1 : i) === l.slice(i + 1));
+}
+
+/** Is `b` still on the street of `a`: by its name or a part of it ("הרצל", "שדרות הרצל"), and in no other town? */
+function sameStreet(a: AddressParts, b: AddressParts): boolean {
+  const x = buildingOf(a), y = buildingOf(b);
+  // A town's name that is still being written is no other town yet.
+  if (!x.words.length || !y.words.length || (x.town && townNamed(y.town) && !sameTown(x.town, y.town))) return false;
+  return x.words.every((w) => y.words.includes(w)) || y.words.every((w) => x.words.includes(w)) || nearly(x.words.join(' '), y.words.join(' '));
+}
+
+/** …and at its number, where it has one. */
+function sameBuilding(a: AddressParts, b: AddressParts): boolean {
+  const { numbers } = buildingOf(a);
+  return sameStreet(a, b) && (!numbers || numbers === buildingOf(b).numbers);
+}
+
 /**
  * The street or the town being typed over. The floor, the flat or "private house" written
  * there now is the last word on the door, and stands in place of what its fields held: over
  * a saved address with floor 2 and flat 7, "ביאליק 20, רמת גן, קומה 3, דירה 8" went out as
  * the new street with the old door (31.12.2026). What it said already is no news: a field
  * that was changed after it stays.
+ *
+ * `from`: the address the form opened on, or the saved one chosen since. Its floor and flat
+ * are of its own building: with another street, number or town written over it, and nothing
+ * said of the door, they are emptied and asked for. "ויצמן 5, חולון" went out to floor 4,
+ * flat 11 of the street that stood there before (31.12.2026). A letter put right keeps them,
+ * and so does what he filled in himself; back on that building, they are back.
+ *
+ * And what was written in the line and taken out of it again is no longer said: of "דירה 12"
+ * rubbed out letter by letter a "1" was left in the field, and went out. Not when an offered
+ * address took the place of the line: there the door he had written stands.
  */
-export function addressTyped(p: AddressParts, typed: Partial<Pick<AddressParts, 'street' | 'city'>>): AddressParts {
+export function addressTyped(p: AddressParts, typed: Partial<Pick<AddressParts, 'street' | 'city'>>, from: AddressParts): AddressParts {
   const next = { ...p, ...typed };
   const was = doorOf(p), now = doorOf(next);
   if (now.isPrivate && !now.apt && !was.isPrivate) return { ...next, floor: '', apt: '', isPrivate: true };
   const flat = !!now.apt && now.apt !== was.apt;
+  const length = (x: AddressParts) => joinAddressLine(x.street, x.city).length;
+  const erased = Math.abs(length(p) - length(next)) <= 2 || !sameStreet(p, next);
+  const there = sameBuilding(from, p), here = sameBuilding(from, next);
+  const bare = ![p.floor, p.apt].some((x) => String(x ?? '').trim()) && !p.isPrivate;
+  const field = (k: 'floor' | 'apt'): string => {
+    if (now[k]) return now[k] !== was[k] ? now[k] : p[k];
+    if (was[k] && p[k] === was[k] && erased) return '';
+    // Said in words that are not read: never the saved one beside them.
+    if (hasWord(now, k) && !hasWord(was, k)) return '';
+    if (there && !here && p[k] === from[k]) return '';
+    return !there && here && bare ? from[k] : p[k];
+  };
   return {
-    ...next,
-    floor: now.floor && now.floor !== was.floor ? now.floor : p.floor,
-    apt: flat ? now.apt : p.apt,
-    isPrivate: p.isPrivate && !flat,
+    ...next, floor: field('floor'), apt: field('apt'),
+    isPrivate: p.isPrivate && !flat && !(was.isPrivate && !now.isPrivate && erased),
   };
 }
 

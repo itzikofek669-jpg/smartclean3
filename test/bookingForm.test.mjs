@@ -52,6 +52,7 @@ async function clash({ bookings = [], urgent = [], press = 1, stands = 0 } = {})
       getDocs: async ({ c, w }) => ({ docs: (c === 'bookings' ? bookings : urgent).filter((r) => w.every(([f, op, v]) => fits(r[f], op, v))).map((r) => ({ id: r.id, data: () => r })) }),
     }),
     auth: { currentUser: { uid: 'c' } }, localDateStr: day, selectedDateTime: new Date(2027, 0, 5, 10, 30), hours: 2, cleaner: { name: 'שרה' }, israelNow: () => now,
+    setDayRead: () => { log.readAgain = true; },
     bookingLock: { current: true }, t: { ...translations.he }, trNow: (k, v) => String(translations.he[k]).replace('{name}', v?.name),
     Alert: { alert: (title, m, buttons) => { if (buttons) { log.asked.push(m); now = new Date(now.getTime() + stands * 60000); if (press === 'read') { log.on = buttons.map((b) => b.text); buttons[0].onPress(); } else buttons[press].onPress(); } else log.said.push(m); } },
   };
@@ -90,7 +91,7 @@ test('only his own job on the board is in the way: the way out is offered, by it
   // Two of his, or one a provider has: refused as before, each by its name.
   for (const [bookings, urgent, says] of [[[post, { ...post, id: 'p2', startTime: '09:00' }], [], /^כבר יש לך מודעה בלוח/], [[post], [{ id: 'u1', ...openReq() }], /^כבר יש לך מודעה בלוח/], [[{ ...post, cleanerId: 'q', open: false }], [], /^כבר יש לך ניקיון/]]) {
     const r = await clash({ bookings, urgent });
-    assert.deepEqual([r.insteadOf, r.post, r.locked, r.asked, r.said.length], [null, undefined, false, [], 1]);
+    assert.deepEqual([r.insteadOf, r.post, r.locked, r.asked, r.said.length, r.readAgain], [null, undefined, false, [], 1, true]);
     assert.match(r.said[0], says);
   }
   // The line under the clock says the same before he presses, and not in red.
@@ -258,9 +259,10 @@ test('a saved address with no floor opens its fields and the note as it is chose
   const fill = (a) => {
     const set = {};
     const env = { addressGap, addressTidy, rowParts, townNamed, CITY_COORDS };
-    for (const k of ['AddrShort', 'SelectedAddrId', 'AddrLine', 'TypedAddr']) env[`set${k}`] = (v) => { set[k] = v; };
+    for (const k of ['AddrShort', 'SelectedAddrId', 'AddrLine', 'TypedAddr', 'PickedAddr']) env[`set${k}`] = (v) => { set[k] = v; };
     const src = `${cut(home, 'const fieldsOf = (', '\n};\n', 'its fields')} ${cut(home, 'const fillFromSaved = (a: OrderAddress) => {', '\n  };\n', 'the fill')} fillFromSaved(a);`;
     run(src, { ...env, a });
+    assert.equal(set.PickedAddr, set.TypedAddr, 'the floor and the flat are of this one from now on');
     return [set.AddrShort, set.TypedAddr.street, set.SelectedAddrId, ...(a.city ? [] : [set.TypedAddr.city, set.TypedAddr.floor, set.TypedAddr.apt])];
   };
   assert.deepEqual(fill({ id: 'a', city: 'חיפה', street: 'הרצל 5' }), [true, 'הרצל 5', 'a']);

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import translations from '../.tsbuild/translations.mjs';
 import { priceChips } from '../.tsbuild/orderMemory.mjs';
 import { cut } from './miniReact.mjs';
-import { elements, loadLib, mount, screenPart, windowParts, wordsOf } from './drawn.mjs';
+import { elements, keyboard, loadLib, mount, screenPart, windowParts, wordsOf } from './drawn.mjs';
 import * as statusPill from '../.tsbuild/statusPill.mjs';
 import { unansweredPast } from '../.tsbuild/bookingTabs.mjs';
 import { settleWords } from '../.tsbuild/settleWords.mjs';
@@ -44,6 +44,51 @@ test('the amounts: one row at the usual size on every phone, and more than one, 
   // Both forms that have the row.
   const rows = [...home.matchAll(/<View style=\{\{ ([^\n]*?) \}\}>\n\s*\{priceChips\((\w+)\)\.map\(p => \(\n[\s\S]*?style=\{\{ ([^,]*),/g)].map((m) => [m[2], /flexDirection: 'row-reverse', flexWrap: 'wrap'/.test(m[1]), m[3]]);
   assert.deepEqual(rows, ['budget', 'urgentMaxPrice'].map((x) => [x, true, '...priceChipBox(textScale * PixelRatio.getFontScale())']));
+});
+
+// The size of a text follows the client's, and the height of its line does not (lib/LanguageContext T):
+// the price on every card lost the top of its digits (31.12.2026).
+test('no text has a line lower than its letters are at the app\'s largest size', () => {
+  const low = [];
+  for (const dir of ['app', 'lib']) for (const f of fs.readdirSync(new URL(`../${dir}`, import.meta.url), { recursive: true })) {
+    if (!f.endsWith('.tsx')) continue;
+    for (const [style] of read(`${dir}/${f}`).matchAll(/\{[^{}]*\}/g)) {
+      const of = (k) => Number(style.match(new RegExp(`\\b${k}: ([\\d.]+)`))?.[1]);
+      if (of('lineHeight') < of('fontSize') * 1.25) low.push(`${f}: ${style}`);
+    }
+  }
+  assert.deepEqual(low, []);
+  assert.match(home, /pricePillNum: \{[^}]*fontSize: 16 \}/);
+});
+
+test('the day, the start and the length: their boxes stand on one line, also where a long label is drawn smaller', () => {
+  // French at large text: "Combien d'heures" is drawn smaller to fit, and its box stood 7 points over the other two.
+  const rows = [...home.matchAll(/<View style=\{\{ ([^\n]*?) \}\}>\n\s*<View style=\{\{ flex: 1\.[23], gap: 6 \}\}>/g)].map((m) => m[1]);
+  assert.deepEqual(rows, Array(2).fill("flexDirection: 'row-reverse', alignItems: 'flex-end', gap: 8"));
+});
+
+// Android's Back shuts the keyboard, and the field is still the one in hand: the list stayed over the
+// floor, the flat and the whole address, and "book" was pressed over them (31.12.2026).
+test('the addresses offered under the field go with the keyboard, and one still on its way does not open them again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let keys, answer;
+  const src = cut(home, 'function AddressAutocomplete(', '\n}\n', 'the field');
+  const rig = mount((hooks) => {
+    keys = keyboard(hooks);
+    return screenPart(src, 'AddressAutocomplete', { ...hooks, Keyboard: keys.Keyboard, useAppColors: () => ({}), createS: () => ({}), StyleSheet: { create: (x) => x }, trNow: (k) => he[k], View: 'View', T: 'T', TextInput: 'TextInput', TouchableOpacity: 'TouchableOpacity', suggestAddresses: () => new Promise((go) => { answer = go; }) });
+  }, { value: '', onChange() {} }).draw();
+  const some = async () => { answer([{ main: 'ויצמן 5', secondary: 'חולון' }]); for (let n = 0; n < 9; n++) await null; rig.draw(); };
+  const type = () => { rig.all().find((e) => e.type === 'TextInput').props.onChangeText('ויצמן 5'); t.mock.timers.tick(500); };
+  keys.comes(); type(); await some();
+  assert.ok(rig.says('ויצמן 5'));
+  keys.goes(); rig.draw();
+  assert.ok(!rig.says('ויצמן 5'));
+  keys.comes(); type(); keys.goes(); await some();
+  assert.ok(!rig.says('ויצמן 5'), 'its answer came after');
+  // And typed again, it is there.
+  keys.comes(); type(); await some();
+  assert.ok(rig.says('ויצמן 5'));
+  rig.leave();
 });
 
 test('at night, the note scrolls with the urgent form: over the button it left a sixth of the screen at large text', () => {

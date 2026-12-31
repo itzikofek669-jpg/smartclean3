@@ -10,13 +10,14 @@ import fs from 'node:fs';
 import ts from 'typescript';
 import translations from '../.tsbuild/translations.mjs';
 import { miniReact } from './miniReact.mjs';
-import { compileTsx, elements, h, keyboard, wordsOf, windowParts } from './drawn.mjs';
+import { clashLib, compileTsx, elements, h, keyboard, wordsOf, windowParts } from './drawn.mjs';
 import { lines, phone, priv, tick } from './orderPhone.mjs';
 
 const home = fs.readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
 const he = translations.he;
 /** Everything of lib/ that has no phone in it, by its own names. */
 const lib = {};
+const clashes = await clashLib({});
 for (const f of fs.readdirSync(new URL('../.tsbuild', import.meta.url))) if (/^(?!translations)\w+\.mjs$/.test(f)) Object.assign(lib, await import(`../.tsbuild/${f}`));
 
 const to = (from, end) => { const a = home.indexOf(from); assert.ok(a > 0, from); return home.slice(a, home.indexOf(end, a) + end.length); };
@@ -48,7 +49,7 @@ const client = (remembered = {}, saved = [HOME, MOTHER], own = {}) => ({ 'users/
 const SARA = { id: 'p1', uid: 'p1', name: 'שרה', price: 80, types: [REGULAR, GLASS], payment: ['cash', 'bit'], availabilitySet: false };
 
 /** `name` on the screen of a phone with `docs`. `paid`: the last way he paid, on this phone. */
-function open(name, docs, props = {}, { paid = null, busy = [], offline } = {}) {
+function open(name, docs, props = {}, { paid = null, busy = [], offline, held = async () => [], clash = async () => [] } = {}) {
   const R = miniReact();
   const it = phone(docs, { hooks: R.hooks, offline }), keys = keyboard(R.hooks);
   const sent = [], said = [], store = { last_payment_method: paid };
@@ -58,8 +59,8 @@ function open(name, docs, props = {}, { paid = null, busy = [], offline } = {}) 
     useLanguage: () => ({ t: { ...he, types: {} }, lang: 'he', isRTL: true }), useAppColors: () => ({}), createS: () => ({}), useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Platform: { OS: 'ios' },
     trNow: (k) => he[k] ?? k, israelNow: () => new Date(clock), Alert: { alert: (_t, m) => said.push(m) }, logError: () => {}, TYPE_ICONS: { [REGULAR]: 1, [GLASS]: 1, [CAR]: 1 },
     SecureStore: { getItemAsync: async (k) => store[k] ?? null, setItemAsync: async (k, v) => { store[k] = v; } }, useAvatar: () => null, BTN: {}, PixelRatio: windowParts.PixelRatio, priceChipBox: windowParts.priceChipBox, pendingBtn: () => ({}),
-    useChatMessages: () => ({ messages: [], shownId: '' }), useHoldToRecord: () => ({}), useVoice: () => ({}), jobPhotosOf: (x) => (Array.isArray(x) ? x : []), clientHeldAround: async () => [],
-    getDoc: async (p) => ({ exists: () => true, data: () => (p === 'users/p1' ? { busySlots: busy } : it.docs[p]) }), clashingRequests: async () => [], ownPhone: async () => '050', keepUnsent: async () => {}, dropUnsent: async () => {},
+    useChatMessages: () => ({ messages: [], shownId: '' }), useHoldToRecord: () => ({}), useVoice: () => ({}), jobPhotosOf: (x) => (Array.isArray(x) ? x : []), ...clashes, clientHeldAround: held,
+    getDoc: async (p) => ({ exists: () => true, data: () => (p === 'users/p1' ? { busySlots: busy } : it.docs[p]) }), clashingRequests: clash, ownPhone: async () => '050', keepUnsent: async () => {}, dropUnsent: async () => {},
     collection: (_d, c) => c, doc: (a, ...p) => (typeof a === 'string' ? { id: 'new', path: `${a}/new` } : p.join('/')), withSlowNotice: (_ms, p) => p,
     writeBatch: () => { const w = []; return { set: (r, d) => w.push(d), commit: async () => { sent.push(...w); } }; },
   };
@@ -137,6 +138,29 @@ test('another date: what comes after the form has opened lights then, and never 
   await typed.settle(); await typed.told();
   assert.deepEqual(some(typed, 'types', 'address', 'house'), [[REGULAR, GLASS], 'סוקולוב 9, רמת גן', true], 'his mother\'s flat says nothing of another address');
   typed.leave();
+});
+
+// 31.12.2026, seen on an iPhone: a flat was lit, he typed another address over it, and the job went up as a private house.
+test('another date: what is lit stays as he writes another address over it, whether a flat or a house', async () => {
+  const over = async (docs, lines) => {
+    const rig = await opened('PostJobModal', docs);
+    const lit = [rig.stands.house];
+    for (const line of lines) { rig.all().filter((e) => e.type === 'TextInput')[0].props.onChangeText(line); rig.draw(); lit.push(rig.stands.house); }
+    await rig.press(he.postJobBtn);
+    const out = [lit, rig.sent[0].isPrivateHouse, rig.sent[0].addrPrivate, docs[priv('c1')].orderHouse];
+    await rig.told(); await rig.show({ visible: true });
+    out.push(rig.stands.house);
+    rig.leave();
+    return out;
+  };
+  const typed = ['סוקולוב', 'סוקולוב 7, רמת גן'];
+  // Kept as he saw it; and the next form opens on that.
+  assert.deepEqual(await over(client(), typed), [[false, false, false], false, undefined, false, false]);
+  const yard = at('d', 'הדקל 3', 'חריש', { isPrivate: true });
+  // A house nobody said of the new address: on the job as it is lit, and passed on to nobody.
+  assert.deepEqual((await over(client({}, [yard]), typed)).slice(0, 3), [[true, true, true], true, undefined]);
+  // What is known of the address he wrote comes first.
+  assert.deepEqual((await over(client({}, [HOME, yard]), [yard.address])).slice(0, 2), [[false, true], true]);
 });
 
 test('another date: the address it opens on — no longer saved, with no number, none saved, no network', async () => {
@@ -402,7 +426,50 @@ test('one provider: another address typed over the saved one goes out with its o
   for (const left of [true, false]) assert.deepEqual(await asked(client(), whole, { left }), [whole, '3', '8', false, whole], `left: ${left}`);
   assert.deepEqual(await asked(client(), 'ביאליק 20 קומה 3 דירה 8 רמת גן'), [whole, '3', '8', false, whole], 'the town last, and no comma');
   assert.equal((await asked(client(), whole, { then: '4' }))[0], 'ביאליק 20, רמת גן, קומה 4, דירה 8', 'a field changed after it');
-  assert.equal((await asked(client(), 'הרצל 7, חיפה'))[0], 'הרצל 7, חיפה, קומה 2, דירה 7', 'and only the street');
+});
+
+// 31.12.2026, seen on an Android phone: "ויצמן 5, חולון" over a saved floor 4 and flat 11 went out with them.
+test('one provider: another street over the saved address asks its floor and flat; a letter put right does not', async () => {
+  const HOLON = at('s', 'סוקולוב 7', 'חולון', { floor: '4', apt: '11' });
+  const typing = async (docs) => {
+    const rig = await opened('BookingModal', docs);
+    await rig.press(HOME.address);
+    const box = () => rig.all().find((e) => e.type === 'AddressAutocomplete');
+    return Object.assign(rig, {
+      async over(line) { for (let on = box().props.value; on !== line;) { on = line.startsWith(on) ? line.slice(0, on.length + 1) : on.slice(0, -1); box().props.onChange(on); rig.draw(); } return rig.settle(); },
+    });
+  };
+  const rig = await typing(client({}, [HOME, HOLON]));
+  await rig.over('הרצל 7, חיפה');
+  assert.deepEqual(rig.stands.address, ['הרצל 7', 'חיפה', '', '']);
+  await rig.press(he.confirmBtnText);
+  assert.deepEqual([rig.sent, rig.said], [[], [he.fillFloorRequired]], 'asked, and nothing is sent');
+  await rig.over('הרצל 5, חיפה');
+  assert.deepEqual(rig.stands.address, ['הרצל 5', 'חיפה', '2', '7'], 'back on it, its own are back');
+  await rig.over('הרצול 5, חיפה');
+  assert.deepEqual(rig.stands.address, ['הרצול 5', 'חיפה', '2', '7']);
+  // The other saved one chosen, and written over in its turn.
+  await rig.press(HOLON.address);
+  assert.deepEqual(rig.stands.address, ['סוקולוב 7', 'חולון', '4', '11']);
+  await rig.over('ויצמן 5, חולון');
+  assert.deepEqual(rig.stands.address, ['ויצמן 5', 'חולון', '', '']);
+  await rig.press(he.confirmBtnText);
+  assert.deepEqual(rig.sent, []);
+  rig.leave();
+});
+
+// 31.12.2026: a provider took his job while the question was open, and the line under the hour still offered to call it off.
+test('one provider: his job on the board was taken meanwhile — the line under the hour says so', async () => {
+  const post = { id: 'j1', kind: 'post', date: '2027-01-05', startTime: '11:00', hours: 2 }, taken = { ...post, kind: 'booking' };
+  let now = [post];
+  const rig = await opened('BookingModal', client(), {}, { held: async () => now, clash: async () => now });
+  const line = () => rig.all().filter((e) => typeof e.type === 'string').map((e) => wordsOf(e.props.children)).filter((x) => [clashes.postSwapText([post], SARA.name), clashes.clashText([taken])].includes(x));
+  assert.ok(line().includes(clashes.postSwapText([post], SARA.name)));
+  now = [taken];
+  await rig.press(he.confirmBtnText);
+  assert.deepEqual([rig.said, rig.sent], [[clashes.clashText([taken])], []]);
+  assert.deepEqual([...new Set(line())], [clashes.clashText([taken])]);
+  rig.leave();
 });
 
 // ── The day and the hour (31.12.2026) ────────────────────────────────────────
