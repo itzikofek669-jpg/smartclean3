@@ -111,11 +111,11 @@ test('declined, or its time ran out, while he looks at the window: it closes, an
 /** The waiting (`which` 0) or the confirmed window, drawn. */
 function sentWindow(which, { kb = false, OS = 'android' } = {}) {
   const from = ['if (showWaiting && bookedDetails) {', 'if (showSuccess && bookedDetails) {'][which];
-  const s = { alerts: [], cancelled: 0, closed: 0, went: [], kb };
+  const s = { alerts: [], cancelled: 0, closed: 0, went: [], ends: 0, kb };
   const names = Object.fromEntries(['T', 'View', 'ScrollView', 'TouchableOpacity', 'ActivityIndicator', 'KeyboardAvoidingView', 'InlineBookingChat'].map((k) => [k, k]));
-  s.rig = mount(() => () => screenPart(`const drawn = () => { ${cut(home, '  const noSentButtons =', ';\n', 'the buttons')} ${cut(home, `  ${from}`, '\n  }\n', 'the window')} };`, 'drawn', {
+  s.rig = mount(() => () => screenPart(`const drawn = () => { ${cut(home, '  const noSentButtons =', ';\n', 'the buttons')} ${cut(home, '  const sentGrew =', '\n', 'the chat grew')} ${cut(home, `  ${from}`, '\n  }\n', 'the window')} };`, 'drawn', {
     ...windowParts, ...names, Platform: { OS }, C: {}, BTN: {}, TEXT, t: he, lang: 'he', trNow, trLang: () => 'he', isRtlNow: () => true, addressText: (x) => x, settleWords: () => ({ hours: (n) => `${n}` }), insets: { bottom: 0 }, visible: true, sending: '',
-    showWaiting: true, showSuccess: true, bookedDetails: { name: 'שרה', hours: 2, total: 160, cleanerUid: 'p', startTime: '10:00', dateStr: '5.1', address: 'x' }, cancellingBooking: false, bookingKeys: { up: s.kb }, sentScroll: { current: null },
+    showWaiting: true, showSuccess: true, bookedDetails: { name: 'שרה', hours: 2, total: 160, cleanerUid: 'p', startTime: '10:00', dateStr: '5.1', address: 'x' }, cancellingBooking: false, bookingKeys: { up: s.kb }, sentScroll: { current: { scrollToEnd: () => { s.ends += 1; } } },
     inlineChatOpen: true, setInlineChatOpen() {}, inlineChatId: 'c_p', inlineChatMsgs: [], inlineChat: {}, inlineChatText: '', setInlineChatText() {}, sendInlineChat() {}, sendInlineImage() {}, inlineVoice: {}, inlineChatScroll: {}, auth: { currentUser: { uid: 'c' } },
     handleClose: () => { s.closed += 1; }, handleCancelPending: async () => { s.cancelled += 1; }, router: 'router', pushAfterSheet: (_r, to) => s.went.push(to), Alert: { alert: (...a) => s.alerts.push(a) },
   })());
@@ -154,7 +154,12 @@ test('the chat of both windows stands over the keyboard, with the buttons out of
     // The iPhone's scroll measured its room with the buttons under it: they stay.
     assert.ok(iphone.rig.button(he.viewMyBookings));
     assert.equal(iphone.rig.all().find((e) => e.type === 'ScrollView').props.automaticallyAdjustKeyboardInsets, true);
+    // An answer came while he wrote: the line slid under the keyboard (iPhone 17, 31.12.2026).
+    for (const s of [down, up, iphone]) s.rig.all().find((e) => e.type === 'ScrollView').props.onContentSizeChange();
+    assert.deepEqual([down.ends, up.ends, iphone.ends], [0, 1, 1], 'to the line while the keyboard is up, and only then');
   }
+  // Approved in the middle of a word: the new window opens whole, with the keyboard away.
+  assert.match(home, /\n  useEffect\(\(\) => \{ if \(showSuccess\) Keyboard\.dismiss\(\); \}, \[showSuccess\]\);/);
   // Nothing of it inside a scroll that lifts nothing.
   assert.doesNotMatch(cut(home, 'function InlineBookingChat({', '\n}\n', 'the chat'), /<KeyboardAvoidingView/);
 });

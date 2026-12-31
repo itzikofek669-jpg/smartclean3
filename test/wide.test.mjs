@@ -454,6 +454,11 @@ test('on Android the edges of the screen are measured on the column, in the same
   for (const w of [360, 600, 800, 1280]) assert.deepEqual(draw(w), ['View', 'View', 'SafeAreaProvider', 'Stack'], String(w));
 });
 
+test('an urgent request ended under its form: the form is still the one he changed, and leaving it is asked', () => {
+  // "edit" turned into "new" while it stood there, and what it was compared with was forgotten.
+  assert.match(read('app/home.tsx'), /useLeaveAsk\(urgentFormUp \? 'open' : '', urgentForm\);/);
+});
+
 test('no window goes by its height when the keyboard comes: turned with the keyboard up, it swung without end on Android', () => {
   for (const f of FILES.filter((x) => x.endsWith('.tsx'))) assert.doesNotMatch(read(f), /behavior=(\{[^}]*)?["']height["']/, f);
   // …and on Android too the line one writes in stands on the keyboard.

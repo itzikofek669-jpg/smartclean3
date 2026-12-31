@@ -3071,6 +3071,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     const id = setTimeout(() => sentScroll.current?.scrollToEnd({ animated: true }), 120);
     return () => clearTimeout(id);
   }, [bookingKeys.up]);
+  // An answer or a photo makes the chat taller, and the line slid under the keyboard while he wrote.
+  const sentGrew = () => { if (bookingKeys.up) sentScroll.current?.scrollToEnd({ animated: true }); };
   // The photo isn't on the cleaner document any more — see lib/useAvatar.
   const avatarUri = useAvatar(cleaner?.uid || cleaner?.id, cleaner);
   const [payment,        setPayment]        = useState('cash');
@@ -4008,6 +4010,9 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const { by, leave } = useLeaveAsk(visible ? 'open' : '', () => JSON.stringify([
     [...serviceTypes].sort(), rooms, hours, ymd(bookingDate), startHour, recurring, payment, addressTidy(typedAddr ?? opens)]));
   const askClose = () => (saving || bookingLock.current ? handleClose() : leave(handleClose));
+  // Approved while he was writing: another window, and it opened with its line half under the
+  // keyboard, out of the scroll's reach. It is seen whole first; what he typed is still in it.
+  useEffect(() => { if (showSuccess) Keyboard.dismiss(); }, [showSuccess]);
   if (!cleaner) return null;
 
   // ── מסך המתנה לאישור ──
@@ -4016,7 +4021,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       <AppWindow visible={visible} onRequestClose={handleClose} color={C.bg}>
           {/* As the form: iPhone by the scroll itself, Android by the padding (see sentScroll). */}
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'padding'}>
-          <ScrollView ref={sentScroll} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 16, gap: 12 }}>
+          <ScrollView ref={sentScroll} onContentSizeChange={sentGrew} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 16, gap: 12 }}>
 
             {/* אנימציית המתנה */}
             <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: C.blueLight, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: C.blue }}>
@@ -4144,7 +4149,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       <AppWindow visible={visible} onRequestClose={handleClose} color="#F0FDF4">
           {/* As the form: iPhone by the scroll itself, Android by the padding (see sentScroll). */}
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'padding'}>
-          <ScrollView ref={sentScroll} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 16, gap: 12 }}>
+          <ScrollView ref={sentScroll} onContentSizeChange={sentGrew} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 16, gap: 12 }}>
             <T style={{ fontSize: 20, fontWeight: '900', color: '#065F46', textAlign: 'center' }}>
               {t.confirmedTitle}
             </T>
@@ -6863,7 +6868,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // The form closed by hand with something changed in it: asked first (lib/leaveAsk,
   // 31.12.2026). Not the screens of one that waits or was taken, nor one on its way.
   const urgentFormUp = urgentOpen && (!urgentWaiting || urgentEditing) && !urgentFoundName;
-  const { by: urgentBy, leave: urgentLeave } = useLeaveAsk(!urgentFormUp ? '' : urgentEditing ? 'edit' : 'new', urgentForm);
+  const { by: urgentBy, leave: urgentLeave } = useLeaveAsk(urgentFormUp ? 'open' : '', urgentForm);
   const askCloseUrgent = () => (urgentSending ? closeUrgentSheet() : urgentLeave(closeUrgentSheet));
 
   /** What is remembered of a request. House or flat only where its address says it. */
