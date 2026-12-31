@@ -119,7 +119,7 @@ import FreeSlotSheet, { FREE_TEAL, FREE_TEAL_BG, FREE_TEAL_TEXT, freeWhen, freeD
 import { cityFromAddress } from '../lib/cityFromAddress';
 import {
   LANGUAGE_FLAGS, groupConsecutiveDays, normalizeLanguages, workDaysFromAvailability,
-  workingHoursVerdict, bookableStarts, freeStretches, busyWindowsOn, isOnShiftNow, serviceNow,
+  workingHoursVerdict, bookableStarts, freeStretches, busyWindowsOn, isOnShiftNow, serviceNow, offersKinds,
 } from '../lib/cleanerTraits';
 import { urgentReach, type ReachProfile } from '../lib/urgentReach';
 import { lookUpStreet, lookUpTown, ownPlace } from '../lib/townLookup';
@@ -7024,6 +7024,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         const cleanersSnap = await getDocs(query(collection(db,'users'), where('role','==','cleaner')));
         const notified: string[] = [];
         const ring: string[] = []; // מתוך notified — מי שגם עובד/ת בשעות האלה
+        // Of those alerted before this edit: whom it still suits. With none, "whoever was
+        // alerted sees the change" is no answer (31.12.2026: changed to a kind they do not offer).
+        let still = 0;
         // בטווח שהגדיר/ה, בתקציב ולא בעבודה באותה שעה — והטלפון מצלצל רק בשעות
         // שהוא/היא עובד/ת, ועל סוג ניקיון שהוא/היא מציע/ה (lib/urgentReach, אותו קובץ
         // באתר). השעות לפי ישראל.
@@ -7043,6 +7046,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           if (reach === 'no') continue;
           notified.push(cd.id);
           if (reach === 'ring') ring.push(cd.id);
+          if (editCtx?.alerted.includes(cd.id) && offersKinds(cData, slot.services)) still++;
         }
 
         // בעריכה: רק מי שעוד לא קיבל התראה על הבקשה הזאת (lib/urgentRequest).
@@ -7059,7 +7063,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         try {
           await updateDoc(reqDoc, { notifiedCleaners: notified, pushedCleaners: urgentAlertedAfter(plan, editCtx, 0) });
         } catch (err) { logError('home:urgentNotified', err); }
-        const alertedBefore = editCtx?.alerted.length ?? 0;
+        const alertedBefore = still;
         setUrgentAlertInfo({ id, asked: plan.push.length, sent: null, skipped: 0, before: alertedBefore, quiet });
         if (notified.length > 0) announceUrgentAlert(urgentAlertOutcome(plan.push.length, null, alertedBefore, 0, quiet), slot);
         // הפוש עצמו — דרך שרת ההתראות, רק למי שעובד/ת ביום ובשעות האלה.

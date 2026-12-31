@@ -4499,6 +4499,8 @@ export default function ProfileScreen() {
                         <T style={{ fontSize: 14, color: C.textDark, fontWeight: '700' }}>{req.clientName || t.clientWord}</T>
                         {/* …and how far, as on the board's card. */}
                         <T style={{ fontSize: 13, color: C.textDark }}>{[(req.address ? addressText(req.address, trLang()) : '') || cityOf(t, req.addrCity), typeof req._distKm === 'number' ? `${req._distKm < 1 ? '\u2066<1\u2069' : Math.round(req._distKm)}\u00a0${trNow('kmUnit')}` : ''].filter(Boolean).join(isRtlNow() ? ' · ' : '\u200e · ')}</T>
+                        {/* What the work is: one of a kind she did not mark did not ring, and this is where she meets it (31.12.2026). */}
+                        {!!req.serviceType && <T style={{ fontSize: 13, color: C.textDark }}>{String(req.serviceType).split(' + ').map((st: string) => t.types[st] || st).join(', ')}</T>}
                         {req.publicNotes ? <T style={{ fontSize: 13, color: C.textDark, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>{req.publicNotes}</T> : null}
                         {/* Wraps: a fourth fact (the rooms) no longer fits one line in every language. */}
                         <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 12 }}>

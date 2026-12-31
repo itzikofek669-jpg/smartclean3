@@ -76,7 +76,7 @@ export default function ProvidersPreview() {
 
   const why: { icon: React.ComponentProps<typeof MaterialIcons>['name']; title: string; sub: string }[] = [
     { icon: 'cleaning-services', title: tw.provWhy1Title ?? 'ניקיונות באזור שלך', sub: tw.provWhy1Sub ?? 'עבודות מחכות בלוח, ולוקחים רק מה שמתאים' },
-    { icon: 'notifications-active', title: tw.provWhy2Title ?? 'התראה על ניקיון דחוף', sub: tw.provWhy2Sub ?? 'כשלקוח באזור שלך צריך ניקיון היום או מחר' },
+    { icon: 'notifications-active', title: tw.provWhy2Title ?? 'התראה על ניקיון דחוף', sub: tw.provWhy2Sub ?? 'כשלקוח באזור שלך צריך היום או מחר ניקיון מהסוגים שבחרת' },
     { icon: 'event-available', title: tw.provWhy3Title ?? 'המחיר והשעות שלך', sub: tw.provWhy3Sub ?? 'וכל עבודה נכנסת ליומן עבודה מסודר' },
     { icon: 'star', title: tw.provWhy4Title ?? 'לקוחות מוצאים אותך', sub: tw.provWhy4Sub ?? 'במפה, וכל ביקורת טובה מחזקת את הדירוג' },
   ];

@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import ts from 'typescript';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
 import * as urgentRequest from '../.tsbuild/urgentRequest.mjs';
+import { offersKinds } from '../.tsbuild/cleanerTraits.mjs';
 import * as urgentWait from '../.tsbuild/urgentWait.mjs';
 import * as rooms from '../.tsbuild/rooms.mjs';
 import * as orderMemory from '../.tsbuild/orderMemory.mjs';
@@ -107,7 +108,7 @@ function ownSaveLib(looks) {
 }
 
 /** The client's home, as far as the urgent request goes, with `docs` on the server; or `on` the server of another phone of his. */
-async function screen(docs, { looks = '[]', on, last = { ...LAST }, answer = null } = {}) {
+async function screen(docs, { looks = '[]', on, last = { ...LAST }, answer = null, reach = 'ring' } = {}) {
   const S = on ?? server({ 'users/c': { name: 'אבי' }, 'users/p1': { role: 'cleaner' }, 'users/p2': { role: 'cleaner' }, 'users/p3': { role: 'cleaner' }, ...docs });
   const R = miniReact();
   const log = { said: [], toasts: [], rung: [], errors: [], kept: [] };
@@ -144,7 +145,7 @@ async function screen(docs, { looks = '[]', on, last = { ...LAST }, answer = nul
     BackHandler: { addEventListener: (_e, fn) => { back.current = fn; return { remove: nothing }; }, exitApp: nothing },
     ...Object.fromEntries(['guestAsk', 'showSearchSugg', 'drawer', 'profile', 'booking', 'chatWith', 'filterVisible', 'photoViewerOpen', 'reportOpen'].map((k) => [k, false])), search: '',
     lookUpTown: async () => null, lookUpStreet: async () => { const go = S.meanwhile; S.meanwhile = null; await go?.(); for (let n = 0; n < 12; n++) await null; return null; }, publicCoord: (x) => x, ownPhone: async () => '050', keepUnsent: async () => {}, dropUnsent: async () => {},
-    getCoordsForCleaner: () => ({ lat: 32.8, lng: 35 }), hasKnownPlace: () => true, getDistanceKm: () => 1, urgentReach: () => 'ring', blockWith: () => 'none', shapeJob: (x) => x,
+    getCoordsForCleaner: () => ({ lat: 32.8, lng: 35 }), hasKnownPlace: () => true, getDistanceKm: () => 1, urgentReach: () => reach, offersKinds, blockWith: () => 'none', shapeJob: (x) => x,
     ...urgentWait, takeUrgentWaitAsk: () => null, whenNow: new Date(), tw: he, takeUrgentNews: () => '', onUrgentNews: () => nothing, URGENT_WAIT_ASK_MS: 1000,
     notify: async (e) => { log.rung.push([e.requestId, ...e.recipients]); return answer ?? { sent: e.recipients.length, asked: e.recipients.length, skipped: 0, reached: e.recipients }; },
     showToast: (m) => log.toasts.push(m), setWhenPick: nothing, setWhenLen: nothing,
@@ -279,6 +280,22 @@ test('the nearest are all at work and the others are asked soon: nothing is said
     await rig.open();
     const card = rig.all().filter((e) => e.type === 'T').map((e) => String([e.props.children].flat().join('')));
     assert.equal(card.includes(he.urgentAlertSent.replace('{n}', '2')), what === 'rung', `${what}: ${card.join(' | ')}`);
+    rig.leave();
+  }
+});
+
+// "Whoever was alerted sees the change" is said only while somebody alerted still suits it (31.12.2026).
+test('changed so that nobody alerted before offers it, and nobody new is rung: he is told why, and not that they see the change', async () => {
+  for (const [types, text] of [[['חלונות'], he.urgentAlertOffHours], [['ניקיון רגיל'], he.urgentAlertEdited], [undefined, he.urgentAlertEdited]]) {
+    const rig = await editing({}, { reach: 'board' });
+    rig.S.docs['users/p1'].types = types;
+    await rig.hour(12);
+    await rig.press(SEND);
+    await rig.later(700);
+    await rig.open();
+    const card = rig.all().filter((e) => e.type === 'T').map((e) => String([e.props.children].flat().join('')));
+    assert.deepEqual([rig.log.rung, rig.log.errors, card.includes(text)], [[], [], true], `${types}: ${card.join(' | ')}`);
+    assert.equal([...rig.log.said, ...rig.log.toasts].includes(he.urgentAlertOffHours), text === he.urgentAlertOffHours, String(types));
     rig.leave();
   }
 });
