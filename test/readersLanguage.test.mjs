@@ -138,7 +138,8 @@ test('a chat is never opened with a word in place of a name: it would be saved i
   const profile = read('app/profile.tsx');
   assert.doesNotMatch(profile, /setChatClientName\([^)]*clientWord/);
   // Of a client the first name alone, on the website too: an approved booking holds the whole one (24.12.2026).
-  assert.deepEqual(profile.match(/setChatClientName\(.{12}/g), ['setChatClientName(firstNameOf(', 'setChatClientName(firstNameOf(']);
+  assert.deepEqual(profile.match(/setChatClientName\(.{12}/g), ['setChatClientName(firstNameOf(']);
+  assert.deepEqual(profile.match(/openOtherName: .+/g), ['openOtherName: firstNameOf(b.clientName),', "openOtherName: b.cleanerName || '',"], 'and on the way to the messages screen (31.12.2026)');
   assert.equal(profile.split('...threadNames({ [uid]: userName, [chatClientUid]: chatClientName })').length - 1, 2);
   // Nor any stand-in of the app's own: "..." was kept as the name of whoever has none, or whose name was not read.
   const messages = read('app/messages.tsx');

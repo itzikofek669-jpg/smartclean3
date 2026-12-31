@@ -563,7 +563,7 @@ export function SeriesCancelSheet({ visible, visits, forCleaner, uid, onClose }:
 
 // ── A new time for a visit (Ofek, 17.12.2026) ───────────────────────────────
 
-const visitLabel = (date: string, time: string) => `${dayName(date)} ${shortDate(date)} · ${time}`;
+export const visitLabel = (date: string, time: string) => `${dayName(date)} ${shortDate(date)} · ${time}`;
 
 function localToday(): { today: string; nowMinutes: number } {
   const il = israelWall(new Date());
