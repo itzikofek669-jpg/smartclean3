@@ -57,6 +57,19 @@ export function pricesNow<T>(prices: Record<string, T>): Record<string, T> {
 }
 
 /**
+ * Does she offer every kind of cleaning a job asks for? One who did not mark one of
+ * them is not alerted about it, and finds it on her board all the same (Ofek, 31.12.2026).
+ * `asked`: a list, or as a job is stored ("א + ב"). An old profile with no list at all
+ * is booked for anything (lib/usualPrice), and is alerted about anything.
+ */
+export function offersKinds(her: { types?: unknown; services?: unknown }, asked: unknown): boolean {
+  const list = Array.isArray(her.types) ? her.types : Array.isArray(her.services) ? her.services : [];
+  const hers = new Set(list.map((x) => serviceNow(String(x))));
+  const kinds = Array.isArray(asked) ? asked.map(String) : typeof asked === 'string' ? asked.split(' + ') : [];
+  return hers.size === 0 || kinds.every((k) => !k.trim() || hers.has(serviceNow(k.trim())));
+}
+
+/**
  * Keep only real weekday numbers, sorted Sunday-first and de-duplicated.
  * Accepts numeric strings too — Firestore documents written by older builds
  * (and by hand in the console) are not consistently typed.

@@ -1,4 +1,4 @@
-import { busyWindowsOn, ringsNow, worksAt } from './cleanerTraits';
+import { busyWindowsOn, offersKinds, ringsNow, worksAt } from './cleanerTraits';
 import { hourOfTime } from './urgentRequest';
 
 /**
@@ -16,6 +16,8 @@ export interface UrgentSlot {
   startTime: string;
   hours: number;
   maxPrice: number;
+  /** The kinds of cleaning asked for: a list, or as the request is stored ("א + ב"). */
+  services: unknown;
 }
 
 /** What is read off her public profile. */
@@ -23,6 +25,8 @@ export interface ReachProfile {
   blocked?: unknown;
   maxDistance?: unknown;
   price?: unknown;
+  types?: unknown;
+  services?: unknown;
   busySlots?: unknown;
   availability?: unknown;
   availabilitySet?: unknown;
@@ -51,8 +55,9 @@ export function busyAt(busySlots: unknown, slot: Pick<UrgentSlot, 'dateStr' | 's
 
 /**
  *   'ring'  — alert her.
- *   'board' — it suits her, but not her working hours, then or now: it waits
- *             on her board and her phone stays quiet.
+ *   'board' — it suits her, but not her working hours, then or now, or she did
+ *             not mark a kind of cleaning it asks for (Ofek, 31.12.2026): it
+ *             waits on her board and her phone stays quiet.
  *   'no'    — out of her range, above the client's price, at work at that hour,
  *             or blocked by the admin.
  *
@@ -75,6 +80,7 @@ export function urgentReach(
   const price = Number(her.price) || 0;
   if (price > 0 && slot.maxPrice > 0 && price > slot.maxPrice) return 'no';
   if (busyAt(her.busySlots, slot)) return 'no';
+  if (!offersKinds(her, slot.services)) return 'board';
   const [y, m, d] = slot.dateStr.split('-').map(Number);
   const day = new Date(y, (m || 1) - 1, d || 1).getDay();
   // A day or an hour she does not work, and — unless she allowed alerts at any

@@ -53,6 +53,25 @@ test('across midnight, both ways', () => {
   assert.equal(reach(busy('2026-11-06', 2, 4), 5, late), 'ring');
 });
 
+// Not a kind of cleaning she marked (Ofek, 31.12.2026): no alert, and it waits on her board.
+test('kinds of cleaning: rung only when she offers every one the job asks for; otherwise it is on her board', () => {
+  const of = (types, services, more = {}) => reach({ types, ...more }, 5, { ...SLOT, services });
+  assert.equal(of(['ניקיון רגיל'], 'חלונות'), 'board');
+  assert.equal(of(['ניקיון רגיל', 'חלונות'], 'חלונות'), 'ring');
+  assert.equal(of(['ניקיון רגיל'], 'ניקיון רגיל + חלונות'), 'board', 'one of the two is not enough');
+  assert.equal(of(['חלונות', 'שטיפת רכב', 'ניקיון רגיל'], ['ניקיון רגיל', 'חלונות']), 'ring', 'a list, as the forms hold it');
+  // Out of range, dear or at work is "no" as ever, whatever she offers.
+  assert.equal(of(['ניקיון רגיל'], 'חלונות', { price: 81 }), 'no');
+  assert.equal(of(['ניקיון רגיל'], 'חלונות', busy('2026-11-05', 13, 15)), 'no');
+  // The ordinary cleaning by its first names, on either side; the list as the website's shape has it.
+  assert.equal(of(['ניקוי כללי'], 'ניקיון רגיל'), 'ring');
+  assert.equal(of(['ניקיון רגיל'], 'ניקוי רגיל'), 'ring');
+  assert.equal(reach({ services: ['חלונות'] }, 5, { ...SLOT, services: 'ניקיון רגיל' }), 'board');
+  // An old profile with no list is booked for anything; a request with no kind suits anybody.
+  for (const types of [undefined, [], 'חלונות', null]) assert.equal(of(types, 'חלונות'), 'ring');
+  for (const asked of [undefined, null, '', [], 7]) assert.equal(of(['ניקיון רגיל'], asked), 'ring');
+});
+
 test('price, a blocked account, and nobody', () => {
   assert.equal(reach({ price: 81 }), 'no');
   assert.equal(reach({ price: 80 }), 'ring');
@@ -272,7 +291,7 @@ test('a street: the floor, the flat and the entrance are not sent', async () => 
 // her hours, would pass every test above).
 test('the app sends by the rule, and its full-screen window opens only on "ring"', () => {
   const src = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
-  const send = src.slice(src.indexOf("const slot = { dateStr: r.dateStr, startTime: r.startTime, hours: r.hours, maxPrice: r.maxPrice };"));
+  const send = src.slice(src.indexOf("const slot = { dateStr: r.dateStr, startTime: r.startTime, hours: r.hours, maxPrice: r.maxPrice, services: r.serviceType };"));
   assert.match(send.slice(0, 1100), /const reach = urgentReach\(cData, km, slot, nowIL\);\s+if \(reach === 'no'\) continue;\s+notified\.push\(cd\.id\);\s+if \(reach === 'ring'\) ring\.push\(cd\.id\);/);
   // A provider whose place is a guess (the middle of her region) has no distance: km is null, and the rule says no.
   assert.match(src, /const at = getCoordsForCleaner\(cData\);\s+(?:\/\/[^\n]*\n\s*)*const km = jobAt && hasKnownPlace\(cData\) \? getDistanceKm\(jobAt\.lat, jobAt\.lng, at\.lat, at\.lng\) : null;\s+const reach = urgentReach\(cData, km, slot, nowIL\);/);
@@ -280,9 +299,9 @@ test('the app sends by the rule, and its full-screen window opens only on "ring"
   assert.match(src, /\.\.\.\(jobAt \? \{ lat: jobAt\.lat, lng: jobAt\.lng \} : \{\}\),/);
   // Her window measures from the request's stored point to her own place.
   assert.match(src, /const at = getJobCoords\(r\);\s+const km = at && me\.coords \? getDistanceKm\(me\.coords\.lat, me\.coords\.lng, at\.lat, at\.lng\) : null;\s+return urgentReach\(me, km,/);
-  assert.match(src, /return urgentReach\(me, km, \{[^}]+\}, israelNow\(\)\) === 'ring';/);
-  const mine = src.slice(src.indexOf('myUrgentProfileRef.current = {'), src.indexOf('myUrgentProfileRef.current = {') + 500);
-  for (const field of ['availability: data.availability', 'availabilitySet:', 'pushOffHours:', 'maxDistance: data.maxDistance', 'price:', 'busySlots: data.busySlots', 'blocked:']) {
+  assert.match(src, /return urgentReach\(me, km, \{[^}]+, services: r\.serviceType \}, israelNow\(\)\) === 'ring';/);
+  const mine = src.slice(src.indexOf('myUrgentProfileRef.current = {'), src.indexOf('myUrgentProfileRef.current = {') + 560);
+  for (const field of ['availability: data.availability', 'availabilitySet:', 'pushOffHours:', 'maxDistance: data.maxDistance', 'price:', 'types: data.types, services: data.services', 'busySlots: data.busySlots', 'blocked:']) {
     assert.ok(mine.includes(field), `her own profile for the window carries ${field}`);
   }
 });

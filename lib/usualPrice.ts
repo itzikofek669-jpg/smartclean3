@@ -1,4 +1,5 @@
 import { isDemoId } from './chatName';
+import { offersKinds } from './cleanerTraits';
 import { bookingRate, type PricedProvider } from './providerPrice';
 import { DEFAULT_MAX_KM } from './urgentReach';
 
@@ -63,12 +64,8 @@ export function usualPriceFor<T extends UsualProvider>(
   services: readonly string[],
   km: ((p: T) => number | null) | null,
 ): UsualSaid | null {
-  const offers = (p: T) => {
-    const hers = Array.isArray(p.types) ? p.types : Array.isArray(p.services) ? p.services : [];
-    // An old profile with no list at all is booked for anything, at her one price.
-    return hers.length === 0 || services.every((s) => hers.includes(s));
-  };
-  const real = list.filter((p) => p.isBot !== true && !isDemoId(p.id) && offers(p));
+  // An old profile with no list at all is booked for anything, at her one price.
+  const real = list.filter((p) => p.isBot !== true && !isDemoId(p.id) && offersKinds(p, services));
   const of = (some: readonly T[]) => usualPrice(some.map((p) => bookingRate(p, services)));
   const near = km && of(real.filter((p) => {
     const far = km(p);

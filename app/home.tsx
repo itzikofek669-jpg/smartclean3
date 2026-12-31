@@ -6434,7 +6434,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     const tt = t as any;
     return outcome === 'sent' ? String(tt.urgentAlertSent ?? 'התראה נשלחה לנותני שירות: {n}').replace('{n}', String(sent ?? 0))
       : outcome === 'edited' ? (tt.urgentAlertEdited ?? 'הבקשה עודכנה. מי שכבר קיבל התראה רואה את השינוי, בלי התראה נוספת.')
-      : outcome === 'off-hours' ? (tt.urgentAlertOffHours ?? 'לא נשלחה התראה לטלפון, כי נותני השירות באזור תפוסים או לא עובדים בשעה שביקשת, או שהם לא עובדים כרגע. הבקשה מופיעה בלוח.')
+      : outcome === 'off-hours' ? (tt.urgentAlertOffHours ?? 'לא נשלחה התראה לטלפון, כי נותני השירות באזור תפוסים, לא עובדים בשעה שביקשת או כרגע, או לא מציעים את סוג הניקיון שביקשת. הבקשה מופיעה בלוח.')
       : outcome === 'no-device' ? (tt.urgentAlertNoDevice ?? 'לנותני השירות שנמצאו אין התראות פעילות בטלפון. הבקשה מופיעה אצלם בלוח.')
       // By the hour asked for: at 08:00, or not at all (lib/urgentNight).
       : outcome === 'quiet-hours' ? (tt[nightSentKey(slot)] ?? 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה מופיעה בלוח גם בלילה, ומ-08:00 נשלחת התראה למי שפנוי ומתאים, בשעות העבודה שלו.')
@@ -7025,8 +7025,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         const notified: string[] = [];
         const ring: string[] = []; // מתוך notified — מי שגם עובד/ת בשעות האלה
         // בטווח שהגדיר/ה, בתקציב ולא בעבודה באותה שעה — והטלפון מצלצל רק בשעות
-        // שהוא/היא עובד/ת (lib/urgentReach, אותו קובץ באתר). השעות לפי ישראל.
-        const slot = { dateStr: r.dateStr, startTime: r.startTime, hours: r.hours, maxPrice: r.maxPrice };
+        // שהוא/היא עובד/ת, ועל סוג ניקיון שהוא/היא מציע/ה (lib/urgentReach, אותו קובץ
+        // באתר). השעות לפי ישראל.
+        const slot = { dateStr: r.dateStr, startTime: r.startTime, hours: r.hours, maxPrice: r.maxPrice, services: r.serviceType };
         const nowIL = israelNow();
         for (const cd of cleanersSnap.docs) {
           // A block between the two (lib/chatBlock): it is not on her board.
@@ -8139,6 +8140,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             coords: placed ? coords : null,
             maxDistance: data.maxDistance,
             price: myPrice ?? 0,
+            types: data.types, services: data.services,
             busySlots: data.busySlots,
             blocked: data.blocked === true,
           };
@@ -9034,11 +9036,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         if (urgentPushQuiet(israelNow())) return false;
         const start = hourOfTime(r.startTime);
         if (Number.isFinite(start) && !urgentStartAllowed(start)) return false;
-        // Range, price, hours, and the hours she is at work or blocked in her
-        // diary — the push's own test (lib/urgentReach).
+        // Range, price, the kinds of cleaning she offers, hours, and the hours she is at
+        // work or blocked in her diary — the push's own test (lib/urgentReach).
         const at = getJobCoords(r);
         const km = at && me.coords ? getDistanceKm(me.coords.lat, me.coords.lng, at.lat, at.lng) : null;
-        return urgentReach(me, km, { dateStr: String(r.dateStr ?? ''), startTime: String(r.startTime ?? ''), hours: Number(r.hours) || 2, maxPrice: Number(r.maxPrice || 0) }, israelNow()) === 'ring';
+        return urgentReach(me, km, { dateStr: String(r.dateStr ?? ''), startTime: String(r.startTime ?? ''), hours: Number(r.hours) || 2, maxPrice: Number(r.maxPrice || 0), services: r.serviceType }, israelNow()) === 'ring';
       };
       for (const req of fresh.filter(forMe)) {
         // An earlier one's bookings read may have let this one go meanwhile.
