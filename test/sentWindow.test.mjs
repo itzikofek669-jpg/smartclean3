@@ -190,7 +190,7 @@ test('the provider\'s own words are whole, thirty of them, and with none there i
   assert.equal(wordsOf(text(words(31))), `${words(30)}...`);
 });
 
-test('the support chat stays on its answer in every language, and leaves only where the answer says it does', () => {
+test('the support chat stays on its answer in every language', () => {
   const src = cut(read('app/support.tsx'), "if (resp.navigateTo && resp.text.endsWith('…')) {", '\n        }', 'the leaving');
   const leaves = (resp) => { let to = null; screenPart(`const go = () => { ${src} };`, 'go', { resp, setTimeout: (fn) => fn(), router: { push: (x) => { to = x; } } })(); return to; };
   const soon = { id: 'b1', status: 'confirmed', bookingDate: '2099-01-05', startTime: '10:00', hours: 2, cleanerName: 'P', clientName: 'C' };
@@ -201,7 +201,8 @@ test('the support chat stays on its answer in every language, and leaves only wh
     const answers = [say(book, 'client'), say(mine, 'client'), say(mine, 'cleaner')];
     assert.deepEqual(answers.map((r) => !!r.navigateTo), [true, true, true], `${lang}: the answers that used to run away`);
     assert.deepEqual(answers.map(leaves), [null, null, null], lang);
-    // "Taking you to your profile…"
-    assert.equal(leaves(say(hours, 'cleaner')), '/profile', lang);
+    // It said "taking you to your profile…" and went, as in no Hebrew answer.
+    assert.equal(say(hours, 'cleaner').navigateTo, '/profile', lang);
+    assert.equal(leaves(say(hours, 'cleaner')), null, lang);
   }
 });

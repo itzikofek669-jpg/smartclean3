@@ -589,12 +589,12 @@ const A: Record<string, L> = {
     uk: 'Без комісії: A&M Clean бере 0% — 100% оплати клієнта отримуєте ви.',
   },
   availability: {
-    en: 'Your availability:\n\nIn your profile set the days and hours you work — clients see whether you are available, and urgent requests reach you only within those hours. Taking you to your profile…',
-    ru: 'Ваша доступность:\n\nВ профиле укажите рабочие дни и часы — клиенты видят, свободны ли вы, а срочные запросы приходят только в эти часы. Перехожу в профиль…',
-    ar: 'أوقات توفرك:\n\nفي ملفك الشخصي حدد أيام وساعات عملك — يرى العملاء إن كنت متاحًا، وتصلك الطلبات العاجلة ضمن هذه الساعات فقط. أنقلك إلى ملفك…',
-    fr: "Vos disponibilités :\n\nDans votre profil, indiquez vos jours et heures de travail — les clients voient si vous êtes disponible, et les demandes urgentes ne vous parviennent que pendant ces heures. Je vous emmène à votre profil…",
-    hi: 'आपकी उपलब्धता:\n\nप्रोफ़ाइल में काम के दिन और घंटे सेट करें — ग्राहक देखते हैं कि आप उपलब्ध हैं या नहीं, और तत्काल अनुरोध केवल उन्हीं घंटों में आते हैं। आपको प्रोफ़ाइल पर ले जा रहा हूँ…',
-    uk: 'Ваша доступність:\n\nУ профілі вкажіть робочі дні й години — клієнти бачать, чи ви вільні, а термінові запити приходять лише в ці години. Переходжу до профілю…',
+    en: 'Your availability:\n\nIn your profile set the days and hours you work — clients see whether you are available, and urgent requests reach you only within those hours.',
+    ru: 'Ваша доступность:\n\nВ профиле укажите рабочие дни и часы — клиенты видят, свободны ли вы, а срочные запросы приходят только в эти часы.',
+    ar: 'أوقات توفرك:\n\nفي ملفك الشخصي حدد أيام وساعات عملك — يرى العملاء إن كنت متاحًا، وتصلك الطلبات العاجلة ضمن هذه الساعات فقط.',
+    fr: "Vos disponibilités :\n\nDans votre profil, indiquez vos jours et heures de travail — les clients voient si vous êtes disponible, et les demandes urgentes ne vous parviennent que pendant ces heures.",
+    hi: 'आपकी उपलब्धता:\n\nप्रोफ़ाइल में काम के दिन और घंटे सेट करें — ग्राहक देखते हैं कि आप उपलब्ध हैं या नहीं, और तत्काल अनुरोध केवल उन्हीं घंटों में आते हैं।',
+    uk: 'Ваша доступність:\n\nУ профілі вкажіть робочі дні й години — клієнти бачать, чи ви вільні, а термінові запити приходять лише в ці години.',
   },
   listOrder: {
     en: 'The order of the list changes at every visit, and is equal for everyone. Clients first see who reaches them, so check your town and your travel distance, keep "Availability status" on and set your working hours.',
