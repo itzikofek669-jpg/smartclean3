@@ -1237,7 +1237,7 @@ function ReviewsModal({ cleaner, visible, onClose }: any) {
     <AppWindow visible={visible} onRequestClose={onClose} color={C.bluePale}>
         <View style={s.modalHeader}>
           <HeaderButton label={trNow('closeBtn')} onPress={onClose} />
-          <T style={s.modalTitle}>{t.reviewsSuffix} — {cleaner.name}</T>
+          <T style={s.modalTitle}>{(t as any).reviewsLabel} — {cleaner.name}</T>
           <View style={{ width: 72 }} />
         </View>
         <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
@@ -1547,10 +1547,12 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
                 {(t as any).guestMoreAfterLogin ?? 'את הביקורות והפרופיל המלא רואים אחרי כניסה'}
               </T>
             </View>
-          ) : (
+          ) : !!String(cleaner.bio || '').trim() && (
+          // Her words whole, all 30 she may write, and no empty card when she wrote none, as on
+          // the website (31.12.2026): they stopped after four lines, with no way to the rest.
           <View style={s.profileSection}>
             <T style={s.profileSectionTitle}>{t.aboutLabel}</T>
-            <T style={s.profileBio} numberOfLines={4} ellipsizeMode="tail">
+            <T style={s.profileBio}>
               {cleaner.bio
                 ? cleaner.bio.split(/\s+/).slice(0, 30).join(' ') +
                   (cleaner.bio.split(/\s+/).length > 30 ? '...' : '')
@@ -1622,7 +1624,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
             </View>
           </View>
           <View style={s.profileSection}>
-            <T style={s.profileSectionTitle}>{t.paymentLabel}</T>
+            <T style={s.profileSectionTitle}>{(t as any).paymentMethodSection}</T>
             <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
               {cleaner.payment.map((p: string) => <View key={p} style={[s.payPill, p === 'paybox' && { flexDirection: 'row-reverse', alignItems: 'center', gap: 3 }]}><T style={s.payPillText}>{p === 'paybox' ? t.payPaybox : `${p === 'bit' ? t.payBit : p === 'cash' ? t.payCash : p === 'bank' ? t.payBank : p === 'card' ? t.payCard : p === 'kochavit' ? ((t as any).payKochavit ?? 'כוכבית') : p}`}</T></View>)}
             </View>
@@ -1630,7 +1632,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
           {!visitor && (
           <View style={s.profileSection} onLayout={e => { reviewsY.current = e.nativeEvent.layout.y; }}>
             <View style={{ flexDirection: 'row-reverse', justifyContent: 'center', alignItems: 'center', marginBottom: 12, gap: 10 }}>
-              <T style={s.profileSectionTitle}>{t.reviewsSuffix} ({cleaner.reviews || loadedReviews.length})</T>
+              <T style={s.profileSectionTitle}>{(t as any).reviewsLabel} ({cleaner.reviews || loadedReviews.length})</T>
             </View>
             <Stars rating={cleaner.rating} size={20} />
             {reviewsToShow.length === 0 && (
@@ -1664,7 +1666,8 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
             })}
             {reviewsToShow.length > 3 && (
               <TouchableOpacity style={s.allReviewsBtn} onPress={() => setShowReviews(true)}>
-                <T style={s.allReviewsBtnText}>{t.allReviewsPrefix} ({cleaner.reviews})</T>
+                {/* How many open, as on the website: stars without words are not among them (31.12.2026). */}
+                <T style={s.allReviewsBtnText}>{t.allReviewsPrefix} ({reviewsToShow.length})</T>
               </TouchableOpacity>
             )}
           </View>
@@ -2782,7 +2785,8 @@ function SpinnerPicker({ value, onChange, values, display, compact, accent = '#7
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yDecrease')} onPress={dec} disabled={idx === 0} style={{ paddingHorizontal: 8, paddingVertical: 8 }}>
           <T style={{ fontSize: 18, color: idx === 0 ? '#CBD5E1' : accent, textAlign: 'center' }}>−</T>
         </TouchableOpacity>
-        <T accessibilityLiveRegion="polite" numberOfLines={1} maxFontSizeMultiplier={1.2} style={{ fontSize: 14, fontWeight: '800', color: C.textDark }}>{label}</T>
+        {/* Shrinks before it is cut: on a small iPhone with large text 12:30 read "12:…" (31.12.2026). */}
+        <T accessibilityLiveRegion="polite" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.2} style={{ flexShrink: 1, fontSize: 14, fontWeight: '800', color: C.textDark }}>{label}</T>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={trNow('a11yIncrease')} onPress={inc} disabled={idx === values.length - 1} style={{ paddingHorizontal: 8, paddingVertical: 8 }}>
           <T style={{ fontSize: 18, color: idx === values.length - 1 ? '#CBD5E1' : accent, textAlign: 'center' }}>+</T>
         </TouchableOpacity>
@@ -2968,7 +2972,7 @@ function InlineBookingChat({ open, onToggle, otherUid, chatId, messages, text, o
           </ScrollView>
 
           {/* Input row */}
-          {gone ? <ChatGone /> : block !== 'none' ? <ChatBlockedLine otherUid={otherUid} mine={block === 'mine'} /> : <KeyboardAvoidingView behavior="padding">
+          {gone ? <ChatGone /> : block !== 'none' ? <ChatBlockedLine otherUid={otherUid} mine={block === 'mine'} /> : <View>
             {/* "Typing…" (lib/typing). Its line is always there, half of it on the empty end
                 of the messages, so nothing moves when the word comes and goes. With no name:
                 it stands in the booking's details above. */}
@@ -3005,7 +3009,7 @@ function InlineBookingChat({ open, onToggle, otherUid, chatId, messages, text, o
                 recording={isRecording}
               />
             </View>
-          </KeyboardAvoidingView>}
+          </View>}
         </View>
       )}
       {/* Inside the booking's own window (lib/ChatPhotoViewer). */}
@@ -3045,6 +3049,17 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const bookingScrollRef = useRef<ScrollView>(null);
   const addrFieldYRef = useRef(0);
   const bookingKeys = useFieldOnTop(bookingScrollRef, !!visible);
+  // The waiting and the confirmed window: the chat's line is the last thing in them, and
+  // on Android the keyboard stood on it (31.12.2026). They end above the keyboard, and the
+  // buttons under them make room while he writes. On the iPhone the buttons stay, under the
+  // keyboard: the scroll has measured its room by them, and with them gone it is too short.
+  const sentScroll = useRef<ScrollView>(null);
+  const noSentButtons = bookingKeys.up && Platform.OS !== 'ios';
+  useEffect(() => {
+    if (!bookingKeys.up) return;
+    const id = setTimeout(() => sentScroll.current?.scrollToEnd({ animated: true }), 120);
+    return () => clearTimeout(id);
+  }, [bookingKeys.up]);
   // The photo isn't on the cleaner document any more — see lib/useAvatar.
   const avatarUri = useAvatar(cleaner?.uid || cleaner?.id, cleaner);
   const [payment,        setPayment]        = useState('cash');
@@ -3528,7 +3543,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     const selectedDateTime = new Date(bookingDate);
     selectedDateTime.setHours(Math.floor(startHour), startHour % 1 === 0.5 ? 30 : 0, 0, 0);
     if (selectedDateTime <= israelNow()) {
-      return Alert.alert(t.error, t.pastHourError);
+      return Alert.alert(t.error, t.pastTimeError);
     }
 
     // ── ולידציה: בתוך ימי ושעות העבודה של המנקה ──────────────────────────
@@ -3563,6 +3578,12 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     // כל הוולידציות הסינכרוניות עברו — נעל מיד (לפני הבדיקות האסינכרוניות)
     // כדי שלחיצה כפולה מהירה לא תיצור שתי הזמנות
     bookingLock.current = true;
+    // …and the button says so at once, as on the website: with no reception the checks below
+    // take seconds, and it looked as if it had not been pressed (31.12.2026). Every way out
+    // of them frees both. Closed meanwhile (handleClose): nothing went out yet, nothing will.
+    setSaving(true);
+    const asked = sendRun.current;
+    const free = () => { bookingLock.current = false; setSaving(false); };
 
     // ── ולידציה: ללקוח אין כבר ניקיון בשעות האלה ─────────────────────────
     // אותו שומר של "ניקיון בזמן שלך" ושל ניקוי דחוף (lib/clientClash). קודם
@@ -3574,9 +3595,10 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       const pad = (n: number) => String(n).padStart(2, '0');
       const myStart = `${pad(selectedDateTime.getHours())}:${pad(selectedDateTime.getMinutes())}`;
       const clash = await clashingRequests(auth.currentUser?.uid || '', localDateStr, myStart, hours);
+      if (sendRun.current !== asked) return;
       const post = postOnly(clash);
       if (clash.length && !post && !urgentOnly(clash)) {
-        bookingLock.current = false;
+        free();
         setDayRead(n => n + 1);
         return Alert.alert('' + t.overlapTitle, clashText(clash));
       }
@@ -3587,7 +3609,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
           { text: t.closeBtn, style: 'cancel', onPress: () => answer(false) },
           { text: trNow('postSwapBtn'), onPress: () => answer(true) },
         ], { cancelable: true, onDismiss: () => answer(false) }));
-        if (!yes) { bookingLock.current = false; return; }
+        if (!yes) { free(); return; }
         insteadOfPost = clash[0].id;
       }
       // Only his own urgent request, which nobody has taken: choosing a provider
@@ -3598,13 +3620,13 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
           { text: t.cancel, style: 'cancel', onPress: () => answer(false) },
           { text: t.confirmBtnText, onPress: () => answer(true) },
         ], { cancelable: true, onDismiss: () => answer(false) }));
-        if (!yes) { bookingLock.current = false; return; }
+        if (!yes) { free(); return; }
         insteadOf = clash.map(d => d.id);
       }
       // The question can stand open for as long as he likes: the hour may have come under it (31.12.2026).
       if ((insteadOfPost || insteadOf.length) && selectedDateTime <= israelNow()) {
-        bookingLock.current = false;
-        return Alert.alert(t.error, t.pastHourError);
+        free();
+        return Alert.alert(t.error, t.pastTimeError);
       }
     }
 
@@ -3618,12 +3640,15 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       const cleanerUid = cleaner.uid || cleaner.id;
       const startStr = `${String(Math.floor(startHour)).padStart(2, '0')}:${startHour % 1 === 0.5 ? '30' : '00'}`;
       try {
-        if (await isCleanerBusy(cleanerUid, localDateStr, startStr, hours)) {
-          bookingLock.current = false;
+        const busy = await isCleanerBusy(cleanerUid, localDateStr, startStr, hours);
+        if (sendRun.current !== asked) return;
+        if (busy) {
+          free();
           return Alert.alert('' + t.overlapTitle, t.cleanerBusyMsg ?? 'נותן השירות תפוס/ה בשעות אלה — נסה שעה אחרת');
         }
       } catch (err) {
-        bookingLock.current = false;
+        if (sendRun.current !== asked) return;
+        free();
         if (!(err instanceof AvailabilityUnknownError)) logError('home:cleanerBusyCheck', err);
         return Alert.alert(t.error, (t as any).availabilityUnknownMsg ?? 'לא הצלחנו לבדוק את זמינות נותן השירות כרגע. בדוק/י את החיבור ונסה/י שוב');
       }
@@ -3765,10 +3790,10 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
           setShowWaiting(false);
           setShowSuccess(true);
         }
-        if (status === 'cancelled' || status === 'expired') {
-          if (unsubBookingRef.current) { unsubBookingRef.current(); unsubBookingRef.current = null; }
-          setShowWaiting(false);
-        }
+        // Closed, and not back to the form: filled and with "confirm" lit it was sent a second
+        // time to the provider who had just declined, and what he had to be told waited under it
+        // (31.12.2026). The home screen says it, as for any booking.
+        if (status === 'cancelled' || status === 'expired') handleClose();
       });
       // busySlots לא נכתב מכאן: חוקי Firestore מתירים למשתמש לכתוב רק למסמך
       // שלו, אז ניסיון של הלקוח לעדכן את מסמך המנקה נדחה תמיד (וה-catch בלע
@@ -3900,6 +3925,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const handleClose = () => {
     // One still going out keeps going; its answer is no longer this screen's.
     sendRun.current++;
+    if (!unsentRef.current) bookingLock.current = false;   // it was still being checked (handleBook)
     setSending(''); setSaving(false); resetAddress();
     setPickedHours(undefined); setPickedRooms(undefined);
     setBookingDate(israelNow()); setStartHour(9); setRecurring('once');
@@ -3972,7 +3998,9 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   if (showWaiting && bookedDetails) {
     return (
       <AppWindow visible={visible} onRequestClose={handleClose} color={C.bg}>
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 16, gap: 12 }}>
+          {/* As the form: iPhone by the scroll itself, Android by the padding (see sentScroll). */}
+          <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'padding'}>
+          <ScrollView ref={sentScroll} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 16, gap: 12 }}>
 
             {/* אנימציית המתנה */}
             <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: C.blueLight, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: C.blue }}>
@@ -4053,11 +4081,17 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
           {/* הכפתורים מחוץ לגלילה, קבועים בתחתית. הקטנת המסך לבד לא הספיקה: הצ'אט
               שמעליהם נפתח מעצמו כשיש בו הודעה (למשל בקשת תשלום ביט), והוסיף עד
               280 נקודות שדחפו אותם מתחת לקצה. כך הם גלויים תמיד. */}
+          {!noSentButtons && (
           <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: insets.bottom + 12, gap: 8 }}>
             {/* כפתור ביטול */}
             <TouchableOpacity
               style={{ ...BTN, backgroundColor: cancellingBooking || sending ? '#F1F5F9' : '#FEE2E2', width: '100%', borderWidth: 1.5, borderColor: cancellingBooking || sending ? '#CBD5E1' : '#FCA5A5' }}
-              onPress={handleCancelPending}
+              // Asked first, in the words of his list of bookings (lib/declineAsk): one tap, next to
+              // "my bookings", called the cleaning off with no way back (31.12.2026).
+              onPress={() => Alert.alert(t.cancelConfirmTitle, t.cancelConfirmMsg, [
+                { text: t.cancelKeepBooking, style: 'cancel' },
+                { text: t.cancelConfirmBtn, style: 'destructive', onPress: () => { void handleCancelPending(); } },
+              ])}
               disabled={cancellingBooking || !!sending}
               accessibilityState={{ disabled: cancellingBooking || !!sending }}
             >
@@ -4069,7 +4103,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
             {/* כפתור ההזמנות שלי */}
             <TouchableOpacity
               style={{ ...BTN, backgroundColor: '#fff', width: '100%', borderWidth: 1, borderColor: '#D1D5DB' }}
-              onPress={() => { handleClose(); pushAfterSheet(router, '/profile'); }}
+              onPress={() => { handleClose(); pushAfterSheet(router, '/profile?section=active'); }}
             >
               <T style={{ fontSize: 15, fontWeight: '800', color: '#6B7280', textAlign: 'center' }}>{t.viewMyBookings}</T>
             </TouchableOpacity>
@@ -4082,6 +4116,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               <T style={{ fontSize: 15, fontWeight: '700', color: '#374151', textAlign: 'center' }}>{t.backToHome || 'חזור למסך הבית'}</T>
             </TouchableOpacity>
           </View>
+          )}
+          </KeyboardAvoidingView>
       </AppWindow>
     );
   }
@@ -4090,7 +4126,9 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   if (showSuccess && bookedDetails) {
     return (
       <AppWindow visible={visible} onRequestClose={handleClose} color="#F0FDF4">
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 16, gap: 12 }}>
+          {/* As the form: iPhone by the scroll itself, Android by the padding (see sentScroll). */}
+          <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'padding'}>
+          <ScrollView ref={sentScroll} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 16, gap: 12 }}>
             <T style={{ fontSize: 20, fontWeight: '900', color: '#065F46', textAlign: 'center' }}>
               {t.confirmedTitle}
             </T>
@@ -4159,11 +4197,12 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
           {/* הכפתורים מחוץ לגלילה, קבועים בתחתית. הקטנת המסך לבד לא הספיקה: הצ'אט
               שמעליהם נפתח מעצמו כשיש בו הודעה (למשל בקשת תשלום ביט), והוסיף עד
               280 נקודות שדחפו אותם מתחת לקצה. כך הם גלויים תמיד. */}
+          {!noSentButtons && (
           <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: insets.bottom + 12, gap: 8 }}>
             {/* כפתור ההזמנות שלי */}
             <TouchableOpacity
               style={{ ...BTN, backgroundColor: '#2563EB', paddingHorizontal: 32, width: '100%' }}
-              onPress={() => { handleClose(); pushAfterSheet(router, '/profile'); }}
+              onPress={() => { handleClose(); pushAfterSheet(router, '/profile?section=active'); }}
             >
               <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{t.viewMyBookings}</T>
             </TouchableOpacity>
@@ -4176,6 +4215,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               <T style={{ fontSize: 15, fontWeight: '800', color: '#6B7280', textAlign: 'center' }}>{t.closeBtn}</T>
             </TouchableOpacity>
           </View>
+          )}
+          </KeyboardAvoidingView>
       </AppWindow>
     );
   }
@@ -4470,7 +4511,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
 
             {/* אמצעי תשלום */}
             <View style={{ gap: 8 }}>
-              <T style={sectionLabel}>{t.paymentMethodLabel}</T>
+              <T style={sectionLabel}>{(t as any).paymentMethodSection}</T>
               <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
                 {(cleaner.payment || []).map((p: string) => {
                   const PAY_LABEL: Record<string,string> = {
@@ -6351,7 +6392,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const urgentHours = formHours(urgentHoursPicked, urgentLastRooms, urgentServiceTypes);
   // The day and hour of the request that is out, for the waiting line on the
   // home screen (21.12.2026) — read from the request itself by its listener.
-  const [urgentWaitSlot, setUrgentWaitSlot] = useState<{ id: string; dateStr: string; startTime: string; createdAt: string; alertedBefore: string[] } | null>(null);
+  const [urgentWaitSlot, setUrgentWaitSlot] = useState<{ id: string; dateStr: string; startTime: string; createdAt: string; alertedBefore: string[]; rang: number } | null>(null);
   const [urgentServiceDropOpen, setUrgentServiceDropOpen] = useState(false);
   const [urgentTried, setUrgentTried] = useState(false);   // נלחץ "שלח" על טופס חסר
   const urgentAddrYRef = useRef(0);
@@ -6564,7 +6605,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       snap => {
         const d: any = snap.data();
         if (d?.status === 'open' && lastUrgentRef.current?.id === id) lastUrgentRef.current.sent = d;
-        if (d?.status === 'open') setUrgentWaitSlot({ id, dateStr: String(d.dateStr || ''), startTime: String(d.startTime || ''), createdAt: String(d.createdAt || ''), alertedBefore: Array.isArray(d.alertedBefore) ? d.alertedBefore : [] });
+        // `rang`: whom the server has rung for it by now, the ones an earlier request of his rang left out.
+        const rangBefore: string[] = Array.isArray(d?.alertedBefore) ? d.alertedBefore : [];
+        if (d?.status === 'open') setUrgentWaitSlot({ id, dateStr: String(d.dateStr || ''), startTime: String(d.startTime || ''), createdAt: String(d.createdAt || ''), alertedBefore: rangBefore, rang: (Array.isArray(d.pushedCleaners) ? d.pushedCleaners : []).filter((u: string) => !rangBefore.includes(u)).length });
         if (d?.status === 'taken') {
           // No Alert here. A cleaner taking the request in this app confirms the
           // booking in the same transaction, so the client got the "booking
@@ -10815,7 +10858,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 onBlur={() => setTimeout(() => setShowFilterCitySugg(false), 180)}
               />
               {showFilterCitySugg && filterCitySugg.length > 0 && (
-                <View style={[s.searchDropdown, { marginTop: 4 }]}>
+                /* Under the field, whatever stands above it: at the header's 44 it lay on what is typed (31.12.2026). */
+                <View style={[s.searchDropdown, { top: '100%', marginTop: 4 }]}>
                   {filterCitySugg.map((city, idx) => (
                     <TouchableOpacity
                       key={idx}
@@ -10940,7 +10984,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 style={{ ...BTN, flex: 1, backgroundColor: C.greenText }}
                 onPress={() => { const id = urgentPopupReq?.id; setUrgentPopupReq(null); if (id) router.push({ pathname: '/profile', params: { tab: 'urgent', acceptReqId: id } }); }}
               >
-                <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{trNow('enterChatApprove')}</T>
+                {/* Half the button in most languages: the word "approve" was cut off (31.12.2026). Hebrew fits one line. */}
+                <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }} numberOfLines={lang === 'he' ? 1 : 3} adjustsFontSizeToFit minimumFontScale={0.7}>{trNow('enterChatApprove')}</T>
               </TouchableOpacity>
               <TouchableOpacity
                 style={{ ...BTN, flex: 1, backgroundColor: '#FEE2E2', borderWidth: 1.5, borderColor: '#FCA5A5' }}
@@ -10985,7 +11030,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 style={{ ...BTN, flex: 1, backgroundColor: C.greenText }}
                 onPress={() => { const id = newBookingModal?.id; setNewBookingModal(null); markPendingSeen(); if (id) router.push({ pathname: '/profile', params: { tab: 'bookings', confirmBookingId: id } }); }}
               >
-                <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{`${trNow('enterChatApprove')}`}</T>
+                <T style={{ color: '#fff', fontWeight: '800', fontSize: 15, textAlign: 'center' }} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.65}>{`${trNow('enterChatApprove')}`}</T>
               </TouchableOpacity>
               <TouchableOpacity
                 style={{ ...BTN, flex: 0.6, backgroundColor: '#EEF4FB', borderWidth: 1.5, borderColor: C.blueBorder }}
@@ -11077,7 +11122,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             {/* כפתורים */}
             <TouchableOpacity
               style={{ ...BTN, backgroundColor: '#2563EB', width: '100%' }}
-              onPress={() => { setConfirmedPopup(null); pushAfterSheet(router, '/profile'); }}
+              onPress={() => { setConfirmedPopup(null); pushAfterSheet(router, '/profile?section=active'); }}
             >
               <T style={{ fontSize: 15, fontWeight: '900', color: '#fff', textAlign: 'center' }}>{t.viewMyBookings || 'ההזמנות שלי'}</T>
             </TouchableOpacity>
@@ -11300,7 +11345,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#7C3AED', padding: 16 }}>
             {/* ✕ תמיד, גם כשהבקשה ממתינה: הסגירה לא נוגעת בבקשה, היא נשארת בחוץ */}
             <HeaderButton label={trNow('closeBtn')} accessibilityLabel={t.closeBtn} onPress={closeUrgentSheet} />
-            <T style={{ fontSize: 17, fontWeight: '900', color: C.white, flex: 1, marginHorizontal: 8, textAlign: 'center' }} numberOfLines={2}>{t.urgentTitle}</T>
+            {/* Whole in Russian too, on a narrow phone with large text: its last word was cut (31.12.2026). */}
+            <T style={{ fontSize: 17, fontWeight: '900', color: C.white, flex: 1, marginHorizontal: 8, textAlign: 'center' }} numberOfLines={3} adjustsFontSizeToFit minimumFontScale={0.7}>{t.urgentTitle}</T>
             <View style={{ width: 72 }} />
           </View>
 
@@ -11319,7 +11365,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 )}
                 {/* What became of the alert: how many phones rang, or why none did. */}
                 {(() => {
-                  const info = urgentAlertInfo && urgentAlertInfo.id === urgentRequestId ? urgentAlertInfo : null;
+                  const said = urgentAlertInfo && urgentAlertInfo.id === urgentRequestId ? urgentAlertInfo : null;
+                  // The answer is from the moment of sending. Rung since: the card went on saying
+                  // that nobody was, for as long as the app was open (31.12.2026).
+                  const rang = urgentWaitSlot?.id === urgentRequestId ? urgentWaitSlot.rang : 0;
+                  const info = said && rang > (said.sent ?? 0) ? { ...said, sent: rang, asked: Math.max(said.asked, rang), quiet: false } : said;
                   const outcome = info ? urgentAlertOutcome(info.asked, info.sent, info.before, info.skipped, info.quiet) : null;
                   // Sent at night: by the request itself, so it is said after the app was
                   // closed too, and "at 08:00" not after 08:00 (lib/urgentNight).
@@ -11424,7 +11474,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 {/* תאריך, שעה ומספר שעות — שורה אחת */}
                 <View style={{ flexDirection: 'row-reverse', alignItems: 'flex-end', gap: 8 }}>
                   <View style={{ flex: 1.2, gap: 6 }}>
-                    <T style={s.fieldLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{t.dateLabel}</T>
+                    <T style={s.fieldLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.55}>{t.dateLabel}</T>
                     <View style={{ flexDirection: 'row-reverse', gap: 4 }}>
                       {([
                         { key: 'today'    as const, label: (t as any).urgentToday ?? 'היום' },
@@ -11442,11 +11492,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                     </View>
                   </View>
                   <View style={{ flex: 1.1, gap: 6 }}>
-                    <T style={s.fieldLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{t.timeLabel}</T>
+                    <T style={s.fieldLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.55}>{t.timeLabel}</T>
                     <TimeWheelPicker compact value={urgentHour} onChange={setUrgentHour} minHour={urgentMinHour} maxHour={URGENT_LAST_START_HOUR} />
                   </View>
                   <View style={{ flex: 0.9, gap: 6 }}>
-                    <T style={s.fieldLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{t.hoursLabel}</T>
+                    <T style={s.fieldLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.55}>{t.hoursLabel}</T>
                     <HoursWheelPicker compact value={urgentHours} onChange={setUrgentHours} values={[1,2,3,4,5,6,7,8,9,10,11,12]} />
                   </View>
                 </View>
@@ -11529,13 +11579,14 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
 
                 {/* תשלום */}
                 <View style={{ gap: 6 }}>
-                  <T style={s.fieldLabel}>{t.paymentMethodLabel}</T>
+                  <T style={s.fieldLabel}>{(t as any).paymentMethodSection}</T>
                   <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
                     {(['cash','bit','paybox','bank'] as const).map(p => (
                       <TouchableOpacity key={p} accessibilityRole="button" accessibilityState={{ selected: urgentPayment === p }} style={[s.hourBtn, { flex: 1, flexDirection: 'row-reverse', justifyContent: 'center', alignItems: 'center', gap: 4 }, urgentPayment === p && { backgroundColor: '#7C3AED', borderColor: '#7C3AED' }]} onPress={() => setUrgentPayment(p)}>
                         <T
                           style={[{ fontSize: 13, fontWeight: '700', color: C.textDark, textAlign: 'center' }, urgentPayment === p && { color: C.white }]}
-                          numberOfLines={2}
+                          // One word shrinks; on two lines it was broken in the middle (31.12.2026).
+                          numberOfLines={p === 'bank' ? 2 : 1}
                           adjustsFontSizeToFit
                           minimumFontScale={0.75}
                         >

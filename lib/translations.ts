@@ -8532,6 +8532,20 @@ for (const L of Object.keys(CHAT_URGENT_TEXT)) {
   if ((translations as any)[L]) Object.assign((translations as any)[L], CHAT_URGENT_TEXT[L]);
 }
 
+// Three the website had and the app did not (31.12.2026), in its words: how a first chat is
+// started, and the titles over the ways to pay and over the reviews (reviewsSuffix is the
+// form that comes after a number, wrong as a title in Russian and Ukrainian).
+const SITE_TITLES: Record<string, { noConvsSub: string; paymentMethodSection: string; reviewsLabel: string }> = {
+  he: { noConvsSub: "פתח פרופיל נותן שירות ולחץ \"צ'אט\" כדי להתחיל", paymentMethodSection: 'אמצעי תשלום', reviewsLabel: 'ביקורות' },
+  en: { noConvsSub: "Open a service provider's profile and click \"Chat\" to start", paymentMethodSection: 'Payment method', reviewsLabel: 'Reviews' },
+  ru: { noConvsSub: 'Откройте профиль исполнителя и нажмите «Чат», чтобы начать', paymentMethodSection: 'Способ оплаты', reviewsLabel: 'Отзывы' },
+  ar: { noConvsSub: 'افتح ملف مقدم الخدمة واضغط "دردشة" للبدء', paymentMethodSection: 'طريقة الدفع', reviewsLabel: 'التقييمات' },
+  fr: { noConvsSub: 'Ouvrez un profil de prestataire et appuyez sur « Chat » pour commencer', paymentMethodSection: 'Moyen de paiement', reviewsLabel: 'Avis' },
+  hi: { noConvsSub: 'शुरू करने के लिए सेवा प्रदाता की प्रोफ़ाइल खोलें और "चैट" दबाएं', paymentMethodSection: 'भुगतान का तरीका', reviewsLabel: 'समीक्षाएं' },
+  uk: { noConvsSub: 'Відкрийте профіль виконавця й натисніть «Чат», щоб почати', paymentMethodSection: 'Спосіб оплати', reviewsLabel: 'Відгуки' },
+};
+for (const L of Object.keys(SITE_TITLES)) if ((translations as any)[L]) Object.assign((translations as any)[L], SITE_TITLES[L]);
+
 // A regular cleaning may make the client an employer: the line and the link under it
 // in the booking form (25.12.2026; EMPLOYER_INFO_URL in lib/recurringSeries).
 const EMPLOYER_TEXT: Record<string, { serEmployer: string; serEmployerLink: string }> = {

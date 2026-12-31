@@ -792,12 +792,12 @@ test('no conversations yet: each side is told its own way to begin, and nobody a
     const rig = list({ users });
     rig.d.on()[0].next(answer([]));
     rig.draw();
-    const line = () => [he.noMessagesSub, he.noConvsSubPro].filter((w) => rig.says(w));
+    const line = () => [he.noConvsSub, he.noConvsSubPro, he.nearbyBtn].filter((w) => rig.says(w));
     assert.deepEqual([rig.says(he.noMessagesYet), line()], [true, []], 'before the role is read');
     await rig.answered();
     return line();
   };
-  assert.deepEqual(await says({ me: { role: 'client' } }), [he.noMessagesSub]);
+  assert.deepEqual(await says({ me: { role: 'client' } }), [he.noConvsSub, he.nearbyBtn]);
   assert.deepEqual(await says({ me: { role: 'cleaner' } }), [he.noConvsSubPro]);
   assert.deepEqual(await says({}), []);
 });

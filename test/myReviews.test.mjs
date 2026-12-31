@@ -38,7 +38,7 @@ test('one way to all the reviews: under the third, with how many there are, as o
   const src = read('../app/home.tsx');
   assert.doesNotMatch(src, /seeAllBtn/);
   assert.equal(src.split('setShowReviews(true)}').length - 1, 1);
-  assert.match(src, /\{reviewsToShow\.length > 3 && \(\s*<TouchableOpacity style=\{s\.allReviewsBtn\} onPress=\{\(\) => setShowReviews\(true\)\}>\s*<T style=\{s\.allReviewsBtnText\}>\{t\.allReviewsPrefix\} \(\{cleaner\.reviews\}\)<\/T>/);
+  assert.match(src, /\{reviewsToShow\.length > 3 && \(\s*<TouchableOpacity style=\{s\.allReviewsBtn\} onPress=\{\(\) => setShowReviews\(true\)\}>\s*\{\/\*[^\n]*\*\/\}\s*<T style=\{s\.allReviewsBtnText\}>\{t\.allReviewsPrefix\} \(\{reviewsToShow\.length\}\)<\/T>/);
 });
 
 test('the star on the card opens the profile on the reviews; a visitor just the profile', () => {

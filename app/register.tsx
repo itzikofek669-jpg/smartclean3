@@ -1265,7 +1265,7 @@ export default function RegisterScreen() {
                             </View>
                           </View>
                         ) : (
-                          <T style={{ flex: 1, fontSize: 12, color: C.textSub, paddingStart: 10 }}>{t.availOff}</T>
+                          <T style={{ flex: 1, fontSize: 12, color: C.textSub, paddingHorizontal: 10 }}>{t.availOff}</T>
                         )}
                       </View>
                     );

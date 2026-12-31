@@ -46,6 +46,7 @@ const openReq = (more = {}) => ({ clientUid: 'c', status: 'open', dateStr: day, 
 async function clash({ bookings = [], urgent = [], press = 1, stands = 0 } = {}) {
   const log = { asked: [], said: [] };
   let now = new Date(2027, 0, 5, 9, 0);
+  let saving = null;
   const env = {
     ...await clashLib({
       collection: (_d, c) => c, where: (...w) => w, query: (c, ...w) => ({ c, w }),
@@ -53,11 +54,12 @@ async function clash({ bookings = [], urgent = [], press = 1, stands = 0 } = {})
     }),
     auth: { currentUser: { uid: 'c' } }, localDateStr: day, selectedDateTime: new Date(2027, 0, 5, 10, 30), hours: 2, cleaner: { name: 'שרה' }, israelNow: () => now,
     setDayRead: () => { log.readAgain = true; },
-    bookingLock: { current: true }, t: { ...translations.he }, trNow: (k, v) => String(translations.he[k]).replace('{name}', v?.name),
+    bookingLock: { current: true }, sendRun: { current: 0 }, setSaving: (v) => { saving = v; }, t: { ...translations.he }, trNow: (k, v) => String(translations.he[k]).replace('{name}', v?.name),
     Alert: { alert: (title, m, buttons) => { if (buttons) { log.asked.push(m); now = new Date(now.getTime() + stands * 60000); if (press === 'read') { log.on = buttons.map((b) => b.text); buttons[0].onPress(); } else buttons[press].onPress(); } else log.said.push(m); } },
   };
   const block = cut(home, '    // The urgent requests this booking takes the place of', '\n    // ── ולידציה: בדיקת חפיפה מצד המנקה', 'the check');
   const got = await run(`return (async () => { ${block}\n return { insteadOf, insteadOfPost }; })();`, env);
+  assert.equal(saving, env.bookingLock.current, 'the button says "saving" as long as it is locked, and no longer');
   return { insteadOf: got?.insteadOf ?? null, locked: env.bookingLock.current, ...log, ...(got?.insteadOfPost && { post: got.insteadOfPost }) };
 }
 
@@ -103,7 +105,7 @@ test('the hour came while the question stood open: said, and nothing is called o
   const post = { id: 'p1', clientUid: 'c', bookingDate: day, startTime: '11:00', hours: 2, status: 'pending', open: true, cleanerId: '' };
   for (const what of [{ bookings: [post] }, { urgent: [{ id: 'u1', ...openReq() }] }]) {
     const late = await clash({ ...what, stands: 91 });
-    assert.deepEqual([late.insteadOf, late.post, late.locked, late.asked.length, late.said], [null, undefined, false, 1, [translations.he.pastHourError]]);
+    assert.deepEqual([late.insteadOf, late.post, late.locked, late.asked.length, late.said], [null, undefined, false, 1, [translations.he.pastTimeError]]);
     const inTime = await clash({ ...what, stands: 89 });
     assert.deepEqual([inTime.locked, inTime.said, inTime.post ?? inTime.insteadOf[0]], [true, [], what.urgent ? 'u1' : 'p1']);
   }

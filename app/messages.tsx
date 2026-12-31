@@ -1093,10 +1093,11 @@ export default function MessagesScreen() {
         <View style={s.empty}>
           <T style={s.emptyTitle}>{t.noMessagesYet}</T>
           {/* Nothing while it is not known yet which of the two this is. */}
-          {!!role && <T style={s.emptySub}>{role === 'cleaner' ? trNow('noConvsSubPro') : t.noMessagesSub}</T>}
-          <TouchableOpacity style={s.goHomeBtn} onPress={() => router.push('/home')}>
+          {!!role && <T style={s.emptySub}>{role === 'cleaner' ? trNow('noConvsSubPro') : (t as any).noConvsSub}</T>}
+          {/* A provider has nobody to look for on the home screen (31.12.2026). */}
+          {!!role && role !== 'cleaner' && <TouchableOpacity style={s.goHomeBtn} onPress={() => router.push('/home')}>
             <T style={s.goHomeBtnText}>{t.nearbyBtn}</T>
-          </TouchableOpacity>
+          </TouchableOpacity>}
           <BlockedList onSaid={setNote} />
         </View>
       ) : (

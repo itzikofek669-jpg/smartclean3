@@ -276,7 +276,7 @@ test('the booking\'s chat: a line right over the box, on the reading side, twelv
     const all = w.rig.all();
     const at = all.indexOf(w.line());
     const line = flat(w.line().props.style);
-    assert.equal(all[at - 1].type, 'KeyboardAvoidingView');
+    assert.equal(all[at - 1].type, 'View');
     assert.ok(all[at + 1].type === 'View' && [all[at + 1].props.children].flat().some((e) => e?.type === 'ChatField'), 'the box is next');
     const body = all.find((e) => e.type === 'View' && [e.props.children].flat().some((x) => x?.type === 'ScrollView'));
     const messages = all.find((e) => e.type === 'ScrollView').props.contentContainerStyle;
