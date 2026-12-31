@@ -182,7 +182,7 @@ import { changeBooking } from '../lib/bookingChange';
 import { keepUnsent, dropUnsent } from '../lib/unsentBooking';
 import { markSent, ownSave } from '../lib/ownSave';
 import { within } from '../lib/within';
-import { splitAddressLine, joinAddressLine, addressGap, addressParts, addressTidy, addressTyped, addressWhole, postAddressGap, ADDRESS_GAP_TEXT, type AddressParts } from '../lib/addressLine';
+import { splitAddressLine, joinAddressLine, addressGap, addressParts, addressTidy, addressTyped, addressWhole, doorOwner, postAddressGap, ADDRESS_GAP_TEXT, type AddressParts, type DoorOwner } from '../lib/addressLine';
 import { shownPrice, withinMaxPrice, bookingRate } from '../lib/providerPrice';
 import { resolveRole } from '../lib/resolveRole';
 import { MAP_STYLE_LIGHT, MAP_STYLE_DARK } from '../lib/mapStyle';
@@ -3065,9 +3065,12 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const { at: opens, row: opensRow } = useShown((visible && auth.currentUser?.uid) || '', { at: opensNow, row: opensOnRow?.id ?? '' }, !addressGap(opensNow, CITY_COORDS));
   const [typedAddr, setTypedAddr] = useState<AddressParts | undefined>(undefined);
   const { street: addrStreet, city: addrCity, floor: addrFloor, apt: addrApt, isPrivate: addrPrivate } = typedAddr ?? opens;
-  const changeAddr = (p: Partial<AddressParts>) => setTypedAddr(was => ({ ...(was ?? opens), ...p }));
-  // Whose the floor and the flat in the fields are: of the address it opened on, or of the saved one chosen since.
-  const [pickedAddr, setPickedAddr] = useState<AddressParts | undefined>(undefined);
+  // Whose the floor and the flat in the fields are: of the address it opened on, of the saved one chosen since, or of the one he filled them in for.
+  const [pickedAddr, setPickedAddr] = useState<DoorOwner | undefined>(undefined);
+  const changeAddr = (p: Partial<AddressParts>) => {
+    setTypedAddr(was => ({ ...(was ?? opens), ...p }));
+    setPickedAddr(was => doorOwner({ ...(typedAddr ?? opens), ...p }, was ?? opens));
+  };
   const typeAddr = (p: { street: string; city: string }) => setTypedAddr(was => addressTyped(was ?? opens, p, pickedAddr ?? opens));
   const [pickedAddrId, setSelectedAddrId] = useState<string | undefined>(undefined);
   const selectedAddrId = pickedAddrId ?? opensRow;
@@ -3085,6 +3088,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   // stood empty under it, and what was filled in there was sent a second time (31.12.2026).
   const settleAddr = () => {
     const now = typedAddr ?? opens, tidy = addressTidy(now);
+    if (typedAddr) setPickedAddr(was => doorOwner(tidy, was ?? opens));
     if (tidy === now) return;
     setAddrLine(null);
     setTypedAddr(tidy);
@@ -3140,7 +3144,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
         const rev = await Location.reverseGeocodeAsync({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
         if (rev[0]) {
           setAddrLine(null);
-          changeAddr({ city: rev[0].city || rev[0].subregion || '', street: `${rev[0].street || ''} ${rev[0].streetNumber || ''}`.trim() });
+          // Where he is now is another address: the floor and the flat of the one that stood here are not of it.
+          typeAddr({ city: rev[0].city || rev[0].subregion || '', street: `${rev[0].street || ''} ${rev[0].streetNumber || ''}`.trim() });
           setSelectedAddrId('');
         } else {
           Alert.alert(t.error, t.locationNotFound);
@@ -3797,7 +3802,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
         setBookedDetails(null);
       }
       // His urgent request was taken a moment before: that is the cleaning he has.
-      if (err?.message === 'URGENT_TAKEN') { Alert.alert('', trNow('urgentCancelTakenMsg')); return; }
+      if (err?.message === 'URGENT_TAKEN') { setDayRead(n => n + 1); Alert.alert('', trNow('urgentCancelTakenMsg')); return; }
       if (err instanceof PostStaysError || err instanceof HoursHeldError) setDayRead(n => n + 1);
       // Or his job on the board was: nothing was called off and nothing sent.
       if (err instanceof PostStaysError) { Alert.alert('', trNow(err.text)); return; }

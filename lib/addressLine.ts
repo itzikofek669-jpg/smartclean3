@@ -188,11 +188,11 @@ function nearly(a: string, b: string): boolean {
   return a === b || (s.length > 3 && l.length - s.length < 2 && s.slice(s.length === l.length ? i + 1 : i) === l.slice(i + 1));
 }
 
-/** Is `b` still on the street of `a`: by its name or a part of it ("הרצל", "שדרות הרצל"), and in no other town? */
-function sameStreet(a: AddressParts, b: AddressParts): boolean {
+/** Is `b` still on the street of `a`: by its name or a part of it ("הרצל", "שדרות הרצל"), and in no other town (`anyTown`: wherever)? */
+function sameStreet(a: AddressParts, b: AddressParts, anyTown = false): boolean {
   const x = buildingOf(a), y = buildingOf(b);
   // A town's name that is still being written is no other town yet.
-  if (!x.words.length || !y.words.length || (x.town && townNamed(y.town) && !sameTown(x.town, y.town))) return false;
+  if (!x.words.length || !y.words.length || (!anyTown && x.town && townNamed(y.town) && !sameTown(x.town, y.town))) return false;
   return x.words.every((w) => y.words.includes(w)) || y.words.every((w) => x.words.includes(w)) || nearly(x.words.join(' '), y.words.join(' '));
 }
 
@@ -202,6 +202,32 @@ function sameBuilding(a: AddressParts, b: AddressParts): boolean {
   return sameStreet(a, b) && (!numbers || numbers === buildingOf(b).numbers);
 }
 
+/** How much of a line was replaced: what stands between its common beginning and its common end, the longer of the two. */
+function replaced(a: string, b: string): number {
+  const least = Math.min(a.length, b.length);
+  let i = 0, j = 0;
+  while (i < least && a[i] === b[i]) i++;
+  while (j < least - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+  return Math.max(a.length, b.length) - i - j;
+}
+
+/**
+ * The address the floor and the flat in the fields are of. `own`: he filled them in himself for
+ * it, and they did not come with it: its number put right keeps them, and so does its town, which
+ * on the website is written after the street; another street does not.
+ */
+export interface DoorOwner extends AddressParts { own?: boolean }
+
+/**
+ * A floor or a flat was filled in, or the line was left with one: from now on they are of the
+ * address that stands there. `from`: whose they were. Filled in for "ביאליק 20, רמת גן" they went
+ * out with "ויצמן 5, חולון" that he wrote after it (31.12.2026).
+ */
+export function doorOwner(p: AddressParts, from: DoorOwner): DoorOwner {
+  if (![p.floor, p.apt].some((x) => String(x ?? '').trim())) return from;
+  return { ...p, own: !!from.own || !sameBuilding(from, p) };
+}
+
 /**
  * The street or the town being typed over. The floor, the flat or "private house" written
  * there now is the last word on the door, and stands in place of what its fields held: over
@@ -209,36 +235,38 @@ function sameBuilding(a: AddressParts, b: AddressParts): boolean {
  * the new street with the old door (31.12.2026). What it said already is no news: a field
  * that was changed after it stays.
  *
- * `from`: the address the form opened on, or the saved one chosen since. Its floor and flat
- * are of its own building: with another street, number or town written over it, and nothing
+ * `from`: the address the form opened on, the saved one chosen since, or the one he filled the
+ * two fields in for (doorOwner). Its floor and flat are of its own building: with another street, number or town written over it, and nothing
  * said of the door, they are emptied and asked for. "ויצמן 5, חולון" went out to floor 4,
- * flat 11 of the street that stood there before (31.12.2026). A letter put right keeps them,
- * and so does what he filled in himself; back on that building, they are back.
+ * flat 11 of the street that stood there before (31.12.2026). A letter put right keeps them;
+ * back on that building they are back, and so is its being a private house.
  *
  * And what was written in the line and taken out of it again is no longer said: of "דירה 12"
  * rubbed out letter by letter a "1" was left in the field, and went out. Not when an offered
  * address took the place of the line: there the door he had written stands.
  */
-export function addressTyped(p: AddressParts, typed: Partial<Pick<AddressParts, 'street' | 'city'>>, from: AddressParts): AddressParts {
+export function addressTyped(p: AddressParts, typed: Partial<Pick<AddressParts, 'street' | 'city'>>, from: DoorOwner): AddressParts {
   const next = { ...p, ...typed };
   const was = doorOf(p), now = doorOf(next);
   if (now.isPrivate && !now.apt && !was.isPrivate) return { ...next, floor: '', apt: '', isPrivate: true };
-  const flat = !!now.apt && now.apt !== was.apt;
-  const length = (x: AddressParts) => joinAddressLine(x.street, x.city).length;
-  const erased = Math.abs(length(p) - length(next)) <= 2 || !sameStreet(p, next);
-  const there = sameBuilding(from, p), here = sameBuilding(from, next);
+  // A floor is a building's as much as a flat: "ביאליק 20, קומה 3" over a saved house went out as a house on floor 3.
+  const flat = (['floor', 'apt'] as const).some((k) => !!now[k] && now[k] !== was[k]);
+  const erased = replaced(joinAddressLine(p.street, p.city), joinAddressLine(next.street, next.city)) <= 2 || !sameStreet(p, next);
+  const at = (x: AddressParts) => (from.own ? sameStreet(from, x, true) : sameBuilding(from, x));
+  const left = at(p) && !at(next);
   const bare = ![p.floor, p.apt].some((x) => String(x ?? '').trim()) && !p.isPrivate;
+  const back = bare && !sameBuilding(from, p) && sameBuilding(from, next);
   const field = (k: 'floor' | 'apt'): string => {
     if (now[k]) return now[k] !== was[k] ? now[k] : p[k];
     if (was[k] && p[k] === was[k] && erased) return '';
     // Said in words that are not read: never the saved one beside them.
     if (hasWord(now, k) && !hasWord(was, k)) return '';
-    if (there && !here && p[k] === from[k]) return '';
-    return !there && here && bare ? from[k] : p[k];
+    if (left && p[k] === from[k]) return '';
+    return back ? from[k] : p[k];
   };
   return {
     ...next, floor: field('floor'), apt: field('apt'),
-    isPrivate: p.isPrivate && !flat && !(was.isPrivate && !now.isPrivate && erased),
+    isPrivate: p.isPrivate ? !flat && !(was.isPrivate && !now.isPrivate && erased) : back && from.isPrivate && !now.floor && !now.apt,
   };
 }
 

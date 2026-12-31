@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import ts from 'typescript';
 import { settingSaver } from '../.tsbuild/settingSaver.mjs';
 import * as firstName from '../.tsbuild/firstName.mjs';
-import { addressTyped } from '../.tsbuild/addressLine.mjs';
+import { addressTidy, addressTyped, doorOwner } from '../.tsbuild/addressLine.mjs';
 import { clientAddressLine, clientHome, editFields, editPatch, emptied } from '../.tsbuild/profileEdit.mjs';
 import { photoRoom, withPhoto, SIDE_PHOTOS_MAX, SIDE_PHOTO_CHARS, BOOKING_PHOTOS_CHARS } from '../.tsbuild/jobPhotoRoom.mjs';
 import * as statusChange from '../.tsbuild/statusChange.mjs';
@@ -168,21 +168,28 @@ test('the form opens on the whole home of an old profile, and a new street keeps
 
 test('another address typed in the profile over the saved one is kept with the floor and the flat typed in it', () => {
   const p = read('app/profile.tsx');
-  const js = ts.transpileModule(cut(p, 'const typeHome = (', '\n  };\n', 'the address typed over'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+  const js = ts.transpileModule(cut(p, 'const homeNow: AddressParts = ', '\n  const [editPhone', 'the address typed over').replace(/\n  const \[editPhone$/, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
   const typed = (...steps) => {
     const at = { editStreet: 'הרצל 5', editCity: 'חיפה', editFloor: '2', editApt: '7', editAddrPrivate: false };
-    const homeOpenedRef = { current: { street: 'הרצל 5', city: 'חיפה', floor: '2', apt: '7', isPrivate: false } };
+    const homeOfRef = { current: { street: 'הרצל 5', city: 'חיפה', floor: '2', apt: '7', isPrivate: false } };
     for (const step of steps) {
       const sets = Object.keys(at).map((k) => [`set${k[0].toUpperCase()}${k.slice(1)}`, (v) => { at[k] = v; }]);
-      new Function('addressTyped', 'homeOpenedRef', ...Object.keys(at), ...sets.map(([n]) => n), `${js}\nreturn typeHome;`)(addressTyped, homeOpenedRef, ...Object.values(at), ...sets.map(([, f]) => f))(step);
+      new Function('addressTidy', 'addressTyped', 'doorOwner', 'homeOfRef', ...Object.keys(at), ...sets.map(([n]) => n), `${js}\nreturn { typeHome, fillHome, settleHome };`)(addressTidy, addressTyped, doorOwner, homeOfRef, ...Object.values(at), ...sets.map(([, f]) => f))[step === 'left' ? 'settleHome' : 'floor' in step || 'apt' in step ? 'fillHome' : 'typeHome'](step);
     }
     return editFields({ ...FORM, street: at.editStreet, city: at.editCity, floor: at.editFloor, apt: at.editApt, isPrivate: at.editAddrPrivate }, false).address;
   };
   assert.equal(typed({ street: 'ביאליק 20, קומה 3, דירה 8' }, { city: 'רמת גן' }), 'ביאליק 20, רמת גן, קומה 3, דירה 8');
   assert.equal(typed({ street: 'ביאליק 20' }), 'ביאליק 20, חיפה', 'the floor and the flat were of the old street: the two fields are empty, and asked for');
   assert.equal(typed({ street: 'הרצול 5' }), 'הרצול 5, חיפה, קומה 2, דירה 7', 'a letter put right');
-  assert.match(p, /const home = clientHome\(d, CITY_COORDS\);[\s\S]{0,1800}homeOpenedRef\.current = home;/);
+  assert.match(p, /const home = clientHome\(d, CITY_COORDS\);[\s\S]{0,1800}homeOfRef\.current = home;/);
   assert.equal(typed({ city: '' }, { street: 'ביאליק 20 קומה 3 דירה 8 Ramat Gan' }), 'ביאליק 20, רמת גן, קומה 3, דירה 8', 'a town at the end of the street, stored in Hebrew');
+  // Filled in for one street, and another written after it: asked for again, and not saved with it.
+  assert.equal(typed({ street: 'ביאליק 20' }, { floor: '3' }, { apt: '8' }, { street: 'ויצמן 5' }), 'ויצמן 5, חיפה');
+  assert.equal(typed({ street: 'ביאליק 20' }, { floor: '3' }, { apt: '8' }, { street: 'ביאליק 22' }), 'ביאליק 22, חיפה, קומה 3, דירה 8', 'its number put right');
+  // Written in the street, and one of them put right in its field: the street keeps none of it once it is left.
+  assert.equal(typed({ street: 'ביאליק 20 קומה 3 דירה 8' }, 'left', { floor: '4' }, { street: 'ביאליק 20 ' }), 'ביאליק 20, חיפה, קומה 4, דירה 8');
+  for (const field of ['floor', 'apt']) assert.ok(p.includes(`onChangeText={v => fillHome({ ${field}: v })}`), field);
+  assert.ok(p.includes('onBlur={settleHome}'));
   for (const field of ['city', 'street']) assert.ok(p.includes(`onChangeText={v => typeHome({ ${field}: v })}`), field);
 });
 

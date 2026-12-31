@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { addressText } from '../.tsbuild/addressText.mjs';
-import { addressGap, addressParts, addressTidy, addressTyped, addressWhole, postAddressGap, splitAddressLine, ADDRESS_GAP_TEXT } from '../.tsbuild/addressLine.mjs';
+import { addressGap, addressParts, addressTidy, addressTyped, addressWhole, doorOwner, postAddressGap, splitAddressLine, ADDRESS_GAP_TEXT } from '../.tsbuild/addressLine.mjs';
 import * as price from '../.tsbuild/providerPrice.mjs';
 import * as st from '../.tsbuild/statusChange.mjs';
 import * as can from '../.tsbuild/missedCancels.mjs';
@@ -180,6 +180,47 @@ test('a door written in the line and rubbed out again is said no more, and one i
   assert.deepEqual([pick('ביאליק 20, רמת גן'), pick('שדרות ביאליק, רמת גן')], [['3', '12'], ['3', '12']]);
   // All of it marked, and another street begun over it: that door went with it.
   assert.deepEqual([pick('ו'), pick('')], [['', ''], ['', '']]);
+});
+
+// 31.12.2026, found in review before the release.
+test('a floor and a flat he filled in are of the address that stood there then: another street asks again, its number or its town put right does not', () => {
+  const none = at({}), saved = at({ street: 'הרצל 5', city: 'חיפה', floor: '2', apt: '7' }), house = at({ street: 'הדקל 3', city: 'חריש', isPrivate: true });
+  const door = (p) => [p.floor, p.apt];
+  // As the forms do it: written in the line, and then the two fields filled in under it.
+  const filled = (from, line) => { const p = { ...byLetter(from, line, from), floor: '3', apt: '8', isPrivate: false }; return [p, doorOwner(p, from)]; };
+  for (const from of [none, saved, house]) {
+    const [p, owner] = filled(from, 'ביאליק 20, רמת גן');
+    for (const line of ['ויצמן 5, חולון', 'ויצמן 20, רמת גן', 'הרצל 6, חיפה']) assert.deepEqual(door(byLetter(p, line, owner)), ['', ''], line);
+    for (const line of ['ביאליק 22, רמת גן', 'ביאליק 2, רמת גן', 'ביאלק 20, רמת גן', 'ביאליק 20, חולון']) assert.deepEqual(door(byLetter(p, line, owner)), ['3', '8'], line);
+    // There and back.
+    assert.deepEqual(door(byLetter(p, ['ויצמן 5, חולון', 'ביאליק 20, רמת גן'], owner)), ['3', '8']);
+    assert.deepEqual(door(byLetter(p, ['ויצמן 5, חולון', 'ביאליק 7, רמת גן'], owner)), ['', '']);
+  }
+  // Back on the first one, which he had left: asked, and never the floor and the flat of the second.
+  const [p, owner] = filled(saved, 'ביאליק 20, רמת גן');
+  assert.deepEqual(door(byLetter(p, 'הרצל 5, חיפה', owner)), ['', '']);
+  // On the saved address itself a field put right is still of that building: its number written over asks for both.
+  const right = { ...saved, floor: '3' };
+  assert.deepEqual(door(byLetter(right, 'הרצל 9, חיפה', doorOwner(right, saved))), ['', '']);
+  // Nothing filled in is nobody's.
+  assert.equal(doorOwner(at({ street: 'ביאליק 20' }), saved), saved);
+});
+
+test('a floor written over a saved house is a building, whose flat is asked for; back on the house it is one again', () => {
+  const house = at({ street: 'הדקל 3', city: 'חריש', isPrivate: true });
+  const p = byLetter(house, 'ביאליק 20, רמת גן, קומה 3');
+  assert.deepEqual([p.isPrivate, p.floor, addressGap(p, KNOWN)], [false, '3', 'apt']);
+  const back = byLetter(house, ['ביאליק 20, רמת גן, בית פרטי', 'הדקל 3, חריש'], house);
+  assert.deepEqual([back.isPrivate, addressGap(back, KNOWN)], [true, '']);
+  assert.equal(addressWhole(byLetter(house, ['ביאליק 20, רמת גן, קומה 3, דירה 8', 'הדקל 3, חריש'], house)), 'הדקל 3, חריש, בית פרטי');
+});
+
+test('an offered address of about the same length leaves the floor and the flat that were written in the line', () => {
+  const none = at({}), typed = byLetter(none, 'דיזנגוף 50 קומה 3 דירה 8');
+  for (const line of ['דיזנגוף 50, תל אביב-יפו', 'דיזנגוף 50, תל אביב', 'דיזנגוף 50, רמת גן']) {
+    const p = addressTyped(typed, splitAddressLine(line, KNOWN), none);
+    assert.deepEqual([p.floor, p.apt], ['3', '8'], line);
+  }
 });
 
 test('a town written after the floor or the flat, with no comma, is the town', () => {

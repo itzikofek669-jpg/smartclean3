@@ -125,7 +125,7 @@ test('his own cancel of the request is a transaction, and not of one a provider 
   assert.deepEqual(await cancel('open', 'permission-denied'), []);
   assert.equal(await cancel('open', 'unavailable'), 'no');
   const send = home.slice(home.indexOf("setSending('sending');\n    setShowWaiting(true);"), home.indexOf('// ── Subscribe inline chat'));
-  assert.match(send, /err\?\.message === 'URGENT_TAKEN'\) \{ Alert\.alert\('', trNow\('urgentCancelTakenMsg'\)\); return; \}/);
+  assert.match(send, /err\?\.message === 'URGENT_TAKEN'\) \{ setDayRead\(n => n \+ 1\); Alert\.alert\('', trNow\('urgentCancelTakenMsg'\)\); return; \}/);
 });
 
 // ── A send that waits ───────────────────────────────────────────────────────

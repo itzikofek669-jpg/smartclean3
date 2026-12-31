@@ -14,7 +14,7 @@ import { changeBooking, toStatus } from '../lib/bookingChange';
 import { BookingMovedError, SAVE_WAIT_MS, notSavedText } from '../lib/statusChange';
 import { within } from '../lib/within';
 import { settingSaver } from '../lib/settingSaver';
-import { addressTyped, type AddressParts } from '../lib/addressLine';
+import { addressTidy, addressTyped, doorOwner, type AddressParts, type DoorOwner } from '../lib/addressLine';
 import { clientAddressLine, clientHome, editFields, editPatch, emptied, type EditForm } from '../lib/profileEdit';
 import { belowMin, openedPrices, priceEdit, pricesToSave, unpricedService } from '../lib/providerPrice';
 import { photoRoom, sidePhotosOf, withPhoto } from '../lib/jobPhotoRoom';
@@ -1032,13 +1032,15 @@ export default function ProfileScreen() {
   const [editApt,          setEditApt]          = useState('');
   const [editAddrPrivate,  setEditAddrPrivate]  = useState(false);
   // The street or the town typed over: a floor or a flat written in it is of that door, and
-  // stands in place of what the two fields held, and those are of the home it opened on
-  // (lib/addressLine addressTyped, 31.12.2026).
-  const homeOpenedRef = useRef<AddressParts>({ street: '', city: '', floor: '', apt: '', isPrivate: false });
-  const typeHome = (typed: { street?: string; city?: string }) => {
-    const at = addressTyped({ street: editStreet, city: editCity, floor: editFloor, apt: editApt, isPrivate: editAddrPrivate }, typed, homeOpenedRef.current);
-    setEditStreet(at.street); setEditCity(at.city); setEditFloor(at.floor); setEditApt(at.apt); setEditAddrPrivate(at.isPrivate);
-  };
+  // stands in place of what the two fields held, and those are of the home it opened on, or
+  // of the one he filled them in for (lib/addressLine addressTyped, 31.12.2026).
+  const homeOfRef = useRef<DoorOwner>({ street: '', city: '', floor: '', apt: '', isPrivate: false });
+  const homeNow: AddressParts = { street: editStreet, city: editCity, floor: editFloor, apt: editApt, isPrivate: editAddrPrivate };
+  const showHome = (at: AddressParts) => { setEditStreet(at.street); setEditCity(at.city); setEditFloor(at.floor); setEditApt(at.apt); setEditAddrPrivate(at.isPrivate); };
+  const typeHome = (typed: { street?: string; city?: string }) => showHome(addressTyped(homeNow, typed, homeOfRef.current));
+  const fillHome = (filled: { floor?: string; apt?: string }) => { const at = { ...homeNow, ...filled }; showHome(at); homeOfRef.current = doorOwner(at, homeOfRef.current); };
+  // The street is left: the floor and the flat written in it go to their own fields, as in the booking form.
+  const settleHome = () => { const at = addressTidy(homeNow); if (at !== homeNow) showHome(at); homeOfRef.current = doorOwner(at, homeOfRef.current); };
   const [editPhone,        setEditPhone]        = useState('');
   const [editBio,          setEditBio]          = useState('');
   const [editTypes,        setEditTypes]        = useState<string[]>([]);
@@ -1191,7 +1193,7 @@ export default function ProfileScreen() {
         maxDistance: d.maxDistance != null ? String(Math.min(Number(d.maxDistance) || 0, 200) || d.maxDistance) : '',
         cleanerAddress: String(d.cleanerAddress || ''),
       };
-      homeOpenedRef.current = home;
+      homeOfRef.current = home;
       setEditName(form.name); setEditPhone(form.phone);
       setEditCity(townRef.current.shown);
       setEditStreet(form.street); setEditFloor(form.floor); setEditApt(form.apt); setEditAddrPrivate(form.isPrivate);
@@ -5025,6 +5027,7 @@ export default function ProfileScreen() {
                       style={ep.input}
                       value={editStreet}
                       onChangeText={v => typeHome({ street: v })}
+                      onBlur={settleHome}
                       accessibilityLabel={t.streetNumLabel}
                       placeholder={t.streetExamplePh}
                       placeholderTextColor={C.textSub}
@@ -5058,7 +5061,7 @@ export default function ProfileScreen() {
                         <TextInput
                           style={ep.input}
                           value={editFloor}
-                          onChangeText={setEditFloor}
+                          onChangeText={v => fillHome({ floor: v })}
                           accessibilityLabel={t.floorPh}
                           placeholder="3"
                           keyboardType="numeric"
@@ -5071,7 +5074,7 @@ export default function ProfileScreen() {
                         <TextInput
                           style={ep.input}
                           value={editApt}
-                          onChangeText={setEditApt}
+                          onChangeText={v => fillHome({ apt: v })}
                           accessibilityLabel={t.aptNumberPh}
                           placeholder="12"
                           keyboardType="numeric"

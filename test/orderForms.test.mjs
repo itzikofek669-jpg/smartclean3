@@ -428,6 +428,35 @@ test('one provider: another address typed over the saved one goes out with its o
   assert.equal((await asked(client(), whole, { then: '4' }))[0], 'ביאליק 20, רמת גן, קומה 4, דירה 8', 'a field changed after it');
 });
 
+// 31.12.2026, found before the release: "ויצמן 5, חולון" written after ביאליק 20 went out to its floor 3 and flat 8.
+test('one provider: a floor and a flat filled in for one address are asked again for the next one he writes', async () => {
+  const field = (rig, label) => rig.all().find((e) => e.type === 'TextInput' && e.props.accessibilityLabel === label);
+  const fill = async (rig, label, x) => { field(rig, label).props.onChangeText(x); rig.draw(); await rig.settle(); };
+  const write = async (rig, line) => {
+    for (let n = 0; n <= line.length; n++) await rig.pick('AddressAutocomplete', 'onChange', line.slice(0, n));
+    rig.all().find((e) => e.type === 'AddressAutocomplete').props.onBlur(); rig.draw(); await rig.settle();
+  };
+  for (const first of [['ביאליק 20, רמת גן', '3', '8'], ['ביאליק 20, רמת גן, קומה 3, דירה 8']]) {
+    for (const docs of [client(), client({}, [])]) {
+      const rig = await opened('BookingModal', docs);
+      if (docs[priv('c1')].savedAddresses?.length) await rig.press('הרצל 5, חיפה, קומה 2, דירה 7');
+      await write(rig, first[0]);
+      if (first[1]) { await fill(rig, he.floorLabel, first[1]); await fill(rig, he.aptLabel, first[2]); }
+      assert.deepEqual(rig.stands.address, ['ביאליק 20', 'רמת גן', '3', '8']);
+      for (const line of ['ביאליק 2, רמת גן', 'ביאליק 22, רמת גן']) await rig.pick('AddressAutocomplete', 'onChange', line);
+      assert.deepEqual(rig.stands.address, ['ביאליק 22', 'רמת גן', '3', '8'], 'its number put right');
+      for (const next of ['ויצמן 5, חולון', 'הרצל 5, חיפה']) {
+        await write(rig, next);
+        assert.deepEqual(rig.stands.address.slice(2), ['', ''], next);
+        await rig.press(he.confirmBtnText);
+        assert.deepEqual([rig.sent.length, rig.said.includes(he.fillFloorRequired)], [0, true], next);
+        await fill(rig, he.floorLabel, '3'); await fill(rig, he.aptLabel, '8');
+      }
+      rig.leave();
+    }
+  }
+});
+
 // 31.12.2026, seen on an Android phone: "ויצמן 5, חולון" over a saved floor 4 and flat 11 went out with them.
 test('one provider: another street over the saved address asks its floor and flat; a letter put right does not', async () => {
   const HOLON = at('s', 'סוקולוב 7', 'חולון', { floor: '4', apt: '11' });
