@@ -425,7 +425,7 @@ test('"take the job" on the board: asked on the approval window first, and one y
   };
   const taken = [['tab bookings', 'closed', ['calendar', 'confirmed', 'הרצל 5, חיפה']], true];
   assert.deepEqual(await yes('his'), taken);
-  for (const [why, says] of [['booked', 'overlapConfirmMsg'], ['blocked', 'alreadyBookedThenMsg'], ['unknown', 'overlapCheckFailed']]) assert.deepEqual(await yes(new HoursTakenError(why)), [[says], false]);
+  for (const [why, says] of [['booked', 'overlapConfirmMsg'], ['blocked', 'hoursBlockedMsg'], ['unknown', 'overlapCheckFailed']]) assert.deepEqual(await yes(new HoursTakenError(why)), [[says], false]);
   assert.match(src, /const sayNotSaved = [^\n]*\n    if \(err instanceof HoursTakenError\) \{ sayTaken\(err\); return; \}/);
   // Somebody was quicker: the window says so itself, and stays. No answer: it stays, to press again.
   assert.deepEqual(await yes('taken'), [['taken true'], false]);

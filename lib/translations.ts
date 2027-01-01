@@ -5754,6 +5754,20 @@ for (const L of Object.keys(ALREADY_BOOKED_THEN)) {
   (translations as any)[L].alreadyBookedThenMsg = ALREADY_BOOKED_THEN[L];
 }
 
+// Shown to a provider whose own block in the diary is in the way (2.1.2027).
+const HOURS_BLOCKED: Record<string, string> = {
+  he: 'השעות האלה חסומות אצלך ביומן. אפשר להסיר את החסימה ולנסות שוב.',
+  en: 'These hours are blocked in your diary. You can remove the block and try again.',
+  ru: 'Эти часы закрыты в вашем дневнике. Можно открыть их и попробовать снова.',
+  ar: 'هذه الساعات محجوبة في دفترك. يمكنك إزالة الحجب والمحاولة مجددًا.',
+  fr: 'Ces heures sont bloquées dans votre agenda. Vous pouvez les débloquer et réessayer.',
+  hi: 'ये घंटे आपकी डायरी में ब्लॉक हैं। आप ब्लॉक हटाकर फिर कोशिश कर सकते हैं।',
+  uk: 'Ці години закриті у вашому щоденнику. Можна відкрити їх і спробувати ще раз.',
+};
+for (const L of Object.keys(HOURS_BLOCKED)) {
+  (translations as any)[L].hoursBlockedMsg = HOURS_BLOCKED[L];
+}
+
 // Shown when a client already has a job or an urgent request during those hours:
 // any shared time is refused (lib/bookingSlot sameDayOverlap), not only the same
 // starting minute.
