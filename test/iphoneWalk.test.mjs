@@ -142,7 +142,8 @@ test('blocked and let in again: the map is a new one, and it goes to her place a
     ready(); rig.draw();
     assert.deepEqual(went, [[32.08, 34.78, width]], what);
     visitorMapFitted.current = true;                       // she moved it
-    mapRef.current = null; rig.set({ blocked: true });     // React empties the ref first
+    // React empties the ref first. Her profile, which says so, brings her place anew in the same render.
+    mapRef.current = null; rig.set({ blocked: true, ...(place.myCleanerCoords ? { myCleanerCoords: { ...place.myCleanerCoords } } : {}) });
     assert.equal(went.length, 1);
     rig.set({ blocked: false });
     assert.equal(went.length, 1, 'not before it is there');

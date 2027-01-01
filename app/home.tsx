@@ -9533,7 +9533,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // taken for the old one, ready and placed, and stayed from Cairo to Damascus (1.1.2027).
   useEffect(() => { if (blocked) { setMapReady(false); ownPlaceShown.current = false; visitorMapFitted.current = false; } }, [blocked]);
   useEffect(() => {
-    if (ownPlaceShown.current || !mapReady || !myCleanerCoords || myPlaceUnknown || userCoords || visitorMapFitted.current) return;
+    if (blocked || ownPlaceShown.current || !mapReady || !myCleanerCoords || myPlaceUnknown || userCoords || visitorMapFitted.current) return;
     ownPlaceShown.current = true;
     mapRef.current?.animateToRegion(
       { latitude: myCleanerCoords.lat, longitude: myCleanerCoords.lng, latitudeDelta: 0.5, longitudeDelta: 0.58 },
