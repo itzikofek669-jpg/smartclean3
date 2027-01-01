@@ -19,22 +19,22 @@ const sh = (amount: number) => ltr(`₪${Math.round((Number(amount) || 0) * 100)
 
 export interface SettleWords {
   // ── the banner
+  /** To a screen reader alone: the line itself went when the banner was made lower (1.1.2027). */
   title: string;
   booked: string; onway: string; active: string; over: string; finished: string;
   today: string; tomorrow: string; yesterday: string;
   hours: (n: number) => string;
   /** Whole minutes as they stand in "{m} ago" (1 минуту, 1 хвилину); less than one is one. */
   minutes: (n: number) => string;
-  leftBoth: string; leftPay: string; leftRate: string;
   pay: (amount: number) => string;
   payRest: (amount: number) => string;
   paid: string;
   rate: string;
+  /** The score in one piece (hard spaces, 1.1.2027): on two lines of a button its last digit stood alone. */
   rated: (stars: number) => string;
   payLater: string;
   rateLater: string;
-  more: (n: number) => string;
-  less: string;
+  /** On the booking's own card. */
   noShow: string; noShowAsk: string; noShowYes: string; back: string;
   /** What he marked, as the state of the job on both sides' cards and in the lists (lib/bookingAmount didNotHappen)… */
   didNotHappen: string;
@@ -109,7 +109,7 @@ export interface SettleWords {
   /** The line the client gets in the chat (and on WhatsApp). */
   askLine: (w: PayWay, amount: number) => string;
   askWhatsapp: string;
-  // ── …and a request of hers that still stands (lib/payWays askedNow): the client's banner and payment sheet
+  // ── …and a request of hers that still stands (lib/payWays askedNow): the client's payment sheet
   askedLine: (w: PayAsked['way'], amount: number) => string;
   /** The small link beside it: to all the ways. */
   askedOther: string;
@@ -140,16 +140,13 @@ const he: SettleWords = {
   today: 'היום', tomorrow: 'מחר', yesterday: 'אתמול',
   hours: (n) => (n === 1 ? 'שעה' : n === 2 ? 'שעתיים' : `${n} שעות`),
   minutes: (n) => (n < 2 ? 'דקה' : `${n} דקות`),
-  leftBoth: 'נשאר לשלם ולדרג', leftPay: 'נשאר לשלם', leftRate: 'נשאר לדרג',
   pay: (a) => (a > 0 ? `תשלום ${sh(a)}` : 'תשלום'),
   payRest: (a) => `השלמת תשלום ${sh(a)}`,
   paid: 'שולם',
   rate: 'דירוג',
-  rated: (s) => `דירגת ${s} מתוך 5`,
+  rated: (s) => `דירגת ${s}\u00a0מתוך\u00a05`,
   payLater: 'התשלום ייפתח כשהניקיון יתחיל.',
   rateLater: 'הדירוג ייפתח כשהניקיון יסתיים.',
-  more: (n) => (n === 1 ? 'ועוד ניקיון אחד' : `ועוד ${n} ניקיונות`),
-  less: 'להציג פחות',
   noShow: 'הניקיון לא התקיים?', noShowAsk: 'להסיר את הניקיון מהמסך? לא נבקש עליו תשלום או דירוג.', noShowYes: 'כן, לא התקיים', back: 'חזרה',
   didNotHappen: 'לא התקיים', noShowNote: (closed) => `הלקוח סימן שהניקיון לא התקיים, ולכן הוא לא נספר. ${closed ? 'אם הניקיון התקיים, אפשר לפנות לתמיכה.' : 'אם הניקיון התקיים, יש ללחוץ "סיים ניקיון". הוא ייספר עד שנבדוק.'}`,
   payTo: (n) => `תשלום אל ${nm(n)}`,
@@ -207,16 +204,13 @@ const en: SettleWords = {
   today: 'Today', tomorrow: 'Tomorrow', yesterday: 'Yesterday',
   hours: (n) => (n === 1 ? '1 hour' : `${n} hours`),
   minutes: (n) => (n < 2 ? '1 minute' : `${n} minutes`),
-  leftBoth: 'Left to do: pay and rate', leftPay: 'Left to do: pay', leftRate: 'Left to do: rate',
   pay: (a) => (a > 0 ? `Pay ${sh(a)}` : 'Pay'),
   payRest: (a) => `Pay the remaining ${sh(a)}`,
   paid: 'Paid',
   rate: 'Rate',
-  rated: (s) => `You rated ${s} out of 5`,
+  rated: (s) => `You rated ${s}\u00a0out\u00a0of\u00a05`,
   payLater: 'Payment opens when the cleaning starts.',
   rateLater: 'Rating opens when the cleaning ends.',
-  more: (n) => (n === 1 ? 'and 1 more cleaning' : `and ${n} more cleanings`),
-  less: 'Show less',
   noShow: 'Did it not take place?', noShowAsk: 'Remove this cleaning from the screen? We will not ask you to pay or rate it.', noShowYes: 'Yes, it did not take place', back: 'Back',
   didNotHappen: 'Did not take place', noShowNote: (closed) => `The client marked that this cleaning did not take place, so it is not counted. ${closed ? 'If it did take place, you can contact support.' : 'If it did take place, press "End Cleaning". It will count until we check.'}`,
   payTo: (n) => `Pay ${nm(n)}`,
@@ -274,16 +268,13 @@ const ru: SettleWords = {
   today: 'Сегодня', tomorrow: 'Завтра', yesterday: 'Вчера',
   hours: (n) => `${n} ${slavic(n, 'час', 'часа', 'часов')}`,
   minutes: (n) => (n < 1 ? '1 минуту' : `${n} ${slavic(n, 'минуту', 'минуты', 'минут')}`),
-  leftBoth: 'Осталось оплатить и оценить', leftPay: 'Осталось оплатить', leftRate: 'Осталось оценить',
   pay: (a) => (a > 0 ? `Оплатить ${sh(a)}` : 'Оплатить'),
   payRest: (a) => `Доплатить ${sh(a)}`,
   paid: 'Оплачено',
   rate: 'Оценить',
-  rated: (s) => `Ваша оценка: ${s} из 5`,
+  rated: (s) => `Ваша оценка: ${s}\u00a0из\u00a05`,
   payLater: 'Оплата откроется, когда начнётся уборка.',
   rateLater: 'Оценка откроется, когда уборка закончится.',
-  more: (n) => `и ещё ${n} ${slavic(n, 'уборка', 'уборки', 'уборок')}`,
-  less: 'Свернуть',
   noShow: 'Уборка не состоялась?', noShowAsk: 'Убрать эту уборку с экрана? Мы не будем просить оплату и оценку.', noShowYes: 'Да, не состоялась', back: 'Назад',
   didNotHappen: 'Не состоялась', noShowNote: (closed) => `Клиент отметил, что уборка не состоялась, поэтому она не учитывается. ${closed ? 'Если уборка состоялась, можно обратиться в поддержку.' : 'Если уборка состоялась, нажмите «Закончить уборку». Она будет учитываться, пока мы не проверим.'}`,
   payTo: (n) => `Оплата: ${nm(n)}`,
@@ -341,16 +332,13 @@ const uk: SettleWords = {
   today: 'Сьогодні', tomorrow: 'Завтра', yesterday: 'Вчора',
   hours: (n) => `${n} ${slavic(n, 'година', 'години', 'годин')}`,
   minutes: (n) => (n < 1 ? '1 хвилину' : `${n} ${slavic(n, 'хвилину', 'хвилини', 'хвилин')}`),
-  leftBoth: 'Залишилося оплатити й оцінити', leftPay: 'Залишилося оплатити', leftRate: 'Залишилося оцінити',
   pay: (a) => (a > 0 ? `Оплатити ${sh(a)}` : 'Оплатити'),
   payRest: (a) => `Доплатити ${sh(a)}`,
   paid: 'Оплачено',
   rate: 'Оцінити',
-  rated: (s) => `Ваша оцінка: ${s} з 5`,
+  rated: (s) => `Ваша оцінка: ${s}\u00a0з\u00a05`,
   payLater: 'Оплата відкриється, коли почнеться прибирання.',
   rateLater: 'Оцінка відкриється, коли прибирання закінчиться.',
-  more: (n) => `і ще ${n} ${slavic(n, 'прибирання', 'прибирання', 'прибирань')}`,
-  less: 'Згорнути',
   noShow: 'Прибирання не відбулося?', noShowAsk: 'Прибрати його з екрана? Ми не проситимемо оплати й оцінки.', noShowYes: 'Так, не відбулося', back: 'Назад',
   didNotHappen: 'Не відбулося', noShowNote: (closed) => `Клієнт позначив, що прибирання не відбулося, тому воно не враховується. ${closed ? 'Якщо прибирання відбулося, можна звернутися до підтримки.' : 'Якщо прибирання відбулося, натисніть «Завершити прибирання». Воно враховуватиметься, доки ми не перевіримо.'}`,
   payTo: (n) => `Оплата: ${nm(n)}`,
@@ -408,16 +396,13 @@ const ar: SettleWords = {
   today: 'اليوم', tomorrow: 'غدًا', yesterday: 'أمس',
   hours: (n) => (n === 1 ? 'ساعة' : n === 2 ? 'ساعتان' : n > 10 && !half(n) ? `${n} ساعة` : `${n} ساعات`),
   minutes: (n) => (n < 2 ? 'دقيقة' : n === 2 ? 'دقيقتين' : n > 10 ? `${n} دقيقة` : `${n} دقائق`),
-  leftBoth: 'بقي الدفع والتقييم', leftPay: 'بقي الدفع', leftRate: 'بقي التقييم',
   pay: (a) => (a > 0 ? `الدفع ${sh(a)}` : 'الدفع'),
   payRest: (a) => `دفع المتبقي ${sh(a)}`,
   paid: 'تم الدفع',
   rate: 'التقييم',
-  rated: (s) => `تقييمك ${s} من 5`,
+  rated: (s) => `تقييمك ${s}\u00a0من\u00a05`,
   payLater: 'يُفتح الدفع عندما يبدأ التنظيف.',
   rateLater: 'يُفتح التقييم عندما ينتهي التنظيف.',
-  more: (n) => (n === 1 ? 'وتنظيف آخر' : n === 2 ? 'وتنظيفان آخران' : `وعمليات تنظيف أخرى: ${n}`),
-  less: 'عرض أقل',
   noShow: 'لم يتم التنظيف؟', noShowAsk: 'هل نزيل هذا التنظيف من الشاشة؟ لن نطلب دفعًا أو تقييمًا عنه.', noShowYes: 'نعم، لم يتم', back: 'رجوع',
   didNotHappen: 'لم يتم', noShowNote: (closed) => `أشار العميل إلى أن التنظيف لم يتم، لذلك لا يُحتسب. ${closed ? 'إذا تم التنظيف، يمكن التواصل مع الدعم.' : 'إذا تم التنظيف، اضغط "إنهاء التنظيف". سيُحتسب إلى أن نتحقق.'}`,
   payTo: (n) => `الدفع إلى ${nm(n)}`,
@@ -475,16 +460,13 @@ const fr: SettleWords = {
   today: 'Aujourd’hui', tomorrow: 'Demain', yesterday: 'Hier',
   hours: (n) => (n < 2 ? `${n} heure` : `${n} heures`),
   minutes: (n) => (n < 2 ? '1 minute' : `${n} minutes`),
-  leftBoth: 'Il reste à payer et à noter', leftPay: 'Il reste à payer', leftRate: 'Il reste à noter',
   pay: (a) => (a > 0 ? `Payer ${sh(a)}` : 'Payer'),
   payRest: (a) => `Payer le reste ${sh(a)}`,
   paid: 'Payé',
   rate: 'Noter',
-  rated: (s) => `Votre note : ${s} sur 5`,
+  rated: (s) => `Votre note\u00a0: ${s}\u00a0sur\u00a05`,
   payLater: 'Vous pourrez payer quand le ménage aura commencé.',
   rateLater: 'Vous pourrez noter quand le ménage sera terminé.',
-  more: (n) => (n === 1 ? 'et 1 autre ménage' : `et ${n} autres ménages`),
-  less: 'Afficher moins',
   noShow: 'Le ménage n’a pas eu lieu\u00a0?', noShowAsk: 'Retirer ce ménage de l’écran ? Nous ne demanderons ni paiement ni note.', noShowYes: 'Oui, il n’a pas eu lieu', back: 'Retour',
   didNotHappen: 'N’a pas eu lieu', noShowNote: (closed) => `Le client a indiqué que ce ménage n’a pas eu lieu ; il n’est donc pas compté. ${closed ? 'S’il a eu lieu, vous pouvez contacter le support.' : 'S’il a eu lieu, appuyez sur « Terminer le nettoyage ». Il sera compté jusqu’à notre vérification.'}`,
   payTo: (n) => `Payer ${nm(n)}`,
@@ -542,16 +524,13 @@ const hi: SettleWords = {
   today: 'आज', tomorrow: 'कल (आने वाला)', yesterday: 'कल (बीता)',
   hours: (n) => (n === 1 ? '1 घंटा' : `${n} घंटे`),
   minutes: (n) => (n < 2 ? '1 मिनट' : `${n} मिनट`),
-  leftBoth: 'भुगतान और रेटिंग बाकी है', leftPay: 'भुगतान बाकी है', leftRate: 'रेटिंग बाकी है',
   pay: (a) => (a > 0 ? `भुगतान ${sh(a)}` : 'भुगतान'),
   payRest: (a) => `बाकी भुगतान ${sh(a)}`,
   paid: 'भुगतान हुआ',
   rate: 'रेटिंग',
-  rated: (s) => `आपकी रेटिंग: 5 में से ${s}`,
+  rated: (s) => `आपकी रेटिंग: 5\u00a0में\u00a0से\u00a0${s}`,
   payLater: 'सफ़ाई शुरू होने पर भुगतान खुलेगा।',
   rateLater: 'सफ़ाई पूरी होने पर रेटिंग खुलेगी।',
-  more: (n) => (n === 1 ? 'और 1 सफ़ाई' : `और ${n} सफ़ाइयाँ`),
-  less: 'कम दिखाएँ',
   noShow: 'सफ़ाई नहीं हुई?', noShowAsk: 'क्या इसे स्क्रीन से हटा दें? हम इसके लिए भुगतान या रेटिंग नहीं माँगेंगे।', noShowYes: 'हाँ, नहीं हुई', back: 'वापस',
   didNotHappen: 'नहीं हुई', noShowNote: (closed) => `ग्राहक ने बताया कि यह सफ़ाई नहीं हुई, इसलिए यह गिनी नहीं जाती। ${closed ? 'अगर सफ़ाई हुई थी, तो सहायता से संपर्क कर सकते हैं।' : 'अगर सफ़ाई हुई थी, तो "सफाई समाप्त करें" दबाएँ। हमारी जाँच तक यह गिनी जाएगी।'}`,
   payTo: (n) => `${nm(n)} को भुगतान`,

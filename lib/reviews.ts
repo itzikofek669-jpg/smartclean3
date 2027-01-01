@@ -25,8 +25,8 @@ const putOff = new Map<string, Set<string>>();
 /**
  * The job the rating window opens on by itself now, or null (lib/jobBanner
  * ratePopupJob: the latest one over and not rated). One for each entry and not
- * a queue: with it, every other job waiting now is put off too — the banner
- * asks for those — so only a job that ends later is asked about again. Also
+ * a queue: with it, every other job waiting now is put off too — those are on
+ * their cards in the history — so only a job that ends later is asked about again. Also
  * called, for that alone, when the window is opened from the banner or a push.
  */
 export function takeRatingAsk<B extends BannerFields>(uid: string, bookings: readonly B[], now: Date): B | null {

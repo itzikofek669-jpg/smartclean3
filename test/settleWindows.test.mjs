@@ -242,22 +242,6 @@ test('"I paid" on it: the same question and the same save, with the way that was
   assert.equal(rig.log.marked[0], he.marked);
 });
 
-test('from the banner: on the question, or on all the ways', async () => {
-  const paid = await pay(asked(), { at: 'paid' });
-  assert.ok(paid.says(line) && paid.says(he.askPaid('bit', 240)));
-  assert.equal(paid.log.reads, 0);
-  paid.press(he.notYet);
-  assert.ok(paid.button(he.iPaid) && paid.button(he.askedOther), 'back on the request');
-  const ways = await pay(asked(), { at: 'ways' });
-  assert.ok(!ways.says(line));
-  assert.ok(ways.says(he.askedOnce('bit')));
-  for (const x of HER.ways) assert.ok(ways.button(he.way(x)), x);
-  assert.equal(ways.log.reads, 1);
-  // No request stands any more: as ever, and nothing is asked before anything was pressed.
-  const late = await pay(job(), { at: 'paid' });
-  assert.ok(late.button(he.way('bit')) && !late.says(he.askPaid('bit', 240)));
-});
-
 test('"another way": all of them, as ever, under a line that only one of the two is paid', async () => {
   const rig = await pay(asked());
   rig.press(he.askedOther);
@@ -281,7 +265,8 @@ test('a request that comes, or lapses, while the sheet is open', async () => {
   assert.ok(rig.says(he.askedOnce('bit')) && rig.button(he.openApp('bit')) && rig.button(he.otherWays));
   assert.ok(!rig.says(line));
   // More time was approved: the request is of another amount, and all of it is paid as ever.
-  const late = await pay(asked(), { at: 'paid' });
+  const late = await pay(asked());
+  late.press(he.iPaid);
   late.set({ b: asked({ total: 320, hours: 4 }) });
   await late.answered();
   assert.ok(!late.says(line) && !late.says(he.askPaid('bit', 240)) && !late.says(he.askedOnce('bit')));

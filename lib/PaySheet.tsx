@@ -29,14 +29,9 @@ import { amountDue, amountText, askedNow, copyFor, detailsMissing, linkOf, openA
 import { CopyRow, payLook, PayHead, SAVE_WAIT_MS } from './settleParts';
 import { settleWords } from './settleWords';
 
-/** Where the sheet opens while a request of hers stands: on "did you pay?", or on all the ways. Without it, on the request. */
-export type PayAt = 'paid' | 'ways';
-
 export interface PaySheetProps {
   /** As it is now (lib/liveJob), not as it was at the press. */
   b: any;
-  /** As the line on the banner was pressed (lib/ClientJobBanner). */
-  at?: PayAt;
   onClose: () => void;
   /** Paid — marked here, or settled elsewhere meanwhile: the toast's words. The caller closes it. */
   onMarked: (msg: string) => void;
@@ -46,7 +41,7 @@ export interface PaySheetProps {
   onShow?: () => void;
 }
 
-export function PaySheet({ b, at, onClose, onMarked, onChat, visible, onShow }: PaySheetProps) {
+export function PaySheet({ b, onClose, onMarked, onChat, visible, onShow }: PaySheetProps) {
   const C = useAppColors();
   const { t, lang } = useLanguage();
   const w = settleWords(lang);
@@ -56,10 +51,7 @@ export function PaySheet({ b, at, onClose, onMarked, onChat, visible, onShow }: 
   const [picked, setPicked] = useState<PayWay | null>(null);
   // "Did you pay ₪240 with Bit?", as it was put (lib/payWays payQuestion): what is
   // saved is what it said, whatever the booking became since.
-  const [asking, setAsking] = useState<PayQuestion | null>(() => {
-    const now = at === 'paid' ? askedNow(b) : null;
-    return now && payQuestion(b, now.way);
-  });
+  const [asking, setAsking] = useState<PayQuestion | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [openFailed, setOpenFailed] = useState(false);
@@ -76,7 +68,7 @@ export function PaySheet({ b, at, onClose, onMarked, onChat, visible, onShow }: 
   const stands = askedNow(b);
   const [held, setHeld] = useState(stands);
   const asked = saving ? held : stands;
-  const [all, setAll] = useState(at === 'ways' || !asked);
+  const [all, setAll] = useState(!asked);
   // Paid or called off: the sheet goes (below), and her details are not asked for on its way out.
   if (!asked && !all && !payDone(b) && !jobGone(b)) setAll(true);
 

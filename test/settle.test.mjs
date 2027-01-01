@@ -181,24 +181,53 @@ test('pay opens when she sets out, or at the booked hour', () => {
   for (const status of ['pending', 'cancelled', 'expired']) assert.equal(pay.canPayNow(job({ status }), il('12:00')), false, status);
 });
 
-const one = (o, at) => ban.bannerJobs([job(o)], at)[0] ?? null;
+const one = (o, at) => ban.bannerJob([job(o)], at);
 test('the banner through a job’s life', () => {
-  const pick = (r) => r && [r.stage, r.waits, r.pay, r.rate];
-  assert.deepEqual(pick(one({}, il('09:00', '2028-01-02'))), ['booked', false, 'later', 'later']);
-  assert.deepEqual(pick(one({}, il('10:05'))), ['booked', false, 'now', 'later']);
-  assert.deepEqual(pick(one({ status: 'onway' }, il('09:40'))), ['onway', false, 'now', 'later']);
-  assert.deepEqual(pick(one({ status: 'active' }, il('11:00'))), ['active', false, 'now', 'later']);
-  assert.deepEqual(pick(one({ status: 'active' }, il('13:00'))), ['over', true, 'now', 'now']);
-  assert.deepEqual(pick(one({ status: 'done', finishedAt: il('12:00').toISOString() }, il('12:01'))), ['finished', true, 'now', 'now']);
-  assert.deepEqual(pick(one({ status: 'done', cleanerRating: 5 }, il('14:00'))), ['finished', true, 'now', 'done']);
-  assert.deepEqual(pick(one({ status: 'done', paymentStatus: 'paid' }, il('14:00'))), ['finished', true, 'done', 'now']);
+  const pick = (r) => r && [r.stage, r.pay, r.rate];
+  assert.deepEqual(pick(one({}, il('09:00', '2028-01-02'))), ['booked', 'later', 'later']);
+  assert.deepEqual(pick(one({}, il('10:05'))), ['booked', 'now', 'later']);
+  assert.deepEqual(pick(one({ status: 'onway' }, il('09:40'))), ['onway', 'now', 'later']);
+  assert.deepEqual(pick(one({ status: 'active' }, il('11:00'))), ['active', 'now', 'later']);
+  assert.deepEqual(pick(one({ status: 'active' }, il('13:00'))), ['over', 'now', 'now']);
+  assert.deepEqual(pick(one({ status: 'done', finishedAt: il('12:00').toISOString() }, il('12:01'))), ['finished', 'now', 'now']);
+  assert.deepEqual(pick(one({ status: 'done', cleanerRating: 5 }, il('14:00'))), ['finished', 'now', 'done']);
+  assert.deepEqual(pick(one({ status: 'done', paymentStatus: 'paid' }, il('14:00'))), ['finished', 'done', 'now']);
   assert.equal(one({ status: 'done', paymentStatus: 'paid', cleanerRating: 5 }, il('14:00')), null);
   assert.equal(one({ status: 'active', clientPaidAt: 'x', clientPaidAmount: 240, cleanerRating: 5 }, il('14:00')), null, 'both done, she never pressed "end"');
   for (const o of [{ status: 'pending' }, { status: 'cancelled' }, { clientNoShowAt: 'x' }, { cleanerName: '—' }, { cleanerId: '' }, { startTime: '' }]) assert.equal(one(o, il('14:00')), null, JSON.stringify(o));
   // An edit cancels the job it replaces, in one write. A live one with a mark on it is a
   // cleaning that takes place, and was on no screen (24.12.2026).
-  assert.deepEqual(pick(one({ replacedBy: 'b2' }, il('09:00', '2028-01-02'))), ['booked', false, 'later', 'later']);
+  assert.deepEqual(pick(one({ replacedBy: 'b2' }, il('09:00', '2028-01-02'))), ['booked', 'later', 'later']);
   assert.equal(one({ replacedBy: 'b2', status: 'cancelled' }, il('14:00')), null);
+});
+
+// Ofek, 1.1.2027: a cleaning of 27.12 was still on his home screen on 1.1.
+test('the banner goes at midnight of the day the job ended, paid and rated or not', () => {
+  const next = '2028-01-06';
+  const shown = (o, at) => one(o, at)?.stage ?? null;
+  const ends = (hhmm, day) => il(hhmm, day).toISOString();
+  for (const o of [{}, { status: 'active' }, { status: 'done' }, { status: 'done', finishedAt: ends('12:40') }, { status: 'done', finishedAt: ends('14:30'), cleanerRating: 5 }, { payAskedBy: 'c1', payAskedWith: 'bit', payAskedAt: ends('13:10'), payAskedAmount: 240 }]) {
+    assert.ok(shown(o, il('23:59')), JSON.stringify(o));
+    assert.equal(shown(o, il('00:00', next)), null, `at midnight: ${JSON.stringify(o)}`);
+    assert.equal(shown(o, il('12:00', '2028-01-10')), null, `five days later: ${JSON.stringify(o)}`);
+  }
+  // Begun yesterday and ended after midnight: of the day it ended.
+  const night = { startTime: '22:00' };
+  assert.deepEqual([shown(night, il('00:30', next)), shown(night, il('01:00', next)), shown(night, il('23:59', next)), shown(night, il('00:00', '2028-01-07'))], ['booked', 'over', 'over', null]);
+  assert.equal(ban.bannerDay(job(night), il('09:00', next)), 'yesterday', 'and it says so');
+  // Its work ran late, over midnight; closed early, before it.
+  const late = { startTime: '20:00', status: 'done', finishedAt: ends('00:20', next) };
+  assert.deepEqual([shown(late, il('00:20', next)), shown(late, il('23:59', next)), shown(late, il('00:00', '2028-01-07'))], ['finished', 'finished', null]);
+  const early = { ...night, status: 'done', finishedAt: ends('23:40') };
+  assert.deepEqual([shown(early, il('23:59')), shown(early, il('00:00', next))], ['finished', null]);
+  // Closed days later: it ended on its own day, and does not come back.
+  assert.equal(shown({ status: 'done', finishedAt: ends('09:00', '2028-01-10') }, il('09:01', '2028-01-10')), null);
+  // Closed days ahead, by a build of hers from before the lock: nothing ended yet; from its own end, as any.
+  const ahead = { status: 'done', finishedAt: ends('11:00', '2028-01-01') };
+  assert.deepEqual([shown(ahead, il('11:01', '2028-01-01')), shown(ahead, il('13:00')), shown(ahead, il('00:00', next))], [null, 'finished', null]);
+  // On the day the clock is moved on (24.3.2028), by the calendar and not by 24 hours.
+  const march = { bookingDate: '2028-03-23', startTime: '20:00', status: 'done', finishedAt: '2028-03-23T21:30:00.000Z' };
+  assert.deepEqual([shown(march, new Date('2028-03-23T21:59:00Z')), shown(march, new Date('2028-03-24T09:00:00Z'))], ['finished', null]);
 });
 
 // 24.12.2026: a request paid with Bit left "₪240" in the chat the moment it was sent,
@@ -236,27 +265,46 @@ test('old jobs never greet anyone; thirty days, then history only', () => {
   const release = Date.parse(`${ban.SETTLE_FROM}T00:00:00Z`);
   const now = new Date(release + 10 * 86400000);
   const dayBefore = new Date(release - 86400000).toISOString().slice(0, 10);
-  assert.equal(ban.bannerJobs([job({ status: 'done', bookingDate: dayBefore })], now).length, 0, 'before the release');
   assert.equal(ban.ratePopupJob([job({ status: 'done', bookingDate: dayBefore })], new Set(), now), null);
   assert.equal(ban.payOffered(job({ status: 'done', bookingDate: dayBefore }), now), false);
-  assert.equal(ban.bannerJobs([job({ status: 'done', bookingDate: ban.SETTLE_FROM })], now).length, 1);
   assert.equal(ban.ratePopupJob([job({ status: 'done', bookingDate: ban.SETTLE_FROM })], new Set(), now)?.id, 'b1');
-  assert.equal(one({ status: 'done' }, il('13:00', '2028-02-04'))?.stage, 'finished');
-  assert.equal(one({ status: 'done' }, il('13:01', '2028-02-04')), null);
+  assert.equal(ban.ratePopupJob([job({ status: 'done' })], new Set(), il('13:00', '2028-02-04'))?.id, 'b1');
+  assert.equal(ban.ratePopupJob([job({ status: 'done' })], new Set(), il('13:01', '2028-02-04')), null);
   assert.equal(ban.payOffered(job({ status: 'done' }), il('14:00', '2028-03-01')), true, 'its own card still takes the payment');
 });
 
-test('several jobs: now, then waiting (latest first), then booked (one per series)', () => {
-  const now = il('11:00');
+test('several jobs: the one going on, then the last that ended today, then the nearest booked', () => {
+  const now = il('15:00');
   const list = [
     job({ id: 'far', bookingDate: '2028-01-09' }),
     job({ id: 's2', bookingDate: '2028-01-14', seriesId: 'S' }),
     job({ id: 's1', bookingDate: '2028-01-07', seriesId: 'S' }),
-    job({ id: 'old', status: 'done', bookingDate: '2028-01-02' }),
     job({ id: 'yday', status: 'done', bookingDate: '2028-01-04' }),
-    job({ id: 'now', status: 'active' }),
+    job({ id: 'morning', status: 'done', startTime: '07:00', hours: 2 }),
+    job({ id: 'noon', status: 'done' }),
+    job({ id: 'now', status: 'active', startTime: '14:00' }),
   ];
-  assert.deepEqual(ban.bannerJobs(list, now).map((r) => r.b.id), ['now', 'yday', 'old', 's1', 'far']);
+  const order = [];
+  for (let left = list, j; (j = ban.bannerJob(left, now)); left = left.filter((b) => b.id !== j.b.id)) order.push(j.b.id);
+  // Yesterday's waits in the history alone; of a regular cleaning, its next visit.
+  assert.deepEqual(order, ['now', 'noon', 'morning', 's1', 'far', 's2']);
+  // Both done: at once the next one.
+  const paid = list.filter((b) => b.id !== 'now').map((b) => (['noon', 'morning'].includes(b.id) ? { ...b, paymentStatus: 'paid', cleanerRating: 5 } : b));
+  assert.equal(ban.bannerJob(paid, now).b.id, 's1');
+  assert.equal(ban.bannerJob([], now), null);
+  assert.equal(ban.bannerJob(null, now), null);
+});
+
+// Ofek, 1.1.2027: what he did not pay or rate that day stays on its card in the history.
+test('from the next day on both are on its own card: a day, five and 29 days later, closed by her or not, asked for or not', () => {
+  const asks = { payAskedBy: 'c1', payAskedWith: 'bit', payAskedAt: il('13:10').toISOString(), payAskedAmount: 240 };
+  for (const day of ['2028-01-06', '2028-01-10', '2028-02-03']) for (const closed of [{ status: 'done', finishedAt: il('13:00').toISOString() }, { status: 'done' }, { status: 'confirmed' }, { status: 'onway' }, { status: 'active' }]) for (const asked of [{}, asks]) {
+    const b = job({ ...closed, ...asked });
+    const at = il('09:00', day), say = `${day} ${JSON.stringify(closed)} ${Object.keys(asked).length}`;
+    assert.equal(ban.bannerJob([b], at), null, say);
+    assert.deepEqual([ban.payOffered(b, at), slot.canRateNow(b, at)], [true, true], say);
+    assert.equal(!!pay.askedNow(b), !!asked.payAskedBy, say);
+  }
 });
 
 test('three hundred bookings on one clock: the hour in Israel is worked out once, and never kept for another instant', () => {
@@ -265,7 +313,7 @@ test('three hundred bookings on one clock: the hour in Israel is worked out once
   let built = 0;
   Intl.DateTimeFormat = new Proxy(Real, { construct(target, args) { built++; return new target(...args); } });
   try {
-    ban.bannerJobs(list, il('14:07'));
+    ban.bannerJob(list, il('14:07'));
     ban.ratePopupJob(list, new Set(), il('14:07'));
   } finally {
     Intl.DateTimeFormat = Real;
@@ -276,14 +324,49 @@ test('three hundred bookings on one clock: the hour in Israel is worked out once
   assert.equal(slot.minutesPastStart(job(), il('10:01')), 1);
 });
 
-test('"did it not take place?" only where nobody pressed anything', () => {
-  assert.equal(one({}, il('13:00')).mayBeNoShow, true);
-  assert.equal(one({ status: 'done' }, il('13:00')).mayBeNoShow, true, 'closed by the client’s own phone');
-  assert.equal(one({}, il('12:00')).mayBeNoShow, false);
-  assert.equal(one({ status: 'active', startedAt: il('10:00').toISOString() }, il('13:00')).mayBeNoShow, false);
-  assert.equal(one({ status: 'done', finishedAt: il('12:00').toISOString() }, il('13:00')).mayBeNoShow, false);
+test('"did it not take place?" on its card: only where nobody pressed anything, and for thirty days', () => {
+  const may = (o, at) => ban.mayBeNoShow(job(o), at);
+  assert.equal(may({}, il('13:00')), true);
+  assert.equal(may({ status: 'done' }, il('13:00')), true, 'closed by the client’s own phone');
+  assert.equal(may({}, il('12:00')), false);
+  assert.equal(may({ status: 'active', startedAt: il('10:00').toISOString() }, il('13:00')), false);
+  assert.equal(may({ status: 'done', finishedAt: il('12:00').toISOString() }, il('13:00')), false);
+  for (const o of [{ cleanerRating: 4 }, { paymentStatus: 'paid' }, { clientPaidAt: 'x', clientPaidAmount: 240 }, { clientNoShowAt: 'x' }, { cleanerName: '—' }, { cleanerId: '' }, { status: 'pending' }, { status: 'cancelled' }, { status: 'expired' }]) assert.equal(may(o, il('14:00')), false, JSON.stringify(o));
+  assert.deepEqual([may({}, il('09:00', '2028-01-06')), may({}, il('13:00', '2028-02-04')), may({}, il('13:01', '2028-02-04'))], [true, true, false]);
 });
 
+test('one that went on past midnight is of the day its work ended: it does not go, to come back with her "finished"', () => {
+  const next = '2028-01-06';
+  const at = (hhmm) => il(hhmm, next).toISOString();
+  const hour = (d) => `${d.toLocaleDateString('en-GB', { day: '2-digit', timeZone: 'Asia/Jerusalem' })} ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })}`;
+  // Booked 20:00 to 23:00. What is on the banner, minute by minute, until the day after.
+  const walk = (start, ...news) => {
+    const seen = [];
+    for (let t = il('19:00').getTime(); t <= il('12:00', '2028-01-07').getTime(); t += 60000) {
+      const now = new Date(t);
+      const b = Object.assign({ startTime: '20:00' }, start, ...news.filter(([from]) => il(...from) <= now).map(([, o]) => o));
+      const stage = one(b, now)?.stage ?? '-';
+      if (stage !== seen.at(-1)?.[1]) seen.push([hour(now), stage]);
+    }
+    return seen.map((x) => x.join(' ')).slice(1);
+  };
+  const late = [['22:30'], { status: 'active', startedAt: il('22:30').toISOString() }];
+  const onTime = [['20:00'], { status: 'active', startedAt: il('20:00').toISOString() }];
+  const byItself = [['02:00', next], { status: 'done', autoClosed: true }]; // the client's phone (closesByItself)
+  // Begun late: until 01:30. Closed by her, by the phone, or by nobody.
+  for (const end of [[['01:40', next], { status: 'done', finishedAt: at('01:40') }], byItself, [['02:20', next], { status: 'done', finishedAt: at('02:20') }]]) {
+    const shut = `06 ${end[0][0]} finished`;
+    assert.deepEqual(walk({}, late, end), ['05 22:30 active', '06 01:30 over', shut, '07 00:00 -'], shut);
+  }
+  assert.deepEqual(walk({}, late), ['05 22:30 active', '06 01:30 over', '07 00:00 -']);
+  // More time, asked for and never answered: it waits for three hours after the end.
+  const more = [['22:50'], { extRequest: { hours: 1 } }];
+  assert.deepEqual(walk({}, onTime, more), ['05 20:00 active', '06 02:00 over', '07 00:00 -']);
+  assert.deepEqual(walk({}, onTime, more, byItself), ['05 20:00 active', '06 02:00 finished', '07 00:00 -']);
+  // On time, or "started" pressed on it the next morning: over at 23:00, and gone at midnight.
+  assert.deepEqual(walk({}, onTime), ['05 20:00 active', '05 23:00 over', '06 00:00 -']);
+  assert.deepEqual(walk({}, [['09:00', next], { status: 'active', startedAt: at('09:00') }]), ['05 23:00 over', '06 00:00 -']);
+});
 test('the popup: the latest one over, once put off not again, never one rated in the banner', () => {
   const now = il('17:00');
   const a = job({ id: 'a', status: 'done', bookingDate: '2028-01-03' });
@@ -355,6 +438,7 @@ test('words: seven languages, the same keys, nothing empty, no leftover braces',
       assert.ok(v.trim().length > 0, `${lang} ${k}`);
       assert.doesNotMatch(v, /undefined|NaN|\{|\}|\$\{/, `${lang} ${k}`);
       assert.doesNotMatch(v, /« | »/, `${lang} ${k}: a mark could stand alone at the end of a line`);
+      if (k === 'rated(4)') assert.deepEqual([v.split(' ').filter((x) => /\d/.test(x)).length, v.includes(' :')], [1, false], `${lang}: a digit, or the colon, could stand alone on a line of the button`);
       // Hebrew quoted in a left-to-right line, with "QR" in it: whole, or its two halves change places.
       if (lang !== 'he' && /קוד ה-QR/.test(v)) assert.match(v, /\u2068[^\u2069]*קוד ה-QR הקבוע שלי לקבלת כסף[^\u2069]*\u2069/, `${lang} ${k}`);
       if (lang !== 'he') assert.doesNotMatch(v.replace(/עוד|\u2068בקשה\u2069|קוד ה-QR הקבוע שלי לקבלת כסף/g, ''), /[\u0590-\u05FF]/, `Hebrew left in ${lang} ${k}`);
@@ -370,6 +454,12 @@ test('words: seven languages, the same keys, nothing empty, no leftover braces',
     uk: ['1 хвилину', '1 хвилину', '2 хвилини', '5 хвилин', '11 хвилин', '21 хвилину'],
   };
   for (const [lang, said] of Object.entries(ago)) assert.deepEqual([0, 1, 2, 5, 11, 21].map((n) => words.settleWords(lang).minutes(n)), said, lang);
+  // One, two and more: every card that says how long goes by these (24.12.2026).
+  const lengths = {
+    he: ['שעה', 'שעתיים', '3 שעות'], en: ['1 hour', '2 hours', '3 hours'], ru: ['1 час', '2 часа', '3 часа', '5 часов'], uk: ['1 година', '2 години', '3 години', '5 годин'],
+    ar: ['ساعة', 'ساعتان', '3 ساعات', '5 ساعات', '11 ساعة'], fr: ['1 heure', '2 heures', '3 heures'], hi: ['1 घंटा', '2 घंटे', '3 घंटे'],
+  };
+  for (const [lang, said] of Object.entries(lengths)) said.forEach((x, i) => assert.equal(words.settleWords(lang).hours([1, 2, 3, 5, 11][i]).replace(/\u00a0/g, ' '), x, lang));
   // What was copied, and what to do in the app, are said apart: the second stays when the first is no longer true.
   for (const lang of words.SETTLE_LANGS) {
     const w = words.settleWords(lang);

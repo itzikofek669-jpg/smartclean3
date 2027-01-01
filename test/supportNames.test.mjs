@@ -146,7 +146,8 @@ test('what is promised: she is seen while "not available", and nobody here holds
   assert.match(bot('לבטל הזמנה', 'cleaner'), /מחזירים לו את מלוא הסכום/);
   const late = bot('נותן השירות לא הגיע', 'client');
   for (const label of ['chatBtn', 'cancelBookingBtn', 'whenTitle', 'whenUrgentRow', 'reportBtn']) assert.ok(late.includes(`"${words.he[label]}"`), `${label}: ${late}`);
-  assert.ok(late.includes(`"${settleWords('he').noShow}"`), late);
+  // On the booking's own card since 1.1.2027, where he already is, and not on the home screen.
+  assert.ok(late.includes(`לוחצים שם "${settleWords('he').noShow}"`), late);
   // First the other side; theft, violence and danger need not wait for that.
   assert.match(bot('תלונה', 'client'), /קודם כותבים לצד השני[^]*אינה צד להזמנה[^]*"דיווח" בתפריט[^]*משטרה: 100/);
   // The price is the provider's in a direct booking, and the client's on the board.

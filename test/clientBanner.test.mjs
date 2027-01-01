@@ -641,7 +641,7 @@ test('the banner, the sheet and the rating window say the same words as on the w
   // phone's own: Bit, or PayBox, did not open — a browser never says so.
   const siteOnly = new Set(['onPhoneOnly', 'scan', 'copyFailed']);
   const appOnly = new Set(['openFailed']);
-  for (const [app, web] of [['lib/ClientJobBanner.tsx', 'JobBanner'], ['lib/PaySheet.tsx', 'PaySheet'], ['lib/PayAsked.tsx', 'PayAsked'], ['lib/AskPaySheet.tsx', 'AskPaySheet'], ['lib/RateWindow.tsx', 'RateWindow']]) {
+  for (const [app, web] of [['lib/ClientJobBanner.tsx', 'JobBanner'], ['lib/NoShowAsk.tsx', 'NoShowAsk'], ['lib/PaySheet.tsx', 'PaySheet'], ['lib/PayAsked.tsx', 'PayAsked'], ['lib/AskPaySheet.tsx', 'AskPaySheet'], ['lib/RateWindow.tsx', 'RateWindow']]) {
     const site = words(fs.readFileSync(path.join(SITE, `src/components/${web}.tsx`), 'utf8')).filter((x) => !siteOnly.has(x));
     assert.deepEqual(words(read(app)).filter((x) => !appOnly.has(x)), site, web);
   }
@@ -650,17 +650,16 @@ test('the banner, the sheet and the rating window say the same words as on the w
 test('…and in the same colours and sizes', crossRepo, () => {
   const css = fs.readFileSync(path.join(SITE, 'src/styles/settle.css'), 'utf8');
   const banner = read('lib/ClientJobBanner.tsx');
-  for (const c of ['#E6F1FB', '#185FA5', '#0C447C', '#FFF8E6', '#F59E0B', '#042C53', '#E2E8F0', '#475569', '#D1FAE5', '#065F46']) {
+  for (const c of ['#E6F1FB', '#185FA5', '#0C447C', '#E2E8F0', '#475569', '#D1FAE5', '#065F46']) {
     assert.ok(css.includes(c) && banner.includes(c), c);
   }
-  assert.match(css, /\.jb-when \{ font-size: 19px; font-weight: 900; \}/);
-  assert.match(banner, /when: +\{ fontSize: 19, fontWeight: '900'/);
-  // "Did it not take place?" and "and 2 more" are one row in every language: long, each goes on to a second line of its own (1.1.2027).
-  const foot = banner.match(/\n  foot: +\{[^}]*\}/)[0];
-  assert.ok(foot.includes("'row-reverse'") && !foot.includes('flexWrap'), foot);
-  assert.equal(banner.match(/hitSlop=\{\{ top: [68], bottom: 10, left: 10, right: 10 \}\} style=\{\{ flexShrink: 1 \}\}/g)?.length, 2);
-  assert.match(css, /\.jb-foot \{[^}]*\}/);
-  assert.ok(!css.match(/\.jb-foot \{[^}]*\}/)[0].includes('wrap'));
+  // One colour in every state (Ofek, 1.1.2027): the amber of a job that waits is gone.
+  const rules = css.match(/\.(?:job-banner|jb-)[^}]*\}/g).join('\n');
+  for (const c of ['#FFF8E6', '#F59E0B']) assert.ok(!rules.includes(c) && !banner.includes(c), c);
+  for (const [web, app] of [[/\.jb-when \{ font-size: 17px; font-weight: 900;/, /when: +\{[^}]*fontSize: 17, fontWeight: '900'/], [/\.jb-what \{[^}]*font-size: 13\.5px; font-weight: 600;/, /what: +\{[^}]*fontSize: 13\.5, fontWeight: '600'/], [/\.jb-btn \{[^}]*min-height: 36px;/, /step: +\{[^}]*minHeight: 36,/]]) {
+    assert.match(css, web);
+    assert.match(banner, app);
+  }
 });
 
 test('a line made only of isolated names carries the screen\'s own side', () => {
