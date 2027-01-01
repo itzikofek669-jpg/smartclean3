@@ -58,7 +58,7 @@ function BannerCard({ job, now, lang, onPay, onRate, onOpen }: Omit<JobBannerPro
   // The town only: the street is behind "details".
   const city = String(b.addrCity || '');
   const town = lang === 'he' ? city : cityNamesFor(lang)[city] || city;
-  const what = [String(b.cleanerName || ''), service, town].filter(Boolean).map((x) => `\u2068${x}\u2069`).join(' · ');
+  const what = [service, town].filter(Boolean).map((x) => `\u2068${x}\u2069`).join(' · ');
   const due = amountDue(b);
   const hint = asked === 'pay' && pay === 'later' ? w.payLater : asked === 'rate' && rate === 'later' ? w.rateLater : '';
 
@@ -84,8 +84,16 @@ function BannerCard({ job, now, lang, onPay, onRate, onOpen }: Omit<JobBannerPro
         <T accessibilityLabel={`${w.title}: ${when}`} style={[bs.when, { color: text }]}>{side}{when}</T>
         <View style={bs.pill}><T style={bs.pillText}>{w[stage]}</T></View>
       </View>
-      <View style={bs.line}>
-        <T style={[bs.what, { color: text }]} numberOfLines={1}>{side}{what}</T>
+      <View style={[bs.line, { columnGap: 5 }]}>
+        {/* The name runs in its own direction: one too long for the card loses its end. In the
+            line's, a Hebrew name on an English screen lost its first letters (1.1.2027). */}
+        {!!b.cleanerName && (
+          <View style={bs.who}>
+            <T style={[bs.what, { color: text }]} numberOfLines={1}>{String(b.cleanerName)}</T>
+            {!!what && <T accessible={false} importantForAccessibility="no" style={[bs.what, { flexShrink: 0, color: text }]}>·</T>}
+          </View>
+        )}
+        {!!what && <T style={[bs.what, { flexGrow: 1, color: text }]}>{side}{what}</T>}
         <TouchableOpacity accessibilityRole="button" onPress={open} style={{ flexShrink: 0 }}>
           <T style={[bs.link, { fontSize: 12.5 }]}>{(t as any).nextJobOpen}</T>
         </TouchableOpacity>
@@ -123,7 +131,10 @@ export const bs = StyleSheet.create({
   pill:      { flexShrink: 0, backgroundColor: '#185FA5', borderRadius: 7, paddingHorizontal: 8, paddingVertical: 2 },
   pillText:  { color: '#fff', fontSize: 11, fontWeight: '900' },
   when:      { flexShrink: 1, fontSize: 17, fontWeight: '900', textAlign: 'right' },
-  what:      { flexGrow: 1, flexShrink: 1, flexBasis: 120, fontSize: 13.5, fontWeight: '600', textAlign: 'right' },
+  // Each in its own width, so that a word is not cut for the next one's sake; only a name
+  // longer than the card ends in "…".
+  who:       { flexDirection: 'row-reverse', flexShrink: 1, columnGap: 5 },
+  what:      { flexShrink: 1, fontSize: 13.5, fontWeight: '600', textAlign: 'right' },
   // 36 to the eye and 44 to the finger: its hitSlop is inside this row's own edges.
   steps:     { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8, marginTop: 1, paddingVertical: 4 },
   step:      { flexGrow: 1, flexShrink: 1, flexBasis: 0, minHeight: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, paddingVertical: 1 },

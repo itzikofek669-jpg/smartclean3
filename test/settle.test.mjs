@@ -335,6 +335,38 @@ test('"did it not take place?" on its card: only where nobody pressed anything, 
   assert.deepEqual([may({}, il('09:00', '2028-01-06')), may({}, il('13:00', '2028-02-04')), may({}, il('13:01', '2028-02-04'))], [true, true, false]);
 });
 
+test('one that went on past midnight is of the day its work ended: it does not go, to come back with her "finished"', () => {
+  const next = '2028-01-06';
+  const at = (hhmm) => il(hhmm, next).toISOString();
+  const hour = (d) => `${d.toLocaleDateString('en-GB', { day: '2-digit', timeZone: 'Asia/Jerusalem' })} ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })}`;
+  // Booked 20:00 to 23:00. What is on the banner, minute by minute, until the day after.
+  const walk = (start, ...news) => {
+    const seen = [];
+    for (let t = il('19:00').getTime(); t <= il('12:00', '2028-01-07').getTime(); t += 60000) {
+      const now = new Date(t);
+      const b = Object.assign({ startTime: '20:00' }, start, ...news.filter(([from]) => il(...from) <= now).map(([, o]) => o));
+      const stage = one(b, now)?.stage ?? '-';
+      if (stage !== seen.at(-1)?.[1]) seen.push([hour(now), stage]);
+    }
+    return seen.map((x) => x.join(' ')).slice(1);
+  };
+  const late = [['22:30'], { status: 'active', startedAt: il('22:30').toISOString() }];
+  const onTime = [['20:00'], { status: 'active', startedAt: il('20:00').toISOString() }];
+  const byItself = [['02:00', next], { status: 'done', autoClosed: true }]; // the client's phone (closesByItself)
+  // Begun late: until 01:30. Closed by her, by the phone, or by nobody.
+  for (const end of [[['01:40', next], { status: 'done', finishedAt: at('01:40') }], byItself, [['02:20', next], { status: 'done', finishedAt: at('02:20') }]]) {
+    const shut = `06 ${end[0][0]} finished`;
+    assert.deepEqual(walk({}, late, end), ['05 22:30 active', '06 01:30 over', shut, '07 00:00 -'], shut);
+  }
+  assert.deepEqual(walk({}, late), ['05 22:30 active', '06 01:30 over', '07 00:00 -']);
+  // More time, asked for and never answered: it waits for three hours after the end.
+  const more = [['22:50'], { extRequest: { hours: 1 } }];
+  assert.deepEqual(walk({}, onTime, more), ['05 20:00 active', '06 02:00 over', '07 00:00 -']);
+  assert.deepEqual(walk({}, onTime, more, byItself), ['05 20:00 active', '06 02:00 finished', '07 00:00 -']);
+  // On time, or "started" pressed on it the next morning: over at 23:00, and gone at midnight.
+  assert.deepEqual(walk({}, onTime), ['05 20:00 active', '05 23:00 over', '06 00:00 -']);
+  assert.deepEqual(walk({}, [['09:00', next], { status: 'active', startedAt: at('09:00') }]), ['05 23:00 over', '06 00:00 -']);
+});
 test('the popup: the latest one over, once put off not again, never one rated in the banner', () => {
   const now = il('17:00');
   const a = job({ id: 'a', status: 'done', bookingDate: '2028-01-03' });
@@ -406,6 +438,7 @@ test('words: seven languages, the same keys, nothing empty, no leftover braces',
       assert.ok(v.trim().length > 0, `${lang} ${k}`);
       assert.doesNotMatch(v, /undefined|NaN|\{|\}|\$\{/, `${lang} ${k}`);
       assert.doesNotMatch(v, /« | »/, `${lang} ${k}: a mark could stand alone at the end of a line`);
+      if (k === 'rated(4)') assert.deepEqual([v.split(' ').filter((x) => /\d/.test(x)).length, v.includes(' :')], [1, false], `${lang}: a digit, or the colon, could stand alone on a line of the button`);
       // Hebrew quoted in a left-to-right line, with "QR" in it: whole, or its two halves change places.
       if (lang !== 'he' && /קוד ה-QR/.test(v)) assert.match(v, /\u2068[^\u2069]*קוד ה-QR הקבוע שלי לקבלת כסף[^\u2069]*\u2069/, `${lang} ${k}`);
       if (lang !== 'he') assert.doesNotMatch(v.replace(/עוד|\u2068בקשה\u2069|קוד ה-QR הקבוע שלי לקבלת כסף/g, ''), /[\u0590-\u05FF]/, `Hebrew left in ${lang} ${k}`);
@@ -421,6 +454,12 @@ test('words: seven languages, the same keys, nothing empty, no leftover braces',
     uk: ['1 хвилину', '1 хвилину', '2 хвилини', '5 хвилин', '11 хвилин', '21 хвилину'],
   };
   for (const [lang, said] of Object.entries(ago)) assert.deepEqual([0, 1, 2, 5, 11, 21].map((n) => words.settleWords(lang).minutes(n)), said, lang);
+  // One, two and more: every card that says how long goes by these (24.12.2026).
+  const lengths = {
+    he: ['שעה', 'שעתיים', '3 שעות'], en: ['1 hour', '2 hours', '3 hours'], ru: ['1 час', '2 часа', '3 часа', '5 часов'], uk: ['1 година', '2 години', '3 години', '5 годин'],
+    ar: ['ساعة', 'ساعتان', '3 ساعات', '5 ساعات', '11 ساعة'], fr: ['1 heure', '2 heures', '3 heures'], hi: ['1 घंटा', '2 घंटे', '3 घंटे'],
+  };
+  for (const [lang, said] of Object.entries(lengths)) said.forEach((x, i) => assert.equal(words.settleWords(lang).hours([1, 2, 3, 5, 11][i]).replace(/\u00a0/g, ' '), x, lang));
   // What was copied, and what to do in the app, are said apart: the second stays when the first is no longer true.
   for (const lang of words.SETTLE_LANGS) {
     const w = words.settleWords(lang);

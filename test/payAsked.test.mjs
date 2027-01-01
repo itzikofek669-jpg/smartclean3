@@ -76,12 +76,16 @@ test('three rows in every state and language: when and the state, who and the wa
     const rig = banner(job({ serviceType: 'חלונות', addrCity: 'נתניה', finishedAt: undefined, ...over }), lang, { now: at });
     const side = lang === 'he' || lang === 'ar' ? '\u200F' : '\u200E';
     const says = rig.texts();
-    assert.equal(says.length, 6, `${lang} ${stage}: ${says.join(' | ')}`);
+    assert.equal(says.length, 8, `${lang} ${stage}: ${says.join(' | ')}`);
     assert.deepEqual([says[0].startsWith(`${side}${w.today} · `), says[1]], [true, w[stage]], `${lang} ${stage}`);
-    assert.deepEqual([says[2], says[3]], [`${side}${['דנה', 'חלונות', 'נתניה'].map((x) => `\u2068${x}\u2069`).join(' · ')}`, t.nextJobOpen]);
-    assert.deepEqual(says.slice(4), [w.pay(270), w.rate]);
-    // A long name ends in "…"; nothing else is cut.
-    assert.deepEqual(rig.all().filter((e) => e.type === 'T' && e.props.numberOfLines).map((e) => wordsOf(e)), [says[2]]);
+    // The name bare, with no mark of the line's side before it: in its own direction a long one
+    // ends in "…", and does not lose its first letters (1.1.2027). Nothing else is cut.
+    assert.deepEqual(says.slice(2, 6), ['דנה', '·', `${side}${['חלונות', 'נתניה'].map((x) => `\u2068${x}\u2069`).join(' · ')}`, t.nextJobOpen]);
+    assert.deepEqual(says.slice(6), [w.pay(270), w.rate]);
+    assert.deepEqual(rig.all().filter((e) => e.type === 'T' && e.props.numberOfLines).map((e) => [wordsOf(e), e.props.numberOfLines]), [['דנה', 1]]);
+    // Each in its own width on a row that wraps: what does not fit goes under, whole.
+    const row = rig.all().find((e) => e.type === 'View' && style(e).flexWrap === 'wrap' && [...elements(e)].some((x) => x.type === 'T' && wordsOf(x) === 'דנה'));
+    assert.deepEqual([...elements(row)].filter((e) => style(e).flexBasis !== undefined || style(e).width !== undefined), []);
     const card = rig.all().find((e) => e.type === 'Pressable');
     cards.add(`${style(card).backgroundColor} ${style(card).borderColor}`);
   }

@@ -30,6 +30,7 @@ export interface SettleWords {
   payRest: (amount: number) => string;
   paid: string;
   rate: string;
+  /** The score in one piece (hard spaces, 1.1.2027): on two lines of a button its last digit stood alone. */
   rated: (stars: number) => string;
   payLater: string;
   rateLater: string;
@@ -143,7 +144,7 @@ const he: SettleWords = {
   payRest: (a) => `השלמת תשלום ${sh(a)}`,
   paid: 'שולם',
   rate: 'דירוג',
-  rated: (s) => `דירגת ${s} מתוך 5`,
+  rated: (s) => `דירגת ${s}\u00a0מתוך\u00a05`,
   payLater: 'התשלום ייפתח כשהניקיון יתחיל.',
   rateLater: 'הדירוג ייפתח כשהניקיון יסתיים.',
   noShow: 'הניקיון לא התקיים?', noShowAsk: 'להסיר את הניקיון מהמסך? לא נבקש עליו תשלום או דירוג.', noShowYes: 'כן, לא התקיים', back: 'חזרה',
@@ -207,7 +208,7 @@ const en: SettleWords = {
   payRest: (a) => `Pay the remaining ${sh(a)}`,
   paid: 'Paid',
   rate: 'Rate',
-  rated: (s) => `You rated ${s} out of 5`,
+  rated: (s) => `You rated ${s}\u00a0out\u00a0of\u00a05`,
   payLater: 'Payment opens when the cleaning starts.',
   rateLater: 'Rating opens when the cleaning ends.',
   noShow: 'Did it not take place?', noShowAsk: 'Remove this cleaning from the screen? We will not ask you to pay or rate it.', noShowYes: 'Yes, it did not take place', back: 'Back',
@@ -271,7 +272,7 @@ const ru: SettleWords = {
   payRest: (a) => `Доплатить ${sh(a)}`,
   paid: 'Оплачено',
   rate: 'Оценить',
-  rated: (s) => `Ваша оценка: ${s} из 5`,
+  rated: (s) => `Ваша оценка: ${s}\u00a0из\u00a05`,
   payLater: 'Оплата откроется, когда начнётся уборка.',
   rateLater: 'Оценка откроется, когда уборка закончится.',
   noShow: 'Уборка не состоялась?', noShowAsk: 'Убрать эту уборку с экрана? Мы не будем просить оплату и оценку.', noShowYes: 'Да, не состоялась', back: 'Назад',
@@ -335,7 +336,7 @@ const uk: SettleWords = {
   payRest: (a) => `Доплатити ${sh(a)}`,
   paid: 'Оплачено',
   rate: 'Оцінити',
-  rated: (s) => `Ваша оцінка: ${s} з 5`,
+  rated: (s) => `Ваша оцінка: ${s}\u00a0з\u00a05`,
   payLater: 'Оплата відкриється, коли почнеться прибирання.',
   rateLater: 'Оцінка відкриється, коли прибирання закінчиться.',
   noShow: 'Прибирання не відбулося?', noShowAsk: 'Прибрати його з екрана? Ми не проситимемо оплати й оцінки.', noShowYes: 'Так, не відбулося', back: 'Назад',
@@ -399,7 +400,7 @@ const ar: SettleWords = {
   payRest: (a) => `دفع المتبقي ${sh(a)}`,
   paid: 'تم الدفع',
   rate: 'التقييم',
-  rated: (s) => `تقييمك ${s} من 5`,
+  rated: (s) => `تقييمك ${s}\u00a0من\u00a05`,
   payLater: 'يُفتح الدفع عندما يبدأ التنظيف.',
   rateLater: 'يُفتح التقييم عندما ينتهي التنظيف.',
   noShow: 'لم يتم التنظيف؟', noShowAsk: 'هل نزيل هذا التنظيف من الشاشة؟ لن نطلب دفعًا أو تقييمًا عنه.', noShowYes: 'نعم، لم يتم', back: 'رجوع',
@@ -463,7 +464,7 @@ const fr: SettleWords = {
   payRest: (a) => `Payer le reste ${sh(a)}`,
   paid: 'Payé',
   rate: 'Noter',
-  rated: (s) => `Votre note : ${s} sur 5`,
+  rated: (s) => `Votre note\u00a0: ${s}\u00a0sur\u00a05`,
   payLater: 'Vous pourrez payer quand le ménage aura commencé.',
   rateLater: 'Vous pourrez noter quand le ménage sera terminé.',
   noShow: 'Le ménage n’a pas eu lieu ?', noShowAsk: 'Retirer ce ménage de l’écran ? Nous ne demanderons ni paiement ni note.', noShowYes: 'Oui, il n’a pas eu lieu', back: 'Retour',
@@ -527,7 +528,7 @@ const hi: SettleWords = {
   payRest: (a) => `बाकी भुगतान ${sh(a)}`,
   paid: 'भुगतान हुआ',
   rate: 'रेटिंग',
-  rated: (s) => `आपकी रेटिंग: 5 में से ${s}`,
+  rated: (s) => `आपकी रेटिंग: 5\u00a0में\u00a0से\u00a0${s}`,
   payLater: 'सफ़ाई शुरू होने पर भुगतान खुलेगा।',
   rateLater: 'सफ़ाई पूरी होने पर रेटिंग खुलेगी।',
   noShow: 'सफ़ाई नहीं हुई?', noShowAsk: 'क्या इसे स्क्रीन से हटा दें? हम इसके लिए भुगतान या रेटिंग नहीं माँगेंगे।', noShowYes: 'हाँ, नहीं हुई', back: 'वापस',

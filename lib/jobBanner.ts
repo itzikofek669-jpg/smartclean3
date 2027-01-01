@@ -9,7 +9,7 @@
  */
 import { contactOpen } from './afterJob';
 import { didNotHappen } from './bookingAmount';
-import { canRateNow, daysFromToday, GONE_NAME, israelWall, jobOver, minutesPastEnd, minutesPastStart, stampEarly } from './bookingSlot';
+import { bookingHours, canRateNow, daysFromToday, GONE_NAME, israelWall, jobOver, minutesPastEnd, minutesPastStart, stampEarly } from './bookingSlot';
 import { amountDue, canPayNow, payDone, type PaidFields } from './payWays';
 
 /**
@@ -61,17 +61,32 @@ export function inSettleWindow(b: BannerFields | null | undefined, now: Date = n
 const LATE_END = 180;
 
 /**
- * Did this cleaning end today, on Israel's calendar? By its booked end, so that one
- * which began yesterday and ran past midnight is of today; or by her own "finished",
- * pressed before that end, or after it when the work ran late. One she closes days
- * later ended on its own day, and does not come back to the banner (1.1.2027).
+ * How many minutes past its booked end the work itself went on, as jobOver counts it: she
+ * began late, or asked for more time and was not answered. "In progress" until after
+ * midnight, such a job left the banner the moment it ended, as one of the day before, and
+ * came back for the whole day with her "finished" (1.1.2027).
+ */
+function ranOn(b: BannerFields, now: Date): number {
+  if (b.status !== 'active' && b.status !== 'done') return 0;
+  if (b.extRequest && typeof b.extRequest === 'object') return LATE_END;
+  const began = typeof b.startedAt === 'string' ? Date.parse(b.startedAt) : NaN;
+  // Begun when it was over already: "started" pressed the next day brings nothing back.
+  if (!(began <= now.getTime()) || (minutesPastEnd(b, new Date(began)) ?? LATE_END) >= LATE_END) return 0;
+  return Math.min(LATE_END, Math.max(0, minutesPastEnd(b, new Date(began + bookingHours(b) * 3600000)) ?? 0));
+}
+
+/**
+ * Did this cleaning end today, on Israel's calendar? By its end, booked or later (ranOn), so
+ * that one which began yesterday and ran past midnight is of today; or by her own
+ * "finished", pressed before that end, or after it when the work ran late. One she closes
+ * days later ended on its own day, and does not come back to the banner (1.1.2027).
  */
 function endedToday(b: BannerFields, now: Date): boolean {
   const today = israelWall(now);
   const past = minutesPastEnd(b, now);
   if (past === null || past > today.min + LATE_END || !jobOver(b, now)) return false;
   const closed = typeof b.finishedAt === 'string' && !stampEarly(b, b.finishedAt) ? Date.parse(b.finishedAt) : NaN;
-  return past - (now.getTime() - closed) / 60000 <= LATE_END ? israelWall(new Date(closed)).date === today.date : past <= today.min;
+  return past - (now.getTime() - closed) / 60000 <= LATE_END ? israelWall(new Date(closed)).date === today.date : past - ranOn(b, now) <= today.min;
 }
 
 /**
