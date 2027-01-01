@@ -11,11 +11,13 @@ import { compileTsx, h, loadLib, mount } from './drawn.mjs';
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const SCREENS = fs.readdirSync(new URL('../app', import.meta.url)).filter((f) => f.endsWith('.tsx')).map((f) => `app/${f}`);
 
-test('the room under the clock: the inset or the constant, the larger; on an iPhone the inset', () => {
+test('the room under the clock: the inset, or the constant where there is none; on an iPhone the inset', () => {
   const room = (OS, inset, constant) => loadLib('lib/topInset.ts', { 'react-native': { Platform: { OS }, StatusBar: { currentHeight: constant } } }).topInset({ top: inset });
   assert.equal(room('android', 24, 0), 24, 'woken by an alert: the constant is 0 for good');
   assert.equal(room('android', 0, 24), 24, 'the window does not go under the bar');
   assert.equal(room('android', 24, 24), 24, 'once, not twice');
+  assert.equal(room('android', 28, 70.5), 28, 'a tablet opened standing and turned: the constant is of the standing one for good (1.1.2027)');
+  assert.equal(room('android', 70.5, 28), 70.5, 'and opened lying');
   assert.equal(room('android', 0, undefined), 0);
   assert.equal(room('ios', 47, undefined), 47);
 });

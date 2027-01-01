@@ -96,7 +96,8 @@ function open(name, docs, props = {}, { paid = null, busy = [], offline, held = 
     async told() { it.tell(priv('c1')); return rig.settle(); },
     all: () => [...elements(tree)],
     async press(words) {
-      const b = rig.all().find((e) => e.props.onPress && wordsOf(e.props.children) === words);
+      // The chosen address stands twice, on its button and on the row under them (1.1.2027): the row is the one that opens the fields.
+      const those = rig.all().filter((e) => e.props.onPress && wordsOf(e.props.children) === words), b = those.find((e) => e.props.accessibilityHint) ?? those[0];
       assert.ok(b && !b.props.disabled, `"${words}" can be pressed`);
       b.props.onPress(); draw(); return rig.settle();
     },
@@ -525,10 +526,27 @@ test('one provider: another street over the saved address asks its floor and fla
   // The other saved one chosen, and written over in its turn.
   await rig.press(HOLON.address);
   assert.deepEqual(rig.stands.address, ['סוקולוב 7', 'חולון', '4', '11']);
+  await rig.press(HOLON.address);   // and its row, which opens the fields
   await rig.over('ויצמן 5, חולון');
   assert.deepEqual(rig.stands.address, ['ויצמן 5', 'חולון', '', '']);
   await rig.press(he.confirmBtnText);
   assert.deepEqual(rig.sent, []);
+  rig.leave();
+});
+
+// The website showed them from the start, the app only after a press on the row (1.1.2027).
+test('one provider: the saved addresses are in sight as the form opens, and one press chooses', async () => {
+  const PART = at('d', 'רקפת 27', 'חריש');
+  const rig = await opened('BookingModal', client({}, [HOME, MOTHER, PART]));
+  const shown = () => [HOME, MOTHER, PART].map((a) => rig.all().filter((e) => e.type === 'TouchableOpacity' && !e.props.accessibilityHint && wordsOf(e.props.children) === a.address).length);
+  assert.deepEqual([shown(), rig.stands.edit], [[1, 1, 1], false]);
+  await rig.press(MOTHER.address);
+  assert.deepEqual([rig.stands.address, rig.stands.edit, rig.stands.short], [['ביאליק 2', 'חולון', '1', '3'], false, false]);
+  // One that lacks its floor and flat opens the fields, as on the website; a whole one closes them.
+  await rig.press(PART.address);
+  assert.deepEqual([rig.stands.address, rig.stands.edit, rig.stands.short], [['רקפת 27', 'חריש', '', ''], true, true]);
+  await rig.press(HOME.address);
+  assert.deepEqual([rig.stands.address, rig.stands.edit, rig.stands.short], [['הרצל 5', 'חיפה', '2', '7'], false, false]);
   rig.leave();
 });
 

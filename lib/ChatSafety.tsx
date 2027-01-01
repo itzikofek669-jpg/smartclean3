@@ -57,7 +57,7 @@ function MoreSheet({ otherUid, name, onClose, onSaid }: { otherUid: string; name
   const asks = step === 'ask' || step === 'blockFailed' || (busy && !mine);
   const failed = step === 'blockFailed' ? t.chatBlockFailed : step === 'unblockFailed' ? t.chatUnblockFailed : '';
   const button = (label: string, onPress: () => void, look: 'red' | 'line' | 'plain') => (
-    <TouchableOpacity accessibilityRole="button" onPress={onPress} disabled={busy} style={{ ...BTN, backgroundColor: look === 'red' ? '#EF4444' : 'transparent', borderWidth: look === 'line' ? 1.5 : 0, borderColor: C.blueBorder }}>
+    <TouchableOpacity accessibilityRole="button" onPress={onPress} disabled={busy} style={{ ...BTN, backgroundColor: look === 'red' ? C.error : 'transparent', borderWidth: look === 'line' ? 1.5 : 0, borderColor: C.blueBorder }}>
       <T style={{ ...BTN_TEXT, textAlign: 'center', color: look === 'red' ? C.white : look === 'line' ? C.blue : C.textSub }}>{label}</T>
     </TouchableOpacity>
   );

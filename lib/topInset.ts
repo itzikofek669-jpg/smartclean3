@@ -9,7 +9,11 @@ import { Platform, StatusBar } from 'react-native';
  * the app lives, and the clock stood on "חזרה" (24.12.2026). The inset is measured
  * from the window itself; it is 0 where the window does not go under the bar, and
  * there the constant is right.
+ *
+ * Only there, and not the larger of the two: a tablet with a camera hole has a
+ * taller bar standing than lying, and one on which the app was opened standing kept
+ * that room above its header when it was turned, for as long as the app lived (1.1.2027).
  */
 export function topInset(insets: { top: number }): number {
-  return Platform.OS === 'android' ? Math.max(insets.top, StatusBar.currentHeight || 0) : insets.top;
+  return Platform.OS === 'android' ? insets.top || StatusBar.currentHeight || 0 : insets.top;
 }

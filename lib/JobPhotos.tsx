@@ -224,7 +224,7 @@ export function JobPhotosField({ photos, onChange, onBusy }: {
               const at = prev[i] === uri ? i : prev.indexOf(uri);
               return at < 0 ? prev : prev.filter((_, j) => j !== at);
             })}
-            style={{ position: 'absolute', top: -6, start: -6, minWidth: 22, paddingHorizontal: 5, height: 20, borderRadius: 10, backgroundColor: '#EF4444', alignItems: 'center', justifyContent: 'center' }}
+            style={{ position: 'absolute', top: -6, start: -6, minWidth: 22, paddingHorizontal: 5, height: 20, borderRadius: 10, backgroundColor: C.error, alignItems: 'center', justifyContent: 'center' }}
             accessibilityLabel={(t as any).removePhoto ?? 'הסר תמונה'}
           >
             <T style={{ color: '#fff', fontSize: 11, fontWeight: '800', textAlign: 'center' }}>{trNow('deleteBtn')}</T>

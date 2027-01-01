@@ -554,10 +554,10 @@ export default function DiaryScreen() {
                   {!short && <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                     <T style={{ flexShrink: 1, fontSize: 14, color: look.fg, fontWeight: '900', textAlign: 'right' }} numberOfLines={titleLines}>{title}</T>
                     {it.kind === 'app' && it.status === 'pending' && (
-                      <T style={{ fontSize: 11, color: '#fff', fontWeight: '800', backgroundColor: C.orange, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 2, overflow: 'hidden' }}>{tt.diaryToApprove ?? 'לאישור'} ›</T>
+                      <T style={{ fontSize: 11, color: '#fff', fontWeight: '800', backgroundColor: look.fg, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 2, overflow: 'hidden' }}>{tt.diaryToApprove ?? 'לאישור'} ›</T>
                     )}
                   </View>}
-                  {tall && !!sub && <T style={{ fontSize: 11, color: look.fg, opacity: 0.8, textAlign: 'right' }} numberOfLines={1}>{sub}</T>}
+                  {tall && !!sub && <T style={{ fontSize: 11, color: look.fg, textAlign: 'right' }} numberOfLines={1}>{sub}</T>}
                 </View>
               </TouchableOpacity>
             );
@@ -657,7 +657,7 @@ export default function DiaryScreen() {
             const isToday = d === today;
             return (
               <TouchableOpacity key={d} accessibilityRole="button" accessibilityLabel={dayAria(d)} onPress={() => { setSel(d); setView('day'); }}
-                style={{ flex: 1, alignItems: 'center', paddingVertical: 6, margin: 1, borderRadius: 10, backgroundColor: isToday ? C.blue : 'transparent', opacity: d < today ? 0.55 : 1 }}>
+                style={{ flex: 1, alignItems: 'center', paddingVertical: 6, margin: 1, borderRadius: 10, backgroundColor: isToday ? C.blue : 'transparent', opacity: d < today ? 0.7 : 1 }}>
                 <T style={{ fontSize: 14, fontWeight: isToday ? '900' : '700', color: isToday ? '#fff' : C.textDark }}>{Number(d.slice(8))}</T>
                 <View style={{ flexDirection: 'row', gap: 2, height: 6, marginTop: 3 }}>
                   {dots.map(c => <View key={c} style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: isToday ? '#fff' : c }} />)}

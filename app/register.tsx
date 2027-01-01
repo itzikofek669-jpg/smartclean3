@@ -77,7 +77,7 @@ function createS(c: AppColors) {
     field:           { marginBottom: 14 },
     input:           { backgroundColor: c.blueLight, borderRadius: 12, padding: 14, fontSize: 15, color: c.textDark, borderWidth: 1, borderColor: c.blueBorder, textAlign: 'center' },
     inputError:      { borderColor: '#EF4444', borderWidth: 1.5, backgroundColor: '#FEF2F2' },
-    sectionTitleError: { color: '#EF4444' },
+    sectionTitleError: { color: c.error },
     checkBoxError:   { borderColor: '#EF4444' },
     roleRow:         { flexDirection: 'row', gap: 12, marginBottom: 20 },
     roleBtn:         { flex: 1, backgroundColor: c.blueLight, borderRadius: 16, padding: 16, alignItems: 'center', borderWidth: 1.5, borderColor: c.blueBorder },
@@ -1074,7 +1074,7 @@ export default function RegisterScreen() {
                     <View style={s.photoPickerBadge}>
                     </View>
                   </TouchableOpacity>
-                  <T style={[s.photoPickerLabel, missPhoto && { color: '#EF4444' }]}>
+                  <T style={[s.photoPickerLabel, missPhoto && { color: C.error }]}>
                     {photoB64 ? t.photoAdded : t.photoRequiredMsg}
                   </T>
                 </View>
@@ -1223,7 +1223,7 @@ export default function RegisterScreen() {
                       active={payment.includes(p.key)} onPress={() => toggleItem(payment, setPayment, p.key)} />
                   ))}
                 </View>
-                <T style={{ fontSize: 14, color: '#EF4444', fontWeight: '800', textAlign: 'center', marginTop: -2, marginBottom: 16, lineHeight: 19 }}>{t.paymentDirectNote}</T>
+                <T style={{ fontSize: 14, color: C.error, fontWeight: '800', textAlign: 'center', marginTop: -2, marginBottom: 16, lineHeight: 19 }}>{t.paymentDirectNote}</T>
 
                 {/* ─── ימי ושעות עבודה ─── */}
                 <SectionTitle>{`${t.availTitle}`}</SectionTitle>

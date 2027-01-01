@@ -304,6 +304,7 @@ test('the provider\'s card: on a phone as it was, open and closed; one of three 
 
 // ── A window of the app's own ───────────────────────────────────────────────
 
+const quiet = { './realWindow': { tellWindow() {} } };
 const AREA = { useSafeAreaInsets: () => INSETS, SafeAreaView: 'SafeAreaViewCtx' };
 /** `screen`: of a tablet whose app has only a part of it; without it the window is the screen. */
 function appWindow(props, width, OS = 'ios', screen = null) {
@@ -311,7 +312,7 @@ function appWindow(props, width, OS = 'ios', screen = null) {
   const native = parts({ Platform: { OS }, useWindowDimensions: () => win, Dimensions: { get: (k) => (k === 'screen' && screen) || win }, Keyboard: { addListener() {} }, StatusBar: 'StatusBar' });
   const topOf = { modalTop: (i) => (OS === 'android' ? { paddingTop: i.top } : null) };
   const rig = mount((hooks) => loadLib('lib/AppWindow.tsx', {
-    react: { __esModule: true, default: {}, ...hooks, createContext: () => ({ Provider: 'Provider' }), useContext: () => 0 }, 'react-native': native, 'react-native-safe-area-context': AREA, './modalTop': topOf, './ownWindow': loadLib('lib/ownWindow.ts', { 'react-native': native }),
+    react: { __esModule: true, default: {}, ...hooks, createContext: () => ({ Provider: 'Provider' }), useContext: () => 0 }, 'react-native': native, 'react-native-safe-area-context': AREA, './modalTop': topOf, './ownWindow': loadLib('lib/ownWindow.ts', { 'react-native': native }), ...quiet,
   }).AppWindow, { visible: true, color: 'ground', onRequestClose() {}, children: h('Content', {}), over: h('Over', {}), ...props });
   const seen = () => {
     const all = rig.all();
@@ -366,7 +367,7 @@ test('every full window goes through it, and what the keyboard pushes is measure
     assert.doesNotMatch(src, /keyboardVerticalOffset=\{[^}]*insets/, f);
     assert.match(src, /<WindowKeys /, f);
   }
-  const keys = mount(() => loadLib('lib/AppWindow.tsx', { react: { __esModule: true, default: {}, createContext: () => ({ Provider: 'P' }), useContext: () => 59, useState: () => [] }, 'react-native': parts(), 'react-native-safe-area-context': AREA, './modalTop': {} }).WindowKeys, { behavior: 'padding', children: 'x' });
+  const keys = mount(() => loadLib('lib/AppWindow.tsx', { react: { __esModule: true, default: {}, createContext: () => ({ Provider: 'P' }), useContext: () => 59, useState: () => [] }, 'react-native': parts(), 'react-native-safe-area-context': AREA, './modalTop': {}, ...quiet }).WindowKeys, { behavior: 'padding', children: 'x' });
   assert.deepEqual(keys.all()[0].props, { behavior: 'padding', keyboardVerticalOffset: 59, children: 'x' });
 });
 
@@ -445,6 +446,53 @@ test('in half an iPad, narrow as it is, a window is a whole one, under the windo
   assert.equal(appWindow({}, 511, 'android', IPAD).now().style, 'pageSheet', 'Android as it was');
 });
 
+test('an iPad\'s app made smaller under an open chat: the chat hears of it and leaves the room of the window buttons (1.1.2027)', async () => {
+  const room = (width, height, OS = 'ios') => {
+    let win = { width, height, scale: 2, fontScale: 1 };
+    const sets = [];
+    const native = parts({
+      Platform: { OS }, AppState: { currentState: 'active' }, StatusBar: 'StatusBar', Keyboard: { addListener() {} }, useWindowDimensions: () => win,
+      Dimensions: { get: (k) => (k === 'screen' ? { width, height } : win), set: (d) => { sets.push(d.window.width); win = d.window; } },
+    });
+    const own = loadLib('lib/ownWindow.ts', { 'react-native': native });
+    let real;
+    // The root and the window over it, on one lib/realWindow, as in the app.
+    const root = mount((hooks) => { real = loadLib('lib/realWindow.ts', { react: hooks, 'react-native': native }); return () => h('Root', { onLayout: real.useRealWindow() }); }, {});
+    const chat = mount((hooks) => loadLib('lib/AppWindow.tsx', {
+      react: { __esModule: true, default: {}, ...hooks, createContext: () => ({ Provider: 'Provider' }), useContext: () => 0 }, 'react-native': native,
+      'react-native-safe-area-context': AREA, './modalTop': { modalTop: () => null }, './ownWindow': own, './realWindow': real,
+    }).AppWindow, { visible: true, color: 'ground', children: h('Content', {}) });
+    const e = (w, t) => ({ nativeEvent: { layout: { width: w, height: t } } });
+    root.all()[0].props.onLayout(e(width, height));
+    const probe = () => chat.all().find((x) => x.type === 'View' && x.props.onLayout);
+    return {
+      sets, chat, probe, shown() { chat.all().find((x) => x.type === 'Modal').props.onShow(); chat.draw(); },
+      laid(w, t) { probe().props.onLayout(e(w, t)); chat.draw(); root.draw(); }, heard(w, t) { win = { ...win, width: w, height: t }; root.draw(); chat.draw(); },
+      bar: () => chat.all().filter((x) => x.type === 'View' && x.props.style?.height === own.WINDOW_BAR).length, now: () => win,
+    };
+  };
+  const ipad = room(1032, 1376);
+  assert.equal(ipad.probe(), undefined, 'on its way up it is laid out at the size of the screen: not asked');
+  ipad.shown();
+  ipad.laid(1032, 1376);
+  assert.deepEqual([ipad.sets, ipad.bar()], [[], 0], 'the whole screen: as it was');
+  // React Native says nothing, or says it right; the root under the chat still has the old size.
+  ipad.laid(375, 1369);
+  assert.deepEqual([ipad.now().width, ipad.bar()], [375, 1], 'smaller: told, and the room is there');
+  await new Promise((r) => setTimeout(r, 450));
+  assert.equal(ipad.now().width, 375, 'the covered root does not undo it');
+  ipad.laid(1032, 1376);
+  assert.deepEqual([ipad.now().width, ipad.bar()], [1032, 0], 'and large again');
+  const said = room(1032, 1376);
+  said.shown(); said.laid(1032, 1376); said.heard(511, 1253); said.laid(511, 1253);
+  await new Promise((r) => setTimeout(r, 450));
+  assert.deepEqual([said.now().width, said.bar(), said.sets], [511, 1, []]);
+  // Closed and opened again: asked anew only when it stands.
+  ipad.chat.set({ visible: false }); ipad.chat.set({ visible: true });
+  assert.equal(ipad.probe(), undefined);
+  for (const [w, t, OS] of [[390, 844, 'ios'], [1280, 800, 'android']]) { const other = room(w, t, OS); other.shown(); assert.equal(other.probe(), undefined, `${OS} ${w}`); }
+});
+
 // ── Android tablets (31.12.2026) ─────────────────────────────────────────────
 
 test('on Android the edges of the screen are measured on the column, in the same views at every width', () => {
@@ -457,6 +505,20 @@ test('on Android the edges of the screen are measured on the column, in the same
 test('an urgent request ended under its form: the form is still the one he changed, and leaving it is asked', () => {
   // "edit" turned into "new" while it stood there, and what it was compared with was forgotten.
   assert.match(read('app/home.tsx'), /useLeaveAsk\(urgentFormUp \? 'open' : '', urgentForm\);/);
+});
+
+test('the hint of an empty field outlives a turn of an Android tablet in Hebrew: the field is laid out again (1.1.2027)', () => {
+  const field = (OS, rtl, [width, height]) => mount(() => loadLib('lib/DirTextInput.tsx', {
+    react: { __esModule: true, default: {}, forwardRef: (f) => (p) => f(p, null) }, './trNow': { isRtlNow: () => rtl },
+    'react-native': { Platform: { OS }, TextInput: 'RNTextInput', StyleSheet: { flatten: flat, hairlineWidth: 0.5 }, useWindowDimensions: () => ({ width, height }) },
+  }).default, { style: { padding: 12, textAlign: 'right' }, placeholder: 'x' }).all()[0].props;
+  const stands = [600, 960], lies = [960, 600];
+  assert.deepEqual(flat(field('android', true, stands).style), { padding: 12, textAlign: 'right' }, 'standing, and a phone: as it is written');
+  assert.deepEqual(flat(field('android', true, lies).style), { padding: 12, textAlign: 'right', top: 0.5 }, 'lying: one pixel lower, and so measured again');
+  assert.deepEqual(flat(field('ios', true, lies).style), { padding: 12, textAlign: 'right' });
+  assert.deepEqual([flat(field('android', false, lies).style), field('android', false, lies).textAlign], [{ padding: 12, textAlign: 'left' }, 'left'], 'from the left the hint never left');
+  // The one pixel moves the field from its own place only where nothing else says how far from the top it stands.
+  for (const f of FILES.filter((x) => x.endsWith('.tsx'))) for (const o of openings(f, 'TextInput')) assert.doesNotMatch(attr(o, 'style') ?? '', /\btop:|position: 'absolute'/, f);
 });
 
 test('no window goes by its height when the keyboard comes: turned with the keyboard up, it swung without end on Android', () => {

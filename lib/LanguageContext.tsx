@@ -379,7 +379,7 @@ const NORMAL_COLORS: AppColors = {
   white:      '#FFFFFF',
   grayBg:     '#F1F5F9',
   grayBorder: '#E2EAF3',
-  error:      '#EF4444',
+  error:      '#DC2626',   // words, and the ground under white ones, as on the website: #EF4444 was 3.8 on white (1.1.2027)
   bg:         '#FAF7F2',
   card:       '#FFFFFF',
   text:       '#042C53',

@@ -70,7 +70,7 @@ const styles = screenPart([
   cut(profile, 'function createS(c: AppColors) {', '\n}\n', 'the styles'),
   cut(read('lib/LanguageContext.tsx'), 'function rtlRows<', '\n}\n', 'the rows'),
   cut(profile, 'const s = rtlRows(createS(C)', ';\n', 'the rows that turn over'),
-].join('\n'), 's', { StyleSheet: { create: (x) => x }, ...buttons, C, isRTL: true, CHAT_FIELD_RADIUS: 20, CHAT_BTN: {} });
+].join('\n'), 's', { StyleSheet: { create: (x) => x }, ...buttons, C, TEXT, isRTL: true, CHAT_FIELD_RADIUS: 20, CHAT_BTN: {} });
 const DRAW = `${cut(profile, 'const cardActions = [', '\n    </TouchableOpacity>\n  );\n', 'the buttons')}\n${cut(profile, 'const renderBookingCard = (', '\n  };\n', 'the card')}`;
 
 const job = (over = {}) => ({

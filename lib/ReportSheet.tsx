@@ -81,7 +81,7 @@ export function ReportSheet({ about, onClose, onBlock }: { about: ReportAbout; o
                 />
                 {chat && <T style={{ fontSize: 12, color: C.textSub, lineHeight: 18 }}>{t.repChatNote}</T>}
                 {step === 'failed' && <T accessibilityLiveRegion="assertive" style={{ fontSize: 13, fontWeight: '700', color: '#B91C1C', textAlign: 'center' }}>{t.reportSendError}</T>}
-                <TouchableOpacity accessibilityRole="button" onPress={() => { void send(); }} disabled={!why || busy} style={{ ...BTN, marginTop: 4, backgroundColor: why ? '#EF4444' : '#94A3B8' }}>
+                <TouchableOpacity accessibilityRole="button" onPress={() => { void send(); }} disabled={!why || busy} style={{ ...BTN, marginTop: 4, backgroundColor: why ? C.error : '#94A3B8' }}>
                   <T style={{ ...BTN_TEXT, textAlign: 'center', color: C.white }}>{busy ? '...' : t.reportSubmit}</T>
                 </TouchableOpacity>
                 {button(t.cancel, close, 'plain')}

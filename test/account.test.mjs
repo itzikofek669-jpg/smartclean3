@@ -308,7 +308,7 @@ function endOfProfile(t, { reset = async () => {}, remove = async () => 'done' }
     `return (<>${cut(src, "            <TouchableOpacity\n              accessibilityRole=\"button\"\n              disabled={!!passMail}", '\n          </View>', 'the two links').replace(/\n {10}<\/View>$/, '')}</>); }`,
   ].join('\n');
   const rig = mount((hooks) => screenPart(body, 'End', {
-    ...hooks, Alert, SecureStore: store, router: {}, t: words, lang: 'ru', auth, sendResetMail, trNow: (k, v) => (v ? `${k} ${v.email}` : k), C: COLORS, BTN_SM: {}, T: 'T', TouchableOpacity: 'TouchableOpacity',
+    ...hooks, Alert, SecureStore: store, router: {}, t: words, lang: 'ru', auth, sendResetMail, trNow: (k, v) => (v ? `${k} ${v.email}` : k), C: COLORS, TEXT: {}, BTN_SM: {}, T: 'T', TouchableOpacity: 'TouchableOpacity',
     deleteMyAccount: remove, signOutOfDevice: async () => { out.push('out'); }, toFront: () => { out.push('front'); }, setTimeout: (f, ms) => { later.push([f, ms]); },
   }), {});
   const answer = (words) => { const b = alerts.at(-1)[2].find((x) => x.text === words); assert.ok(b, `"${words}" in ${JSON.stringify(alerts.at(-1))}`); b.onPress?.(); return rig.draw(); };

@@ -81,6 +81,7 @@ import {
 import { setActiveChat, getActiveChat } from '../lib/chatPresence';
 import { useHoldToRecord } from '../lib/useHoldToRecord';
 import { useLanguage, T, useAppColors, AppColors, rtlRows } from '../lib/LanguageContext';
+import { TEXT } from '../lib/textColors';
 import { bookingTabs, unansweredPast } from '../lib/bookingTabs';
 import { urgentForHer, type HerPlaces } from '../lib/urgentForHer';
 import { useTownsFound } from '../lib/useTownsFound';
@@ -254,8 +255,8 @@ function createS(c: AppColors) {
     avatarText:     { fontSize: 32, fontWeight: '900', color: c.white },
     cameraBtn:      { position: 'absolute', bottom: -4, end: -10, minWidth: 28, paddingHorizontal: 8, height: 26, borderRadius: 13, backgroundColor: c.blueDark, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: c.white },
     name:           { fontSize: 22, fontWeight: '900', color: c.white },
-    email:          { fontSize: 13, color: 'rgba(255,255,255,0.75)' },
-    roleBadge:          { backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 5, marginTop: 4 },
+    email:          { fontSize: 13, color: 'rgba(255,255,255,0.8)' },
+    roleBadge:          { backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 5, marginTop: 4 },
     roleBadgeText:      { fontSize: 13, fontWeight: '700', color: c.white },
     editProfileBtn:     { ...BTN, backgroundColor: c.white, paddingHorizontal: 32, marginTop: 16, elevation: 4, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 3 } },
     editProfileBtnText: { fontSize: 15, fontWeight: '800', color: c.blueDark, textAlign: 'center' },
@@ -421,7 +422,7 @@ function createS(c: AppColors) {
 
     // Report button (bottom of page)
     reportBtn:     { ...BTN, flexDirection: 'row', gap: 8, backgroundColor: '#FEE2E2', borderWidth: 1.5, borderColor: '#FCA5A5' },
-    reportBtnText: { fontSize: 15, fontWeight: '800', color: '#DC2626', textAlign: 'center' },
+    reportBtnText: { fontSize: 15, fontWeight: '800', color: TEXT.red, textAlign: 'center' },
   });
 }
 
@@ -3988,7 +3989,7 @@ export default function ProfileScreen() {
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.white, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 8, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
                   {cleanerVoice.recording && (
                     <View style={{ position: 'absolute', top: -30, start: 0, end: 0, alignItems: 'center' }}>
-                      <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {cleanerVoice.clock}</T>
+                      <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: C.error, paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {cleanerVoice.clock}</T>
                     </View>
                   )}
                   {/* תמונה והקלטה — בתוך שורת הכתיבה; "שליחה" מופיע לידה כשיש טקסט */}
@@ -4100,7 +4101,7 @@ export default function ProfileScreen() {
                       ]);
                     }}
                   >
-                    <T style={{ fontSize: 15, fontWeight: '800', color: notTakenYet(pendingConfirmBooking) ? C.blue : '#EF4444', textAlign: 'center' }}>{notTakenYet(pendingConfirmBooking) ? t.closeBtn : t.rejectBtn}</T>
+                    <T style={{ fontSize: 15, fontWeight: '800', color: notTakenYet(pendingConfirmBooking) ? C.blue : TEXT.red, textAlign: 'center' }}>{notTakenYet(pendingConfirmBooking) ? t.closeBtn : t.rejectBtn}</T>
                   </TouchableOpacity>
                 </View>
                   );
@@ -4215,7 +4216,7 @@ export default function ProfileScreen() {
                 <Image source={{ uri: photoB64 }} style={s.avatarImg} contentFit="cover" />
               ) : (
                 <View style={s.avatarFallback}>
-                  <T style={s.avatarText}>{userName ? String(userName).charAt(0) : '?'}</T>
+                  <T style={s.avatarText}>{String(userName || '').trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0)).join('').toUpperCase() || '?'}</T>
                 </View>
               )}
               <View style={s.cameraBtn}>
@@ -4427,7 +4428,7 @@ export default function ProfileScreen() {
               <View style={{ backgroundColor: hasPushToken ? '#ECFDF5' : '#FEF2F2', borderRadius: 16, borderWidth: 1.5, borderColor: hasPushToken ? '#6EE7B7' : '#FCA5A5', padding: 14, marginBottom: 16 }}>
                 <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                   <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark }}>{t.notifSectionTitle}</T>
-                  <T style={{ fontSize: 13, fontWeight: '800', color: hasPushToken ? C.greenText : '#DC2626' }}>{hasPushToken ? t.notifStatusOn : t.notifStatusOff}</T>
+                  <T style={{ fontSize: 13, fontWeight: '800', color: hasPushToken ? C.greenText : TEXT.red }}>{hasPushToken ? t.notifStatusOn : t.notifStatusOff}</T>
                 </View>
                 <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', marginBottom: 4 }}>{t.notifHint}</T>
                 {/* Off still lets a cancelled booking through (30.11.2026). */}
@@ -4436,7 +4437,7 @@ export default function ProfileScreen() {
                     filled, the other is the one to press. */}
                 <SegPair
                   first={{ label: (t as any).notifOnBtn ?? 'הפעלה', on: hasPushToken === true, color: C.greenText }}
-                  second={{ label: (t as any).notifOffBtn ?? 'כיבוי', on: hasPushToken === false, color: '#EF4444' }}
+                  second={{ label: (t as any).notifOffBtn ?? 'כיבוי', on: hasPushToken === false, color: C.error }}
                   busy={pushToggleLoading}
                   onPress={(first) => { if (first !== hasPushToken) handleTogglePush(); }}
                 />
@@ -4465,7 +4466,7 @@ export default function ProfileScreen() {
                 <View style={{ height: 1, backgroundColor: hasPushToken ? '#A7F3D0' : '#FECACA', marginVertical: 12 }} />
                 <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                   <T style={{ fontSize: 15, fontWeight: '800', color: C.textDark }}>{(t as any).calSectionTitle ?? 'סנכרון עם היומן'}</T>
-                  <T style={{ fontSize: 13, fontWeight: '800', color: calGranted ? C.greenText : '#DC2626' }}>
+                  <T style={{ fontSize: 13, fontWeight: '800', color: calGranted ? C.greenText : TEXT.red }}>
                     {calGranted ? ((t as any).notifStatusOn ?? 'מופעל') : ((t as any).notifStatusOff ?? 'כבוי')}
                   </T>
                 </View>
@@ -4721,7 +4722,7 @@ export default function ProfileScreen() {
                             { text: t.portfolioDeleteBtn, style: 'destructive', onPress: () => handleDeleteAddr(a.id) },
                           ])}
                         >
-                          <T style={{ fontSize: 13, fontWeight: '800', color: '#EF4444', textAlign: 'center' }}>{t.deleteX}</T>
+                          <T style={{ fontSize: 13, fontWeight: '800', color: TEXT.red, textAlign: 'center' }}>{t.deleteX}</T>
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -4801,7 +4802,7 @@ export default function ProfileScreen() {
               style={{ ...BTN_SM, alignSelf: 'center', backgroundColor: 'transparent', opacity: deletingAccount ? 0.5 : 1 }}
               onPress={confirmDeleteAccount}
             >
-              <T style={{ fontSize: 13, fontWeight: '800', color: '#DC2626', textDecorationLine: 'underline', textAlign: 'center' }}>
+              <T style={{ fontSize: 13, fontWeight: '800', color: TEXT.red, textDecorationLine: 'underline', textAlign: 'center' }}>
                 {deletingAccount ? '…' : ((t as any).deleteAccountBtn ?? 'מחיקת חשבון')}
               </T>
             </TouchableOpacity>
@@ -4951,7 +4952,7 @@ export default function ProfileScreen() {
               {blocked ? <BlockedStrip onOpen={() => setChatOpen(false)} /> : clientChat.gone ? <ChatGone /> : chatBlock !== 'none' ? <ChatBlockedLine otherUid={chatClientUid} mine={chatBlock === 'mine'} onSaid={setNote} /> : <View style={[s.chatInputRow, { alignItems: 'center', paddingVertical: 8, paddingHorizontal: 8 }]}>
                 {cleanerVoice.recording && (
                   <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-                    <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {cleanerVoice.clock}</T>
+                    <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: C.error, paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {cleanerVoice.clock}</T>
                   </View>
                 )}
                 <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn} style={[s.chatSendBtn, !chatInput.trim() && { opacity: 0.5 }]} onPress={sendCleanerMessage}>
