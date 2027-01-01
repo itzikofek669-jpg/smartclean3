@@ -126,12 +126,14 @@ test('"approve" says at once that it is at work, on the request it was pressed f
   const src = cut(profile, '{!blocked && <TouchableOpacity\n                    disabled={approvingId', '</TouchableOpacity>}', 'the button');
   const button = (approvingId) => screenPart(`const it = <>${src}</>;`, 'it', {
     blocked: false, approvingId, pendingConfirmBooking: { id: 'b1', bookingDate: day(3), startTime: '09:00' }, TouchableOpacity: 'TouchableOpacity', T: 'T', BTN: {}, C: {}, t: he,
-    handleConfirmBooking() {}, isRecurring: () => false, notTakenYet: () => false, trNow: (k) => he[k], formatJobDate: (x) => x,
+    handleConfirmBooking() {}, approveWords: he.approveBookingBtn, trNow: (k) => he[k], formatJobDate: (x) => x,
   }).props.children;
   const says = (id) => { const { disabled, accessibilityState, style } = button(id).props; return [wordsOf(button(id)).includes(he.approveBookingBtn), wordsOf(button(id)).includes('…'), disabled, accessibilityState.busy, style.opacity]; };
   assert.deepEqual(says(''), [true, false, false, false, 1]);
   assert.deepEqual(says('b1'), [false, true, true, true, 0.6]);
   assert.deepEqual(says('b2'), [true, false, false, false, 1], 'another request, opened meanwhile');
+  // A name of its own, at work or not: with none Android calls it "busy" from the first press on (1.1.2027).
+  for (const id of ['', 'b1']) assert.deepEqual([button(id).props.accessibilityRole, button(id).props.accessibilityLabel], ['button', `${he.approveBookingBtn}, ${day(3)} 09:00`]);
 });
 
 test('nothing else in the app approves a booking: the home screen and the diary open that window', () => {
@@ -196,7 +198,7 @@ test('a job nobody took yet, off the board or urgent: "take it?", what a yes doe
     const part = (from, to) => screenPart(`const x = ${cut(WINDOW, from, to, from).slice(1, -1)};`, 'x', env);
     return [
       part("{trNow(notTakenYet(pendingConfirmBooking) ? 'takeJobTitle'", '}'),
-      part("{approvingId === pendingConfirmBooking?.id ? '…' : isRecurring(pendingConfirmBooking?.recurring) && !pendingConfirmBooking?.seriesId ? trNow(", '}'),
+      screenPart(cut(profile, 'const approveWords = ', ';\n', 'what the button says'), 'approveWords', env),
       part('{notTakenYet(pendingConfirmBooking) ? t.closeBtn', '}'),
     ];
   };

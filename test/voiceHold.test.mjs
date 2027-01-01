@@ -148,7 +148,7 @@ test('with a screen reader on the record button is pressed and pressed again; wi
   const button = (reader, recording) => {
     const { ChatField } = loadLib('lib/ChatField.tsx', {
       react: parts(), 'react-native': parts(), './ChatIcon': parts(), './HeaderButton': { CHAT_BTN: { height: 40 } },
-      './trNow': { trNow: (k) => texts[k] ?? k }, './useScreenReader': { useScreenReader: () => reader },
+      './trNow': { trNow: (k) => texts[k] ?? k }, './useScreenReader': { useScreenReader: () => reader }, './DirTextInput': { __esModule: true, default: 'TextInput' },
     });
     const calls = [];
     const all = [...elements(ChatField({ onRecordStart: () => calls.push('start'), onRecordEnd: () => calls.push('stop'), recording }))];
