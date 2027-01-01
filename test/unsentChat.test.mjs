@@ -73,9 +73,9 @@ test('sent with the app closed before the network came: its words stand in the l
   chat.set({ load: 'ready' }); await settle();
   assert.equal(chat.line, 'אני מגיע ב-10\nיש חניה?', 'both, in their order');
   await settle();
-  assert.deepEqual([p.list(), p.wrote.length], [[], 2], 'and nothing was sent by itself');
+  assert.deepEqual([p.list().length, p.wrote.length], [2, 2], 'nothing was sent by itself, and until he does they are kept');
   chat.type(''); await settle();
-  assert.equal(chat.line, '', 'once');
+  assert.deepEqual([chat.line, p.list()], ['', []], 'once: sent, or erased');
   assert.deepEqual(p.errors, []);
 });
 
@@ -136,7 +136,7 @@ test('never in another chat, nor in another account on the same phone', async ()
   p.me = 'me';
   const mine = app.chat('me_x');
   await settle();
-  assert.deepEqual([mine.line, p.list()], ['לדנה', []]);
+  assert.deepEqual([mine.line, p.list()], ['לדנה', ['לדנה']]);
 });
 
 test('not over what is being written: it comes once the line is empty', async () => {
@@ -152,7 +152,65 @@ test('not over what is being written: it comes once the line is empty', async ()
   go(); await settle();
   assert.deepEqual([chat.line, p.list()], ['חדש', ['קודם']]);
   chat.type(''); await settle();
-  assert.deepEqual([chat.line, p.list()], ['קודם', []]);
+  assert.deepEqual([chat.line, p.list()], ['קודם', ['קודם']]);
+});
+
+/** Two words of an earlier run, given back to the line of a chat just opened. */
+async function givenBack() {
+  const p = phone();
+  p.online = false;
+  const before = p.open();
+  void before.send('me_x', 'אני מגיע ב-10'); void before.send('me_x', 'יש חניה?');
+  await settle();
+  p.online = true;
+  const app = p.open();
+  const chat = app.chat('me_x');
+  await settle();
+  assert.equal(chat.line, 'אני מגיע ב-10\nיש חניה?');
+  return { p, app, chat };
+}
+
+test('given back and not sent: the chat closed on them has them again, as he left them', async () => {
+  // Closed by leaving the screen, and in another run of the app too.
+  for (const again of ['here', 'another run']) {
+    const { p, app, chat } = await givenBack();
+    chat.type('אני מגיע ב-11'); await settle();
+    chat.leave(); await settle();
+    assert.deepEqual(p.list(), ['אני מגיע ב-11'], 'they were gone with the window');
+    const next = (again === 'here' ? app : p.open()).chat('me_x');
+    await settle();
+    assert.equal(next.line, 'אני מגיע ב-11', again);
+    next.type(''); await settle();
+    assert.deepEqual([next.line, p.list(), p.wrote.length, p.errors], ['', [], 2, []]);
+  }
+  // The phone closed the app with the words in the line: nothing ran on the way out.
+  const { p } = await givenBack();
+  const chat = p.open().chat('me_x');
+  await settle();
+  assert.equal(chat.line, 'אני מגיע ב-10\nיש חניה?');
+});
+
+test('a window that stays keeps its line, or is given it again, and what was sent there never comes back', async () => {
+  // It closes with the words still in its line (chatId '' while closed), opens on them, and he sends.
+  const kept = await givenBack();
+  kept.chat.set({ chatId: '' }); await settle();
+  kept.chat.set({ chatId: 'me_x' }); await settle();
+  assert.equal(kept.chat.line, 'אני מגיע ב-10\nיש חניה?', 'not twice');
+  kept.chat.type(''); await settle();
+  await kept.app.send('me_x', 'אני מגיע ב-10\nיש חניה?'); await settle();
+  kept.chat.set({ load: 'wait' }).set({ load: 'ready' }); await settle();
+  assert.deepEqual([kept.chat.line, kept.p.list(), kept.p.wrote.length], ['', [], 3]);
+  // Another chat in between took the line: given again with the first one, and the other chat never has it.
+  const two = await givenBack();
+  two.chat.set({ chatId: 'me_y' }); two.chat.type(''); await settle();
+  assert.equal(two.chat.line, '');
+  assert.equal(two.p.list().length, 1, 'erasing the line of another chat erases nothing of this one');
+  two.chat.set({ chatId: 'me_x' }); await settle();
+  assert.equal(two.chat.line, 'אני מגיע ב-10\nיש חניה?');
+  // Closed, and its line emptied with the window.
+  two.chat.set({ chatId: '' }); two.chat.type(''); await settle();
+  two.chat.set({ chatId: 'me_x' }); await settle();
+  assert.equal(two.chat.line, 'אני מגיע ב-10\nיש חניה?');
 });
 
 test('refused: the screen has the words and the reason, and they are not kept', async () => {

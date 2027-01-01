@@ -1116,8 +1116,8 @@ export default function RegisterScreen() {
                     {/* "No limit" is the validator's ceiling, 200 km — all of Israel that
                         anyone drives to a cleaning. It was 999, which validateDistance
                         refused, so a cleaner who tapped it could not register
-                        (audit 22.11.2026). */}
-                    {[5, 10, 20, 30, 50, 200].map(km => (
+                        (audit 22.11.2026). 15 too, which the website had (1.1.2027). */}
+                    {[5, 10, 15, 20, 30, 50, 200].map(km => (
                       <TouchableOpacity
                         key={km}
                         style={[s.pill, maxDistance === km && s.pillActive, { paddingVertical: 10, paddingHorizontal: 14 }]}

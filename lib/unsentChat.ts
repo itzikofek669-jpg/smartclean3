@@ -15,6 +15,9 @@ import { logError } from './logError';
  *
  * Nothing is sent from here by itself: he reads it and presses. Text only, a photo
  * or a voice note is too big to keep.
+ *
+ * It is kept until he has sent or erased it (1.1.2027): it was forgotten as soon as it
+ * stood in the line, and a chat closed before he pressed "send" lost it after all.
  */
 interface UnsentText { uid: string; chatId: string; id: string; text: string }
 
@@ -73,6 +76,31 @@ export function useUnsentText(chatId: string, load: ListLoad, typed: string, put
   const putNow = useRef(put);
   putNow.current = put;
   const empty = !typed.trim();
+  // What was given back and is not sent yet, as it stands in the line now. `left`: the chat was closed on it.
+  const given = useRef<{ chatId: string; ids: string[]; text: string; left: boolean } | null>(null);
+  useEffect(() => {
+    const g = given.current;
+    if (!chatId || g?.chatId !== chatId) return;
+    if (!empty) {
+      // As he changes them; and opened again with the words still in its line.
+      g.text = typed;
+      g.left = false;
+      for (const id of g.ids) here.add(id);
+      return;
+    }
+    given.current = null;
+    // Sent, or erased. Empty because the window was closed in between: given again, below.
+    if (!g.left) void drop(g.ids);
+  }, [chatId, empty, typed]);
+  useEffect(() => () => {
+    const g = given.current;
+    if (!g || g.left || g.chatId !== chatId) return;
+    g.left = true;
+    const [id, ...rest] = g.ids;
+    g.ids = [id];
+    here.delete(id);
+    void change(all => all.filter(x => !rest.includes(x.id)).map(x => (x.id === id ? { ...x, text: g.text } : x)));
+  }, [chatId]);
   useEffect(() => {
     const uid = auth.currentUser?.uid;
     if (!uid || !chatId || load !== 'ready' || !empty) return;
@@ -82,8 +110,9 @@ export function useUnsentText(chatId: string, load: ListLoad, typed: string, put
       const back = all.filter(x => !here.has(x.id));
       if (!on || !back.length || auth.currentUser?.uid !== uid) return;
       for (const x of back) here.add(x.id);
-      putNow.current(back.map(x => x.text).join('\n'));
-      void drop(back.map(x => x.id));
+      const text = back.map(x => x.text).join('\n');
+      given.current = { chatId, ids: back.map(x => x.id), text, left: false };
+      putNow.current(text);
     });
     return () => { on = false; };
   }, [chatId, load, empty]);

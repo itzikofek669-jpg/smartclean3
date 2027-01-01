@@ -223,6 +223,7 @@ import { IncomingText } from '../lib/IncomingText';
 import { ChatGone, ChatText } from '../lib/ChatText';
 import { chatLine } from '../lib/chatAria';
 import { TRANSLATE_LAST } from '../lib/chatTranslate';
+import { useLineInSight } from '../lib/useLineInSight';
 import { useStickToEnd } from '../lib/useStickToEnd';
 import { ROOMS, ROOM_HOURS, FORM_HOURS, formHours, formRooms, roomsApply, roomsField, roomsOf, roomsWords, type Rooms } from '../lib/rooms';
 import { rememberOrder, rememberRooms, SERVICE_KEYS, useHomeKnown, useHomeRooms, useOrderPrice, useOrderServices } from '../lib/homeRooms';
@@ -3083,13 +3084,6 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   // keyboard: the scroll has measured its room by them, and with them gone it is too short.
   const sentScroll = useRef<ScrollView>(null);
   const noSentButtons = bookingKeys.up && Platform.OS !== 'ios';
-  useEffect(() => {
-    if (!bookingKeys.up) return;
-    const id = setTimeout(() => sentScroll.current?.scrollToEnd({ animated: true }), 120);
-    return () => clearTimeout(id);
-  }, [bookingKeys.up]);
-  // An answer or a photo makes the chat taller, and the line slid under the keyboard while he wrote.
-  const sentGrew = () => { if (bookingKeys.up) sentScroll.current?.scrollToEnd({ animated: true }); };
   // The photo isn't on the cleaner document any more — see lib/useAvatar.
   const avatarUri = useAvatar(cleaner?.uid || cleaner?.id, cleaner);
   const [payment,        setPayment]        = useState('cash');
@@ -3976,9 +3970,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const { by, leave } = useLeaveAsk(visible ? 'open' : '', () => JSON.stringify([
     [...serviceTypes].sort(), rooms, hours, ymd(bookingDate), startHour, recurring, payment, addressTidy(typedAddr ?? opens)]));
   const askClose = () => (saving || bookingLock.current ? handleClose() : leave(handleClose));
-  // Approved while he was writing: another window, and it opened with its line half under the
-  // keyboard, out of the scroll's reach. It is seen whole first; what he typed is still in it.
-  useEffect(() => { if (showSuccess) Keyboard.dismiss(); }, [showSuccess]);
+  // Both windows: the line stays in sight, and the confirmed one opens at its top (lib/useLineInSight).
+  const sentLine = useLineInSight(sentScroll, !bookedDetails ? '' : showWaiting ? 'wait' : showSuccess ? 'done' : '', bookingKeys.up, inlineChat.load !== 'wait');
   if (!cleaner) return null;
 
   // ── מסך המתנה לאישור ──
@@ -3987,7 +3980,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       <AppWindow visible={visible} onRequestClose={handleClose} color={C.bg}>
           {/* As the form: iPhone by the scroll itself, Android by the padding (see sentScroll). */}
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'padding'}>
-          <ScrollView ref={sentScroll} onContentSizeChange={sentGrew} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 16, gap: 12 }}>
+          <ScrollView ref={sentScroll} {...sentLine} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 16, gap: 12 }}>
 
             {/* אנימציית המתנה */}
             <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: C.blueLight, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: C.blue }}>
@@ -4115,7 +4108,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       <AppWindow visible={visible} onRequestClose={handleClose} color="#F0FDF4">
           {/* As the form: iPhone by the scroll itself, Android by the padding (see sentScroll). */}
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'padding'}>
-          <ScrollView ref={sentScroll} onContentSizeChange={sentGrew} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 16, gap: 12 }}>
+          <ScrollView ref={sentScroll} {...sentLine} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 16, gap: 12 }}>
             <T style={{ fontSize: 20, fontWeight: '900', color: '#065F46', textAlign: 'center' }}>
               {t.confirmedTitle}
             </T>
@@ -9542,8 +9535,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // kilometres are measured from. It stayed from Cairo to Damascus, with every job on one
   // dot (31.12.2026). Once; not over the phone's own place, nor over a map she has moved.
   const ownPlaceShown = useRef(false);
+  // Blocked, the strip stands in place of the map: let in again, the map is a new one. It was
+  // taken for the old one, ready and placed, and stayed from Cairo to Damascus (1.1.2027).
+  useEffect(() => { if (blocked) { setMapReady(false); ownPlaceShown.current = false; visitorMapFitted.current = false; } }, [blocked]);
   useEffect(() => {
-    if (ownPlaceShown.current || !mapReady || !myCleanerCoords || myPlaceUnknown || userCoords || visitorMapFitted.current) return;
+    if (blocked || ownPlaceShown.current || !mapReady || !myCleanerCoords || myPlaceUnknown || userCoords || visitorMapFitted.current) return;
     ownPlaceShown.current = true;
     mapRef.current?.animateToRegion(
       { latitude: myCleanerCoords.lat, longitude: myCleanerCoords.lng, latitudeDelta: 0.5, longitudeDelta: 0.58 },

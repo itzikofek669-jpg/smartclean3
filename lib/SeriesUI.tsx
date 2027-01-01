@@ -745,8 +745,9 @@ export function RescheduleSheet({ visits, forCleaner, name, onClose, counter, co
   // nearest to it — it was the first free hour of the day, and a cleaning at
   // 10:00 was asked for at 07:00. An offer goes by the hour it shows and by the
   // one that was asked for.
+  // The hour picked comes first there too: a day on which it is taken, passed on the way, threw it away (1.1.2027).
   const from: MoveFrom = useMemo(
-    () => ({ ownDate, ownTime, askedDate, askedTime, chosen: askedTime ? time : picked }),
+    () => ({ ownDate, ownTime, askedDate, askedTime, chosen: picked || (askedTime ? time : '') }),
     [ownDate, ownTime, askedDate, askedTime, time, picked]);
 
   // Where the pickers open: the visit's own day, with the hour left to choose —

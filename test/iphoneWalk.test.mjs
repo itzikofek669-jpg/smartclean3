@@ -112,7 +112,7 @@ test('a provider whose phone gives no place: her map opens on the place of her p
   const HER = { lat: 32.08, lng: 34.78 };
   const open = (props) => {
     const went = [];
-    const rig = mount((hooks) => (now) => screenPart(`function Map() { ${lines} return null; }`, 'Map', { ...hooks, mapRef: { current: { animateToRegion: (r) => went.push([r.latitude, r.longitude, r.latitudeDelta]) } }, visitorMapFitted: { current: false }, mapReady: true, myCleanerCoords: null, myPlaceUnknown: false, userCoords: null, ...now })(), props);
+    const rig = mount((hooks) => (now) => screenPart(`function Map() { ${lines} return null; }`, 'Map', { ...hooks, mapRef: { current: { animateToRegion: (r) => went.push([r.latitude, r.longitude, r.latitudeDelta]) } }, visitorMapFitted: { current: false }, blocked: false, setMapReady() {}, mapReady: true, myCleanerCoords: null, myPlaceUnknown: false, userCoords: null, ...now })(), props);
     return { rig, went };
   };
   const { rig, went } = open({ mapReady: false });
@@ -124,6 +124,32 @@ test('a provider whose phone gives no place: her map opens on the place of her p
   assert.equal(went.length, 1, 'once: the map is hers from then on');
   // Not over the phone's own place, nor where her profile has none, nor over a map she has moved.
   for (const over of [{ userCoords: { lat: 31, lng: 35 } }, { myPlaceUnknown: true }, { visitorMapFitted: { current: true } }]) assert.deepEqual(open({ myCleanerCoords: HER, ...over }).went, [], JSON.stringify(over));
+});
+
+test('blocked and let in again: the map is a new one, and it goes to her place as the first did', () => {
+  // The strip is drawn in place of the map, so the map leaves the screen and comes back new.
+  assert.ok(home.indexOf('{blocked ? <BlockedStrip /> : (<>') < home.indexOf('<MapView ref={mapRef}') && home.indexOf('<MapView ref={mapRef}') > 0);
+  const lines = cut(home, '    if (nearbyMode && userCoords && mapRef.current) {', '}, [mapReady, myCleanerCoords, myPlaceUnknown, userCoords]);', 'the map').replace(/^/, '  useEffect(() => {\n');
+  for (const [what, place, width] of [['the place of her profile', { myCleanerCoords: { lat: 32.08, lng: 34.78 } }, 0.5], ['the phone\'s own', { nearbyMode: true, userCoords: { lat: 32.08, lng: 34.78 } }, 0.5]]) {
+    const went = [], mapRef = { current: null }, visitorMapFitted = { current: false };
+    const map = { animateToRegion: (r) => went.push([r.latitude, r.longitude, r.latitudeDelta]) };
+    let ready;
+    const rig = mount((hooks) => (now) => {
+      const [mapReady, setMapReady] = hooks.useState(false);
+      ready = () => { mapRef.current = map; setMapReady(true); };
+      return screenPart(`function Map() { ${lines} return null; }`, 'Map', { ...hooks, mapRef, visitorMapFitted, mapReady, setMapReady, nearbyMode: false, myCleanerCoords: null, myPlaceUnknown: false, userCoords: null, blocked: false, ...now })();
+    }, place);
+    ready(); rig.draw();
+    assert.deepEqual(went, [[32.08, 34.78, width]], what);
+    visitorMapFitted.current = true;                       // she moved it
+    // React empties the ref first. Her profile, which says so, brings her place anew in the same render.
+    mapRef.current = null; rig.set({ blocked: true, ...(place.myCleanerCoords ? { myCleanerCoords: { ...place.myCleanerCoords } } : {}) });
+    assert.equal(went.length, 1);
+    rig.set({ blocked: false });
+    assert.equal(went.length, 1, 'not before it is there');
+    ready(); rig.draw();
+    assert.deepEqual(went[1], [32.08, 34.78, width], `${what}: it stayed from Cairo to Damascus`);
+  }
 });
 
 test('the location button says that it is looking, until the phone answers', async () => {

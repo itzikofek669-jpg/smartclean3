@@ -13,7 +13,7 @@ import * as urgentRequest from '../.tsbuild/urgentRequest.mjs';
 import { botReplyI18n, BOT_LANGS } from '../.tsbuild/supportBotI18n.mjs';
 import translations from '../.tsbuild/translations.mjs';
 import { cut } from './miniReact.mjs';
-import { elements, mount, screenPart, windowParts, wordsOf } from './drawn.mjs';
+import { elements, loadLib, mount, screenPart, windowParts, wordsOf } from './drawn.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const home = read('app/home.tsx');
@@ -111,11 +111,11 @@ test('declined, or its time ran out, while he looks at the window: it closes, an
 /** The waiting (`which` 0) or the confirmed window, drawn. */
 function sentWindow(which, { kb = false, OS = 'android' } = {}) {
   const from = ['if (showWaiting && bookedDetails) {', 'if (showSuccess && bookedDetails) {'][which];
-  const s = { alerts: [], cancelled: 0, closed: 0, went: [], ends: 0, kb };
+  const s = { alerts: [], cancelled: 0, closed: 0, went: [], kb };
   const names = Object.fromEntries(['T', 'View', 'ScrollView', 'TouchableOpacity', 'ActivityIndicator', 'KeyboardAvoidingView', 'InlineBookingChat'].map((k) => [k, k]));
-  s.rig = mount(() => () => screenPart(`const drawn = () => { ${cut(home, '  const noSentButtons =', ';\n', 'the buttons')} ${cut(home, '  const sentGrew =', '\n', 'the chat grew')} ${cut(home, `  ${from}`, '\n  }\n', 'the window')} };`, 'drawn', {
+  s.rig = mount(() => () => screenPart(`const drawn = () => { ${cut(home, '  const noSentButtons =', ';\n', 'the buttons')} ${cut(home, `  ${from}`, '\n  }\n', 'the window')} };`, 'drawn', {
     ...windowParts, ...names, Platform: { OS }, C: {}, BTN: {}, TEXT, t: he, lang: 'he', trNow, trLang: () => 'he', isRtlNow: () => true, addressText: (x) => x, settleWords: () => ({ hours: (n) => `${n}` }), insets: { bottom: 0 }, visible: true, sending: '',
-    showWaiting: true, showSuccess: true, bookedDetails: { name: 'שרה', hours: 2, total: 160, cleanerUid: 'p', startTime: '10:00', dateStr: '5.1', address: 'x' }, cancellingBooking: false, bookingKeys: { up: s.kb }, sentScroll: { current: { scrollToEnd: () => { s.ends += 1; } } },
+    showWaiting: true, showSuccess: true, bookedDetails: { name: 'שרה', hours: 2, total: 160, cleanerUid: 'p', startTime: '10:00', dateStr: '5.1', address: 'x' }, cancellingBooking: false, bookingKeys: { up: s.kb }, sentScroll: {}, sentLine: { onScroll: 'the hook' },
     inlineChatOpen: true, setInlineChatOpen() {}, inlineChatId: 'c_p', inlineChatMsgs: [], inlineChat: {}, inlineChatText: '', setInlineChatText() {}, sendInlineChat() {}, sendInlineImage() {}, inlineVoice: {}, inlineChatScroll: {}, auth: { currentUser: { uid: 'c' } },
     handleClose: () => { s.closed += 1; }, handleCancelPending: async () => { s.cancelled += 1; }, router: 'router', pushAfterSheet: (_r, to) => s.went.push(to), Alert: { alert: (...a) => s.alerts.push(a) },
   })());
@@ -154,14 +154,116 @@ test('the chat of both windows stands over the keyboard, with the buttons out of
     // The iPhone's scroll measured its room with the buttons under it: they stay.
     assert.ok(iphone.rig.button(he.viewMyBookings));
     assert.equal(iphone.rig.all().find((e) => e.type === 'ScrollView').props.automaticallyAdjustKeyboardInsets, true);
-    // An answer came while he wrote: the line slid under the keyboard (iPhone 17, 31.12.2026).
-    for (const s of [down, up, iphone]) s.rig.all().find((e) => e.type === 'ScrollView').props.onContentSizeChange();
-    assert.deepEqual([down.ends, up.ends, iphone.ends], [0, 1, 1], 'to the line while the keyboard is up, and only then');
+    // Where the line stands is lib/useLineInSight's (below).
+    for (const w of [down, up, iphone]) assert.equal(w.rig.all().find((e) => e.type === 'ScrollView').props.onScroll, 'the hook');
   }
-  // Approved in the middle of a word: the new window opens whole, with the keyboard away.
-  assert.match(home, /\n  useEffect\(\(\) => \{ if \(showSuccess\) Keyboard\.dismiss\(\); \}, \[showSuccess\]\);/);
+  assert.ok(home.includes("const sentLine = useLineInSight(sentScroll, !bookedDetails ? '' : showWaiting ? 'wait' : showSuccess ? 'done' : '', bookingKeys.up, inlineChat.load !== 'wait');"));
   // Nothing of it inside a scroll that lifts nothing.
   assert.doesNotMatch(cut(home, 'function InlineBookingChat({', '\n}\n', 'the chat'), /<KeyboardAvoidingView/);
+});
+
+/** That window's scroll as the phone keeps it: `room` high, its content `tall`, with the iPhone's keyboard as an inset. */
+async function sentScrolled(props, { room, tall }) {
+  const s = { y: 0, room, tall, inset: 0, went: [], dismissed: 0 };
+  const end = () => Math.max(0, s.tall + s.inset - s.room);
+  const moved = (y) => { s.y = y; s.rig.all()[0].props.onScroll({ nativeEvent: { contentSize: { height: s.tall }, contentOffset: { y }, contentInset: { bottom: s.inset }, layoutMeasurement: { height: s.room } } }); };
+  const ref = { current: { scrollToEnd: () => { s.went.push('end'); moved(end()); }, scrollTo: ({ y }) => { s.went.push(y); moved(y); } } };
+  s.rig = mount((hooks) => {
+    const { useLineInSight } = loadLib('lib/useLineInSight.ts', { react: hooks, 'react-native': { Keyboard: { dismiss: () => { s.dismissed += 1; s.went.push('keyboard'); } } } });
+    return (p) => ({ type: 'ScrollView', props: useLineInSight(ref, p.win, p.up, p.loaded) });
+  }, { win: 'wait', up: false, loaded: false, ...props });
+  const on = () => s.rig.all()[0].props;
+  return Object.assign(s, {
+    moved,
+    size: (t) => { s.tall = t; on().onContentSizeChange(390, t); },
+    resize: (r) => { s.room = r; on().onLayout({ nativeEvent: { layout: { height: r } } }); },
+    wait: (ms) => new Promise((ok) => { setTimeout(ok, ms); }),
+  });
+}
+const opened = async (o) => { const s = await sentScrolled({}, o); s.resize(o.room); s.size(o.tall); s.rig.set({ loaded: true }); await s.wait(330); return s; };
+
+test('the line of that window stays in sight as the chat grows, with the keyboard down too', async () => {
+  // All of it on screen: an answer, then a photo.
+  const s = await opened({ room: 700, tall: 700 });
+  s.size(740);
+  assert.deepEqual(s.went, ['end'], 'the line slid half behind the button');
+  s.size(880);
+  assert.deepEqual(s.went, ['end', 'end']);
+  assert.equal(s.y, 180);
+  // He went up to read: nothing moves him, and back at the end it is as before.
+  s.moved(60); s.size(960); s.size(1000);
+  assert.deepEqual([s.went.length, s.y], [2, 60]);
+  s.moved(290); s.size(1040);
+  assert.deepEqual([s.went.length, s.y], [3, 340]);
+  // A small phone, where it is longer than the screen from the start: its headline stays.
+  const small = await opened({ room: 500, tall: 640 });
+  small.size(700);
+  assert.deepEqual(small.went, []);
+  // What fills the window as it opens (the chat's strip, once it was sent) moves nothing.
+  const fills = await sentScrolled({}, { room: 600, tall: 600 });
+  fills.resize(600); fills.size(600); fills.size(650); fills.rig.set({ loaded: true }); fills.size(660);
+  assert.deepEqual(fills.went, []);
+  for (const x of [s, small, fills]) x.rig.leave();
+});
+
+test('while he writes there: to the line, and further up the first answers do not pull him down', async () => {
+  for (const ios of [true, false]) {
+    const s = await opened({ room: 700, tall: 700 });
+    const keyboard = () => { if (ios) s.inset = 300; else s.resize(460); };
+    keyboard(); s.rig.set({ up: true });
+    await s.wait(150);
+    assert.deepEqual(s.went, ['end'], 'the keyboard came up');
+    s.size(760);
+    assert.deepEqual(s.went, ['end', 'end'], 'an answer, and the line slid under the keyboard');
+    s.moved(20);
+    s.size(820); s.size(900);
+    assert.deepEqual([s.went.length, s.y], [2, 20], ios ? 'iPhone' : 'Android');
+    s.rig.leave();
+  }
+});
+
+test('approved while he was writing: the confirmed window opens at its top, with the keyboard away', async () => {
+  const s = await opened({ room: 700, tall: 700 });
+  s.inset = 300; s.rig.set({ up: true }); await s.wait(150);
+  s.size(1000);
+  assert.equal(s.y, 600);
+  s.went.length = 0;
+  s.rig.set({ win: 'done' });
+  assert.deepEqual(s.went, ['keyboard', 0], 'it kept the scroll of the other window, and its headline was cut');
+  s.size(1060);                                            // it is the longer of the two
+  s.inset = 0; s.rig.set({ up: false });
+  await s.wait(330);
+  assert.deepEqual([s.went, s.y], [['keyboard', 0], 0]);
+  // Approved in the very moment the keyboard comes up: what was about to go to the end does not.
+  const now = await opened({ room: 700, tall: 900 });
+  now.inset = 300; now.rig.set({ up: true }); now.rig.set({ win: 'done' });
+  await now.wait(150);
+  assert.deepEqual(now.went, ['keyboard', 0]);
+  for (const x of [s, now]) x.rig.leave();
+});
+
+test('a chat\'s list under what comes back with the keyboard gone stays on its last message', () => {
+  const went = [];
+  const ref = { current: { scrollToEnd: () => went.push('end') } };
+  const rig = mount((hooks) => {
+    const { useStickToEnd } = loadLib('lib/useStickToEnd.ts', { react: hooks });
+    return (p) => ({ type: 'List', props: useStickToEnd(ref, p.key) });
+  }, { key: 'c:5' });
+  const on = () => rig.all()[0].props;
+  const room = (height) => on().onLayout({ nativeEvent: { layout: { height } } });
+  const at = (y, height) => on().onScroll({ nativeEvent: { contentSize: { height: 600 }, contentOffset: { y }, layoutMeasurement: { height } } });
+  room(700); on().onContentSizeChange();
+  assert.deepEqual(went, ['end']);
+  // The keyboard goes, the booking's details are back above the list: it showed the first messages.
+  room(300);
+  assert.deepEqual(went, ['end', 'end']);
+  room(700);
+  assert.equal(went.length, 2, 'a longer one shows its end by itself');
+  // Further up, reading: left there.
+  room(300); at(300, 300); at(100, 300);
+  const before = went.length;
+  room(200);
+  assert.equal(went.length, before);
 });
 
 // ── The card of an urgent request ───────────────────────────────────────────
