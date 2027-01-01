@@ -536,6 +536,24 @@ test('moving a cleaning: its own hour on another day, else the nearest free one,
   assert.equal(movedHour(day('2026-12-30', H), answer), '11:00');
 });
 
+test('an offer of another time: an hour picked by hand is kept over a day on which it is taken', () => {
+  const src = readFileSync(new URL('../lib/SeriesUI.tsx', import.meta.url), 'utf8');
+  const made = src.match(/const from: MoveFrom = useMemo\(\n\s+(\(\) => \(\{[^\n]+\}\)),\n/)[1];
+  const asked = { ownDate: '2026-12-28', ownTime: '10:00', askedDate: '2026-12-29', askedTime: '11:00' };
+  const from = (time, picked) => new Function('ownDate', 'ownTime', 'askedDate', 'askedTime', 'time', 'picked', `return (${made})();`)(asked.ownDate, asked.ownTime, asked.askedDate, asked.askedTime, time, picked);
+  const [busy, free] = [day('2026-12-30', H, ['08:00']), day('2026-12-31', H)];
+  const passed = movedHour(busy, from('08:00', '08:00'));
+  assert.equal(passed, '11:00', 'taken there: the nearest to what was asked for');
+  assert.equal(movedHour(free, from(passed, '08:00')), '08:00', 'the next day gave the nearest again, and his own hour was gone');
+  assert.equal(movedHour(free, from('10:00', '')), '10:00', 'with none picked, the hour the window shows, as before');
+});
+
+test('how far she travels: the same choices in the sign-up of both products', () => {
+  // 15 was the website's alone, and 200, "no limit", the app's (1.1.2027). Nobody's list takes more.
+  const src = readFileSync(new URL('../app/register.tsx', import.meta.url), 'utf8');
+  assert.ok(/\{\[5, 10, 15, 20, 30, 50, 200\]\.map\(\(?km\)? => \(/.test(src) && /km === 200 \? t\.noLimit : /.test(src));
+});
+
 // ── A length no day holds ──
 test('a booking of an impossible length has no end, and nothing throws', () => {
   for (const hours of [1e308, Infinity]) {

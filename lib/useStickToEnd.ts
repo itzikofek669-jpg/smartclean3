@@ -1,5 +1,5 @@
 import { useRef, type RefObject } from 'react';
-import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
+import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 
 type Scrollable = { scrollToEnd: (o?: { animated?: boolean }) => void; getNativeScrollRef?: () => unknown };
 
@@ -25,6 +25,7 @@ export function toEnd(list: Scrollable | null): void {
 export function useStickToEnd(ref: RefObject<Scrollable | null>, key: string) {
   const atEnd = useRef(true);
   const lastY = useRef(0);
+  const room = useRef(0);
   const seen = useRef<{ key: string; list: Scrollable | null }>({ key: '', list: null });
   return {
     scrollEventThrottle: 16,
@@ -40,6 +41,14 @@ export function useStickToEnd(ref: RefObject<Scrollable | null>, key: string) {
     },
     // Further up, what she reads stays under her eyes when a message above it grows.
     maintainVisibleContentPosition: { minIndexForVisible: 0 },
+    // The keyboard goes, what stood aside for it comes back above the list, and the list is
+    // shorter: it stayed on the first messages (1.1.2027). As on the website.
+    onLayout: (e: LayoutChangeEvent) => {
+      const { height } = e.nativeEvent.layout;
+      const less = height < room.current;
+      room.current = height;
+      if (less && atEnd.current) toEnd(ref.current);
+    },
     onContentSizeChange: () => {
       if (seen.current.key !== key || seen.current.list !== ref.current) {
         seen.current = { key, list: ref.current };
