@@ -199,7 +199,7 @@ test('support: a vacation goes in the diary, by its button\'s own name, and the 
   assert.doesNotMatch(text, /כדי לא להופיע ללקוחות/);
   const answer = text.match(/text: '(לצאת לחופשה[^\n]*)',/)[1];
   for (const button of [translations.he.diaryTitle, translations.he.diaryAddBlockBtn]) assert.ok(answer.includes(`"${button}"`), button);
-  assert.match(answer, /רואים אתכם ברשימה, אבל אי אפשר להזמין אתכם ממנה/);
+  assert.match(answer, /רואים אתכם ברשימה, ואי אפשר להזמין אתכם להיום\. לימים אחרים אפשר/);
 });
 
 // Decision 31 (24.12.2026): one name and one address, for every reader.

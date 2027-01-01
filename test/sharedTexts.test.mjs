@@ -37,7 +37,7 @@ test('the lock names both ways out, and "not available" does not say she is hidd
   const d = await dictionary(path.join(APP, 'lib'));
   for (const lang of LANGS) {
     for (const k of ['locationLockNoAddress', 'locationLockBody']) assert.ok(d[lang][k].includes(ADDRESS[lang]), `${lang} ${k}: ${d[lang][k]}`);
-    // She stays in the list, dimmed, and nobody books her from it (24.12.2026).
+    // She stays in the list, and is booked for any day but today (1.1.2027).
     assert.ok(!d[lang].hiddenFromClients.includes(HIDDEN[lang]), `${lang}: ${d[lang].hiddenFromClients}`);
   }
   assert.equal(new Set(LANGS.map((l) => d[l].hiddenFromClients)).size, LANGS.length, 'one language wears another\u2019s text');
