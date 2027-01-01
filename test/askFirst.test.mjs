@@ -8,7 +8,7 @@ import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
 import * as bookingActions from '../.tsbuild/bookingActions.mjs';
 import * as bookingOrigin from '../.tsbuild/bookingOrigin.mjs';
 import * as rescheduleOneOff from '../.tsbuild/rescheduleOneOff.mjs';
-import { bookingTabs } from '../.tsbuild/bookingTabs.mjs';
+import { bookingTabs, unansweredPast } from '../.tsbuild/bookingTabs.mjs';
 import translations from '../.tsbuild/translations.mjs';
 import { cut } from './miniReact.mjs';
 import { elements, loadLib, screenPart, wordsOf } from './drawn.mjs';
@@ -141,6 +141,19 @@ test('nothing else in the app approves a booking: the home screen and the diary 
     assert.match(read(f), /confirmBookingId/, f);
     assert.doesNotMatch(read(f), /approveBooking\(|status: 'confirmed',\s*confirmedAt/, f);
   }
+});
+
+// 1.1.2027: the card of a request whose hour went by has no "cancel", and its window went on offering it.
+test('the details window offers "cancel" while there is something to call off: not for a request whose hour went by, nor for a job that is over', () => {
+  const line = cut(profile, "const canCancel = ['pending','confirmed']", ';\n', 'who may cancel in the window');
+  const may = (b) => screenPart(line, 'canCancel', { b: { hours: 2, ...b }, nowMs: Date.now(), jobOver: bookingSlot.jobOver, unansweredPast });
+  for (const [why, b, yes] of [
+    ['a request still ahead', { status: 'pending', bookingDate: day(2), startTime: '09:00' }, true],
+    ['one whose hour went by', { status: 'pending', bookingDate: day(-1), startTime: '09:00' }, false],
+    ['approved, ahead', { status: 'confirmed', bookingDate: day(2), startTime: '09:00' }, true],
+    ['approved, over', { status: 'confirmed', bookingDate: day(-1), startTime: '09:00' }, false],
+    ['called off', { status: 'cancelled', bookingDate: day(2), startTime: '09:00' }, false],
+  ]) assert.equal(may(b), yes, why);
 });
 
 // ── Her numbers ─────────────────────────────────────────────────────────────

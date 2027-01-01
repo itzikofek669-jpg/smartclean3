@@ -4140,7 +4140,8 @@ export default function ProfileScreen() {
 
             {activeBookingDetail && (() => {
               const b = activeBookingDetail;
-              const canCancel = ['pending','confirmed'].includes(b.status) && !jobOver(b, new Date(nowMs));
+              // Nor a request whose hour went by with no answer: nobody is left to call it off to, as on its card (1.1.2027).
+              const canCancel = ['pending','confirmed'].includes(b.status) && !jobOver(b, new Date(nowMs)) && !unansweredPast(b, new Date(nowMs));
               const late = hoursOver(b, new Date(nowMs));
               return (
                 <>
