@@ -186,7 +186,7 @@ import { markSent, ownSave } from '../lib/ownSave';
 import { within } from '../lib/within';
 import { splitAddressLine, joinAddressLine, addressGap, addressLeft, addressParts, addressTidy, addressTyped, addressWhole, doorOwner, postAddressGap, ADDRESS_GAP_TEXT, type AddressParts, type DoorOwner } from '../lib/addressLine';
 import { shownPrice, withinMaxPrice, bookingRate } from '../lib/providerPrice';
-import { factsNow, refusedNow, switchedOn } from '../lib/orderFacts';
+import { factsNow, offOn, refusedNow } from '../lib/orderFacts';
 import { resolveRole } from '../lib/resolveRole';
 import { MAP_STYLE_LIGHT, MAP_STYLE_DARK } from '../lib/mapStyle';
 import { useTheme } from '../lib/ThemeContext';
@@ -1684,8 +1684,7 @@ export function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, init
             <T style={s.footerChatText}>{t.chatBtn}</T>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[s.footerBook, !atChosenTime && !cleaner.available && !cleaner.busyNow && { backgroundColor: C.blueBorder }]}
-            disabled={!atChosenTime && !cleaner.available && !cleaner.busyNow}
+            style={s.footerBook}
             onPress={() => { if (!visitor) onClose(); onBook(cleaner); }}>
             {/* "Now" only while the badge above says she is at work now: outside
                 today's hours she is still bookable, for later — and "לא זמין"
@@ -1694,8 +1693,9 @@ export function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, init
             <T style={s.footerBookText}>{atChosenTime ? t.bookBtnShort : cleaner.available
               ? ((cleaner.onShift ?? true) ? t.bookNowBtn : ((t as any).bookLaterBtn ?? 'הזמנה למועד אחר'))
               // In the middle of a job now: still bookable, for after it — the
-              // form starts at her first free hour (Ofek, 17.12.2026).
-              : cleaner.busyNow ? ((t as any).bookLaterBtn ?? 'הזמנה למועד אחר') : t.notAvailBtn}</T>
+              // form starts at her first free hour (Ofek, 17.12.2026). Switched off:
+              // for another day, which the form opens on (1.1.2027).
+              : ((t as any).bookLaterBtn ?? 'הזמנה למועד אחר')}</T>
           </TouchableOpacity>
         </View>}
     </AppWindow>
@@ -3037,8 +3037,6 @@ function BookingModal({ cleaner: listed, visible, onClose, onBookingCreated, pre
   const [herRead, setHerRead] = useState(0);
   const cleanerKey = listed ? (listed.uid || listed.id || '') : '';
   const cleaner: any = (slotsOf && slotsOf.key === cleanerKey && slotsOf.her) || listed;
-  // Switched off since he opened it from a card that had her on: no order, as on the card.
-  const wentOff = !!listed && switchedOn(listed) && !switchedOn(cleaner);
   const C = useAppColors();
   const s = createS(C);
   const router = useRouter();
@@ -3285,9 +3283,11 @@ function BookingModal({ cleaner: listed, visible, onClose, onBookingCreated, pre
     busy: busyWindowsOn(cleanerSlots ?? [], ymd(d)),
     cap: MAX_BOOKING_HOUR,
   });
-  const windowFor = (d: Date, isTodayDate: boolean) => bookableStarts(
+  // Switched off: no order for today, as on a day she does not work, and any other day is open (1.1.2027).
+  const offToday = !!cleaner && offOn(cleaner, pickedDay, ymd(israelNow()));
+  const windowFor = (d: Date, isTodayDate: boolean) => (isTodayDate && offToday ? null : bookableStarts(
     cleaner?.availability, d.getDay(), hours, cleaner?.availabilitySet === true, dayOpts(d, isTodayDate),
-  );
+  ));
   const bookWindow = windowFor(bookingDate, isToday);
   // No start fits this length: what a shorter cleaning could still take. Empty
   // on a day that really is full.
@@ -3440,7 +3440,7 @@ function BookingModal({ cleaner: listed, visible, onClose, onBookingCreated, pre
     }
     if (noService) return Alert.alert('', trNow('pickServiceHint'));
     if (noServices || noPrice) return Alert.alert('', trNow(noServices ? 'noServiceCantBook' : 'noPriceCantBook'));
-    if (wentOff) return Alert.alert('', t.notAvailBtn);
+    if (offToday) return Alert.alert('', t.notAvailBtn);
     // A form left open: the lists do not show whoever has a block between the two (lib/chatBlock).
     if (blockWith(cleaner.id) !== 'none') return Alert.alert('', trNow('bookBlockedPair'));
     // אותה בדיקה לכתובת שנערכה ולכתובת שמורה (lib/addressLine addressGap): רחוב,
@@ -3575,7 +3575,7 @@ function BookingModal({ cleaner: listed, visible, onClose, onBookingCreated, pre
     {
       const startStr = `${String(Math.floor(startHour)).padStart(2, '0')}:${startHour % 1 === 0.5 ? '30' : '00'}`;
       try {
-        const no = refusedNow(cleaner, await herNow(cleaner.uid || cleaner.id), { services: serviceTypes, payment, bookingDate: localDateStr, startTime: startStr, hours });
+        const no = refusedNow(cleaner, await herNow(cleaner.uid || cleaner.id), { services: serviceTypes, payment, bookingDate: localDateStr, startTime: startStr, hours }, ymd(israelNow()));
         if (sendRun.current !== asked) return;
         if (no) {
           free();
@@ -4249,7 +4249,7 @@ function BookingModal({ cleaner: listed, visible, onClose, onBookingCreated, pre
               onChange={by(setBookingDate)}
               onClose={() => setShowDatePicker(false)}
             />
-            {isToday && (
+            {isToday && !offToday && (
               <T style={{ fontSize: 12, color: C.error, textAlign: 'right' }}>
                 {((t as any).bookableFromNote ?? 'ניתן להזמין מ-{time} ומעלה').replace('{time}', `${String(Math.floor(clockMin)).padStart(2,'0')}:${clockMin % 1 === 0.5 ? '30' : '00'}`)}
               </T>
@@ -4264,7 +4264,7 @@ function BookingModal({ cleaner: listed, visible, onClose, onBookingCreated, pre
               </T>
             )}
             {(() => {
-              const v = workingHoursVerdict(cleaner?.availability, bookingDate.getDay(), startHour, hours, cleaner?.availabilitySet === true);
+              const v = offToday ? { verdict: 'day-off' as const, start: undefined, end: undefined } : workingHoursVerdict(cleaner?.availability, bookingDate.getDay(), startHour, hours, cleaner?.availabilitySet === true);
               if (v.verdict !== 'day-off' && v.verdict !== 'outside-hours') return null;
               const hhmm = (h: number) => `${String(Math.floor(h)).padStart(2, '0')}:${h % 1 ? '30' : '00'}`;
               const msg = v.verdict === 'day-off'
@@ -4500,8 +4500,8 @@ function BookingModal({ cleaner: listed, visible, onClose, onBookingCreated, pre
 
             {/* אשר הזמנה / ביטול — זה לצד זה */}
             <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
-              <TouchableOpacity accessibilityRole="button" style={{ ...BTN, flex: 1, backgroundColor: C.blue, opacity: saving || noPrice || wentOff ? 0.7 : 1 }} onPress={handleBook} disabled={saving}>
-                <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>{saving ? t.savingText : wentOff ? t.notAvailBtn : t.confirmBtnText}</T>
+              <TouchableOpacity accessibilityRole="button" style={{ ...BTN, flex: 1, backgroundColor: C.blue, opacity: saving || noPrice || offToday ? 0.7 : 1 }} onPress={handleBook} disabled={saving}>
+                <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>{saving ? t.savingText : offToday ? t.notAvailBtn : t.confirmBtnText}</T>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" style={{ ...BTN, flex: 1, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue }} onPress={askClose} disabled={saving}>
                 <T style={{ fontSize: 15, fontWeight: '800', color: C.blue, textAlign: 'center' }}>{t.cancel}</T>
@@ -5012,15 +5012,15 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
               <T style={[s.actionBtnText, { fontSize: 14, color: highContrast ? HC.blue : C.blue }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{t.chatBtnShort}</T>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[s.actionBtnPrimary, !bookable && !busyNow && { backgroundColor: '#94A3B8' }]}
-              disabled={!bookable && !busyNow}
-              onPress={() => (bookable ? onBook(cleaner) : busyNow ? setBusyNote(v => !v) : undefined)}
+              style={s.actionBtnPrimary}
+              // Switched off: for another day, as outside her hours (1.1.2027; "לא זמין" here was a dead button).
+              onPress={() => (busyNow ? setBusyNote(v => !v) : onBook(cleaner))}
               accessibilityRole="button"
-              accessibilityLabel={bookable || busyNow ? trNow('a11yBook', { name: cleaner.name }) : trNow('a11yUnavailableNow')}
-              accessibilityState={{ disabled: !bookable && !busyNow, expanded: busyNow ? busyNote : undefined }}
+              accessibilityLabel={trNow('a11yBook', { name: cleaner.name })}
+              accessibilityState={{ expanded: busyNow ? busyNote : undefined }}
             >
               <T style={s.actionBtnPrimaryText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
-                {bookable || busyNow ? t.bookBtnShort : t.notAvailBtn}
+                {t.bookBtnShort}
               </T>
             </TouchableOpacity>
           </View>
@@ -5355,7 +5355,8 @@ function toCleaner(d: { id: string; data(): any }) {
     // The raw switch and the accepted work, for the dot beside the photo,
     // which is worked out again every minute (isOnShiftNow) — `available`
     // is fixed when the list loads.
-    availableFlag: data.available,
+    // No switch saved is on: in a job now, `available` was read in its place, as off (1.1.2027).
+    availableFlag: data.available !== false,
     busySlots:     Array.isArray(data.busySlots) ? data.busySlots : [],
     // Her "התפנה לי מקום" windows, and her pending hours, which can take one (lib/freeSlots).
     pendingSlots:  Array.isArray(data.pendingSlots) ? data.pendingSlots : [],
@@ -5411,9 +5412,9 @@ function liveCleaner(c: any, at: Date) {
     busyUntil: raw !== false && !available ? busyUntilNow({ busySlots: c.busySlots }, at) : null,
     onShift: isOnShiftNow(available, c.availability, c.availabilitySet === true, wall),
     // Still on offer: not taken, not over — on the same minute clock (lib/freeSlots).
-    // Not while she has switched herself off: the card's own book button is
-    // off then too (review 21.11.2026).
-    freeActive: raw === false ? [] : activeFreeSlots(c.freeSlots, c.busySlots, c.pendingSlots, wall),
+    // Today's not while she has switched herself off, which is about today alone
+    // (lib/orderFacts offOn, 1.1.2027).
+    freeActive: activeFreeSlots(c.freeSlots, c.busySlots, c.pendingSlots, wall).filter(f => raw !== false || f.date > todayYmd(wall)),
   };
 }
 /** The provider of a personal link, read by her id (lib/LinkOpening): as the list would have her now. */
@@ -7918,15 +7919,15 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   }
 
   // 10. A day and hour chosen on the "when" card (21.12.2026): only who is free
-  // for all of it. Her own switch on (the stored flag — not "available right
-  // now", which is about this minute); that weekday and those hours inside her
+  // for all of it. For today, her own switch on (the stored flag — not "available right
+  // now", which is about this minute; lib/orderFacts offOn); that weekday and those hours inside her
   // working day, or no hours set at all (those come after); nothing booked or
   // waiting for her then; and the client inside the distance she travels, when
   // both places are known — a region guess is no place, as in the search. No
   // falling back to the whole country when nobody fits: the card says so. Past
   // the last hour of a direct booking there is no list, only the request.
-  // Free then: her switch, her hours and nothing booked or waiting (signed in);
-  // the server's answer (a visitor — by hours and switch alone, as on the
+  // Free then: her switch when it is today, her hours and nothing booked or waiting
+  // (signed in); the server's answer (a visitor — by hours and switch alone, as on the
   // website). Also asked by the resume after signing in (actOnIntent).
   const whenDay = whenPick ? dateOfYmd(whenPick.ymd) : null;
   const whenS0 = whenHour * 60;
@@ -7937,8 +7938,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       if (!fr || !fr.free.has(String(c.id))) return null;
       return fr.noHours.has(String(c.id)) ? 'unset' : 'ok';
     }
-    const raw = 'availableFlag' in c ? c.availableFlag : c.available;
-    if (raw === false) return null;
+    if (offOn(c, whenPick.ymd, whenTodayYmd)) return null;
     const v = workingHoursVerdict(c.availability, whenDay.getDay(), whenHour, len, c.availabilitySet === true).verdict;
     if (v !== 'ok' && v !== 'unset') return null;
     // No hours of her own: the booking form offers 07:00 to 20:00 then.
@@ -7993,8 +7993,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     const held = new Map(ALL_CLEANERS.map((c: any) => [c.id, holdOff(String(c.id), ('availableFlag' in c ? c.availableFlag : c.available) === false)]));
     // A place that was searched or filtered keeps only those who reach it.
     const anywhere = !orderFrom || !!searchPlace || !!filterQ;
+    // Another day is chosen: her switch says nothing of it (lib/orderFacts offOn).
+    const otherDay = whenOn && whenPick?.ymd !== whenTodayYmd;
     const key = new Map(filtered.map((c: any) => [c, {
-      id: String(c.id), ...held.get(c.id), rescue: rescues.has(c), textHit: searchTextHit.has(c), noHours: whenNoHours.has(c),
+      id: String(c.id), ...held.get(c.id), ...(otherDay ? { off: false } : {}), rescue: rescues.has(c), textHit: searchTextHit.has(c), noHours: whenNoHours.has(c),
       reaches: anywhere || holdReach(String(c.id), orderFrom, () => servesPlace(asSearchable(c), orderFrom, distKm)),
     }]));
     filtered = [...filtered].sort((x, y) => compareCleaners(key.get(x)!, key.get(y)!));

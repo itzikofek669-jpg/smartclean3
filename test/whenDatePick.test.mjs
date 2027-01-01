@@ -11,6 +11,7 @@ import { bringUp, datePickStart, DATE_PICK_HOUR, DATE_PICK_HOURS } from '../.tsb
 import { formHours } from '../.tsbuild/rooms.mjs';
 import { formServices } from '../.tsbuild/orderMemory.mjs';
 import { busyWindowsOn, workingHoursVerdict } from '../.tsbuild/cleanerTraits.mjs';
+import { offOn } from '../.tsbuild/orderFacts.mjs';
 import * as urgentRequest from '../.tsbuild/urgentRequest.mjs';
 
 const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
@@ -178,7 +179,7 @@ test('one provider at the time on the card: the length is of the kinds her form 
   const book = (her, { picked = null, hour = 10, kinds = [GLASS], rooms = '4' } = {}) => {
     let slot;
     const env = {
-      datePickStart, formHours, formServices, workingHoursVerdict, busyWindowsOn, visitor: false, homeRooms: rooms, lastKinds: kinds, whenHour: hour, whenS0: hour * 60, whenLenPicked: picked, whenLen: formHours(picked, rooms, formServices(undefined, kinds)),
+      datePickStart, formHours, formServices, workingHoursVerdict, busyWindowsOn, offOn, whenTodayYmd: '2027-01-04', visitor: false, homeRooms: rooms, lastKinds: kinds, whenHour: hour, whenS0: hour * 60, whenLenPicked: picked, whenLen: formHours(picked, rooms, formServices(undefined, kinds)),
       whenPick: { ymd: '2027-01-05' }, whenDay: new Date(2027, 0, 5), setPrebookData: () => {}, setBooking: () => {}, setBookingPreset: (x) => { slot = x; },
     };
     new Function('env', `with (env) { ${js} return bookAtChosen; }`)(env)({ available: true, availabilitySet: false, types: [REGULAR], ...her });

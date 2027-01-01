@@ -3,7 +3,7 @@
 // service she no longer does, at an hour she does not work. The same file on the website.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changedSince, factsNow, refusedNow, switchedOn, takenThen } from '../.tsbuild/orderFacts.mjs';
+import { changedSince, factsNow, offOn, refusedNow, switchedOn, takenThen } from '../.tsbuild/orderFacts.mjs';
 import { diaryBusySlots, addDays } from '../.tsbuild/workDiary.mjs';
 import { busySlotOf } from '../.tsbuild/bookingActions.mjs';
 
@@ -26,7 +26,7 @@ test('what he saw is no longer so: refused, and why', () => {
   for (const [o, why] of [
     [{ servicePricing: { [REG]: 120, [WIN]: 90 } }, 'changed'], [{ types: [WIN] }, 'changed'], [{ payment: ['cash'] }, 'changed'],
     [{ servicePricing: {}, price: 0 }, 'changed'],
-    [{ available: false }, 'off'], [{ blocked: true }, 'gone'], [{ emailVerified: false }, 'gone'], [{ role: 'client' }, 'gone'],
+    [{ blocked: true }, 'gone'], [{ emailVerified: false }, 'gone'], [{ role: 'client' }, 'gone'],
     [{ busySlots: [{ date: '2027-03-10', s: 660, e: 720 }] }, 'taken'], [{ pendingSlots: [{ date: '2027-03-10', s: 660, e: 720 }] }, 'taken'],
   ]) assert.equal(now(o), why, JSON.stringify(o));
   assert.equal(refusedNow(HER, undefined, ORDER).why, 'gone', 'an account that was deleted');
@@ -39,9 +39,19 @@ test('what he saw is no longer so: refused, and why', () => {
   assert.equal(changedSince(HER, { ...HER, servicePricing: { [REG]: 80, [WIN]: 95 } }, [REG, WIN], 'bit'), 'changed');
 });
 
-test('one he opened as switched off ("book again") is ordered from as ever; turned off since is not', () => {
-  const off = { ...HER, available: false };
-  assert.equal(refusedNow(off, off, ORDER), null);
+// Turned off since he opened the form, she was refused for every day. The owner, 24.12.2026: her
+// switch says whether she is available now, so it counts for today alone (1.1.2027).
+test('her switch is off: an order for today is refused, and for any other day it goes out', () => {
+  const off = { ...HER, available: false }, { bookingDate } = ORDER;
+  for (const seen of [HER, off]) {
+    assert.deepEqual(refusedNow(seen, off, ORDER, bookingDate), { why: 'off' });
+    assert.deepEqual([refusedNow(seen, off, ORDER, '2027-03-09'), refusedNow(seen, off, ORDER)], [null, null], 'another day');
+    assert.equal(refusedNow(seen, HER, ORDER, bookingDate), null, 'on again since');
+  }
+  // On another day what stands in the way is what stands in anybody's.
+  assert.equal(refusedNow(HER, { ...off, busySlots: [{ date: bookingDate, s: 660, e: 720 }] }, ORDER, '2027-03-09').why, 'taken');
+  assert.equal(refusedNow(HER, { ...off, price: 90, servicePricing: {} }, ORDER, '2027-03-09').why, 'changed');
+  assert.deepEqual([offOn(off, bookingDate, bookingDate), offOn(off, bookingDate, '2027-03-09'), offOn(HER, bookingDate, bookingDate)], [true, false, false]);
   assert.deepEqual([switchedOn(HER), switchedOn(off), switchedOn({}), switchedOn({ available: false, availableFlag: true })], [true, false, true, true]);
   assert.equal(factsNow(off).available, false);
 });

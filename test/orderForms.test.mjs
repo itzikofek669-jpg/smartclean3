@@ -53,13 +53,13 @@ const SARA = { id: 'p1', uid: 'p1', name: 'שרה', price: 80, types: [REGULAR, 
 const leaveLib = (hooks, asked) => loadLib('lib/leaveAsk.ts', { react: hooks, 'react-native': { Alert: { alert: (title, _m, buttons) => asked.push({ title, buttons }) } }, './trNow': { trNow: (k) => he[k] } });
 
 /** `name` on the screen of a phone with `docs`. `paid`: the last way he paid, on this phone. */
-function open(name, docs, props = {}, { paid = null, busy = [], offline, held = async () => [], clash = async () => [] } = {}) {
+function open(name, docs, props = {}, { paid = null, busy = [], hers = {}, offline, held = async () => [], clash = async () => [] } = {}) {
   const R = miniReact();
   const it = phone(docs, { hooks: R.hooks, offline }), keys = keyboard(R.hooks);
   const sent = [], said = [], asked = [], store = { last_payment_method: paid };
   let form;
   // Her document, as the server has it: what the list showed, until a test changes it (1.1.2027).
-  let her = { role: 'cleaner', ...SARA, busySlots: busy };
+  let her = { role: 'cleaner', ...SARA, busySlots: busy, ...hers };
   const readOne = async (p) => { const d = p === 'users/p1' ? her : it.docs[p]; return { id: p.split('/').pop(), exists: () => !!d, data: () => d }; };
   const env = {
     h, ...lib, ...R.hooks, useFieldOnTop: keys.useFieldOnTop, ...leaveLib(R.hooks, asked), stands: (x) => { form = x; }, db: {}, auth: it.auth, ...it, ALL_CLEANERS: [], SAVE_WAIT_MS: 50, townTyped: (x) => ({ head: '', tail: x }), suggestTowns: () => [],
@@ -587,7 +587,7 @@ test('one provider: an order on what is no longer so is refused, and the form sh
     ['a service he chose', { types: [GLASS] }, he.stMovedOther, (rig) => assert.ok(!rig.stands.types.includes(REGULAR))],
     ['her hours', { availability: nine, availabilitySet: true }, he.notWorkingHoursMsg.replace('{start}', '12:00').replace('{end}', '20:00'), (rig) => assert.equal(rig.stands.hour, 12)],
     ['the hour was taken a moment ago', { busySlots: [busyOn('2027-01-05', 10, 12)] }, he.cleanerBusyMsg, (rig) => assert.ok(rig.stands.hour >= 12 || rig.words().includes(he.cleanerBusyMsg))],
-    ['she turned herself off', { available: false }, he.notAvailBtn, (rig) => assert.ok(rig.words().includes(he.notAvailBtn))],
+    ['she turned herself off, and today is what he orders', { available: false }, he.notAvailBtn, (rig) => assert.ok(rig.words().includes(he.notAvailBtn))],
     ['her account is gone', null, he.cleanerNotFound, () => {}],
   ]) {
     const rig = await opened('BookingModal', client());
@@ -605,6 +605,52 @@ test('one provider: an order on what is no longer so is refused, and the form sh
   await same.press(he.confirmBtnText);
   assert.deepEqual([same.said, ordered(same)], [[], true]);
   same.leave();
+});
+
+// 1.1.2027: her switch took her off every day, and an order for any day was refused when she turned it
+// off. The owner, 24.12.2026: it says whether she is available now. The website: test/accountForms.
+test('one provider: her switch is off: no order for today, and one for any other day, also when she turned it off with the form open', async () => {
+  const from = he.bookableFromNote.split('{time}')[0], says = (rig) => [he.confirmBtnText, he.notAvailBtn, he.notWorkingDayMsg, from].map((x) => rig.words().includes(x));
+  const TODAY = [false, true, true, false], OTHER = [true, false, false, false], OPEN = [true, false, false, true];
+  const went = async (rig, day) => { await rig.press(he.confirmBtnText); assert.deepEqual([rig.said, rig.sent[0]?.bookingDate], [[], day]); rig.leave(); };
+  const opens = (more = {}) => opened('BookingModal', client(), { cleaner: { ...SARA, available: false, availableFlag: false, ...more } }, { hers: { available: false, ...more } });
+  // Opened with it off already: the first day after today that suits her, and today only says why not.
+  const rig = await opens();
+  assert.deepEqual([some(rig, 'day', 'hour'), says(rig)], [['2027-01-06', 9], OTHER]);
+  await onDay(rig, 2027, 0, 5);
+  assert.deepEqual([rig.stands.day, says(rig)], ['2027-01-05', TODAY]);
+  await rig.press(he.notAvailBtn);
+  assert.deepEqual([rig.said.splice(0), rig.sent], [[he.notAvailBtn], []]);
+  await onDay(rig, 2027, 0, 7);
+  assert.deepEqual(says(rig), OTHER);
+  await went(rig, '2027-01-07');
+  // By her hours and what she holds: Wednesday is full, and on Thursday she does not work.
+  const week = Object.fromEntries(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].map((d) => [d, { active: d !== 'thu', start: 8, end: 16 }]));
+  const next = await opens({ availability: week, availabilitySet: true, busySlots: [busyOn('2027-01-06', 8, 16)] });
+  assert.equal(next.stands.day, '2027-01-08');
+  next.leave();
+  // Turned off with the form open. Tomorrow: it goes out. Today: refused at the press, and another day is open.
+  const other = await opened('BookingModal', client());
+  await onDay(other, 2027, 0, 6);
+  other.changes({ available: false });
+  await went(other, '2027-01-06');
+  const same = await opened('BookingModal', client());
+  assert.deepEqual([same.stands.day, says(same)], ['2027-01-05', OPEN]);
+  same.changes({ available: false });
+  await same.press(he.confirmBtnText);
+  assert.deepEqual([same.said.splice(0), same.sent, same.stands.day, says(same)], [[he.notAvailBtn], [], '2027-01-05', TODAY]);
+  await onDay(same, 2027, 0, 7);
+  assert.deepEqual(says(same), OTHER);
+  await went(same, '2027-01-07');
+});
+
+// An old profile has no switch saved, which is on; in a job now her card says she is not free this minute.
+test('one provider: an old profile with no switch saved, in the middle of a job: today is still open to order', async () => {
+  const rig = await opened('BookingModal', client(), {}, { busy: [{ from: new Date(Date.now() - 6e4).toISOString(), until: new Date(Date.now() + 6e4).toISOString() }] });
+  assert.equal(rig.stands.day, '2027-01-05');
+  await rig.press(he.confirmBtnText);
+  assert.deepEqual([rig.said, rig.sent[0]?.bookingDate], [[], '2027-01-05']);
+  rig.leave();
 });
 
 test('one provider: a form opened from a list that is old shows her as she is', async () => {

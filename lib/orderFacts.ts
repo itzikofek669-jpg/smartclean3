@@ -3,13 +3,14 @@ import { busyWindowsOn, workingHoursVerdict } from './cleanerTraits';
 import { shapeCleaner } from './docShape';
 import { payWaysOf } from './payWays';
 import { bookingRate, type PricedProvider } from './providerPrice';
+import { todayYmd } from './workDiary';
 
 /**
  * What an order goes by is her profile as it is at the press (1.1.2027).
  *
  * The form held her as she was when the list was read: she raised her price, took
- * a day off or a service down, or switched herself off, and a form left open still
- * ordered at the old price, for an hour she does not work. Her document was read
+ * a day off or a service down, or switched herself off for today, and a form left open
+ * still ordered at the old price, for an hour she does not work. Her document was read
  * at the press already, for her taken hours alone; now all of it is taken from
  * that one read, and what he saw is held against it.
  *
@@ -37,15 +38,20 @@ export function factsNow(raw: unknown): Facts | null {
 const kindsOf = (p: Facts): unknown[] => [p.types, p.services].find(Array.isArray) ?? [];
 /** Her own switch: on, unless she turned it off. */
 export const switchedOn = (p: Facts): boolean => ('availableFlag' in p && p.availableFlag !== undefined ? p.availableFlag : p.available) !== false;
+/**
+ * Off on that day? Her switch says whether she is available now, so it counts for today
+ * alone, Israel's day; on any other she is ordered by her hours, her bookings and her
+ * blocks (the owner, 24.12.2026). Off, it took her off every day until 1.1.2027.
+ */
+export const offOn = (p: Facts, ymd: string, today: string = todayYmd()): boolean => ymd === today && !switchedOn(p);
 
 /**
- * `seen`: her as the form shows her. 'off': she has switched herself off since.
+ * `seen`: her as the form shows her.
  * 'changed': the price of what he chose is another, or she no longer does a service
  * of it or takes his way of paying. null: as he saw it. Her days and hours are not
  * asked here: they are in the way only when the hour he chose is outside them.
  */
-export function changedSince(seen: Facts, now: Facts, services: readonly string[], payment: string): 'off' | 'changed' | null {
-  if (switchedOn(seen) && !switchedOn(now)) return 'off';
+export function changedSince(seen: Facts, now: Facts, services: readonly string[], payment: string): 'changed' | null {
   if (bookingRate(seen, services) !== bookingRate(now, services)) return 'changed';
   const gone = (had: readonly unknown[], has: readonly unknown[], x: string) => had.includes(x) && !has.includes(x);
   return services.some((s) => gone(kindsOf(seen), kindsOf(now), s)) || gone(payWaysOf(seen.payment, null), payWaysOf(now.payment, null), payment) ? 'changed' : null;
@@ -77,9 +83,10 @@ export type Refused =
 /** Why this order cannot go out, by her document as just read (`raw`) against her as the form shows her (`seen`); null when it can. */
 export function refusedNow(seen: Facts, raw: unknown, order: {
   services: readonly string[]; payment: string; bookingDate: string; startTime: string; hours: number;
-}): Refused | null {
+}, today: string = todayYmd()): Refused | null {
   const her = factsNow(raw);
   if (!her) return { why: 'gone' };
+  if (offOn(her, order.bookingDate, today)) return { why: 'off' };
   const since = changedSince(seen, her, order.services, order.payment);
   if (since) return { why: since };
   if (bookingRate(her, order.services) === null) return { why: 'noPrice' };

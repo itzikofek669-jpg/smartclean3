@@ -2951,7 +2951,7 @@ const HAIFA_AT = { lat: 32.794, lng: 34.9896 };
 /** The part that puts a list in order, as the screen has it; `o` replaces what it reads. */
 function inOrder(o) {
   const lines = cut(HOME_SRC, '    const nearHim = ', '    filtered = [...filtered].sort(', 'the order of the list');
-  const has = { searchPlace: null, filterQ: '', userCoords: null, orderFrom: null, whenNoHours: new Set(), whenOn: false, myRole: 'client', cancelledWins: [], searchTextHit: new Set(),
+  const has = { searchPlace: null, filterQ: '', userCoords: null, orderFrom: null, whenNoHours: new Set(), whenOn: false, whenPick: null, whenTodayYmd: '2027-01-01', myRole: 'client', cancelledWins: [], searchTextHit: new Set(),
     ALL_CLEANERS: o.filtered, NEARBY_KM: 30, isRegionGuess, getDistanceKm, compareCleaners, holdOff, holdReach, servesPlace, asSearchable: (c) => c,
     distKm: (a, b) => getDistanceKm(a.lat, a.lng, b.lat, b.lng), freeMeetsCancelled: (free) => !!free, ...o };
   return new Function(...Object.keys(has), `${ts.transpile(lines, { target: ts.ScriptTarget.ES2022 })}\nreturn [...filtered].sort((x, y) => compareCleaners(key.get(x), key.get(y)));`)(...Object.values(has)).map((c) => c.id);
@@ -2974,6 +2974,10 @@ test('a client\'s list: whoever reaches him first, and the nearest is not first 
   assert.ok(!always({ ...haifa, filterQ: 'אילת' }, ['haifa'], ['eilat']));
   // Switched off: after all who can be booked, reaching him or not.
   assert.ok(always({ ...haifa, filtered: [{ ...filtered[0], availableFlag: false, available: false }, filtered[2]] }, ['eilat'], ['haifa']));
+  // …but for another day that is chosen: her switch says nothing of it (1.1.2027).
+  const offThere = { ...haifa, filtered: [{ ...filtered[0], availableFlag: false, available: false }, filtered[2]], whenOn: true };
+  assert.ok(always({ ...offThere, whenPick: { ymd: '2027-01-01' } }, ['eilat'], ['haifa']));
+  assert.ok(always({ ...offThere, whenPick: { ymd: '2027-01-02' } }, ['haifa'], ['eilat']));
   // In the middle of a job: she keeps her place, she can be booked for later.
   assert.ok(!always({ filtered: [{ ...filtered[0], availableFlag: true, available: false }, filtered[1]] }, ['hadera'], ['haifa']));
   // A name that was typed first; with a day chosen, whoever set no hours last.

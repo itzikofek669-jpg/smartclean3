@@ -31,7 +31,7 @@ function press({ clash = [], busy = false, yes = true, passes = false } = {}) {
   const s = { saving: false, said: [], asked: 0, sent: false };
   class AvailabilityUnknownError extends Error {}
   const env = {
-    AvailabilityUnknownError, bookingLock: { current: false }, sendRun: { current: 0 }, unsentRef: { current: '' }, unsubBookingRef: { current: null }, onClose() {}, israelNow: () => new Date(2027, 0, 5, passes ? 11 : 9), setAnnouncedBooking() {},
+    AvailabilityUnknownError, bookingLock: { current: false }, sendRun: { current: 0 }, unsentRef: { current: '' }, unsubBookingRef: { current: null }, onClose() {}, israelNow: () => new Date(2027, 0, 5, passes ? 11 : 9), ymd: () => '2027-01-05', setAnnouncedBooking() {},
     ...quietSets, setSaving: (v) => { s.saving = v; }, setDayRead() {}, selectedDateTime: new Date(2027, 0, 5, 10), localDateStr: '2027-01-05', startHour: 10, hours: 2, cleaner: { uid: 'p', name: 'שרה' }, auth: { currentUser: { uid: 'c' } },
     clashingRequests: async () => clash, postOnly: (c) => c.length === 1 && c[0].kind === 'post', urgentOnly: (c) => c.length > 0 && c.every((x) => x.kind === 'urgent'), clashText: () => 'clash', postSwapText: () => 'post?',
     // What the server says of her at the press (lib/orderFacts; its own rules: test/orderFacts.test.mjs).
