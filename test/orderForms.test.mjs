@@ -875,16 +875,37 @@ test('the one list of the three forms: ahead for a client, the last read stands,
 
 // ── Closed by hand (31.12.2026) ──────────────────────────────────────────────
 
-/** Each form, a change of his in it, and the same one put back. */
+/** Each form, a change of his in it, the same one put back, and what it opens on: the post form on one of his again, which is not kept. */
 const FORMS = [
-  ['PostJobModal', ['swipe', 'button'], (rig) => rig.press('₪100'), (rig) => rig.press('₪80')],
+  ['PostJobModal', ['swipe', 'button'], (rig) => rig.press('₪100'), (rig) => rig.press('₪80'), { sameAs: { id: 'old', clientUid: 'c1', startTime: '08:00' } }],
   ['BookingModal', ['swipe', 'button', 'cancel'], (rig) => rig.kind(GLASS), (rig) => rig.kind(GLASS)],
 ];
 
+// "Leave without saving?" was asked of a new job too, and the draft stood there as he had left it (1.1.2027).
+test('a new job for another date closes with no question: it is kept, all of it, for the next opening', async () => {
+  for (const way of ['swipe', 'button']) {
+    const rig = await opened('PostJobModal', client());
+    await rig.press('₪100'); await rig.kind(GLASS); await rig.pick('RoomsRow', 'onPick', '4');
+    const now = JSON.stringify(rig.stands);
+    await rig.shut(way);
+    assert.deepEqual([rig.up, rig.asked.length], [false, 0], way);
+    await rig.show({ visible: true });
+    assert.equal(JSON.stringify(rig.stands), now, `${way}: as he left it`);
+    rig.leave();
+  }
+  // An edit is another form each time: what was changed in it is lost, and it is asked about.
+  const edit = await opened('PostJobModal', client(), { editJob: JOB });
+  await edit.press('₪100'); await edit.shut();
+  assert.deepEqual([edit.up, edit.asked.length], [true, 1]);
+  edit.leave();
+  const home = fs.readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
+  assert.match(home, /const openNewPostJob = \(\) => \{[^}]*setPostJobKey\('new'\)/, 'one key for every new job: the form is not made anew');
+});
+
 test('a form closed by hand: asked before what he changed in it is lost, by every way out', async () => {
-  for (const [name, ways, change, back] of FORMS) for (const way of ways) {
+  for (const [name, ways, change, back, on] of FORMS) for (const way of ways) {
     // As it opened, with what is remembered lit in it: nothing of his to lose.
-    const rig = await opened(name, client());
+    const rig = await opened(name, client(), on);
     await rig.shut(way);
     assert.deepEqual([rig.up, rig.asked.length], [false, 0], `${name} ${way}: untouched`);
     await rig.show({ visible: true });
@@ -908,10 +929,10 @@ test('a form closed by hand: asked before what he changed in it is lost, by ever
 });
 
 test('a form closed by hand: what came into it by itself is no change of his, and what he wrote is', async () => {
-  for (const [name] of FORMS) {
+  for (const [name, , , , on] of FORMS) {
     const docs = client({ ...LAST });
     docs.hold = true;
-    const rig = open(name, docs);
+    const rig = open(name, docs, on);
     await rig.settle();
     docs.hold = false;
     await rig.told();

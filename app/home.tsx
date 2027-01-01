@@ -84,8 +84,8 @@ import { auth, db } from '../lib/firebase';
 import { useScreenCovered } from '../lib/screenCover';
 import { setAnnouncedBooking, wasAnnounced } from '../lib/confirmPresence';
 import {
-  getSavedAddresses, upsertStructuredAddress, setPrimaryAddress, deleteAddressById,
-  MAX_ADDRESSES, upsertAddress, placeSavedAddresses, type OrderAddress, type SavedAddress,
+  upsertStructuredAddress, setPrimaryAddress, deleteAddressById,
+  MAX_ADDRESSES, upsertAddress, type OrderAddress,
 } from '../lib/savedAddresses';
 import { resolvePhoto, chatImageUri } from '../lib/photos';
 import { BitCard, useBitCards } from '../lib/BitCard';
@@ -138,7 +138,7 @@ import { MAP_HEADERS, useTownsFound } from '../lib/useTownsFound';
 import {
   CITY_COORDS, regionFromLat,
   cityNameOf, getCoordsForCleaner, getJobCoords, hasKnownPlace, isRegionGuess, spreadStacked,
-  getDistanceKm, getDistanceMeters,
+  getDistanceKm,
   formatJobDate, bookingBusyWindow, windowsOverlap,
   stripEmoji, countWords, limitWords, buildFullAddress,
   mapGoesTo,
@@ -2504,7 +2504,9 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   // on its way is not asked about, nor the list of those that wait.
   const { by, leave } = useLeaveAsk(visible && !pendingNow ? 'open' : '', () => JSON.stringify([
     [...types].sort(), rooms, hours, dayMissing || dateStr, hour, jobRecurring, budget, isPrivate, city.trim(), notes.trim(), photos]));
-  const askClose = () => (busy ? onClose() : leave(onClose));
+  // A new one is not lost: it stands here as he left it for the next opening, and "leave
+  // without saving?" was not true of it (1.1.2027). An edit, and the same job again, are.
+  const askClose = () => (busy || (!ej && !again) ? onClose() : leave(onClose));
 
   return (
     <AppWindow visible={visible} onRequestClose={askClose} color={C.bluePale}>
@@ -3127,7 +3129,6 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const resetAddress = () => {
     setTypedAddr(undefined); setPickedAddr(undefined); setSelectedAddrId(undefined); setAddrLine(null); setAddrShort(undefined); setAddrEditMode(undefined);
   };
-  const [detectingLoc,   setDetectingLoc]   = useState(false);
 
   // Asked when it is filled in, not only at "book": the fields open there and then,
   // with the note (as on the website).
@@ -3137,56 +3138,6 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     setSelectedAddrId(a.id);
     setAddrLine(null);
     setTypedAddr(p); setPickedAddr(p);
-  };
-
-  const detectMyLocation = async () => {
-    setDetectingLoc(true);
-    try {
-      const perm = await Location.requestForegroundPermissionsAsync();
-      if (!perm.granted) { Alert.alert(t.error, t.locationPermDenied); return; }
-      const here = await devicePosition();
-      if (!here) { alertNoPosition(t); return; }
-      const loc = { coords: { latitude: here.lat, longitude: here.lng } };
-      const addrs = await getSavedAddresses();
-      // geocode any address that doesn't have coordinates yet
-      for (const a of addrs) {
-        if (!a.lat || !a.lng) {
-          try {
-            const geo = await Location.geocodeAsync(a.address);
-            if (geo[0]) { a.lat = geo[0].latitude; a.lng = geo[0].longitude; }
-          } catch (_) {}
-        }
-      }
-      // Only the found places are added to the list as it is saved now.
-      await placeSavedAddresses(addrs);
-      // find nearest saved address
-      let nearest: SavedAddress | null = null;
-      let minDist = Infinity;
-      for (const a of addrs) {
-        if (!a.lat || !a.lng) continue;
-        const dist = getDistanceMeters(loc.coords.latitude, loc.coords.longitude, a.lat, a.lng);
-        if (dist < minDist) { minDist = dist; nearest = a; }
-      }
-      if (nearest && minDist < 300) {
-        fillFromSaved(nearest);
-        Alert.alert(t.nearestAddressFound, addressText(nearest.address, trLang()));
-      } else {
-        // reverse geocode → fill fields automatically
-        const rev = await Location.reverseGeocodeAsync({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
-        if (rev[0]) {
-          setAddrLine(null);
-          // Where he is now is another address: the floor and the flat of the one that stood here are not of it.
-          typeAddr({ city: rev[0].city || rev[0].subregion || '', street: `${rev[0].street || ''} ${rev[0].streetNumber || ''}`.trim() });
-          setSelectedAddrId('');
-        } else {
-          Alert.alert(t.error, t.locationNotFound);
-        }
-      }
-    } catch (_) {
-      Alert.alert(t.error, t.locationError);
-    } finally {
-      setDetectingLoc(false);
-    }
   };
 
   // On the way to pay of the booking being repeated, else the last one chosen — each
