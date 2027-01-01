@@ -4296,7 +4296,13 @@ function BookingModal({ cleaner: listed, visible, onClose, onBookingCreated, pre
               const taken = open ? openStretches : busyWindowsOn(cleanerSlots ?? [], pickedDay)
                 .filter(b => b.e > 0 && b.s < 1440)
                 .map(b => ({ s: Math.max(0, b.s), e: Math.min(1440, b.e) }))
-                .sort((x, y) => x.s - y.s);
+                .sort((x, y) => x.s - y.s)
+                // An older hold that still waits over the same hours: each hour is said once (1.1.2027).
+                .reduce<{ s: number; e: number }[]>((all, b) => {
+                  const last = all[all.length - 1];
+                  if (last && b.s < last.e) last.e = Math.max(last.e, b.e); else all.push(b);
+                  return all;
+                }, []);
               if (taken.length === 0) return null;
               const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
               return (

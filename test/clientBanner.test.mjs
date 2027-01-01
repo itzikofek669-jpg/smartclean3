@@ -48,13 +48,14 @@ const job = (id, over = {}) => ({
 
 // ── The push ────────────────────────────────────────────────────────────────
 
-function nav({ user = { uid: 'c1' } } = {}) {
-  const went = [];
+function nav({ user = { uid: 'c1' }, unsaved = false } = {}) {
+  const went = [], said = [];
   const to = (how) => (where) => went.push([how, where]);
   const go = run(`${cut(layout, 'const navForNotification = ', '\n  };\n', 'where a push leads')} return navForNotification;`, {
     router: { push: to('push'), dismissTo: to('dismissTo'), navigate: to('navigate') }, auth: { currentUser: user }, askRate, tellUrgentNews, bookingRoute, jobAskOf, askJob,
+    anyUnsaved: () => unsaved, Alert: { alert: (...a) => said.push(a) }, trNow: (k) => k,
   });
-  return { go, went };
+  return { go, went, said };
 }
 
 test('a tap on "the cleaning is over" asks for its rating and goes back to the home screen', () => {
@@ -65,6 +66,27 @@ test('a tap on "the cleaning is over" asks for its rating and goes back to the h
   assert.equal(takeRateAsk(Date.now()), '', 'once');
 });
 
+// 1.1.2027: the way home closed a half-filled form on the screen over it, and nothing was said.
+test('a push that leads home asks first when something typed is not saved; whoever stays finds it waiting at home', () => {
+  for (const [data, take] of [
+    [{ type: 'booking_done', bookingId: 'b1' }, () => takeRateAsk(Date.now())],
+    [{ type: 'urgent_wait' }, () => takeUrgentNews(Date.now())],
+    [{ type: 'open_job_wait', bookingId: 'b2' }, () => takeJobAsk(Date.now())],
+  ]) {
+    const { go, went, said } = nav({ unsaved: true });
+    go(data);
+    assert.deepEqual([went, said.length, said[0]?.[0]], [[], 1, 'leaveAsk'], data.type);
+    const [stay, leave] = said[0][2];
+    assert.deepEqual([stay.text, stay.style, stay.onPress, leave.text], ['stayBtn', 'cancel', undefined, 'leaveBtn'], data.type);
+    assert.ok(take(), `${data.type}: waits at home`);
+    leave.onPress();
+    assert.deepEqual(went, [['dismissTo', '/home']], data.type);
+  }
+  // Nothing is closed on the way to the bookings: they open over the screen that is there.
+  const over = nav({ unsaved: true });
+  over.go({ type: 'booking_confirmed', bookingId: 'b1' });
+  assert.deepEqual([over.said, over.went[0][0]], [[], 'push']);
+});
 test('signed out: the sign-in form, with the ask kept until a client\'s home takes it', () => {
   const { go, went } = nav({ user: null });
   go({ type: 'booking_done', bookingId: 'b1' });

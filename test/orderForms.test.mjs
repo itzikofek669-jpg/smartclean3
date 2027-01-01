@@ -9,8 +9,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
 import translations from '../.tsbuild/translations.mjs';
-import { miniReact } from './miniReact.mjs';
-import { clashLib, compileTsx, elements, h, keyboard, loadLib, wordsOf, windowParts } from './drawn.mjs';
+import { busyWindowsOn } from '../.tsbuild/cleanerTraits.mjs';
+import { cut, miniReact } from './miniReact.mjs';
+import { clashLib, compileTsx, elements, h, keyboard, loadLib, screenPart, wordsOf, windowParts } from './drawn.mjs';
 import { lines, phone, priv, tick } from './orderPhone.mjs';
 
 const home = fs.readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
@@ -1014,4 +1015,18 @@ test('a form the app closes itself asks nothing: the job was sent', async () => 
   await rig.press('₪100'); await rig.press(he.postJobBtn);
   assert.deepEqual([rig.sent.length > 0, rig.up, rig.asked.length], [true, false, 0]);
   rig.leave();
+});
+
+// 1.1.2027: an older hold that still waited, over hours that a job had taken, was a second chip of the same hours.
+test('her taken hours: each is said once, though an older hold still waits over it', () => {
+  const home = fs.readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
+  const jsx = cut(home, '{(() => {\n              const open = openStretches.length > 0;', '\n            })()}', 'her taken hours');
+  const on = '2027-01-07', w = (s, e) => ({ date: on, s: s * 60, e: e * 60 });
+  const chips = (busySlots, pendingSlots) => [...elements(screenPart(`const x = <>${jsx}</>;`, 'x', {
+    openStretches: [], busyWindowsOn, cleanerSlots: [...busySlots, ...pendingSlots], pickedDay: on, t: he, C: {}, T: 'T', View: 'View',
+  }))].filter((e) => e.type === 'T').slice(1).map((e) => wordsOf(e).replace('\u200E', ''));
+  assert.deepEqual(chips([w(10, 13)], [w(10, 13)]), ['10:00–13:00']);
+  assert.deepEqual(chips([w(10, 12), w(15, 17)], [w(11, 13), w(15, 16)]), ['10:00–13:00', '15:00–17:00']);
+  // One straight after the other stays two, as it was.
+  assert.deepEqual(chips([w(10, 12)], [w(12, 14)]), ['10:00–12:00', '12:00–14:00']);
 });

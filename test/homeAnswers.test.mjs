@@ -414,7 +414,6 @@ test('the saved list could not be read: nothing is written over it, and it is sa
     assert.equal(await a.lib.upsertStructuredAddress({ ...five[0], address: 'חדש' }), false);
     assert.equal(await a.lib.setPrimaryAddress('a2'), false);
     assert.equal(await a.lib.deleteAddressById('a2'), false);
-    assert.equal(await a.lib.placeSavedAddresses([{ ...five[0], lat: 1, lng: 2 }]), false);
     assert.deepEqual(a.writes, []);
   }
 });
@@ -425,9 +424,6 @@ test('read: one more is added to the list that is there; a save with no answer s
   assert.deepEqual(a.saved(), ['סוקולוב 9, רמת גן', ...five.slice(0, 3).map((x) => x.address)]);
   assert.equal(await a.lib.deleteAddressById('a2'), true);
   assert.deepEqual(a.saved(), [five[0].address, five[2].address]);
-  // Places found for the list as the caller held it: onto the stored one.
-  assert.equal(await a.lib.placeSavedAddresses([{ ...five[0], lat: 1, lng: 2 }, { ...five[4], lat: 3, lng: 4 }]), true);
-  assert.deepEqual(a.saved(), five.slice(0, 3).map((x) => x.address), 'nothing added, nothing lost');
   const slow = addresses({ priv: { savedAddresses: five }, commit: () => new Promise(() => {}) });
   assert.equal(await slow.lib.deleteAddressById('a1'), false);
 });

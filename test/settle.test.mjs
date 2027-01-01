@@ -446,6 +446,10 @@ test('words: seven languages, the same keys, nothing empty, no leftover braces',
     if (process.env.SHOW) console.log(`== ${lang}\n${Object.entries(w).map(([k, v]) => `${k}: ${v}`).join('\n')}`);
   }
   assert.equal(words.settleWords('xx'), words.settleWords('he'));
+  // "Did it not take place?": what a yes does, in one sentence, with no question in it. It asked whether
+  // the cleaning should leave the screen, and on the booking's card it stays (1.1.2027).
+  for (const lang of words.SETTLE_LANGS) assert.doesNotMatch(words.settleWords(lang).noShowAsk, /[?\u061F]|[.\u0964].*\S.*[.\u0964]/, lang);
+  assert.equal(words.settleWords('he').noShowAsk, 'לא נבקש עליו תשלום או דירוג.');
   // "{m} ago": less than a minute is one, and the word follows the number (24.12.2026).
   const ago = {
     he: ['דקה', 'דקה', '2 דקות', '5 דקות', '11 דקות', '21 דקות'], en: ['1 minute', '1 minute', '2 minutes', '5 minutes', '11 minutes', '21 minutes'],

@@ -197,7 +197,7 @@ test('a request that waits for her answer: "approve" in one green and "turn down
   assert.equal(c.buttons[1].style.backgroundColor, '#047857');
   assert.equal(c.buttons[2].style.borderColor, '#DC2626');
   for (const f of ['app/profile.tsx', 'app/messages.tsx']) {
-    const greens = [...read(f).matchAll(/backgroundColor: (?:deciding \? '#9CA3AF' : )?(C\.greenText|TEXT\.green) \}\}\s*onPress=\{\(\) => (?:handleConfirmBooking\(|\{\s*(?:\/\/[^\n]*\s*)?const ask = approveAsk\()/g)].map((m) => m[1]);
+    const greens = [...read(f).matchAll(/backgroundColor: (?:deciding \? '#9CA3AF' : )?(C\.greenText|TEXT\.green)(?:, opacity: approvingId [^}]*)? \}\}\s*onPress=\{\(\) => (?:handleConfirmBooking\(|\{\s*(?:\/\/[^\n]*\s*)?const ask = approveAsk\()/g)].map((m) => m[1]);
     assert.equal(greens.length, 1, f);
   }
   for (const L of LANGS) assert.ok(translations[L].rejectBtn, L);
