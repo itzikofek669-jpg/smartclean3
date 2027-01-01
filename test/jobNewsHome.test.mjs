@@ -22,7 +22,7 @@ import { firstNameOf } from '../.tsbuild/firstName.mjs';
 import { CITY_COORDS, countWords, limitWords, stripEmoji } from '../.tsbuild/jobUtils.mjs';
 import translations from '../.tsbuild/translations.mjs';
 import { cut, miniReact } from './miniReact.mjs';
-import { elements, keyboard, mount, parts, screenPart, windowParts, wordsOf } from './drawn.mjs';
+import { elements, keyboard, loadLib, mount, parts, screenPart, windowParts, wordsOf } from './drawn.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const home = read('app/home.tsx');
@@ -240,8 +240,8 @@ test('the board: her job is marked and in view once it is there; gone, that is s
 
 // ── The form ─────────────────────────────────────────────────────────────────
 /** The form of a job for another date, drawn from its own lines. */
-function form(editJob, { clash = [], openJobs = [his({ id: 'other' })] } = {}) {
-  const log = { said: [], wrote: [], told: [], posted: [], kept: [], closed: 0 };
+function form(editJob, { clash = [], openJobs = [his({ id: 'other' })], ...given } = {}) {
+  const log = { said: [], wrote: [], told: [], posted: [], kept: [], closed: 0, placed: [] };
   const names = parts();
   const tags = Object.fromEntries(['View', 'ScrollView', 'TouchableOpacity', 'TextInput', 'T', 'HeaderButton', 'TimeWheelPicker', 'HoursWheelPicker', 'RoomsRow', 'RecurBox', 'SeriesPreview', 'JobPhotosField', 'JobPhotosNote', 'CalendarPicker', 'ActivityIndicator', 'AddressAutocomplete', 'WaitingJobs', 'UsualPriceLine'].map((x) => [x, x]));
   const src = cut(home, 'function PostJobModal({', '\n}\n', 'the form');
@@ -254,6 +254,7 @@ function form(editJob, { clash = [], openJobs = [his({ id: 'other' })] } = {}) {
     auth: { currentUser: { uid: 'c', displayName: 'אבי' } }, db: {}, collection: () => 'bookings', doc: (a, ...p) => (a === 'bookings' ? { id: 'new' } : { id: p.at(-1), path: p.join('/') }), getDoc: async () => ({ data: () => ({ name: 'אבי' }) }),
     writeBatch: () => ({ set: (r, d) => log.wrote.push([r.id, d]), commit: async () => {} }), runTransaction: async () => assert.fail('not an edit'), within: (_ms, w) => w, withSlowNotice: (_ms, w) => w, keepUnsent: async () => {}, dropUnsent: async () => {},
     clashingRequests: async (...a) => { log.clash = a; return clash; }, clashText: () => 'clash', ownPhone: async () => '050', notify: async (e) => { log.told.push(e); }, notSavedText: () => '', logError: (w, e) => assert.fail(`${w}: ${e.message}`), Alert: { alert: (_h, m) => log.said.push(m) }, removeOwnOpenJob: () => {},
+    boardPlace: async (...a) => { log.placed.push(a); return { lat: 32.05, lng: 34.76 }; }, ...given,
   }), { visible: true, editJob, onClose: () => { log.closed += 1; }, onPosted: (edited) => log.posted.push(edited), openJobs, providers: [], addresses: { rows: [{ address: 'ביאליק 2, חולון' }], reread: async () => {} } });
   const of = (tag) => rig.all().find((e) => e.type === tag)?.props;
   return Object.assign(rig, { log, of });
@@ -285,6 +286,8 @@ test('the same job again: its form is filled in, says why, and goes out as a new
   assert.deepEqual([id, sent.bookingDate, sent.startTime, sent.hours, sent.serviceType, sent.pricePerHour, sent.isPrivateHouse, sent.recurring, sent.addrCity, sent.status, sent.open, sent.origin, 'again' in sent],
     ['new', day(2), '09:30', 4, 'חלונות', 100, false, 'weekly', 'חיפה', 'pending', true, 'open', false]);
   assert.equal(sent.againOf, 'j1', 'of which job it is the second time');
+  // Measured from its street, as an urgent request (1.1.2027): the job it is made of is handed over, for its point.
+  assert.deepEqual([sent.lat, sent.lng, f.log.placed.map(([to, from]) => [to.address, from.address])], [32.05, 34.76, [[half.address, half.address]]]);
   assert.deepEqual(priv, { ...half, phone: '050' });
   assert.deepEqual(f.log.clash.at(-1), [], 'nothing of his is passed over');
   assert.deepEqual([f.log.told, f.log.posted, f.log.closed], [[{ event: 'open_job', bookingId: 'new' }], [false], 1]);
@@ -312,6 +315,35 @@ test('its notes: the form shows those of the board, and what is private does not
   for (let n = 0; n < 6; n++) await f.answered();
   const [[, sent], [, priv]] = f.log.wrote;
   assert.deepEqual([sent.publicNotes, priv.notes, JSON.stringify(sent).includes(PRIVATE)], [half.notes, PRIVATE, false]);
+});
+
+test('an edit goes up with the point of its address, and a job with no place goes up all the same', async () => {
+  const docs = { j1: his({ pricePerHour: 100, lat: 32.05, lng: 34.76 }) };
+  const save = async (place) => {
+    const wrote = [];
+    const f = form({ ...docs.j1, id: 'j1', ...half }, { boardPlace: place, runTransaction: async (_db, fn) => fn({ get: async (r) => ({ data: () => docs[r.id] }), set: (r, d) => wrote.push([r.id, d]), update: (r, d) => wrote.push([r.id, d]) }) });
+    await f.answered();
+    f.press(he.saveChangesBtn);
+    for (let n = 0; n < 8; n++) await f.answered();
+    assert.deepEqual([f.log.said, wrote.at(-1)?.[1].replacedBy], [[], 'new']);
+    return wrote[0][1];
+  };
+  const asked = [];
+  const sent = await save(async (to, from) => { asked.push([to.address, from.lat, from.lng, from.address]); return { lat: 32.8, lng: 35 }; });
+  assert.deepEqual([sent.lat, sent.lng, asked], [32.8, 35, [[half.address, 32.05, 34.76, half.address]]]);
+  const none = await save(async () => null);
+  assert.ok(!('lat' in none) && !('lng' in none), 'the boards look for its town, as before');
+});
+
+test('the app names itself to the map, and a town the table has is not asked for', async (t) => {
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (url, o) => { asked.push([new URL(url).searchParams.get('q'), o.headers]); return { ok: true, json: async () => ({ features: [{ properties: { countrycode: 'IL', osm_key: 'highway', city: 'חיפה' }, geometry: { coordinates: [34.98765, 32.81234] } }] }) }; });
+  const MAP_HEADERS = { 'User-Agent': 'x' };
+  const { boardPlace } = loadLib('lib/boardPlace.ts', { './cityFromAddress': { cityFromAddress }, './jobUtils': { CITY_COORDS }, './townPoints': await import('../.tsbuild/townPoints.mjs'), './useTownsFound': { MAP_HEADERS } });
+  assert.deepEqual(await boardPlace({ address: half.address }), { lat: 32.81, lng: 34.99 });
+  assert.deepEqual(asked, [['הרצל 5, חיפה', MAP_HEADERS]], 'without the door');
+  // A booking with its town alone: the town's own point, and nobody is asked.
+  assert.deepEqual([await boardPlace({ addrCity: 'חיפה' }, {}), asked.length], [{ lat: 32.79, lng: 34.99 }, 1]);
 });
 
 test('an edit and a new job open as they did', async () => {

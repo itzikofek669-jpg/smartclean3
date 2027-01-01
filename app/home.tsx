@@ -112,6 +112,7 @@ function cityShown(city: string, lang: string): string {
   return townShown(city, names);
 }
 import { canRepost, bookingOrigin, cancelledNotice, repostCopyId } from '../lib/bookingOrigin';
+import { boardPlace } from '../lib/boardPlace';
 import { repostJob, writeRepost } from '../lib/repostJob';
 import { putUpAgain, shouldOfferRebook, cleanerLevel, levelName, levelExplain, LEVEL_COLORS } from '../lib/retention';
 import { activeFreeSlots, hhmm, cancelledOnClient, freeMeetsCancelled, type CancelledWindow } from '../lib/freeSlots';
@@ -2373,6 +2374,9 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
         // מכתובת שמורה מלאה — רחוב, עיר, קומה, דירה. ראה lib/cityFromAddress:
         // "שדרות ירושלים 5, חריש" פורסם בירושלים, והמנקות בחריש לא ראו אותו.
         addrCity: cityFromAddress(city, CITY_COORDS),
+        // What the providers' distance is measured from: the street, as an urgent
+        // request's, and rounded as there (1.1.2027). Never waited for past that.
+        ...(await boardPlace({ address: city }, ej ?? again)),
         pricePerHour: budget,
         total: jobTotal(budget, hours),
         photos,
@@ -2395,7 +2399,8 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
       let postedId = jobRef.id;
       if (editJob?.id) {
         const sent = editsSent.current;
-        const job = JSON.stringify([{ ...jobDoc, createdAt: '' }, details]);
+        // (The map may answer one press and not the next: it is the same job.)
+        const job = JSON.stringify([{ ...jobDoc, createdAt: '', lat: 0, lng: 0 }, details]);
         const nth = sent.push({ id: jobRef.id, job }) - 1;
         await within(SAVE_WAIT_MS, runTransaction(db, async (tx) => {
           let oldRef = doc(db, 'bookings', editJob.id);

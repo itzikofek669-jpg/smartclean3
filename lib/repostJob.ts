@@ -2,6 +2,7 @@ import { collection, doc, getDoc, writeBatch } from 'firebase/firestore';
 import { Alert } from 'react-native';
 import { auth, db } from './firebase';
 import { boardJobOf } from './boardJob';
+import { boardPlace } from './boardPlace';
 import { readBookingDetails } from './bookingDetails';
 import { repostCopyId, repostSlot, serverRepostWait } from './bookingOrigin';
 import { startDateOf } from './bookingSlot';
@@ -32,7 +33,8 @@ type Row = Record<string, any>;
  */
 export async function writeRepost(b: Row, uid: string): Promise<'write' | 'server' | 'duplicate'> {
   // One visit, also of a regular cleaning: her others are cards of their own.
-  const job = { ...boardJobOf(b, {}, uid), recurring: 'once' };
+  // Its point with it, or its street's when it had none (1.1.2027).
+  const job = { ...boardJobOf(b, {}, uid), ...(await boardPlace(b, b)), recurring: 'once' };
   const details = {
     address: b.address || '',
     addrStreet: b.addrStreet || '',

@@ -1,6 +1,7 @@
 import { doc, getDocFromServer, runTransaction } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { boardJobOf } from './boardJob';
+import { boardPlace } from './boardPlace';
 import { bookingOrigin, repostCopyId } from './bookingOrigin';
 import { startDateOf } from './bookingSlot';
 import { markSent, ownSave } from './ownSave';
@@ -35,6 +36,9 @@ export function canReplace(b: Row | null | undefined, now: Date): boolean {
 export async function replaceRequest(b: Row, onWritten: () => void): Promise<void> {
   const uid = auth.currentUser?.uid ?? '';
   const phone = b.phone || await ownPhone(uid);
+  // Where the job will stand (1.1.2027): asked before anything is held up by it. Below
+  // it is the same answer, or another when the list did not have the address yet.
+  await boardPlace(b);
   const ref = doc(db, 'bookings', b.id);
   const job = doc(db, 'bookings', repostCopyId(b.id));
   const now = new Date().toISOString();
@@ -52,8 +56,9 @@ export async function replaceRequest(b: Row, onWritten: () => void): Promise<voi
     if (!live || live.status !== 'pending' || live.cleanerId !== b.cleanerId || live.open === true) throw new BookingMovedError(live?.status);
     const own: Row = priv.exists() ? priv.data() as Row : {};
     const from = (k: string) => own[k] || live[k] || '';
+    const at = await boardPlace({ address: from('address'), addrCity: live.addrCity });
     tx.update(ref, { status: 'cancelled', cancelledBy: 'client', cancelledAt: now });
-    tx.set(job, boardJobOf({ ...live, id: b.id }, own, uid));
+    tx.set(job, { ...boardJobOf({ ...live, id: b.id }, own, uid), ...at });
     tx.set(doc(db, 'bookings', job.id, 'private', 'details'), {
       address: from('address'), addrStreet: from('addrStreet'), addrFloor: from('addrFloor'), addrApt: from('addrApt'),
       notes: from('notes'), phone: own.phone || phone,
