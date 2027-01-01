@@ -149,7 +149,7 @@ import { useEntry } from '../lib/useEntry';
 import { isUrgentRequestLive, releasedByMe, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, hourOfTime, urgentEditContext, urgentPushPlan, urgentAlertedAfter, urgentAlertOutcome, urgentPushQuiet, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, israelNow, urgentExpiresAt, expiryOf, slotOf, urgentBackOut } from '../lib/urgentRequest';
 import { canRateNow, startsLater, startDateOf, clashesWith } from '../lib/bookingSlot';
 import { clashText, clashingRequests, clientHeldAround, HoursHeldError, OffElsewhereError, postComesOff, postOnly, PostStaysError, postSwapText, sendInPlaceOf, urgentOnly, type HeldRequest } from '../lib/clientClash';
-import { busyFieldsOf, busyWindowOf, occupiesCleanerTime, pendingSlotMissed, pendingSlotExpired, expiryUpdate, rejectionUpdate, isBoardJobOfferable, busySlotOf, heldRequests, declinedByCleaner } from '../lib/bookingActions';
+import { busyFieldsOf, occupiesCleanerTime, pendingSlotMissed, pendingSlotExpired, expiryUpdate, rejectionUpdate, isBoardJobOfferable, busySlotOf, heldRequests, declinedByCleaner } from '../lib/bookingActions';
 import { daysAround, diaryBusySlots, everyDate, slotsThatFit, todayYmd, type DiaryEntry } from '../lib/workDiary';
 import { myBookingsAround } from '../lib/bookingsAround';
 import { nextJob, dayWord } from '../lib/nextJob';
@@ -186,6 +186,7 @@ import { markSent, ownSave } from '../lib/ownSave';
 import { within } from '../lib/within';
 import { splitAddressLine, joinAddressLine, addressGap, addressLeft, addressParts, addressTidy, addressTyped, addressWhole, doorOwner, postAddressGap, ADDRESS_GAP_TEXT, type AddressParts, type DoorOwner } from '../lib/addressLine';
 import { shownPrice, withinMaxPrice, bookingRate } from '../lib/providerPrice';
+import { factsNow, refusedNow, switchedOn } from '../lib/orderFacts';
 import { resolveRole } from '../lib/resolveRole';
 import { MAP_STYLE_LIGHT, MAP_STYLE_DARK } from '../lib/mapStyle';
 import { useTheme } from '../lib/ThemeContext';
@@ -757,65 +758,22 @@ export class AvailabilityUnknownError extends Error {
 }
 
 /**
- * Is this cleaner already committed to any part of the requested window?
+ * Her document as it is now, for the check at the press (lib/orderFacts refusedNow):
+ * her price, services, days and hours, and what is taken of them (1.1.2027). From the
+ * server: an answer out of this phone's memory is what the form already shows.
  *
- * Reads the cleaner's own `busySlots` (accepted work) and `pendingSlots`
- * (awaiting their answer) off their user document, rather than querying the
- * bookings collection.
+ * Her own document and not the bookings: those carry other clients' addresses and
+ * phones, and the rules keep them from him. Her app keeps the hours in it in step.
  *
- * Why the change: a booking carries the client's full address and phone.
- * Querying `where('cleanerId','==', someoneElse)` requires every booking to be
- * readable by every signed-in account — the exact hole firestore.rules now
- * closes. The slot arrays carry timestamps and nothing else, and the cleaner's
- * own client keeps them in step with their live bookings (see the listener
- * further down this file), so a cancellation from either side frees the hour.
- *
- * Pending counts as busy: a slot awaiting an answer isn't free to hand to
- * somebody else.
- *
- * FAILS CLOSED. This used to return false when the read threw, so a flaky
- * network silently produced the double bookings the check exists to prevent.
+ * FAILS CLOSED. This used to answer "free" when the read threw, so a flaky network
+ * silently produced the double bookings the check exists to prevent.
  */
-async function isCleanerBusy(
-  cleanerId: string, bookingDate: string, startTime: string, hours: number,
-): Promise<boolean> {
-  if (!cleanerId || !bookingDate || !startTime) return false;
-  const want = bookingBusyWindow({ bookingDate, startTime, hours });
-  if (!want) return false;
-
-  const wanted = busyWindowOf({ bookingDate, startTime, hours });
-
-  let snap;
+async function herNow(cleanerId: string): Promise<unknown> {
   try {
-    snap = await getDoc(doc(db, 'users', cleanerId));
-  } catch (_) {
+    return (await getDocFromServer(doc(db, 'users', cleanerId))).data();
+  } catch {
     throw new AvailabilityUnknownError();
   }
-  if (!snap.exists()) return false;
-
-  const data: any = snap.data() || {};
-  const slots: any[] = [
-    ...(Array.isArray(data.busySlots) ? data.busySlots : []),
-    ...(Array.isArray(data.pendingSlots) ? data.pendingSlots : []),
-  ];
-
-  return slots.some(s => {
-    // The timezone-free shape when the writer had it. Comparing minutes against
-    // minutes is the whole fix: `from`/`until` are instants built from the
-    // WRITER's local clock and compared here against the READER's, so a cleaner
-    // in Israel and a client abroad got windows that never overlapped and this
-    // returned false for an hour that was taken.
-    if (typeof s?.date === 'string' && typeof s?.s === 'number' && typeof s?.e === 'number') {
-      return windowsOverlap(want, { date: s.date, s: s.s, e: s.e });
-    }
-    // Written by a client that predates that shape: instants, against these
-    // hours' own. Refusing to read it would report every such cleaner as free.
-    if (!s?.from || !s?.until || !wanted) return false;
-    const from = new Date(s.from).getTime();
-    const until = new Date(s.until).getTime();
-    if (isNaN(from) || isNaN(until)) return false;
-    return from < Date.parse(wanted.until) && until > Date.parse(wanted.from);
-  });
 }
 
 // No fix, fresh or recent (lib/devicePosition). Says what to do about it — the
@@ -3069,8 +3027,18 @@ const fieldsOf = (a: OrderAddress): AddressParts => {
   return addressTidy({ street: town ? '' : line, city: a.city, floor: a.floor || '', apt: a.apt || '', isPrivate: !town && a.isPrivate });
 };
 
-function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData, presetSlot, addresses }: any) {
+function BookingModal({ cleaner: listed, visible, onClose, onBookingCreated, prebookData, presetSlot, addresses }: any) {
   const { t, lang, isRTL }  = useLanguage();
+  // Her own document, read as the form opens and again after a refusal (1.1.2027): her
+  // taken hours, and she herself. The list it was opened from may be an hour old, and the
+  // form showed a price, services and hours that are no longer hers. Kept with the cleaner
+  // they belong to, so a late answer for the previous one is never read as this one's.
+  const [slotsOf, setSlotsOf] = useState<{ key: string; slots: unknown[]; her: any } | null>(null);
+  const [herRead, setHerRead] = useState(0);
+  const cleanerKey = listed ? (listed.uid || listed.id || '') : '';
+  const cleaner: any = (slotsOf && slotsOf.key === cleanerKey && slotsOf.her) || listed;
+  // Switched off since he opened it from a card that had her on: no order, as on the card.
+  const wentOff = !!listed && switchedOn(listed) && !switchedOn(cleaner);
   const C = useAppColors();
   const s = createS(C);
   const router = useRouter();
@@ -3086,7 +3054,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const noSentButtons = bookingKeys.up && Platform.OS !== 'ios';
   // The photo isn't on the cleaner document any more — see lib/useAvatar.
   const avatarUri = useAvatar(cleaner?.uid || cleaner?.id, cleaner);
-  const [payment,        setPayment]        = useState('cash');
+  const [lastPay,        setLastPay]        = useState<string | null>(null);
+  const [saidPay,        setPayment]        = useState<string | undefined>(undefined);
   const [saving,         setSaving]         = useState(false);
   const bookingLock = useRef(false);   // מנעול סינכרוני נגד לחיצה כפולה מהירה (הזמנה כפולה)
   // ── שדות כתובת מובנים ───────────────────────────────────────────────────
@@ -3152,18 +3121,16 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   // On the way to pay of the booking being repeated, else the last one chosen — each
   // only if this provider takes it, else the first of hers, as on the website
   // (24.12.2026). The last one opened with nobody's button lit, and "book" was refused.
-  const cleanerId = cleaner?.uid || cleaner?.id;
+  // One he chose and she takes no longer stays unlit, and is asked for; one he did not
+  // choose is the first of hers (1.1.2027).
   useEffect(() => {
     if (!visible) return;
     let on = true;
-    const takes: string[] = Array.isArray(cleaner?.payment) ? cleaner.payment : [];
-    SecureStore.getItemAsync('last_payment_method').catch(() => null).then((last) => {
-      if (on) setPayment([prebookData?.payment, last].find((w) => !!w && takes.includes(w)) ?? takes[0] ?? 'cash');
-    });
+    SecureStore.getItemAsync('last_payment_method').catch(() => null).then((last) => { if (on) setLastPay(last); });
     return () => { on = false; };
-    // As it opens, for whom it opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, cleanerId, prebookData]);
+  }, [visible, cleanerKey]);
+  const takes: string[] = Array.isArray(cleaner?.payment) ? cleaner.payment : [];
+  const payment = saidPay ?? [prebookData?.payment, lastPay].find((w) => !!w && takes.includes(w)) ?? takes[0] ?? 'cash';
   const [bookingDate,   setBookingDate]   = useState<Date>(() => israelNow());
   const [showDatePicker,setShowDatePicker]= useState(false);
   const [startHour,     setStartHour]     = useState(9);
@@ -3178,7 +3145,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const lastKinds = useOrderServices(visible);
   const offered: string[] = Array.isArray(cleaner?.types) ? cleaner.types : [];
   const [pickedTypes,   setServiceTypes]  = useState<string[] | undefined>(undefined);
-  const serviceTypes = pickedTypes ?? (prebookData
+  const serviceTypes = pickedTypes?.filter(tp => offered.includes(tp)) ?? (prebookData
     ? repeatServices(bookedTypes(prebookData), lastKinds, SERVICE_KEYS, offered) : formServices(undefined, lastKinds, offered));
   const toggleServiceType = (tp: string) => setServiceTypes(serviceTypes.includes(tp) ? serviceTypes.filter(x => x !== tp) : [...serviceTypes, tp]);
   // "כמה חדרים בבית?" (21.12.2026): asked while a regular cleaning is among the
@@ -3262,31 +3229,34 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   // וכל אחת מהן נדחתה רק בלחיצה על "הזמן". עכשיו השעון נפתח בשעה הפנויה
   // הראשונה ביום העבודה שלו, ונגמר בשעה האחרונה שהעבודה עוד מסתיימת בה
   // (lib/cleanerTraits bookableStarts). השעות התפוסות נקראות מהמסמך שלו
-  // (busySlots, pendingSlots) — אותו מקור של isCleanerBusy בזמן ההזמנה.
-  const cleanerKey = cleaner ? (cleaner.uid || cleaner.id || '') : '';
-  // Kept with the cleaner they belong to, so a late answer for the previous
-  // cleaner is never read as this one's.
-  const [slotsOf, setSlotsOf] = useState<{ key: string; slots: unknown[] } | null>(null);
+  // (busySlots, pendingSlots) — אותו מקור של הבדיקה בזמן ההזמנה (lib/orderFacts).
   const cleanerSlots = slotsOf && slotsOf.key === cleanerKey ? slotsOf.slots : null;
   // Read afresh on every opening (closing clears them): a booking made since
   // the last time this cleaner was opened has to be seen.
   useEffect(() => {
     if (!cleanerKey || !visible) return;
     let alive = true;
-    const take = (slots: unknown[]) => { if (alive) setSlotsOf({ key: cleanerKey, slots }); };
     getDoc(doc(db, 'users', cleanerKey))
       .then(snap => {
         const d: any = snap.data() || {};
-        take([
-          ...(Array.isArray(d.busySlots) ? d.busySlots : []),
-          ...(Array.isArray(d.pendingSlots) ? d.pendingSlots : []),
-        ]);
+        if (alive) setSlotsOf({
+          key: cleanerKey,
+          slots: [
+            ...(Array.isArray(d.busySlots) ? d.busySlots : []),
+            ...(Array.isArray(d.pendingSlots) ? d.pendingSlots : []),
+          ],
+          her: factsNow(snap.data()) ? { ...listed, ...toCleaner(snap) } : null,
+        });
       })
       // A clock without the busy hours still opens at her working hours;
-      // the check when booking fails closed on its own.
-      .catch(err => { logError('home:cleanerSlots', err); take([]); });
+      // the check when booking fails closed on its own. Read again and failed: as it was.
+      .catch(err => {
+        logError('home:cleanerSlots', err);
+        if (alive) setSlotsOf(was => (was?.key === cleanerKey ? was : { key: cleanerKey, slots: [], her: null }));
+      });
     return () => { alive = false; };
-  }, [cleanerKey, visible]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cleanerKey, visible, herRead]);
 
   const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   // The client's own bookings that day and the day either side
@@ -3470,6 +3440,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     }
     if (noService) return Alert.alert('', trNow('pickServiceHint'));
     if (noServices || noPrice) return Alert.alert('', trNow(noServices ? 'noServiceCantBook' : 'noPriceCantBook'));
+    if (wentOff) return Alert.alert('', t.notAvailBtn);
     // A form left open: the lists do not show whoever has a block between the two (lib/chatBlock).
     if (blockWith(cleaner.id) !== 'none') return Alert.alert('', trNow('bookBlockedPair'));
     // אותה בדיקה לכתובת שנערכה ולכתובת שמורה (lib/addressLine addressGap): רחוב,
@@ -3521,24 +3492,17 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
 
     // ── ולידציה: בתוך ימי ושעות העבודה של המנקה ──────────────────────────
     // שום דבר לא בדק את זה: אפשר היה להזמין מנקה ביום שסימנה כחופש, או בשש
-    // בבוקר כשהיום שלה מתחיל בתשע. כל תאריך של הזמנה חוזרת נבדק, לא רק הראשון.
-    {
+    // בבוקר כשהיום שלה מתחיל בתשע. הביקורים של סדרה נופלים על אותו יום בשבוע.
+    const offHours = (v: { verdict: string; start?: number; end?: number }) => {
       const hhmm = (h: number) => `${String(Math.floor(h)).padStart(2, '0')}:${h % 1 ? '30' : '00'}`;
-      // Every visit of a series falls on the same weekday as the first, so the
-      // first one answers for all of them.
-      const dates = [bookingDate];
-      for (const d of dates) {
-        const v = workingHoursVerdict(cleaner?.availability, d.getDay(), startHour, hours, cleaner?.availabilitySet === true);
-        if (v.verdict !== 'day-off' && v.verdict !== 'outside-hours') continue;
-        const msg = v.verdict === 'day-off'
-          ? ((t as any).notWorkingDayMsg ?? 'נותן השירות לא עובד/ת ביום שבחרת. בחר/י יום אחר.')
-          : ((t as any).notWorkingHoursMsg ?? 'ביום הזה נותן השירות עובד/ת רק בין {start} ל-{end}. בחר/י שעה ומשך שנכנסים בטווח הזה.')
-              .replace('{start}', hhmm(v.start!)).replace('{end}', hhmm(v.end!));
-        return Alert.alert(
-          (t as any).notWorkingTitle ?? 'נותן השירות לא עובד/ת בזמן שבחרת',
-          d === bookingDate ? msg : `${msg}\n${fmtDate(d)}`,
-        );
-      }
+      Alert.alert((t as any).notWorkingTitle ?? 'נותן השירות לא עובד/ת בזמן שבחרת', v.verdict === 'day-off'
+        ? ((t as any).notWorkingDayMsg ?? 'נותן השירות לא עובד/ת ביום שבחרת. בחר/י יום אחר.')
+        : ((t as any).notWorkingHoursMsg ?? 'ביום הזה נותן השירות עובד/ת רק בין {start} ל-{end}. בחר/י שעה ומשך שנכנסים בטווח הזה.')
+            .replace('{start}', hhmm(v.start!)).replace('{end}', hhmm(v.end!)));
+    };
+    {
+      const v = workingHoursVerdict(cleaner?.availability, bookingDate.getDay(), startHour, hours, cleaner?.availabilitySet === true);
+      if (v.verdict === 'day-off' || v.verdict === 'outside-hours') return offHours(v);
     }
 
     // תאריך מקומי (לא UTC) — חייב להיות זהה לפורמט שבו ההזמנה נשמרת, אחרת הבדיקה רצה על היום הלא נכון
@@ -3603,21 +3567,23 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
       }
     }
 
-    // ── ולידציה: בדיקת חפיפה מצד המנקה ──────────────────────────────────
-    // מתוך השעות התפוסות שנותן השירות מפרסם במסמך שלו (isCleanerBusy) — אותו
-    // מקור של השעון ושל האתר. קודם זו הייתה שאילתה על ההזמנות שלו, שהחוקים
-    // דוחים ללקוח (הן נושאות כתובות וטלפונים של אחרים); הדחייה נבלעה ב-catch,
-    // והבדיקה לא עצרה אף פעם הזמנה על שעה תפוסה. נכשלת סגורה: בלי תשובה לא
-    // מזמינים.
+    // ── ולידציה: נותן השירות כפי שהוא עכשיו ──────────────────────────────
+    // המחיר, השירותים, הימים והשעות שלו והשעות התפוסות — הכול מקריאה אחת של
+    // המסמך שלו ברגע הלחיצה, מול מה שהטופס הראה (lib/orderFacts, כמו באתר).
+    // קודם נקראו רק השעות התפוסות, וטופס שנשאר פתוח הזמין במחיר הישן (1.1.2027).
+    // נכשלת סגורה: בלי תשובה לא מזמינים.
     {
-      const cleanerUid = cleaner.uid || cleaner.id;
       const startStr = `${String(Math.floor(startHour)).padStart(2, '0')}:${startHour % 1 === 0.5 ? '30' : '00'}`;
       try {
-        const busy = await isCleanerBusy(cleanerUid, localDateStr, startStr, hours);
+        const no = refusedNow(cleaner, await herNow(cleaner.uid || cleaner.id), { services: serviceTypes, payment, bookingDate: localDateStr, startTime: startStr, hours });
         if (sendRun.current !== asked) return;
-        if (busy) {
+        if (no) {
           free();
-          return Alert.alert('' + t.overlapTitle, t.cleanerBusyMsg ?? 'נותן השירות תפוס/ה בשעות אלה — נסה שעה אחרת');
+          // Read again: the hour shows as taken, and her price, services and hours as they are now.
+          setHerRead(n => n + 1);
+          if (no.why === 'hours') return offHours(no);
+          if (no.why === 'taken') return Alert.alert('' + t.overlapTitle, t.cleanerBusyMsg ?? 'נותן השירות תפוס/ה בשעות אלה — נסה שעה אחרת');
+          return Alert.alert('', no.why === 'gone' ? t.cleanerNotFound : no.why === 'off' ? t.notAvailBtn : trNow(no.why === 'noPrice' ? 'noPriceCantBook' : 'stMovedOther'));
         }
       } catch (err) {
         if (sendRun.current !== asked) return;
@@ -3900,7 +3866,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     sendRun.current++;
     if (!unsentRef.current) bookingLock.current = false;   // it was still being checked (handleBook)
     setSending(''); setSaving(false); resetAddress();
-    setPickedHours(undefined); setPickedRooms(undefined);
+    setPickedHours(undefined); setPickedRooms(undefined); setPayment(undefined);
     setBookingDate(israelNow()); setStartHour(9); setRecurring('once');
     // Next opening starts over: her first free hour, and the next working day
     // if today is done.
@@ -3962,7 +3928,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     resetClock();
     // As handleClose: the next booking, with anyone, starts with nothing said
     // rather than with these, written unless he noticed (review 21.12.2026).
-    setPickedHours(undefined); setPickedRooms(undefined); setServiceTypes(undefined); resetAddress();
+    setPickedHours(undefined); setPickedRooms(undefined); setServiceTypes(undefined); setPayment(undefined); resetAddress();
     onClose();
   };
   // The form closed by hand with something changed in it: asked first (lib/leaveAsk,
@@ -4308,7 +4274,7 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
               return <T style={{ fontSize: 12.5, color: '#DC2626', fontWeight: '700', textAlign: 'right', marginTop: 6 }}>{msg}</T>;
             })()}
             {/* The hour on the clock runs into a job she already has that day — said
-                now, as the working hours are, not only after "book" (isCleanerBusy
+                now, as the working hours are, not only after "book" (refusedNow
                 refuses the same thing there). */}
             {!bookWindow?.allBusy && (() => {
               const s0 = startHour * 60;
@@ -4528,8 +4494,8 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
 
             {/* אשר הזמנה / ביטול — זה לצד זה */}
             <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
-              <TouchableOpacity accessibilityRole="button" style={{ ...BTN, flex: 1, backgroundColor: C.blue, opacity: saving || noPrice ? 0.7 : 1 }} onPress={handleBook} disabled={saving}>
-                <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>{saving ? t.savingText : t.confirmBtnText}</T>
+              <TouchableOpacity accessibilityRole="button" style={{ ...BTN, flex: 1, backgroundColor: C.blue, opacity: saving || noPrice || wentOff ? 0.7 : 1 }} onPress={handleBook} disabled={saving}>
+                <T style={{ fontSize: 15, fontWeight: '800', color: C.white, textAlign: 'center' }}>{saving ? t.savingText : wentOff ? t.notAvailBtn : t.confirmBtnText}</T>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" style={{ ...BTN, flex: 1, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.blue }} onPress={askClose} disabled={saving}>
                 <T style={{ fontSize: 15, fontWeight: '800', color: C.blue, textAlign: 'center' }}>{t.cancel}</T>
@@ -8396,7 +8362,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             //                  רק כי הוא איטי בתגובה.
             //
             // אלה גם המקור היחיד לזמינות שלקוח יכול לקרוא, מרגע שההזמנות קריאות
-            // רק לשני הצדדים שלהן — ראה isCleanerBusy בראש הקובץ.
+            // רק לשני הצדדים שלהן — ראה herNow בראש הקובץ.
             //
             // busySlotOf: השעות נשמרות גם כתאריך+דקות (חסר אזור זמן) וגם
             // כרגעי ISO, לגרסה אחת. הרגעים נבנים מהשעון המקומי של הכותב

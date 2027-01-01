@@ -87,5 +87,6 @@ export function refusedNow(seen: Facts, raw: unknown, order: {
   const [h, mi] = order.startTime.split(':').map(Number);
   const v = workingHoursVerdict(her.availability as never, new Date(y, mo - 1, d).getDay(), h + (mi || 0) / 60, order.hours, her.availabilitySet === true);
   if (v.verdict === 'day-off' || v.verdict === 'outside-hours') return { why: 'hours', verdict: v.verdict, start: v.start, end: v.end };
-  return takenThen(her, order) ? { why: 'taken' } : null;
+  // The lists as they are stored: what a screen cannot draw holds its hour all the same.
+  return takenThen(raw as Facts, order) ? { why: 'taken' } : null;
 }

@@ -2819,7 +2819,7 @@ export default function ProfileScreen() {
             ...roomsField(roomsOf(fresh.data()?.rooms), serviceListOf(fresh.data())),
             // השעות שהעבודה תופסת. בלעדיהן toSlots מפיל את ההזמנה — הוא מסנן
             // על busyFrom && busyUntil — ולכן busySlots נשאר ריק, המנקה הציגה
-            // נקודה ירוקה "זמינה עכשיו" לאורך כל העבודה, ו-isCleanerBusy נתן
+            // נקודה ירוקה "זמינה עכשיו" לאורך כל העבודה, וטופס ההזמנה נתן
             // ללקוח שני להזמין את אותה שעה. מסלול הלוח קיבל את זה, הדחוף לא.
             ...busyFieldsOf({ bookingDate: req.dateStr, startTime: req.startTime, hours }),
           });
