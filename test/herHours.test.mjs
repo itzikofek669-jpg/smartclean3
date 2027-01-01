@@ -9,12 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as bookingActions from '../.tsbuild/bookingActions.mjs';
-import * as bookingAmount from '../.tsbuild/bookingAmount.mjs';
-import * as bookingSlot from '../.tsbuild/bookingSlot.mjs';
-import * as recurringSeries from '../.tsbuild/recurringSeries.mjs';
-import * as statusChange from '../.tsbuild/statusChange.mjs';
 import * as workDiary from '../.tsbuild/workDiary.mjs';
-import { loadLib } from './drawn.mjs';
+import { hoursLib } from './drawn.mjs';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SITE = path.resolve(APP, '../A-M-Clean');
@@ -23,7 +19,7 @@ const job = (id, startTime, o = {}) => ({ id, cleanerId: 'p', status: 'pending',
 const hours = (slots) => (slots ?? []).map((x) => `${x.date} ${x.s}-${x.e}${x.p ? ' p' : ''}`);
 
 /** A database of documents with versions; `meet`: called inside a transaction, between what it read and what it writes. */
-function base(docs = {}, { meet = async () => {}, refuse = '' } = {}) {
+async function base(docs = {}, { meet = async () => {}, refuse = '' } = {}) {
   const S = new Map(Object.entries(docs).map(([k, v]) => [k, { v: 1, d: v }]));
   const runs = [];
   const api = {
@@ -51,11 +47,7 @@ function base(docs = {}, { meet = async () => {}, refuse = '' } = {}) {
     }
     throw Object.assign(new Error('x'), { code: 'aborted' });
   };
-  const around = loadLib('lib/bookingsAround.ts', { 'firebase/firestore': api, './firebase': { db: {} }, './workDiary': workDiary });
-  const lib = loadLib('lib/herHours.ts', {
-    'firebase/firestore': api, './bookingActions': bookingActions, './bookingAmount': bookingAmount, './bookingSlot': bookingSlot, './bookingsAround': around,
-    './firebase': { db: {} }, './logError': { logError: () => {} }, './recurringSeries': recurringSeries, './statusChange': statusChange, './workDiary': workDiary,
-  });
+  const lib = await hoursLib(api);
   /** As every approval does it: the booking read, the hours taken, both written. */
   const approve = (j) => transaction(j.id, async (tx) => {
     const ref = { path: `bookings/${j.id}` };
@@ -74,7 +66,7 @@ test('two approvals at once: the second is run again, refused as "she has work t
   // Each waits until the other has read all it reads: nothing but the database tells them apart.
   let here = 0, both;
   const gate = new Promise((ok) => { both = ok; });
-  const x = base({ 'users/p': { busySlots: [], pendingSlots: [bookingActions.busySlotOf(a), bookingActions.busySlotOf(b)] }, ...rows(a, b) },
+  const x = await base({ 'users/p': { busySlots: [], pendingSlots: [bookingActions.busySlotOf(a), bookingActions.busySlotOf(b)] }, ...rows(a, b) },
     { meet: async (_w, n) => { if (n === 0) { if (++here === 2) both(); await gate; } } });
   const said = await Promise.all([x.approve(a), x.approve(b)]);
   assert.deepEqual([...said].sort(), ['approved', 'booked']);
@@ -89,14 +81,14 @@ test('two at once at hours that do not meet: both are approved, and both hours a
   const a = job('a', '08:00'), b = job('b', '12:00');
   let here = 0, both;
   const gate = new Promise((ok) => { both = ok; });
-  const x = base({ 'users/p': {}, ...rows(a, b) }, { meet: async (_w, n) => { if (n === 0) { if (++here === 2) both(); await gate; } } });
+  const x = await base({ 'users/p': {}, ...rows(a, b) }, { meet: async (_w, n) => { if (n === 0) { if (++here === 2) both(); await gate; } } });
   assert.deepEqual(await Promise.all([x.approve(a), x.approve(b)]), ['approved', 'approved']);
   assert.deepEqual(hours(x.her().busySlots), [`${DAY} 480-600`, `${DAY} 720-840`]);
 });
 
 test('what stands in the way of an approval, and what does not', async () => {
   const a = job('a', '10:00');
-  const on = async (docs = {}, j = a, how = {}) => base({ 'users/p': {}, ...rows(j), ...docs }, how).approve(j);
+  const on = async (docs = {}, j = a, how = {}) => (await base({ 'users/p': {}, ...rows(j), ...docs }, how)).approve(j);
   const other = (o) => rows(job('b', '11:00', { clientUid: 'z', ...o }));
   assert.equal(await on(), 'approved');
   assert.equal(await on(other({ status: 'confirmed' })), 'booked');
@@ -121,8 +113,8 @@ test('what stands in the way of an approval, and what does not', async () => {
   assert.equal(await on({}, a, { refuse: 'bookings' }), 'unavailable');
 });
 
-test('the hour goes on her document as her own page writes it, and every other one stays as it was', () => {
-  const { slotsWithJob } = base().lib;
+test('the hour goes on her document as her own page writes it, and every other one stays as it was', async () => {
+  const { slotsWithJob } = (await base()).lib;
   const a = job('a', '10:00'), slot = bookingActions.busySlotOf(a);
   assert.deepEqual(Object.keys(slot).sort(), ['date', 'e', 'from', 's', 'until']);
   const old = { from: '2027-03-09T08:00:00.000Z', until: '2027-03-09T10:00:00.000Z' };

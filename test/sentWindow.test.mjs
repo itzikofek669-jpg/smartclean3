@@ -34,7 +34,9 @@ function press({ clash = [], busy = false, yes = true, passes = false } = {}) {
     AvailabilityUnknownError, bookingLock: { current: false }, sendRun: { current: 0 }, unsentRef: { current: '' }, unsubBookingRef: { current: null }, onClose() {}, israelNow: () => new Date(2027, 0, 5, passes ? 11 : 9), setAnnouncedBooking() {},
     ...quietSets, setSaving: (v) => { s.saving = v; }, setDayRead() {}, selectedDateTime: new Date(2027, 0, 5, 10), localDateStr: '2027-01-05', startHour: 10, hours: 2, cleaner: { uid: 'p', name: 'שרה' }, auth: { currentUser: { uid: 'c' } },
     clashingRequests: async () => clash, postOnly: (c) => c.length === 1 && c[0].kind === 'post', urgentOnly: (c) => c.length > 0 && c.every((x) => x.kind === 'urgent'), clashText: () => 'clash', postSwapText: () => 'post?',
-    isCleanerBusy: async () => { const b = await busy; if (b === 'unknown') throw new AvailabilityUnknownError(); if (b === 'broken') throw new Error('x'); return b; },
+    // What the server says of her at the press (lib/orderFacts; its own rules: test/orderFacts.test.mjs).
+    herNow: async () => { const b = await busy; if (b === 'unknown') throw new AvailabilityUnknownError(); if (b === 'broken') throw new Error('x'); return b; },
+    refusedNow: (_seen, now) => (now ? (now === true ? { why: 'taken' } : now.why ? now : { why: now }) : null), setHerRead: (f) => { s.read = f(s.read ?? 0); }, serviceTypes: [], payment: 'cash', offHours: (no) => s.said.push(`hours ${no.start}`),
     logError() {}, t: he, trNow, Alert: { alert: (_t, m, buttons) => { if (!buttons) { s.said.push(m); return; } s.asked += 1; buttons[yes ? 1 : 0].onPress(); } },
     sent: () => { s.sent = true; },
   };
@@ -56,12 +58,19 @@ test('the press is seen at once, and the button comes free on every way out of t
     ['his urgent request, kept', { clash: urgent, yes: false }, []],
     ['the hour came while he was asked', { clash: post, passes: true }, [he.pastTimeError]],
     ['she is taken', { busy: true }, [he.cleanerBusyMsg]],
+    ['her price, or what he ordered, is otherwise now', { busy: 'changed' }, [he.stMovedOther]],
+    ['she turned herself off', { busy: 'off' }, [he.notAvailBtn]],
+    ['her account is not there any more', { busy: 'gone' }, [he.cleanerNotFound]],
+    ['she has no price', { busy: 'noPrice' }, [he.noPriceCantBook]],
+    ['she does not work then', { busy: { why: 'hours', start: 12 } }, ['hours 12']],
     ['her hours were not read', { busy: 'unknown' }, [he.availabilityUnknownMsg]],
     ['or something broke', { busy: 'broken' }, [he.availabilityUnknownMsg]],
   ]) {
     const p = press(o);
     await p.done;
     assert.deepEqual([p.state(), p.s.sent, p.s.said], [[false, false], false, says], what);
+    // …and the form reads her again, so that what it shows is what was answered (1.1.2027).
+    assert.equal(p.s.read ?? 0, o.busy && o.busy !== 'unknown' && o.busy !== 'broken' ? 1 : 0, what);
   }
 });
 

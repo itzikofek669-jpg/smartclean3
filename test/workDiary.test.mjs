@@ -7,7 +7,7 @@ import { cut } from './miniReact.mjs';
 import { screenPart } from './drawn.mjs';
 import { blocksAhead, diaryVisits, diaryBusySlots, diaryAgenda, diaryEntryProblem, addDays, prunedSkip, DIARY_DAYS_PUBLISHED, DIARY_BLOCK_NAME,
   minutesOfTime, timeOfMinutes, weekdayOf, weekStartOf, monthSpanOf, monthGridOf, diaryLanes, diaryGaps, diaryCoveredMinutes, diaryBlocksFromRows, rowsFollowingDate,
-  DIARY_NOTE_MAX, diaryNote, diarySpan } from '../.tsbuild/workDiary.mjs';
+  DIARY_NOTE_MAX, diaryNote, diarySpan, everyDate, slotsThatFit, SLOTS_MAX } from '../.tsbuild/workDiary.mjs';
 
 const base = { id: 'e1', clientName: 'משפחת כהן', date: '2026-11-24', startTime: '09:00', hours: 3, price: 270, repeat: 'weekly' };
 
@@ -42,8 +42,10 @@ test('entries that break the bounds are left out, not half-shown', () => {
 });
 
 test('busy slots have the shape a booking slot has, and stop at the published horizon', () => {
-  const slots = diaryBusySlots([base], '2026-11-18');
-  assert.ok(slots.length >= 7 && slots.length <= 8);
+  const all = diaryBusySlots([base], '2026-11-18');
+  // After them one more, which says it comes again each week (1.1.2027).
+  const slots = all.filter((s) => !s.every), [last, ...more] = all.filter((s) => s.every);
+  assert.deepEqual([slots.length, more.length, last.every, last.date, last.p, last.s], [8, 0, 7, addDays(slots.at(-1).date, 7), 1, 9 * 60]);
   // The booking slot's shape, plus `p`: not a booking's hour, so the notify
   // Worker never frees it on a cancellation.
   assert.deepEqual(Object.keys(slots[0]).sort(), ['date', 'e', 'from', 'p', 's', 'until']);
@@ -263,7 +265,7 @@ test('a block\'s line is cut at 80, never through an emoji', () => {
   // still read, and its hours still published.
   const old = { ...base, date: '2026-11-24', notes: 'n'.repeat(300) };
   assert.equal(diaryEntryProblem(old), null);
-  assert.equal(diaryBusySlots([old], '2026-11-24', 1).length, 1);
+  assert.equal(diaryBusySlots([old], '2026-11-24', 1).filter((s) => !s.every).length, 1);
 });
 
 test('a block is titled by its line; an older entry by its name and line; empty for the screen\'s own word', () => {
@@ -293,7 +295,7 @@ test('the busy hours a client sees never carry a block\'s line', () => {
   const entries = r.entries.map((e, i) => ({ ...e, id: `s${i}`, clientName: DIARY_BLOCK_NAME }));
   const slots = diaryBusySlots([...entries, { ...base, date: '2026-12-22', notes: secret }], '2026-12-20');
   assert.ok(slots.length > 0);
-  for (const s of slots) assert.deepEqual(Object.keys(s).sort(), ['date', 'e', 'from', 'p', 's', 'until']);
+  for (const s of slots) assert.deepEqual(Object.keys(s).sort(), ['date', 'e', ...(s.every ? ['every'] : []), 'from', 'p', 's', 'until']);
   const json = JSON.stringify(slots);
   assert.ok(!json.includes(secret) && !json.includes('נתניה') && !json.includes('משפחת כהן'));
 });
@@ -347,4 +349,38 @@ test('a job past midnight: its bar stops at the grid\'s last hour, and its time 
   assert.equal((app.match(/diarySpan\(it, endH \* 60\)/g) || []).length, 2);
   assert.doesNotMatch(app, /top\(s \+ it\.hours \* 60\)/);
   assert.match(app, /\$\{it\.startTime\}–\$\{end\}/);
+});
+
+// 1.1.2027: a client could order hours she had blocked further than eight weeks ahead.
+test('blocked hours are published however far they are, and a block that repeats without an entry for each date', () => {
+  const today = '2027-01-01', one = (o) => diaryBusySlots([{ ...base, skip: undefined, repeat: 'once', ...o }], today);
+  const days = (slots) => slots.map((s) => `${s.date}${s.every ? ` +${s.every}` : ''}`);
+  for (const date of ['2027-03-12', '2027-09-09', '2028-12-31']) assert.deepEqual(days(one({ date })), [date]);
+  assert.deepEqual(days(one({ date: '2026-12-30' })), [], 'over');
+  // Every other week, from far ahead: the first date of it, and on from there.
+  assert.deepEqual(days(one({ date: '2027-06-02', repeat: 'biweekly' })), ['2027-06-02 +14']);
+  const weekly = one({ date: '2027-01-06', repeat: 'weekly' });
+  assert.deepEqual([weekly.length, days(weekly).at(-2), days(weekly).at(-1)], [9, '2027-02-24', '2027-03-03 +7']);
+  // A date she took off stays off, even past the eight weeks: written out until it has gone by.
+  const off = days(one({ date: '2027-01-06', repeat: 'weekly', skip: ['2027-03-10'] }));
+  assert.ok(off.includes('2027-03-03') && !off.some((d) => d.startsWith('2027-03-10')) && off.at(-1) === '2027-03-17 +7', String(off));
+});
+
+test('the list stays inside what the rules take: the furthest blocks give way, never a job', () => {
+  const block = (i) => ({ date: addDays('2027-01-02', i), s: 600, e: 660, p: 1 }), jobs = [{ date: '2027-01-03', s: 1, e: 2 }, { date: '2040-01-01', s: 1, e: 2 }];
+  const fits = slotsThatFit([jobs[0], ...Array.from({ length: 1005 }, (_, i) => block(i)), jobs[1]]);
+  assert.equal(fits.length, SLOTS_MAX);
+  assert.deepEqual([fits[0], fits.at(-1), fits.at(-2)], [jobs[0], jobs[1], block(997)]);
+  const few = [block(1), jobs[0]];
+  assert.equal(slotsThatFit(few), few);
+  // Her own page and her phone both publish through it.
+  for (const [f, re] of [['../app/home.tsx', /slotsThatFit\(\[\.\.\.own\.busy, \.\.\.diary\.slots\]/], ['../lib/herHours.ts', /slotsThatFit\(busy\)/]]) assert.match(readFileSync(new URL(f, import.meta.url), 'utf8'), re);
+});
+
+test('the dates of a repeating block written out, for a regular cleaning\'s many', () => {
+  const [a, b] = [{ date: '2027-03-03', s: 540, e: 720, p: 1, every: 14 }, { date: '2027-01-05', s: 1, e: 2 }];
+  const all = everyDate([a, b, null]);
+  assert.deepEqual([all[0], all.at(-2), all.at(-1)], [a, b, null]);
+  assert.deepEqual(all.slice(1, 3), [{ date: '2027-03-17', s: 540, e: 720, p: 1 }, { date: '2027-03-31', s: 540, e: 720, p: 1 }]);
+  assert.ok(all.at(-3).date >= '2028-05-20', all.at(-3).date);
 });
