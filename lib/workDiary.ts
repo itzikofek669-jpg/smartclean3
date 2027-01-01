@@ -86,7 +86,7 @@ export function diaryNote(text: unknown): string {
   return (/[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut).trimEnd();
 }
 
-/** How far ahead diary blocks are published as busy hours. */
+/** How far ahead a block that repeats is published date by date; past it, as one entry that says so (diaryBusySlots). */
 export const DIARY_DAYS_PUBLISHED = 56;
 
 const DATE_RE = /^20\d{2}-[01]\d-[0-3]\d$/;
@@ -231,16 +231,64 @@ export function diaryVisits(
  * cancelled booking on her document; `p` tells it this hour is not a
  * booking's, so a booking created at that hour and cancelled cannot wipe it
  * (worker/notify.js freeProviderHours).
+ *
+ * At any distance (1.1.2027): a client could order hours she had blocked nine weeks
+ * ahead, since nothing past eight was published. A single block stands there
+ * however far it is. One that repeats is written out for eight weeks, as every
+ * build reads it, and its first date after them once more with `every`: each so
+ * many days from there on, as busyWindowsOn reads it (lib/cleanerTraits). A year
+ * of dates instead would be sixty entries for each block, downloaded by every
+ * client, and more than the notification server looks at.
  */
 export function diaryBusySlots(
   entries: readonly (DiaryEntry | null | undefined)[],
   today: string,
   days: number = DIARY_DAYS_PUBLISHED,
-): { date: string; s: number; e: number; from: string; until: string; p: 1 }[] {
-  return diaryVisits(entries, today, days)
+): BlockSlot[] {
+  const slots = (visits: DiaryVisit[], every?: number): BlockSlot[] => visits
     .map((v) => busySlotOf({ bookingDate: v.date, startTime: v.startTime, hours: v.hours } as never))
     .filter((s): s is NonNullable<typeof s> => !!s)
-    .map((s) => ({ ...s, p: 1 as const }));
+    .map((s) => ({ ...s, p: 1 as const, ...(every ? { every } : {}) }));
+  const from = dayNum(today);
+  if (from === null) return [];
+  return entries.flatMap((e) => {
+    if (!e) return [];
+    const step = STEP[e.repeat] ?? 0;
+    if (!step) return slots(diaryVisits([e], today, Math.max(days, (dayNum(e.date) ?? 0) - from + 1)));
+    // A visit that is off further on than that: written out until it has gone by.
+    const off = Math.max(0, ...(Array.isArray(e.skip) ? e.skip : []).map((d) => (dayNum(d) ?? 0) - from + 1));
+    const far = Math.max(days, off, (dayNum(e.date) ?? 0) - from);
+    return [...slots(diaryVisits([e], today, far)), ...slots(diaryVisits([e], addDays(today, far), step), step)];
+  }).sort((a, b) => (a.date + String(a.s).padStart(4, '0')).localeCompare(b.date + String(b.s).padStart(4, '0')));
+}
+
+/** A blocked hour as it is published. `every`: again each so many days from there on. */
+export interface BlockSlot { date: string; s: number; e: number; from: string; until: string; p: 1; every?: number }
+
+/** What firestore.rules takes in a list of hours (slotListSane): a longer one is refused whole, and the hours before it stay. */
+export const SLOTS_MAX = 1000;
+
+/** `slots`, in their order, as many as may be stored: the furthest blocks give way, never a job. */
+export function slotsThatFit<T>(slots: T[]): T[] {
+  let over = slots.length - SLOTS_MAX;
+  if (over <= 0) return slots;
+  return slots.reduceRight<T[]>((out, x) => {
+    if (over > 0 && (x as { p?: unknown } | null)?.p) { over -= 1; return out; }
+    out.push(x);
+    return out;
+  }, []).reverse();
+}
+
+/**
+ * Published hours with every date of a repeating block written out, a year and a
+ * regular cleaning's visits ahead: for whoever compares many dates at once.
+ */
+export function everyDate<T>(slots: readonly T[]): (T | { date: string; s: number; e: number; p: 1 })[] {
+  return slots.flatMap((x) => {
+    const { date, s, e, every } = (x ?? {}) as unknown as BlockSlot;
+    if (!(Number(every) > 0) || dayNum(String(date)) === null) return [x];
+    return [x, ...Array.from({ length: Math.floor(458 / Number(every)) }, (_, i) => ({ date: addDays(date, Number(every) * (i + 1)), s, e, p: 1 as const }))];
+  });
 }
 
 /**

@@ -56,7 +56,7 @@ import { withBookingDetails, migrateOpenJobDetails, healJobTown, fetchBookingDet
 function sameSlotsStored(stored: unknown, next: { date: string; s: number; e: number; from: string; until: string }[]): boolean {
   if (!Array.isArray(stored) || stored.length !== next.length) return false;
   // `p`: hours she blocked herself, which a booking's cancellation must not free (worker/notify.js).
-  const key = (x: any) => `${x?.date}|${x?.s}|${x?.e}|${x?.from}|${x?.until}|${x?.p ?? 0}`;
+  const key = (x: any) => `${x?.date}|${x?.s}|${x?.e}|${x?.from}|${x?.until}|${x?.p ?? 0}|${x?.every ?? 0}`;
   return stored.every((x, i) => key(x) === key(next[i]));
 }
 
@@ -150,7 +150,7 @@ import { isUrgentRequestLive, releasedByMe, URGENT_FIRST_START_HOUR, URGENT_LAST
 import { canRateNow, startsLater, startDateOf, clashesWith } from '../lib/bookingSlot';
 import { clashText, clashingRequests, clientHeldAround, HoursHeldError, OffElsewhereError, postComesOff, postOnly, PostStaysError, postSwapText, sendInPlaceOf, urgentOnly, type HeldRequest } from '../lib/clientClash';
 import { busyFieldsOf, busyWindowOf, occupiesCleanerTime, pendingSlotMissed, pendingSlotExpired, expiryUpdate, rejectionUpdate, isBoardJobOfferable, busySlotOf, heldRequests, declinedByCleaner } from '../lib/bookingActions';
-import { daysAround, diaryBusySlots, todayYmd, type DiaryEntry } from '../lib/workDiary';
+import { daysAround, diaryBusySlots, everyDate, slotsThatFit, todayYmd, type DiaryEntry } from '../lib/workDiary';
 import { myBookingsAround } from '../lib/bookingsAround';
 import { nextJob, dayWord } from '../lib/nextJob';
 import { AppWindow, WindowKeys } from '../lib/AppWindow';
@@ -6075,12 +6075,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     const uid = own.uid;
     const order = (a: PubSlot, b: PubSlot) => (a.date + String(a.s).padStart(4, '0'))
       .localeCompare(b.date + String(b.s).padStart(4, '0'));
-    const slots = [...own.busy, ...diary.slots].sort(order);
+    const slots = slotsThatFit([...own.busy, ...diary.slots].sort(order));
     const pendingSlots = own.pending;
     // The board hides jobs that overlap these — a private visit included.
-    setCleanerBusy([...own.windows, ...diary.slots.map(({ date, s, e }) => ({ date, s, e }))]);
-    const sameList = (a: { from: string; until: string; p?: number }[], b: { from: string; until: string; p?: number }[]) =>
-      a.length === b.length && a.every((x, i) => x.from === b[i].from && x.until === b[i].until && (x.p ?? 0) === (b[i].p ?? 0));
+    setCleanerBusy([...own.windows, ...everyDate(diary.slots).map(({ date, s, e }) => ({ date, s, e }))]);
+    const sameList = (a: { from: string; until: string; p?: number; every?: number }[], b: { from: string; until: string; p?: number; every?: number }[]) =>
+      a.length === b.length && a.every((x, i) => x.from === b[i].from && x.until === b[i].until && (x.p ?? 0) === (b[i].p ?? 0) && (x.every ?? 0) === (b[i].every ?? 0));
     // Always publish on the first snapshot of a session. Falling back to
     // empty lists meant a cleaner with no live bookings compared empty to
     // empty and wrote nothing — so a slot the other side cancelled while

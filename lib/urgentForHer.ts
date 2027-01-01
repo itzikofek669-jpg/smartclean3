@@ -4,6 +4,7 @@ import { boardForHer, type BoardJob } from './jobSearch';
 import { bookingBusyWindow, getCoordsForCleaner, getDistanceKm, getJobCoords, windowsOverlap } from './jobUtils';
 import { jobPoint } from './townPoints';
 import { DEFAULT_MAX_KM } from './urgentReach';
+import { everyDate } from './workDiary';
 
 /** Her own document, as far as it is looked at here; her place is read out of it by getCoordsForCleaner. */
 export interface HerPlaces { maxDistance?: unknown; busySlots?: unknown }
@@ -20,7 +21,7 @@ export function herBusyWindows(bookings: any[], busySlots: unknown): { date: str
       .filter((b) => occupiesCleanerTime(b as never))
       .map((b) => { const w = bookingBusyWindow(b); return w && windowWithAskedHours(w, b); })
       .filter((w): w is NonNullable<typeof w> => !!w),
-    ...(Array.isArray(busySlots) ? busySlots : [])
+    ...everyDate(Array.isArray(busySlots) ? busySlots : [])
       .filter((x: any) => x && x.p && typeof x.date === 'string' && Number.isFinite(x.s) && Number.isFinite(x.e))
       .map((x: any) => ({ date: String(x.date), s: Number(x.s), e: Number(x.e) })),
   ];

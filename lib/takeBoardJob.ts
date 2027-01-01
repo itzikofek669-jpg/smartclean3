@@ -1,6 +1,7 @@
 import { doc, getDoc, getDocFromServer, runTransaction } from 'firebase/firestore';
 import { claimUpdate, isBoardJobOfferable } from './bookingActions';
 import { auth, db } from './firebase';
+import { takeHours } from './herHours';
 import { markSent, ownSave } from './ownSave';
 import { needOpenPair } from './pairBlock';
 import { SAVE_WAIT_MS } from './statusChange';
@@ -9,12 +10,12 @@ import { within } from './within';
 
 /**
  * Take a job off the board: his, and approved, in one write (Ofek, 24.12.2026). The
- * approval window asked him first, with all there is to know about the job, and has
- * looked at his other work at that hour (app/profile.tsx). As the website's
- * claimOpenJob (lib/cleanerActions).
+ * approval window asked him first, with all there is to know about the job (app/profile.tsx).
+ * His other work at that hour, and what he blocked, are looked at in the same write
+ * (lib/herHours). As the website's claimOpenJob (lib/cleanerActions).
  *
  * 'taken': another provider got there first, or the client took it down. Throws
- * JOB_PAST when its hour has gone by, PairBlockedError when one of the two has blocked
+ * JOB_PAST when its hour has gone by, HoursTakenError when he is not free, PairBlockedError when one of the two has blocked
  * the other, and with no answer — when it may have been saved all the same: the next
  * press finds it his, and the client is told whenever it was (lib/ownSave).
  */
@@ -44,6 +45,7 @@ export async function takeBoardJob(job: any): Promise<'his' | 'taken'> {
     // Its hour has passed: said as that, not as "somebody else took it" (24.12.2026).
     if (!isBoardJobOfferable(d)) throw new Error('JOB_PAST');
     await needOpenPair(tx, uid, String(d.clientUid ?? ''));
+    (await takeHours(tx, uid, { ...d, id: job.id }))();
     // Held by a phone with a build up to 261, which takes first and approves after: his yes here approves it.
     tx.update(ref, (mine(d) ? { status: 'confirmed' } : claimUpdate(uid, name, d)) as any);
     return own();

@@ -17,12 +17,13 @@ import { daysAround } from './workDiary';
  * The same query as before, once per day: two equality filters need no
  * composite index, where an `in` on the date might, and the emulator does not
  * enforce indexes, so a missing one would show only in production. Throws when
- * any read fails, as the one read did.
+ * any read fails, as the one read did. `read`: getDocsFromServer, for an answer
+ * that must not come from this device's own copy (lib/herHours).
  *
  * The same file in the app (lib/) and on the website (src/lib/).
  */
-export async function myBookingsAround(uid: string | undefined, date: string): Promise<QueryDocumentSnapshot[]> {
-  const days = await Promise.all(daysAround(date).map((day) => getDocs(query(
+export async function myBookingsAround(uid: string | undefined, date: string, read: typeof getDocs = getDocs): Promise<QueryDocumentSnapshot[]> {
+  const days = await Promise.all(daysAround(date).map((day) => read(query(
     collection(db, 'bookings'),
     where('cleanerId', '==', uid),
     where('bookingDate', '==', day),

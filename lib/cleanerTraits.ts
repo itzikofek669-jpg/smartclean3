@@ -311,6 +311,7 @@ export interface DayWindow { s: number; e: number }
  * `{ from, until }` as ISO instants (older clients) — the latter read on the
  * reader's local wall clock, as every other check that reads them does. A slot
  * from the day before that runs past midnight lands at the start of this one.
+ * One with `every` comes again each so many days (lib/workDiary diaryBusySlots).
  */
 export function busyWindowsOn(slots: unknown, date: string): DayWindow[] {
   const dayNo = (d: string) => {
@@ -330,15 +331,22 @@ export function busyWindowsOn(slots: unknown, date: string): DayWindow[] {
   };
   const out: DayWindow[] = [];
   for (const raw of slots) {
-    const slot = raw as { date?: unknown; s?: unknown; e?: unknown; from?: unknown; until?: unknown } | null;
+    const slot = raw as { date?: unknown; s?: unknown; e?: unknown; from?: unknown; until?: unknown; every?: unknown } | null;
     if (!slot || typeof slot !== 'object') continue;
     let s: number;
     let e: number;
     if (typeof slot.date === 'string' && typeof slot.s === 'number' && typeof slot.e === 'number') {
-      const offset = (dayNo(slot.date) - target) * 1440;
-      if (!Number.isFinite(offset)) continue;
+      const days = dayNo(slot.date) - target;
+      if (!Number.isFinite(days)) continue;
+      const offset = days * 1440;
       s = slot.s + offset;
       e = slot.e + offset;
+      // Past its first date: its visit on this day, and the next one after.
+      if (typeof slot.every === 'number' && slot.every > 0 && days < 0) {
+        const since = (days % slot.every) * 1440;
+        for (const at of [since, since + slot.every * 1440]) if (slot.e + at > 0 && slot.s + at < 1440 * 2) out.push({ s: slot.s + at, e: slot.e + at });
+        continue;
+      }
     } else if (typeof slot.from === 'string' && typeof slot.until === 'string') {
       s = wallMinutes(slot.from);
       e = wallMinutes(slot.until);
