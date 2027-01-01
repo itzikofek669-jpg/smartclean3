@@ -9821,7 +9821,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         {/* The first of the two ways: whatever day he picks goes to everybody
             (Ofek, 30.12.2026). The other one is said over the list. */}
         <View style={{ gap: 3 }}>
-          <T style={{ fontSize: 13.5, fontWeight: '700', color: '#fff', textAlign: 'right' }}>{tw.whenToAll ?? 'בקשה אחת מגיעה לכל נותני השירות באזור שלך'}</T>
+          {/* On a dark strip, so that it is not lost in the blue (Ofek, 1.1.2027). */}
+          <View style={{ backgroundColor: '#0B2F57', borderRadius: 9, paddingVertical: 6, paddingHorizontal: 10 }}>
+            <T style={{ fontSize: 14, fontWeight: '700', color: '#fff', textAlign: 'right' }}>{tw.whenToAll ?? 'בוחרים יום, והבקשה נשלחת לכל נותני השירות באזור שלך'}</T>
+          </View>
           {/* A visitor's alone (30.12.2026): what it costs, before he asks. */}
           {visitor && <T style={{ fontSize: 12.5, fontWeight: '600', color: '#fff', textAlign: 'right' }}>{tw.freeLine ?? 'בלי עמלה, בלי מנוי'}</T>}
         </View>
@@ -9967,7 +9970,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         </TouchableOpacity>
       ) : null}
       {!whenOn && filtered.length > 0 && (
-        <T style={{ fontSize: 14, fontWeight: '800', color: C.textDark, textAlign: 'right' }}>{tw.whenPickSelf ?? 'או לבחור בעצמך: דרך הסינון, המפה או גלילה ברשימה'}</T>
+        <View style={{ marginTop: 6, marginBottom: 3, marginHorizontal: 4 }}>
+          <T style={{ fontSize: 16.5, fontWeight: '800', color: '#0B2545', textAlign: 'right' }}>{tw.whenPickSelf ?? 'רוצים לבחור מנקה בעצמכם?'}</T>
+          <T style={{ fontSize: 13.5, fontWeight: '600', color: '#0B2545', textAlign: 'right' }}>{tw.whenPickHow ?? 'כולם כאן למטה, וניתן להיעזר במפה ובסינון'}</T>
+        </View>
       )}
 
       {/* "תאריך אחר": no past day, and not today once no board hour is left.
@@ -10807,9 +10813,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                       has no such row for a visitor. */}
                   {([
                     ['#6D28D9', (t as any).helpUrgentHead ?? 'ניקיון דחוף – להיום או מחר:', (t as any).helpUrgentBody ?? 'הבקשה נשלחת לכל נותני השירות הזמינים באזור והראשון שמאשר מתאם איתכם בצ\'אט.'],
-                    [C.blue, (t as any).helpOtherHead ?? 'ניקיון בזמן אחר – לתאריך אחר:', (t as any).helpOtherBody ?? 'מפרסמים את העבודה לכל נותני השירות באזור בלי לבחור מראש ומי שמאשר אותה מתאם איתכם בצ\'אט.'],
+                    [C.blue, (t as any).helpOtherHead ?? 'ניקיון בזמן אחר – לתאריך אחר:', (t as any).helpOtherBody ?? 'מפרסמים את העבודה לכל נותני השירות באזור שלך בלי לבחור מנקה ספציפי מראש, ומי שמאשר מתאם איתכם בצ\'אט.'],
                     ['#047857', (t as any).helpListHead ?? 'נותני השירות ברשימה –', `${(t as any).helpListBody ?? 'בכל כרטיס מופיעים מחיר לשעה, עיר, סוגי ניקיון שנותן השירות מציע ונקודה ירוקה לזמינות.'}\n${(t as any).helpListMore ?? 'אפשר לפתוח צ\'אט לתיאום ולהזמין אותו ישירות.'}`],
-                    ...(visitor ? [] : [[FREE_TEAL_TEXT, `${(t as any).freeFilterShort ?? 'פנויים השבוע'} –`, `${(t as any).freeFilterExplain ?? 'ב"סינון" מסמנים "פנויים השבוע" ורואים רק נותני שירות באזור שלך שהתפנה להם מקום השבוע. לוחצים על הכרטיס ומזמינים ישר לשעה הפנויה.'} ${(t as any).freeFilterWhenNote ?? 'זה עובד כשלא נבחר יום למעלה.'}`] as [string, string, string]]),
+                    ...(visitor ? [] : [[FREE_TEAL_TEXT, `${(t as any).freeFilterShort ?? 'פנויים השבוע'} –`, `${(t as any).freeFilterExplain ?? 'ב"סינון" מסמנים "פנויים השבוע" ורואים רק נותני שירות באזור שלך שהתפנה להם מקום השבוע. לוחצים על הכרטיס ומזמינים ישר לשעה הפנויה.'}`] as [string, string, string]]),
                     [C.textDark, (t as any).helpPayHead ?? 'תשלום –', (t as any).helpPayBody ?? 'ישירות לנותן השירות באחת הדרכים שמופיעות בכרטיס שלו.'],
                   ] as [string, string, string][]).map(([colour, head, body]) => (
                     <T key={head} style={{ fontSize: 14, color: C.textDark, lineHeight: 22, textAlign: 'center' }}>

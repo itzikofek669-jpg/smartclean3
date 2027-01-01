@@ -165,7 +165,7 @@ test('the form\'s waiting jobs are called what they are, not "past bookings"', (
 
 test('the texts the change uses are in all seven languages', () => {
   const tr = readFileSync(new URL('../lib/translations.ts', import.meta.url), 'utf8');
-  for (const k of ['whenJobsWaitOne', 'whenJobsWaitMany', 'whenStartLbl', 'whenLenLbl', 'whenOtherDate', 'whenTitle', 'whenToAll', 'whenPickSelf']) {
+  for (const k of ['whenJobsWaitOne', 'whenJobsWaitMany', 'whenStartLbl', 'whenLenLbl', 'whenOtherDate', 'whenTitle', 'whenToAll', 'whenPickSelf', 'whenPickHow']) {
     assert.equal((tr.match(new RegExp(`\\b${k}: '`, 'g')) ?? []).length, 7, k);
   }
 });
