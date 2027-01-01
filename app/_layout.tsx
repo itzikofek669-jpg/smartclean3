@@ -37,6 +37,7 @@ import LocationGate from '../lib/LocationGate';
 import EmailVerifyGate from '../lib/EmailVerifyGate';
 import VersionGate from '../lib/VersionGate';
 import { trNow } from '../lib/trNow';
+import { anyUnsaved } from '../lib/unsaved';
 import { translateAccount } from '../lib/translateConsent';
 import { setupNotificationChannels, ensureNotificationChannels } from '../lib/notifChannels';
 import { authRedirect, isAdminEmail } from '../lib/authRoute';
@@ -264,6 +265,17 @@ export default function RootLayout() {
   // ניווט לפי סוג ההתראה
   const navForNotification = (data: any) => {
     if (!data) return;
+    // The way home closes the screens over it. Something typed on one of them and not saved is asked
+    // about first (lib/unsaved, 1.1.2027); whoever stays finds what the push told of waiting at home.
+    const toHome = () => {
+      if (!auth.currentUser) { router.navigate('/login' as any); return; }
+      const go = () => router.dismissTo('/home');
+      if (!anyUnsaved()) { go(); return; }
+      Alert.alert(trNow('leaveAsk'), '', [
+        { text: trNow('stayBtn'), style: 'cancel' },
+        { text: trNow('leaveBtn'), style: 'destructive', onPress: go },
+      ]);
+    };
     if (data.type === 'new_booking') {
       // open the cleaner's bookings tab and the confirm modal for THIS booking
       router.push({ pathname: '/profile', params: { tab: data.tab || 'bookings', confirmBookingId: data.bookingId || '' } });
@@ -282,23 +294,20 @@ export default function RootLayout() {
       // home screen to take it (lib/rateAsk) — through the sign-in too, when there
       // is nobody signed in. Back to the home screen that is there, not a second one.
       askRate(String(data.bookingId), Date.now());
-      if (auth.currentUser) router.dismissTo('/home');
-      else router.navigate('/login' as any);
+      toHome();
     } else if (data.type === 'urgent_wait' || data.type === 'urgent_end') {
       // The client's own urgent request nobody has taken (24.12.2026): the
       // waiting card, or the "when" card once its hour came. Asked of the home
       // screen as the rating above is, and before the 'urgent' case below, which
       // is the provider's.
       tellUrgentNews(data.type === 'urgent_wait' ? 'wait' : 'end', Date.now());
-      if (auth.currentUser) router.dismissTo('/home');
-      else router.navigate('/login' as any);
+      toHome();
     } else if (jobAskOf(data.type)) {
       // A job for another date (30.12.2026): to a provider, that one went up near her
       // (open_job); to its client, that nobody has taken it (open_job_wait, open_job_end).
       // Asked of the home screen in the same way, where the board and the job's form are.
       askJob(jobAskOf(data.type)!, data.bookingId, Date.now());
-      if (auth.currentUser) router.dismissTo('/home');
-      else router.navigate('/login' as any);
+      toHome();
     } else if (typeof data.type === 'string' && data.type.startsWith('booking_')) {
       // Confirmed, handed back to the board (booking_released), claimed, on the way, started,
       // cancelled, no answer (booking_no_answer, booking_expired): that booking, in the list
