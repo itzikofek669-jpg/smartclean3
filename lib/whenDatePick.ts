@@ -31,3 +31,19 @@ export function datePickStart(range: { lo: number; hi: number }, hours: number =
   const n = Math.max(1, Math.min(hours, Math.floor(24 - h)));
   return { h, n };
 }
+
+/** Said of a piece of the screen: where its top is in the window, and how high it is. */
+interface Measured { measureInWindow: (say: (x: number, y: number, width: number, height: number) => void) => void }
+
+/**
+ * The day was chosen and the card grew: in large letters, on a small phone or under the
+ * banner of a cleaning, the purple row it leads to came below the screen, and nobody knew
+ * that it was there (1.1.2027). The list goes up by what is missing of it, and stays where
+ * it is when all of the row is seen. The website's is WhenCard's scrollIntoView.
+ */
+export function bringUp(row: Measured | null, list: Measured | null | undefined, scrolled: number, scrollTo: (offset: number) => void): void {
+  row?.measureInWindow((_x, y, _w, height) => list?.measureInWindow((_lx, top, _lw, high) => {
+    const below = y + height + 10 - (top + high);
+    if (height > 0 && high > 0 && below > 0) scrollTo(scrolled + below);
+  }));
+}

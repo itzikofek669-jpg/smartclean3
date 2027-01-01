@@ -27,7 +27,7 @@ import { useNow } from '../lib/useNow';
 import { markHasBooked } from '../lib/firstBooking';
 import { firstNameOf } from '../lib/firstName';
 import { hasBookedACleaner, rebookableBookings, repeatPlace, rowParts } from '../lib/rebookList';
-import { datePickStart } from '../lib/whenDatePick';
+import { bringUp, datePickStart } from '../lib/whenDatePick';
 import { urgentWaitOf, urgentWaitTitle, urgentWaitAskStands, takeUrgentWaitAsk, URGENT_WAIT_ASK_MS } from '../lib/urgentWait';
 import { takeRateAsk, onRateAsk, rateAskOutcome } from '../lib/rateAsk';
 import { takeRebookAsk } from '../lib/rebookAsk';
@@ -6292,6 +6292,13 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const whenColor = whenUrgent ? '#7C3AED' : C.blue;
   // Past the last start of a direct booking: only the request to everybody.
   const whenLate = whenOn && whenHour > MAX_BOOKING_HOUR;
+  // The purple row of the day just chosen is brought up when it is below the screen (bringUp, 1.1.2027).
+  const urgentRowRef = useRef<View>(null), listScrolled = useRef(0), whenDayOn = whenOn ? whenPick.ymd : '';
+  useEffect(() => {
+    if (!whenDayOn) return;
+    const id = setTimeout(() => bringUp(urgentRowRef.current, flatListRef.current?.getNativeScrollRef() as View | null, listScrolled.current, (offset) => flatListRef.current?.scrollToOffset({ offset, animated: true })), 80);
+    return () => clearTimeout(id);
+  }, [whenDayOn]);
   // The visitor's providers and "who is free then", from the notification
   // server's public routes (lib/publicProviders). Signed in, nothing is read.
   const pub = usePublicProviders(visitor);
@@ -9749,14 +9756,15 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             disabled={!whenTodayUrgentOpen}
             onPress={() => setWhenPick({ urgent: true, ymd: whenTodayYmd })}
             style={whenChipStyle(whenIsTodayChip, !whenTodayUrgentOpen)}>
-            <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={whenChipText(whenIsTodayChip, !whenTodayUrgentOpen, '#7C3AED')}>{t.urgentToday}</T>
+            {/* To 0.7: the largest "Aujourd'hui" needs 0.72 on a narrow phone, and was cut (1.1.2027). */}
+            <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={whenChipText(whenIsTodayChip, !whenTodayUrgentOpen, '#7C3AED')}>{t.urgentToday}</T>
           </TouchableOpacity>
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityState={{ selected: whenIsTomorrowChip }}
             onPress={() => setWhenPick({ urgent: true, ymd: whenTomorrowYmd })}
             style={whenChipStyle(whenIsTomorrowChip, false)}>
-            <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={whenChipText(whenIsTomorrowChip, false, '#7C3AED')}>{t.urgentTomorrow}</T>
+            <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={whenChipText(whenIsTomorrowChip, false, '#7C3AED')}>{t.urgentTomorrow}</T>
           </TouchableOpacity>
           {/* Never chosen itself since 22.12.2026: its day opens the post form. */}
           <TouchableOpacity
@@ -9873,7 +9881,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           calendar day went with 22.12.2026: that day opens the post form at
           once (the calendar below). */}
       {whenOn && whenPick && whenUrgent && !urgentWaitShown && (
-        <TouchableOpacity activeOpacity={0.85} accessibilityRole="button"
+        <TouchableOpacity ref={urgentRowRef} activeOpacity={0.85} accessibilityRole="button"
           onPress={() => {
             if (visitor) { requireAccount('urgent'); return; }
             urgentPresetRef.current = { date: whenPick.ymd === whenTodayYmd ? 'today' : 'tomorrow', h: whenHour, n: whenLenPicked ?? undefined };
@@ -10392,6 +10400,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           updateCellsBatchingPeriod={60}
           // Not with three in a row: the open part of a card reaches out of its own row.
           removeClippedSubviews={cols === 1}
+          onScroll={(e) => { listScrolled.current = e.nativeEvent.contentOffset.y; }}
+          scrollEventThrottle={100}
           onScrollToIndexFailed={(info) => {
             // גלילה משוערת ואז ניסיון חוזר (כרטיסים בגובה משתנה)
             flatListRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: true });

@@ -20,7 +20,7 @@ const job = (over = {}) => ({
 });
 const colors = new Proxy({}, { get: (_o, k) => String(k) });
 const t = { types: {}, nextJobOpen: 'לפרטי ההזמנה' };
-const language = (lang) => ({ __esModule: true, T: 'T', useAppColors: () => colors, useLanguage: () => ({ t, lang, isRTL: lang === 'he' || lang === 'ar' }) });
+const language = (lang, textScale = 1) => ({ __esModule: true, T: 'T', useAppColors: () => colors, useLanguage: () => ({ t, lang, textScale, isRTL: lang === 'he' || lang === 'ar' }) });
 const buttons = { BTN: {}, BTN_SM: {} };
 /** What a style says, whether it is one or a list of them. */
 const style = (e) => Object.assign({}, ...[e.props.style].flat(9).filter(Boolean));
@@ -33,13 +33,13 @@ const piece = (hooks, log, lang) => loadLib('lib/PayAsked.tsx', {
   './settleWords': { settleWords },
 });
 
-function banner(b, lang = 'he', others = []) {
+function banner(b, lang = 'he', others = [], textScale = 1) {
   const log = { opened: [], errors: [], pays: [], rates: [], opens: [] };
   // The card and the piece are drawn in place: of what they keep, nothing is needed here.
   const still = { useState: (x) => [typeof x === 'function' ? x() : x, () => {}], useRef: (x) => ({ current: x }), useMemo: (fn) => fn() };
   const { JobBanner } = loadLib('lib/ClientJobBanner.tsx', {
     react: { __esModule: true, default: {}, ...still }, 'react-native': parts({ StyleSheet: { create: (x) => x } }), './bookingSlot': bookingSlot, './jobBanner': jobBanner,
-    './cityNames': { cityNamesFor: () => ({}) }, './jobUtils': { formatJobDate: String, stripEmoji: String }, './LanguageContext': language(lang),
+    './cityNames': { cityNamesFor: () => ({}) }, './jobUtils': { formatJobDate: String, stripEmoji: String }, './LanguageContext': language(lang, textScale),
     './logError': { logError: assert.fail }, './PayAsked': piece(still, log, lang), './payWays': payWays, './settleWords': { settleWords },
   });
   const rig = mount(() => JobBanner, {
@@ -118,14 +118,24 @@ test('a cleaning that is over stays low: the way to it beside "still to pay", an
     const w = settleWords(lang);
     const rig = banner(job(over), lang, [older]);
     /** The words of the innermost row these stand in. */
-    const together = (...words) => rig.all().some((e) => e.type === 'View' && style(e).flexDirection === 'row-reverse' && style(e).flexWrap === 'wrap'
+    const together = (wraps, ...words) => rig.all().some((e) => e.type === 'View' && style(e).flexDirection === 'row-reverse' && style(e).flexWrap === wraps
       && words.every((x) => [...elements(e)].some((i) => i.type === 'T' && i.props.children === x)));
-    assert.ok(together(w.leftBoth, t.nextJobOpen), `${lang}: the link is on the short line`);
-    assert.ok(together(w.noShow, w.more(1)), `${lang}: the two small links share a line`);
+    assert.ok(together('wrap', w.leftBoth, t.nextJobOpen), `${lang}: the link is on the short line`);
+    // …and these two do in the longer languages as well (1.1.2027).
+    assert.ok(together(undefined, w.noShow, w.more(1)), `${lang}: the two small links share a line`);
   }
   // A request that stands has no short line: the link is beside the names.
   const asked = banner(job());
   assert.equal(asked.all().filter((e) => e.type === 'T' && e.props.children === t.nextJobOpen).length, 1);
+});
+
+// 1.1.2027: in large text the link stood beside the names as ever, and half of a long one was cut. The website's 170px grow with its zoom.
+test('the line of who, what and where keeps its share of the row at every text size, and then the link goes under it', () => {
+  const ahead = job({ status: 'confirmed', finishedAt: undefined, payAskedWith: undefined, bookingDate: '2027-02-02' });
+  for (const scale of [1, 1.15, 1.3]) {
+    const line = banner(ahead, 'he', [], scale).all().find((e) => e.type === 'T' && e.props.numberOfLines === 2);
+    assert.ok(Math.abs(style(line).flexBasis / (14 * scale) - 170 / 14) < 0.01, `${scale}: ${style(line).flexBasis}`);
+  }
 });
 
 test('Bit did not open: said where it was pressed, and logged without an address', async () => {
