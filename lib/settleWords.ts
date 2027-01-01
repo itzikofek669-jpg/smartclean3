@@ -34,7 +34,7 @@ export interface SettleWords {
   rated: (stars: number) => string;
   payLater: string;
   rateLater: string;
-  /** On the booking's own card. */
+  /** On the booking's own card, which stays there and reads `didNotHappen` (the question said that it goes, until 1.1.2027). */
   noShow: string; noShowAsk: string; noShowYes: string; back: string;
   /** What he marked, as the state of the job on both sides' cards and in the lists (lib/bookingAmount didNotHappen)… */
   didNotHappen: string;
@@ -147,7 +147,7 @@ const he: SettleWords = {
   rated: (s) => `דירגת ${s}\u00a0מתוך\u00a05`,
   payLater: 'התשלום ייפתח כשהניקיון יתחיל.',
   rateLater: 'הדירוג ייפתח כשהניקיון יסתיים.',
-  noShow: 'הניקיון לא התקיים?', noShowAsk: 'להסיר את הניקיון מהמסך? לא נבקש עליו תשלום או דירוג.', noShowYes: 'כן, לא התקיים', back: 'חזרה',
+  noShow: 'הניקיון לא התקיים?', noShowAsk: 'לא נבקש עליו תשלום או דירוג.', noShowYes: 'כן, לא התקיים', back: 'חזרה',
   didNotHappen: 'לא התקיים', noShowNote: (closed) => `הלקוח סימן שהניקיון לא התקיים, ולכן הוא לא נספר. ${closed ? 'אם הניקיון התקיים, אפשר לפנות לתמיכה.' : 'אם הניקיון התקיים, יש ללחוץ "סיים ניקיון". הוא ייספר עד שנבדוק.'}`,
   payTo: (n) => `תשלום אל ${nm(n)}`,
   way: names('מזומן', 'העברה בנקאית'),
@@ -211,7 +211,7 @@ const en: SettleWords = {
   rated: (s) => `You rated ${s}\u00a0out\u00a0of\u00a05`,
   payLater: 'Payment opens when the cleaning starts.',
   rateLater: 'Rating opens when the cleaning ends.',
-  noShow: 'Did it not take place?', noShowAsk: 'Remove this cleaning from the screen? We will not ask you to pay or rate it.', noShowYes: 'Yes, it did not take place', back: 'Back',
+  noShow: 'Did it not take place?', noShowAsk: 'We will not ask you to pay or rate it.', noShowYes: 'Yes, it did not take place', back: 'Back',
   didNotHappen: 'Did not take place', noShowNote: (closed) => `The client marked that this cleaning did not take place, so it is not counted. ${closed ? 'If it did take place, you can contact support.' : 'If it did take place, press "End Cleaning". It will count until we check.'}`,
   payTo: (n) => `Pay ${nm(n)}`,
   way: names('Cash', 'Bank transfer'),
@@ -275,7 +275,7 @@ const ru: SettleWords = {
   rated: (s) => `Ваша оценка: ${s}\u00a0из\u00a05`,
   payLater: 'Оплата откроется, когда начнётся уборка.',
   rateLater: 'Оценка откроется, когда уборка закончится.',
-  noShow: 'Уборка не состоялась?', noShowAsk: 'Убрать эту уборку с экрана? Мы не будем просить оплату и оценку.', noShowYes: 'Да, не состоялась', back: 'Назад',
+  noShow: 'Уборка не состоялась?', noShowAsk: 'Мы не будем просить оплату и оценку.', noShowYes: 'Да, не состоялась', back: 'Назад',
   didNotHappen: 'Не состоялась', noShowNote: (closed) => `Клиент отметил, что уборка не состоялась, поэтому она не учитывается. ${closed ? 'Если уборка состоялась, можно обратиться в поддержку.' : 'Если уборка состоялась, нажмите «Закончить уборку». Она будет учитываться, пока мы не проверим.'}`,
   payTo: (n) => `Оплата: ${nm(n)}`,
   way: names('Наличные', 'Банковский перевод'),
@@ -339,7 +339,7 @@ const uk: SettleWords = {
   rated: (s) => `Ваша оцінка: ${s}\u00a0з\u00a05`,
   payLater: 'Оплата відкриється, коли почнеться прибирання.',
   rateLater: 'Оцінка відкриється, коли прибирання закінчиться.',
-  noShow: 'Прибирання не відбулося?', noShowAsk: 'Прибрати його з екрана? Ми не проситимемо оплати й оцінки.', noShowYes: 'Так, не відбулося', back: 'Назад',
+  noShow: 'Прибирання не відбулося?', noShowAsk: 'Ми не проситимемо оплати й оцінки.', noShowYes: 'Так, не відбулося', back: 'Назад',
   didNotHappen: 'Не відбулося', noShowNote: (closed) => `Клієнт позначив, що прибирання не відбулося, тому воно не враховується. ${closed ? 'Якщо прибирання відбулося, можна звернутися до підтримки.' : 'Якщо прибирання відбулося, натисніть «Завершити прибирання». Воно враховуватиметься, доки ми не перевіримо.'}`,
   payTo: (n) => `Оплата: ${nm(n)}`,
   way: names('Готівка', 'Банківський переказ'),
@@ -403,7 +403,7 @@ const ar: SettleWords = {
   rated: (s) => `تقييمك ${s}\u00a0من\u00a05`,
   payLater: 'يُفتح الدفع عندما يبدأ التنظيف.',
   rateLater: 'يُفتح التقييم عندما ينتهي التنظيف.',
-  noShow: 'لم يتم التنظيف؟', noShowAsk: 'هل نزيل هذا التنظيف من الشاشة؟ لن نطلب دفعًا أو تقييمًا عنه.', noShowYes: 'نعم، لم يتم', back: 'رجوع',
+  noShow: 'لم يتم التنظيف؟', noShowAsk: 'لن نطلب دفعًا أو تقييمًا عنه.', noShowYes: 'نعم، لم يتم', back: 'رجوع',
   didNotHappen: 'لم يتم', noShowNote: (closed) => `أشار العميل إلى أن التنظيف لم يتم، لذلك لا يُحتسب. ${closed ? 'إذا تم التنظيف، يمكن التواصل مع الدعم.' : 'إذا تم التنظيف، اضغط "إنهاء التنظيف". سيُحتسب إلى أن نتحقق.'}`,
   payTo: (n) => `الدفع إلى ${nm(n)}`,
   way: names('نقدًا', 'تحويل بنكي'),
@@ -467,7 +467,7 @@ const fr: SettleWords = {
   rated: (s) => `Votre note\u00a0: ${s}\u00a0sur\u00a05`,
   payLater: 'Vous pourrez payer quand le ménage aura commencé.',
   rateLater: 'Vous pourrez noter quand le ménage sera terminé.',
-  noShow: 'Le ménage n’a pas eu lieu\u00a0?', noShowAsk: 'Retirer ce ménage de l’écran ? Nous ne demanderons ni paiement ni note.', noShowYes: 'Oui, il n’a pas eu lieu', back: 'Retour',
+  noShow: 'Le ménage n’a pas eu lieu\u00a0?', noShowAsk: 'Nous ne demanderons ni paiement ni note.', noShowYes: 'Oui, il n’a pas eu lieu', back: 'Retour',
   didNotHappen: 'N’a pas eu lieu', noShowNote: (closed) => `Le client a indiqué que ce ménage n’a pas eu lieu ; il n’est donc pas compté. ${closed ? 'S’il a eu lieu, vous pouvez contacter le support.' : 'S’il a eu lieu, appuyez sur « Terminer le nettoyage ». Il sera compté jusqu’à notre vérification.'}`,
   payTo: (n) => `Payer ${nm(n)}`,
   way: names('Espèces', 'Virement bancaire'),
@@ -531,7 +531,7 @@ const hi: SettleWords = {
   rated: (s) => `आपकी रेटिंग: 5\u00a0में\u00a0से\u00a0${s}`,
   payLater: 'सफ़ाई शुरू होने पर भुगतान खुलेगा।',
   rateLater: 'सफ़ाई पूरी होने पर रेटिंग खुलेगी।',
-  noShow: 'सफ़ाई नहीं हुई?', noShowAsk: 'क्या इसे स्क्रीन से हटा दें? हम इसके लिए भुगतान या रेटिंग नहीं माँगेंगे।', noShowYes: 'हाँ, नहीं हुई', back: 'वापस',
+  noShow: 'सफ़ाई नहीं हुई?', noShowAsk: 'हम इसके लिए भुगतान या रेटिंग नहीं माँगेंगे।', noShowYes: 'हाँ, नहीं हुई', back: 'वापस',
   didNotHappen: 'नहीं हुई', noShowNote: (closed) => `ग्राहक ने बताया कि यह सफ़ाई नहीं हुई, इसलिए यह गिनी नहीं जाती। ${closed ? 'अगर सफ़ाई हुई थी, तो सहायता से संपर्क कर सकते हैं।' : 'अगर सफ़ाई हुई थी, तो "सफाई समाप्त करें" दबाएँ। हमारी जाँच तक यह गिनी जाएगी।'}`,
   payTo: (n) => `${nm(n)} को भुगतान`,
   way: names('नकद', 'बैंक ट्रांसफ़र'),

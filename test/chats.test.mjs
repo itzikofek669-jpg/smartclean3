@@ -971,7 +971,7 @@ function diary(users = {}, now = () => Date.now()) {
       'expo-router': { useRouter: () => ({ push() {}, back() {} }), useLocalSearchParams: () => ({}) }, 'firebase/firestore': d.firestore, '../lib/firebase': signedIn,
       '../lib/HeaderButton': { __esModule: true, default: 'HeaderButton' }, '../lib/HeaderClock': { __esModule: true, default: 'HeaderClock' }, '../lib/DirTextInput': { __esModule: true, default: 'TextInput' }, '../lib/logError': { logError() {} },
       '../lib/listLoad': listLoad, '../lib/ListNotLoaded': { ListNotLoaded: 'ListNotLoaded' }, '../lib/sendOrSay': sendOrSay(Alert),
-      '../lib/LanguageContext': { T: 'T', useLanguage: () => ({ t: he, lang: 'he', textScale: 1 }), useAppColors: () => colors }, '../lib/trNow': { trNow, trLang: () => 'he' },
+      '../lib/LanguageContext': { T: 'T', useLanguage: () => ({ t: he, lang: 'he', textScale: 1 }), useAppColors: () => colors }, '../lib/trNow': { trNow, pinDirection: (x) => x, trLang: () => 'he' },
       '../lib/jobUtils': { formatJobDate: (x) => x }, '../lib/useNow': { useNow: now }, '../lib/workDiary': workDiary, '../lib/urgentRequest': urgentRequest, '../lib/retention': retention, '../lib/freeSlots': freeSlots, '../lib/cleanerTraits': cleanerTraits, '../lib/docShape': docShape,
       '../lib/settleWords': settleWords, '../lib/topInset': { topInset: () => 0 }, '../lib/rooms': rooms, '../lib/unsaved': { useUnsaved() {} }, '../lib/FreeSlotSheet': {}, '../lib/buttonStyles': { BTN: {} },
     }).default;
