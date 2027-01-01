@@ -44,7 +44,7 @@ export function sectionOf(b: any, now: Date): 'active' | 'history' {
 type CardProps = Omit<JobBannerProps, 'bookings'> & { job: BannerJob<any>; toggle?: React.ReactNode };
 
 function BannerCard({ job, now, lang, onPay, onRate, onOpen, onNoShow, toggle }: CardProps) {
-  const { t, isRTL } = useLanguage();
+  const { t, isRTL, textScale } = useLanguage();
   const w = settleWords(lang);
   const { b, stage, waits, pay, rate } = job;
   // Why the grey button does nothing: said under the buttons, on a press.
@@ -117,7 +117,8 @@ function BannerCard({ job, now, lang, onPay, onRate, onOpen, onNoShow, toggle }:
       </View>
       <T style={[bs.when, { color: text }]}>{side}{when}</T>
       <View style={bs.line}>
-        {!!what && <T style={[bs.what, { color: text }]} numberOfLines={2}>{side}{what}</T>}
+        {/* Its room grows with the letters, as on the website: in large text the link kept its place beside it, and half a long name was cut (1.1.2027). */}
+        {!!what && <T style={[bs.what, { flexBasis: 170 * textScale, color: text }]} numberOfLines={2}>{side}{what}</T>}
         {!short && details}
       </View>
       {asks
@@ -138,7 +139,7 @@ function BannerCard({ job, now, lang, onPay, onRate, onOpen, onNoShow, toggle }:
       {(job.mayBeNoShow || toggle) && (
         <View style={bs.foot}>
           {job.mayBeNoShow && <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: noShow !== 'closed' }} disabled={noShow === 'saving'}
-            onPress={() => setNoShow(noShow === 'closed' ? 'ask' : 'closed')} hitSlop={{ top: 8, bottom: 10, left: 10, right: 10 }}>
+            onPress={() => setNoShow(noShow === 'closed' ? 'ask' : 'closed')} hitSlop={{ top: 8, bottom: 10, left: 10, right: 10 }} style={{ flexShrink: 1 }}>
             <T style={[bs.link, { color: '#475569', fontWeight: '600' }]}>{w.noShow}</T>
           </TouchableOpacity>}
           {toggle}
@@ -176,8 +177,8 @@ export function JobBanner({ bookings, now, lang, ...on }: JobBannerProps) {
       {shown.map((job, i) => (
         <BannerCard key={String(job.b.id)} job={job} now={now} lang={lang} {...on}
           toggle={i === 0 && rest > 0 ? (
-            <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: all }} onPress={() => setAll(!all)} hitSlop={{ top: 6, bottom: 10, left: 10, right: 10 }}>
-              <T style={bs.link}>{all ? w.less : w.more(rest)}</T>
+            <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: all }} onPress={() => setAll(!all)} hitSlop={{ top: 6, bottom: 10, left: 10, right: 10 }} style={{ flexShrink: 1 }}>
+              <T style={[bs.link, job.mayBeNoShow && { textAlign: 'left' }]}>{all ? w.less : w.more(rest)}</T>
             </TouchableOpacity>
           ) : undefined} />
       ))}
@@ -213,9 +214,10 @@ const bs = StyleSheet.create({
   // Its border is taken off the padding of `step`: beside a filled one, both are equal halves.
   stepPlain: { backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#B5D4F4', paddingHorizontal: 6.5, paddingVertical: 4.5 },
   stepText:  { fontSize: 14, fontWeight: '800', textAlign: 'center' },
-  // Two links side by side, or one under the other in the longer languages: apart by
-  // what their hitSlops take.
-  foot:      { flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 20, rowGap: 18, marginTop: 8 },
+  // Two links side by side, apart by what their hitSlops take. One under the other in the
+  // longer languages they made the commonest banner a line higher than a cleaning that
+  // still goes on: there each of them goes on to a second line of its own (1.1.2027).
+  foot:      { flexDirection: 'row-reverse', justifyContent: 'space-between', columnGap: 20, marginTop: 8 },
   ask:       { marginTop: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: 'rgba(4,44,83,0.15)' },
   link:      { fontSize: 13, fontWeight: '700', color: '#185FA5', textAlign: 'right' },
   hint:      { fontSize: 12.5, fontWeight: '700', textAlign: 'right', marginTop: 6 },

@@ -136,7 +136,7 @@ test('its hours have gone by and nobody closed it: the pill says so, everywhere'
   assert.equal(statusPill.hoursOver(job({ startTime: '15:00' }), NOW), false);
   assert.equal(statusPill.hoursOver(job({ status: 'done', startTime: '06:00' }), NOW), false);
   for (const status of ['pending', 'cancelled']) assert.equal(statusPill.hoursOver(job({ status, startTime: '06:00' }), NOW), false, status);
-  assert.match(profile, /words=\{saidNoShow\(b\) \? settleWords\(lang\)\.didNotHappen : late \? settleWords\(lang\)\.over : statusLabel\(b\.status, t\)\} said=\{late\}/, 'the details window');
+  assert.match(profile, /words=\{saidNoShow\(b\) \? settleWords\(lang\)\.didNotHappen : unansweredPast\(b\) \? trNow\('reqExpired'\) : late \? settleWords\(lang\)\.over : statusLabel\(b\.status, t\)\} said=\{late \|\| unansweredPast\(b\)\}/, 'the details window');
   assert.match(read('app/home.tsx'), /words=\{saidNoShow\(b\) \? settleWords\(trLang\(\)\)\.didNotHappen : unanswered \? trNow\('reqExpired'\) : hoursOver\(b, now\) \? settleWords\(trLang\(\)\)\.over : statusLabel\(b\.status, t\)\} said=\{unanswered \|\| hoursOver\(b, now\)\} \/>/, 'the list of past bookings');
 });
 
@@ -270,6 +270,16 @@ test('a job on the board that nobody took says that it waits for one, and later 
   const nameless = card(job({ cleanerName: '' })).says;
   assert.deepEqual(nameless.slice(0, 2), [he.providerWord[0], he.providerWord], 'one who gave no name');
   assert.ok(profile.includes("{b.cleanerName || (b.cleanerId ? trNow('providerWord') : b.status === 'pending' && !unansweredPast(b) ? trNow('waitsProvider') : '—')}"), 'the details window');
+});
+
+// 1.1.2027: opened while it waited and left open past its hour, the window went on saying "waiting" over a card that said otherwise.
+test('the details window of a request whose hour has passed says so, as its card does', () => {
+  const src = `const pill = ${cut(profile, '<StatePill status={saidNoShow(b) ? \'noshow\' : unansweredPast(b)', ' />', 'the state in the window')};`;
+  const pill = (b) => screenPart(src, 'pill', { b, late: statusPill.hoursOver(b, NOW), saidNoShow: statusPill.saidNoShow, statusLabel: statusPill.statusLabel, unansweredPast: (x) => unansweredPast(x, NOW), settleWords, lang: 'he', t: he, trNow: (k) => he[k], StatePill: 'StatePill' }).props;
+  const waits = job({ status: 'pending', bookingDate: '2026-12-28', startTime: '15:00' });
+  assert.deepEqual([pill(waits).status, pill(waits).words], ['pending', he.pendingStatus ?? statusPill.statusLabel('pending', he)]);
+  const gone = pill({ ...waits, startTime: '10:00' });
+  assert.deepEqual([gone.status, gone.words, gone.said], ['expired', he.reqExpired, true]);
 });
 
 // The price was the colour of the state's edge: a waiting job's was #B5D4F4 on white,

@@ -485,7 +485,7 @@ const fr: SettleWords = {
   rateLater: 'Vous pourrez noter quand le ménage sera terminé.',
   more: (n) => (n === 1 ? 'et 1 autre ménage' : `et ${n} autres ménages`),
   less: 'Afficher moins',
-  noShow: 'Le ménage n’a pas eu lieu ?', noShowAsk: 'Retirer ce ménage de l’écran ? Nous ne demanderons ni paiement ni note.', noShowYes: 'Oui, il n’a pas eu lieu', back: 'Retour',
+  noShow: 'Le ménage n’a pas eu lieu\u00a0?', noShowAsk: 'Retirer ce ménage de l’écran ? Nous ne demanderons ni paiement ni note.', noShowYes: 'Oui, il n’a pas eu lieu', back: 'Retour',
   didNotHappen: 'N’a pas eu lieu', noShowNote: (closed) => `Le client a indiqué que ce ménage n’a pas eu lieu ; il n’est donc pas compté. ${closed ? 'S’il a eu lieu, vous pouvez contacter le support.' : 'S’il a eu lieu, appuyez sur « Terminer le nettoyage ». Il sera compté jusqu’à notre vérification.'}`,
   payTo: (n) => `Payer ${nm(n)}`,
   way: names('Espèces', 'Virement bancaire'),

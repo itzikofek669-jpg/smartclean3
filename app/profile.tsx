@@ -4137,9 +4137,10 @@ export default function ProfileScreen() {
                   <View style={{ backgroundColor: C.blueLight, borderRadius: 16, padding: 16, gap: 12, borderWidth: 1.5, borderColor: C.blueBorder }}>
 
                     {/* שם מנקה + סטטוס */}
-                    <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <T style={{ fontSize: 17, fontWeight: '900', color: C.textDark }}>{b.cleanerName || (b.cleanerId ? trNow('providerWord') : b.status === 'pending' && !unansweredPast(b) ? trNow('waitsProvider') : '—')}</T>
-                      <StatePill status={saidNoShow(b) ? 'noshow' : b.status} words={saidNoShow(b) ? settleWords(lang).didNotHappen : late ? settleWords(lang).over : statusLabel(b.status, t)} said={late} />
+                    <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                      <T style={{ fontSize: 17, fontWeight: '900', color: C.textDark, flexShrink: 1, textAlign: 'right' }}>{b.cleanerName || (b.cleanerId ? trNow('providerWord') : b.status === 'pending' && !unansweredPast(b) ? trNow('waitsProvider') : '—')}</T>
+                      {/* Its hour passed with this window open: over, and not "waiting", as on its card. Under a long name when the two have no room (1.1.2027). */}
+                      <StatePill status={saidNoShow(b) ? 'noshow' : unansweredPast(b) ? 'expired' : b.status} words={saidNoShow(b) ? settleWords(lang).didNotHappen : unansweredPast(b) ? trNow('reqExpired') : late ? settleWords(lang).over : statusLabel(b.status, t)} said={late || unansweredPast(b)} />
                     </View>
 
                     <View style={{ height: 1, backgroundColor: C.blueBorder }} />

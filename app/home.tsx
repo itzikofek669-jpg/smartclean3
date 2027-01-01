@@ -27,7 +27,7 @@ import { useNow } from '../lib/useNow';
 import { markHasBooked } from '../lib/firstBooking';
 import { firstNameOf } from '../lib/firstName';
 import { hasBookedACleaner, rebookableBookings, repeatPlace, rowParts } from '../lib/rebookList';
-import { datePickStart } from '../lib/whenDatePick';
+import { bringUp, datePickStart } from '../lib/whenDatePick';
 import { urgentWaitOf, urgentWaitTitle, urgentWaitAskStands, takeUrgentWaitAsk, URGENT_WAIT_ASK_MS } from '../lib/urgentWait';
 import { takeRateAsk, onRateAsk, rateAskOutcome } from '../lib/rateAsk';
 import { takeRebookAsk } from '../lib/rebookAsk';
@@ -84,8 +84,8 @@ import { auth, db } from '../lib/firebase';
 import { useScreenCovered } from '../lib/screenCover';
 import { setAnnouncedBooking, wasAnnounced } from '../lib/confirmPresence';
 import {
-  getSavedAddresses, upsertStructuredAddress, setPrimaryAddress, deleteAddressById,
-  MAX_ADDRESSES, upsertAddress, placeSavedAddresses, type OrderAddress, type SavedAddress,
+  upsertStructuredAddress, setPrimaryAddress, deleteAddressById,
+  MAX_ADDRESSES, upsertAddress, type OrderAddress,
 } from '../lib/savedAddresses';
 import { resolvePhoto, chatImageUri } from '../lib/photos';
 import { BitCard, useBitCards } from '../lib/BitCard';
@@ -138,7 +138,7 @@ import { MAP_HEADERS, useTownsFound } from '../lib/useTownsFound';
 import {
   CITY_COORDS, regionFromLat,
   cityNameOf, getCoordsForCleaner, getJobCoords, hasKnownPlace, isRegionGuess, spreadStacked,
-  getDistanceKm, getDistanceMeters,
+  getDistanceKm,
   formatJobDate, bookingBusyWindow, windowsOverlap,
   stripEmoji, countWords, limitWords, buildFullAddress,
   mapGoesTo,
@@ -2519,7 +2519,9 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
   // on its way is not asked about, nor the list of those that wait.
   const { by, leave } = useLeaveAsk(visible && !pendingNow ? 'open' : '', () => JSON.stringify([
     [...types].sort(), rooms, hours, dayMissing || dateStr, hour, jobRecurring, budget, isPrivate, city.trim(), notes.trim(), photos]));
-  const askClose = () => (busy ? onClose() : leave(onClose));
+  // A new one is not lost: it stands here as he left it for the next opening, and "leave
+  // without saving?" was not true of it (1.1.2027). An edit, and the same job again, are.
+  const askClose = () => (busy || (!ej && !again) ? onClose() : leave(onClose));
 
   return (
     <AppWindow visible={visible} onRequestClose={askClose} color={C.bluePale}>
@@ -3142,7 +3144,6 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
   const resetAddress = () => {
     setTypedAddr(undefined); setPickedAddr(undefined); setSelectedAddrId(undefined); setAddrLine(null); setAddrShort(undefined); setAddrEditMode(undefined);
   };
-  const [detectingLoc,   setDetectingLoc]   = useState(false);
 
   // Asked when it is filled in, not only at "book": the fields open there and then,
   // with the note (as on the website).
@@ -3152,56 +3153,6 @@ function BookingModal({ cleaner, visible, onClose, onBookingCreated, prebookData
     setSelectedAddrId(a.id);
     setAddrLine(null);
     setTypedAddr(p); setPickedAddr(p);
-  };
-
-  const detectMyLocation = async () => {
-    setDetectingLoc(true);
-    try {
-      const perm = await Location.requestForegroundPermissionsAsync();
-      if (!perm.granted) { Alert.alert(t.error, t.locationPermDenied); return; }
-      const here = await devicePosition();
-      if (!here) { alertNoPosition(t); return; }
-      const loc = { coords: { latitude: here.lat, longitude: here.lng } };
-      const addrs = await getSavedAddresses();
-      // geocode any address that doesn't have coordinates yet
-      for (const a of addrs) {
-        if (!a.lat || !a.lng) {
-          try {
-            const geo = await Location.geocodeAsync(a.address);
-            if (geo[0]) { a.lat = geo[0].latitude; a.lng = geo[0].longitude; }
-          } catch (_) {}
-        }
-      }
-      // Only the found places are added to the list as it is saved now.
-      await placeSavedAddresses(addrs);
-      // find nearest saved address
-      let nearest: SavedAddress | null = null;
-      let minDist = Infinity;
-      for (const a of addrs) {
-        if (!a.lat || !a.lng) continue;
-        const dist = getDistanceMeters(loc.coords.latitude, loc.coords.longitude, a.lat, a.lng);
-        if (dist < minDist) { minDist = dist; nearest = a; }
-      }
-      if (nearest && minDist < 300) {
-        fillFromSaved(nearest);
-        Alert.alert(t.nearestAddressFound, addressText(nearest.address, trLang()));
-      } else {
-        // reverse geocode → fill fields automatically
-        const rev = await Location.reverseGeocodeAsync({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
-        if (rev[0]) {
-          setAddrLine(null);
-          // Where he is now is another address: the floor and the flat of the one that stood here are not of it.
-          typeAddr({ city: rev[0].city || rev[0].subregion || '', street: `${rev[0].street || ''} ${rev[0].streetNumber || ''}`.trim() });
-          setSelectedAddrId('');
-        } else {
-          Alert.alert(t.error, t.locationNotFound);
-        }
-      }
-    } catch (_) {
-      Alert.alert(t.error, t.locationError);
-    } finally {
-      setDetectingLoc(false);
-    }
   };
 
   // On the way to pay of the booking being repeated, else the last one chosen — each
@@ -6465,6 +6416,13 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const whenColor = whenUrgent ? '#7C3AED' : C.blue;
   // Past the last start of a direct booking: only the request to everybody.
   const whenLate = whenOn && whenHour > MAX_BOOKING_HOUR;
+  // The purple row of the day just chosen is brought up when it is below the screen (bringUp, 1.1.2027).
+  const urgentRowRef = useRef<View>(null), listScrolled = useRef(0), whenDayOn = whenOn ? whenPick.ymd : '';
+  useEffect(() => {
+    if (!whenDayOn) return;
+    const id = setTimeout(() => bringUp(urgentRowRef.current, flatListRef.current?.getNativeScrollRef() as View | null, listScrolled.current, (offset) => flatListRef.current?.scrollToOffset({ offset, animated: true })), 80);
+    return () => clearTimeout(id);
+  }, [whenDayOn]);
   // The visitor's providers and "who is free then", from the notification
   // server's public routes (lib/publicProviders). Signed in, nothing is read.
   const pub = usePublicProviders(visitor);
@@ -9844,14 +9802,15 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             disabled={!whenTodayUrgentOpen}
             onPress={() => setWhenPick({ urgent: true, ymd: whenTodayYmd })}
             style={whenChipStyle(whenIsTodayChip, !whenTodayUrgentOpen)}>
-            <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={whenChipText(whenIsTodayChip, !whenTodayUrgentOpen, '#7C3AED')}>{t.urgentToday}</T>
+            {/* To 0.7: the largest "Aujourd'hui" needs 0.72 on a narrow phone, and was cut (1.1.2027). */}
+            <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={whenChipText(whenIsTodayChip, !whenTodayUrgentOpen, '#7C3AED')}>{t.urgentToday}</T>
           </TouchableOpacity>
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityState={{ selected: whenIsTomorrowChip }}
             onPress={() => setWhenPick({ urgent: true, ymd: whenTomorrowYmd })}
             style={whenChipStyle(whenIsTomorrowChip, false)}>
-            <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={whenChipText(whenIsTomorrowChip, false, '#7C3AED')}>{t.urgentTomorrow}</T>
+            <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={whenChipText(whenIsTomorrowChip, false, '#7C3AED')}>{t.urgentTomorrow}</T>
           </TouchableOpacity>
           {/* Never chosen itself since 22.12.2026: its day opens the post form. */}
           <TouchableOpacity
@@ -9968,7 +9927,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           calendar day went with 22.12.2026: that day opens the post form at
           once (the calendar below). */}
       {whenOn && whenPick && whenUrgent && !urgentWaitShown && (
-        <TouchableOpacity activeOpacity={0.85} accessibilityRole="button"
+        <TouchableOpacity ref={urgentRowRef} activeOpacity={0.85} accessibilityRole="button"
           onPress={() => {
             if (visitor) { requireAccount('urgent'); return; }
             urgentPresetRef.current = { date: whenPick.ymd === whenTodayYmd ? 'today' : 'tomorrow', h: whenHour, n: whenLenPicked ?? undefined };
@@ -10487,6 +10446,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           updateCellsBatchingPeriod={60}
           // Not with three in a row: the open part of a card reaches out of its own row.
           removeClippedSubviews={cols === 1}
+          onScroll={(e) => { listScrolled.current = e.nativeEvent.contentOffset.y; }}
+          scrollEventThrottle={100}
           onScrollToIndexFailed={(info) => {
             // גלילה משוערת ואז ניסיון חוזר (כרטיסים בגובה משתנה)
             flatListRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: true });

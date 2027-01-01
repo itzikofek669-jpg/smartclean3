@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
-import { datePickStart, DATE_PICK_HOUR, DATE_PICK_HOURS } from '../.tsbuild/whenDatePick.mjs';
+import { bringUp, datePickStart, DATE_PICK_HOUR, DATE_PICK_HOURS } from '../.tsbuild/whenDatePick.mjs';
 import { formHours } from '../.tsbuild/rooms.mjs';
 import { formServices } from '../.tsbuild/orderMemory.mjs';
 import { busyWindowsOn, workingHoursVerdict } from '../.tsbuild/cleanerTraits.mjs';
@@ -193,4 +193,21 @@ test('one provider at the time on the card: the length is of the kinds her form 
   // She has a cleaning after what the card asked of her: no longer than that.
   assert.equal(book({ busySlots: [{ date: '2027-01-05', s: 12 * 60 + 30, e: 15 * 60 }] }), windows);
   assert.equal(book({}, { hour: 20, rooms: '5+' }), 4, 'not past midnight');
+});
+
+// 1.1.2027: in large letters, on a small phone or under the banner of a cleaning, the purple row was below the screen.
+test('a day is chosen: the list goes up by what is missing of the purple row, and stays when all of it is seen', () => {
+  const at = (y, height) => ({ measureInWindow: (say) => say(0, y, 360, height) });
+  const moved = (row, list, scrolled = 0) => { const out = []; bringUp(row, list, scrolled, (to) => out.push(to)); return out; };
+  const list = at(200, 500); // it ends at 700
+  assert.deepEqual(moved(at(760, 80), list), [150], 'below the screen');
+  assert.deepEqual(moved(at(660, 80), list, 40), [90], 'its foot alone, in a list that was scrolled');
+  assert.deepEqual(moved(at(600, 80), list), [], 'seen whole');
+  assert.deepEqual([moved(null, list), moved(at(760, 80), null), moved(at(0, 0), list), moved(at(760, 80), at(0, 0))], [[], [], [], []], 'not on the screen, or not drawn yet');
+  // Home asks for it when a day is chosen, of the row and the list themselves.
+  const ask = between('const urgentRowRef = ', '[whenDayOn]);');
+  assert.match(ask, /whenDayOn = whenOn \? whenPick\.ymd : ''/);
+  assert.match(ask, /bringUp\(urgentRowRef\.current, flatListRef\.current\?\.getNativeScrollRef\(\)/);
+  assert.match(between('{whenOn && whenPick && whenUrgent && !urgentWaitShown && (', 'onPress='), /ref=\{urgentRowRef\}/);
+  assert.match(home, /onScroll=\{\(e\) => \{ listScrolled\.current = e\.nativeEvent\.contentOffset\.y; \}\}/);
 });
