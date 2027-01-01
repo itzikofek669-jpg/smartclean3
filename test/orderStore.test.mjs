@@ -166,7 +166,7 @@ test('five of his own saved, and the last order at a sixth address: the form ope
   // His own list, which every change of it writes back whole: that one is not the one left out.
   const mine = [...five.slice(0, 4).map((r) => r.address), 'סוקולוב 9, רמת גן'];
   assert.deepEqual(lines(await it.getSavedAddresses()), mine);
-  assert.equal(await it.placeSavedAddresses([{ address: five[1].address, lat: 32.8, lng: 35 }]), true);
+  assert.equal(await it.setPrimaryAddress(five[0].id), true);
   assert.deepEqual(lines(it.docs[priv('c1')].savedAddresses), mine);
 });
 

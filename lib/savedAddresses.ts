@@ -347,29 +347,3 @@ export async function deleteAddressById(id: string): Promise<boolean> {
     return false;
   }
 }
-
-/**
- * Write the places found for saved addresses back onto them, all at once —
- * going through upsert one at a time would re-read and re-write the document
- * for every entry.
- *
- * Onto the list as it is stored, never in its place: what the caller holds may
- * be the phone's old copy, read with no reception.
- */
-export async function placeSavedAddresses(found: readonly SavedAddress[]): Promise<boolean> {
-  const uid = auth.currentUser?.uid;
-  if (!uid) return false;
-  try {
-    const list = await readStrict(uid);
-    const next = list.map((a) => {
-      const at = found.find((x) => x.address === a.address && typeof x.lat === 'number' && typeof x.lng === 'number');
-      return at && (a.lat !== at.lat || a.lng !== at.lng) ? { ...a, lat: at.lat, lng: at.lng } : a;
-    });
-    if (next.every((a, i) => a === list[i])) return true;
-    await persist(uid, withOnePrimary(next));
-    return true;
-  } catch (err) {
-    logError('savedAddresses:place', err);
-    return false;
-  }
-}
