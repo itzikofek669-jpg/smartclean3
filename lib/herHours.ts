@@ -1,7 +1,7 @@
 import { collection, doc, getDocsFromServer, type Transaction } from 'firebase/firestore';
 import { bookingWallWindow, busySlotOf, occupiesCleanerTime } from './bookingActions';
 import { windowWithAskedHours } from './bookingAmount';
-import { approvedWindows, type DayWindow } from './bookingSlot';
+import type { DayWindow } from './bookingSlot';
 import { myBookingsAround } from './bookingsAround';
 import { db } from './firebase';
 import { logError } from './logError';
@@ -37,8 +37,12 @@ const sameHours = (a: DayWindow, b: DayWindow) => a.date === b.date && a.s === b
 const sameSlot = (x: any, slot: Slot) => !!x && !x.p && sameHours(x, slot) && x.from === slot.from && x.until === slot.until;
 const inOrder = (x: any) => `${x?.date}${String(x?.s).padStart(4, '0')}`;
 
-/** `rows`: her bookings around the day. `slots`: what her document publishes. `blocks`: the hours she closed herself. */
-export function whyTaken(job: Row, rows: Row[], slots: unknown, blocks: DayWindow[]): 'booked' | 'blocked' | null {
+/**
+ * `rows`: her bookings around the day. `blocks`: the hours she closed herself. Not the
+ * hours her document publishes: one of a cleaning just called off may stand there still,
+ * and refused her the hour that had come free.
+ */
+export function whyTaken(job: Row, rows: Row[], blocks: DayWindow[]): 'booked' | 'blocked' | null {
   const own = bookingWallWindow(job);
   if (!own) return null;
   const shares = (w: DayWindow[]) => seriesClashes([own.date], job.startTime, (own.e - own.s) / 60, w).size > 0;
@@ -46,13 +50,7 @@ export function whyTaken(job: Row, rows: Row[], slots: unknown, blocks: DayWindo
   const held = rows.filter((x) => x.id !== job.id && occupiesCleanerTime(x))
     .map((x) => { const w = bookingWallWindow(x); return w && windowWithAskedHours(w, x); })
     .filter((w): w is DayWindow => !!w);
-  const published = approvedWindows(slots);
-  // A job off the board that an old build holds unapproved stands there already, as itself.
-  if (occupiesCleanerTime(job)) {
-    const at = published.findIndex((w) => sameHours(w, own));
-    if (at >= 0) published.splice(at, 1);
-  }
-  return shares(held) || shares(published) ? 'booked' : shares(blocks) ? 'blocked' : null;
+  return shares(held) ? 'booked' : shares(blocks) ? 'blocked' : null;
 }
 
 /**
@@ -97,7 +95,7 @@ export async function takeHours(tx: Transaction, uid: string, job: Row & { id: s
     logError('herHours/read', err);
     throw new HoursTakenError('unknown');
   });
-  const why = whyTaken(job, rows, her?.busySlots, blocks);
+  const why = whyTaken(job, rows, blocks);
   if (why) throw new HoursTakenError(why);
   const write = her && slotsWithJob(her, job);
   return () => { if (write) tx.update(ref, write); };

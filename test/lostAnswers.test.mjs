@@ -567,11 +567,10 @@ test('"on my way": the client was told only when it is known; else that it is ma
 
 test('her own booking of the urgent request she is approving is not another job at that hour', async () => {
   const day = ymd(new Date(Date.now() + 2 * 86400000)), job = { id: 'r_p', bookingDate: day, startTime: '10:00', hours: 2, status: 'confirmed', cleanerId: 'p' };
-  const { whyTaken, slotsWithJob } = await hoursLib(db_({}));
-  const { busySlots } = slotsWithJob({}, job);
-  // Saved, and its answer lost: her booking is there, and so are its hours on her document.
-  assert.equal(whyTaken(job, [job], busySlots, []), null);
-  assert.equal(whyTaken(job, [job, { ...job, id: 'other' }], busySlots, []), 'booked');
+  const { whyTaken } = await hoursLib(db_({}));
+  // Saved, and its answer lost: her booking is there.
+  assert.equal(whyTaken(job, [job], []), null);
+  assert.equal(whyTaken(job, [job, { ...job, id: 'other' }], []), 'booked');
 });
 
 test('a cancelled cleaning posted again is on the board once, and is said to be, also when the answer never came', async () => {

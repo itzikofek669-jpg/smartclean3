@@ -101,8 +101,8 @@ test('what stands in the way of an approval, and what does not', async () => {
   assert.equal(await on(other({ status: 'active', startTime: '08:00', extRequest: { hours: 1, total: 1, at: new Date().toISOString() } })), 'booked');
   // Of the evening before, past midnight.
   assert.equal(await on(rows(job('b', '23:00', { status: 'confirmed', bookingDate: DAY, hours: 4 })), job('a', '01:00', { bookingDate: NEXT })), 'booked');
-  // Hours on her document that no booking in the list has: taken elsewhere a moment ago.
-  assert.equal(await on({ 'users/p': { busySlots: [{ date: DAY, s: 660, e: 720 }] } }), 'booked');
+  // Hours on her document that no booking of hers has: of a cleaning called off a moment ago. They are hers again.
+  assert.equal(await on({ 'users/p': { busySlots: [{ date: DAY, s: 660, e: 720 }] } }), 'approved');
   // Hours she closed herself after the request came, near and far, once and every week.
   for (const d of [{ date: DAY, repeat: 'once' }, { date: '2026-12-02', repeat: 'weekly' }]) {
     assert.equal(await on({ 'users/p/diary/x': { startTime: '11:00', hours: 1, ...d } }), 'blocked', d.repeat);
