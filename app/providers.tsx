@@ -92,7 +92,7 @@ export default function ProvidersPreview() {
             <View style={[s.headerLogoRow, { gap: 4, alignItems: 'stretch' }, flipSide && { flexDirection: 'row-reverse' }]}>
               <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, flexDirection: 'row', gap: 4, alignItems: 'stretch', paddingVertical: 2 }}>
                 <View style={[s.hdrBtn, s.hdrBtnLight, { width: 40 }]}>
-                  <T style={s.msgIconText}>💬</T>
+                  <T style={s.msgIconText} maxFontSizeMultiplier={1.2}>💬</T>
                 </View>
                 <View style={[s.hdrBtn, { backgroundColor: FREE_TEAL, flexShrink: 1 }]}>
                   <T style={s.hdrBtnText} numberOfLines={2} maxFontSizeMultiplier={1.1}>{tw.freeBtnShort ?? tw.freeBtn ?? 'התפנה לי מקום'}</T>

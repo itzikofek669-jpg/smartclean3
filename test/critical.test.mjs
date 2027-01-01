@@ -1572,6 +1572,11 @@ test('a day with no room for the length asked is not a full day', () => {
   // Today only from now on; a day off has nothing.
   assert.deepEqual(freeStretches(week, 0, true, { ...opts, busy, earliest: 12.5 }), [{ s: 750, e: 810 }, { s: 930, e: 1020 }]);
   assert.deepEqual(freeStretches(week, 5, true, { ...opts, busy }), []);
+  // To the end of her day, and not an hour after the latest start; or to what comes before it (1.1.2027).
+  const late = { sun: { active: true, start: 7, end: 22 } };
+  assert.deepEqual(freeStretches(late, 0, true, { ...opts, busy: [{ s: 420, e: 1140 }] }), [{ s: 1140, e: 1320 }]);
+  assert.deepEqual(freeStretches(late, 0, true, { ...opts, busy: [{ s: 420, e: 1140 }, { s: 1290, e: 1320 }] }), [{ s: 1140, e: 1290 }]);
+  assert.deepEqual(freeStretches(late, 0, true, { ...opts, busy: [{ s: 420, e: 1080 }, { s: 1200, e: 1320 }] }), [{ s: 1080, e: 1200 }]);
   // Hours never set: the general range.
   assert.deepEqual(freeStretches(undefined, 3, false, { ...opts, busy: [{ s: 480, e: 1200 }] }), [{ s: 420, e: 480 }, { s: 1200, e: 1260 }]);
   // Said in every language.

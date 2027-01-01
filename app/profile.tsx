@@ -256,7 +256,7 @@ function createS(c: AppColors) {
     avatarFallback: { width: 90, height: 90, borderRadius: 45, backgroundColor: 'rgba(255,255,255,0.25)', alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: 'rgba(255,255,255,0.4)' },
     avatarText:     { fontSize: 32, fontWeight: '900', color: c.white },
     cameraBtn:      { position: 'absolute', bottom: -4, end: -10, minWidth: 28, paddingHorizontal: 8, height: 26, borderRadius: 13, backgroundColor: c.blueDark, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: c.white },
-    name:           { fontSize: 22, fontWeight: '900', color: c.white },
+    name:           { fontSize: 22, fontWeight: '900', color: c.white, textAlign: 'center' },
     email:          { fontSize: 13, color: 'rgba(255,255,255,0.8)' },
     roleBadge:          { backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 5, marginTop: 4 },
     roleBadgeText:      { fontSize: 13, fontWeight: '700', color: c.white },

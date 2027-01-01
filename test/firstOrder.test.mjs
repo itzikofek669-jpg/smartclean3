@@ -516,8 +516,12 @@ test('"no commission, no subscription" stands under the blue card\'s line, for a
   const src = `const it = ${cut(home, '<View style={{ gap: 3 }}>\n          {/* On a dark strip', '</T>}\n        </View>', 'the two lines')};`;
   for (const lang of LANGS) {
     const t = translations[lang];
-    const draw = (visitor) => screenPart(src, 'it', { visitor, tw: t, View: 'View', T: 'T' }).props.children.filter(Boolean).map(wordsOf);
+    const part = (visitor, scale = 1) => screenPart(src, 'it', { visitor, tw: t, lang, textScale: 1, PixelRatio: { getFontScale: () => scale }, View: 'View', T: 'T' }).props.children.filter(Boolean);
+    const draw = (visitor) => part(visitor).map(wordsOf);
     assert.deepEqual([draw(true), draw(false)], [[t.whenToAll, t.freeLine], [t.whenToAll]], lang);
+    // One line where it nearly is one, and never with a word cut off: not in a long language, nor in larger text.
+    const lines = (scale) => [part(false, scale)[0].props.children].flat().filter((e) => e?.props)[0]?.props.numberOfLines;
+    assert.deepEqual([lines(1), lines(1.3)], [['he', 'ar'].includes(lang) ? 1 : undefined, undefined], lang);
   }
 });
 

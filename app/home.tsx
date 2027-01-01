@@ -4856,7 +4856,7 @@ function CleanerCardInner({ cleaner, isSel, onSelect, onProfile, onBook, onChat,
             {/* Wraps, as on the website: "Pièce d’identité présentée" is longer than the name (25.12.2026). */}
             <TouchableOpacity onPress={() => onSelect(cleaner.id)} activeOpacity={0.7} style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', maxWidth: '100%', alignItems: 'center', columnGap: 5 }}
               accessibilityRole="button" accessibilityState={{ expanded: !!isSel }} accessibilityLabel={isSel ? cleaner.name : trNow('a11yExpandCard', { name: cleaner.name })}>
-              <T style={[s.cardName, { fontSize: 16, color: highContrast ? HC.blue : C.blue }]}>{cleaner.name}</T>
+              <T maxFontSizeMultiplier={1.6} style={[s.cardName, { fontSize: 16, color: highContrast ? HC.blue : C.blue }]}>{cleaner.name}</T>
               {cleaner.identityVerified && (
                 <T style={{ fontSize: 11, fontWeight: '800', color: C.blue }}>{(t as any).wordVerified ?? trNow('wordVerified')}</T>
               )}
@@ -8341,7 +8341,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             // Started and not closed — the "סיימת את העבודה?" popup above.
             setMyActiveJobs(all.filter(b => b.status === 'active'));
             setMyCommitted(all.filter(b => ['confirmed', 'onway', 'active'].includes(String(b.status))));
-            setCleanerPendingIds(pendingDocs.map(b => b.id));
+            setCleanerPendingIds([...pendingDocs].sort((a, b) => `${a.bookingDate} ${a.startTime}`.localeCompare(`${b.bookingDate} ${b.startTime}`)).map(b => b.id));
             // חלונות תפוסים. לא "אושרו" אלא "תופסים את הזמן": עבודה שהמנקה
             // תפסה מהלוח היא ממתינה עד שתאשר, אבל היא כבר ירדה מהלוח ואיש אחר
             // לא יכול לקחת אותה — ולכן היא תופסת את השעה בדיוק כמו מאושרת.
@@ -9787,8 +9787,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             (Ofek, 30.12.2026). The other one is said over the list. */}
         <View style={{ gap: 3 }}>
           {/* On a dark strip, so that it is not lost in the blue (Ofek, 1.1.2027). */}
-          <View style={{ backgroundColor: '#0B2F57', borderRadius: 9, paddingVertical: 6, paddingHorizontal: 10 }}>
-            <T style={{ fontSize: 14, fontWeight: '700', color: '#fff', textAlign: 'right' }}>{tw.whenToAll ?? 'בוחרים יום, והבקשה נשלחת לכל נותני השירות באזור שלך'}</T>
+          <View style={{ backgroundColor: '#0B2F57', borderRadius: 9, paddingVertical: 6, paddingHorizontal: 10, marginHorizontal: -8 }}>
+            {/* One line where it nearly is one: its last word stood alone on a second (1.1.2027). */}
+            <T {...(['he', 'ar'].includes(lang) && textScale * PixelRatio.getFontScale() <= 1.1 ? { numberOfLines: 1, adjustsFontSizeToFit: true, minimumFontScale: 0.8 } : {})} style={{ fontSize: 14, fontWeight: '700', color: '#fff', textAlign: 'right' }}>{tw.whenToAll ?? 'בוחרים יום, והבקשה נשלחת לכל נותני השירות באזור שלך'}</T>
           </View>
           {/* A visitor's alone (30.12.2026): what it costs, before he asks. */}
           {visitor && <T style={{ fontSize: 12.5, fontWeight: '600', color: '#fff', textAlign: 'right' }}>{tw.freeLine ?? 'בלי עמלה, בלי מנוי'}</T>}
@@ -10031,7 +10032,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                 accessibilityRole="button"
                 accessibilityLabel={unreadCount > 0 ? trNow('a11yMessagesUnread', { n: unreadCount }) : trNow('a11yMessages')}
               >
-                <T style={s.msgIconText}>💬</T>
+                <T style={s.msgIconText} maxFontSizeMultiplier={1.2}>💬</T>
                 {unreadCount > 0 && (
                   <View style={s.msgBadge}>
                     <T style={s.msgBadgeText}>{unreadCount > 99 ? '99+' : unreadCount}</T>
@@ -10190,7 +10191,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             // this banner was missed). Its close is the small button every top bar has.
             <View style={{ backgroundColor: C.blue, borderRadius: 12, padding: 12, marginBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <HeaderButton label={trNow('closeBtn')} tint="rgba(255,255,255,0.12)" onPress={markPendingSeen} />
-              <TouchableOpacity style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }} onPress={() => { markPendingSeen(); router.push('/profile?section=active'); }}>
+              <TouchableOpacity style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }} onPress={() => {
+                // The request itself, and not the top of a list it is far down in (1.1.2027).
+                const first = cleanerPendingIds.find((id) => !seenPendingIds.includes(id)) ?? cleanerPendingIds[0] ?? '';
+                markPendingSeen();
+                router.push({ pathname: '/profile', params: { section: 'active', confirmBookingId: first } });
+              }}>
                 <View style={{ flex: 1 }}>
                   <T style={{ color: '#fff', fontSize: 14, fontWeight: '900' }}>
                     {pendingBookingsLine(cleanerPendingCount)}
@@ -11877,7 +11883,7 @@ function createS(c: AppColors) {
   profileHero:       { backgroundColor: c.blue, padding: 24, alignItems: 'center', gap: 8 },
   profileAvatar:     { width: 80, height: 80, borderRadius: 40, backgroundColor: 'rgba(255,255,255,0.25)', alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
   profileAvatarText: { color: c.white, fontWeight: '900', fontSize: 28 },
-  profileName:       { fontSize: 22, fontWeight: '900', color: c.white },
+  profileName:       { fontSize: 22, fontWeight: '900', color: c.white, textAlign: 'center' },
   profileCity:       { fontSize: 14, color: 'rgba(255,255,255,0.8)' },
   // The website's width: as wide as its words, the numbers stood on the lines between them (1.1.2027).
   statsRow:     { flexDirection: 'row', width: '100%', maxWidth: 380, backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 16, paddingVertical: 14, paddingHorizontal: 20, marginTop: 8 },

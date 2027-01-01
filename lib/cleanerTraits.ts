@@ -451,5 +451,10 @@ export function freeStretches(
     if (last && s <= last.e) last.e = e;
     else out.push({ s, e });
   }
+  // The latest start (`cap`) is not the end of her day: open until 22:00 was said as until 21:00 (1.1.2027).
+  const last = out[out.length - 1];
+  const map = (availability && typeof availability === 'object' ? availability : {}) as Record<string, unknown>;
+  const end = w.fromProfile ? (readDay(map[AVAILABILITY_DAY_KEYS[((Math.trunc(day) % 7) + 7) % 7]])?.end ?? 0) * 60 : 0;
+  if (last && last.e === w.max * 60 + 60 && end > last.e) last.e = Math.min(end, ...busy.map((b) => b.s).filter((x) => x >= last.e));
   return out;
 }
