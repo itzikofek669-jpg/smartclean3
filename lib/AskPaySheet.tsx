@@ -166,7 +166,7 @@ export function AskPaySheet({ b, me, offered, mine, phoneOf, onClose, onTold, on
     let gaveUp = false;
     try {
       // A block between the two: nothing is written in the chat. The request stands
-      // on the booking, where the client's banner shows it (lib/chatBlock).
+      // on the booking, where the client's payment sheet shows it (lib/chatBlock).
       if (blockWith(String(b?.clientUid || '')) !== 'none') {
         if (!(await wasAsked(way))?.ok) throw new Error('askPay: not noted');
         onTold(trNow('payAskNoted'));

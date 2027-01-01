@@ -82,7 +82,7 @@ function card(b, { forCleaner = false, compact = false, lang = 'he', blocked = f
   const tr = { ...translations.he, ...translations[lang] };
   const nothing = () => {};
   const tree = screenPart(DRAW, 'renderBookingCard', {
-    blocked, s: styles, C, t: tr, lang, highContrast, isRTL: ['he', 'ar'].includes(lang), nowMs: now, uid: 'p1', StatePill, statusLabel, hoursOver: statusPill.hoursOver, saidNoShow: statusPill.saidNoShow, sidePhotosOf, T: 'T', BookingPhotos: 'BookingPhotos', ProviderPhone: 'ProviderPhone', ClosedContacts: 'ClosedContacts', photosGo: afterJob.photosGo, openDay: afterJob.openDay, ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', Image: 'Image',
+    blocked, s: styles, C, t: tr, lang, highContrast, isRTL: ['he', 'ar'].includes(lang), nowMs: now, uid: 'p1', StatePill, statusLabel, hoursOver: statusPill.hoursOver, saidNoShow: statusPill.saidNoShow, sidePhotosOf, T: 'T', BookingPhotos: 'BookingPhotos', ProviderPhone: 'ProviderPhone', ClosedContacts: 'ClosedContacts', photosGo: afterJob.photosGo, openDay: afterJob.openDay, ExtensionStrip: 'ExtensionStrip', OneOffMove: 'OneOffMove', NoShowAsk: 'NoShowAsk', Image: 'Image',
     View: 'View', TouchableOpacity: 'TouchableOpacity', Pressable: 'Pressable', setActiveBookingDetail: (x) => { card.opened = x; }, ScrollView: 'ScrollView', LOCALE_MAP: { he: 'he-IL', ru: 'ru-RU' }, SERVICE_DESCRIPTIONS: lists, flashId: '', calAccess: 'off', replacing: '', reposting: '', bookings: others, canPostAgain, nobodyTook, putUpAgain, bookingOrigin: bookingOrigin.bookingOrigin, handleRepost: (x) => { card.did = ['repost', x.id]; }, rebookFrom: (x) => { card.did = ['the form', x.id]; }, declinedByCleaner: () => false,
     ...bookingSlot, ...payWays, ...jobBanner, ...amounts, unansweredPast: (x) => unansweredPast(x, NOW), settleWords, awaitsMyApproval: (x, me) => bookingActions.awaitsMyApproval(x, me, NOW), canReplace: (x) => x.replaceable === true,
     pastAndOver: () => false, myWays: ['bit'], myPay: null, roomsTagOf: () => '3 חדרים', trLang: () => lang, isRtlNow: () => lang === 'he', addressText: (a) => a, cityOf: (_t, c) => c || '',
@@ -557,6 +557,33 @@ test('the provider’s phone on the client’s card: only of an approved booking
     const closed = (o) => card(job({ status: 'done', closedAt: 'x', address: '', addrCity: 'נתניה' }), { compact, ...o }).all.filter((e) => e.type === 'ClosedContacts');
     assert.deepEqual(closed({ forCleaner: true }).map((e) => [e.props.b.closedAt, !!e.props.phone]), [['x', compact]], 'her history has no other line for the number');
     assert.deepEqual(closed({}), []);
+  }
+});
+
+// Ofek, 1.1.2027: the home screen's banner goes at the end of the job's day. What it
+// offered from the next day on is here, on the job's own card.
+test('behind him and not paid, not rated: both buttons are on its card in the history, closed by her or not, asked for or not', () => {
+  const day = (n) => new Date(+NOW - n * 864e5).toISOString().slice(0, 10);
+  const asks = { payAskedBy: 'p1', payAskedWith: 'bit', payAskedAt: '2026-12-27T14:00:00Z', payAskedAmount: 240 };
+  // 29 days after it, on a clock of its own: nothing is asked about a job from before the banner (SETTLE_FROM).
+  const at = [[1, +NOW], [4, +NOW], [29, +new Date('2027-01-25T09:00:00Z')]];
+  for (const [n, now] of at) for (const closed of [{ status: 'done', finishedAt: '2026-12-27T13:00:00Z' }, { status: 'done' }, { status: 'confirmed' }, { status: 'active', startedAt: '2026-12-27T08:00:00Z' }]) for (const asked of [{}, asks]) {
+    const b = job({ ...closed, ...asked, bookingDate: n === 29 ? '2026-12-27' : day(n) });
+    const c = card(b, { compact: true, now });
+    const say = `${n} ${JSON.stringify(closed)} ${!!asked.payAskedBy}: ${c.words.join(' | ')}`;
+    assert.ok(c.words.includes(settleWords('he').pay(240)) && c.words.includes(he.rateTitle), say);
+    assert.equal(c.all.filter((e) => e.type === 'NoShowAsk').length, closed.finishedAt || closed.startedAt ? 0 : 1, say);
+  }
+});
+
+test('"did it not take place?" is on the client\'s card, in both tabs, and never on hers', () => {
+  const over = job({ startTime: '06:00' });   // ended at 9:00, and nobody pressed anything
+  const shown = (b, o) => card(b, o).all.filter((e) => e.type === 'NoShowAsk').map((e) => [e.props.b.id, e.props.lang]);
+  for (const compact of [false, true]) {
+    assert.deepEqual(shown(over, { compact }), [['b1', 'he']]);
+    assert.deepEqual(shown(over, { compact, blocked: true }), [['b1', 'he']], 'as paying');
+    assert.deepEqual(shown(over, { compact, forCleaner: true }), []);
+    for (const o of [{}, { paymentStatus: 'paid' }, { cleanerRating: 5 }, { startedAt: '2026-12-28T04:00:00Z' }, { clientNoShowAt: 'x' }]) assert.deepEqual(shown(Object.keys(o).length ? { ...over, ...o } : job(), { compact }), [], JSON.stringify(o));
   }
 });
 

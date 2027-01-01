@@ -37,7 +37,7 @@ import { settleWords } from '../lib/settleWords';
 import { takeRatingAsk } from '../lib/reviews';
 import { ReportReview } from '../lib/ReportSheet';
 import { JobBanner } from '../lib/ClientJobBanner';
-import { PaySheet, type PayAt } from '../lib/PaySheet';
+import { PaySheet } from '../lib/PaySheet';
 import { RateWindow } from '../lib/RateWindow';
 import { RebookOffer } from '../lib/RebookOffer';
 import { NoteToast } from '../lib/NoteToast';
@@ -5735,7 +5735,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const resumeVisit = useRef(!visitor && hasIntent()); // this visit: no help popping up over the order
   // He came for something else — that order, a job to edit, booking her again, or
   // the one rating a push asked for: the rating window does not come by itself on
-  // another job. What waits is left to the banner, as on the website (its cameFor).
+  // another job. What waits is left to the banner and the history, as on the website (its cameFor).
   // A tap on Dana's push, already rated, opened Ruth's (review 24.12.2026).
   const cameForElse = useRef(!visitor && hasIntent());
   const resumeRead = useRef(false);
@@ -7603,9 +7603,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // looks here, and so does the first visit's help.
   const rateAskWaits = useRef(false);
   const rateAskSeen  = useRef(false);
-  // The job being paid (lib/PaySheet), and where in the sheet the banner led.
+  // The job being paid (lib/PaySheet).
   const [payFor, setPayFor] = useState<any>(null);
-  const [payAt,  setPayAt]  = useState<PayAt | undefined>();
   // His bookings as they are now, for the banner. Null until they have arrived.
   const [clientDocs, setClientDocs] = useState<any[] | null>(null);
   // One reading of the clock for everything the banner works out.
@@ -9042,12 +9041,6 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     if (b) openRating(b);
     // Nothing left to rate: nothing he can do about it here, so it lets go, as "later" does.
     else setIsBlocked(false);
-  };
-  // "הניקיון לא התקיים": the banner lets go of it (which says so when it was not
-  // saved). Nothing is sent to her, and the booking stays as it is. A transaction,
-  // so offline it is refused and said, not left waiting.
-  const markNoShow = async (b: any) => {
-    await runTransaction(db, async (tx) => { tx.update(doc(db, 'bookings', b.id), { clientNoShowAt: new Date().toISOString() }); });
   };
   // The conversation with her, once the sheet has slid away (pushAfterSheet).
   const chatFromPay = (b: any) => {
@@ -10486,17 +10479,16 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           ) : whenCard && (
             <>
               {/* The cleaning that was booked, with "pay" and "rate" on it: first in
-                  the list, until he did both. A client's alone, and once his
+                  the list, until the end of its day. A client's alone, and once his
                   bookings are in. */}
               {myRole === 'client' && !visitor && !!clientDocs && !!auth.currentUser && (
                 <JobBanner
                   bookings={clientDocs}
                   now={minute}
                   lang={lang}
-                  onPay={(b, at) => { setPayAt(at); setPayFor(b); }}
+                  onPay={setPayFor}
                   onRate={openRating}
                   onOpen={(_, section) => router.push({ pathname: '/profile', params: { section } })}
-                  onNoShow={markNoShow}
                 />
               )}
               {whenCard}
@@ -11113,7 +11105,6 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         <PaySheet
           key={`pay-${payFor.id}`}
           b={liveJob(payFor, clientDocs)}
-          at={payAt}
           visible={shownWindow === 'pay'}
           onShow={() => windowShown('pay')}
           onClose={() => setPayFor(null)}

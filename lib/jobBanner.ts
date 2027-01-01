@@ -1,14 +1,15 @@
 /**
  * The client's banner on the home screen (Ofek, 23.12.2026): the cleaning that
- * was booked, with "pay" and "rate" on it, which after the job stays until the
- * client did both. And which finished job the rating window opens on by itself.
+ * was booked, with "pay" and "rate" on it. One, and until the end of its own day
+ * (Ofek, 1.1.2027): what was not paid or rated by then is on the booking's card
+ * in the history. And which finished job the rating window opens on by itself.
  *
  * SHARED: byte-identical in the app (lib/jobBanner.ts) and on the website
  * (src/lib/jobBanner.ts). Pure: no Firebase, no React.
  */
 import { contactOpen } from './afterJob';
 import { didNotHappen } from './bookingAmount';
-import { canRateNow, daysFromToday, GONE_NAME, jobOver, minutesPastEnd, minutesPastStart } from './bookingSlot';
+import { canRateNow, daysFromToday, GONE_NAME, israelWall, jobOver, minutesPastEnd, minutesPastStart, stampEarly } from './bookingSlot';
 import { amountDue, canPayNow, payDone, type PaidFields } from './payWays';
 
 /**
@@ -20,7 +21,7 @@ import { amountDue, canPayNow, payDone, type PaidFields } from './payWays';
  * already are not met with a queue of old ones.
  */
 export const SETTLE_FROM = '2026-12-24';
-/** …and for this many days after the job. Later it is in the history only, where both still work. */
+/** …by the window that opens by itself, for this many days after the job. Later only on its card in the history, where both still work. */
 export const SETTLE_DAYS = 30;
 /** How long after the job her payment details are still given, from the history (worker/notify.js keeps the same number). */
 export const PAY_DAYS = 90;
@@ -39,12 +40,8 @@ export type StepState = 'later' | 'now' | 'done';
 export interface BannerJob<B> {
   b: B;
   stage: JobStage;
-  /** Waiting for the client: the amber card. */
-  waits: boolean;
   pay: StepState;
   rate: StepState;
-  /** Offer "it did not take place?": its hours are over and she never pressed anything. */
-  mayBeNoShow: boolean;
 }
 
 function stageOf(b: BannerFields, now: Date): JobStage | null {
@@ -60,46 +57,63 @@ export function inSettleWindow(b: BannerFields | null | undefined, now: Date = n
   return !!b && past !== null && String(b.bookingDate) >= SETTLE_FROM && past <= SETTLE_DAYS * 1440;
 }
 
+/** Up to here past its booked end her "finished" is work that ran late; from then on it is closed without her (closesByItself). */
+const LATE_END = 180;
+
 /**
- * The client's jobs for the banner, the one to show first at the head.
+ * Did this cleaning end today, on Israel's calendar? By its booked end, so that one
+ * which began yesterday and ran past midnight is of today; or by her own "finished",
+ * pressed before that end, or after it when the work ran late. One she closes days
+ * later ended on its own day, and does not come back to the banner (1.1.2027).
+ */
+function endedToday(b: BannerFields, now: Date): boolean {
+  const today = israelWall(now);
+  const past = minutesPastEnd(b, now);
+  if (past === null || past > today.min + LATE_END || !jobOver(b, now)) return false;
+  const closed = typeof b.finishedAt === 'string' && !stampEarly(b, b.finishedAt) ? Date.parse(b.finishedAt) : NaN;
+  return past - (now.getTime() - closed) / 60000 <= LATE_END ? israelWall(new Date(closed)).date === today.date : past <= today.min;
+}
+
+/**
+ * The one job on the client's banner, or null (Ofek, 1.1.2027: "only for the first
+ * coming booking, and not to stay once it has passed").
  *
- * First what is happening now, then what waits for the client (the latest
- * first), then what is booked (the soonest first, one visit of each regular
- * cleaning). Not here: a request nobody approved yet, a cancelled job, one the
+ * What is happening now; then one that ended today, while payment or rating is open
+ * (the latest); then the nearest one booked. It goes at midnight, or at once when both
+ * are done. Until then it stood until the client did both, with the others under it.
+ * Not here: a request nobody approved yet, a cancelled job, one the
  * client said never took place, one whose provider deleted her account. A
  * `replacedBy` on a live job is no reason: an edit cancels the old job in the
  * same write (lib/bookingOrigin), and any other mark hid a real cleaning.
  */
-export function bannerJobs<B extends BannerFields>(bookings: readonly B[] | null | undefined, now: Date = new Date()): BannerJob<B>[] {
+export function bannerJob<B extends BannerFields>(bookings: readonly B[] | null | undefined, now: Date = new Date()): BannerJob<B> | null {
   const rows: { job: BannerJob<B>; group: 0 | 1 | 2; at: number }[] = [];
   for (const b of bookings ?? []) {
     if (!b || !b.cleanerId || b.clientNoShowAt || b.cleanerName === GONE_NAME) continue;
     const stage = stageOf(b, now);
     const past = minutesPastEnd(b, now);
     if (!stage || past === null) continue;
-    const waits = stage === 'over' || stage === 'finished';
+    const ended = stage === 'over' || stage === 'finished';
     const pay: StepState = payDone(b) ? 'done' : canPayNow(b, now) ? 'now' : 'later';
     const rate: StepState = Number(b.cleanerRating) > 0 ? 'done' : canRateNow(b, now) ? 'now' : 'later';
-    if (waits && ((pay === 'done' && rate === 'done') || !inSettleWindow(b, now))) continue;
+    if (ended && ((pay === 'done' && rate === 'done') || !endedToday(b, now))) continue;
     const begun = stage !== 'booked' || (minutesPastStart(b, now) ?? -1) >= 0;
-    rows.push({
-      job: { b, stage, waits, pay, rate, mayBeNoShow: waits && jobOver(b, now) && !b.startedAt && !b.finishedAt && pay !== 'done' && rate !== 'done' },
-      group: waits ? 1 : begun ? 0 : 2,
-      at: waits ? past : -past,
-    });
+    rows.push({ job: { b, stage, pay, rate }, group: ended ? 1 : begun ? 0 : 2, at: ended ? past : -past });
   }
   rows.sort((x, y) => x.group - y.group || x.at - y.at || String(x.job.b.id ?? '').localeCompare(String(y.job.b.id ?? '')));
-  const series = new Set<string>();
-  return rows.filter(({ job, group }) => {
-    const s = typeof job.b.seriesId === 'string' ? job.b.seriesId : '';
-    if (group !== 2 || !s) return true;
-    if (series.has(s)) return false;
-    series.add(s);
-    return true;
-  }).map((r) => r.job);
+  return rows[0]?.job ?? null;
 }
 
-/** May "pay" be offered on this booking's own card in the client's bookings? As in the banner, up to PAY_DAYS after it. */
+/**
+ * May the client say on this booking's own card that it did not take place? Its hours
+ * are over and she never pressed anything, for as long as it is asked about, and it was
+ * neither paid nor rated. On the banner until 1.1.2027.
+ */
+export function mayBeNoShow(b: BannerFields | null | undefined, now: Date = new Date()): boolean {
+  return canRateNow(b, now) && inSettleWindow(b, now) && !b!.startedAt && !b!.finishedAt && !payDone(b);
+}
+
+/** May "pay" be offered on this booking's own card in the client's bookings? From its hour, as on the banner, and on up to PAY_DAYS after it. */
 export function payOffered(b: BannerFields | null | undefined, now: Date = new Date()): boolean {
   const day = daysFromToday(b, now);
   return !!b && day !== null && day >= -PAY_DAYS && String(b.bookingDate).trim() >= SETTLE_FROM && b.cleanerName !== GONE_NAME && canPayNow(b, now) && !payDone(b);

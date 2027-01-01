@@ -122,7 +122,8 @@ import { clashText } from '../lib/clientClash';
 import { askJob } from '../lib/jobNewsAsk';
 import { PayDetailsFields } from '../lib/PayDetailsFields';
 import { changedPayFields, linkProblem, payFormOf, storedPayField, type PayForm } from '../lib/payForm';
-import { askOffered, payOffered, phoneOffered } from '../lib/jobBanner';
+import { askOffered, mayBeNoShow, payOffered, phoneOffered } from '../lib/jobBanner';
+import { NoShowAsk } from '../lib/NoShowAsk';
 import { amountDue, amountMarked, askWaysOf, detailsMissing, gotAmount, gotMark, gotUndone, mayUndoGot, moneyState, paidWith, payDone, payWaysOf, PAY_WAYS, type PayWay } from '../lib/payWays';
 import { settleWords } from '../lib/settleWords';
 import { urgentWaitsOf, urgentWaitTitle, askUrgentWait } from '../lib/urgentWait';
@@ -3763,6 +3764,8 @@ export default function ProfileScreen() {
             {!unanswered && !noTaker && (forCleaner ? ['pending', 'confirmed', 'onway'].includes(b.status) : b.status === 'pending' || (b.status === 'confirmed' && !pastDay && !overForClient))
               && cardBtn(forCleaner && b.status === 'pending' ? t.rejectBtn : t.cancelBookingBtn, () => handleCancelBooking(b), s.cardBtnCancel, s.cardBtnCancelText)}
           </View>
+          {/* Its hours went by and she pressed nothing (1.1.2027: it was on the home screen's banner). */}
+          {!forCleaner && mayBeNoShow(b, now) && <NoShowAsk b={b} lang={lang} />}
         </View>
       </View>
     );
