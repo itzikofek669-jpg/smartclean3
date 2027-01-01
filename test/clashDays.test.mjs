@@ -215,22 +215,24 @@ test('bookingsAround runs the same query once per day, with no `in`', () => {
   // the emulator does not, so a new query shape would fail only when live.
   assert.match(src, /daysAround\(date\)\.map\(/);
   assert.match(src, /where\('cleanerId', '==', uid\),\s*where\('bookingDate', '==', day\),/);
+  assert.match(src, /map\(\(day\) => read\(query\(/);
   assert.doesNotMatch(src, /'in'|'array-contains-any'|orderBy|'>=?'|'<=?'/);
 });
 
 test("every check of her own hours in the app reads the day either side", () => {
-  for (const rel of ['app/messages.tsx', 'app/profile.tsx', 'app/home.tsx', 'lib/jobExtension.ts']) {
+  for (const rel of ['app/messages.tsx', 'app/profile.tsx', 'lib/takeBoardJob.ts', 'app/home.tsx', 'lib/jobExtension.ts', 'lib/herHours.ts']) {
     const src = read(path.join(APP, rel));
     assert.doesNotMatch(src, ONE_DAY_READ, `${rel} still reads her bookings on one date alone`);
-    assert.match(src, /myBookingsAround\(/, `${rel} does not read through myBookingsAround`);
+    // Every take and approval asks lib/herHours, in the write itself (1.1.2027).
+    assert.match(src, /^app\/(?:messages|profile)|^lib\/take/.test(rel) ? /\btakeHours\(tx, / : /myBookingsAround\(/, `${rel} does not read through myBookingsAround`);
   }
   const home = read(path.join(APP, 'app/home.tsx'));
   // The urgent full-screen window: a job of another day is placed on its own date.
   assert.match(home, /myBookingsAround\(uid, req\.dateStr\)/);
   assert.match(home, /const held = bookingBusyWindow\(\{ bookingDate: b\.bookingDate, startTime: b\.startTime, /);
   assert.match(home, /windowsOverlap\(wants, windowWithAskedHours\(held, b\)\)/);
-  assert.match(read(path.join(APP, 'app/messages.tsx')), /myBookingsAround\(myUid, b\.bookingDate\)/);
-  assert.match(read(path.join(APP, 'app/profile.tsx')), /myBookingsAround\(uid, tDate\)/);
+  // Read from the server: this phone's own copy may be an hour old (1.1.2027).
+  assert.match(read(path.join(APP, 'lib/herHours.ts')), /myBookingsAround\(uid, own\.date, getDocsFromServer\)/);
   // The job in the way of more time: the earliest on one line of minutes,
   // within the hours the extension adds (lib/bookingSlot extensionRunsInto,
   // test/clientChecks.test.mjs; 21.12.2026).
@@ -240,27 +242,22 @@ test("every check of her own hours in the app reads the day either side", () => 
 });
 
 test('every take and every approval in the app counts the hours she asked for (23.12.2026)', () => {
-  // The approval screen — which an urgent request, and a job off the board since
-  // 24.12.2026, is taken through as well — and the approval from the chat.
-  assert.match(read(path.join(APP, 'app/profile.tsx')), /return !!xw && windowsOverlap\(win, windowWithAskedHours\(xw, x\)\);/);
-  assert.match(read(path.join(APP, 'app/messages.tsx')), /return !!xw && windowsOverlap\(win, windowWithAskedHours\(xw, x\)\);/);
+  // All of them in one place since 1.1.2027 (lib/herHours; who calls it: test/herHours.test.mjs).
+  assert.match(read(path.join(APP, 'lib/herHours.ts')), /return w && windowWithAskedHours\(w, x\);/);
   // None of them compares against the other job's bare window any more.
-  for (const rel of ['app/home.tsx', 'app/profile.tsx', 'app/messages.tsx']) {
-    const src = read(path.join(APP, rel));
-    assert.doesNotMatch(src, /windowsOverlap\(win, (otherWin|xw)\)/, rel);
-    assert.match(src, /import \{[^}]*\bwindowWithAskedHours\b[^}]*\} from '\.\.\/lib\/bookingAmount';/, rel);
+  for (const rel of ['app/home.tsx', 'app/profile.tsx', 'app/messages.tsx', 'lib/takeBoardJob.ts']) {
+    assert.doesNotMatch(read(path.join(APP, rel)), /windowsOverlap\(win, (otherWin|xw)\)/, rel);
   }
 });
 
 test('the website counts them in the same check, from the same file', crossRepo, () => {
   assert.equal(read(path.join(SITE, 'src/lib/bookingAmount.ts')), read(path.join(APP, 'lib/bookingAmount.ts')),
     'lib/bookingAmount.ts differs between the app and the website');
+  assert.equal(read(path.join(SITE, 'src/lib/herHours.ts')), read(path.join(APP, 'lib/herHours.ts')),
+    'lib/herHours.ts differs between the app and the website');
+  // Its three takers all ask it: an approval, an urgent request and a board job.
   const site = read(path.join(SITE, 'src/lib/cleanerActions.ts'));
-  assert.match(site, /return !!otherWin && windowsOverlap\(win, windowWithAskedHours\(otherWin, other\)\);/);
-  // Its three takers all ask it: an approval, and — with the hours she blocked — an
-  // urgent request and a board job (busyForHerself).
-  assert.equal((site.match(/await holdsThatHour\(/g) ?? []).length, 2);
-  assert.equal((site.match(/await busyForHerself\(/g) ?? []).length, 2);
+  assert.equal((site.match(/\btakeHours\(tx, /g) ?? []).length, 3);
 });
 
 test('the website reads the day either side too, through the same file', crossRepo, () => {
@@ -269,7 +266,7 @@ test('the website reads the day either side too, through the same file', crossRe
   for (const rel of ['src/lib/cleanerActions.ts', 'src/lib/jobExtension.ts']) {
     const src = read(path.join(SITE, rel));
     assert.doesNotMatch(src, ONE_DAY_READ, `${rel} still reads her bookings on one date alone`);
-    assert.match(src, /myBookingsAround\(uid, b\.bookingDate\)/, `${rel} does not read through myBookingsAround`);
+    assert.match(src, rel.endsWith('cleanerActions.ts') ? /takeHours\(tx, uid, / : /myBookingsAround\(uid, b\.bookingDate\)/, `${rel} does not read through myBookingsAround`);
   }
   const ext = read(path.join(SITE, 'src/lib/jobExtension.ts'));
   assert.match(ext, /return extensionRunsInto\(job, extra, others\)\?\.at \?\? null;/);

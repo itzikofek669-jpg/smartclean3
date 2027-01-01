@@ -10,7 +10,7 @@ import translations from './translations';
 import { logError } from './logError';
 import { notify } from './notify';
 import { BTN, BTN_SM, BTN_SM_TEXT } from './buttonStyles';
-import { DIARY_BLOCK_NAME, type DiaryEntry } from './workDiary';
+import { everyDate, DIARY_BLOCK_NAME, type DiaryEntry } from './workDiary';
 import {
   EMPLOYER_INFO_URL, SERIES_AHEAD, isRecurring, seriesDate, seriesDates, seriesClashes, forwardKeeps, minutesOfTime, shortDate, type BusyWindow,
 } from './recurringSeries';
@@ -157,7 +157,7 @@ export function useOwnBusyWindows(uid: string | undefined, enabled: boolean): Bu
         if (!live) return;
         const d: any = snap.data() || {};
         const all = [...(Array.isArray(d.busySlots) ? d.busySlots : []), ...(Array.isArray(d.pendingSlots) ? d.pendingSlots : [])];
-        setRows(all
+        setRows(everyDate(all)
           .filter((w: any) => w && typeof w.date === 'string' && Number.isFinite(Number(w.s)) && Number.isFinite(Number(w.e)))
           .map((w: any) => ({ date: w.date, s: Number(w.s), e: Number(w.e) })));
       })

@@ -91,7 +91,7 @@ export function busyWindowOf(b: ClaimableBooking | null | undefined): { from: st
  * `from` and `until`, which nothing reads: toSlots filters on
  * `busyFrom && busyUntil`, so the booking was dropped from busySlots exactly as
  * before. The cleaner kept her green "available now" dot through the whole job
- * and isCleanerBusy let a second client book the same hour.
+ * and the order form let a second client book the same hour.
  *
  * Spread this into a booking write. Never spread busyWindowOf.
  */
@@ -384,7 +384,7 @@ export function isBoardJobOfferable(
  * sides — every Israeli client and every Israeli cleaner — and the taint
  * cancels out. Different offsets and the two windows drift apart by exactly the
  * difference, so once it reaches the length of the job they stop overlapping at
- * all and isCleanerBusy reports a busy cleaner as free. Two clients, one hour,
+ * all and the order form reports a busy cleaner as free. Two clients, one hour,
  * no warning to either.
  *
  * `date`/`s`/`e` — a wall-clock date and minutes from midnight — carry no

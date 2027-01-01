@@ -76,6 +76,8 @@ const CLOSE = '*' + '/';
 // the comparison is over raw bytes, so there is nothing left to fool.
 
 const SHARED_PAIRS = [
+  ['lib/herHours.ts', 'src/lib/herHours.ts'],
+  ['lib/orderFacts.ts', 'src/lib/orderFacts.ts'],
   ['lib/verifyRule.ts',    'src/lib/verifyRule.ts'],
   ['lib/displayOrder.ts',  'src/lib/displayOrder.ts'],
   ['lib/cityFromAddress.ts', 'src/lib/cityFromAddress.ts'],

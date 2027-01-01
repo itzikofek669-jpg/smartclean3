@@ -124,6 +124,10 @@ export const SHARED = [
   // Her bookings that can hold hours on a day (21.12.2026): that day's and the
   // day either side, as the same two-equality query on both products.
   { name: 'bookingsAround', app: 'lib/bookingsAround.ts', web: 'src/lib/bookingsAround.ts' },
+  // What an order goes by: her profile as it is at the press (1.1.2027).
+  { name: 'orderFacts',     app: 'lib/orderFacts.ts',     web: 'src/lib/orderFacts.ts' },
+  // Her hours, taken in the same transaction that makes a job hers (1.1.2027).
+  { name: 'herHours',       app: 'lib/herHours.ts',       web: 'src/lib/herHours.ts' },
   // Has this client another cleaning at these hours (24.12.2026): the reads, and
   // what is said. Which hold their hours is lib/bookingSlot, for the server too.
   { name: 'clientClash',    app: 'lib/clientClash.ts',    web: 'src/lib/clientClash.ts' },

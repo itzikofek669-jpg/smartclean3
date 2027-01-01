@@ -55,7 +55,8 @@ import {
 import { pushTokenRef } from '../lib/pushTokenStore';
 import { turnPushOn, pushPermission } from '../lib/pushSwitch';
 import { auth, db } from '../lib/firebase';
-import { myBookingsAround } from '../lib/bookingsAround';
+import { HoursTakenError, takeHours } from '../lib/herHours';
+import { sayTaken } from '../lib/sayTaken';
 import {
   getSavedAddresses, upsertAddress, setPrimaryAddress, deleteAddressById,
   type SavedAddress,
@@ -108,7 +109,7 @@ import { OneOffMove, SeriesApproveBox, SeriesStrip, collapseSeries, useOwnBusyWi
 import { BlockedHoursLine } from '../lib/BlockedHoursLine';
 import { isRecurring, onePerEnding } from '../lib/recurringSeries';
 import { endJob } from '../lib/endJob';
-import { bookingAmount, countsAsDoneWork, windowWithAskedHours } from '../lib/bookingAmount';
+import { bookingAmount, countsAsDoneWork } from '../lib/bookingAmount';
 import { ExtensionStrip } from '../lib/JobExtensionUI';
 import { useNow } from '../lib/useNow';
 import { RateWindow } from '../lib/RateWindow';
@@ -139,11 +140,11 @@ import { SERVICE_DESCRIPTIONS } from '../lib/serviceDescriptions';
 import { claimPhone, releasePhone } from '../lib/accountChecks';
 import { isUrgentRequestLive, isUrgentRequestExpired, israelNow, releasedByMe, urgentBookingId } from '../lib/urgentRequest';
 import { todayYmd } from '../lib/workDiary';
-import { rejectionUpdate, occupiesCleanerTime, awaitsMyApproval, declinedByCleaner, rejectionReleasesToBoard, busyFieldsOf, isBoardJobOfferable, requestsItDeclines } from '../lib/bookingActions';
+import { rejectionUpdate, awaitsMyApproval, declinedByCleaner, rejectionReleasesToBoard, busyFieldsOf, isBoardJobOfferable, requestsItDeclines } from '../lib/bookingActions';
 import { cityFromAddress } from '../lib/cityFromAddress';
 import { homeAddress, homeTown } from '../lib/homeTown';
 import { bookingOrigin, replacedByEdit, repostCopyId } from '../lib/bookingOrigin';
-import { bookingBusyWindow, windowsOverlap, CITY_COORDS } from '../lib/jobUtils';
+import { CITY_COORDS } from '../lib/jobUtils';
 import { providerPlace, PLACE_SAY } from '../lib/phonePlace';
 import { releaseUrgentRequest } from '../lib/urgentRelease';
 import { BTN, BTN_SM, BTN_SM_TEXT } from '../lib/buttonStyles';
@@ -2065,6 +2066,7 @@ export default function ProfileScreen() {
   // A press that was not saved, in the words of lib/statusChange: no reception,
   // or the booking changed meanwhile; else this screen's own (24.12.2026).
   const sayNotSaved = (err: unknown, other: string = t.updateStatusError) => {
+    if (err instanceof HoursTakenError) { sayTaken(err); return; }
     const why = notSavedText(err);
     if (why) Alert.alert('', (t as any)[why]); else Alert.alert(t.error, other);
   };
@@ -2564,58 +2566,16 @@ export default function ProfileScreen() {
     Alert.alert(ask.title, ask.text, [{ text: ask.keep, style: 'cancel' }, { text: ask.yes, onPress: approve }]);
   };
   const approveBooking = async (b: any) => {
-    // ── מניעת חפיפה: אסור לאשר שתי הזמנות לאותו תאריך+שעה ──
-    // רץ לפני כל מסלול, כולל הדחוף. קודם המסלול הדחוף יצא מהפונקציה בשורה
-    // הראשונה ולא נבדק כלל: מנקה עם עבודה מאושרת ב-10:00–13:00 אישרה בקשה
-    // דחופה ל-11:00, נכתב confirmed, ושני לקוחות קיבלו את אותה שעה. באתר
-    // המסלול הזה כן נחסם (cleanerActions.ts), באפליקציה לא.
-    //
-    // הבדיקה שואלת את השרת ולא את המערך המקומי: incomingBks לא נטען בכלל
-    // כשמגיעים לכאן מקישור עמוק, וגם מאזין שנכשל משאיר אותו ריק — ואז כל
-    // בדיקה עוברת בשקט. ואם השאילתה נכשלת, נכשלים סגור.
-    {
-      const tDate = b.bookingDate;
-      const tTime = b.startTime;
-      // Not an hour that has already gone.
-      // Opened from a push days later this approved a slot long past, and the
-      // client's app then closed the job as done and asked for a review.
-      if (tDate && tTime && slotIsPast(tDate, tTime)) {
-        Alert.alert('', t.pastTimeError);
-        return;
-      }
-      if (tDate && tTime) {
-        try {
-          const [mine, own] = await within(SAVE_WAIT_MS, Promise.all([
-            // The day either side too: a job tonight can run into tomorrow morning.
-            myBookingsAround(uid, tDate),
-            // An urgent request, and a job off the board, is taken right here: the
-            // board and the website refuse one over hours she blocked in her work
-            // diary (`p`), this screen looked at her bookings only (simulation, 20.12.2026).
-            notTakenYet(b) ? getDoc(doc(db, 'users', uid)) : null,
-          ]));
-          const win = bookingBusyWindow({ bookingDate: tDate, startTime: tTime, hours: b.hours });
-          // The booking this very approval makes is not another job. An urgent request
-          // taken by a press whose answer never came stood in her own way as one (24.12.2026).
-          const itself = b?.urgentUnclaimed && b?.urgentReq ? urgentBookingId(b.urgentReq.id, uid) : b.id;
-          const clash = win && mine.some((d) => {
-            const x: any = { ...d.data(), id: d.id };
-            if (x.id === itself || !occupiesCleanerTime(x)) return false;
-            const xw = bookingBusyWindow(x);
-            // With the hours she has asked that job's client to add (23.12.2026):
-            // held until the client answers, as holdsThatHour on the board and the website.
-            return !!xw && windowsOverlap(win, windowWithAskedHours(xw, x));
-          });
-          const blocked = win && ((own?.data()?.busySlots ?? []) as any[]).some((x) => x?.p && typeof x.date === 'string'
-            && windowsOverlap(win, { date: x.date, s: Number(x.s), e: Number(x.e) }));
-          if (blocked) { Alert.alert('', (t as any).alreadyBookedThenMsg ?? 'כבר יש לך עבודה בשעה הזו — לא ניתן לקחת שתיים חופפות'); return; }
-          if (clash) { Alert.alert(t.error, (t as any).overlapConfirmMsg ?? 'כבר יש לך הזמנה מאושרת בשעה זו — לא ניתן לאשר שתי הזמנות חופפות.'); return; }
-        } catch (err) {
-          logError('profile:overlapCheck', err);
-          Alert.alert(t.error, (t as any).overlapCheckFailed ?? 'לא ניתן לבדוק חפיפה כרגע. נסה שוב כשיש חיבור.');
-          return;
-        }
-      }
+    // Not an hour that has already gone.
+    // Opened from a push days later this approved a slot long past, and the
+    // client's app then closed the job as done and asked for a review.
+    if (b.bookingDate && b.startTime && slotIsPast(b.bookingDate, b.startTime)) {
+      Alert.alert('', t.pastTimeError);
+      return;
     }
+    // ── מניעת חפיפה: אסור לאשר שתי הזמנות לאותו תאריך+שעה ──
+    // בכל מסלול, כולל הדחוף והלוח: בתוך אותה טרנזקציה שמאשרת (lib/herHours takeHours, 1.1.2027).
+    // הבדיקה רצה כאן לפני הכתיבה, ושני אישורים באותה שנייה — מהטלפון ומהאתר — עברו אותה שניהם.
     // הזמנה דחופה שעדיין לא נתפסה — תפיסה אטומית מתבצעת עכשיו, באישור בפועל
     if (b?.urgentUnclaimed && b?.urgentReq) {
       return claimAndConfirmUrgent(b.urgentReq);
@@ -2626,7 +2586,7 @@ export default function ProfileScreen() {
     CONFIRM_SENT.add(b.id);
     try {
       SHOWN_PENDING.add(b.id); // לא להקפיץ שוב את אותה הזמנה
-      const r = await changeBooking(b.id, toStatus(b, { status: 'confirmed' }), () => { void tellApproved(b); });
+      const r = await changeBooking(b.id, toStatus(b, { status: 'confirmed' }), () => { void tellApproved(b); }, (tx, live) => takeHours(tx, uid, live));
       if (r === 'busy') { CONFIRM_SENT.delete(b.id); return; }
       // Approved already, by a press whose answer never came: he may not have been
       // told. The server and the chat line each take one per booking.
@@ -2832,6 +2792,7 @@ export default function ProfileScreen() {
           // Its hour passed while the window was open: not hers to take, as on the website (24.12.2026).
           if (!isUrgentRequestLive(fresh.data() as any)) throw new Error('JOB_PAST');
           await needOpenPair(tx, uid, String(fresh.data()?.clientUid ?? ''));
+          (await takeHours(tx, uid, { id: bookingRef.id, bookingDate: req.dateStr, startTime: req.startTime, hours }))();
           // takenBy וגם takenByUid. החוק דורש את שניהם מאז 704cb3f, והאפליקציה
           // כתבה רק את השני — כל קבלה של בקשה דחופה נדחתה והטרנזקציה כולה
           // בוטלה. האתר כותב את שניהם, ולכן שם זה עבד.
@@ -2859,7 +2820,7 @@ export default function ProfileScreen() {
             ...roomsField(roomsOf(fresh.data()?.rooms), serviceListOf(fresh.data())),
             // השעות שהעבודה תופסת. בלעדיהן toSlots מפיל את ההזמנה — הוא מסנן
             // על busyFrom && busyUntil — ולכן busySlots נשאר ריק, המנקה הציגה
-            // נקודה ירוקה "זמינה עכשיו" לאורך כל העבודה, ו-isCleanerBusy נתן
+            // נקודה ירוקה "זמינה עכשיו" לאורך כל העבודה, וטופס ההזמנה נתן
             // ללקוח שני להזמין את אותה שעה. מסלול הלוח קיבל את זה, הדחוף לא.
             ...busyFieldsOf({ bookingDate: req.dateStr, startTime: req.startTime, hours }),
           });

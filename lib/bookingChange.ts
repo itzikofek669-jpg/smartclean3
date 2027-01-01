@@ -1,4 +1,4 @@
-import { collection, deleteField, doc, documentId, getDocFromServer, getDocsFromServer, query, runTransaction, where } from 'firebase/firestore';
+import { collection, deleteField, doc, documentId, getDocFromServer, getDocsFromServer, query, runTransaction, where, type Transaction } from 'firebase/firestore';
 import { noShowToCheck } from './bookingAmount';
 import { auth, db } from './firebase';
 import { handedBack } from './heldReleased';
@@ -71,8 +71,12 @@ async function asItStands(id: string): Promise<Row | null> {
  * `onWritten` runs once, when this very press was saved — late too, after "no
  * reception" was said: the push to the other side goes from there, so it is
  * never sent for nothing, and never missed.
+ *
+ * `beside`: what else this press reads and writes, in the same transaction: an
+ * approval takes her hours with it (lib/herHours, 1.1.2027). Not asked when there
+ * is nothing to write; what it throws stops the press.
  */
-export async function changeBooking(id: string, decide: Decide, onWritten?: () => void): Promise<'written' | 'already' | 'busy'> {
+export async function changeBooking(id: string, decide: Decide, onWritten?: () => void, beside?: (tx: Transaction, live: Row & { id: string }) => Promise<() => void>): Promise<'written' | 'already' | 'busy'> {
   if (under.has(id)) return 'busy';
   under.add(id);
   const ref = doc(db, 'bookings', id);
@@ -84,10 +88,12 @@ export async function changeBooking(id: string, decide: Decide, onWritten?: () =
     const live = snap.exists() ? (snap.data() as Row) : null;
     const write = decide(live);
     if (!write) return mine(live) ? 'written' as const : 'already' as const;
+    const also = await beside?.(tx, { ...live, id });
     // Given back to the board by this press, and not by the server: the list
     // hears of it first, and would say the time to approve ran out.
     if (write.open === true) handedBack.add(id);
     tx.update(ref, write);
+    also?.();
     sent = write;
     return 'written' as const;
   }).catch(async (err) => {

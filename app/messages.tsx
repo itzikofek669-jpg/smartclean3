@@ -17,13 +17,12 @@ import {
   addDoc, doc, getDoc, setDoc, updateDoc, deleteDoc, arrayUnion, arrayRemove,
 } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
-import { myBookingsAround } from '../lib/bookingsAround';
+import { HoursTakenError, takeHours } from '../lib/herHours';
+import { sayTaken } from '../lib/sayTaken';
 import { setActiveChat } from '../lib/chatPresence';
-import { awaitsMyApproval, rejectionUpdate, rejectionReleasesToBoard, occupiesCleanerTime } from '../lib/bookingActions';
+import { awaitsMyApproval, rejectionUpdate, rejectionReleasesToBoard } from '../lib/bookingActions';
 import { workingHoursVerdict } from '../lib/cleanerTraits';
 import { releaseUrgentRequest } from '../lib/urgentRelease';
-import { bookingBusyWindow, windowsOverlap } from '../lib/jobUtils';
-import { windowWithAskedHours } from '../lib/bookingAmount';
 import { addBookingToCalendar, removeBookingFromCalendar } from '../lib/calendarSync';
 import { logError } from '../lib/logError';
 import { BitCard, useBitCards } from '../lib/BitCard';
@@ -241,44 +240,14 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
   };
   const decideNow = async (b: any, approve: boolean) => {
 
-    // אותה בדיקת חפיפה שיש במסך האישור. בלעדיה אפשר היה לאשר מכאן עבודה
-    // שנייה על אותה שעה בלי שום אזהרה — שני לקוחות, אותה שעה, מנקה אחת.
-    if (approve && b.bookingDate && b.startTime) {
-      const myUid = auth.currentUser?.uid;
-      try {
-        // The day either side too: a job tonight can run into tomorrow morning.
-        const mine = await myBookingsAround(myUid, b.bookingDate);
-        const win = bookingBusyWindow(b);
-        const clash = win && mine.some(d => {
-          const x: any = { ...d.data(), id: d.id };
-          if (x.id === b.id || !occupiesCleanerTime(x)) return false;
-          const xw = bookingBusyWindow(x);
-          // With the hours she has asked that job's client to add (23.12.2026):
-          // held until the client answers, as on the approval screen and the website.
-          return !!xw && windowsOverlap(win, windowWithAskedHours(xw, x));
-        });
-        if (clash) {
-          Alert.alert(t.error, (t as any).overlapConfirmMsg ?? 'כבר יש לך הזמנה מאושרת בשעה זו — לא ניתן לאשר שתי הזמנות חופפות.');
-          return;
-        }
-      } catch (err) {
-        // Fail CLOSED. This used to log and fall through to the approval, so a
-        // cleaner on a weak signal whose query timed out confirmed a second job
-        // on top of an existing one with no warning at all. isCleanerBusy is
-        // documented as failing closed for the same reason.
-        logError('messages:overlapCheck', err);
-        Alert.alert(t.error, (t as any).overlapCheckFailed ?? 'לא ניתן לבדוק חפיפה כרגע. נסה שוב כשיש חיבור.');
-        return;
-      }
-    }
-
+    // בדיקת החפיפה של מסך האישור רצה בתוך אותה טרנזקציה שמאשרת (lib/herHours takeHours, 1.1.2027).
     try {
       if (approve) {
         // Saved, or an error: never "approved" on this phone alone (lib/bookingChange).
         const r = await changeBooking(b.id, toStatus(b, { status: 'confirmed' }), () => {
           // הלקוח חייב לדעת. בלי זה האישור קרה בשקט והלקוח לא ידע אם יש לו מנקה.
           void tellApproved(b);
-        });
+        }, (tx, live) => takeHours(tx, auth.currentUser?.uid ?? '', live));
         if (r === 'busy') return;
         // Approved already, by a press whose answer never came: the push and the line are one per booking.
         if (r === 'already') void tellApproved(b);
@@ -304,6 +273,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
       onDecided?.();
     } catch (err) {
       logError('messages:decide', err);
+      if (err instanceof HoursTakenError) { sayTaken(err); return; }
       const why = notSavedText(err);
       if (why) Alert.alert('', (t as any)[why]); else Alert.alert(t.error, (t as any).genericError ?? 'שגיאה');
     }

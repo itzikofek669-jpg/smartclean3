@@ -47,6 +47,13 @@ export async function clashLib(api, logError = (_w, err) => { throw err; }) {
     './trNow': { trNow: (k, v) => Object.entries(v ?? {}).reduce((s, [n, x]) => s.split(`{${n}}`).join(x), he[k]) },
   });
 }
+/** lib/herHours on a test's database (`api`: doc, collection, query, where, getDocsFromServer), with all it reads as it is. */
+export async function hoursLib(api, logError = () => {}) {
+  const built = async (...names) => Object.fromEntries(await Promise.all(names.map(async (n) => [`./${n}`, await import(`../.tsbuild/${n}.mjs`)])));
+  const has = await built('bookingActions', 'bookingAmount', 'bookingSlot', 'recurringSeries', 'statusChange', 'workDiary');
+  const around = loadLib('lib/bookingsAround.ts', { 'firebase/firestore': api, './firebase': { db: {} }, './workDiary': has['./workDiary'] });
+  return loadLib('lib/herHours.ts', { 'firebase/firestore': api, './firebase': { db: {} }, './logError': { logError }, './bookingsAround': around, ...has });
+}
 /** A stored value against one filter, `==` or `in`. */
 export const fits = (x, op, v) => (op === 'in' ? v.includes(x) : x === v);
 

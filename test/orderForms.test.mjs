@@ -28,7 +28,7 @@ const form = (name, before, told) => {
   return src.replace(before, () => `stands({ ${told} });\n${before}`);
 };
 const SRC = [
-  to('const MAX_BOOKING_HOUR = ', '\n'), to('const BOARD_FIRST_HOUR = ', '\n'), to('const ymdOf = ', '\n'), to('const dateOfYmd = ', '\n'), to('const bookedTypes = ', ';\n'), to('const NO_ROWS', '\n};\n'),
+  to('const MAX_BOOKING_HOUR = ', '\n'), to('const BOARD_FIRST_HOUR = ', '\n'), to('const ymdOf = ', '\n'), to('const dateOfYmd = ', '\n'), to('const bookedTypes = ', ';\n'), to('const NO_ROWS', '\n};\n'), to('function toCleaner(', '\n}\n'),
   form('PostJobModal', '  const fieldLabel = {', 'types, rooms, hours, price: budget, address: city, house: isPrivate, day: dateStr, hour, notes, photos: photos.length, valid'),
   form('BookingModal', '  if (!cleaner) return null;', 'types: serviceTypes, rooms, hours, address: [addrStreet, addrCity, addrFloor, addrApt], house: addrPrivate, edit: addrEditMode, short: addrShort, payment, hour: startHour, day: ymd(bookingDate), gone: goneSince'),
   'return { PostJobModal, BookingModal };',
@@ -57,13 +57,16 @@ function open(name, docs, props = {}, { paid = null, busy = [], offline, held = 
   const it = phone(docs, { hooks: R.hooks, offline }), keys = keyboard(R.hooks);
   const sent = [], said = [], asked = [], store = { last_payment_method: paid };
   let form;
+  // Her document, as the server has it: what the list showed, until a test changes it (1.1.2027).
+  let her = { role: 'cleaner', ...SARA, busySlots: busy };
+  const readOne = async (p) => { const d = p === 'users/p1' ? her : it.docs[p]; return { id: p.split('/').pop(), exists: () => !!d, data: () => d }; };
   const env = {
     h, ...lib, ...R.hooks, useFieldOnTop: keys.useFieldOnTop, ...leaveLib(R.hooks, asked), stands: (x) => { form = x; }, db: {}, auth: it.auth, ...it, ALL_CLEANERS: [], SAVE_WAIT_MS: 50, townTyped: (x) => ({ head: '', tail: x }), suggestTowns: () => [],
     useLanguage: () => ({ t: { ...he, types: {} }, lang: 'he', isRTL: true }), useAppColors: () => ({}), createS: () => ({}), useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Platform: { OS: 'ios' },
     trNow: (k) => he[k] ?? k, israelNow: () => new Date(clock), Alert: { alert: (_t, m) => said.push(m) }, logError: () => {}, TYPE_ICONS: { [REGULAR]: 1, [GLASS]: 1, [CAR]: 1 },
     SecureStore: { getItemAsync: async (k) => store[k] ?? null, setItemAsync: async (k, v) => { store[k] = v; } }, useAvatar: () => null, BTN: {}, PixelRatio: windowParts.PixelRatio, priceChipBox: windowParts.priceChipBox, pendingBtn: () => ({}),
     useChatMessages: () => ({ messages: [], shownId: '' }), useHoldToRecord: () => ({}), useVoice: () => ({}), jobPhotosOf: (x) => (Array.isArray(x) ? x : []), ...clashes, clientHeldAround: held,
-    getDoc: async (p) => ({ exists: () => true, data: () => (p === 'users/p1' ? { busySlots: busy } : it.docs[p]) }), clashingRequests: clash, ownPhone: async () => '050', keepUnsent: async () => {}, dropUnsent: async () => {},
+    getDoc: readOne, herNow: async () => (await readOne('users/p1')).data(), clashingRequests: clash, ownPhone: async () => '050', keepUnsent: async () => {}, dropUnsent: async () => {},
     collection: (_d, c) => c, doc: (a, ...p) => (typeof a === 'string' ? { id: 'new', path: `${a}/new` } : p.join('/')), withSlowNotice: (_ms, p) => p,
     writeBatch: () => { const w = []; return { set: (r, d) => w.push(d), commit: async () => { sent.push(...w); } }; },
   };
@@ -90,6 +93,10 @@ function open(name, docs, props = {}, { paid = null, busy = [], offline, held = 
     /** What he answers when he is asked. */
     async answer(words) { asked.at(-1).buttons.find((b) => b.text === words).onPress?.(); draw(); return rig.settle(); },
     get stands() { return form; },
+    /** She changed something, and this form has not heard. null: her account is gone. */
+    changes(more) { her = more && { ...her, ...more }; },
+    /** Every word on the screen. */
+    words: () => rig.all().map((e) => wordsOf(e.props?.children)).join(' | '),
     draw: () => { draw(); return rig; },
     async settle() { for (let n = 0; n < 12; n++) { await tick(); if (R.dirty) draw(); } return rig; },
     /** What the server has of him arrives. */
@@ -571,6 +578,44 @@ const onDay = async (rig, y, m, d) => { rig.all().find((e) => e.type === 'Calend
 const wheel = async (rig, h) => { rig.all().find((e) => e.type === 'TimeWheelPicker').props.onChange(h); rig.draw(); return rig.settle(); };
 const busyOn = (date, s, e) => ({ date, s: s * 60, e: e * 60 });
 
+// 1.1.2027: a form left open ordered at yesterday's price, for a service she no longer does. The website: test/accountForms.
+test('one provider: an order on what is no longer so is refused, and the form shows her as she is now', async () => {
+  const ordered = (rig) => rig.sent.length > 0, nine = Object.fromEntries(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].map((d) => [d, { active: true, start: 12, end: 20 }]));
+  for (const [what, change, says, after] of [
+    ['her price', { price: 120, servicePricing: { [REGULAR]: 120, [GLASS]: 90 } }, he.stMovedOther, (rig) => assert.match(rig.words(), /120/)],
+    ['a service he chose', { types: [GLASS] }, he.stMovedOther, (rig) => assert.ok(!rig.stands.types.includes(REGULAR))],
+    ['her hours', { availability: nine, availabilitySet: true }, he.notWorkingHoursMsg.replace('{start}', '12:00').replace('{end}', '20:00'), (rig) => assert.equal(rig.stands.hour, 12)],
+    ['the hour was taken a moment ago', { busySlots: [busyOn('2027-01-05', 10, 12)] }, he.cleanerBusyMsg, (rig) => assert.ok(rig.stands.hour >= 12 || rig.words().includes(he.cleanerBusyMsg))],
+    ['she turned herself off', { available: false }, he.notAvailBtn, (rig) => assert.ok(rig.words().includes(he.notAvailBtn))],
+    ['her account is gone', null, he.cleanerNotFound, () => {}],
+  ]) {
+    const rig = await opened('BookingModal', client());
+    await rig.kind(REGULAR); if (!rig.stands.types.includes(REGULAR)) await rig.kind(REGULAR);
+    await wheel(rig, 10);
+    rig.changes(change);
+    await rig.press(he.confirmBtnText);
+    assert.deepEqual([rig.said, ordered(rig)], [[says], false], what);
+    after(rig);
+    rig.leave();
+  }
+  // Nothing of what he ordered: it goes out as he saw it.
+  const same = await opened('BookingModal', client());
+  same.changes({ bio: 'x', available: true });
+  await same.press(he.confirmBtnText);
+  assert.deepEqual([same.said, ordered(same)], [[], true]);
+  same.leave();
+});
+
+test('one provider: a form opened from a list that is old shows her as she is', async () => {
+  const rig = open('BookingModal', client());
+  rig.changes({ price: 120, servicePricing: { [REGULAR]: 120 }, payment: ['bit'] });
+  await rig.settle(); await rig.told();
+  await rig.show({ visible: false }); await rig.show({ visible: true });
+  assert.match(rig.words(), /120/);
+  assert.equal(rig.stands.payment, 'bit');
+  rig.leave();
+});
+
 test('one provider: another day keeps the hour he chose, and the length, when she is free for all of it', async () => {
   const rig = await opened('BookingModal', client(), {}, { busy: [busyOn('2027-01-07', 15, 17), busyOn('2027-01-10', 9, 11)] });
   const slot = () => some(rig, 'day', 'hour', 'hours');
@@ -758,7 +803,7 @@ test('one provider: on the last kinds of those she offers, the rooms, the last a
   assert.deepEqual(some(rig, 'types', 'address', 'edit'), [[CAR], ['ביאליק 2', 'חולון', '1', '3'], false]);
   rig.leave();
   const first = await opened('BookingModal', client());
-  assert.deepEqual(some(first, 'types', 'rooms', 'hours', 'address', 'payment'), [[REGULAR], null, 2, ['הרצל 5', 'חיפה', '2', '7'], 'cash']);
+  assert.deepEqual(some(first, 'types', 'rooms', 'hours', 'address', 'payment'), [[REGULAR], null, 2, ['הרצל 5', 'חיפה', '2', '7'], lib.payWaysOf(SARA.payment, null)[0]]);
   first.leave();
 });
 

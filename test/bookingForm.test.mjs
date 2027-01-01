@@ -57,7 +57,7 @@ async function clash({ bookings = [], urgent = [], press = 1, stands = 0 } = {})
     bookingLock: { current: true }, sendRun: { current: 0 }, setSaving: (v) => { saving = v; }, t: { ...translations.he }, trNow: (k, v) => String(translations.he[k]).replace('{name}', v?.name),
     Alert: { alert: (title, m, buttons) => { if (buttons) { log.asked.push(m); now = new Date(now.getTime() + stands * 60000); if (press === 'read') { log.on = buttons.map((b) => b.text); buttons[0].onPress(); } else buttons[press].onPress(); } else log.said.push(m); } },
   };
-  const block = cut(home, '    // The urgent requests this booking takes the place of', '\n    // ── ולידציה: בדיקת חפיפה מצד המנקה', 'the check');
+  const block = cut(home, '    // The urgent requests this booking takes the place of', '\n    // ── ולידציה: נותן השירות כפי שהוא עכשיו', 'the check');
   const got = await run(`return (async () => { ${block}\n return { insteadOf, insteadOfPost }; })();`, env);
   assert.equal(saving, env.bookingLock.current, 'the button says "saving" as long as it is locked, and no longer');
   return { insteadOf: got?.insteadOf ?? null, locked: env.bookingLock.current, ...log, ...(got?.insteadOfPost && { post: got.insteadOfPost }) };
@@ -327,12 +327,12 @@ test('nobody took it, and another hour is chosen: the form is as it was sent', a
 });
 
 test('the form opens on the last way he paid only if this provider takes it, and a repeat on its own', async () => {
-  const opens = async (takes, last, prebookData = null) => {
-    let way = 'cash';
-    const src = cut(home, "  const cleanerId = cleaner?.uid || cleaner?.id;\n  useEffect(() => {\n    if (!visible) return;", '}, [visible, cleanerId, prebookData]);', 'the way to pay it opens on');
-    run(src, { cleaner: { id: 'c1', payment: takes }, visible: true, prebookData, useEffect: (fn) => fn(), SecureStore: { getItemAsync: async () => last }, setPayment: (w) => { way = w; } });
+  const opens = async (takes, last, prebookData = null, said = undefined) => {
+    let read = null;
+    run(cut(home, "  useEffect(() => {\n    if (!visible) return;\n    let on = true;\n    SecureStore.getItemAsync('last_payment_method')", '}, [visible, cleanerKey]);', 'the last way he paid'),
+      { visible: true, cleanerKey: 'c1', useEffect: (fn) => fn(), SecureStore: { getItemAsync: async () => last }, setLastPay: (w) => { read = w; } });
     await soon();
-    return way;
+    return run(`${cut(home, '  const takes: string[] =', "?? 'cash';\n", 'the way to pay it opens on')} return payment;`, { cleaner: { id: 'c1', payment: takes }, prebookData, lastPay: read, saidPay: said });
   };
   assert.equal(await opens(['cash', 'bit'], 'bit'), 'bit');
   // One she does not take lit no button, and "book" was refused.
@@ -341,4 +341,7 @@ test('the form opens on the last way he paid only if this provider takes it, and
   assert.equal(await opens(undefined, 'bit'), 'cash');
   assert.equal(await opens(['cash', 'bit'], 'bit', { payment: 'cash' }), 'cash');
   assert.equal(await opens(['cash', 'bit'], 'bit', { payment: 'bank' }), 'bit');
+  // What he chose himself stays as he chose it, though she takes it no longer: no button is lit, and "book" asks (1.1.2027).
+  assert.equal(await opens(['cash'], 'cash', null, 'bit'), 'bit');
+  assert.match(home, /if \(offered\.length > 0 && !offered\.includes\(payment\)\) \{\s*return Alert\.alert\(t\.error, \(t as any\)\.selectPaymentMethod/);
 });

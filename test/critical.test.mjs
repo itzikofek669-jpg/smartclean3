@@ -18,6 +18,7 @@ import { resolveRole } from '../.tsbuild/resolveRole.mjs';
 import { mustVerifyEmail, VERIFY_REQUIRED_FROM } from '../.tsbuild/verifyRule.mjs';
 import * as displayOrder from '../.tsbuild/displayOrder.mjs';
 const { isAvailableNow, busyUntilNow, compareCleaners, compareJobs, holdOff, holdReach, newEntry } = displayOrder;
+import { takenThen } from '../.tsbuild/orderFacts.mjs';
 import { rescheduleDays, slotsExcept, firstFree, addDays, withinWorkingHours } from '../.tsbuild/reschedulePick.mjs';
 import { forwardKeeps, seriesClashes } from '../.tsbuild/recurringSeries.mjs';
 import { trNow, setTrLang, pinDirection } from '../.tsbuild/trNow.mjs';
@@ -737,7 +738,7 @@ test('a busy window written in one timezone is read the same in another', () => 
   // tainted instant cancels out. It passes under any TZ.
   //
   // The real shape is a cleaner in Israel and a client abroad. busyWindowOf
-  // builds the instant from the WRITER's local clock and isCleanerBusy compares
+  // builds the instant from the WRITER's local clock and the order form compares
   // it against a window built from the READER's — so once the offsets differ by
   // as much as the job is long, the two windows stop overlapping entirely and
   // the check reports the cleaner free. Two clients, one hour, no warning.
@@ -869,13 +870,10 @@ test('the forms and the lists of the app go by Israel\'s day and hour', () => {
   const days = `${cut(profile, 'function dateOnly(', '\n}\n', 'a day')} ${cut(profile, 'const dayOfBooking =', ';\n', 'the day of a booking')}`;
   const week = `${days} ${cut(profile, 'const weekStart = (', '\n  const weekBookings = ', 'the week').replace(/\n {2}const weekBookings = $/, '')} ${cut(profile, 'const weekBookings = ', '});\n', 'the jobs of the week')}`;
   // Her hours as an older version stored them, as two instants only: 10:00–12:00 in Israel.
-  const busy = cut(home, 'async function isCleanerBusy(', '\n}\n', 'is she taken');
-  const taken = (startTime) => screenPart(busy, 'isCleanerBusy', {
-    bookingBusyWindow, busyWindowOf, windowsOverlap, db: {}, doc: () => 0, getDoc: async () => ({ exists: () => true, data: () => ({ busySlots: [{ from: '2026-12-24T08:00:00.000Z', until: '2026-12-24T10:00:00.000Z' }] }) }),
-  })('p', '2026-12-24', startTime, 2);
+  const taken = (startTime) => takenThen({ busySlots: [{ from: '2026-12-24T08:00:00.000Z', until: '2026-12-24T10:00:00.000Z' }] }, { bookingDate: '2026-12-24', startTime, hours: 2 });
   const urgent = cut(home, 'const urgentTimeDefaults = () => {', '\n  };\n', 'where the urgent form opens');
   return onEveryClock((tz) => atMoment(Date.parse('2026-12-24T08:30:00Z'), async () => {   // 10:30 in Israel, Thursday
-    assert.deepEqual([await taken('08:00'), await taken('09:00'), await taken('11:30'), await taken('12:00')], [false, true, true, false], tz);
+    assert.deepEqual([taken('08:00'), taken('09:00'), taken('11:30'), taken('12:00')], [false, true, true, false], tz);
     const opens = [];
     screenPart(urgent, 'urgentTimeDefaults', { israelNow, urgentFirstSlot, urgentTodayClosed, URGENT_LAST_START_HOUR, setUrgentDate: (d) => opens.push(d), setUrgentHour: (h) => opens.push(h), setUrgentHours() {}, setUrgentRooms() {} })();
     assert.deepEqual(opens, ['today', 11], tz);

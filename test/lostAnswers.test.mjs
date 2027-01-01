@@ -20,7 +20,7 @@ import { within } from '../.tsbuild/within.mjs';
 import { busyFieldsOf, claimUpdate, isBoardJobOfferable, requestsItDeclines } from '../.tsbuild/bookingActions.mjs';
 import { isUrgentRequestLive } from '../.tsbuild/urgentRequest.mjs';
 import { cut } from './miniReact.mjs';
-import { compileTsx, loadLib, parts } from './drawn.mjs';
+import { compileTsx, hoursLib, loadLib, parts } from './drawn.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const { jobPhotosOf } = loadLib('lib/JobPhotos.tsx', { react: {}, 'react-native': parts(), 'react-native-safe-area-context': {}, 'expo-image': {}, './trNow': {}, './logError': {}, 'expo-image-picker': {}, 'expo-image-manipulator': {}, './jobPhotoRoom': {}, './LanguageContext': {}, './afterJob': {} });
@@ -54,6 +54,12 @@ function db_(docs, line = { is: 'lost' }) {
     docs, wrote, doc: path, deleteField: () => null, arrayRemove: () => [], updateDoc: async () => {},
     getDoc: async (r) => { down(); return snap(r.path); },
     getDocFromServer: async (r) => { down(); return snap(r.path); },
+    collection: (...p) => path(...p).path, query: (c, ...w) => ({ c, w }), where: (f, _op, v) => [f, v],
+    getDocsFromServer: async (q) => {
+      down();
+      const { c, w = [] } = q?.c ? q : { c: q };
+      return { docs: Object.entries(docs).filter(([p, x]) => p.startsWith(`${c}/`) && !p.slice(c.length + 1).includes('/') && w.every(([f, v]) => x[f] === v)).map(([p]) => ({ id: p.slice(c.length + 1), data: snap(p).data })) };
+    },
     runTransaction: async (_db, fn) => {
       const is = line.is;
       down();
@@ -280,44 +286,47 @@ const sayTo = (log) => ({ alert: (_t, m) => log.push(m) });
 
 test('a job taken off the board is his and approved, and the client hears of it once, also when the answer never came', async () => {
   const job = { id: 'b', status: 'pending', open: true, cleanerId: '', clientUid: 'c', clientName: 'אבי', bookingDate: ymd(new Date(Date.now() + 2 * 86400000)), startTime: '10:00', hours: 2 };
-  const taking = (live, is, looks, thread = {}) => {
-    const line = { is }, d = db_({ 'bookings/b': live, 'users/p': { name: 'דנה' }, 'chats/c_p': thread }, line), log = [], told = [];
+  const taking = async (live, is, looks, thread = {}, more = {}) => {
+    const line = { is }, d = db_({ 'bookings/b': live, 'users/p': { name: 'דנה' }, 'chats/c_p': thread, ...more }, line), log = [], told = [];
+    const herHours = await hoursLib(d);
     // Another provider's job is not his to read.
     const mine = (r, x) => { if (r.path === 'bookings/b' && x.data()?.cleanerId && x.data().cleanerId !== 'p') throw denied(); return x; };
     const { takeBoardJob } = loadLib('lib/takeBoardJob.ts', {
       'firebase/firestore': { ...d, getDocFromServer: async (r) => mine(r, await d.getDocFromServer(r)), runTransaction: (db, fn) => d.runTransaction(db, (tx) => fn({ ...tx, get: async (r) => mine(r, await tx.get(r)) })) },
-      './firebase': { db: {}, auth: { currentUser: { uid: 'p' } } }, './bookingActions': { claimUpdate, isBoardJobOfferable }, './ownSave': ownSave(looks), './statusChange': quick, './within': { within }, './pairBlock': { needOpenPair: openPair(d) },
+      './firebase': { db: {}, auth: { currentUser: { uid: 'p' } } }, './bookingActions': { claimUpdate, isBoardJobOfferable }, './herHours': herHours, './ownSave': ownSave(looks), './statusChange': quick, './within': { within }, './pairBlock': { needOpenPair: openPair(d) },
       './tellApproved': { tellApproved: async (b) => { told.push(b.id); } },
     });
     return { d, line, log, told, press: async () => { log.push(await takeBoardJob(job).catch((e) => statusChange.notSavedText(e) || e.message)); } };
   };
+  const hour = busyFieldsOf(job), slot = { date: job.bookingDate, s: 600, e: 720, from: hour.busyFrom, until: hour.busyUntil };
   const now = (x) => { const b = x.d.docs['bookings/b']; return [b.cleanerId, b.status, b.open]; };
   const his = ['p', 'confirmed', false];
   for (const is of ['ok', 'lost', 'again']) {
-    const x = taking({ ...job }, is);
+    const x = await taking({ ...job }, is);
     await x.press();
-    assert.deepEqual([x.log, x.d.wrote.length, now(x), x.told], [['his'], 1, his, ['b']], is);
+    // The job and its hours on her own document, in one write (1.1.2027).
+    assert.deepEqual([x.log, x.d.wrote, now(x), x.told, x.d.docs['users/p'].busySlots], [['his'], ['users/p', 'bookings/b'], his, ['b'], [slot]], is);
     assert.equal(x.d.docs['bookings/b'].cleanerName, 'דנה');
   }
   // No answer is said as that; pressed again it is his, and the client is told.
   for (const is of ['last', 'late']) {
-    const x = taking({ ...job }, is);
+    const x = await taking({ ...job }, is);
     await x.press();
     assert.deepEqual([x.log, x.told], [['stNoNet'], []], is);
     if (is === 'late') { await soon(60); assert.deepEqual(x.told, ['b'], 'it landed: the client is told by itself'); }
     x.line.is = 'ok';
     await x.press();
-    assert.deepEqual([x.log, x.d.wrote.length, now(x)], [['stNoNet', 'his'], 1, his], is);
+    assert.deepEqual([x.log, x.d.wrote.length, now(x)], [['stNoNet', 'his'], 2, his], is);
     assert.ok(x.told.length >= 1);
   }
   // Not pressed again: it is looked for when the line is back.
-  let x = taking({ ...job }, 'last', '[20]');
+  let x = await taking({ ...job }, 'last', '[20]');
   await x.press();
   x.line.is = 'ok'; await soon(50);
   assert.deepEqual(x.told, ['b']);
   // It never left the phone, and another took it meanwhile; or it is free, and he takes it.
   for (const other of [true, false]) {
-    x = taking({ ...job }, 'down');
+    x = await taking({ ...job }, 'down');
     await x.press(); await x.press();
     assert.deepEqual(x.log, ['stNoNet', 'stNoNet']);
     x.line.is = 'ok';
@@ -327,24 +336,34 @@ test('a job taken off the board is his and approved, and the client hears of it 
   }
   // Another provider's, or one its client took down.
   for (const gone of [{ open: false, cleanerId: 'q' }, { status: 'cancelled' }]) {
-    x = taking({ ...job, ...gone }, 'ok');
+    x = await taking({ ...job, ...gone }, 'ok');
     await x.press();
     assert.deepEqual([x.log, x.d.wrote, x.told], [['taken'], [], []], JSON.stringify(gone));
   }
   // Held by a phone with an old build, which takes first and approves after: his yes here approves it.
-  x = taking({ ...job, open: false, cleanerId: 'p' }, 'ok');
+  x = await taking({ ...job, open: false, cleanerId: 'p' }, 'ok');
   await x.press();
   assert.deepEqual([x.log, x.d.docs['bookings/b'].status, x.told], [['his'], 'confirmed', ['b']]);
   // Its hour passed while the window was open: that, and not "somebody else took it".
-  x = taking({ ...job, bookingDate: ymd(new Date(Date.now() - 86400000)) }, 'ok');
+  x = await taking({ ...job, bookingDate: ymd(new Date(Date.now() - 86400000)) }, 'ok');
   await x.press();
   assert.deepEqual([x.log, x.d.wrote, x.told], [['JOB_PAST'], [], []]);
+  // She has work then, or closed those hours: said, and neither document is touched.
+  for (const [more, why] of [[{ 'bookings/m': { ...job, cleanerId: 'p', open: false, status: 'confirmed', startTime: '11:00' } }, 'booked'], [{ 'users/p/diary/e': { date: job.bookingDate, startTime: '11:00', hours: 1, repeat: 'once' } }, 'blocked']]) {
+    x = await taking({ ...job }, 'ok', undefined, {}, more);
+    await x.press();
+    assert.deepEqual([x.log, x.d.wrote, x.told, now(x)], [[`hours ${why}`], [], [], ['', 'pending', true]]);
+  }
+  // A request she has not answered is not in the way: taking the job turns it down.
+  x = await taking({ ...job }, 'ok', undefined, {}, { 'bookings/m': { ...job, cleanerId: 'p', open: false, origin: 'direct', startTime: '11:00' } });
+  await x.press();
+  assert.deepEqual([x.log, now(x)], [['his'], his]);
   // A client with a block between the two (24.12.2026): said, and nothing is written.
-  x = taking({ ...job }, 'ok', undefined, { blockedBy: ['c'] });
+  x = await taking({ ...job }, 'ok', undefined, { blockedBy: ['c'] });
   await x.press();
   assert.deepEqual([x.log, x.d.wrote, x.told], [['PAIR_BLOCKED'], [], []]);
   // Refused with the job still free: not "taken", and not the line either.
-  x = taking({ ...job }, 'refused');
+  x = await taking({ ...job }, 'refused');
   await x.press();
   assert.deepEqual([x.log, x.d.wrote], [['x'], []]);
 });
@@ -388,17 +407,17 @@ test('"take the job" on the board: asked on the approval window first, and one y
   assert.deepEqual(say({ ...job, id: 'b', boardUnclaimed: true }, [ask, { ...ask, id: 'a2', startTime: '15:00' }]), ['takeJobNote', `takeDeclines: רותי, ${day} 11:00`]);
   assert.deepEqual(say({ ...job, id: 'urgent_b', urgentUnclaimed: true }, [ask]), ['takeJobNote', `takeDeclines: רותי, ${day} 11:00`]);
   assert.deepEqual(say({ ...job, id: 'urgent_b', urgentUnclaimed: true }, []), ['takeJobNote']);
-  // Her yes. An hour of hers that is blocked, or held by work, stops it; a request she never answered does not.
+  // Her yes. What stops it — work of hers, or hours she closed — is lib/takeBoardJob's to find, above.
   const lines = cut(src, 'const notTakenYet =', ';\n', 'not taken yet') + handler('app/profile.tsx', 'approveBooking') + handler('app/profile.tsx', 'claimAndConfirmBoard');
-  const yes = async (answer, { mine = [], busySlots = [] } = {}) => {
+  const { HoursTakenError } = await hoursLib(db_({}));
+  const { sayTaken } = loadLib('lib/sayTaken.ts', { 'react-native': { Alert: { alert: (_t, m) => alerts.push(m) } }, './trNow': { trNow: (k) => k } }), alerts = [];
+  const yes = async (answer) => {
+    alerts.length = 0;
     const log = [], CONFIRM_SENT = new Set();
     await run(`${lines} return approveBooking;`, {
-      uid: 'p', db: {}, doc: () => ({}), getDoc: async () => ({ data: () => ({ busySlots }) }), within, SAVE_WAIT_MS: 25, slotIsPast: () => false, incomingBks: [], CONFIRM_SENT, SHOWN_PENDING: new Set(),
-      myBookingsAround: async () => mine.map((x, i) => ({ id: `m${i}`, data: () => ({ bookingDate: day, startTime: '11:00', hours: 2, cleanerId: 'p', ...x }) })),
-      bookingBusyWindow: bookingSlot.bookingBusyWindow ?? ((b) => ({ date: b.bookingDate, s: Number(b.startTime.slice(0, 2)) * 60, e: Number(b.startTime.slice(0, 2)) * 60 + b.hours * 60 })),
-      windowsOverlap: (a, b) => a.date === b.date && a.s < b.e && b.s < a.e, windowWithAskedHours: (w) => w, occupiesCleanerTime: (x) => x.status === 'confirmed',
+      uid: 'p', slotIsPast: () => false, incomingBks: [], CONFIRM_SENT, SHOWN_PENDING: new Set(),
       takeBoardJob: async () => { if (answer instanceof Error) throw answer; return answer; }, fetchBookingDetails: async () => ({ address: 'הרצל 5, חיפה' }), approvedToCalendar: (b) => log.push(['calendar', b.status, b.address]),
-      logError: () => {}, trNow: (k) => k, Alert: sayTo(log), sayNotSaved: (e, other) => log.push(statusChange.notSavedText(e) || other), t: { overlapConfirmMsg: 'work', alreadyBookedThenMsg: 'blocked' },
+      logError: () => {}, trNow: (k) => k, Alert: sayTo(log), sayNotSaved: (e, other) => { if (e instanceof HoursTakenError) { sayTaken(e); log.push(alerts.at(-1)); } else log.push(statusChange.notSavedText(e) || other); }, t: {},
       setActiveTab: (x) => log.push(`tab ${x}`), setPendingConfirmBooking: () => log.push('closed'), setUrgentTakenByOther: (x) => log.push(`taken ${x}`),
     })({ ...job, id: 'b', boardUnclaimed: true });
     await soon();
@@ -406,9 +425,8 @@ test('"take the job" on the board: asked on the approval window first, and one y
   };
   const taken = [['tab bookings', 'closed', ['calendar', 'confirmed', 'הרצל 5, חיפה']], true];
   assert.deepEqual(await yes('his'), taken);
-  assert.deepEqual(await yes('his', { mine: [{ status: 'pending' }] }), taken);
-  assert.deepEqual(await yes('his', { mine: [{ status: 'confirmed' }] }), [['work'], false]);
-  assert.deepEqual(await yes('his', { busySlots: [{ date: day, s: 660, e: 720, p: 1 }] }), [['blocked'], false]);
+  for (const [why, says] of [['booked', 'overlapConfirmMsg'], ['blocked', 'alreadyBookedThenMsg'], ['unknown', 'overlapCheckFailed']]) assert.deepEqual(await yes(new HoursTakenError(why)), [[says], false]);
+  assert.match(src, /const sayNotSaved = [^\n]*\n    if \(err instanceof HoursTakenError\) \{ sayTaken\(err\); return; \}/);
   // Somebody was quicker: the window says so itself, and stays. No answer: it stays, to press again.
   assert.deepEqual(await yes('taken'), [['taken true'], false]);
   assert.deepEqual(await yes(Object.assign(new Error('x'), { code: 'unavailable' })), [['stNoNet'], false]);
@@ -421,15 +439,16 @@ test('an urgent request he took is his and the client hears of it once, also whe
   const req = { id: 'r', status: 'open', clientUid: 'c', clientName: 'אבי', total: 200, hours: 2, dateStr: ymd(new Date(Date.now() + 86400000)), startTime: '10:00', paymentMethod: 'cash', expiresAt: new Date(Date.now() + 3600000).toISOString() };
   let next = async () => null;
   const asked = [];
-  const claiming = (live, is, looks, thread = {}) => {
-    const line = { is }, d = db_({ 'urgentRequests/r': live, 'users/p': { name: 'דנה' }, 'chats/c_p': thread }, line), told = [], log = [], nothing = () => {};
+  const claiming = async (live, is, looks, thread = {}, more = {}) => {
+    const line = { is }, d = db_({ 'urgentRequests/r': live, 'users/p': { name: 'דנה' }, 'chats/c_p': thread, ...more }, line), told = [], log = [], nothing = () => {};
+    const { takeHours, HoursTakenError } = await hoursLib(d);
     // A request another provider holds is not hers to read.
     const mine = (r, x) => { if (r.path === 'urgentRequests/r' && x.data()?.status === 'taken' && x.data().takenByUid !== 'p') throw denied(); return x; };
     const press = run(`${src}\n return claimAndConfirmUrgent;`, {
       CONFIRM_SENT: new Set(), SHOWN_PENDING: new Set(), setPendingConfirmBooking: () => log.push('closed'), db: {}, uid: 'p', doc: d.doc, getDoc: d.getDoc,
       getDocFromServer: async (r) => mine(r, await d.getDocFromServer(r)), runTransaction: (db, fn) => d.runTransaction(db, (tx) => fn({ ...tx, get: async (r) => mine(r, await tx.get(r)) })),
       urgentBookingId: (r, u) => `${r}_${u}`, urgentHoursOf: () => 2, cityFromAddress: () => '', CITY_COORDS: {}, ...ownSave(looks), logError: nothing,
-      sayNotSaved: (e, other) => log.push(statusChange.notSavedText(e) || other), within, trNow: (k) => k,
+      takeHours, sayNotSaved: (e, other) => log.push(e instanceof HoursTakenError ? e.why : statusChange.notSavedText(e) || other), within, trNow: (k) => k,
       editedInto: async (...a) => { asked.push(a); if (!next) throw new Error('no line'); return next(...a); }, handleAcceptUrgent: async (x) => { log.push(`opened ${x.id} ${x.startTime}`); },
       roomsField: rooms.roomsField, roomsOf: rooms.roomsOf, serviceListOf: () => [], busyFieldsOf, jobPhotosOf, notify: async (e) => { told.push(e.event); },
       Alert: sayTo(log), isUrgentRequestLive, needOpenPair: openPair(d), t: { urgentAlreadyTaken: 'taken', urgentPastMsg: 'past', boardBlockedPair: 'blocked', acceptRequestError: 'error' }, incomingBks: [], setActiveTab: nothing,
@@ -437,19 +456,25 @@ test('an urgent request he took is his and the client hears of it once, also whe
     return { d, line, log, told, press: () => press(req) };
   };
   const hers = (x) => [x.told, x.d.docs['bookings/r_p']?.status, x.d.wrote.length];
-  const once = [['urgent_claimed'], 'confirmed', 2];
+  const once = [['urgent_claimed'], 'confirmed', 3];   // the request, the booking, and the hours on her own document
+  // Her work at that hour, or hours she closed (1.1.2027): said, the request stays open and nothing is written.
+  for (const [more, why] of [[{ 'bookings/m': { cleanerId: 'p', status: 'confirmed', bookingDate: req.dateStr, startTime: '11:00', hours: 2 } }, 'booked'], [{ 'users/p/diary/e': { date: req.dateStr, startTime: '11:00', hours: 1, repeat: 'once' } }, 'blocked']]) {
+    const x = await claiming({ ...req }, 'ok', undefined, {}, more);
+    await x.press();
+    assert.deepEqual([x.log[0], x.told, x.d.wrote, x.d.docs['urgentRequests/r'].status], [why, [], [], 'open']);
+  }
   // A client with a block between the two (24.12.2026): said, the screen closes, and the request stays open.
-  const kept = claiming({ ...req }, 'ok', undefined, { blockedBy: ['p'] });
+  const kept = await claiming({ ...req }, 'ok', undefined, { blockedBy: ['p'] });
   await kept.press();
   assert.deepEqual([kept.log, kept.told, kept.d.wrote, kept.d.docs['urgentRequests/r'].status], [['blocked', 'closed'], [], [], 'open']);
   // The photos stay on the request, up to 1.2 MB of them: her booking says how many (lib/BookingPhotos).
   for (const [photos, n] of [[['data:image/jpeg;base64,AA', 'data:image/jpeg;base64,BB'], 2], [undefined, 0]]) {
-    const x = claiming({ ...req, photos }, 'ok');
+    const x = await claiming({ ...req, photos }, 'ok');
     await x.press();
     assert.deepEqual([x.d.docs['bookings/r_p'].photoCount, x.d.docs['bookings/r_p'].photos], [n, undefined]);
   }
   for (const is of ['ok', 'lost', 'again']) {
-    const x = claiming({ ...req }, is);
+    const x = await claiming({ ...req }, is);
     await x.press();
     assert.deepEqual([x.log, hers(x)], [['closed'], once], is);
     await x.press();
@@ -457,48 +482,48 @@ test('an urgent request he took is his and the client hears of it once, also whe
   }
   // No answer is said as that; pressed again it is hers, and the client is told then.
   for (const is of ['last', 'late']) {
-    const x = claiming({ ...req }, is);
+    const x = await claiming({ ...req }, is);
     await x.press();
     assert.deepEqual([x.log, x.told], [['stNoNet'], []], is);
     if (is === 'late') { await soon(60); assert.deepEqual(hers(x), once, 'it landed: the client is told by itself'); }
     x.line.is = 'ok';
     await x.press();
-    assert.deepEqual([x.log[1], x.d.docs['urgentRequests/r'].takenByUid, x.d.wrote.length], ['closed', 'p', 2], is);
+    assert.deepEqual([x.log[1], x.d.docs['urgentRequests/r'].takenByUid, x.d.wrote.length], ['closed', 'p', 3], is);
     assert.ok(x.told.length >= 1 && x.told.every((e) => e === 'urgent_claimed'), is);
   }
   // Not pressed again: it is looked for when the line is back.
-  let x = claiming({ ...req }, 'last', '[20]');
+  let x = await claiming({ ...req }, 'last', '[20]');
   await x.press();
   x.line.is = 'ok'; await soon(50);
   assert.deepEqual(hers(x), once);
   // It never left the phone, and another took it: hers is not said, and nobody is told.
-  x = claiming({ ...req }, 'down', '[20]');
+  x = await claiming({ ...req }, 'down', '[20]');
   await x.press();
   assert.deepEqual(x.log, ['stNoNet']);
   x.line.is = 'ok'; x.d.docs['urgentRequests/r'] = { ...req, status: 'taken', takenByUid: 'q' };
   await soon(50); await x.press();
   assert.deepEqual([x.log, hers(x)], [['stNoNet', 'taken', 'closed'], [[], undefined, 0]]);
   // Its hour passed while the window was open: said, the window closes, and a press after it is a press.
-  x = claiming({ ...req, dateStr: ymd(new Date(Date.now() - 86400000)) }, 'ok');
+  x = await claiming({ ...req, dateStr: ymd(new Date(Date.now() - 86400000)) }, 'ok');
   await x.press(); await x.press();
   assert.deepEqual([x.log, hers(x)], [['past', 'closed', 'past', 'closed'], [[], undefined, 0]]);
   // Its client has just edited it: the same sheet, on the one that took its place, and said to be so.
   const edited = { ...req, status: 'cancelled' };
   asked.length = 0;
   next = async () => ({ id: 'r2', data: () => ({ ...req, startTime: '13:00', editChain: ['r'] }) });
-  x = claiming({ ...edited }, 'ok');
+  x = await claiming({ ...edited }, 'ok');
   await x.press();
   assert.deepEqual([x.log, asked, hers(x)], [['opened r2 13:00', 'urgentChangedNow'], [['r', 'c']], [[], undefined, 0]]);
   // None in its place, or no answer to that: as before.
   for (const none of [async () => null, undefined]) {
     next = none;
-    x = claiming({ ...edited }, 'ok');
+    x = await claiming({ ...edited }, 'ok');
     await x.press();
     assert.deepEqual(x.log, ['taken', 'closed']);
   }
   next = async () => null;
   // Refused while it is still open: a real refusal, and not "taken".
-  x = claiming({ ...req }, 'refused');
+  x = await claiming({ ...req }, 'refused');
   await x.press();
   assert.deepEqual([x.log, hers(x)], [['error'], [[], undefined, 0]]);
 });
@@ -541,20 +566,12 @@ test('"on my way": the client was told only when it is known; else that it is ma
 });
 
 test('her own booking of the urgent request she is approving is not another job at that hour', async () => {
-  const src = cut(read('app/profile.tsx'), 'const notTakenYet =', ';\n', 'not taken yet') + handler('app/profile.tsx', 'approveBooking');
-  const day = ymd(new Date(Date.now() + 2 * 86400000));
-  const approve = async (held) => {
-    const log = [];
-    const job = { bookingDate: day, startTime: '10:00', hours: 2, status: 'confirmed', cleanerId: 'p' };
-    await run(`${src}\n return approveBooking;`, {
-      uid: 'p', db: {}, doc: () => ({}), getDoc: async () => ({ data: () => ({}) }), within, SAVE_WAIT_MS: 25, slotIsPast: () => false,
-      myBookingsAround: async () => held.map((id) => ({ id, data: () => job })), bookingBusyWindow: () => ({ date: day, s: 600, e: 720 }), windowsOverlap: () => true, windowWithAskedHours: (w) => w,
-      occupiesCleanerTime: () => true, urgentBookingId: (r, u) => `${r}_${u}`, logError: () => {}, Alert: sayTo(log), t: { overlapConfirmMsg: 'busy', overlapCheckFailed: 'unread' }, claimAndConfirmUrgent: () => log.push('claimed'),
-    })({ id: 'urgent_r', urgentUnclaimed: true, urgentReq: { id: 'r' }, ...job });
-    return log;
-  };
-  assert.deepEqual(await approve(['r_p']), ['claimed']);
-  assert.deepEqual(await approve(['r_p', 'other']), ['busy']);
+  const day = ymd(new Date(Date.now() + 2 * 86400000)), job = { id: 'r_p', bookingDate: day, startTime: '10:00', hours: 2, status: 'confirmed', cleanerId: 'p' };
+  const { whyTaken, slotsWithJob } = await hoursLib(db_({}));
+  const { busySlots } = slotsWithJob({}, job);
+  // Saved, and its answer lost: her booking is there, and so are its hours on her document.
+  assert.equal(whyTaken(job, [job], busySlots, []), null);
+  assert.equal(whyTaken(job, [job, { ...job, id: 'other' }], busySlots, []), 'booked');
 });
 
 test('a cancelled cleaning posted again is on the board once, and is said to be, also when the answer never came', async () => {
