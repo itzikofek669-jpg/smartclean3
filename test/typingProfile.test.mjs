@@ -83,7 +83,7 @@ function screen(ctx, { threads = THREADS, blocked = false, block = {}, gone = fa
       useBitCards: (rows) => ({ rows, jobOf() {} }), useStickToEnd: () => ({}), useVoicePlayer: () => ({ playingId: null, play() {} }), useHoldToRecord: () => ({ recording: false }),
       useChatBlock: (who) => block[who] ?? 'none', useIsFocused: () => s.front, setActiveChat() {}, getActiveChat: () => null, onCloseChats: () => () => {}, toEnd() {},
       firstNameOf, chatLine, trNow, trLang: () => 'he', isRtlNow: () => true, notify: async () => {}, threadNames: () => ({}), logError() {}, notSavedText: () => '',
-      incomingBks: [], urgentTakenByOther: false, seriesBusy: [], availability: {}, availabilitySet: false, note: '', setNote() {}, handleConfirmBooking() {},
+      incomingBks: [], urgentTakenByOther: false, seriesBusy: [], availability: {}, availabilitySet: false, note: '', setNote() {}, approvingId: '', handleConfirmBooking() {},
       workingHoursVerdict: () => ({ verdict: 'ok' }), formatJobDate: (x) => x, settleWords: () => ({ hours: String }), roomsTagOf: () => '', notTakenYet: () => false, requestsItDeclines: () => [], isRecurring: () => false, addressText: String, cityOf: () => '',
     });
   }, { blocked });

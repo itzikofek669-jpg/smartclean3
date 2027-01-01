@@ -980,6 +980,8 @@ export default function ProfileScreen() {
   // As it is now, for what runs after a wait (openCleanerChat).
   const approvingRef = useRef(false);
   approvingRef.current = !!pendingConfirmBooking;
+  /** The booking whose "approve" is at work: the button says so at once. With no reception it looked dead for 15 seconds (1.1.2027). */
+  const [approvingId, setApprovingId] = useState('');
   const pendingChatInput = pendingDraft.to === pendingTo ? pendingDraft.text : '';
   const setPendingChatInput = (text: string) => setPendingDraft({ to: pendingTo, text });
   useUnsentText(pendingChatId, pendingChat.load, pendingChatInput, setPendingChatInput);
@@ -2557,11 +2559,14 @@ export default function ProfileScreen() {
   // One after the other: approved in a row on a slow line, two requests for one
   // hour both looked before either wrote (lib/crossing).
   const handleConfirmBooking = (b: any) => {
-    const approve = () => { void takeTurn(() => approveBooking(b)); };
+    const approve = async () => {
+      setApprovingId(b.id);
+      try { await takeTurn(() => approveBooking(b)); } finally { setApprovingId(''); }
+    };
     // The client has offered another hour: this button is the first one's (lib/declineAsk approveAsk, 31.12.2026).
     const ask = approveAsk(incomingBks.find((x: any) => x.id === b.id) ?? b, t, israelNow().getTime(), visitLabel);
-    if (!ask) { approve(); return; }
-    Alert.alert(ask.title, ask.text, [{ text: ask.keep, style: 'cancel' }, { text: ask.yes, onPress: approve }]);
+    if (!ask) { void approve(); return; }
+    Alert.alert(ask.title, ask.text, [{ text: ask.keep, style: 'cancel' }, { text: ask.yes, onPress: () => { void approve(); } }]);
   };
   const approveBooking = async (b: any) => {
     // ── מניעת חפיפה: אסור לאשר שתי הזמנות לאותו תאריך+שעה ──
@@ -4047,11 +4052,13 @@ export default function ProfileScreen() {
                   return (
                 <View style={{ flexDirection: 'row-reverse', gap: 10, paddingHorizontal: 12, paddingTop: 10, paddingBottom: keyboardOpen ? 8 : insets.bottom + 10, backgroundColor: C.white, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
                   {!blocked && <TouchableOpacity
-                    style={{ ...BTN, flex: 1, backgroundColor: C.greenText }}
+                    disabled={approvingId === pendingConfirmBooking?.id}
+                    accessibilityState={{ busy: approvingId === pendingConfirmBooking?.id, disabled: approvingId === pendingConfirmBooking?.id }}
+                    style={{ ...BTN, flex: 1, backgroundColor: C.greenText, opacity: approvingId === pendingConfirmBooking?.id ? 0.6 : 1 }}
                     onPress={() => handleConfirmBooking(pendingConfirmBooking)}
                   >
                     <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>
-                      {isRecurring(pendingConfirmBooking?.recurring) && !pendingConfirmBooking?.seriesId ? trNow('serApproveBtn') : notTakenYet(pendingConfirmBooking) ? trNow('claimJobBtn') : t.approveBookingBtn}
+                      {approvingId === pendingConfirmBooking?.id ? '…' : isRecurring(pendingConfirmBooking?.recurring) && !pendingConfirmBooking?.seriesId ? trNow('serApproveBtn') : notTakenYet(pendingConfirmBooking) ? trNow('claimJobBtn') : t.approveBookingBtn}
                     </T>
                     {/* What "approve" books: the day and hour the client ordered, whatever stands in the panel above. */}
                     <T style={{ fontSize: 12, fontWeight: '700', color: '#fff', textAlign: 'center' }}>

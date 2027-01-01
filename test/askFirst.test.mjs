@@ -81,7 +81,7 @@ const PRESSES = {
   // The full-screen window, also when it was opened from the home screen or from the diary: they send her to it.
   'the approval window': (b, env) => {
     const press = screenPart(cut(profile, 'const handleConfirmBooking = (b: any) => {', '\n  };\n', 'the press'), 'handleConfirmBooking', {
-      ...env, takeTurn: (f) => f(), approveBooking: () => env.done.push('approved'), incomingBks: env.live ?? [b], israelNow: () => new Date(nowMs),
+      ...env, setApprovingId() {}, takeTurn: (f) => f(), approveBooking: () => env.done.push('approved'), incomingBks: env.live ?? [b], israelNow: () => new Date(nowMs),
     });
     return () => press(b);
   },
@@ -110,6 +110,28 @@ test('…and by the offer as it stands: one that came while the window was open 
   const env = { done: [], said: [], t: he, approveAsk, visitLabel: when, Alert: { alert: (...a) => env.said.push(a) }, live: [offered()] };
   PRESSES['the approval window'](offered(null, { reschedule: null }), env)();
   assert.deepEqual([env.done, env.said.length], [[], 1]);
+});
+
+// 1.1.2027: with no reception the button looked dead for 15 seconds, and then came the error.
+test('"approve" says at once that it is at work, on the request it was pressed for alone, until the answer', async () => {
+  const at = [];
+  let end;
+  const press = screenPart(cut(profile, 'const handleConfirmBooking = (b: any) => {', '\n  };\n', 'the press'), 'handleConfirmBooking', {
+    t: he, approveAsk, visitLabel: when, israelNow: () => new Date(nowMs), incomingBks: [], setApprovingId: (x) => at.push(x), takeTurn: (f) => f(), approveBooking: () => new Promise((go) => { end = go; }),
+  });
+  press({ id: 'b1' });
+  assert.deepEqual(at, ['b1']);
+  end(); await null; await null; await null;
+  assert.deepEqual(at, ['b1', '']);
+  const src = cut(profile, '{!blocked && <TouchableOpacity\n                    disabled={approvingId', '</TouchableOpacity>}', 'the button');
+  const button = (approvingId) => screenPart(`const it = <>${src}</>;`, 'it', {
+    blocked: false, approvingId, pendingConfirmBooking: { id: 'b1', bookingDate: day(3), startTime: '09:00' }, TouchableOpacity: 'TouchableOpacity', T: 'T', BTN: {}, C: {}, t: he,
+    handleConfirmBooking() {}, isRecurring: () => false, notTakenYet: () => false, trNow: (k) => he[k], formatJobDate: (x) => x,
+  }).props.children;
+  const says = (id) => { const { disabled, accessibilityState, style } = button(id).props; return [wordsOf(button(id)).includes(he.approveBookingBtn), wordsOf(button(id)).includes('…'), disabled, accessibilityState.busy, style.opacity]; };
+  assert.deepEqual(says(''), [true, false, false, false, 1]);
+  assert.deepEqual(says('b1'), [false, true, true, true, 0.6]);
+  assert.deepEqual(says('b2'), [true, false, false, false, 1], 'another request, opened meanwhile');
 });
 
 test('nothing else in the app approves a booking: the home screen and the diary open that window', () => {
@@ -157,11 +179,11 @@ test('its details scroll and give way; the chat, "approve" and "turn down" are o
 
 test('a job nobody took yet, off the board or urgent: "take it?", what a yes does, and "close"; a request to her: approve or turn down', () => {
   const words = (b) => {
-    const env = { notTakenYet: screenPart(cut(profile, 'const notTakenYet =', ';\n', 'not taken yet'), 'notTakenYet', {}), pendingConfirmBooking: b, trNow: (k) => k, t: { closeBtn: 'close', rejectBtn: 'reject', approveBookingBtn: 'approve' }, isRecurring: () => false, C: {} };
+    const env = { notTakenYet: screenPart(cut(profile, 'const notTakenYet =', ';\n', 'not taken yet'), 'notTakenYet', {}), approvingId: '', pendingConfirmBooking: b, trNow: (k) => k, t: { closeBtn: 'close', rejectBtn: 'reject', approveBookingBtn: 'approve' }, isRecurring: () => false, C: {} };
     const part = (from, to) => screenPart(`const x = ${cut(WINDOW, from, to, from).slice(1, -1)};`, 'x', env);
     return [
       part("{trNow(notTakenYet(pendingConfirmBooking) ? 'takeJobTitle'", '}'),
-      part('{isRecurring(pendingConfirmBooking?.recurring) && !pendingConfirmBooking?.seriesId ? trNow(', '}'),
+      part("{approvingId === pendingConfirmBooking?.id ? '…' : isRecurring(pendingConfirmBooking?.recurring) && !pendingConfirmBooking?.seriesId ? trNow(", '}'),
       part('{notTakenYet(pendingConfirmBooking) ? t.closeBtn', '}'),
     ];
   };
