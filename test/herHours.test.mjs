@@ -5,6 +5,7 @@
 // test/rules.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,7 +43,8 @@ async function base(docs = {}, { meet = async () => {}, refuse = '' } = {}) {
       await meet(name, n);
       runs.push(`${name}${n}`);
       if ([...seen].some(([p, v]) => (S.get(p)?.v ?? 0) !== v)) continue;
-      for (const [p, d] of writes) S.set(p, { v: (S.get(p)?.v ?? 0) + 1, d: { ...S.get(p)?.d, ...d } });
+      // As Firestore: a write that changes nothing leaves the document's version as it was.
+      for (const [p, d] of writes) { const was = S.get(p), now = { ...was?.d, ...d }; S.set(p, { v: (was?.v ?? 0) + (isDeepStrictEqual(was?.d, now) ? 0 : 1), d: now }); }
       return out;
     }
     throw Object.assign(new Error('x'), { code: 'aborted' });
@@ -75,6 +77,15 @@ test('two approvals at once: the second is run again, refused as "she has work t
   assert.deepEqual(x.her().busySlots, [bookingActions.busySlotOf(won)], 'the one that was approved, and nothing of the other');
   assert.deepEqual(x.her().pendingSlots, [bookingActions.busySlotOf(lost)], 'whose hour still waits, as it did');
   assert.equal(x.runs.length, 2, 'two reached the write, and the one that lost was refused as it ran again');
+});
+
+test('two at once, where the first one\'s very hour still stood in her document: one of them alone', async () => {
+  // Of a cleaning just called off. Her approval changed nothing there, so the other was not looked at again (1.1.2027).
+  const a = job('a', '10:00'), b = job('b', '11:00');
+  const x = await base({ 'users/p': { busySlots: [bookingActions.busySlotOf(a)] }, ...rows(a, b) },
+    { meet: async (who, n) => { if (who === 'b' && n === 0) assert.equal(await x.approve(a), 'approved'); } });
+  assert.equal(await x.approve(b), 'booked');
+  assert.deepEqual([x.status('a'), x.status('b')], ['confirmed', 'pending']);
 });
 
 test('two at once at hours that do not meet: both are approved, and both hours are hers', async () => {

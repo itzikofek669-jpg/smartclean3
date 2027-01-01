@@ -632,8 +632,11 @@ service cloud.firestore {
       allow update: if isAdmin()
         // The hours she is taken go up alone, from every build, each time one of
         // her jobs changes; asked about first, so the rest of the budget is theirs.
+        // (`hoursAt`: the time of an approval's own write, so that it always changes
+        // something: lib/herHours, 1.1.2027.)
         || (signedIn() && uid() == userId
-            && (changed().hasOnly(['busySlots', 'pendingSlots']) ? slotsSane() : ownEditSane(changed())))
+            && (changed().hasOnly(['busySlots', 'pendingSlots', 'hoursAt'])
+              ? slotsSane() && request.resource.data.get('hoursAt', 0) is number : ownEditSane(changed())))
         || (signedIn() && uid() != userId && callerNotBlocked() && isValidRatingUpdate(userId));
 
       allow delete: if isAdmin();

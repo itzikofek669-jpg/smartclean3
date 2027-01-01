@@ -98,5 +98,7 @@ export async function takeHours(tx: Transaction, uid: string, job: Row & { id: s
   const why = whyTaken(job, rows, blocks);
   if (why) throw new HoursTakenError(why);
   const write = her && slotsWithJob(her, job);
-  return () => { if (write) tx.update(ref, write); };
+  // `hoursAt`: a write that changes nothing does not move the document's version, and where this very
+  // hour still stood there (a cleaning just called off) a second job of it went through (1.1.2027).
+  return () => { if (write) tx.update(ref, { ...write, hoursAt: Date.now() }); };
 }
