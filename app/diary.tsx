@@ -36,7 +36,7 @@ import { listWatch, type ListLoad } from '../lib/listLoad';
 import { ListNotLoaded } from '../lib/ListNotLoaded';
 import { sendOrSay } from '../lib/sendOrSay';
 import { useLanguage, useAppColors, T, type AppColors } from '../lib/LanguageContext';
-import { trNow, trLang } from '../lib/trNow';
+import { pinDirection, trNow, trLang } from '../lib/trNow';
 import { formatJobDate } from '../lib/jobUtils';
 import { useNow } from '../lib/useNow';
 import {
@@ -622,13 +622,22 @@ export default function DiaryScreen() {
                     // A block by its own line (21.12.2026), "חסום" when it has none.
                     const label = it.kind === 'private' ? (it.title || (tt.diaryBlockLabel ?? 'חסום')) : it.kind === 'free' ? (tt.diaryWeekFree ?? 'פנוי')
                       : it.status === 'pending' ? (tt.diaryToApprove ?? 'לאישור') : (it.title || t.clientWord);
+                    const text = { fontSize: 9, color: look.fg, fontWeight: '800', textAlign: 'right' } as const;
+                    // A name keeps its words whole, in its own direction: the rest of it beside the first or under it,
+                    // and one too long for the column loses its end. On two lines it broke in the middle (1.1.2027).
+                    const name = it.kind !== 'free' && it.status !== 'pending' && it.title ? it.title.split(/\s+/) : null;
+                    const ownWay = !!name && pinDirection(it.title) === it.title;
                     return (
                       <View key={it.kind + it.id} pointerEvents="none" style={{
                         position: 'absolute', top: top(s) + 1, height: Math.max(14, top(shown) - top(s) - 2),
                         right: `${(lane / n) * 100}%` as `${number}%`, width: `${100 / n}%` as `${number}%`, padding: 1,
                       }}>
                         <View style={{ flex: 1, borderRadius: 5, ...(cut ? { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 } : null), backgroundColor: look.bg, borderWidth: look.dashed ? 1 : 0, borderStyle: 'dashed', borderColor: '#A3A19A', paddingHorizontal: 2, overflow: 'hidden' }}>
-                          <T style={{ fontSize: 9, color: look.fg, fontWeight: '800', textAlign: 'right' }} numberOfLines={2}>{label}</T>
+                          {name ? (
+                            <View style={{ flexDirection: ownWay ? 'row-reverse' : 'row', justifyContent: ownWay ? 'flex-start' : 'flex-end', flexWrap: 'wrap', columnGap: 2 }}>
+                              {[name[0], name.slice(1).join(' ')].filter(Boolean).map((part, k) => <T key={k} style={{ ...text, maxWidth: '100%' }} numberOfLines={1}>{part}</T>)}
+                            </View>
+                          ) : <T style={text} numberOfLines={2}>{label}</T>}
                         </View>
                       </View>
                     );

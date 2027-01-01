@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cut } from './miniReact.mjs';
-import { screenPart } from './drawn.mjs';
+import { elements, screenPart, wordsOf } from './drawn.mjs';
+import { pinDirection, setTrLang } from '../.tsbuild/trNow.mjs';
 import { blocksAhead, diaryVisits, diaryBusySlots, diaryAgenda, diaryEntryProblem, addDays, prunedSkip, DIARY_DAYS_PUBLISHED, DIARY_BLOCK_NAME,
   minutesOfTime, timeOfMinutes, weekdayOf, weekStartOf, monthSpanOf, monthGridOf, diaryLanes, diaryGaps, diaryCoveredMinutes, diaryBlocksFromRows, rowsFollowingDate,
   DIARY_NOTE_MAX, diaryNote, diarySpan } from '../.tsbuild/workDiary.mjs';
@@ -324,6 +325,30 @@ test('the diary\'s form: a line in every block, in every language, hers alone', 
   assert.match(screen, /it\.kind === 'private' \? \(it\.title \|\| \(tt\.diaryPrivateTitle \?\? 'עבודה פרטית'\)\)/);
   // Never into a log: logError is given the error alone.
   for (const m of screen.matchAll(/logError\(([^)]*)\)/g)) assert.ok(!/note/i.test(m[1]), m[0]);
+});
+
+// 1.1.2027: on two lines a name broke in the middle of a word, in a column of 37 points.
+test('the week: a name keeps its words whole, the first and the rest of it, each on a line that ends in "…" when it has no room; other words wrap as they did', () => {
+  const screen = readFileSync(new URL('../app/diary.tsx', import.meta.url), 'utf8');
+  const lines = cut(screen, 'const text = { fontSize: 9,', 'const ownWay = !!name && pinDirection(it.title) === it.title;\n', 'how a name is taken apart');
+  const jsx = cut(screen, '{name ? (\n', 'numberOfLines={2}>{label}</T>}', 'what the column shows');
+  const shown = (it, label) => {
+    const all = [...elements(screenPart(`${lines}\nconst x = <>${jsx}</>;`, 'x', { it, label, look: { fg: 'ink' }, pinDirection, T: 'T', View: 'View' }))];
+    const row = all.find((e) => e.type === 'View')?.props.style;
+    return { texts: all.filter((e) => e.type === 'T').map((e) => [wordsOf(e), e.props.numberOfLines]), row: row && [row.flexDirection, row.justifyContent, row.flexWrap] };
+  };
+  const own = ['row-reverse', 'flex-start', 'wrap'], other = ['row', 'flex-end', 'wrap'];
+  setTrLang('he');
+  assert.deepEqual(shown({ kind: 'app', status: 'confirmed', title: 'אלכסנדרה בן דוד' }), { texts: [['אלכסנדרה', 1], ['בן דוד', 1]], row: own });
+  assert.deepEqual(shown({ kind: 'app', status: 'done', title: 'Konstantinos' }), { texts: [['Konstantinos', 1]], row: other });
+  assert.deepEqual(shown({ kind: 'private', title: 'משפחת כהן' }), { texts: [['משפחת', 1], ['כהן', 1]], row: own });
+  setTrLang('ru');
+  assert.deepEqual(shown({ kind: 'app', status: 'confirmed', title: 'Иван Петров' }).row, own, 'the whole page is turned round there');
+  assert.deepEqual(shown({ kind: 'app', status: 'confirmed', title: 'שרה לוי' }).row, other);
+  setTrLang('he');
+  for (const [it, label] of [[{ kind: 'app', status: 'pending', title: 'שרה לוי' }, 'לאישור'], [{ kind: 'free', title: '' }, 'פנוי'], [{ kind: 'private', title: '' }, 'חסום']]) {
+    assert.deepEqual(shown(it, label), { texts: [[label, 2]], row: undefined });
+  }
 });
 
 test('a job past midnight: its bar stops at the grid\'s last hour, and its time says the next day', () => {
