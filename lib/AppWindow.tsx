@@ -6,6 +6,7 @@ import {
 import { useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
 import { modalTop } from './modalTop';
 import { useOwnWindow, WINDOW_BAR } from './ownWindow';
+import { tellWindow } from './realWindow';
 import { MID, windowColumn } from './wide';
 
 /** What a KeyboardAvoidingView cannot know by itself: how far down the screen its window starts. */
@@ -45,8 +46,10 @@ export function AppWindow({ visible, onRequestClose, onShow, color, kind = 'shee
   const own = useOwnWindow();
   const [open, setOpen] = useState(visible);
   const [whole, setWhole] = useState(width >= MID || own);
+  const [up, setUp] = useState(false);
   if (visible !== open) {
     setOpen(visible);
+    setUp(false);
     if (visible) setWhole(width >= MID || own);
   }
   const ios = Platform.OS === 'ios';
@@ -66,8 +69,11 @@ export function AppWindow({ visible, onRequestClose, onShow, color, kind = 'shee
       presentationStyle={sheet && !whole ? 'pageSheet' : 'fullScreen'}
       backdropColor={whole ? color : undefined}
       onRequestClose={onRequestClose}
-      onShow={onShow}
+      onShow={() => { setUp(true); onShow?.(); }}
     >
+      {/* The size of the window, which the root under it no longer hears (lib/realWindow). Only when it
+          stands: before that iOS lays it out at the size of the screen and not of the window. */}
+      {ios && whole && up && <View collapsable={false} pointerEvents="none" onLayout={tellWindow} style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 }} />}
       <WindowKb.Provider value={ios && sheet && !whole ? insets.top : 0}>
         <Frame style={style} {...(edges && { edges })}>
           {/* The room of the window buttons, on a view of its own: a SafeAreaView has no padding but the system's. */}
