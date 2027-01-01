@@ -13,6 +13,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
+import { LINK_AGAIN_MS, findPublic } from './linkAsk';
 import { logError } from './logError';
 import {
   publicBase, parseProviders, parseFree, freeQuery, makeFreeCache, getPublicJson, freeView,
@@ -51,6 +52,17 @@ function load(): Promise<AppCleaner[]> {
     .finally(() => { inflight = null; });
   return inflight;
 }
+
+/**
+ * The provider of a personal link, for a visitor (1.1.2027, lib/linkAsk findPublic): from the
+ * same list. With her id the server looks for her past its own copy; an older one, which does
+ * not know the word, answers with the list as it has it.
+ */
+export const linkedPublic = (id: string, still: () => boolean): Promise<AppCleaner | null> => findPublic(
+  id, () => (kept ? Promise.resolve(kept.cleaners) : load()),
+  () => getJson(`/public/providers?with=${id}`).then((body) => parseProviders(body).cleaners),
+  still, () => new Promise((go) => { setTimeout(go, LINK_AGAIN_MS); }),
+);
 
 /**
  * The providers a visitor sees — read once per run, and again when the app or

@@ -43,7 +43,7 @@ import { RebookOffer } from '../lib/RebookOffer';
 import { NoteToast } from '../lib/NoteToast';
 import { visitorHeaderText } from '../lib/visitorHeader';
 import { toFront } from '../lib/authRoute';
-import { usePublicProviders, usePublicFree } from '../lib/publicProviders';
+import { linkedPublic, usePublicProviders, usePublicFree } from '../lib/publicProviders';
 import { visitorMapStep } from '../lib/publicData';
 import { saveIntent, clearIntent, takeIntent, hasIntent, resumeGate, resumeAction, type IntentKind, type IntentWhen, type GuestIntent } from '../lib/guestIntent';
 import { withBookingDetails, migrateOpenJobDetails, healJobTown, fetchBookingDetails, readBookingDetails, storedDetails, urgentDetailsRef, DETAIL_KEYS } from '../lib/bookingDetails';
@@ -230,6 +230,7 @@ import { changedInEdit, formPrice, formServices, houseAt, houseSaidIn, priceChip
 import { useOrderAddresses, type OrderAddresses } from '../lib/useOrderAddresses';
 import { useShown } from '../lib/useShown';
 import { useLeaveAsk } from '../lib/leaveAsk';
+import LinkOpening, { readLinked, useLinkAsk } from '../lib/LinkOpening';
 import UsualPriceLine from '../lib/UsualPriceLine';
 import { awaitingState, payWaysOf, payWordKey } from '../lib/payWays';
 import { TEXT } from '../lib/textColors';
@@ -1371,7 +1372,7 @@ function CleanerTraitsSection({ cleaner, s, t }: any) {
 // bio or gallery are read or shown, one line says they come after signing in,
 // and "הזמן" and chat ask for an account over the profile, which stays open
 // (`askNode`, drawn inside this Modal: iOS shows no second Modal over a pageSheet).
-function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShowReviews, atChosenTime = false, visitor = false, askNode = null, onAskBack }: any) {
+export function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShowReviews, atChosenTime = false, visitor = false, viewOnly = false, onHere, askNode = null, onAskBack }: any) {
   'use no memo'; // texts follow a language switch — test/langCache.test.mjs
   const { t, isRTL } = useLanguage();
   const C = useAppColors();
@@ -1398,12 +1399,13 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
     setPhotoAt(null);
     const uid = cleaner?.uid || cleaner?.id;
     if (!visible || !uid || visitor) { setGallery([]); return; }
+    if (cleaner.opening) return; // a personal link: once she is read
     let alive = true;
     fetchPortfolio(String(uid), cleaner?.portfolio).then(list => {
       if (alive) setGallery(list);
     });
     return () => { alive = false; };
-  }, [visible, cleaner?.uid, cleaner?.id, visitor]);
+  }, [visible, cleaner?.uid, cleaner?.id, visitor, cleaner?.opening]);
   // כשנפתח מלחיצה על ביקורת בכרטיס — לגלול אל חלק הביקורות
   React.useEffect(() => {
     // Again once the reviews are in: until then the page may be too short to
@@ -1418,6 +1420,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
   React.useEffect(() => { movedByHand.current = false; }, [visible, cleaner?.id]);
   React.useEffect(() => {
     if (!visible || !cleaner?.id || visitor) { setLoadedReviews([]); return; }
+    if (cleaner.opening) return;
     let alive = true;
     setReviewsState('loading');
     (async () => {
@@ -1432,10 +1435,24 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
       } catch (_) { if (alive) { setLoadedReviews([]); setReviewsState('failed'); } }
     })();
     return () => { alive = false; };
-  }, [visible, cleaner?.id, visitor, reviewsTry]);
+  }, [visible, cleaner?.id, visitor, reviewsTry, cleaner?.opening]);
   if (!cleaner) return null;
   const reviewsToShow = loadedReviews.length > 0 ? loadedReviews : (cleaner.reviewsList || []);
   const noReviews = !(Number(cleaner.reviews) > 0);
+  const head = (
+    <View style={s.profileHeader}>
+      <HeaderButton label={trNow('wordBack')} accessibilityLabel={trNow('a11yBack')} onPress={onClose} />
+      <T style={s.profileHeaderTitle} numberOfLines={2}>{t.cleanerProfileTitle}</T>
+      <View style={{ width: 72 }} />
+    </View>
+  );
+  // By her personal link, and not read yet (1.1.2027): the same window, so that hers takes its place in it.
+  if (cleaner.opening) return (
+    <AppWindow visible={visible} onRequestClose={onClose} color={C.bluePale}>
+      {head}
+      <LinkOpening id={cleaner.id} find={visitor ? linkedPublic : linkedCleaner} onHere={onHere} onClose={onClose} />
+    </AppWindow>
+  );
   return (
     <AppWindow
       visible={visible} onRequestClose={askNode ? onAskBack : onClose} color={C.bluePale}
@@ -1467,11 +1484,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
         </Modal>
       </>}
     >
-        <View style={s.profileHeader}>
-          <HeaderButton label={trNow('wordBack')} accessibilityLabel={trNow('a11yBack')} onPress={onClose} />
-          <T style={s.profileHeaderTitle} numberOfLines={2}>{t.cleanerProfileTitle}</T>
-          <View style={{ width: 72 }} />
-        </View>
+        {head}
         <ScrollView ref={scrollRef} onScrollBeginDrag={() => { movedByHand.current = true; }} contentContainerStyle={{ paddingBottom: insets.bottom + 100 }}>
           <View style={s.profileHero}>
             <View style={s.profileAvatar}>
@@ -1704,7 +1717,9 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
         </ScrollView>
         {/* על אנדרואיד עם ניווט 3 כפתורים insets.bottom הוא 0, אז +6 בלבד הצמיד
             את הכפתורים לסרגל המערכת. Math.max מבטיח מרווח נשימה בכל מכשיר. */}
-        <View style={[s.profileFooter, { paddingBottom: Math.max(insets.bottom, 12) + 10 }]}>
+        {/* A provider and the management come here by a personal link, to look (1.1.2027):
+            an order and a chat are a client's. */}
+        {!viewOnly && <View style={[s.profileFooter, { paddingBottom: Math.max(insets.bottom, 12) + 10 }]}>
           {/* A visitor's ask opens over the profile, which stays (the website's). */}
           <TouchableOpacity style={s.footerChat} onPress={() => { if (!visitor) onClose(); onChat(cleaner); }}>
             <T style={s.footerChatText}>{t.chatBtn}</T>
@@ -1723,7 +1738,7 @@ function CleanerProfile({ cleaner, visible, onClose, onBook, onChat, initialShow
               // form starts at her first free hour (Ofek, 17.12.2026).
               : cleaner.busyNow ? ((t as any).bookLaterBtn ?? 'הזמנה למועד אחר') : t.notAvailBtn}</T>
           </TouchableOpacity>
-        </View>
+        </View>}
     </AppWindow>
   );
 }
@@ -5377,6 +5392,115 @@ function useWindowQueue(
   return { shown, onShow };
 }
 
+/** A provider's document as her card and her profile have it: the list's, and the one a personal link names. */
+function toCleaner(d: { id: string; data(): any }) {
+  // Every field at the type the screens expect (lib/docShape): a profile with a
+  // map for a workAreas list threw here on every client's phone (20.12.2026).
+  const data: any = shapeCleaner(d.data());
+  const coords = getCoordsForCleaner(data);
+  return {
+    id: d.id,
+    name:       data.name        || trNow('cleanerLabel'),
+    // What a booking and a thread keep for her: with no name, the Hebrew word every
+    // reader takes for none (lib/docShape), never the label of this screen's language.
+    storedName: data.name        || 'נותן שירות',
+    initials:   (data.name || trNow('cleanerLabel')).split(' ').map((w: string) => w[0]).join('').slice(0, 2),
+    city:       data.city        || '',
+    // כמו באתר: השדה region אם קיים, אחרת אזור אמיתי מתוך workAreas.
+    // קודם נלקח האיבר הראשון של workAreas ואם הוא היה שם עיר הוא הפך
+    // ל"אזור", ואם המערך היה ריק נקבע 'center' — כלומר אותה מנקה קיבלה
+    // אזור אחד באפליקציה ו-undefined באתר.
+    region:     data.region
+                || (data.workAreas || []).find((w: string) => w === 'north' || w === 'center' || w === 'south')
+                || 'center',
+    workAreas:  data.workAreas   || [],
+    types:      data.types       || [],
+    price:      data.price       || 0,
+    // מה שנותן השירות גובה לכל סוג ניקיון — בלעדיו טופס ההזמנה ופרופיל נותן
+    // השירות הציגו את המחיר הכללי לכל סוג, אף שהאתר גבה לפי הסוג.
+    servicePricing: data.servicePricing && typeof data.servicePricing === 'object'
+      ? Object.fromEntries(Object.entries(data.servicePricing as Record<string, unknown>)
+          .map(([k, v]) => [k, Number(v)] as const)
+          .filter(([, v]) => Number.isFinite(v) && v > 0))
+      : undefined,
+    rating:     data.rating      || 0,
+    // כל האיותים. האפליקציה כותבת reviewCount, הקוד הישן של האתר כתב
+    // reviewsCount, ושניהם כותבים היום את כולם — אבל מנקה שדורגה לפני כן
+    // הציגה N באתר ו-0 כאן.
+    reviews:    data.reviewCount ?? data.reviewsCount ?? data.reviews ?? 0,
+    // Her level, as the notify server wrote it (lib/retention cleanerLevel).
+    level:      data.level,
+    // Shared with the website through lib/displayOrder, because the two
+    // used to compute this differently and showed the same cleaner as
+    // available on one and busy on the other.
+    available:  isAvailableNow(data),
+    // The raw switch and the accepted work, for the dot beside the photo,
+    // which is worked out again every minute (isOnShiftNow) — `available`
+    // is fixed when the list loads.
+    availableFlag: data.available,
+    busySlots:     Array.isArray(data.busySlots) ? data.busySlots : [],
+    // Her "התפנה לי מקום" windows, and her pending hours, which can take one (lib/freeSlots).
+    pendingSlots:  Array.isArray(data.pendingSlots) ? data.pendingSlots : [],
+    freeSlots:     Array.isArray(data.freeSlots) ? data.freeSlots : [],
+    // The ways there are today: "card", from an old sign-up, was shown to clients
+    // and chosen for them. None at all is cash, as in the payment itself.
+    payment:    payWaysOf(data.payment, null),
+    lat:        coords.lat,
+    lng:        coords.lng,
+    bio:        data.bio         || '',
+    portfolio:        data.portfolio         || [],
+    // Per-day availability the profile screen writes. The service-details
+    // card derives the working days from it — see workDaysFromAvailability.
+    availability:     data.availability      || {},
+    // She set her days herself: a week with none on means not bookable.
+    availabilitySet:  data.availabilitySet === true,
+    // The rest of what the service-details card reads. These were simply
+    // missing from this mapping, so the mobility, range and languages
+    // rows had nothing to render and silently dropped out -- while the
+    // web, which does carry them, showed all four. Mirrors the web's
+    // useCleaners field for field.
+    cleanerAddress:   data.cleanerAddress     || '',
+    // Absent means mobile: every cleaner predating the flag travelled to
+    // the client, so defaulting to false would mark them all stationary.
+    isMobile:         data.isMobile !== false,
+    // 0 מול undefined: האתר משאיר undefined כשאין ערך, וכאן 0 נראה כמו
+    // "לא נוסעת לשום מקום". אותה משמעות בשני המוצרים עכשיו.
+    maxDistance:      Number(data.maxDistance) > 0 ? Number(data.maxDistance) : undefined,
+    // דרך normalizeLanguages, כמו באתר: מסמך ישן ששמר 'עברית' במקום קוד
+    // הציג שפות באפליקציה ואף אחת באתר.
+    languages:        normalizeLanguages(data.languages),
+    identityVerified: data.identityVerified === true,
+    // Legacy documents only; current ones keep the photo in `userPhotos`
+    // and are drawn through useAvatar, which `hasPhoto` lets it skip.
+    photoB64:      resolvePhoto(data) || null,
+    hasPhoto:      data.hasPhoto,
+    bringSupplies: data.bringSupplies !== undefined ? data.bringSupplies : null,
+    reviewsList:   [],
+    isReal:        true,
+    uid:           d.id,
+  };
+}
+/** …and what of it follows the clock: free now, in the middle of a job, in her hours. */
+function liveCleaner(c: any, at: Date) {
+  const wall = israelNow(at);   // her hours are Israel's
+  // Demo cards carry only `available`; a real cleaner's raw switch is `availableFlag`.
+  const raw = 'availableFlag' in c ? c.availableFlag : c.available;
+  const available = isAvailableNow({ available: raw, busySlots: c.busySlots }, at);
+  // busyNow: switched on, but in the middle of a job right now — the button
+  // says "busy right now" rather than "unavailable".
+  return {
+    ...c, available, busyNow: raw !== false && !available,
+    busyUntil: raw !== false && !available ? busyUntilNow({ busySlots: c.busySlots }, at) : null,
+    onShift: isOnShiftNow(available, c.availability, c.availabilitySet === true, wall),
+    // Still on offer: not taken, not over — on the same minute clock (lib/freeSlots).
+    // Not while she has switched herself off: the card's own book button is
+    // off then too (review 21.11.2026).
+    freeActive: raw === false ? [] : activeFreeSlots(c.freeSlots, c.busySlots, c.pendingSlots, wall),
+  };
+}
+/** The provider of a personal link, read by her id (lib/LinkOpening): as the list would have her now. */
+const linkedCleaner = (id: string) => readLinked(id).then(d => d && liveCleaner(toCleaner(d), new Date()));
+
 // ─── The visitor's home (Ofek, 22.12.2026: the app as the website) ──────────
 // Someone signed out sees the client home: the map, the "when" card and the
 // real providers (lib/publicProviders — public fields only). An account is
@@ -6358,6 +6482,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     if (!auth.currentUser) clearIntent();
     pubRef.current.refreshIfStale();
   }, [visitor]));
+  // A provider's personal link (lib/personalLink, 1.1.2027): her profile opens in its turn
+  // among the windows (below the queue), and who she is is read in it (lib/LinkOpening).
+  const [link, linkDone] = useLinkAsk((visitor || myRole !== null) && !screenCovered && !blocked);
   const hhOf = (h: number) => `${String(Math.floor(h)).padStart(2, '0')}:${h % 1 ? '30' : '00'}`;
   // "מחר", "היום", or "ביום ה׳ 24/12" — for a sentence.
   const whenDayPhrase = (ymd: string) => {
@@ -7747,26 +7874,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // demo cards — their ratings are invented.
     if (visitor) return pub.cleaners;
     const at = new Date(nowMs);
-    const wall = israelNow(at);   // her hours are Israel's
     return [
       ...realCleaners.filter(r => !blockedPeople.has(r.id) && !CLEANERS.some(c => c.id === r.id)),
       ...getBots(),
-    ].map(c => {
-      // Demo cards carry only `available`; a real cleaner's raw switch is `availableFlag`.
-      const raw = 'availableFlag' in c ? c.availableFlag : c.available;
-      const available = isAvailableNow({ available: raw, busySlots: c.busySlots }, at);
-      // busyNow: switched on, but in the middle of a job right now — the button
-      // says "busy right now" rather than "unavailable".
-      return {
-        ...c, available, busyNow: raw !== false && !available,
-        busyUntil: raw !== false && !available ? busyUntilNow({ busySlots: c.busySlots }, at) : null,
-        onShift: isOnShiftNow(available, c.availability, c.availabilitySet === true, wall),
-        // Still on offer: not taken, not over — on the same minute clock (lib/freeSlots).
-        // Not while she has switched herself off: the card's own book button is
-        // off then too (review 21.11.2026).
-        freeActive: raw === false ? [] : activeFreeSlots(c.freeSlots, c.busySlots, c.pendingSlots, wall),
-      };
-    });
+    ].map(c => liveCleaner(c, at));
     // demoOn: the demo list switches on/off with the flag, as it did before.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [realCleaners, nowMs, demoOn, visitor, pub.cleaners, blockedPeople]);
@@ -8939,6 +9050,27 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     return () => clearTimeout(tm);
   }, [shownWindow, nextSheet, otherSheetUp, homeFocused, screenCovered, windowShown]);
 
+  // …and a personal link's: what holds nothing typed makes room, a form is kept, and her
+  // profile opens once it is closed. An order kept from before the sign-in goes first (a beat,
+  // for the one that is only now being read). Nothing more opens where she is the one on the
+  // screen already, or the one that order is for (1.1.2027).
+  useEffect(() => {
+    if (!link) return;
+    cameForElse.current = true; rateAskSeen.current = true; // here for this: the first run's help and the rating wait for the next visit
+    const tm = setTimeout(() => {
+      if ([resume?.cleanerId, profile?.id, booking?.id].includes(link.id)) { linkDone(); return; }
+      if (resume || nextSheet || (resumeVisit.current && !resumeRead.current)) return;
+      if (otherSheetUp) {
+        setProfile(null); setDrawer(false); setFilterVisible(false); setA11yOpen(false); setFreeSheetOpen(false);
+        setQuickRebookOpen(false); setWhenCalOpen(false); setEnlargedPhoto(null); setGuestAsk(null);
+        return;
+      }
+      linkDone();
+      openInTurn(() => { setProfileReviews(false); setProfile({ id: link.id, opening: true }); });
+    }, 60);
+    return () => clearTimeout(tm);
+  }, [link, linkDone, resume, nextSheet, otherSheetUp, profile, booking, cleanersLoaded]);
+
   // ── The rating window (lib/RateWindow, 23.12.2026) ────────────────────────
   const closeRating = () => { setPendingReviewBooking(null); setShowMandatoryReview(false); setRateAsked(false); };
   const openRating = (b: any) => { setPendingReviewBooking(b); setRateAsked(true); setShowMandatoryReview(false); };
@@ -9378,93 +9510,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // אינו יכול להתחבר, ולכן הצגתו הייתה מציעה ללקוחות מנקה שלעולם לא יענה.
       // לכל מסמך ישן אין את השדה הזה, והוא ממשיך להופיע.
       // וגם לא מי שהמנהל חסם (blocked) — היא הופיעה ואפשר היה להזמין אותה (סקירה 20.12.2026).
-      const list = snap.docs.filter(d => d.data().emailVerified !== false && d.data().blocked !== true).map(d => {
-        // Every field at the type the screens expect (lib/docShape): a profile with a
-        // map for a workAreas list threw here on every client's phone (20.12.2026).
-        const data: any = shapeCleaner(d.data());
-        const coords = getCoordsForCleaner(data);
-        return {
-          id: d.id,
-          name:       data.name        || trNow('cleanerLabel'),
-          // What a booking and a thread keep for her: with no name, the Hebrew word every
-          // reader takes for none (lib/docShape), never the label of this screen's language.
-          storedName: data.name        || 'נותן שירות',
-          initials:   (data.name || trNow('cleanerLabel')).split(' ').map((w: string) => w[0]).join('').slice(0, 2),
-          city:       data.city        || '',
-          // כמו באתר: השדה region אם קיים, אחרת אזור אמיתי מתוך workAreas.
-          // קודם נלקח האיבר הראשון של workAreas ואם הוא היה שם עיר הוא הפך
-          // ל"אזור", ואם המערך היה ריק נקבע 'center' — כלומר אותה מנקה קיבלה
-          // אזור אחד באפליקציה ו-undefined באתר.
-          region:     data.region
-                      || (data.workAreas || []).find((w: string) => w === 'north' || w === 'center' || w === 'south')
-                      || 'center',
-          workAreas:  data.workAreas   || [],
-          types:      data.types       || [],
-          price:      data.price       || 0,
-          // מה שנותן השירות גובה לכל סוג ניקיון — בלעדיו טופס ההזמנה ופרופיל נותן
-          // השירות הציגו את המחיר הכללי לכל סוג, אף שהאתר גבה לפי הסוג.
-          servicePricing: data.servicePricing && typeof data.servicePricing === 'object'
-            ? Object.fromEntries(Object.entries(data.servicePricing as Record<string, unknown>)
-                .map(([k, v]) => [k, Number(v)] as const)
-                .filter(([, v]) => Number.isFinite(v) && v > 0))
-            : undefined,
-          rating:     data.rating      || 0,
-          // כל האיותים. האפליקציה כותבת reviewCount, הקוד הישן של האתר כתב
-          // reviewsCount, ושניהם כותבים היום את כולם — אבל מנקה שדורגה לפני כן
-          // הציגה N באתר ו-0 כאן.
-          reviews:    data.reviewCount ?? data.reviewsCount ?? data.reviews ?? 0,
-          // Her level, as the notify server wrote it (lib/retention cleanerLevel).
-          level:      data.level,
-          // Shared with the website through lib/displayOrder, because the two
-          // used to compute this differently and showed the same cleaner as
-          // available on one and busy on the other.
-          available:  isAvailableNow(data),
-          // The raw switch and the accepted work, for the dot beside the photo,
-          // which is worked out again every minute (isOnShiftNow) — `available`
-          // is fixed when the list loads.
-          availableFlag: data.available,
-          busySlots:     Array.isArray(data.busySlots) ? data.busySlots : [],
-          // Her "התפנה לי מקום" windows, and her pending hours, which can take one (lib/freeSlots).
-          pendingSlots:  Array.isArray(data.pendingSlots) ? data.pendingSlots : [],
-          freeSlots:     Array.isArray(data.freeSlots) ? data.freeSlots : [],
-          // The ways there are today: "card", from an old sign-up, was shown to clients
-          // and chosen for them. None at all is cash, as in the payment itself.
-          payment:    payWaysOf(data.payment, null),
-          lat:        coords.lat,
-          lng:        coords.lng,
-          bio:        data.bio         || '',
-          portfolio:        data.portfolio         || [],
-          // Per-day availability the profile screen writes. The service-details
-          // card derives the working days from it — see workDaysFromAvailability.
-          availability:     data.availability      || {},
-          // She set her days herself: a week with none on means not bookable.
-          availabilitySet:  data.availabilitySet === true,
-          // The rest of what the service-details card reads. These were simply
-          // missing from this mapping, so the mobility, range and languages
-          // rows had nothing to render and silently dropped out -- while the
-          // web, which does carry them, showed all four. Mirrors the web's
-          // useCleaners field for field.
-          cleanerAddress:   data.cleanerAddress     || '',
-          // Absent means mobile: every cleaner predating the flag travelled to
-          // the client, so defaulting to false would mark them all stationary.
-          isMobile:         data.isMobile !== false,
-          // 0 מול undefined: האתר משאיר undefined כשאין ערך, וכאן 0 נראה כמו
-          // "לא נוסעת לשום מקום". אותה משמעות בשני המוצרים עכשיו.
-          maxDistance:      Number(data.maxDistance) > 0 ? Number(data.maxDistance) : undefined,
-          // דרך normalizeLanguages, כמו באתר: מסמך ישן ששמר 'עברית' במקום קוד
-          // הציג שפות באפליקציה ואף אחת באתר.
-          languages:        normalizeLanguages(data.languages),
-          identityVerified: data.identityVerified === true,
-          // Legacy documents only; current ones keep the photo in `userPhotos`
-          // and are drawn through useAvatar, which `hasPhoto` lets it skip.
-          photoB64:      resolvePhoto(data) || null,
-          hasPhoto:      data.hasPhoto,
-          bringSupplies: data.bringSupplies !== undefined ? data.bringSupplies : null,
-          reviewsList:   [],
-          isReal:        true,
-          uid:           d.id,
-        };
-      });
+      const list = snap.docs.filter(d => d.data().emailVerified !== false && d.data().blocked !== true).map(toCleaner);
       // סדר בסיס יציב בלבד. סדר התצוגה בפועל נקבע בסוף צינור הסינון דרך
       // compareCleaners (lib/displayOrder).
       list.sort((a, b) => String(a.name).localeCompare(String(b.name)));
@@ -10710,6 +10756,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         onChat={visitor ? visitorChat : openChat}
         initialShowReviews={profileReviews}
         visitor={visitor}
+        viewOnly={myRole === 'cleaner'}
+        onHere={(her: any) => setProfile((now: any) => (now?.opening && now.id === her.id ? her : now))}
         // The visitor's ask over the profile, inside its Modal (iOS shows no
         // second Modal over a pageSheet); Android back closes the ask first.
         askNode={visitor && guestAsk && profile ? guestAskWindow : null}

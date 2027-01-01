@@ -8,6 +8,7 @@ import {
   ScrollView, BackHandler, Keyboard, Platform, Clipboard,
 } from 'react-native';
 import TextInput from '../lib/DirTextInput';
+import { useUnsaved } from '../lib/unsaved';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { TAB_BAR_CONTENT_HEIGHT } from '../lib/BottomTabBar';
@@ -155,6 +156,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
   const text                          = draft.to === shownId ? draft.text : '';
   const setText                       = (typed: string) => setDraft({ to: shownId, text: typed });
   useUnsentText(visible ? chatId : '', load, text, setText);
+  useUnsaved(() => !!visible && !!text.trim());
   // "Marked as paid", from the Bit card (lib/NoteToast).
   const [note, setNote] = useState('');
   const [selectedMsgs, setSelectedMsgs] = useState<Set<string>>(new Set());

@@ -30,6 +30,7 @@ import {
 import { db, auth } from '../lib/firebase';
 import HeaderButton from '../lib/HeaderButton';
 import TextInput from '../lib/DirTextInput';
+import { useUnsaved } from '../lib/unsaved';
 import { logError } from '../lib/logError';
 import { listWatch, type ListLoad } from '../lib/listLoad';
 import { ListNotLoaded } from '../lib/ListNotLoaded';
@@ -144,6 +145,7 @@ export default function DiaryScreen() {
   // Her own document: the free windows she published come from it.
   const [meIn, setMeIn] = useState(false);
   const [form, setForm] = useState<Form | null>(null);
+  useUnsaved(() => !!form); // a personal link from outside asks before it takes the form away (app/n)
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [view, setView] = useState<CalView>('day');

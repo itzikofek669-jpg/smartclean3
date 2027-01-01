@@ -39,7 +39,7 @@ import VersionGate from '../lib/VersionGate';
 import { trNow } from '../lib/trNow';
 import { translateAccount } from '../lib/translateConsent';
 import { setupNotificationChannels, ensureNotificationChannels } from '../lib/notifChannels';
-import { authRedirect } from '../lib/authRoute';
+import { authRedirect, isAdminEmail } from '../lib/authRoute';
 import { signUpHeld, useSignUpHeld } from '../lib/signUpHold';
 import { clearIntent, keepIntentsOn, recallIntent } from '../lib/guestIntent';
 import { askRate } from '../lib/rateAsk';
@@ -435,10 +435,7 @@ export default function RootLayout() {
     // as on the website), and the sign-in form is '/login' — lib/authRoute.
     // Signed out from a gate's "back to sign-in": '/login' (setSignedOutTo).
     const seg0 = segments[0] as string | undefined;
-    // חייב להיות זהה ל-isAdmin() ב-firestore.rules ולרשימות בווב ובפונקציות.
-    const ADMIN_EMAILS = ['cleantouchapp@gmail.com', 'itzikofek669@gmail.com'];
-    const isAdmin = !!authUser?.email && ADMIN_EMAILS.includes(authUser.email.toLowerCase());
-    const to = authRedirect(seg0, !!authUser, isAdmin);
+    const to = authRedirect(seg0, !!authUser, isAdminEmail(authUser?.email));
     if (!to) return;
     // Nothing left under the next screen: signed in from a pushed /login, the
     // visitor's HomeScreen (map, timers) stayed mounted under /home, and an iOS
@@ -929,7 +926,7 @@ export default function RootLayout() {
             <ErrorBoundary context="root">
               <WindowInsets>
               <Column>
-                <Stack screenOptions={{ headerShown: false }} />
+                <Stack screenOptions={stackLook} />
               </Column>
               </WindowInsets>
               {/* אחרי ה-Stack ומעליו: מנקה בלי הרשאת מיקום מקבל נעילה על כל
@@ -973,6 +970,9 @@ function WindowInsets({ children }: { children: React.ReactNode }) {
   const all = useMemo(() => (bar ? { ...insets, top: insets.top + bar } : insets), [insets, bar]);
   return <SafeAreaInsetsContext.Provider value={all}>{children}</SafeAreaInsetsContext.Provider>;
 }
+
+/** Every screen without a header; a personal link's route (app/n) hands over and goes, and does not slide in to slide out (1.1.2027). */
+const stackLook = ({ route }: { route: { name: string } }) => ({ headerShown: false, ...(route.name.startsWith('n/') && { animation: 'none' as const }) });
 
 /**
  * The screens, in a column in the middle of a window wider than a phone, as on the

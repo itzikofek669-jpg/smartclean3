@@ -54,6 +54,9 @@ export type NotifyEvent =
   | { event: 'admin_delete' | 'admin_unban'; uid: string }
   // A report was sent from the menu: the admins are told one is waiting.
   | { event: 'report_filed'; reportId: string }
+  // A provider sends her personal link (lib/MyLink): a visitor sees her from now, not from
+  // the list's next build. Who she is, the server takes from her sign-in (1.1.2027).
+  | { event: 'my_link' }
   // A photo of an ID was sent (rings the admins), and an admin approved it or turned
   // it down (rings the provider; 24.12.2026). The server reads which from the
   // profile. `submittedAt`: the photo that was looked at, so that it rings once.

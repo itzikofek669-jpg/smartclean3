@@ -368,7 +368,7 @@ test('no screen has a player of its own, and each that shows a recording can pla
 // ── The booking's own chat, drawn ───────────────────────────────────────────
 
 /** "Typing…" of the chats that have a test of their own for it (test/typingHome.test.mjs). */
-const QUIET = { useTyping: () => ({ shown: false, typed() {}, sent() {} }), typingWord, isDemoId: chatName.isDemoId, useUnsentText() {} };
+const QUIET = { useTyping: () => ({ shown: false, typed() {}, sent() {} }), typingWord, isDemoId: chatName.isDemoId, useUnsentText() {}, useUnsaved() {} };
 
 function bookingChat({ block = 'none', ...props }) {
   const home = read('app/home.tsx');
@@ -553,7 +553,7 @@ function messagesChat(messages, over = {}, block = 'none', blocked = false) {
     Clipboard: { setString: (x) => log.copied.push(x) }, settleWords: settleWords.settleWords, trLang: () => 'he', trNow, isRtlNow: () => true, chatLine, chatImageUri: (m) => m.imageBase64,
     // "Typing…": what the window asks lib/useTyping, and what it tells it (test/typing.test.mjs runs the hook).
     useTyping: (...asked) => { log.typing = asked; return { shown: over.typing === true, typed: (x) => log.typed.push(x), sent: () => log.typed.push('sent') }; }, typingWord, isDemoId: chatName.isDemoId,
-    sendChatText: async () => { if (over.lost) throw new Error('offline'); }, useUnsentText() {}, setDoc: async () => {}, threadNames: () => ({}), notify: async () => {}, notSavedText: () => '', Alert: { alert: (...x) => log.said.push(x) },
+    sendChatText: async () => { if (over.lost) throw new Error('offline'); }, useUnsentText() {}, useUnsaved() {}, setDoc: async () => {}, threadNames: () => ({}), notify: async () => {}, notSavedText: () => '', Alert: { alert: (...x) => log.said.push(x) },
     logError: over.lost ? () => {} : assert.fail, CHAT_TIME_ON_COLOR: {}, TRANSLATE_LAST: 5, BTN: {}, BTN_SM: {},
   }), { chatId: 'me_x', otherUid: over.otherUid ?? 'x', otherName: 'דנה', title: 'דנה', visible: true, onClose() {} });
   const row = (n) => rig.all().filter((e) => e.type === 'TouchableOpacity' && e.props.onLongPress)[n].props;
@@ -910,7 +910,7 @@ test('the job board: "no jobs" only once the server answered for both of its lis
 function providers(more = {}) {
   const home = read('app/home.tsx');
   const state = cut(home, 'const [realCleaners,  setRealCleaners]', 'const [cleanersTries, setCleanersTries] = useState(0);', 'what the list holds');
-  const listen = cut(home, 'useEffect(() => {\n    const myId = auth.currentUser?.uid;', '}, [myRole, cleanersTries]);', 'its listener');
+  const listen = `${cut(home, 'function toCleaner(', '\n}\n', 'a provider of it')}${cut(home, 'useEffect(() => {\n    const myId = auth.currentUser?.uid;', '}, [myRole, cleanersTries]);', 'its listener')}`;
   const empty = cut(home, 'ListEmptyComponent={visitor &&', '\n          )}\n', 'the empty list').replace('ListEmptyComponent={', '').replace(/\}\s*$/, '');
   const d = database();
   const props = { myRole: 'client', whenOn: false, orderWaits: false, ...more };
@@ -973,7 +973,7 @@ function diary(users = {}, now = () => Date.now()) {
       '../lib/listLoad': listLoad, '../lib/ListNotLoaded': { ListNotLoaded: 'ListNotLoaded' }, '../lib/sendOrSay': sendOrSay(Alert),
       '../lib/LanguageContext': { T: 'T', useLanguage: () => ({ t: he, lang: 'he', textScale: 1 }), useAppColors: () => colors }, '../lib/trNow': { trNow, trLang: () => 'he' },
       '../lib/jobUtils': { formatJobDate: (x) => x }, '../lib/useNow': { useNow: now }, '../lib/workDiary': workDiary, '../lib/urgentRequest': urgentRequest, '../lib/retention': retention, '../lib/freeSlots': freeSlots, '../lib/cleanerTraits': cleanerTraits, '../lib/docShape': docShape,
-      '../lib/settleWords': settleWords, '../lib/topInset': { topInset: () => 0 }, '../lib/rooms': rooms, '../lib/FreeSlotSheet': {}, '../lib/buttonStyles': { BTN: {} },
+      '../lib/settleWords': settleWords, '../lib/topInset': { topInset: () => 0 }, '../lib/rooms': rooms, '../lib/unsaved': { useUnsaved() {} }, '../lib/FreeSlotSheet': {}, '../lib/buttonStyles': { BTN: {} },
     }).default;
   }, {});
   return Object.assign(rig, lists(d), { d, alerts, words: () => rig.texts().join(' | ') });

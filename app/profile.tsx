@@ -32,6 +32,8 @@ import { townShown } from '../lib/townName';
 import { takeTurn } from '../lib/crossing';
 import { BitCard, useBitCards } from '../lib/BitCard';
 import { MyReviews } from '../lib/MyReviews';
+import { MyLink } from '../lib/MyLink';
+import { useUnsaved } from '../lib/unsaved';
 import { addressText } from '../lib/addressText';
 import { navigationQuery, wazeUrl, googleMapsUrl } from '../lib/navigate';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -592,6 +594,8 @@ export default function ProfileScreen() {
   const [isAvailable,  setIsAvailable]  = useState<boolean | null>(null);
   // The provider's own rating, as clients see it; null until the profile answered.
   const [myRating,     setMyRating]     = useState<{ rating: number; count: number } | null>(null);
+  // Her name, kinds and prices, for the row of her personal link (lib/MyLink).
+  const [myOffer,      setMyOffer]      = useState<Record<string, any> | null>(null);
   // What the two lists can say while they are empty (lib/listLoad).
   const [clientBksState,  setClientBksState]  = useState<ListLoad>('wait');
   const [cleanerBksState, setCleanerBksState] = useState<ListLoad>('wait');
@@ -1256,6 +1260,8 @@ export default function ProfileScreen() {
       || (isCleaner && (priceEdit({ chosen: editTypes, prices: editServicePricing }, { chosen: opened.types, prices: opened.prices }).touched
         || changedPayFields(editPayment, payForm, payOpened).length > 0));
   };
+  // A personal link opened from outside takes this screen away with what is open on it: asked first (app/n).
+  useUnsaved(() => (editOpen && editUnsaved()) || (chatOpen && !!chatInput.trim()) || !!(pendingConfirmBooking && pendingChatInput.trim()));
   // Every way out of the form (its button, Android's Back, a pull down on an iPhone)
   // asks before what was typed is lost (24.12.2026). While it is saving it stays.
   const closeEdit = () => {
@@ -1401,7 +1407,7 @@ export default function ProfileScreen() {
       }
 
       // update local state
-      if (isCleaner) { setMyPay({ ...payOpened, ...payFields }); setMyWays(editPayment); }
+      if (isCleaner) { setMyPay({ ...payOpened, ...payFields }); setMyWays(editPayment); setMyOffer(was => ({ ...was, ...data })); }
       setUserName(editName.trim());
       setUserPhone(editPhone.trim());
       setEditOpen(false);
@@ -1503,6 +1509,7 @@ export default function ProfileScreen() {
           setAvailabilitySet(d.availabilitySet === true);
           setShowPhone(d.showPhone !== false);
           setIsAvailable(d.available !== false);
+          setMyOffer(d);
           setMyRating({ rating: Number(d.rating) || 0, count: Number(d.reviewCount ?? d.reviewsCount ?? d.reviews ?? 0) || 0 });
           // Live gallery, falling back to whatever the user document still
           // carries inline until this cleaner next saves. See lib/portfolio.
@@ -4264,6 +4271,8 @@ export default function ProfileScreen() {
           {isCleaner && myRating !== null && !!auth.currentUser?.uid && (
             <MyReviews uid={auth.currentUser.uid} name={String(userName || '')} rating={myRating.rating} count={myRating.count} />
           )}
+          {/* Not while the account is blocked: the strip above says so, and the link would open on nobody. */}
+          {isCleaner && !!myOffer && !blocked && !!uid && <MyLink uid={uid} profile={myOffer} onEdit={() => openEditProfile()} />}
 
           {/* סטטוס זמינות — כמו בראש לוח המנקה באתר. לא מוצג עד שהפרופיל ענה:
               בלי זה מתג יכול להיראות דלוק אצל מי שכיבה אותו. */}

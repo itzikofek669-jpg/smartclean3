@@ -22,9 +22,9 @@ const home = fs.readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8'
 const MODAL_EXIT_MS = 400;
 
 /** Home's own queue, the ask for a sheet and its turn, on a clock of the test's own and on iOS's rule for windows. */
-function rig({ cancelled = null, booking = null, focused = true, waits = [], details = async () => ({}) } = {}) {
+function rig({ cancelled = null, booking = null, focused = true, waits = [], details = async () => ({}), intent = false } = {}) {
   const clock = { now: 1_000_000, seq: 0, timers: [] };
-  const P = { focused, waits, details };
+  const P = { focused, waits, details, intent };
   const R = miniReact();
   const src = `
     ${cut(home, 'const WINDOW_RETRY_MS = 1500;', '\n  return { shown, onShow };\n}', 'the window queue')}
@@ -34,19 +34,23 @@ function rig({ cancelled = null, booking = null, focused = true, waits = [], det
       const [prebookData, setPrebookData] = useState(null), [bookingPreset, setBookingPreset] = useState(null), [whenCalOpen, setWhenCalOpen] = useState(false), [enlargedPhoto, setEnlargedPhoto] = useState(null), [guestAsk, setGuestAsk] = useState(null), [quickRebookOpen, setQuickRebookOpen] = useState(false);
       const rebookOfferBusy = useRef(false), realCleaners = [DANA, RUTH], setRebookOffer = () => {}, blockWith = () => 'none', t = {}, trNow = (k) => k, storedDetails = P.details, logError = (_w, err) => { throw err; };
       const urgentAsk = null, jobForm = null, rateAsked = false, pendingReviewBooking = null, payFor = null, urgentPopupReq = null, newBookingModal = null, confirmedPopup = null, boardHelpOpen = P.help, showMandatoryReview = false, rebookOffer = null;
-      const profile = null, chatWith = null, a11yOpen = false, filterVisible = false, freeSheetOpen = false, urgentOpen = false, reportOpen = false, [postJobOpen, setPostJobOpen] = useState(false);
+      const [profile, setProfile] = useState(null), [link, setLink] = useState(null), linkDone = useCallback(() => setLink(null), []), [resume, setResume] = useState(P.resume ?? null), resumeVisit = { current: !!P.intent }, resumeRead = useRef(!P.intent), cleanersLoaded = true, cameForElse = {}, rateAskSeen = {};
+      if (resume) resumeRead.current = true;
+      const setFilterVisible = () => {}, setA11yOpen = () => {}, setFreeSheetOpen = () => {}, setProfileReviews = () => {}, setReportOpen = (x) => { P.report = x; };
+      const chatWith = null, a11yOpen = false, filterVisible = false, freeSheetOpen = false, urgentOpen = false, reportOpen = !!P.report, [postJobOpen, setPostJobOpen] = useState(false);
       ${cut(home, 'const [nextSheet, setNextSheet] = ', 'setNextSheet({ at: Date.now(), open });', 'the ask')}
       const [extensionWaits, setExtensionWaits] = useState(false), [partWindowUp, setPartWindowUp] = useState(false);
       ${cut(home, 'const otherSheetUp = ', ';', 'home\'s other sheets')}
       ${cut(home, 'const { shown: shownWindow, onShow: windowShown } = useWindowQueue([', 'soft: otherSheetUp });', 'the queue')}
       ${cut(home, "useEffect(() => {\n    if (shownWindow !== 'sheet' || !nextSheet) return;", 'homeFocused, screenCovered, windowShown]);', 'its turn')}
+      ${cut(home, "useEffect(() => {\n    if (!link) return;", 'booking, cleanersLoaded]);', "a personal link's")}
       ${cut(home, 'const bookAgain = async (', '\n  };\n', '"order again"')}
       const fromList = ${cut(home, '(cleaner, prevB) => {', '}}\n', '"order again" from the past bookings').slice(0, -2)};
       const shut = ${cut(home, '() => { setBooking(null); setPrebookData(null);', '}}\n', 'the form closed').slice(0, -2)};
       const cal = ${cut(home, "        onChange={d => {\n          const ymd = ymdOf(d);", '\n        }}\n', 'a day of the calendar').replace('onChange={', '').trimEnd().slice(0, -1)};
       const visitor = false, ymdOf = (d) => d, whenRangeOf = () => ({}), datePickStart = () => ({ h: 10 }), setWhenPick = () => {}, openPostJobAt = (p) => setPostJobOpen(p), openNewPostJob = () => {}, requireAccount = () => {};
       const more = ExtensionAskSheet({ bookings: P.waits, onWaits: setExtensionWaits, shown: shownWindow === 'extension', onShow: () => windowShown('extension') });
-      return { shownWindow, windowShown, openInTurn, setBooking, setCancelledPopup, setDrawer, setWhenCalOpen, setEnlargedPhoto, setQuickRebookOpen, setPartWindowUp, bookAgain, fromList, shut, cal, more, form: { of: booking?.id, prebookData, bookingPreset }, up: { booking: !!booking, post: !!postJobOpen, drawer, calendar: whenCalOpen, photo: !!enlargedPhoto, list: quickRebookOpen, part: !!P.part?.(), extension: more.props.visible } };
+      return { shownWindow, windowShown, openInTurn, setBooking, setCancelledPopup, setDrawer, setWhenCalOpen, setEnlargedPhoto, setQuickRebookOpen, setPartWindowUp, setLink, setResume, setProfile, profile, bookAgain, fromList, shut, cal, more, form: { of: booking?.id, prebookData, bookingPreset }, up: { booking: !!booking, profile: !!profile, report: !!P.report, post: !!postJobOpen, drawer, calendar: whenCalOpen, photo: !!enlargedPhoto, list: quickRebookOpen, part: !!P.part?.(), extension: more.props.visible } };
     }`;
   const timers = {
     setTimeout: (fn, ms = 0) => { const id = ++clock.seq; clock.timers.push({ id, at: clock.now + Math.max(0, ms), fn }); return id; },
@@ -83,6 +87,7 @@ function rig({ cancelled = null, booking = null, focused = true, waits = [], det
     get tell() { return out.setPartWindowUp; },
     /** Whose booking form is set, and what it opens on. */
     get form() { return out.form; },
+    get profile() { return out.profile; },
     act(fn) { fn(out); settle(); return it; },
     set(more) { Object.assign(P, more); settle(); return it; },
     wait(ms) {
@@ -257,6 +262,56 @@ test('more time asked while a form is open: the question comes after the form, a
   // Answered: gone, and the turn with it.
   it.set({ waits: [] }).wait(2000);
   assert.deepEqual([it.up, it.stuck], [[], []]);
+});
+
+// A provider's personal link (lib/linkAsk, 1.1.2027).
+const pressed = (id) => (o) => o.setLink({ id, at: 1 });
+test('a personal link: what holds nothing typed makes room, a form is kept, and her profile opens in its turn', () => {
+  const HERS = { id: 'p7', opening: true };
+  const alone = rig().act(pressed('p7')).wait(2000);
+  assert.deepEqual([alone.up, alone.stuck, alone.profile], [['profile'], [], HERS]);
+  // Another one's profile, and the menu: they slide away first.
+  const over = rig().act((o) => o.setProfile({ id: 'p1' })).wait(1000).act((o) => o.setDrawer(true)).act((o) => o.setDrawer(false)).wait(1000).act(pressed('p7')).wait(3000);
+  assert.deepEqual([over.up, over.stuck, over.profile], [['profile'], [], HERS]);
+  assert.deepEqual(over.events.filter((e) => e.includes('profile')), ['up profile', 'gone profile', 'up profile']);
+  const menu = rig().act((o) => o.setDrawer(true)).wait(1000).act(pressed('p7')).wait(3000);
+  assert.deepEqual([menu.up, menu.stuck], [['profile'], []]);
+  // A half-filled report: kept, for as long as it takes, and she comes after it.
+  const form = rig().set({ report: true }).wait(1000).act(pressed('p7')).wait(120_000);
+  assert.deepEqual([form.up, form.stuck], [['report'], []]);
+  form.set({ report: false }).wait(3000);
+  assert.deepEqual([form.up, form.stuck, form.profile], [['profile'], [], HERS]);
+  // A cancellation is read first.
+  const news = rig({ cancelled: CALLED_OFF }).wait(1000).act(pressed('p7')).wait(5000);
+  assert.deepEqual([news.up, news.stuck], [['cancelled'], []]);
+  news.act((o) => o.setCancelledPopup(null)).wait(2000);
+  assert.deepEqual([news.up, news.stuck], [['profile'], []]);
+});
+
+test('a personal link of whom he looks at already opens nothing more; the last one pressed is the one', () => {
+  const twice = rig().act(pressed('p7')).wait(2000).act((o) => o.setProfile({ id: 'p7', name: 'דנה' })).act(pressed('p7')).wait(3000);
+  assert.deepEqual([twice.profile, twice.events], [{ id: 'p7', name: 'דנה' }, ['up profile']]);
+  // Closed, it does not come back.
+  twice.act((o) => o.setProfile(null)).wait(60_000);
+  assert.deepEqual([twice.up, twice.stuck], [[], []]);
+  // Her order form is up: that is where he is.
+  const ordering = rig({ booking: { id: 'p7' } }).act(pressed('p7')).wait(3000).act((o) => o.setBooking(null)).wait(3000);
+  assert.deepEqual([ordering.up, ordering.stuck], [[], []]);
+  const two = rig().act(pressed('p7')).act(pressed('p8')).wait(3000);
+  assert.equal(two.profile.id, 'p8');
+});
+
+test('an order kept from before the sign-in goes before a personal link, and is enough when it is hers', () => {
+  const hers = rig({ intent: true }).act(pressed('p1')).wait(1000);
+  assert.deepEqual(hers.up, [], 'not before that order was read');
+  hers.act((o) => o.setResume({ kind: 'book', cleanerId: 'p1' })).wait(100).act((o) => { o.setResume(null); o.openInTurn(() => o.setBooking({ id: 'p1' })); }).wait(3000);
+  assert.deepEqual([hers.up, hers.stuck], [['booking'], []]);
+  hers.act((o) => o.setBooking(null)).wait(5000);
+  assert.deepEqual(hers.up, [], 'and no profile after it');
+  const other = rig({ intent: true }).act(pressed('p7')).act((o) => o.setResume({ kind: 'book', cleanerId: 'p1' })).wait(100).act((o) => { o.setResume(null); o.openInTurn(() => o.setBooking({ id: 'p1' })); }).wait(3000);
+  assert.deepEqual([other.up, other.stuck], [['booking'], []]);
+  other.act((o) => o.setBooking(null)).wait(3000);
+  assert.deepEqual([other.up, other.stuck, other.profile.id], [['profile'], [], 'p7']);
 });
 
 test('no sheet of home opens on a timer of its own', () => {

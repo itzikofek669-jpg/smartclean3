@@ -10,6 +10,7 @@ import {
   Platform, Animated, Keyboard, Linking, BackHandler,
 } from 'react-native';
 import TextInput from '../lib/DirTextInput';
+import { useUnsaved } from '../lib/unsaved';
 import { useAnimatedValue } from '../lib/useAnimatedValue';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { collection, query, where, getDocs, onSnapshot, doc, getDoc } from 'firebase/firestore';
@@ -1098,6 +1099,7 @@ export default function SupportScreen() {
 
   const [messages,  setMessages]  = useState<Message[]>([]);
   const [input,     setInput]     = useState('');
+  useUnsaved(() => !!input.trim());
   const [typing,    setTyping]    = useState(false);
   const [context,   setContext]   = useState<BotContext>({
     userName:      noName,

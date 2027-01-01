@@ -49,6 +49,9 @@ import { PAGE_COL } from '../lib/wide';
 import { reporterOf, shapeCleaner, shapeAdminUser, shapeJob, shapeReport } from '../lib/docShape';
 import { toFront } from '../lib/authRoute';
 import { TEXT } from '../lib/textColors';
+import { useScreenCovered } from '../lib/screenCover';
+import { useLinkAsk } from '../lib/LinkOpening';
+import { CleanerProfile } from './home';
 
 // ─── Palette ──────────────────────────────────────────────────────────────────
 const C_DEFAULT = {
@@ -318,6 +321,12 @@ export default function AdminScreen() {
   // phone wrote it all itself, and left the cleanings ahead standing, the sign-in
   // account open and the name on every booking (24.12.2026).
   const [deleting, setDeleting] = useState<{ uid: string; name: string } | null>(null);
+  // A provider's personal link (lib/personalLink, 1.1.2027): her profile over this screen, to
+  // look at. Not over a window of this screen's own: an iPhone refuses a second one.
+  const covered = useScreenCovered();
+  const [link, linkDone] = useLinkAsk(!covered && !blocking && !deleting);
+  const [her, setHer] = useState<any>(null);
+  const linked = link && (her?.id === link.id ? her : { id: link.id, opening: true });
 
   // An ID photo that waits: approved, or turned down so that another can be sent.
   // As on the website's admin page; it could be done only there (24.12.2026).
@@ -977,6 +986,7 @@ export default function AdminScreen() {
         />
       )}
       {deleting && <AdminDeleteAsk uid={deleting.uid} name={deleting.name} C={C} onClose={() => setDeleting(null)} />}
+      <CleanerProfile cleaner={linked} visible={!!linked} viewOnly onHere={setHer} onClose={() => { linkDone(); setHer(null); }} />
     </SafeAreaView>
   );
 }

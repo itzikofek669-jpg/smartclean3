@@ -184,7 +184,7 @@ test('the screens stand in a column, in the same two views at every width: nothi
   const dark = seen(1180);
   assert.deepEqual([dark.outer.backgroundColor, dark.inner.outlineColor], ['c.bg', 'c.blueBorder']);
   // Around the screens alone: the locks after it cover the whole window.
-  assert.match(layout, /<Column>\s*<Stack screenOptions=\{\{ headerShown: false \}\} \/>\s*<\/Column>/);
+  assert.match(layout, /<Column>\s*<Stack screenOptions=\{stackLook\} \/>\s*<\/Column>/);
   for (const gate of ['LocationGate', 'EmailVerifyGate', 'VersionGate']) assert.ok(layout.indexOf(`<${gate}`) > layout.indexOf('</Column>'), gate);
 });
 
@@ -358,7 +358,7 @@ test('sheet or whole is decided when it opens, and stays while it is up', () => 
 test('every full window goes through it, and what the keyboard pushes is measured by it', () => {
   for (const f of FILES) if (f !== 'lib/AppWindow.tsx') assert.doesNotMatch(read(f), /presentationStyle|pageSheet"/, f);
   const windows = ['app/home.tsx', 'app/profile.tsx', 'app/messages.tsx', 'app/register.tsx'].flatMap((f) => [...openings(f, 'AppWindow')].map((o) => [f, attr(o, 'kind')?.replace(/["']/g, '') ?? 'sheet']));
-  assert.equal(windows.filter(([, k]) => k === 'sheet').length, 13);
+  assert.equal(windows.filter(([, k]) => k === 'sheet').length, 14);
   assert.equal(windows.filter(([, k]) => k === 'fullScreen').length, 3);
   for (const f of ['app/home.tsx', 'app/messages.tsx']) {
     const src = read(f);

@@ -30,10 +30,17 @@ export function setSignedOutTo(to: '/login' | null, now: number = Date.now()): v
   signedOutTo = to ? { to, at: now } : null;
 }
 
+// חייב להיות זהה ל-isAdmin() ב-firestore.rules ולרשימות בווב ובפונקציות.
+const ADMIN_EMAILS = ['cleantouchapp@gmail.com', 'itzikofek669@gmail.com'];
+export const isAdminEmail = (email: string | null | undefined): boolean => !!email && ADMIN_EMAILS.includes(email.toLowerCase());
+
 /** Where the layout sends this user from this screen; null = stay. */
 export function authRedirect(
   seg0: string | undefined, signedIn: boolean, isAdmin: boolean, now: number = Date.now(),
 ): '/' | '/login' | '/home' | '/admin' | null {
+  // A provider's personal link (app/n/[id]): it hands the id to the home and takes itself
+  // away, for whoever it is (lib/linkAsk leaveLink, 1.1.2027).
+  if (seg0 === 'n') return null;
   const inAuth = isAuthSegment(seg0);
   if (!signedIn) {
     const age = signedOutTo ? now - signedOutTo.at : -1;

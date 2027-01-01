@@ -103,6 +103,7 @@
     "lib/chatAria.ts",
     "lib/addressSuggest.ts",
     "lib/serviceLines.ts",
-    "lib/personalLink.ts"
+    "lib/personalLink.ts",
+    "lib/linkAsk.ts"
   ]
 }

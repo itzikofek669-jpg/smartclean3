@@ -622,6 +622,9 @@ test('routing: \'/\' is the visitor\'s home; signed in, never a sign-in screen',
     [['providers', true, false], '/home'],
     [['home', true, false], null],
     [['admin', true, true], null],
+    // A personal link's route goes home by itself, with whose link it is (1.1.2027, app/n).
+    [['n', false, false], null],
+    [['n', true, false], null],
   ];
   for (const [args, want] of cases) assert.equal(authRedirect(...args), want, JSON.stringify(args));
   assert.equal(isAuthSegment('onboarding'), false);
