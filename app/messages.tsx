@@ -574,7 +574,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
               label={deleting ? '…' : trNow('deleteBtn')}
               onPress={deleteSelected}
               disabled={deleting || selectedMsgs.size === 0}
-              tint={selectedMsgs.size > 0 ? '#EF4444' : undefined}
+              tint={selectedMsgs.size > 0 ? C.error : undefined}
             /> : <View style={{ width: 72 }} />}
           </View>
         ) : (
@@ -707,7 +707,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
                     );
                   }}
                 >
-                  <T style={{ fontSize: 15, fontWeight: '800', color: '#EF4444', textAlign: 'center' }}>{t.rejectBtn}</T>
+                  <T style={{ fontSize: 15, fontWeight: '800', color: TEXT.red, textAlign: 'center' }}>{t.rejectBtn}</T>
                 </TouchableOpacity>
               </View>
             </View>
@@ -821,7 +821,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
               {allMine && <TouchableOpacity
                 onPress={deleteSelected}
                 disabled={deleting || selectedMsgs.size === 0}
-                style={{ ...BTN_SM, backgroundColor: selectedMsgs.size > 0 ? '#EF4444' : '#E2E8F0',
+                style={{ ...BTN_SM, backgroundColor: selectedMsgs.size > 0 ? C.error : '#E2E8F0',
  paddingHorizontal: 16 }}
               >
                 {deleting
@@ -834,7 +834,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
             <View style={cs.inputRow}>
               {voice.recording && (
                 <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-                  <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#EF4444', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {voice.clock}</T>
+                  <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: C.error, paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {voice.clock}</T>
                 </View>
               )}
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn} style={[cs.sendBtn, !text.trim() && { opacity: 0.5 }]} onPress={send}>
@@ -1079,7 +1079,7 @@ export default function MessagesScreen() {
             label={convDeleting ? '…' : trNow('deleteBtn')}
             onPress={deleteSelectedConvs}
             disabled={convDeleting || selectedConvs.size === 0}
-            tint={selectedConvs.size > 0 ? '#EF4444' : undefined}
+            tint={selectedConvs.size > 0 ? C.error : undefined}
           />
         </View>
       ) : (
@@ -1118,7 +1118,7 @@ export default function MessagesScreen() {
                   setSelectedConvs(new Set(conversations.map(c => c.chatId)));
                 }
               }}>
-                <T style={{ color: '#EF4444', fontSize: 13, fontWeight: '700', textAlign: 'center' }}>
+                <T style={{ color: TEXT.red, fontSize: 13, fontWeight: '700', textAlign: 'center' }}>
                   {selectedConvs.size === conversations.length ? t.deselectAll : t.selectAll}
                 </T>
               </TouchableOpacity>
@@ -1204,7 +1204,7 @@ export default function MessagesScreen() {
               <TouchableOpacity
                 onPress={deleteSelectedConvs}
                 disabled={convDeleting}
-                style={{ ...BTN, backgroundColor: '#EF4444' }}
+                style={{ ...BTN, backgroundColor: C.error }}
               >
                 {convDeleting
                   ? <ActivityIndicator color="#fff" />

@@ -60,7 +60,7 @@ const C_DEFAULT = {
   green:     '#10B981',
   greenText: TEXT.green,
   greenBg:   '#D1FAE5',
-  red:       '#EF4444',
+  red:       TEXT.red,
   redBg:     '#FEE2E2',
   orange:    '#F59E0B',
   orangeBg:  '#FEF3C7',

@@ -140,7 +140,7 @@ async function screen(docs, { looks = '[]', on, last = { ...LAST }, answer = nul
     logError: (w) => log.errors.push(w), t: { ...he, types: {} }, trNow: (k) => he[k], trLang: () => 'he', Alert: { alert: (_t, m) => log.said.push(m) },
     setTimeout: (fn, ms) => { const id = setTimeout(fn, Math.min(ms, 2 ** 31 - 1)); id.unref?.(); return id; }, clearTimeout,
     visitor: false, myRole: 'client', nowMs: Date.now(), coordsAreHome: true, userCoords: null, insets: { top: 0, bottom: 0 }, Platform: { OS: 'android' }, modalTop: () => ({}),
-    C: {}, s: {}, BTN: {}, PixelRatio: windowParts.PixelRatio, priceChipBox: windowParts.priceChipBox, textScale: 1, TYPE_ICONS: { 'ניקיון רגיל': 1, 'חלונות': 1 }, pendingBtn: () => ({}), JOB_NOTES_MAX_WORDS: 15, jobPhotosOf: (x) => (Array.isArray(x) ? x : []), addressText: (x) => x,
+    C: {}, TEXT: {}, s: {}, BTN: {}, PixelRatio: windowParts.PixelRatio, priceChipBox: windowParts.priceChipBox, textScale: 1, TYPE_ICONS: { 'ניקיון רגיל': 1, 'חלונות': 1 }, pendingBtn: () => ({}), JOB_NOTES_MAX_WORDS: 15, jobPhotosOf: (x) => (Array.isArray(x) ? x : []), addressText: (x) => x,
     rememberRooms: nothing, openClientChat: nothing, urgentScrollRef: { current: null }, urgentPresetRef: preset, cameForElse: { current: false }, flatListRef: { current: null },
     // What is remembered of his last order (lib/orderMemory), and what this one leaves.
     ...orderMemory, ...loadLib('lib/useShown.ts', { react: R.hooks }), postAddressGap, addressParts, NO_ROWS: [], UsualPriceLine: 'UsualPriceLine', ALL_CLEANERS: [], postJobOpen: false, useOrderServices: () => last.services, useOrderPrice: () => last.price, useHomeRooms: () => last.rooms, rememberOrder: (x) => log.kept.push(x),

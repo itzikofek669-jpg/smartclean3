@@ -19,12 +19,27 @@ test('every colour of the table reads on every ground, and white on its green', 
   assert.ok(contrast('#FFFFFF', teal) >= 4.5, 'white on the turquoise of "התפנה לי מקום"');
 });
 
+// 1.1.2027: "מחק" and "דיווח" on their pale red, the price of a service on its pale orange.
+test('red and amber words read on their own pale grounds, and no words in the old ones', () => {
+  for (const g of ['#FEE2E2', '#FEF2F2']) assert.ok(contrast(TEXT.red, g) >= 4.5, g);
+  for (const g of ['#FFF4E5', '#FEF3C7']) assert.ok(contrast(TEXT.amber, g) >= 4.5, g);
+  const error = read('lib/LanguageContext.tsx').match(/const NORMAL_COLORS: AppColors = \{[\s\S]*?\berror:\s+'(#\w+)'/)[1];
+  assert.ok(contrast(error, '#FFFFFF') >= 4.5, `${error}: words on white, and white words on it`);
+  const lines = FILES.flatMap((f) => read(f).split('\n').map((l) => [f, l]));
+  const old = lines.filter(([, l]) => /(?:[^a-zA-Z]color|[tT]extColor): ?[^,}]*?#(?:EF4444|C2660A)\b/i.test(l) || (/#(?:EF4444|F59E0B)\b/i.test(l) && /<T\b|[^a-zA-Z]color: ?'#fff'/i.test(l)));
+  assert.deepEqual(old.map(([f, l]) => `${f}: ${l.trim().slice(0, 110)}`), []);
+  // The red of words on white is too pale on the pale red.
+  const pale = lines.filter(([, l]) => /#FEE2E2|#FEF2F2/i.test(l) && /[^a-zA-Z]color: ?[^,}]*?(?:#DC2626|[cC]\.error)\b/.test(l));
+  assert.deepEqual(pale.map(([f, l]) => `${f}: ${l.trim().slice(0, 110)}`), []);
+});
+
 test('the palettes of the screens use the table, and high contrast keeps its own', () => {
   const palettes = read('lib/LanguageContext.tsx');
   const [normal, high] = ['NORMAL_COLORS', 'HC_COLORS'].map((n) => palettes.match(new RegExp(`const ${n}: AppColors = \\{([\\s\\S]*?)\\n\\};`))[1]);
   for (const [k, v] of [['textSub', 'lightBlue'], ['sub', 'lightBlue'], ['textMid', 'midBlue'], ['greenText', 'green']]) assert.match(normal, new RegExp(`\\b${k}:\\s+TEXT\\.${v},`), k);
   assert.match(high, /greenText:\s+'#005C00'/);
   for (const f of ['app/admin.tsx', 'app/support.tsx']) assert.match(read(f), /sub:\s+TEXT\.grey,/, f);
+  assert.match(read('app/admin.tsx'), /red:\s+TEXT\.red,/);
 });
 
 /** A control that is off: "מחק" with nothing marked. */

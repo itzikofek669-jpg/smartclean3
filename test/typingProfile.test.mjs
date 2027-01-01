@@ -76,7 +76,7 @@ function screen(ctx, { threads = THREADS, blocked = false, block = {}, gone = fa
     });
     return screenPart(SCREEN, 'Screen', {
       ...windowParts, ...hooks, ...firestore, ...me, ...Object.fromEntries(NAMES.map((k) => [k, k])), screen: s, useTyping, typingWord: typing.typingWord,
-      uid: 'me', userName: 'רותי כהן', t: he, lang: 'he', C: NORMAL, s: styles, insets: { top: 47, bottom: 34 }, BTN: {}, Platform: { OS: 'ios' }, NO_MESSAGES: [], TRANSLATE_LAST: 5, CHAT_TIME_ON_COLOR: {},
+      uid: 'me', userName: 'רותי כהן', t: he, lang: 'he', C: NORMAL, TEXT, s: styles, insets: { top: 47, bottom: 34 }, BTN: {}, Platform: { OS: 'ios' }, NO_MESSAGES: [], TRANSLATE_LAST: 5, CHAT_TIME_ON_COLOR: {},
       Keyboard: { addListener: (e, fn) => { s.keyboard[e] = fn; return { remove() {} }; } }, Alert: { alert: (...a) => s.said.push(a) }, router: { push: (x) => s.went.push(x) },
       // The last chat stays in a window that slides away, as lib/useChatMessages keeps it.
       useChatMessages: (id) => { const last = hooks.useRef(''); if (id) last.current = id; const shownId = id || last.current; return { shownId, messages: s.threads[shownId] ?? [], load: s.load, gone, again() {} }; },
