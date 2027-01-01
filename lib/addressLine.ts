@@ -1,5 +1,5 @@
 import { cityFromAddress, NAME_TOWNS } from './cityFromAddress';
-import { foldText, townNamed } from './cityNames';
+import { CITY_NAMES, foldText, townNamed } from './cityNames';
 import { sameTown } from './townName';
 
 /**
@@ -325,10 +325,19 @@ export function addressTidy(p: AddressParts): AddressParts {
   return { ...p, street, city, floor, apt, isPrivate: said.isPrivate && !floor && !apt };
 }
 
+/**
+ * Only the beginning of that town's name, in any of its languages, and no town itself: "רמת"
+ * of "רמת גן", half rubbed out and left. The floor and the flat were emptied, and the whole
+ * name did not bring them back (1.1.2027).
+ */
+function half(town: string, text: string): boolean {
+  return !townNamed(text) && [town, ...Object.values(CITY_NAMES[townNamed(town)] ?? {})].some((name) => foldText(name).startsWith(foldText(text)));
+}
+
 /** Is the town another one? Asked once nobody is writing it: a letter more or less is a slip, on or off the list. */
 function otherTown(a: AddressParts, b: AddressParts): boolean {
   const x = buildingOf(a).town, y = buildingOf(b).town;
-  return !!x && !!y && !sameTown(x, y) && !nearly(foldText(x), foldText(y));
+  return !!x && !!y && !sameTown(x, y) && !nearly(foldText(x), foldText(y)) && !half(x, y);
 }
 
 /**

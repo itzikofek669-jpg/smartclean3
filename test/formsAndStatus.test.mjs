@@ -299,6 +299,24 @@ test('a town that is not on the list is another town once it is left: the floor 
   assert.ok(n > 500, `${n}`);
 });
 
+// 1.1.2027: half a town's name rubbed out and the field left: the floor and the flat were to be filled in again.
+test('half a town\'s name that is left is that town still: the floor and the flat stay, and the whole name has them', () => {
+  const door = (p) => [p.floor, p.apt];
+  for (const [city, ...halves] of [['רמת גן', 'רמת', 'רמ', 'ר'], ['ראשון לציון', 'ראשון', 'ראשון לצ'], ['רמת גן', 'Ramat', 'Рамат-'], ['נהלל', 'נה'], ['קריית אונו', 'קרית']]) for (const name of halves) {
+    const saved = at({ street: 'ביאליק 20', city, floor: '4', apt: '11' });
+    const { at: left, of } = addressLeft(addressTyped(saved, { city: name }, saved), saved);
+    assert.deepEqual([door(left), left.city, of], [['4', '11'], name, saved], `${city} / ${name}`);
+    assert.deepEqual(door(addressLeft(addressTyped(left, { city }, of), of).at), ['4', '11'], `${city}, whole again`);
+    // And another town written after it is another town.
+    for (const next of ['חולון', 'נהריה', 'עין חרוד']) assert.deepEqual(door(addressLeft(addressTyped(left, { city: next }, of), of).at), ['', ''], next);
+  }
+  // A town that is the beginning of another one's name is a town; so is one that only ends like it.
+  for (const [city, other] of [['מודיעין עילית', 'מודיעין'], ['קריית גת', 'גת'], ['רמת גן', 'רמת נגב']]) {
+    const saved = at({ street: 'ביאליק 20', city, floor: '4', apt: '11' });
+    assert.deepEqual(door(addressLeft(addressTyped(saved, { city: other }, saved), saved).at), ['', ''], `${city} / ${other}`);
+  }
+});
+
 test('a floor written over a saved house is a building, whose flat is asked for; back on the house it is one again', () => {
   const house = at({ street: 'הדקל 3', city: 'חריש', isPrivate: true });
   const p = byLetter(house, 'ביאליק 20, רמת גן, קומה 3');
