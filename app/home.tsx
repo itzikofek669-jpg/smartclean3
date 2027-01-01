@@ -3027,7 +3027,7 @@ const fieldsOf = (a: OrderAddress): AddressParts => {
   return addressTidy({ street: town ? '' : line, city: a.city, floor: a.floor || '', apt: a.apt || '', isPrivate: !town && a.isPrivate });
 };
 
-function BookingModal({ cleaner: listed, visible, onClose, onBookingCreated, prebookData, presetSlot, addresses }: any) {
+function BookingModal({ cleaner: listed, visible, onClose, onBookingCreated, prebookData, presetSlot, addresses, linkTo = '' }: any) {
   const { t, lang, isRTL }  = useLanguage();
   // Her own document, read as the form opens and again after a refusal (1.1.2027): her
   // taken hours, and she herself. The list it was opened from may be an hour old, and the
@@ -3936,6 +3936,15 @@ function BookingModal({ cleaner: listed, visible, onClose, onBookingCreated, pre
   const { by, leave } = useLeaveAsk(visible ? 'open' : '', () => JSON.stringify([
     [...serviceTypes].sort(), rooms, hours, ymd(bookingDate), startHour, recurring, payment, addressTidy(typedAddr ?? opens)]));
   const askClose = () => (saving || bookingLock.current ? handleClose() : leave(handleClose));
+  // Another provider's personal link came over this form, and it stood there with the first one's
+  // name on it: an order meant for one went to the other. With nothing changed in it, it makes
+  // room; else he is asked, once for each link (1.1.2027). What was sent is read to its end.
+  const askedForLink = useRef('');
+  useEffect(() => {
+    if (!visible || !linkTo || askedForLink.current === linkTo || saving || bookingLock.current || showWaiting || showSuccess) return;
+    askedForLink.current = linkTo;
+    askClose();
+  }, [visible, linkTo]); // eslint-disable-line react-hooks/exhaustive-deps
   // Both windows: the line stays in sight, and the confirmed one opens at its top (lib/useLineInSight).
   const sentLine = useLineInSight(sentScroll, !bookedDetails ? '' : showWaiting ? 'wait' : showSuccess ? 'done' : '', bookingKeys.up, inlineChat.load !== 'wait');
   if (!cleaner) return null;
@@ -10718,6 +10727,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         prebookData={prebookData}
         presetSlot={bookingPreset}
         addresses={orderAddresses}
+        linkTo={link && booking && link.id !== booking.id ? link.id : ''}
         onBookingCreated={(cleanerId: string, nb?: any) => {
           setPendingCleanerIds(prev => new Set([...prev, cleanerId]));
           if (nb) setMyBookings(prev => [nb, ...prev]);

@@ -4010,16 +4010,20 @@ export default function ProfileScreen() {
                       </View>
                     );
                   }
+                  const approveWords = isRecurring(pendingConfirmBooking?.recurring) && !pendingConfirmBooking?.seriesId ? trNow('serApproveBtn') : notTakenYet(pendingConfirmBooking) ? trNow('claimJobBtn') : t.approveBookingBtn;
                   return (
                 <View style={{ flexDirection: 'row-reverse', gap: 10, paddingHorizontal: 12, paddingTop: 10, paddingBottom: keyboardOpen ? 8 : insets.bottom + 10, backgroundColor: C.white, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
                   {!blocked && <TouchableOpacity
                     disabled={approvingId === pendingConfirmBooking?.id}
+                    // Named: with no name of its own Android calls it "busy" after one press, and goes on to (1.1.2027).
+                    accessibilityRole="button"
+                    accessibilityLabel={`${approveWords}, ${formatJobDate(String(pendingConfirmBooking?.bookingDate || ''))} ${pendingConfirmBooking?.startTime ?? ''}`}
                     accessibilityState={{ busy: approvingId === pendingConfirmBooking?.id, disabled: approvingId === pendingConfirmBooking?.id }}
                     style={{ ...BTN, flex: 1, backgroundColor: C.greenText, opacity: approvingId === pendingConfirmBooking?.id ? 0.6 : 1 }}
                     onPress={() => handleConfirmBooking(pendingConfirmBooking)}
                   >
                     <T style={{ fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' }}>
-                      {approvingId === pendingConfirmBooking?.id ? '…' : isRecurring(pendingConfirmBooking?.recurring) && !pendingConfirmBooking?.seriesId ? trNow('serApproveBtn') : notTakenYet(pendingConfirmBooking) ? trNow('claimJobBtn') : t.approveBookingBtn}
+                      {approvingId === pendingConfirmBooking?.id ? '…' : approveWords}
                     </T>
                     {/* What "approve" books: the day and hour the client ordered, whatever stands in the panel above. */}
                     <T style={{ fontSize: 12, fontWeight: '700', color: '#fff', textAlign: 'center' }}>

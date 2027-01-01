@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, TextInput, TouchableOpacity, type TextInputProps, type StyleProp, type ViewStyle, type TextStyle } from 'react-native';
+import { View, TouchableOpacity, type TextInputProps, type StyleProp, type ViewStyle, type TextStyle } from 'react-native';
+import TextInput from './DirTextInput';
 import { ChatIcon } from './ChatIcon';
 import { CHAT_BTN } from './HeaderButton';
 import { trNow } from './trNow';

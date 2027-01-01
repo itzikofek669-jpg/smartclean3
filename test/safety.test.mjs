@@ -19,6 +19,7 @@ const LANGS = ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk'];
 const world = (hooks, more = {}) => ({
   react: { ...hooks, default: hooks, __esModule: true }, 'react-native': parts({ Platform: { OS: 'ios' } }),
   './LanguageContext': parts({ useLanguage: () => ({ t: he, isRTL: true }), useAppColors: () => ({}) }), './buttonStyles': parts({ BTN: {}, BTN_SM: {}, BTN_TEXT: {} }),
+  './DirTextInput': { __esModule: true, default: 'TextInput' },
   './logError': { logError() {} }, './trNow': { trNow: fill }, './reportKinds': reportKinds, './docShape': docShape, './within': { within: (_ms, p) => p }, './statusChange': { SAVE_WAIT_MS: 1 },
   './firebase': { db: {}, auth: { currentUser: { uid: 'me' } } }, ...more,
 });

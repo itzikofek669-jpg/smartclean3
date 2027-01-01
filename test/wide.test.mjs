@@ -508,17 +508,18 @@ test('an urgent request ended under its form: the form is still the one he chang
 });
 
 test('the hint of an empty field outlives a turn of an Android tablet in Hebrew: the field is laid out again (1.1.2027)', () => {
-  const field = (OS, rtl, [width, height]) => mount(() => loadLib('lib/DirTextInput.tsx', {
+  const field = (OS, rtl, [width, height], more = {}) => mount(() => loadLib('lib/DirTextInput.tsx', {
     react: { __esModule: true, default: {}, forwardRef: (f) => (p) => f(p, null) }, './trNow': { isRtlNow: () => rtl },
     'react-native': { Platform: { OS }, TextInput: 'RNTextInput', StyleSheet: { flatten: flat, hairlineWidth: 0.5 }, useWindowDimensions: () => ({ width, height }) },
-  }).default, { style: { padding: 12, textAlign: 'right' }, placeholder: 'x' }).all()[0].props;
+  }).default, { style: { padding: 12, textAlign: 'right', ...more }, placeholder: 'x' }).all()[0].props;
   const stands = [600, 960], lies = [960, 600];
   assert.deepEqual(flat(field('android', true, stands).style), { padding: 12, textAlign: 'right' }, 'standing, and a phone: as it is written');
-  assert.deepEqual(flat(field('android', true, lies).style), { padding: 12, textAlign: 'right', top: 0.5 }, 'lying: one pixel lower, and so measured again');
+  assert.deepEqual(flat(field('android', true, lies).style), { padding: 12, textAlign: 'right', marginRight: 0.5 }, 'lying: one pixel narrower, and so measured again');
+  assert.equal(flat(field('android', true, lies, { marginHorizontal: 6 }).style).marginRight, 6.5, 'beside the margin of its own');
   assert.deepEqual(flat(field('ios', true, lies).style), { padding: 12, textAlign: 'right' });
   assert.deepEqual([flat(field('android', false, lies).style), field('android', false, lies).textAlign], [{ padding: 12, textAlign: 'left' }, 'left'], 'from the left the hint never left');
-  // The one pixel moves the field from its own place only where nothing else says how far from the top it stands.
-  for (const f of FILES.filter((x) => x.endsWith('.tsx'))) for (const o of openings(f, 'TextInput')) assert.doesNotMatch(attr(o, 'style') ?? '', /\btop:|position: 'absolute'/, f);
+  // Every field there is goes by it, but the management's: the lines of the chats and the report took React Native's own.
+  for (const f of FILES.filter((x) => x.endsWith('.tsx') && !/DirTextInput|admin/.test(x))) assert.doesNotMatch(read(f), /import \{[^}]*\bTextInput\b[^}]*\} from 'react-native'/, f);
 });
 
 test('no window goes by its height when the keyboard comes: turned with the keyboard up, it swung without end on Android', () => {

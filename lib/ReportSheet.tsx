@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, ScrollView, TextInput, TouchableOpacity, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, ScrollView, TouchableOpacity, View } from 'react-native';
 import { addDoc, collection } from 'firebase/firestore';
+import TextInput from './DirTextInput';
 import { auth, db } from './firebase';
 import { T, useAppColors, useLanguage } from './LanguageContext';
 import { BTN, BTN_TEXT } from './buttonStyles';

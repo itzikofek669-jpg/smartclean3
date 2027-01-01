@@ -580,6 +580,29 @@ const wheel = async (rig, h) => { rig.all().find((e) => e.type === 'TimeWheelPic
 const busyOn = (date, s, e) => ({ date, s: s * 60, e: e * 60 });
 
 // 1.1.2027: a form left open ordered at yesterday's price, for a service she no longer does. The website: test/accountForms.
+test('one provider: another one\'s personal link comes over the form — untouched it makes room, and else he is asked, once', async () => {
+  // It stood there with the first one's name on it, and the order went to her (1.1.2027).
+  const plain = await opened('BookingModal', client());
+  await plain.show({ linkTo: 'p2' });
+  assert.deepEqual([plain.up, plain.asked.length, plain.sent.length], [false, 0, 0]);
+  const touched = await opened('BookingModal', client());
+  await touched.kind(GLASS);
+  const chosen = [...touched.stands.types];
+  await touched.show({ linkTo: 'p2' });
+  assert.deepEqual([touched.up, touched.asked.map((a) => a.title)], [true, [he.leaveAsk]]);
+  await touched.answer(he.stayBtn); await touched.draw().settle();
+  assert.deepEqual([touched.up, touched.asked.length, [...touched.stands.types]], [true, 1, chosen], 'he stays: all he chose, and not asked again');
+  // Another link: another question, and "leave" makes room for it.
+  await touched.show({ linkTo: 'p3' });
+  assert.equal(touched.asked.length, 2);
+  await touched.answer(he.leaveBtn);
+  assert.equal(touched.up, false);
+  // No link, or hers: nothing happens to the form.
+  const quiet = await opened('BookingModal', client(), { linkTo: '' });
+  assert.deepEqual([quiet.up, quiet.asked.length], [true, 0]);
+  assert.match(home, /linkTo=\{link && booking && link\.id !== booking\.id \? link\.id : ''\}/);
+});
+
 test('one provider: an order on what is no longer so is refused, and the form shows her as she is now', async () => {
   const ordered = (rig) => rig.sent.length > 0, nine = Object.fromEntries(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].map((d) => [d, { active: true, start: 12, end: 20 }]));
   for (const [what, change, says, after] of [
