@@ -55,3 +55,13 @@ test('taking back "I started" is not worded as a cancellation, in any language',
     }
   }
 });
+
+// Imperatives to one man, in Hebrew and in Arabic (1.1.2027).
+const TO_A_MAN = /(^|[\s\u05be])(נסה|בדוק|המתן|הכנס|הזן|מלא|בחר|לחץ)(?=\s|$)|(^|\s)(حاول|تحقق|انتظر|أدخل|جرّب|تواصل|وحاول|وتواصل)(?=\s|$)/;
+test('the errors of signing in speak to nobody as a man, in Hebrew and in Arabic', async () => {
+  const d = await dictionary(path.join(APP, 'lib'));
+  for (const k of ['enterEmailFirst', 'loginErrUserNotFound', 'loginErrInvalidCred', 'loginErrTooMany', 'loginErrNetwork', 'loginErrGeneric', 'regErrDefault', 'regErrEmailInUseHint', 'regErrProfileSave']) {
+    for (const L of LANGS) assert.ok(d[L][k], `${L} ${k}`);
+    for (const L of ['he', 'ar']) assert.doesNotMatch(d[L][k], TO_A_MAN, `${L} ${k}`);
+  }
+});
