@@ -30,6 +30,7 @@ import * as traits from '../.tsbuild/cleanerTraits.mjs';
 import { datePickStart } from '../.tsbuild/whenDatePick.mjs';
 import { formHours } from '../.tsbuild/rooms.mjs';
 import { formServices } from '../.tsbuild/orderMemory.mjs';
+import { offOn } from '../.tsbuild/orderFacts.mjs';
 import { trNow } from '../.tsbuild/trNow.mjs';
 import { cut } from './miniReact.mjs';
 import { loadLib, mount, parts, screenPart, windowParts, wordsOf } from './drawn.mjs';
@@ -207,7 +208,7 @@ test('resume: the length a visitor saw on the card and did not press is not his;
     const screen = (visitor) => {
       const homeRooms = visitor ? null : '4', whenLen = formHours(card.length, homeRooms, visitor ? [] : [REGULAR]);
       const env = {
-        ...traits, saveIntent, takeIntent, resumeAction, datePickStart, formHours, formServices, visitor, homeRooms, lastKinds: [REGULAR], ALL_CLEANERS: [her], router: {}, search: '', t: {}, SHEET_EXIT_MS: 0, Alert: {},
+        ...traits, offOn, saveIntent, takeIntent, resumeAction, datePickStart, formHours, formServices, visitor, homeRooms, lastKinds: [REGULAR], ALL_CLEANERS: [her], router: {}, search: '', t: {}, SHEET_EXIT_MS: 0, Alert: {},
         guestAsk: { kind, cleanerId: kind === 'book' ? 'c1' : undefined }, setGuestAsk() {}, setProfile() {}, pushAfterSheet() {}, setSearch() {}, setShowSearchSugg() {}, whenOn: true, whenLate: false, whenTodayYmd: '2027-01-04', whenRangeOf: () => null,
         whenPick: card.pick, whenHour: card.hour, whenLenPicked: card.length, whenLen, whenDay: new Date(2027, 0, 5), whenS0: card.hour * 60, setWhenPick: (x) => { card.pick = x; }, setWhenHour: (x) => { card.hour = x; }, setWhenLen: (x) => { card.length = x; }, setResume: (x) => { out.it = x; },
         setPrebookData() {}, setBooking: (x) => { out.booking = x.id; }, setBookingPreset: (x) => { out.hours = (x.e - x.s) / 60; }, showToast: (m) => { out.said = m; }, urgentPresetRef: out.urgent,

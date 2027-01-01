@@ -125,7 +125,7 @@ export interface OrderableCleaner {
   textHit?: boolean;
   /** A day is chosen, and she never set her hours. */
   noHours?: boolean;
-  /** Her "available" switch is off (holdOff): nobody can book from that card. */
+  /** Her "available" switch is off (holdOff), and no other day is chosen: she is ordered for another day alone. */
   off?: boolean;
   /** She travels to where the client is. Absent, or no place known: she does. */
   reaches?: boolean;
