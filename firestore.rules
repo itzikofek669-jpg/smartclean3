@@ -67,6 +67,11 @@ service cloud.firestore {
       return v == null || (v is string && v.size() <= 300)
         || (v is list && v.size() <= 200 && (v.size() == 0 || v.join('').size() <= 5000));
     }
+    // A list of accounts: everyone an urgent request was sent to, in range. About
+    // a thousand ids; one text of 900 KB in it is none (1.1.2027).
+    function accountList(v) {
+      return v == null || (v is list && v.size() <= 1000 && (v.size() == 0 || v.join('').size() <= 30000));
+    }
 
     // The photos a job or an urgent request may carry: at most three of the
     // compressed pictures both products write (the app's lib/JobPhotos, the
@@ -120,10 +125,14 @@ service cloud.firestore {
     // for them all, so a create pays for one look and not for a dozen. Text, a
     // number, a yes or a no, or nothing: a map, a list or a date among them has
     // no text to add up, and is refused.
+    // And where it came from (1.1.2027): the notify server reads that of every
+    // request that waits, four times an hour, and fifty requests with 900,000
+    // characters in one of those five left nobody's request looked at.
     function jobWordsSane(d) {
       return [d.get('payment', ''), d.get('paymentStatus', ''), d.get('recurring', ''), d.get('source', ''),
               d.get('bookingDate', ''), d.get('startTime', ''), d.get('busyFrom', ''), d.get('busyUntil', ''),
-              d.get('hours', ''), d.get('pricePerHour', '')].join('').size() <= 600
+              d.get('hours', ''), d.get('pricePerHour', ''),
+              d.get('origin', ''), d.get('urgent', ''), d.get('open', ''), d.get('repostedFrom', ''), d.get('parentBookingId', '')].join('').size() <= 800
         && d.get('recurringDates', []).join('').size() <= 3000;
     }
     // What only its client writes on it: where the home is (older builds kept the
@@ -413,17 +422,30 @@ service cloud.firestore {
           && (!keys.hasAny(['languages']) || shortList(d.get('languages', null)))
           && (!keys.hasAny(['payment']) || shortList(d.get('payment', null)))
           // Every client who opens the list downloads these with her card too
-          // (24.12.2026). Together: text, a number, or nothing.
-          && (!keys.hasAny(['lat', 'lng', 'maxDistance', 'createdAt', 'gender', 'citizenship', 'preferredLang', 'referralCode',
-                            'email', 'street', 'floor', 'apt', 'apartment'])
+          // (24.12.2026). Together: text, a number, or nothing. (The names in one
+          // text: each name of a list costs one of the 1,000 expressions.)
+          && (!keys.hasAny('lat lng maxDistance createdAt gender citizenship age preferredLang referralCode email street floor apt apartment available availabilitySet isMobile bringSupplies'.split(' '))
               || [d.get('lat', ''), d.get('lng', ''), d.get('maxDistance', ''), d.get('createdAt', ''), d.get('gender', ''),
-                  d.get('citizenship', ''), d.get('preferredLang', ''), d.get('referralCode', ''), d.get('email', ''),
-                  d.get('street', ''), d.get('floor', ''), d.get('apt', ''), d.get('apartment', '')].join('').size() <= 1000)
+                  d.get('citizenship', ''), d.get('age', ''), d.get('preferredLang', ''), d.get('referralCode', ''), d.get('email', ''),
+                  d.get('street', ''), d.get('floor', ''), d.get('apt', ''), d.get('apartment', ''),
+                  d.get('available', ''), d.get('availabilitySet', ''), d.get('isMobile', ''), d.get('bringSupplies', '')].join('').size() <= 1000)
           && (!keys.hasAny(['servicePricing', 'availability', 'availableDates', 'portfolio'])
               || ((!keys.hasAny(['servicePricing']) || pricesSane(d.get('servicePricing', null)))
                   && (!keys.hasAny(['availability']) || weekSane(d.get('availability', null)))
                   && (!keys.hasAny(['availableDates']) || datesSane(d.get('availableDates', null)))
-                  && (!keys.hasAny(['portfolio']) || oldGallerySane(d.get('portfolio', null)))));
+                  && (!keys.hasAny(['portfolio']) || oldGallerySane(d.get('portfolio', null)))))
+          // And what the notify server reads of a profile in its runs (1.1.2027;
+          // the age and the four of a yes or a no above as well), in two groups, so
+          // that a sign-up pays for its own alone: what the alerts go by, and the
+          // bank details of builds that kept them here, each with a cap of its own
+          // in both products. `savedAddresses` of those builds is a list of maps,
+          // which rules cannot add up: the server stands up to one by itself.
+          && (!keys.hasAny('pushOffHours pushOptOut webPushOptOut pushToken'.split(' '))
+              || [d.get('pushOffHours', ''), d.get('pushOptOut', ''), d.get('webPushOptOut', ''), d.get('pushToken', '')].join('').size() <= 500)
+          && (!keys.hasAny('workDays addresses placeUnsure cleanerFloor cleanerApt bitPhone bitLink payboxLink bankName bankNum bankBranch bankAccount'.split(' '))
+              || (shortList(d.get('workDays', null)) && datesSane(d.get('addresses', null))
+                  && [d.get('placeUnsure', ''), d.get('cleanerFloor', ''), d.get('cleanerApt', ''), d.get('bitPhone', ''), d.get('bitLink', ''), d.get('payboxLink', ''),
+                      d.get('bankName', ''), d.get('bankNum', ''), d.get('bankBranch', ''), d.get('bankAccount', '')].join('').size() <= 5000));
       }
       // A price per service: { name: number }, or the number as text.
       function pricesSane(v) {
@@ -560,12 +582,9 @@ service cloud.firestore {
         // The update rule locks role; create did not, so a brand-new account
         // wrote itself role 'admin' in its very first write.
         && request.resource.data.get('role', 'client') in ['client', 'cleaner']
-        && !request.resource.data.keys().hasAny([
-          'rating', 'reviewCount', 'reviews', 'reviewsCount',
-          'blocked', 'blockedUntilReview', 'identityVerified', 'idVerified', 'adminNote', 'lowReviewCount',
-          // Her level: worked out by the notify server alone (lib/retention).
-          'level', 'levelStats'
-        ])
+        // (Her level: worked out by the notify server alone, lib/retention.)
+        && !request.resource.data.keys().hasAny(('rating reviewCount reviews reviewsCount blocked blockedUntilReview'
+          + ' identityVerified idVerified adminNote lowReviewCount level levelStats').split(' '))
         && emailVerifiedIsHonest()
         && newProfileMarkedUnverified()
         && newCleanerComplete()
@@ -590,12 +609,12 @@ service cloud.firestore {
         // anyone could award it to themselves (security review, 7.11.2026).
         // level / levelStats: the notify server's count of her rated jobs, cancellations
         // and months, and the level they earn (worker/notify.js updateLevel, 28.11.2026).
-        && !keys.hasAny(['blocked', 'blockedUntilReview', 'identityVerified', 'idVerified', 'adminNote', 'role', 'lowReviewCount', 'level', 'levelStats'])
-        // Set to false (sign-up, in either order of writes) or, with a
-        // confirmed token, anything; never removed by an unconfirmed one.
+        && !keys.hasAny('blocked blockedUntilReview identityVerified idVerified adminNote role lowReviewCount level levelStats'.split(' '))
+        // Set to false (sign-up, in either order of writes) or, with a confirmed
+        // token, to true or taken off; never removed by an unconfirmed one.
         && (!keys.hasAny(['emailVerified'])
             || request.resource.data.get('emailVerified', null) == false
-            || request.auth.token.get('email_verified', false) == true)
+            || (request.auth.token.get('email_verified', false) == true && request.resource.data.get('emailVerified', true) == true))
         && (!keys.hasAny(['bio']) || bioSane())
         && (!keys.hasAny(['name']) || nameSane())
         // Not while she is blocked: she went on telling clients she had room
@@ -993,9 +1012,11 @@ service cloud.firestore {
       // hour was closed to everyone else without a word from her (24.12.2026).
       // Every form writes 'direct'. A booking with no origin is one from before
       // the field, and is read by its other marks (lib/bookingOrigin), so it may
-      // carry none of those three.
+      // carry none of those three. Nor is one that asks her up on the board: with
+      // 'direct' and `open` both, the server took it for a job with nobody on it,
+      // and did not decline it for an hour she has taken (1.1.2027).
       function asksHer(d) {
-        return d.get('origin', null) == 'direct'
+        return (d.get('origin', null) == 'direct' && d.get('open', false) != true)
           || (!(d.get('origin', null) in ['open', 'urgent'])
               && d.get('urgent', false) != true && d.get('open', false) != true && d.get('repostedFrom', '') in ['', null]);
       }
@@ -1141,7 +1162,6 @@ service cloud.firestore {
           // console, could write them straight back onto the public document.
           && (d.get('open', false) != true || !clientHalfOnTheBooking())
           && clientHalfSane(d)
-          && shortText(d.get('repostedFrom', null), 200)
           && jobPhotosAreBounded(d);
       }
       // null is what both post forms write when no budget is given, and
@@ -1150,38 +1170,51 @@ service cloud.firestore {
       function totalIsSane(d) {
         return d.get('total', 0) == null || d.get('total', 0) >= 0;
       }
-      // What no booking is born with, whoever creates it.
+      // What no booking is born with, whoever creates it. One text, split into its
+      // names: each name of a list costs one of the 1,000 expressions (BUDGET).
       function notBornWith() {
-        return [
-          'actualTotal', 'actualHours', 'paidAt', 'finishedAt', 'cleanerRating',
-          'clientPaidAt', 'clientPaidWith', 'clientPaidAmount', 'clientNoShowAt',
+        return (
+          'actualTotal actualHours paidAt finishedAt cleanerRating clientPaidAt clientPaidWith clientPaidAmount'
+          + ' clientNoShowAt'
           // A text too long to pass ratingIsDue(), planted here, refused the
           // client's rating for good (23.12.2026).
-          'cleanerReviewText', 'reviewedAt',
+          + ' cleanerReviewText reviewedAt'
           // Nor that the review was removed: the server's word (24.12.2026).
-          'reviewRemovedAt',
+          + ' reviewRemovedAt'
           // Not under way: her presses, on a booking that stands (hers too,
           // 24.12.2026: a claim and a next visit were born started).
-          'onwayAt', 'startedAt',
+          + ' onwayAt startedAt'
           // Nor an extension: only an existing live booking gets one, through
           // extensionWriteIsAllowed(). Born with a forged origTotal or a
           // pending request, a booking skipped every limit (review 13.11).
-          'extRequest', 'extResult', 'origHours', 'origTotal',
+          + ' extRequest extResult origHours origTotal'
           // Nor a visit of a regular cleaning: those marks are the server's
           // alone (lib/recurringSeries). A booking born with them was taken
           // for an approved series, and confirmed visits were booked for any
           // cleaner it named (review 17.12.2026).
-          'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'seriesCancelAll', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne', 'movedFromDate', 'movedFromTime',
+          + ' seriesId seriesIndex seriesSkip seriesUntil seriesRefillOn seriesEnded seriesEndKey seriesEndBy'
+          + ' seriesCancel seriesCancelAll reschedule rescheduledAt rescheduleLast rescheduleOne movedFromDate'
+          + ' movedFromTime'
           // Nor whose cancellation it was, before there is one: planted here,
           // a refusal of hers that did not write them again counted as a job
           // she had approved and cancelled (24.12.2026).
-          'cancelledBy', 'cancelledFrom',
+          + ' cancelledBy cancelledFrom'
           // Nor what no new booking has ever carried, and nothing bounds.
-          'cancelledAt', 'reviewDeadline', 'replacedBy', 'region', 'price', 'clientRating',
-          'confirmedAt', 'beforePhotos', 'afterPhotos',
+          + ' cancelledAt reviewDeadline replacedBy region price clientRating confirmedAt beforePhotos afterPhotos'
           // Nor the server's word that a payment was asked for (24.12.2026).
-          'payAskedBy', 'payAskedWith', 'payAskedAt', 'payAskedAmount'
-        ];
+          + ' payAskedBy payAskedWith payAskedAt payAskedAmount'
+        ).split(' ').concat(notADevices());
+      }
+      // What no build of either product ever wrote on a booking, and the notify
+      // server reads on every one that waits (1.1.2027): its own marks (the hour
+      // went to another of her jobs, a job handed back), what belongs to an urgent
+      // request, and contact details that have a place of their own. Unbounded,
+      // fifty of a client's own requests stopped everybody's alerts; and with the
+      // first of them he had a request of his taken for one the server declined.
+      function notADevices() {
+        return ('declinedFor releasedAt releasedBy autoReposted editChain alertedBefore notifiedCleaners pushedCleaners'
+          + ' takenByUid takenBy takenByName takenAt expiresAt dateStr date maxPrice'
+          + ' clientPhone clientEmail clientAddress cleanerPhone cleanerEmail cleanerAddress email age citizenship').split(' ');
       }
       // What a provider creates: the booking of an urgent claim, or the next visit.
       function herBookingSane(d, keys) {
@@ -1192,6 +1225,7 @@ service cloud.firestore {
           && !clientHalfOnTheBooking()
           && totalIsSane(d)
           && !keys.hasAny(notBornWith())
+          && (!keys.hasAny(['photos', 'lat', 'lng']) || (jobPhotosAreBounded(d) && [d.get('lat', ''), d.get('lng', '')].join('').size() <= 100))
           // Not born paid (24.12.2026). Any word after "awaiting_": both products
           // copy the one stored on the request or on the visit before, whatever
           // an older build wrote there, and an odd one must not make an urgent
@@ -1401,7 +1435,10 @@ service cloud.firestore {
           // …and that the management removed the review (24.12.2026).
           'confirmedAt', 'beforePhotos', 'afterPhotos', 'reviewRemovedAt',
           'payAskedBy', 'payAskedWith', 'payAskedAt', 'payAskedAmount',
-          'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'seriesCancelAll', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne', 'movedFromDate', 'movedFromTime']);
+          'seriesId', 'seriesIndex', 'seriesSkip', 'seriesUntil', 'seriesRefillOn', 'seriesEnded', 'seriesEndKey', 'seriesEndBy', 'seriesCancel', 'seriesCancelAll', 'reschedule', 'rescheduledAt', 'rescheduleLast', 'rescheduleOne', 'movedFromDate', 'movedFromTime',
+          // …which visit it is the next one of, and what no device writes at all
+          // (1.1.2027). `releasedAt` is hers as she puts a job back, a way of its own (releasesBoardJob).
+          'parentBookingId'].concat(notADevices()));
       }
       // A finished or cancelled booking is a record, not a live job. Only the
       // review fields may still be written to it — a client was able to rewrite
@@ -1981,20 +2018,21 @@ service cloud.firestore {
       // unassigned open job may be claimed by any cleaner, and whoever claimed
       // one off the board may put it back. Nobody else.
       // BUDGET: a request has 1,000 expressions to spend, and a write that runs
-      // out is refused like any other, with no word of why. Measured 24.12.2026,
-      // what is left of them: her "end" with more time still asked for 172 (77
+      // out is refused like any other, with no word of why. Measured 1.1.2027,
+      // what is left of them: her "end" with more time still asked for 170 (77
       // before what a write touches was worked out once and handed on), her
-      // "end" about 260, a client's whole edit of a waiting request 249, an old
-      // build's cancellation 296, a rating of a job still open 340, that
-      // approval 350, her other steps over 430, taking a job off the board 480.
-      // Creating, with a look at the pair's thread (pairIsOpen, about 40): a job
-      // put back on the board 170, a new one 230, the next visit 180, an urgent
-      // claim 200; from an account that never confirmed its address about 17 less.
-      // A provider's whole profile (users) about 140.
+      // "end" 255, an old build's cancellation 295, a client's whole edit of a
+      // waiting request 300, that approval 320, a rating of a job still open 340,
+      // her other steps over 430, taking a job off the board 470.
+      // Creating, with a look at the pair's thread (pairIsOpen, about 40): the
+      // next visit 170, a job put back on the board 190, an urgent claim 190, a
+      // new one 230; from an account that never confirmed its address about 17 less.
+      // A provider's whole profile (users): signing up 160, her form saved 160.
       // So: `changed()` is worked out once, a document is read once and handed
-      // to a function, and test/rules.test.mjs holds the heaviest writes to 100
-      // spare. The website's test/load/repro-expression-limit.mjs prints what
-      // every update of a job leaves.
+      // to a function, a long list of names is one text split into them (each
+      // name of a list costs one), and test/rules.test.mjs holds the heaviest
+      // writes to 150 spare. The website's test/load/repro-expression-limit.mjs
+      // prints what every update of a job leaves.
       allow update: if isAdmin()
         // Either party progressing a live job.
         || (isParty() && !bookingIsSettled() && livePartyWrite(changed()))
@@ -2440,6 +2478,18 @@ service cloud.firestore {
           && (!keys.hasAny(['paymentMethod', 'dateStr', 'date', 'editOf', 'lat', 'lng', 'hours', 'total', 'maxPrice', 'pricePerHour', 'price'])
               || [d.get('paymentMethod', ''), d.get('dateStr', ''), d.get('date', ''), d.get('editOf', ''), d.get('lat', ''), d.get('lng', ''),
                   d.get('hours', ''), d.get('total', ''), d.get('maxPrice', ''), d.get('pricePerHour', ''), d.get('price', '')].join('').size() <= 400)
+          // Whom it was sent to, and what it is an edit of (1.1.2027).
+          && (!keys.hasAny(['notifiedCleaners', 'pushedCleaners', 'alertedBefore', 'editChain'])
+              || (accountList(d.get('notifiedCleaners', null)) && accountList(d.get('pushedCleaners', null))
+                  && accountList(d.get('alertedBefore', null)) && shortList(d.get('editChain', null))))
+          // What no form writes here and the notify server reads (1.1.2027): it asks
+          // for a booking's fields and for a request's in one go.
+          && (!keys.hasAny(['open', 'origin', 'urgent', 'repostedFrom', 'cleanerId', 'busyFrom', 'notes', 'phone', 'addrStreet', 'addrFloor', 'addrApt',
+                            'email', 'clientPhone', 'clientEmail', 'clientAddress', 'cleanerPhone', 'cleanerEmail', 'age', 'citizenship'])
+              || [d.get('open', ''), d.get('origin', ''), d.get('urgent', ''), d.get('repostedFrom', ''), d.get('cleanerId', ''), d.get('busyFrom', ''),
+                  d.get('notes', ''), d.get('phone', ''), d.get('addrStreet', ''), d.get('addrFloor', ''), d.get('addrApt', ''),
+                  d.get('email', ''), d.get('clientPhone', ''), d.get('clientEmail', ''), d.get('clientAddress', ''), d.get('cleanerPhone', ''), d.get('cleanerEmail', ''),
+                  d.get('age', ''), d.get('citizenship', '')].join('').size() <= 4000)
           && urgentClaimSane(d, keys);
       }
       // Who took it, when, and until when it is up: a name and two ISO times, on
