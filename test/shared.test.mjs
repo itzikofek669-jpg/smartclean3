@@ -174,6 +174,7 @@ const SHARED_PAIRS = [
   ['lib/replaceRequest.ts', 'src/lib/replaceRequest.ts'],
   ['lib/noRole.ts', 'src/lib/noRole.ts'],
   ['lib/profileEdit.ts', 'src/lib/profileEdit.ts'],
+  ['lib/personalLink.ts', 'src/lib/personalLink.ts'],
   ['lib/navigate.ts',      'src/lib/navigate.ts'],
   ['scripts/shared-hash.mjs', 'scripts/shared-hash.mjs'],
   ['scripts/shared-texts.mjs', 'scripts/shared-texts.mjs'],

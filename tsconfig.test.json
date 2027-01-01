@@ -102,6 +102,7 @@
     "lib/bitLine.ts",
     "lib/chatAria.ts",
     "lib/addressSuggest.ts",
-    "lib/serviceLines.ts"
+    "lib/serviceLines.ts",
+    "lib/personalLink.ts"
   ]
 }

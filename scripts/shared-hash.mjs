@@ -194,6 +194,8 @@ export const SHARED = [
   { name: 'noRole', app: 'lib/noRole.ts', web: 'src/lib/noRole.ts' },
   // An edit of a profile writes only what was changed (24.12.2026).
   { name: 'profileEdit', app: 'lib/profileEdit.ts', web: 'src/lib/profileEdit.ts' },
+  // A provider's personal link (1.1.2027): written, read, and what each product does with it.
+  { name: 'personalLink', app: 'lib/personalLink.ts', web: 'src/lib/personalLink.ts' },
   // The guard itself. Two copies of this script that disagree are two
   // different ideas of what "in step" means.
   { name: 'sharedHash',     app: 'scripts/shared-hash.mjs', web: 'scripts/shared-hash.mjs' },

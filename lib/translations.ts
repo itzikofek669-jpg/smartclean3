@@ -8875,3 +8875,52 @@ const ASK_FIRST_TEXT: Record<string, Record<string, string>> = {
   },
 };
 for (const L of Object.keys(ASK_FIRST_TEXT)) if ((translations as any)[L]) Object.assign((translations as any)[L], ASK_FIRST_TEXT[L]);
+
+// A provider's personal link, on their own profile (Ofek, 1.1.2027; lib/personalLink): the row,
+// its button, and the message that goes out with the link under it, in one wording for a man
+// and a woman. The website says the same, word for word.
+const MY_LINK_TEXT: Record<string, Record<string, string>> = {
+  he: {
+    myLinkTitle: 'הקישור האישי שלי',
+    myLinkSub: 'לקוחות שפותחים אותו מזמינים ישר אצלך',
+    myLinkSend: 'שליחה',
+    myLinkMsg: 'היי, מעכשיו אפשר להזמין אצלי ניקיון מהקישור הזה. בוחרים יום ושעה, והבקשה מגיעה ישר אליי:',
+  },
+  en: {
+    myLinkTitle: 'My personal link',
+    myLinkSub: 'Clients who open it book directly with you',
+    myLinkSend: 'Send',
+    myLinkMsg: 'Hi, you can now book a cleaning with me from this link. Choose a day and a time, and the request comes straight to me:',
+  },
+  ru: {
+    myLinkTitle: 'Моя личная ссылка',
+    myLinkSub: 'Клиенты открывают её и заказывают прямо у вас',
+    myLinkSend: 'Отправить',
+    myLinkMsg: 'Здравствуйте! Теперь у меня можно заказать уборку по этой ссылке. Вы выбираете день и время, и запрос приходит прямо мне:',
+  },
+  ar: {
+    myLinkTitle: 'رابطي الشخصي',
+    myLinkSub: 'العملاء الذين يفتحونه يحجزون لديك مباشرة',
+    myLinkSend: 'إرسال',
+    myLinkMsg: 'مرحبًا، يمكن الآن حجز تنظيف لديّ عبر هذا الرابط. تختارون اليوم والساعة، ويصلني الطلب مباشرة:',
+  },
+  fr: {
+    myLinkTitle: 'Mon lien personnel',
+    myLinkSub: 'Les clients qui l’ouvrent vous réservent directement',
+    myLinkSend: 'Envoyer',
+    myLinkMsg: 'Bonjour, vous pouvez maintenant réserver mes services de ménage depuis ce lien. Choisissez un jour et une heure, et la demande m’arrive directement\u00a0:',
+  },
+  hi: {
+    myLinkTitle: 'मेरा निजी लिंक',
+    myLinkSub: 'इसे खोलने वाले ग्राहक सीधे आपको बुक करते हैं',
+    myLinkSend: 'भेजें',
+    myLinkMsg: 'नमस्ते, अब इस लिंक से मुझसे सफ़ाई बुक की जा सकती है। दिन और समय चुनें, और अनुरोध सीधे मेरे पास आएगा:',
+  },
+  uk: {
+    myLinkTitle: 'Моє особисте посилання',
+    myLinkSub: 'Клієнти відкривають його й замовляють прямо у вас',
+    myLinkSend: 'Надіслати',
+    myLinkMsg: 'Вітаю! Тепер у мене можна замовити прибирання за цим посиланням. Ви обираєте день і час, і запит надходить прямо мені:',
+  },
+};
+for (const L of Object.keys(MY_LINK_TEXT)) if ((translations as any)[L]) Object.assign((translations as any)[L], MY_LINK_TEXT[L]);
