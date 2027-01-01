@@ -212,7 +212,8 @@ function editing(docs) {
     };
     return run(`let postedId = jobRef.id; return (async () => { ${src} })().then(() => { up.push(postedId); });`, {
       up, within, SAVE_WAIT_MS: 15, db: {}, doc: (_d, _c, x) => x, editsSent, editJob: { id: 'old' }, jobRef: Object.assign(new String(id), { id }), detailsRef: `${id}/private`,
-      jobDoc: { open: true, status: 'pending', cleanerId: '', startTime, createdAt: String(ids) }, details: { address: 'x' }, runTransaction: saving,
+      // Each press a moment later, and the map with another answer (lib/boardPlace, 1.1.2027): the same job.
+      jobDoc: { open: true, status: 'pending', cleanerId: '', startTime, createdAt: String(ids), lat: 32 + ids / 100, lng: 34.8 }, details: { address: 'x' }, runTransaction: saving,
     }).then(() => 'saved', (e) => statusChange.notSavedText(e) || e.message);
   };
   const board = () => Object.entries(docs).filter(([, d]) => d.status === 'pending').map(([id, d]) => `${id} ${d.startTime}`);

@@ -387,12 +387,14 @@ const boardJob = load('boardJob.ts', {
   './bookingAmount': bookingAmount, './cityFromAddress': cityFromAddress, './JobPhotos': { jobPhotosOf: (x) => (Array.isArray(x) ? x : []) }, './jobUtils': jobUtils, './payWays': payWays, './rooms': rooms, './firstName': firstName,
 });
 const quick = { ...statusChange, SAVE_WAIT_MS: 30 };
+/** lib/boardPlace, with the answer said by the address alone. */
+const boardPlace = async (x) => ({ lat: 32.79, lng: String(x.address ?? '').length });
 /** One phone: lib/ownSave remembers what was sent from it. `looks`: when it looks again. */
 const replacing = (d, looks = '[]') => {
   const own = {};
   new Function('require', 'exports', code(read('lib/ownSave.ts').replace('[5_000, 30_000, 120_000]', looks)))((n) => ({ './statusChange': quick, './within': { within } })[n], own);
   return load('replaceRequest.ts', {
-    'firebase/firestore': d.store, './firebase': { db: {}, auth: { currentUser: { uid: 'c' } } }, './boardJob': boardJob, './bookingOrigin': bookingOrigin, './bookingSlot': bookingSlot,
+    'firebase/firestore': d.store, './firebase': { db: {}, auth: { currentUser: { uid: 'c' } } }, './boardJob': boardJob, './boardPlace': { boardPlace }, './bookingOrigin': bookingOrigin, './bookingSlot': bookingSlot,
     './ownSave': own, './privateProfile': { ownPhone: async () => '0501234567' }, './statusChange': quick,
   });
 };
@@ -418,6 +420,7 @@ test('it is called off and posted together, with the town alone on the board', a
   assert.deepEqual([job.open, job.cleanerId, job.status, job.addrCity, job.isPrivateHouse, job.addrPrivate, job.total, job.paymentStatus, job.repostedFrom], [true, '', 'pending', 'חיפה', true, true, 240, payWays.awaitingState('paybox'), 'ask']);
   assert.ok(!JSON.stringify(job).includes('הרצל') && !JSON.stringify(job).includes('קוד'), 'the street and the notes stay private');
   assert.equal(job.recurring, 'once');
+  assert.deepEqual([job.lat, job.lng], [32.79, 'הרצל 5, חיפה, קומה 2'.length], 'measured from the address as it is saved (1.1.2027)');
   assert.deepEqual(d.docs['bookings/ask-r/private/details'], { address: 'הרצל 5, חיפה, קומה 2', addrStreet: 'הרצל 5', addrFloor: '2', addrApt: '', notes: 'קוד 12', phone: '0501234567' });
 });
 

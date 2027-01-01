@@ -586,6 +586,7 @@ test('a cancelled cleaning posted again is on the board once, and is said to be,
     // The writing, one for the home screen's window and for the card in the profile (31.12.2026).
     const { repostJob, writeRepost } = loadLib('lib/repostJob.ts', {
       'firebase/firestore': d, './firebase': { db: {}, auth: { currentUser: { uid: 'c' } } }, 'react-native': { Alert: sayTo(log) }, './bookingDetails': { readBookingDetails }, './bookingOrigin': { ...bookingOrigin, serverRepostWait: () => 0 },
+      './boardPlace': { boardPlace: async (x, from) => (from.lat ? { lat: from.lat, lng: from.lng } : { lat: 32.79, lng: 34.99, of: x.address }) },
       './boardJob': loadLib('lib/boardJob.ts', { './bookingAmount': bookingAmount, './cityFromAddress': { cityFromAddress: () => 'חיפה' }, './firstName': firstName, './JobPhotos': { jobPhotosOf: () => [] }, './jobUtils': { CITY_COORDS: {} }, './payWays': { awaitingState: () => '' }, './rooms': rooms }),
       './bookingSlot': bookingSlot, './clientClash': { clashingRequests }, './notify': { notify }, './privateProfile': { ownPhone: async () => '' }, './repostCopy': { writeRepostCopy }, './slowAnswer': { withSlowNotice: (_ms, p) => p },
       './statusChange': quick, './trNow': { trNow: (k) => k }, './unsentBooking': { keepUnsent: async () => {}, dropUnsent: async () => {} }, './within': { within },
@@ -610,6 +611,13 @@ test('a cancelled cleaning posted again is on the board once, and is said to be,
     const x = posting('ok');
     await x.repostCancelledBooking(b('b', said));
     assert.deepEqual([x.d.docs['bookings/b-r'].isPrivateHouse, x.d.docs['bookings/b-r'].addrPrivate], stands);
+  }
+  // Where it is measured from goes up with it: the point it had, else its street's (lib/boardPlace, 1.1.2027).
+  for (const [had, stands] of [[{ lat: 32.05, lng: 34.76 }, [32.05, 34.76, undefined]], [{}, [32.79, 34.99, 'הרצל 5, חיפה']]]) {
+    const x = posting('ok');
+    await x.repostCancelledBooking(b('b', had));
+    const up_ = x.d.docs['bookings/b-r'];
+    assert.deepEqual([up_.lat, up_.lng, up_.of], stands);
   }
   // No answer is said as that, no later than the wait; pressed again it is found, and said to be up.
   for (const is of ['last', 'late']) {

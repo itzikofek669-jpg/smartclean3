@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { busyAt, urgentReach } from '../.tsbuild/urgentReach.mjs';
 import { lookUpTown, lookUpStreet, lookUpAddress, inIsrael, STREET_MAX_KM } from '../.tsbuild/townLookup.mjs';
-import { getCoordsForCleaner, getDistanceKm, getJobCoords, hasKnownPlace, isRegionGuess, CITY_COORDS } from '../.tsbuild/jobUtils.mjs';
-import { findTownPoint, jobPoint, sameName, townPoint, townsToFind } from '../.tsbuild/townPoints.mjs';
+import { getCoordsForCleaner, getDistanceKm, getJobCoords, hasKnownPlace, isRegionGuess, CITY_COORDS, spreadStacked } from '../.tsbuild/jobUtils.mjs';
+import { findTownPoint, jobPoint, placeOfJob, sameName, townPoint, townsToFind } from '../.tsbuild/townPoints.mjs';
 import { urgentForHer } from '../.tsbuild/urgentForHer.mjs';
 import { filterBoard } from '../.tsbuild/jobSearch.mjs';
+import { compareJobs } from '../.tsbuild/displayOrder.mjs';
 import translations from '../.tsbuild/translations.mjs';
 
 // Whom an urgent request rings (Ofek, 22.12.2026): only those within the range
@@ -532,4 +533,65 @@ test('one town at a time, whoever asks: two at once are one request each, in tur
   globalThis.fetch = async (url) => { open++; most = Math.max(most, open); await new Promise((r) => setTimeout(r, 5)); open--; return { ok: true, json: async () => (String(url).includes('photon') ? { features: [] } : []) }; };
   try { await Promise.all(['גבעת אלף', 'גבעת בית', 'גבעת אלף'].map((x) => findTownPoint(x))); } finally { globalThis.fetch = real; }
   assert.equal(most, 1);
+});
+
+// ── Where a job is as it goes on the board (lib/townPoints placeOfJob, 1.1.2027) ──
+// Ofek, 22.12.2026, of a provider in Jaffa who travels 5 km: "למדוד מהכתובת המלאה".
+const aHouse = (lng, lat, more = {}) => ({ properties: { countrycode: 'IL', osm_key: 'building', osm_value: 'yes', housenumber: '30', city: 'תל אביב–יפו', ...more }, geometry: { coordinates: [lng, lat] } });
+const TEL_AVIV = CITY_COORDS['תל אביב'];
+const two = (at) => ({ lat: Math.round(at.lat * 100) / 100, lng: Math.round(at.lng * 100) / 100 });
+
+test('a job on the board: its street when it is found, else its town, rounded to about a kilometre', async () => {
+  const [street, asked] = await withFetch({ photon: { features: [aHouse(34.75512, 32.05034)] } }, () => placeOfJob('יפת 30, תל אביב, קומה 2, דירה 3', 'תל אביב', TEL_AVIV));
+  assert.deepEqual(street, { lat: 32.05, lng: 34.76 }, 'no nearer than an urgent request says it');
+  assert.equal(asked.length, 1, 'a listed town asks for the street alone');
+  assert.ok(!/קומה|דירה/.test(decodeURIComponent(asked[0])), 'the door is nobody\'s business');
+  // Not found, and no answer: the town, and nothing is thrown.
+  for (const [n, photon] of [{ features: [] }, 'down', 'refused'].entries()) {
+    assert.deepEqual((await withFetch({ photon }, () => placeOfJob(`אלנבי ${n + 1}, תל אביב`, 'תל אביב', TEL_AVIV)))[0], two(TEL_AVIV));
+  }
+  // A town the table does not list is taken by its very name, as the boards take it: no job is put in another.
+  const village = { photon: { features: [settlement('נווה הדר', 34.88231, 32.38119)] }, nominatim: [] };
+  assert.deepEqual((await withFetch(village, () => placeOfJob('הגפן 3, מושב נווה הדר', 'מושב נווה הדר', undefined)))[0], { lat: 32.38, lng: 34.88 });
+  assert.equal((await withFetch(village, () => placeOfJob('הגפן 3, נווה הדס', 'נווה הדס', undefined)))[0], null);
+  for (const town of ['', undefined, null]) assert.equal((await withFetch({}, () => placeOfJob('הרצל 5', town, undefined)))[0], null);
+});
+
+test('a job made from another keeps its point while the address is the same, and never on another', async () => {
+  const was = { address: 'יפת 30, תל אביב', lat: 32.05, lng: 34.76 };
+  const go = (address, from, photon = { features: [aHouse(34.77411, 32.07921)] }) => withFetch({ photon }, () => placeOfJob(address, 'תל אביב', TEL_AVIV, from));
+  for (const same of ['יפת 30, תל אביב', ' יפת  30, תל אביב ']) {
+    const [at, asked] = await go(same, was);
+    assert.deepEqual([at, asked.length], [{ lat: 32.05, lng: 34.76 }, 0], 'nothing is asked');
+  }
+  // A new address: a new point, and with no answer the town's, not the old one.
+  assert.deepEqual((await go('דיזנגוף 100, תל אביב', was))[0], { lat: 32.08, lng: 34.77 });
+  assert.deepEqual((await go('דיזנגוף 200, תל אביב', was, 'down'))[0], two(TEL_AVIV));
+  // One from before has none; and one stored more exactly is rounded as it goes up.
+  assert.deepEqual((await go('בן יהודה 30, תל אביב', { address: 'בן יהודה 30, תל אביב' }))[0], { lat: 32.08, lng: 34.77 });
+  assert.deepEqual((await go('יפת 30, תל אביב', { ...was, lat: 32.050341, lng: 34.755128 }))[0], { lat: 32.05, lng: 34.76 });
+  assert.deepEqual((await go('בן יהודה 32, תל אביב', { address: 'בן יהודה 32, תל אביב', lat: '32.05', lng: 34.76 }))[0], { lat: 32.08, lng: 34.77 });
+});
+
+test('an address just asked about is not asked again: the visits of a series put up together wait once', async () => {
+  const [all, asked] = await withFetch({ photon: { features: [aHouse(34.77411, 32.07921)] } }, async () => {
+    const out = [];
+    for (let n = 0; n < 4; n++) out.push(await placeOfJob('פרישמן 12, תל אביב', 'תל אביב', TEL_AVIV));
+    return out;
+  });
+  assert.deepEqual([all.length, new Set(all.map((x) => JSON.stringify(x))).size, asked.length], [4, 1, 1]);
+});
+
+test('the board measures a job from its point, and one from before from its town', () => {
+  const jaffa = { lat: 32.05, lng: 34.75, maxDistance: 5 }, centre = { lat: 32.087, lng: 34.789, maxDistance: 2 };
+  const jobs = [{ id: 'jaffa', addrCity: 'תל אביב', lat: 32.05, lng: 34.76 }, { id: 'north', addrCity: 'תל אביב', lat: 32.09, lng: 34.78 }, { id: 'before', addrCity: 'תל אביב' }];
+  const board = (her, typed = '') => filterBoard(jobs.map((j) => ({ ...j, _distKm: kmTo(getCoordsForCleaner(her), jobPoint(j, getJobCoords)) })), typed, her.maxDistance).map((j) => j.id);
+  assert.deepEqual(board(jaffa), ['jaffa'], '5 km do not reach the middle of Tel Aviv, and do reach the next street');
+  assert.deepEqual(board(centre), ['north', 'before']);
+  assert.deepEqual(board(jaffa, 'תל אביב'), ['jaffa', 'north', 'before'], 'typed by name, the town has them all');
+  assert.equal(townsToFind(jobs, getJobCoords), '', 'no town is asked for');
+  // The nearest first, and its pin where it is; one from before stands at the town's.
+  const far = (j) => ({ id: j.id, distKm: kmTo(jaffa, jobPoint(j, getJobCoords)) });
+  assert.equal([...jobs].reverse().sort((a, b) => compareJobs(far(a), far(b)))[0].id, 'jaffa');
+  assert.deepEqual(spreadStacked(jobs, (j) => jobPoint(j, getJobCoords)).map((p) => [p.item.id, p.lat, p.lng]), [['jaffa', 32.05, 34.76], ['north', 32.09, 34.78], ['before', TEL_AVIV.lat, TEL_AVIV.lng]]);
 });
