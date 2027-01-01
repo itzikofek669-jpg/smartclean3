@@ -9818,7 +9818,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         {/* The first of the two ways: whatever day he picks goes to everybody
             (Ofek, 30.12.2026). The other one is said over the list. */}
         <View style={{ gap: 3 }}>
-          <T style={{ fontSize: 13.5, fontWeight: '700', color: '#fff', textAlign: 'right' }}>{tw.whenToAll ?? 'בקשה אחת מגיעה לכל נותני השירות באזור שלך'}</T>
+          {/* On a dark strip, so that it is not lost in the blue (Ofek, 1.1.2027). */}
+          <View style={{ backgroundColor: '#0B2F57', borderRadius: 9, paddingVertical: 6, paddingHorizontal: 10 }}>
+            <T style={{ fontSize: 14, fontWeight: '700', color: '#fff', textAlign: 'right' }}>{tw.whenToAll ?? 'בוחרים יום, והבקשה נשלחת לכל נותני השירות באזור שלך'}</T>
+          </View>
           {/* A visitor's alone (30.12.2026): what it costs, before he asks. */}
           {visitor && <T style={{ fontSize: 12.5, fontWeight: '600', color: '#fff', textAlign: 'right' }}>{tw.freeLine ?? 'בלי עמלה, בלי מנוי'}</T>}
         </View>
@@ -9964,7 +9967,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         </TouchableOpacity>
       ) : null}
       {!whenOn && filtered.length > 0 && (
-        <T style={{ fontSize: 14, fontWeight: '800', color: C.textDark, textAlign: 'right' }}>{tw.whenPickSelf ?? 'או לבחור בעצמך: דרך הסינון, המפה או גלילה ברשימה'}</T>
+        <View style={{ marginTop: 6, marginBottom: 3, marginHorizontal: 4 }}>
+          <T style={{ fontSize: 16.5, fontWeight: '800', color: '#0B2545', textAlign: 'right' }}>{tw.whenPickSelf ?? 'רוצים לבחור מנקה בעצמכם?'}</T>
+          <T style={{ fontSize: 13.5, fontWeight: '600', color: '#0B2545', textAlign: 'right' }}>{tw.whenPickHow ?? 'כולם כאן למטה, וניתן להיעזר במפה ובסינון'}</T>
+        </View>
       )}
 
       {/* "תאריך אחר": no past day, and not today once no board hour is left.

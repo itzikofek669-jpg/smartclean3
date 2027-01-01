@@ -513,7 +513,7 @@ test('nobody on the list: with nothing chosen it says that and what can be done,
 });
 
 test('"no commission, no subscription" stands under the blue card\'s line, for a visitor alone', () => {
-  const src = `const it = ${cut(home, "<View style={{ gap: 3 }}>\n          <T style={{ fontSize: 13.5", '</View>', 'the two lines')};`;
+  const src = `const it = ${cut(home, '<View style={{ gap: 3 }}>\n          {/* On a dark strip', '</T>}\n        </View>', 'the two lines')};`;
   for (const lang of LANGS) {
     const t = translations[lang];
     const draw = (visitor) => screenPart(src, 'it', { visitor, tw: t, View: 'View', T: 'T' }).props.children.filter(Boolean).map(wordsOf);
