@@ -2,7 +2,7 @@
  * The client's own card at the head of the home screen (Ofek, 23.12.2026): the
  * cleaning that was booked, with "pay" and "rate" on it. Before the job both
  * are grey and say when they open. Three low rows, one card or none. Over, it stays
- * for his first time in after it, two minutes, and then the next one is here (Ofek,
+ * from his first time in after it, for an hour, and then the next one is here (Ofek,
  * 2.1.2027; lib/bannerTurn): from then on both are on the booking's card in the
  * history. Which job it is and what is open
  * is decided in lib/jobBanner.ts; here it is only drawn. The website's is

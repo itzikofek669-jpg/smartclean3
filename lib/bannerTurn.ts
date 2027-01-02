@@ -7,8 +7,9 @@ import { bannerJob, type BannerFields, type BannerJob } from './jobBanner';
  * the first time he comes in after it, and then move to the next cleaning"; "if he
  * first comes in only the day after, he still sees it once, and it changes after a little".
  *
- * So its turn is two minutes, from the first time he comes in and it is there. In the
- * middle of paying or rating it waits for him, and he has two minutes more as he is back.
+ * So its turn is an hour (Ofek, later that day; it was two minutes), from the first time he
+ * comes in and it is there, whether he stays or comes again. In the middle of paying or rating
+ * it waits for him, and he has an hour more as he is back. Nothing ahead: then there is none.
  * Paid and rated, it goes at once (bannerJob). What was left waits on its card in the history.
  * One that ended before his eyes has not had that first time yet: it starts with the next.
  * A moment does not count as either: he is there once he has been for a few seconds.
@@ -18,7 +19,7 @@ import { bannerJob, type BannerFields, type BannerJob } from './jobBanner';
  * SHARED: byte-identical in the app (lib/bannerTurn.ts) and on the website
  * (src/lib/bannerTurn.ts).
  */
-export const TURN_MS = 2 * 60_000;
+export const TURN_MS = 60 * 60_000;
 
 /** He came in, or saw it going on: not for the moment before a chat opens over it, nor by what was on the screen until the news came. */
 const SEEN_MS = 4_000;

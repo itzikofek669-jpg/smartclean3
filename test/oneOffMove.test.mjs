@@ -598,10 +598,41 @@ test('the reminder: under the booking’s own identifier, 10:00 the day before, 
   assert.deepEqual(trigger, { type: 'date', timestamp: at(2026, 11, 29, 10, 0), channelId: 'default' });
   assert.equal(content.title, trNow('reminderTomorrowTitle', { name: 'דנה' }));
   assert.equal(content.body, trNow('reminderTomorrowBody', { time: '10:00', address: HOME }));
-  assert.deepEqual(content.data, { type: 'day_before', bookingId: 'b1', bookingDate: '2026-12-30', startTime: '10:00', name: 'דנה', address: HOME });
+  assert.deepEqual(content.data, { type: 'day_before', bookingId: 'b1', bookingDate: '2026-12-30', startTime: '10:00', name: 'דנה', address: HOME, rings: at(2026, 11, 29, 10, 0) });
   assert.ok(!p.did.includes('ask permission'), 'nobody pressed anything: the system is not asked');
   // The trigger as it was written before: the library refuses it, and an empty catch hid that.
   await assert.rejects(() => p.scheduleNotificationAsync({ content: {}, trigger: { date: new Date(2026, 11, 29, 10) } }), /`type` or `channelId`/);
+});
+
+// Ofek, Saturday 2.1.2027, at 10:03, of a cleaning on Sunday at 13:30: "why are there pushes on Shabbat".
+test('the reminder of a Sunday\'s cleaning is not on Shabbat: at nine in the evening, as it is out', async () => {
+  const when = (p) => p.pending.get('daybefore-b1')?.trigger.timestamp;
+  for (const [bookingDate, rings] of [
+    ['2027-01-03', at(2027, 0, 2, 21, 0)], ['2026-12-27', at(2026, 11, 26, 21, 0)],
+    ['2027-01-02', at(2027, 0, 1, 10, 0)], ['2027-01-01', at(2026, 11, 31, 10, 0)], ['2027-01-04', at(2027, 0, 3, 10, 0)],
+  ]) {
+    const p = phone();
+    await tell(p, { bookingDate });
+    assert.deepEqual(p.errors, []);
+    assert.equal(when(p), rings, bookingDate);
+  }
+  // Approved on Shabbat, after ten in the morning: there is still a reminder to come.
+  const late = phone();
+  clock.now = at(2026, 11, 26, 15, 0);
+  await tell(late, { bookingDate: '2026-12-27' });
+  assert.equal(when(late), at(2026, 11, 26, 21, 0));
+  // One that an older build set for ten on Shabbat is set again; on another day it is left alone.
+  for (const [bookingDate, was, now] of [['2027-01-03', at(2027, 0, 2, 10, 0), at(2027, 0, 2, 21, 0)], ['2026-12-30', at(2026, 11, 29, 10, 0), at(2026, 11, 29, 10, 0)]]) {
+    const p = phone();
+    p.pending.set('daybefore-b1', { identifier: 'daybefore-b1', trigger: { type: 'date', timestamp: was },
+      content: { title: 'x', body: 'y', data: { type: 'day_before', bookingId: 'b1', bookingDate, startTime: '10:00', name: 'דנה', address: HOME } } });
+    await tell(p, { bookingDate });
+    assert.equal(when(p), now, bookingDate);
+    assert.equal(p.did.filter((x) => x === 'set daybefore-b1').length, was === now ? 0 : 1, bookingDate);
+    // And the new one stands at the next look.
+    await tell(p, { bookingDate });
+    assert.equal(p.did.filter((x) => x === 'set daybefore-b1').length, was === now ? 0 : 1, 'once');
+  }
 });
 
 test('ordering asks for permission and sets nothing: nobody has said yes yet', async () => {
@@ -641,7 +672,7 @@ test('an approved move takes the reminder along, with the new hour', async () =>
   await tell(p, { bookingDate: '2027-01-03', startTime: '14:30' });
   assert.equal(p.pending.size, 1);
   const { content, trigger } = p.pending.get('daybefore-b1');
-  assert.equal(trigger.timestamp, at(2027, 0, 2, 10, 0));
+  assert.equal(trigger.timestamp, at(2027, 0, 2, 21, 0));
   assert.equal(content.body, trNow('reminderTomorrowBody', { time: '14:30', address: HOME }));
   assert.equal(content.title, trNow('reminderTomorrowTitle', { name: 'דנה' }));
   assert.ok(!p.did.includes('ask permission'), 'nobody pressed anything: the system is not asked');

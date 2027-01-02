@@ -7,7 +7,9 @@ import { logError } from './logError';
 
 /**
  * "Cleaning tomorrow — <name>": the reminder a client's own phone rings at
- * 10:00 on the day before a cleaning both sides have agreed to.
+ * 10:00 on the day before a cleaning both sides have agreed to. Of a Sunday's that
+ * is Shabbat: at nine in the evening, as it is out (Ofek, 2.1.2027: "why are there
+ * pushes on Shabbat"). The server does the same for the website (worker/notify.js tellDayBefore).
  *
  * It was set the moment the client ordered, and never touched again: "cleaning
  * tomorrow" rang for a request nobody had answered, and a cleaning given
@@ -24,16 +26,21 @@ import { logError } from './logError';
  * Under the booking's own identifier, so that it can be found.
  */
 
-interface DayBefore { id: string; bookingDate: string; startTime: string; name: string; address: string }
+interface DayBefore { id: string; bookingDate: string; startTime: string; name: string; address: string; rings?: number }
 /** What the listener hands over: a booking as it is stored. */
 interface Agreed { id?: unknown; bookingDate?: unknown; startTime?: unknown; cleanerName?: unknown }
 
 export const dayBeforeId = (bookingId: string) => `daybefore-${bookingId}`;
 
-/** 10:00 on the day before; null when the date cannot be read. */
-function ringsAt(bookingDate: string): Date | null {
+/** `hour` o'clock on the day before; null when the date cannot be read. */
+function eveAt(bookingDate: string, hour: number): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(bookingDate);
-  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) - 1, 10, 0, 0, 0) : null;
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) - 1, hour, 0, 0, 0) : null;
+}
+/** 10:00 on the day before, and 21:00 when that is a Saturday. */
+function ringsAt(bookingDate: string): Date | null {
+  const ten = eveAt(bookingDate, 10);
+  return ten?.getDay() === 6 ? eveAt(bookingDate, 21) : ten;
 }
 const stillToRing = (bookingDate: string) => (ringsAt(bookingDate)?.getTime() ?? 0) > Date.now();
 
@@ -69,7 +76,7 @@ async function put(r: DayBefore, title: string, body: string): Promise<void> {
       title,
       body,
       sound: true,
-      data: { type: 'day_before', bookingId: r.id, bookingDate: r.bookingDate, startTime: r.startTime, name: r.name, address: r.address },
+      data: { type: 'day_before', bookingId: r.id, bookingDate: r.bookingDate, startTime: r.startTime, name: r.name, address: r.address, rings: at.getTime() },
     },
     // With its type: a trigger that says only `date` is refused by
     // expo-notifications (scheduleNotificationAsync parseTrigger), and the
@@ -105,10 +112,12 @@ function settle(): Promise<void> {
     for (const [id, now] of Array.from(told)) {
       const has = set.get(dayBeforeId(id));
       const was = (has?.content?.data ?? {}) as Partial<DayBefore>;
-      const stands = !!has && !!now && was.bookingDate === now.bookingDate && was.startTime === now.startTime;
+      // One set before 2.1.2027 does not say when it rings: at ten, on a Saturday too.
+      const stands = !!has && !!now && was.bookingDate === now.bookingDate && was.startTime === now.startTime
+        && (was.rings ?? eveAt(now.bookingDate, 10)?.getTime()) === ringsAt(now.bookingDate)?.getTime();
       if (has && !stands) await Notifications.cancelScheduledNotificationAsync(dayBeforeId(id));
       if (!now) told.delete(id);
-      // Set already, or its 10:00 has gone. One set without its address (it
+      // Set already, or its hour has gone. One set without its address (it
       // could not be read then) is looked at again.
       else if (!(stands && was.address) && stillToRing(now.bookingDate)) due.push({ id, now, was });
     }
