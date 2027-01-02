@@ -12,7 +12,7 @@ import { notify } from './notify';
 import { BTN, BTN_SM, BTN_SM_TEXT } from './buttonStyles';
 import { everyDate, DIARY_BLOCK_NAME, type DiaryEntry } from './workDiary';
 import {
-  EMPLOYER_INFO_URL, SERIES_AHEAD, isRecurring, seriesDate, seriesDates, seriesClashes, forwardKeeps, staysFor, minutesOfTime, shortDate, type BusyWindow,
+  EMPLOYER_INFO_URL, SERIES_AHEAD, isRecurring, seriesDate, seriesDates, seriesClashes, forwardKeeps, staysFor, staysNoted, minutesOfTime, shortDate, type BusyWindow,
 } from './recurringSeries';
 import { busyWindowsOn } from './cleanerTraits';
 import { hoursToMoveTo, movedHour, openingMove, rescheduleDays, withinWorkingHours, slotsExcept, type DayChoice, type MoveFrom } from './reschedulePick';
@@ -945,6 +945,8 @@ export function RescheduleRequest({ visit, visits, forCleaner, name, single }: {
       const res = await notify({ event: 'reschedule_answer', bookingId: visit.id, ok, key: String(r.key || '') });
       if (!res.ok) Alert.alert('', trNow(res.status === 409 ? (single ? 'rsChangedOne' : 'rsChanged') : 'rsFailed'));
       else if (res.note === 'busy') Alert.alert('', trNow(asked ? 'rqGone' : single ? 'rsGoneOne' : 'rsGone'));
+      // Visits that stay after all: another cleaning was booked there since the request was made.
+      else if (staysNoted(res.note).length) Alert.alert('', staysNoted(res.note).map(({ his, dates }) => trNow(his === forCleaner ? 'rsSkip' : 'rsSkipMe', { dates: dates.map(shortDate).join(', '), name })).join('\n'));
       // Her yes to his other hour is an approval: the same line in the chat.
       else if (ok && asked && forCleaner && res.note === 'moved') void tellApproved({ ...visit, id: String(visit.id), bookingDate: String(r.date || ''), startTime: String(r.time || '') });
     } finally {

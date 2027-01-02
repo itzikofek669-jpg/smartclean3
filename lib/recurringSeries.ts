@@ -201,6 +201,16 @@ export function staysFor(r: { scope?: unknown; skip?: unknown; skipHis?: unknown
   return [{ his: false, dates: list(r?.skip).filter((d) => !his.includes(d)) }, { his: true, dates: his }].filter((g) => g.dates.length > 0);
 }
 
+/**
+ * The same, of the server's answer to the one who approved: visits that were not on the request
+ * — another cleaning was booked there since (`moved:2027-01-14h,2027-01-21`; h: the client's own).
+ */
+export function staysNoted(note: unknown): { his: boolean; dates: string[] }[] {
+  const all = /^moved:(\d{4}-\d{2}-\d{2}h?(?:,\d{4}-\d{2}-\d{2}h?)*)$/.exec(String(note ?? ''))?.[1].split(',') ?? [];
+  const dates = (his: boolean) => all.filter((d) => d.endsWith('h') === his).map((d) => d.slice(0, 10));
+  return [{ his: false, dates: dates(false) }, { his: true, dates: dates(true) }].filter((g) => g.dates.length > 0);
+}
+
 /** YYYY-MM-DD as DD/MM — how the visits are listed. */
 export function shortDate(date: string): string {
   const m = ISO_DAY.exec(String(date ?? ''));

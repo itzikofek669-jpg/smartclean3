@@ -1030,3 +1030,18 @@ test('a regular cleaning moved "from now on": each side reads which visits stay,
   // None, and a move of one visit alone.
   for (const none of [{}, { skip: [] }, { scope: 'one', skip: ['2027-01-14'], skipHis: ['2027-01-14'] }]) for (const c of [true, false]) assert.doesNotMatch(lines(none, c), /14\/1|21\/1/);
 });
+
+test('a visit that stays for a cleaning booked after the request was made: whoever approves is told which, and whose cleaning it is', async () => {
+  const visit = booking({ id: 's1-s2', recurring: 'weekly', seriesId: 's1', seriesIndex: 2, reschedule: request({ scope: 'forward', n: 7, skip: [] }) });
+  for (const [note, forCleaner, says] of [
+    ['moved:2027-01-14h', true, [['rsSkip', '14/1']]], ['moved:2027-01-14h', false, [['rsSkipMe', '14/1']]],
+    ['moved:2027-01-14,2027-01-21h', true, [['rsSkipMe', '14/1'], ['rsSkip', '21/1']]],
+    ['moved', true, []], ['moved:', true, []], ['moved:14/1', true, []], [undefined, true, []],
+  ]) {
+    const name = forCleaner ? 'יואב' : 'דנה';
+    const theirs = { ...visit, reschedule: { ...visit.reschedule, by: forCleaner ? 'client' : 'cleaner' } };
+    const c = card(theirs, forCleaner, { pick: 'RescheduleRequest', props: { visit: theirs, name }, answers: [{ ok: true, status: 200, note }] });
+    await c.press(RS('rsApprove'));
+    assert.deepEqual(c.alerts.map((x) => (Array.isArray(x) ? x.at(-1) : x)), says.length ? [says.map(([k, dates]) => trNowMod.trNow(k, { dates, name })).join('\n')] : [], `${note} ${forCleaner}`);
+  }
+});

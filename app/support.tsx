@@ -817,7 +817,7 @@ function getCleanerResponse(msg: string, userName: string, allBookings: any[]): 
 2 הגעת ללקוח — לחץ "התחל ניקיון"
 3 בסיום — לחץ "סיים ניקיון"
 
-הלקוח יקבל התראה בכל שלב`,
+הלקוח יקבל עדכון בכל שלב`,
       quickReplies: ['הפרופיל שלי', 'חזור לתפריט'],
       navigateTo: '/profile',
     };
