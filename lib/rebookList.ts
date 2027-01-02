@@ -3,10 +3,12 @@
  * client has ever booked. Pure, so it can be tested; the write is in
  * lib/firstBooking. Since 22.12.2026 the banner itself shows only when
  * rebookableBookings has something in it, once the bookings have loaded
- * (app/home.tsx, hasRebookable) — not on hasBookedACleaner.
+ * (app/home.tsx, hasRebookable) — not on hasBookedACleaner — and since
+ * 2.1.2027 only once a cleaning has taken place (hadACleaning).
  */
 import { addressGap, addressParts, addressTidy, addressWhole, type AddressParts } from './addressLine';
 import { bookingOrigin } from './bookingOrigin';
+import { jobOver } from './bookingSlot';
 import { townNamed } from './cityNames';
 import { repeatAddress } from './orderMemory';
 import { seriesIdOf } from './recurringSeries';
@@ -17,6 +19,7 @@ type PastBooking = {
   id?: string; status?: string; cleanerId?: string; hiddenFromRebook?: boolean;
   origin?: string; urgent?: boolean; open?: boolean; repostedFrom?: string;
   seriesId?: unknown; recurring?: unknown; bookingDate?: string;
+  startTime?: string; hours?: number; startedAt?: string | null; finishedAt?: string | null; clientNoShowAt?: unknown;
 };
 
 /**
@@ -37,6 +40,17 @@ export function hasBookedACleaner(flag: unknown, bookings: readonly PastBooking[
   // which clears her name, and nobody has been booked until she has approved.
   return flag === true || bookings.some((b) => !!b.cleanerId
     && !(bookingOrigin(b) === 'open' && b.status === 'pending'));
+}
+
+/**
+ * Has one cleaning of this client's taken place? Until then "הזמנות קודמות" is not
+ * on the home screen (Ofek, 2.1.2027: "it should not appear until the client has had one
+ * cleaning"): one only ordered, waiting for an answer or ahead, is not a past one.
+ * Closed by her, or its hours are over (lib/bookingSlot jobOver); not one he said never
+ * took place. The same on the website and in the app.
+ */
+export function hadACleaning(bookings: readonly PastBooking[], now: Date = new Date()): boolean {
+  return bookings.some((b) => !!b.cleanerId && !b.clientNoShowAt && jobOver(b, now));
 }
 
 const REBOOKABLE = ['done', 'confirmed', 'active', 'pending'];

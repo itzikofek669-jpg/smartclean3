@@ -33,7 +33,7 @@ import { splitFields, reconcile, pendingMove, profileMove, publicCoord, privateK
 import { firstNameOf, wholeName } from '../.tsbuild/firstName.mjs';
 import { bookingBusyWindow, windowsOverlap, CITY_COORDS, getCoordsForCleaner, getDistanceKm, isRegionGuess, mapGoesTo, spreadStacked } from '../.tsbuild/jobUtils.mjs';
 import { pushSilence } from '../.tsbuild/pushState.mjs';
-import { hasBookedACleaner, rebookableBookings, prefillFromBooking, repeatPlace, rowParts } from '../.tsbuild/rebookList.mjs';
+import { hadACleaning, hasBookedACleaner, rebookableBookings, prefillFromBooking, repeatPlace, rowParts } from '../.tsbuild/rebookList.mjs';
 import { matchJob, jobOnBoard, jobCityOf, nearestCity, filterBoard, emptyBoardReason, boardForHer } from '../.tsbuild/jobSearch.mjs';
 import { urgentForHer } from '../.tsbuild/urgentForHer.mjs';
 import { normText, resolvePlace, searchHints, textMatches, servesPlace, searchCleaners, servicesAsked } from '../.tsbuild/search.mjs';
@@ -2033,7 +2033,7 @@ test('the past-bookings banner shows only with a booking to repeat', () => {
   // have arrived. See test/whenDatePick.test.mjs.
   const home = readFileSync(new URL('../app/home.tsx', import.meta.url), 'utf8');
   assert.match(home, /myRole === 'client' && hasRebookable \?/, 'the banner hangs on the list');
-  assert.match(home, /bookingsState !== 'loading' && rebookableBookings\(againBookings, new Set\(\)\)\.length > 0/, 'the rebook window\'s own list, once loaded');
+  assert.match(home, /bookingsState !== 'loading' && hadACleaning\(againBookings\) && rebookableBookings\(againBookings, new Set\(\)\)\.length > 0/, 'the rebook window\'s own list, once loaded');
   // A request the cleaner turned down is not `status: 'declined'` — no booking
   // has that status — but `cancelled` with cancelledFrom 'pending' (declinedByCleaner).
   const declined = { id: 'z', status: 'cancelled', cancelledBy: 'cleaner', cancelledFrom: 'pending', cleanerId: 'c1' };
@@ -3272,4 +3272,28 @@ test('an address typed whole is its town, and a street alone is no place', () =>
   assert.equal(resolvePlace('הרצל 5, חיפה', at, undefined, false), null, 'when it is a provider\'s name');
   // The text only somewhere inside a town's name names no town: חנה is a person (24.12.2026).
   assert.equal(resolvePlace('חנה', { 'פרדס חנה-כרכור': HAIFA_AT }), null);
+});
+
+// Ofek, 2.1.2027: "it should not appear until the client has had one cleaning. As long as he has not
+// ordered and the cleaning took place, the button is not needed on the home screen".
+test('"past orders" waits for the first cleaning that took place', () => {
+  const now = new Date('2027-01-05T12:00:00+02:00');
+  const one = (o) => ({ id: 'x', cleanerId: 'c1', origin: 'direct', bookingDate: '2027-01-05', startTime: '08:00', hours: 3, ...o });
+  for (const [why, b, seen] of [
+    ['asked, no answer yet', one({ status: 'pending', bookingDate: '2027-01-08' }), false],
+    ['approved, for another day', one({ status: 'confirmed', bookingDate: '2027-01-08' }), false],
+    ['on her way', one({ status: 'onway', startTime: '12:30' }), false],
+    ['in the middle of it', one({ status: 'active', startTime: '11:00', startedAt: '2027-01-05T09:00:00.000Z' }), false],
+    ['turned down', one({ status: 'declined' }), false],
+    ['called off', one({ status: 'cancelled' }), false],
+    ['asked, and its hour passed with no answer', one({ status: 'pending' }), false],
+    ['he said it never took place', one({ status: 'done', clientNoShowAt: 'x' }), false],
+    ['she closed it', one({ status: 'done', finishedAt: '2027-01-05T09:10:00.000Z' }), true],
+    ['its hours are over, and nobody pressed anything', one({ status: 'confirmed' }), true],
+    ['weeks ago', one({ status: 'done', bookingDate: '2026-12-10' }), true],
+  ]) {
+    assert.equal(hadACleaning([b], now), seen, why);
+    // The next one he has ordered neither brings it nor takes it away.
+    assert.equal(hadACleaning([b, one({ id: 'y', status: 'confirmed', bookingDate: '2027-01-20' })], now), seen, `${why}, and one ahead`);
+  }
 });

@@ -26,7 +26,7 @@ import { useFieldOnTop } from '../lib/useFieldOnTop';
 import { useNow } from '../lib/useNow';
 import { markHasBooked } from '../lib/firstBooking';
 import { firstNameOf } from '../lib/firstName';
-import { hasBookedACleaner, rebookableBookings, repeatPlace, rowParts } from '../lib/rebookList';
+import { hadACleaning, hasBookedACleaner, rebookableBookings, repeatPlace, rowParts } from '../lib/rebookList';
 import { bringUp, datePickStart } from '../lib/whenDatePick';
 import { urgentWaitOf, urgentWaitTitle, urgentWaitAskStands, takeUrgentWaitAsk, URGENT_WAIT_ASK_MS } from '../lib/urgentWait';
 import { takeRateAsk, onRateAsk, rateAskOutcome } from '../lib/rateAsk';
@@ -6126,8 +6126,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // something in it — the list QuickRebookModal opens on — once the bookings
   // have arrived. The stored flag alone kept it up for a client whose only
   // requests were turned down or cancelled, and it opened on an empty list.
+  // And only once one cleaning of his has taken place (Ofek, 2.1.2027).
   const hasRebookable = React.useMemo(
-    () => bookingsState !== 'loading' && rebookableBookings(againBookings, new Set()).length > 0,
+    () => bookingsState !== 'loading' && hadACleaning(againBookings) && rebookableBookings(againBookings, new Set()).length > 0,
     [bookingsState, againBookings],
   );
   // Clients who booked before the flag existed: their bookings say so, so mark

@@ -700,6 +700,7 @@ test('the banner waits behind every window of paying and rating, whichever way i
   const busy = /<ClientJobBanner[\s\S]*?busy=\{([^}]*)\}/.exec(home) ?? /<JobBanner[\s\S]*?busy=\{([^}]*)\}/.exec(home);
   assert.ok(busy);
   for (const state of ['payFor', 'showMandatoryReview', 'rateAsked']) assert.match(busy[1], new RegExp(`\\b${state}\\b`), state);
-  const site = fs.readFileSync(path.join(SITE, 'src/pages/Home.tsx'), 'utf8');
-  assert.match(site, /busy=\{!!paying \|\| !!rating\}/);
+  // The website's too, where it is at hand: on GitHub the app is tested alone.
+  const site = path.join(SITE, 'src/pages/Home.tsx');
+  if (fs.existsSync(site)) assert.match(fs.readFileSync(site, 'utf8'), /busy=\{!!paying \|\| !!rating\}/);
 });
