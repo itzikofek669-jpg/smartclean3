@@ -9954,8 +9954,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       ) : null}
       {!whenOn && filtered.length > 0 && (
         <View style={{ marginTop: 6, marginBottom: 3, marginHorizontal: 4 }}>
-          <T style={{ fontSize: 16.5, fontWeight: '800', color: '#0B2545', textAlign: 'right' }}>{tw.whenPickSelf ?? 'רוצים לבחור מנקה בעצמכם?'}</T>
-          <T style={{ fontSize: 13.5, fontWeight: '600', color: '#0B2545', textAlign: 'right' }}>{tw.whenPickHow ?? 'כולם כאן למטה, וניתן להיעזר במפה ובסינון'}</T>
+          <T style={{ fontSize: 16.5, fontWeight: '800', color: '#0B2545', textAlign: 'center' }}>{tw.whenPickSelf ?? 'רוצים לבחור מנקה בעצמכם?'}</T>
+          <T style={{ fontSize: 13.5, fontWeight: '600', color: '#0B2545', textAlign: 'center' }}>{tw.whenPickHow ?? 'כולם כאן למטה, וניתן להיעזר במפה ובסינון'}</T>
         </View>
       )}
 

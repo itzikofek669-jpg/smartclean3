@@ -212,3 +212,8 @@ test('a day is chosen: the list goes up by what is missing of the purple row, an
   assert.match(between('{whenOn && whenPick && whenUrgent && !urgentWaitShown && (', 'onPress='), /ref=\{urgentRowRef\}/);
   assert.match(home, /onScroll=\{\(e\) => \{ listScrolled\.current = e\.nativeEvent\.contentOffset\.y; \}\}/);
 });
+
+// Ofek, 2.1.2027: "I want the words of 'want to choose a cleaner yourself' in the middle".
+test('the two lines above the list are in the middle', () => {
+  for (const k of ['whenPickSelf', 'whenPickHow']) assert.match(home, new RegExp(`textAlign: 'center' \\}\\}>\\{tw\\.${k} `), k);
+});
