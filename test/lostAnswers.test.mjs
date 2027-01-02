@@ -594,7 +594,7 @@ test('a cancelled cleaning posted again is on the board once, and is said to be,
     const env = {
       reposting: false, setReposting: () => {}, auth: { currentUser: { uid: 'c' } }, bookingOrigin: bookingOrigin.bookingOrigin, repostCopyId: bookingOrigin.repostCopyId, startDateOf: bookingSlot.startDateOf, repostJob, writeRepost,
       readBookingDetails, clashingRequests, clashText: () => 'dup', openSameJob: (x) => log.push(`form ${x.id}`), logError: () => {}, notSavedText: statusChange.notSavedText, trNow: (k) => k,
-      markCancelledSeen: () => {}, dropCancelled: () => log.push('closed'), Alert: sayTo(log), t: { error: 'error', repostErrMsg: 'failed', repostOkMsg: 'posted', replaceOkMsg: 'posted' },
+      readCancelled: () => {}, dropCancelled: () => log.push('closed'), Alert: sayTo(log), t: { error: 'error', repostErrMsg: 'failed', repostOkMsg: 'posted', replaceOkMsg: 'posted' },
     };
     return { d, line, log, told, ...run(`${src}\n return { repostCancelledBooking, repostSeriesGroup };`, env) };
   };
