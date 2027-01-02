@@ -7459,7 +7459,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     const ids = Array.isArray(cancelledPopup?.seriesGroup) ? cancelledPopup.seriesGroup.map((v: any) => v.id) : [id];
     markCancelledSeen(ids);
     dropCancelled(id);
-    // At night the server is told, and does not ring about it in the morning (2.1.2027).
+    // The server is told, and does not ring about it in the morning (2.1.2027).
     const report = cancelReadReport(ids);
     if (report) void notify(report);
   };

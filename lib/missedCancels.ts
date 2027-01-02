@@ -12,8 +12,6 @@
  */
 import { replacedByEdit } from './bookingOrigin';
 import { minutesPastStart } from './bookingSlot';
-import { quietHours } from './cleanerTraits';
-import { israelNow } from './urgentRequest';
 
 export interface CancelledRow {
   id?: string;
@@ -61,14 +59,13 @@ const READ_AT_ONCE = 30;
 /**
  * What the server is told once the window of a cancellation was closed by whoever it was
  * for (Ofek, 2.1.2027: who came in at night or on a Saturday and saw it needs no push about
- * it in the morning). Of either side. Closed and not only shown: a page left open on a
- * computer shows it to nobody. Null by day, when the push has gone out already.
+ * it in the morning). Of either side, and by day too: what a provider is told only as her
+ * next shift starts — a request withdrawn before she answered it — waits by day as well.
+ * Closed and not only shown: a page left open on a computer shows it to nobody.
  */
-export function cancelReadReport(
-  ids: readonly unknown[], now: Date = new Date(),
-): { event: 'cancel_seen'; bookingId: string; ids: string[] } | null {
+export function cancelReadReport(ids: readonly unknown[]): { event: 'cancel_seen'; bookingId: string; ids: string[] } | null {
   const read = [...new Set(ids.filter((x): x is string => typeof x === 'string' && !!x))].slice(0, READ_AT_ONCE);
-  return read.length && quietHours(israelNow(now)) ? { event: 'cancel_seen', bookingId: read[0], ids: read } : null;
+  return read.length ? { event: 'cancel_seen', bookingId: read[0], ids: read } : null;
 }
 
 /** Called off by the client or the management, with its hour still ahead. */

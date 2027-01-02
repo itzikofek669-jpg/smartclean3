@@ -648,7 +648,7 @@ export default function RootLayout() {
     // Told once its window was closed, and not before: the app closed under it, it
     // is said again at the next opening.
     const told = (uid: string, rows: any[]) => withTold(uid, seen => addCancelSeen(seen, rows.map(b => String(b.id))));
-    // …and of a window that named them, at night the server hears of it too: it does not
+    // …and of a window that named them, the server hears of it too: it does not
     // ring her about them in the morning (2.1.2027).
     const readOf = (uid: string, rows: any[]) => {
       void told(uid, rows);

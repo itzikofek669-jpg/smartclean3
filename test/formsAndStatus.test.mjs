@@ -792,15 +792,12 @@ test('the bookings did not load: said to a man and to a woman alike, in Hebrew',
   assert.match(said, /לנסות שוב/);
 });
 
-test('the window of a cancellation was closed: at night and on Shabbat the server is told, and by day it is not', () => {
-  // Winter, two hours ahead of UTC: Tuesday 5.1.2027 at 21:00 in Israel; Wednesday at 08:00; Friday at 15:59 and 16:00; Saturday at noon; Sunday at 07:59.
-  const at = (iso, ids = ['b1']) => can.cancelReadReport(ids, new Date(iso));
-  const told = { event: 'cancel_seen', bookingId: 'b1', ids: ['b1'] };
-  for (const iso of ['2027-01-05T19:00:00Z', '2027-01-06T03:00:00Z', '2027-01-08T14:00:00Z', '2027-01-09T10:00:00Z', '2027-01-10T05:59:00Z']) assert.deepEqual(at(iso), told, iso);
-  for (const iso of ['2027-01-06T06:00:00Z', '2027-01-05T12:00:00Z', '2027-01-08T13:59:00Z', '2027-01-10T06:00:00Z']) assert.equal(at(iso), null, iso);
-  const night = '2027-01-05T19:00:00Z';
-  assert.deepEqual(at(night, ['a', 'b', 'a', undefined, '']), { event: 'cancel_seen', bookingId: 'a', ids: ['a', 'b'] });
-  assert.equal(at(night, []), null);
-  assert.equal(at(night, [undefined]), null);
-  assert.equal(at(night, Array.from({ length: 50 }, (_, i) => `v${i}`)).ids.length, 30);
+test('the window of a cancellation was closed: the server is told of every booking in it, thirty at most', () => {
+  // By day as well: a request withdrawn before she answered it is told to her only as her next shift starts.
+  const read = can.cancelReadReport;
+  assert.deepEqual(read(['b1']), { event: 'cancel_seen', bookingId: 'b1', ids: ['b1'] });
+  assert.deepEqual(read(['a', 'b', 'a', undefined, '']), { event: 'cancel_seen', bookingId: 'a', ids: ['a', 'b'] });
+  assert.equal(read([]), null);
+  assert.equal(read([undefined]), null);
+  assert.equal(read(Array.from({ length: 50 }, (_, i) => `v${i}`)).ids.length, 30);
 });
