@@ -578,6 +578,7 @@ function phone({ optedOut = false, permission = 'granted' } = {}) {
     './phoneUnlink': { leftOn: async () => {}, unlinkPhone: async () => {}, phoneIsMine: async () => {} },
     './translateMessage': { translator: { forget: async () => {} } }, './iconBadge': { iconBadge: async () => {} },
   };
+  mods['./holidays'] = load('lib/holidays.ts', {});
   const lib = load('lib/dayBeforeReminder.ts', mods);
   mods['./dayBeforeReminder'] = lib;
   return { ...lib, pending, did, errors, state, mods, scheduleNotificationAsync };
@@ -849,6 +850,41 @@ test('the app closed: the push of a cancellation or of an approved move takes th
   // An ordinary confirmation, a decline, a chat: nothing of the reminder's.
   for (const data of [{ type: 'booking_confirmed', bookingId: 'b1' }, { type: 'message', bookingId: 'b1', moved: 'b1 2027-02-01', startTime: '09:00' }]) await t.push(data);
   assert.equal(p.pending.get('daybefore-b1').trigger.timestamp, at(2027, 0, 4, 10, 0));
+});
+
+// Ofek, 2.1.2027, of holidays and their eves: "yes, let it be quiet as to pushes".
+test('a cleaning by a holiday: nothing rings from the eve at 16:00 until 20:00 on it; of the day after, on the holiday at 20:00 before nine, and that morning at 08:00 from nine on', async () => {
+  for (const [now, bookingDate, startTime, day, rings] of [
+    // Passover is Thursday 22.4.2027: its own cleaning, on the eve at ten; Friday's, after it.
+    [at(2027, 3, 19, 9, 0), '2027-04-22', '11:00', 'Tomorrow', at(2027, 3, 21, 10, 0)],
+    [at(2027, 3, 19, 9, 0), '2027-04-23', '07:00', 'Tomorrow', at(2027, 3, 22, 20, 0)], [at(2027, 3, 19, 9, 0), '2027-04-23', '08:45', 'Tomorrow', at(2027, 3, 22, 20, 0)],
+    [at(2027, 3, 19, 9, 0), '2027-04-23', '09:00', 'Today', at(2027, 3, 23, 8, 0)], [at(2027, 3, 19, 9, 0), '2027-04-24', '11:00', 'Tomorrow', at(2027, 3, 23, 10, 0)],
+    // Shavuot is a Friday: the Saturday after it.
+    [at(2027, 5, 8, 9, 0), '2027-06-12', '07:30', 'Tomorrow', at(2027, 5, 11, 20, 0)], [at(2027, 5, 8, 9, 0), '2027-06-12', '11:00', 'Today', at(2027, 5, 12, 8, 0)],
+    // Rosh Hashana, Saturday and Sunday: of its second day none; of the Monday after it.
+    [at(2027, 8, 28, 9, 0), '2027-10-03', '07:00', null], [at(2027, 8, 28, 9, 0), '2027-10-03', '11:00', null],
+    [at(2027, 8, 28, 9, 0), '2027-10-04', '08:00', 'Tomorrow', at(2027, 9, 3, 20, 0)], [at(2027, 8, 28, 9, 0), '2027-10-04', '12:00', 'Today', at(2027, 9, 4, 8, 0)],
+  ]) {
+    const p = phone(); clock.now = now;
+    // As a build before this one set it: at ten on the day before.
+    await tell(p, { bookingDate: '2027-11-10', startTime: '10:00' });
+    await tell(p, { bookingDate, startTime });
+    assert.deepEqual(p.errors, []);
+    assert.deepEqual(shown(p), day ? { at: rings, ...says('he', day, { time: startTime }) } : undefined, `${bookingDate} ${startTime}`);
+  }
+  // Every day of four years: none rings in a holiday's silence.
+  const { HOLIDAYS, holidaySilence } = load('lib/holidays.ts', {});
+  let rang = 0;
+  for (const holiday of HOLIDAYS.filter((d) => d < '2031')) for (const after of [0, 1, 2, 3]) for (const startTime of ['07:00', '12:00']) {
+    const d = new Date(`${holiday}T12:00:00`); d.setDate(d.getDate() + after);
+    const p = phone(); clock.now = d.getTime() - 9 * 86400000;
+    await tell(p, { bookingDate: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, startTime });
+    const rings = shown(p)?.at; if (!rings) continue;
+    rang++;
+    const r = new Date(rings);
+    assert.equal(holidaySilence(Date.UTC(r.getFullYear(), r.getMonth(), r.getDate()) / 86400000, r.getHours()), false, `${holiday} +${after} ${startTime}: ${r}`);
+  }
+  assert.ok(rang > 200, String(rang));
 });
 
 test('the app closed: an approved move to a Sunday and away from one changes the day it says, in its own language', async () => {

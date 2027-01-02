@@ -5,13 +5,15 @@ import { addressText } from './addressText';
 import { trLang, trNow } from './trNow';
 import translations, { type Lang } from './translations';
 import { logError } from './logError';
+import { holidaySilence, isHoliday } from './holidays';
 
 /**
  * "Cleaning tomorrow — <name>": the reminder a client's own phone rings at
  * 10:00 on the day before a cleaning both sides have agreed to. Of a Sunday's that
  * is Shabbat, when nothing rings (Ofek, 2.1.2027): one that starts before nine is
  * spoken of on Saturday at 20:00, and any other on Sunday itself at 08:00, as
- * "cleaning today". The server does the same for the website, and for the provider on
+ * "cleaning today". The same of the day after a holiday (lib/holidays), and nothing
+ * at all while a holiday lasts: of its second day no reminder rings. The server does the same for the website, and for the provider on
  * every device (worker/notify.js).
  *
  * It was set the moment the client ordered, and never touched again: "cleaning
@@ -35,13 +37,17 @@ interface Agreed { id?: unknown; bookingDate?: unknown; startTime?: unknown; cle
 
 export const dayBeforeId = (bookingId: string) => `daybefore-${bookingId}`;
 
-/** When it rings, and whether the cleaning is that same day; null when the date cannot be read. */
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+/** When it rings, and whether the cleaning is that same day; null when it does not, or the date cannot be read. As reminderRound, worker/quietTimes.js. */
 function ringOf(bookingDate: string, startTime: string): { at: Date; today: boolean } | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(bookingDate);
+  const m = DATE.exec(bookingDate);
   if (!m) return null;
+  const day = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86400000;   // counted from 1970
   const on = (daysBefore: number, hour: number) => new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) - daysBefore, hour, 0, 0, 0);
-  if (on(0, 0).getDay() !== 0) return { at: on(1, 10), today: false };
-  return parseInt(startTime, 10) < 9 ? { at: on(1, 20), today: false } : { at: on(0, 8), today: true };
+  if (on(0, 0).getDay() !== 0 && !isHoliday(day - 1)) return { at: on(1, 10), today: false };
+  const early = parseInt(startTime, 10) < 9;
+  if (early ? holidaySilence(day - 1, 20) : holidaySilence(day, 8)) return null;
+  return early ? { at: on(1, 20), today: false } : { at: on(0, 8), today: true };
 }
 const stillToRing = (bookingDate: string, startTime: string) => (ringOf(bookingDate, startTime)?.at.getTime() ?? 0) > Date.now();
 
@@ -154,7 +160,7 @@ export function followDayBefore(b: Agreed, full: Promise<{ address?: unknown }>)
   const address = full.then(f => String(f?.address ?? ''), () => '');
   const bookingDate = String(b.bookingDate ?? '');
   const startTime = String(b.startTime ?? '').trim();
-  if (!b.id || !startTime || !ringOf(bookingDate, startTime)) return Promise.resolve();
+  if (!b.id || !startTime || !DATE.test(bookingDate)) return Promise.resolve();
   told.set(String(b.id), { bookingDate, startTime, name: String(b.cleanerName ?? ''), address });
   news = true;
   return settle();
