@@ -207,7 +207,7 @@ export function urgentTodayClosed(now: Date = israelNow(), leadMinutes = 0): boo
 //
 // An urgent request may be sent at any hour and reaches the boards at once. Whose
 // phone rings for it, in the evening and on Shabbat too, is the provider's own hours'
-// to say since 2.1.2027 (lib/cleanerTraits ringsNow): nobody is rung between 20:00 and
+// to say since 2.1.2027 (lib/quietHours ringsNow): nobody is rung between 20:00 and
 // 08:00 but inside hours she set herself, or by her switch until 21:00. Until then
 // nobody was, whatever they had set (Ofek, 5.11.2026). What its client is told of it in
 // the form and after it is lib/urgentNight's.
@@ -221,7 +221,7 @@ export const URGENT_PUSH_FIRST_HOUR = 8;
 /** …and begins at this one — 20:00 itself is quiet. */
 export const URGENT_PUSH_LAST_HOUR = 20;
 
-/** Is it night, from 20:00 to 08:00? Not whether anybody is rung: lib/cleanerTraits ringsNow. */
+/** Is it night, from 20:00 to 08:00? Not whether anybody is rung: lib/quietHours ringsNow. */
 export function urgentPushQuiet(now: Date = israelNow()): boolean {
   const h = now.getHours() + now.getMinutes() / 60;
   return !(h >= URGENT_PUSH_FIRST_HOUR && h < URGENT_PUSH_LAST_HOUR);

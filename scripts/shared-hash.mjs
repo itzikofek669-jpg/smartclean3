@@ -122,6 +122,9 @@ export const SHARED = [
   { name: 'jobNews',        app: 'lib/jobNews.ts',        web: 'src/lib/jobNews.ts' },
   { name: 'urgentNight',    app: 'lib/urgentNight.ts',    web: 'src/lib/urgentNight.ts' },
   { name: 'holidays',       app: 'lib/holidays.ts',       web: 'src/lib/holidays.ts' },
+  // When no alert rings, until when one rings in a chat, and both in words (2.1.2027).
+  { name: 'quietHours',     app: 'lib/quietHours.ts',     web: 'src/lib/quietHours.ts' },
+  { name: 'chatHours',      app: 'lib/chatHours.ts',      web: 'src/lib/chatHours.ts' },
   // Her bookings that can hold hours on a day (21.12.2026): that day's and the
   // day either side, as the same two-equality query on both products.
   { name: 'bookingsAround', app: 'lib/bookingsAround.ts', web: 'src/lib/bookingsAround.ts' },

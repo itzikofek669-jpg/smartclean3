@@ -10,7 +10,7 @@ import { askJob, onJobAsk, takeJobAsk, JOB_ASK_MS } from '../.tsbuild/jobNewsAsk
 import * as jobNews from '../.tsbuild/jobNews.mjs';
 import * as urgentNight from '../.tsbuild/urgentNight.mjs';
 import * as urgentRequest from '../.tsbuild/urgentRequest.mjs';
-import { ringsNow } from '../.tsbuild/cleanerTraits.mjs';
+import { ringsNow } from '../.tsbuild/quietHours.mjs';
 import * as rooms from '../.tsbuild/rooms.mjs';
 import * as orderMemory from '../.tsbuild/orderMemory.mjs';
 import { addressParts, addressWhole } from '../.tsbuild/addressLine.mjs';
@@ -366,6 +366,9 @@ test('every way a job goes up on the board tells the server', () => {
 // ── At night ─────────────────────────────────────────────────────────────────
 const NIGHT = new Date(2027, 0, 5, 21, 0), MORNING = new Date(2027, 0, 6, 8, 5);
 const at = (startTime) => ({ dateStr: '2027-01-06', startTime });
+// Passover, on a Thursday; and what is said on it (2.1.2027).
+const HOLIDAY = new Date(2027, 3, 22, 12, 0);
+const FEAST = { order: 'חג, ולכן אין התראות עד מחר ב-08:00. הבקשה תחכה ברשימה', board: 'חג, ולכן אין התראות עד מחר ב-08:00. הבקשה מופיעה בלוח' };
 
 test('the row of the card: by the hour chosen', () => {
   const row = (h, now = NIGHT) => screenPart(cut(home, 'const whenNight = ', ';\n', 'the row'), 'whenNight', {
@@ -383,6 +386,8 @@ test('the note of the quiet hours, in the three forms: under the day and hour, o
   const NOON = new Date(2027, 0, 5, 12, 0), late = { availabilitySet: true, availability: { tue: { active: true, start: 9, end: 22 } } };
   assert.deepEqual([seen({ day: '2027-01-06' }, NIGHT), seen({ day: '2027-01-06' }, NOON), seen({ day: '' }, NIGHT)], [he.quietNoteJob, '', he.quietNoteJob]);
   assert.deepEqual([seen({ day: '2027-01-06', her: {} }, NIGHT), seen({ day: '2027-01-06', her: late }, NIGHT), seen({ day: '2027-01-06', her: {} }, NOON)], [he.quietNoteOrder, '', '']);
+  // On a holiday: that it is one, and until when, whatever hours she set.
+  assert.deepEqual([seen({ day: '2027-04-25' }, HOLIDAY), seen({ day: '' }, HOLIDAY), seen({ day: '2027-04-25', her: {} }, HOLIDAY), seen({ day: '2027-04-22', her: late }, HOLIDAY)], [FEAST.board, FEAST.board, FEAST.order, FEAST.order]);
   // Where it stands: once in each form, right after the row of the day and the hour.
   for (const [name, from, to, tag] of [
     ['another date', 'function PostJobModal(', '\n}\n', "<QuietNote day={dayMissing ? '' : dateStr} />"],
@@ -402,23 +407,23 @@ test('the note of the quiet hours, in the three forms: under the day and hour, o
 test('one its provider gave up at night: the window says that it is out again, and that no alerts are sent now', () => {
   const src = `${cut(home, 'const cancelledNight = ', ' : null;\n', 'the rule')}\nconst Lines = () => (<View>${cut(home, '{!!cancelledNight && <T', '</T>}', 'the line')}</View>);`;
   const says = (startTime, now, out = true) => wordsOf([...elements(screenPart(src, 'Lines', {
-    ...urgentNight, View: 'View', T: 'T', C: {}, textScale: 1, trNow: (k) => he[k], nowMs: 0, israelNow: () => now, cancelledUrgentOut: out, cancelledPopup: { bookingDate: '2027-01-06', startTime },
+    ...urgentNight, View: 'View', T: 'T', C: {}, textScale: 1, t: he, nowMs: 0, israelNow: () => now, cancelledUrgentOut: out, cancelledPopup: { bookingDate: '2027-01-06', startTime },
   })())].filter((e) => e.type === 'T'));
-  assert.deepEqual([says('10:00', NIGHT), says('08:30', NIGHT), says('10:00', MORNING), says('10:00', NIGHT, false)], [he.quietNoteJob, he.quietNoteJob, '', '']);
+  assert.deepEqual([says('10:00', NIGHT), says('08:30', NIGHT), says('10:00', MORNING), says('10:00', NIGHT, false), says('10:00', HOLIDAY)], [he.quietNoteJob, he.quietNoteJob, '', '', FEAST.board]);
 });
 
 test('what is said once it is sent, and on the card that waits', () => {
-  const say = (outcome) => screenPart(cut(home, 'const urgentAlertText = (', '\n  };\n', 'the words'), 'urgentAlertText', {
-    t: he, tt: he, trNow: (k) => he[k],
+  const say = (outcome, now) => screenPart(cut(home, 'const urgentAlertText = (', '\n  };\n', 'the words'), 'urgentAlertText', {
+    t: he, tt: he, quietNoteText: (key, t) => urgentNight.quietNoteText(key, t, now),
   })(outcome, 0);
-  assert.deepEqual([say('quiet-hours'), say('off-hours')], [he.quietNoteJob, he.urgentAlertOffHours]);
+  assert.deepEqual([say('quiet-hours', NIGHT), say('off-hours', NIGHT), say('quiet-hours', HOLIDAY)], [he.quietNoteJob, he.urgentAlertOffHours, FEAST.board]);
   // The card, from its own lines.
   const jsx = cut(home, '{/* What became of the alert: how many phones rang, or why none did. */}\n', '})()}', 'the line of the card');
   const card = (startTime, now, { info = null, still = false, more = {} } = {}) => {
     const r = { id: 'r1', ...at(startTime), createdAt: NIGHT.toISOString(), alertedBefore: [], ...more };
     const out = screenPart(`const Line = () => (<View>${jsx}</View>);`, 'Line', {
       View: 'View', T: 'T', urgentAlertInfo: info && { id: 'r1', asked: 1, sent: 0, skipped: 0, before: 0, quiet: false, ...info }, urgentRequestId: 'r1', urgentWaitSlot: r, urgentStill: still,
-      urgentAlertOutcome: urgentRequest.urgentAlertOutcome, ...urgentNight, nowMs: now.getTime(), israelNow: (d) => d, urgentAlertText: (o) => `text of ${o}`, trNow: (k) => he[k],
+      urgentAlertOutcome: urgentRequest.urgentAlertOutcome, ...urgentNight, nowMs: now.getTime(), israelNow: (d) => d, urgentAlertText: (o) => `text of ${o}`, t: he,
     });
     return wordsOf([...elements(out())].filter((e) => e.type === 'T'));
   };
@@ -427,6 +432,7 @@ test('what is said once it is sent, and on the card that waits', () => {
   for (const o of [quiet, {}]) {
     for (const start of ['10:00', '08:30']) assert.deepEqual([card(start, NIGHT, o), card(start, MORNING, o)], [he.quietNoteJob, ''], `${start}: until the quiet hours are over`);
   }
+  for (const o of [quiet, {}]) assert.equal(card('10:00', HOLIDAY, { ...o, more: { dateStr: '2027-04-25', createdAt: new Date(2027, 3, 21, 17, 0).toISOString() } }), FEAST.board, 'sent on the eve of a holiday');
   assert.equal(card('10:00', NIGHT, { ...quiet, still: true }), '', 'opened by "nobody has taken it yet"');
   assert.equal(card('10:00', NIGHT, { more: { createdAt: new Date(2027, 0, 5, 12, 0).toISOString() } }), '', 'sent by day');
   assert.equal(card('10:00', NIGHT, { info: { sent: 2 }, more: { createdAt: new Date(2027, 0, 5, 12, 0).toISOString() } }), 'text of sent');

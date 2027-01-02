@@ -19,6 +19,7 @@ import { fetchDetailsWhenReadable } from '../lib/bookingDetails';
 import { putBlocks } from '../lib/chatBlock';
 import { shapeChat, shapeJob } from '../lib/docShape';
 import { tellBlocks } from '../lib/useBlocks';
+import { tellCleanings } from '../lib/useCleaningsWith';
 import { addBookingToCalendar, removeBookingFromCalendar, calendarSyncMessage, hasWarnedCalendar, markCalendarWarned, onCalendarGranted, onCalendarKept, tidyCalendar } from '../lib/calendarSync';
 // Imported for its side effect as well as the helper: the background task is
 // defined at module scope there, and a cold start triggered by a push must find
@@ -748,6 +749,7 @@ export default function RootLayout() {
           });
           if (first) answered.add(role);
           if (kind !== 'cache') { tidy(work, uid, first); tellBlocks(role, lastDocs[role]); }
+          if (kind !== 'cache' && role === 'client') tellCleanings(uid, lastDocs.client);
           if (role === 'cleaner' && first) tellMissed(lastDocs.cleaner, uid);
         },
         err => {

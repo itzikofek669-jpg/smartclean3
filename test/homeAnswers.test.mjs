@@ -135,7 +135,7 @@ test('the place of the home is asked for in the address\'s own town', () => {
 
 /** `hold`: a window stays on screen until the test presses its button (log.win); else it is pressed at once. */
 function global_({ kept = {}, hold = false, unsent = [], now, beat = 0, looks } = {}) {
-  const log = { said: [], dropped: [], alerts: [], added: [], removed: [], errors: [] };
+  const log = { said: [], dropped: [], alerts: [], added: [], removed: [], errors: [], cleanings: [] };
   const phone = store(kept);
   const lists = {};
   let signed;
@@ -152,12 +152,23 @@ function global_({ kept = {}, hold = false, unsent = [], now, beat = 0, looks } 
     onAuthStateChanged: (_a, fn) => { signed = fn; return () => {}; }, onCalendarGranted: () => () => {},
     collection: () => 'bookings', where: (f) => f, query: (_c, f) => f, onSnapshot: (field, opts, ok) => { assert.deepEqual(opts, { includeMetadataChanges: true }); lists[field] = ok; return () => {}; },
     addBookingToCalendar: async (b) => { log.added.push(b.id); return 'added'; }, removeBookingFromCalendar: async (id, b, o) => { log.removed.push([id, o.sweep, b.cancelledFrom]); },
-    fetchDetailsWhenReadable: async () => ({}), followDayBefore: async () => {}, dropDayBefore: async () => {}, calendarSyncMessage: () => '', hasWarnedCalendar: async () => false, markCalendarWarned: async () => {}, tidyCalendar: async () => {}, tellBlocks() {},
+    fetchDetailsWhenReadable: async () => ({}), followDayBefore: async () => {}, dropDayBefore: async () => {}, calendarSyncMessage: () => '', hasWarnedCalendar: async () => false, markCalendarWarned: async () => {}, tidyCalendar: async () => {}, tellBlocks() {}, tellCleanings: (uid, rows) => { log.cleanings.push([uid, rows.map((b) => b.id)]); },
   });
   signed(auth.currentUser);
   return { log, phone, auth, leave, signed, her: async (s) => { lists.cleanerId(s); await later(); }, client: async (s) => { lists.clientUid(s); await later(); }, tick: () => { timers.splice(0).forEach((fn) => fn()); } };
 }
 const off = (id, over = {}) => ({ id, status: 'cancelled', cancelledBy: 'client', clientUid: 'c1', clientName: 'דנה', cleanerId: 'p1', bookingDate: day(2), startTime: '10:00', hours: 2, cancelledAt: '2026-12-20', address: 'x', ...over });
+
+test('a client\'s bookings go to the note of his chats: on the word of the server alone, and his own (lib/useCleaningsWith)', async () => {
+  const g = global_();
+  const mine = [{ id: 'a', clientUid: 'p1', cleanerId: 'x', status: 'confirmed', bookingDate: '2027-01-09' }];
+  await g.client(snap(mine, { cache: true }));
+  assert.deepEqual(g.log.cleanings, [], 'the phone\'s own copy is no answer');
+  await g.client(snap(mine));
+  await g.her(snap([{ id: 'b', clientUid: 'y', cleanerId: 'p1', status: 'confirmed', bookingDate: '2027-01-09' }]));
+  assert.deepEqual(g.log.cleanings, [['p1', ['a']]], 'not those she has to do');
+  g.leave();
+});
 
 test('opened with no reception: nothing is announced or swept from the phone\'s copy, nor when the connection is back', async () => {
   const g = global_({ kept: { [missed.cancelSeenKey('p1')]: JSON.stringify(['old1', 'old2']) } });

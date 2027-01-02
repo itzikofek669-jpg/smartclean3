@@ -1,4 +1,5 @@
-import { busyWindowsOn, offersKinds, ringsNow, worksAt } from './cleanerTraits';
+import { busyWindowsOn, offersKinds, worksAt } from './cleanerTraits';
+import { ringsNow } from './quietHours';
 import { hourOfTime } from './urgentRequest';
 
 /**

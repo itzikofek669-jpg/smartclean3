@@ -4,7 +4,7 @@ import { arrayRemove, collection, doc, onSnapshot, orderBy, query, updateDoc } f
 import { auth, db } from './firebase';
 import { hasNewFromThem } from './ChatWaiting';
 import { chatNews } from './chatAria';
-import { chatSideGone } from './chatNames';
+import { chatSide, type ChatSide } from './chatNames';
 import { chatText } from './chatPhoto';
 import { isAnswer, listWatch, type ListLoad } from './listLoad';
 import { logError } from './logError';
@@ -34,7 +34,8 @@ const NONE: any[] = [];
  * reader (lib/chatAria).
  *
  * `gone`: the other side's account was deleted, and nobody will read what is written
- * here (lib/chatNames chatSideGone).
+ * here. `side`: that account, read once as the chat opens; null until it is known
+ * (lib/chatNames chatSide).
  */
 export function useChatMessages(chatId: string, who: string, onMore?: () => void) {
   // With the chat they belong to: another one opened in the same window still
@@ -42,7 +43,7 @@ export function useChatMessages(chatId: string, who: string, onMore?: () => void
   const [got, setGot] = useState<{ chatId: string; list: any[] }>({ chatId: '', list: NONE });
   const [load, setLoad] = useState<{ chatId: string; state: ListLoad }>({ chatId: '', state: 'wait' });
   const [tries, setTries] = useState(0);
-  const [gone, setGone] = useState('');
+  const [side, setSide] = useState<{ chatId: string; is: ChatSide | 'gone' } | null>(null);
   const more = useRef(onMore);
   const name = useRef(who);
   useEffect(() => { more.current = onMore; name.current = who; });
@@ -82,16 +83,18 @@ export function useChatMessages(chatId: string, who: string, onMore?: () => void
     const myUid = auth.currentUser?.uid;
     if (!chatId || !myUid) return;
     let on = true;
-    void chatSideGone(chatId, myUid).then((is) => { if (on && is) setGone(chatId); });
+    void chatSide(chatId, myUid).then((is) => { if (on && is) setSide({ chatId, is }); });
     return () => { on = false; };
   }, [chatId]);
 
   const shownId = chatId || got.chatId;
+  const other = !!shownId && side?.chatId === shownId ? side.is : null;
   return {
     shownId,
     messages: got.chatId === shownId ? got.list : NONE,
     load: load.chatId === shownId ? load.state : ('wait' as ListLoad),
     again: () => setTries((n) => n + 1),
-    gone: !!shownId && gone === shownId,
+    gone: other === 'gone',
+    side: other === 'gone' ? null : other,
   };
 }

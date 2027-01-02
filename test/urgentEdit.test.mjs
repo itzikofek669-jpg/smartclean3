@@ -134,7 +134,7 @@ async function screen(docs, { looks = '[]', on, last = { ...LAST }, answer = nul
     h, ...Object.fromEntries(tags.map((x) => [x, x])), ...R.hooks, useFieldOnTop: keys.useFieldOnTop, ...loadLib('lib/leaveAsk.ts', { react: R.hooks, './trNow': { trNow: (k) => he[k] }, 'react-native': { Alert: { alert: (title, _m, buttons) => {
       assert.equal(title, he.leaveAsk); log.asks += 1; buttons.find((b) => b.text === (log.stays ? he.stayBtn : he.leaveBtn)).onPress?.();
     } } } }), useFocusEffect: (cb) => R.hooks.useEffect(cb, [cb]), React: { useMemo: (f) => f() },
-    ...S.api, ...await clashLib(S.api, (w) => log.errors.push(w)), ...urgentRequest, ...rooms, quietNoteKey: () => (night ? 'quietNoteJob' : null), quietWaitKey: () => (night ? 'quietNoteJob' : null), hhOf: String, ...ownSaveLib(looks), withSlowNotice, within, SAVE_WAIT_MS: WAIT, notSavedText: statusChange.notSavedText,
+    ...S.api, ...await clashLib(S.api, (w) => log.errors.push(w)), ...urgentRequest, ...rooms, quietNoteKey: () => (night ? 'quietNoteJob' : null), quietWaitKey: () => (night ? 'quietNoteJob' : null), quietNoteText: (k) => he[k], hhOf: String, ...ownSaveLib(looks), withSlowNotice, within, SAVE_WAIT_MS: WAIT, notSavedText: statusChange.notSavedText,
     db: {}, auth: { currentUser: { uid: 'c' } }, urgentDetailsRef: (id) => S.api.doc({}, 'urgentRequests', id, 'private', 'details'),
     daysAround, jobTotal, firstNameOf, ymdOf: ymd, cityFromAddress, CITY_COORDS, countWords, limitWords, stripEmoji,
     logError: (w) => log.errors.push(w), t: { ...he, types: {} }, trNow: (k) => he[k], trLang: () => 'he', Alert: { alert: (_t, m) => log.said.push(m) },
