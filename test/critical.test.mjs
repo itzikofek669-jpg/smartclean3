@@ -2324,21 +2324,17 @@ test('hours she set herself let work through in the quiet hours: until they end,
   assert.equal(ringsNow(sets(['fri'], 9, 14), on('fri', 16, 30), dateOf('fri')), false);
 });
 
-test('from Friday at 16:00 to Sunday, of that Saturday\'s work and that evening\'s alone: "only if the work is on Saturday!"', async () => {
+test('from Friday at 16:00 to Sunday, of that Saturday\'s work and that evening\'s; and on the Saturday of the Sunday after it: "every Sunday, and only Sunday"', async () => {
   const hers = sets(['fri', 'sat'], 6, 23), allowed = sets(['sat'], 9, 14, { pushOffHours: true });
   for (const [d, h] of [['fri', 17], ['fri', 22], ['sat', 7], ['sat', 12], ['sat', 20], ['sat', 22]]) {
     assert.equal(ringsNow(hers, on(d, h), dateOf('sat')), true, `${d} ${h}`);
-    for (const other of [SUNDAY, dateOf('mon', 1), dateOf('fri', 1), dateOf('sat', 1)]) assert.equal(ringsNow(hers, on(d, h), other), false, `${d} ${h}, of ${other}`);
+    assert.equal(ringsNow(hers, on(d, h), SUNDAY), d === 'sat', `${d} ${h}, of the Sunday`);
+    for (const other of [dateOf('mon', 1), dateOf('fri', 1), dateOf('sat', 1)]) assert.equal(ringsNow(hers, on(d, h), other), false, `${d} ${h}, of ${other}`);
   }
   assert.equal(ringsNow(hers, on('fri', 15, 59), SUNDAY), true, 'until four it is a day as any other');
-  for (const [d, h] of [['fri', 17], ['sat', 12]]) assert.equal(ringsNow(allowed, on(d, h), SUNDAY), false, `the switch, ${d} ${h}`);
-  // "A new order for a Sunday before 09:00 goes to her on Saturday at 20:00 if she set Saturday as a working day."
-  for (const [d, h, m, start, job, rung] of [
-    ['sat', 19, 59, '08:30', SUNDAY, false], ['sat', 20, 0, '08:30', SUNDAY, true], ['sat', 22, 59, '07:00', SUNDAY, true], ['sat', 23, 0, '07:00', SUNDAY, false],
-    ['sat', 20, 30, '09:00', SUNDAY, false], ['sat', 20, 30, undefined, SUNDAY, false], ['sat', 20, 30, '08:00', dateOf('mon', 1), false], ['fri', 20, 30, '08:00', SUNDAY, false],
-  ]) assert.equal(ringsNow(hers, on(d, h, m), job, start), rung, `${d} ${h}:${m}, of ${job} ${start}`);
-  assert.deepEqual([20, 21].map((h) => ringsNow(allowed, on('sat', h), SUNDAY, '08:00')), [true, false], 'the switch, of one who set Saturday');
-  assert.equal(ringsNow(sets(DAYS.slice(0, 6), 6, 23, { pushOffHours: true }), on('sat', 20, 30), SUNDAY, '08:00'), false, 'who did not set Saturday');
+  assert.deepEqual([on('fri', 17), on('sat', 7), on('sat', 12), on('sat', 20), on('sat', 21)].map((t) => ringsNow(allowed, t, SUNDAY)), [false, false, true, true, false], 'the switch, of one who set Saturday');
+  assert.deepEqual([on('sat', 5, 59), on('sat', 6), on('sat', 22, 59), on('sat', 23)].map((t) => ringsNow(hers, t, SUNDAY)), [false, true, true, false], 'in the hours she set for that Saturday');
+  assert.equal(ringsNow(sets(DAYS.slice(0, 6), 6, 23, { pushOffHours: true }), on('sat', 20, 30), SUNDAY), false, 'who did not set Saturday');
   // Held in one constant, for it is the reading of his words that may change.
   const js = readFileSync(new URL('../.tsbuild/cleanerTraits.mjs', import.meta.url), 'utf8');
   const open = js.replace('const SATURDAY_OTHER_DAYS = false;', 'const SATURDAY_OTHER_DAYS = true;');

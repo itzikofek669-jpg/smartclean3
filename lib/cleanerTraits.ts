@@ -304,9 +304,9 @@ const SWITCH_UNTIL = 21;
 
 /**
  * May an order or a request about another day ring her on Friday from 16:00 and on Saturday,
- * in hours she set or by the switch? Ofek, 2.1.2027: "only if the work is on
- * Saturday!" Of that Saturday's work, and of that same Friday evening's, she is rung then;
- * and on Saturday from 20:00 of a Sunday's that starts before 09:00, which cannot wait.
+ * in hours she set or by the switch? Ofek, 2.1.2027: of that Saturday's work, and of that same
+ * Friday evening's, she is rung then; and on the Saturday of any work on the Sunday after it
+ * ("על הזמנה ביום ראשון, כל יום ראשון בלבד").
  */
 const SATURDAY_OTHER_DAYS = false;
 
@@ -318,7 +318,7 @@ export function daysAhead(date: unknown, now: Date): number {
 
 /**
  * May a push ring this provider now, about a job on `jobDate` (YYYY-MM-DD; none: about no
- * job) that starts at `jobStart` (HH:MM)? By Ofek's rule of 2.1.2027, `now` on Israel's wall clock:
+ * job)? By Ofek's rule of 2.1.2027, `now` on Israel's wall clock:
  *
  *   By day, inside the hours of today, or at any hour with the switch (`pushOffHours`).
  *   In the quiet hours (quietHours), inside the hours she set for today: until 22:00 or
@@ -335,7 +335,6 @@ export function ringsNow(
   c: { availability?: unknown; availabilitySet?: unknown; pushOffHours?: unknown } | null | undefined,
   now: Date = new Date(),
   jobDate?: string,
-  jobStart?: string,
 ): boolean {
   const today = now.getDay();
   const h = now.getHours() + now.getMinutes() / 60;
@@ -346,8 +345,7 @@ export function ringsNow(
   const anyHour = c?.pushOffHours === true;
   if (!quietHours(now)) return inHers || anyHour;
   const shabbat = today === 6 || (today === 5 && h >= 16);
-  const early = today === 6 && h >= 20 && ahead === 1 && Number.parseInt(jobStart ?? '', 10) < 9;
-  if (shabbat && !SATURDAY_OTHER_DAYS && jobDate !== undefined && ahead !== 0 && !early && !(today === 5 && ahead === 1)) return false;
+  if (shabbat && !SATURDAY_OTHER_DAYS && jobDate !== undefined && ahead !== 0 && ahead !== 1) return false;
   if (inHers && set.includes(today)) return true;
   return anyHour && h >= 8 && h < SWITCH_UNTIL && (!shabbat || set.includes(6));
 }

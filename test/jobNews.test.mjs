@@ -160,9 +160,10 @@ test('an order to one provider: only when she would not be rung at this moment',
   for (const [d, h, hers, others] of [[FRI, 17, false, true], [FRI, 21, true, true], [SAT, 7, true, true], [SAT, 8, false, true], [SAT, 12, false, true]]) {
     assert.deepEqual([says(SAT, at(d, h), saturday), says(SAT, at(d, h), week), says(SAT, at(d, h), {})], [hers, others, others], `${d}.1 ${h}:00`);
   }
-  // A Sunday's before nine, to one who set Saturday until 22:00: from 20:00 on Saturday she is rung.
+  // Any Sunday's, to one who set Saturday until 22:00: in those hours she is rung; of a Monday's she is not.
   const sunday = (startTime, h) => quietNoteKey({ dateStr: '2027-01-10', startTime }, at(SAT, h), sets(['sat'], 9, 22)) !== null;
-  assert.deepEqual([sunday('08:00', 19), sunday('08:00', 20), sunday('08:00', 21), sunday('08:00', 22), sunday('09:00', 21)], [true, false, false, true, true]);
+  assert.deepEqual([sunday('08:00', 8), sunday('08:00', 19), sunday('13:30', 12), sunday('09:00', 21), sunday('08:00', 22)], [true, false, false, false, true]);
+  assert.equal(quietNoteKey({ dateStr: '2027-01-11', startTime: '10:00' }, at(SAT, 12), sets(['sat'], 9, 22)), 'quietNoteOrder');
 });
 
 test('the card that waits: of a request sent in the quiet hours, until they are over', () => {
