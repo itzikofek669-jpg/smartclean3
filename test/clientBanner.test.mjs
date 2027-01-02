@@ -693,3 +693,13 @@ test('a line made only of isolated names carries the screen\'s own side', () => 
   for (const line of ['when', 'what']) assert.ok(banner.includes(`{side}{${line}}</T>`), line);
   assert.ok(read('lib/RateWindow.tsx').includes(`{${mark}}{[b?.cleanerName`));
 });
+
+// The two minutes of a cleaning that is over stand still while he pays or rates (lib/bannerTurn), and the
+// rating window comes in two ways: by itself, and by the banner's own button, which was left out at first.
+test('the banner waits behind every window of paying and rating, whichever way it came', () => {
+  const busy = /<ClientJobBanner[\s\S]*?busy=\{([^}]*)\}/.exec(home) ?? /<JobBanner[\s\S]*?busy=\{([^}]*)\}/.exec(home);
+  assert.ok(busy);
+  for (const state of ['payFor', 'showMandatoryReview', 'rateAsked']) assert.match(busy[1], new RegExp(`\\b${state}\\b`), state);
+  const site = fs.readFileSync(path.join(SITE, 'src/pages/Home.tsx'), 'utf8');
+  assert.match(site, /busy=\{!!paying \|\| !!rating\}/);
+});

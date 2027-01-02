@@ -10493,7 +10493,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                   now={minute}
                   lang={lang}
                   front={homeFocused && !screenCovered}
-                  busy={!!payFor || showMandatoryReview}
+                  busy={!!payFor || showMandatoryReview || rateAsked}
                   onPay={setPayFor}
                   onRate={openRating}
                   onOpen={(_, section) => router.push({ pathname: '/profile', params: { section } })}
