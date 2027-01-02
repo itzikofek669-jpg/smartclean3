@@ -228,12 +228,12 @@ test('a client read of a cancellation: the server is told by whichever button cl
     [one, ['b1'], 'closeCancelledPopup()'], [many, ['v1', 'v2'], 'closeCancelledPopup()'],
     [one, ['b1'], 'repostCancelledBooking(cancelledPopup)', 'posted'], [one, ['b1'], 'repostCancelledBooking(cancelledPopup)', 'passed'], [many, ['v1', 'v2'], 'repostSeriesGroup(cancelledPopup)', 'posted'],
     // The window stays open: it was not closed by him.
-    [one, null, 'repostCancelledBooking(cancelledPopup)', 'server'],
+    [one, null, 'repostCancelledBooking(cancelledPopup)', 'server'], [many, null, 'repostSeriesGroup(cancelledPopup)', 'refused'],
   ]) {
     const log = { seen: [], dropped: [], said: [] };
     await run(`${src} return ${press};`, { cancelledPopup, markCancelledSeen: (x) => log.seen.push(x), dropCancelled: (x) => log.dropped.push(x), notify: async (e) => { log.said.push(e); }, cancelReadReport: missed.cancelReadReport,
-      reposting: false, setReposting: () => {}, auth: { currentUser: { uid: 'c1' } }, repostJob: async () => got, writeRepost: async () => got, startDateOf: (v) => new Date(`${v.bookingDate}T10:00:00`), clashingRequests: async () => [], repostCopyId: (x) => x,
-      readBookingDetails: async () => ({}), openSameJob: async () => {}, Alert: { alert: () => {} }, clashText: (x) => x, bookingOrigin: () => 'direct', t: {}, logError: (w, e) => { throw e; }, notSavedText: () => '', trNow: say });
+      reposting: false, setReposting: () => {}, auth: { currentUser: { uid: 'c1' } }, repostJob: async () => got, writeRepost: async () => { if (got === 'refused') throw new Error('no'); return got; }, startDateOf: (v) => new Date(`${v.bookingDate}T10:00:00`), clashingRequests: async () => [], repostCopyId: (x) => x,
+      readBookingDetails: async () => ({}), openSameJob: async () => {}, Alert: { alert: () => {} }, clashText: (x) => x, bookingOrigin: () => 'direct', t: {}, logError: (w, e) => { if (got !== 'refused') throw e; }, notSavedText: () => '', trNow: say });
     assert.deepEqual(log, ids ? { seen: [ids], dropped: [cancelledPopup.id], said: [{ event: 'cancel_seen', bookingId: ids[0], ids }] } : { seen: [], dropped: [], said: [] }, `${press} ${got ?? ''}`);
   }
 });

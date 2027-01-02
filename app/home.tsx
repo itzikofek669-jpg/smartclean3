@@ -7628,10 +7628,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           if (why) { Alert.alert('', trNow(why)); return; }
         }
       }
+      // None of them went up: the window stays, to press again (the website's as well).
+      if (failed && !posted) { Alert.alert(t.error, (t as any).repostErrMsg ?? 'הפרסום מחדש נכשל — נסה/י שוב'); return; }
       readCancelled(g.seriesGroup.map((v: any) => v.id));
       dropCancelled(g.id);
-      if (failed && !posted) Alert.alert(t.error, (t as any).repostErrMsg ?? 'הפרסום מחדש נכשל — נסה/י שוב');
-      else if (posted) Alert.alert('', (t as any).replaceOkMsg ?? 'ההזמנה פורסמה — נותני שירות באזור שלך יראו אותה');
+      if (posted) Alert.alert('', (t as any).replaceOkMsg ?? 'ההזמנה פורסמה — נותני שירות באזור שלך יראו אותה');
     } finally {
       setReposting(false);
     }
