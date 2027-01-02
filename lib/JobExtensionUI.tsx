@@ -9,6 +9,7 @@ import {
   EXTENSION_LIVE, canAskForExtension, extensionOptions, extensionTotal, lastExtensionAnswer,
   pendingExtension, type ExtensionRequest,
 } from './bookingAmount';
+import { HoursHeldError, moreTimeClashText } from './clientClash';
 import { answerExtension, ExtensionChangedError, ExtensionOverlapError, requestExtension, withdrawExtension } from './jobExtension';
 import { BTN, BTN_SM } from './buttonStyles';
 
@@ -67,6 +68,9 @@ export function ExtensionAnswerBox({ b, req, onAnswered, onLater }: {
       } else if (err instanceof ExtensionOverlapError) {
         // Her next job came in since she asked: the question stays, to decline.
         Alert.alert(trNow('extAskTitle'), trNow('extNextJobClient', { time: err.at }));
+      } else if (err instanceof HoursHeldError) {
+        // And another cleaning of his own.
+        Alert.alert(trNow('extAskTitle'), moreTimeClashText(err.clash));
       } else {
         logError('extension:answer', err);
         Alert.alert(trNow('extAskTitle'), trNow(notSavedText(err) || 'extAnswerFailed'));

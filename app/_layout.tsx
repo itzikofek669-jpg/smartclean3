@@ -49,7 +49,8 @@ import { askJob } from '../lib/jobNewsAsk';
 import { listAnswer } from '../lib/listAnswer';
 import { notify, tellUntold } from '../lib/notify';
 import { neverSent, dropUnsent } from '../lib/unsentBooking';
-import { addCancelSeen, cancelReadReport, cancelSeenKey, missedCancels, readCancelSeen } from '../lib/missedCancels';
+import { addCancelSeen, CANCEL_SEEN_MS, cancelReadReport, cancelSeenKey, missedCancels, readCancelSeen } from '../lib/missedCancels';
+import { whenInFront } from '../lib/inFront';
 import { alertQueue } from '../lib/alertQueue';
 
 // Hide the Expo Go push-notification warnings (remote push isn't supported in
@@ -609,7 +610,7 @@ export default function RootLayout() {
     // of three cleanings called off she read of the last.
     const notices = alertQueue((n, closed, lost) => Alert.alert(
       n.title, n.body, [{ text: trNow('gotItBtn'), onPress: closed }], { onDismiss: lost },
-    ));
+    ), undefined, undefined, fn => whenInFront(fn, CANCEL_SEEN_MS));
 
     // Visits of a regular cleaning the client called off together
     // (series_cancel): one notice for all of them, not one per visit.
@@ -629,7 +630,7 @@ export default function RootLayout() {
       notices.add({
         title: sorted.length === 1 ? trNow('serOneGone') : trNow('serNGone', { n: sorted.length }),
         body: `${sorted[0].cancelledBy === 'admin' ? byAdmin(sorted[0]) : trNow('serWhoCancelled', { name: sorted[0].clientName || trNow('clientWord') })}\n${dates}\n\n${trNow(sorted.some(v => v.seriesCancelAll === true) ? 'serEndedFreedSub' : 'serFreedSub')}`,
-        read: () => readOf(uid, visits),
+        read: () => readOf(uid, visits), seen: () => seenOf(uid, visits),
       });
     };
     // The management called it off, not the client (24.12.2026).
@@ -648,13 +649,13 @@ export default function RootLayout() {
     // Told once its window was closed, and not before: the app closed under it, it
     // is said again at the next opening.
     const told = (uid: string, rows: any[]) => withTold(uid, seen => addCancelSeen(seen, rows.map(b => String(b.id))));
-    // …and of a window that named them, the server hears of it too: it does not
-    // ring her about them in the morning (2.1.2027).
-    const readOf = (uid: string, rows: any[]) => {
-      void told(uid, rows);
+    // …and of a window that named them, the server hears of it as soon as it was open
+    // before her, and as it is closed: it does not ring her about them in the morning (2.1.2027).
+    const seenOf = (uid: string, rows: any[]) => {
       const report = cancelReadReport(rows.map(b => b.id));
       if (report && auth.currentUser?.uid === uid) void notify(report);
     };
+    const readOf = (uid: string, rows: any[]) => { void told(uid, rows); seenOf(uid, rows); };
     // The server's first answer: what was called off while the app was closed,
     // with its hour still ahead and not yet told here. It was all taken as
     // known, and she could set out for a job that was off (24.12.2026).
@@ -712,7 +713,7 @@ export default function RootLayout() {
         body: (b.cancelledBy === 'admin' ? byAdmin(b) : trNow('clientCancelledBody', { name: b.clientName ? ` — ${b.clientName}` : '' }))
         + (when ? `\n${when}` : '')
         + '\n' + trNow('slotFreedInCalendar'),
-        read: () => readOf(uid, [b]),
+        read: () => readOf(uid, [b]), seen: () => seenOf(uid, [b]),
       });
     };
 

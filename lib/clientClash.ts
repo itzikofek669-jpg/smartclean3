@@ -140,6 +140,20 @@ export function clashText(clash: readonly HeldRequest[]): string {
   return d ? trNow(TEXT[d.kind], { when: whenOf(d) }) : '';
 }
 
+/**
+ * Another cleaning of his that more time in this one would run into (Ofek, 2.1.2027); what
+ * they shared before is not asked about. None when the read fails, as in clashingRequests.
+ */
+export async function clashOfMoreTime(b: { id: string; clientUid?: unknown; bookingDate?: unknown; startTime?: unknown; hours?: unknown }, more: number): Promise<HeldRequest[]> {
+  const date = String(b.bookingDate ?? ''), startTime = String(b.startTime ?? ''), hours = bookingHours({ hours: b.hours as number });
+  const clash = await clashingRequests(String(b.clientUid ?? ''), date, startTime, hours + more, [b.id]);
+  const had = clashesWith({ date, startTime, hours }, clash).map((d) => d.id);
+  return clash.filter((d) => !had.includes(d.id));
+}
+
+/** …and what is said of it. */
+export const moreTimeClashText = (clash: readonly HeldRequest[]): string => trNow('extOwnJob', { when: whenOf(clash[0]) });
+
 /** The same of the one job a booking may take the place of (postOnly), with that way out in it. */
 export function postSwapText(clash: readonly HeldRequest[], name: string): string {
   return trNow('postSwapAsk', { when: whenOf(clash[0]), name });

@@ -53,15 +53,18 @@ export function addCancelSeen(seen: readonly string[] | null, ids: readonly stri
   return [...new Set([...(seen ?? []), ...ids])];
 }
 
+/** Open this long before him, and it was seen: not by who passed through. */
+export const CANCEL_SEEN_MS = 1000;
 /** The most visits one report names, and the server marks. */
 const READ_AT_ONCE = 30;
 
 /**
- * What the server is told once the window of a cancellation was closed by whoever it was
+ * What the server is told once the window of a cancellation was open before whoever it was
  * for (Ofek, 2.1.2027: who came in at night or on a Saturday and saw it needs no push about
- * it in the morning). Of either side, and by day too: what a provider is told only as her
- * next shift starts — a request withdrawn before she answered it — waits by day as well.
- * Closed and not only shown: a page left open on a computer shows it to nobody.
+ * it in the morning, and there is no button to press for that). Of either side, and by day
+ * too: what a provider is told only as her next shift starts — a request withdrawn before
+ * she answered it — waits by day as well. Said again as it is closed, and when the window
+ * says more than it did: the job went out again.
  */
 export function cancelReadReport(ids: readonly unknown[]): { event: 'cancel_seen'; bookingId: string; ids: string[] } | null {
   const read = [...new Set(ids.filter((x): x is string => typeof x === 'string' && !!x))].slice(0, READ_AT_ONCE);

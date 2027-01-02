@@ -134,7 +134,7 @@ test('the place of the home is asked for in the address\'s own town', () => {
 // ── The bookings the whole app listens to (app/_layout.tsx) ─────────────────
 
 /** `hold`: a window stays on screen until the test presses its button (log.win); else it is pressed at once. */
-function global_({ kept = {}, hold = false, unsent = [], now, beat = 0 } = {}) {
+function global_({ kept = {}, hold = false, unsent = [], now, beat = 0, looks } = {}) {
   const log = { said: [], dropped: [], alerts: [], added: [], removed: [], errors: [] };
   const phone = store(kept);
   const lists = {};
@@ -145,7 +145,8 @@ function global_({ kept = {}, hold = false, unsent = [], now, beat = 0 } = {}) {
     auth, db: {}, SecureStore: phone, logError: (w, e) => log.errors.push([w, String(e?.message ?? e)]), trNow: say, listAnswer, shapeJob, ...missed,
     cancelReadReport: (ids) => missed.cancelReadReport(ids, now ? new Date(now) : undefined), notify: async (e) => { log.said.push(e); },
     Alert: { alert: (title, body, buttons, options) => { log.alerts.push([title, body]); log.win = { press: buttons[0].onPress, lost: options.onDismiss }; if (!hold) buttons[0].onPress(); } }, formatCancelDate: (x) => x,
-    alertQueue: (show) => alertQueue(show, 5, beat),
+    // `looks`: when the app has been in front of her for a second with a window open (lib/inFront); not at all, without it.
+    alertQueue: (show, _back, _beat, watch) => alertQueue(show, 5, beat, watch), whenInFront: (fn, ms) => { assert.equal(ms, missed.CANCEL_SEEN_MS); return looks ? looks(fn) : () => {}; },
     AppState: { addEventListener: () => ({ remove: () => {} }) }, neverSent: async () => unsent, dropUnsent: async (id) => { log.dropped.push(id); },
     setTimeout: (fn) => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
     onAuthStateChanged: (_a, fn) => { signed = fn; return () => {}; }, onCalendarGranted: () => () => {},
@@ -217,6 +218,91 @@ test('a cancellation read at night: the server is told once its window was close
     await series.her(snap([off('v1', { seriesCancel: 'k' }), off('v2', { seriesCancel: 'k', bookingDate: day(9) })]));
     assert.deepEqual(series.log.said, [one('v1', 'v2')], now);
   }
+});
+
+test('the window of a cancellation is open before her: the server is told, though she presses nothing; of the one on screen alone, and not once it is gone', async () => {
+  // Ofek, 2.1.2027: no button "I saw it" — "just notice that he came in and opened the message".
+  const rows = [1, 2, 3, 4, 5].map((n) => off(`m${n}`, { bookingDate: day(n), clientUid: `c${n}` }));
+  const watch = [];
+  const looks = (fn) => { const w = { fn, on: true }; watch.push(w); return () => { w.on = false; }; };
+  const g = global_({ kept: { [missed.cancelSeenKey('p1')]: '[]' }, hold: true, looks });
+  await g.her(snap(rows));
+  const ids = () => g.log.said.map((e) => e.ids.join());
+  assert.deepEqual([g.log.alerts.length, watch.length, ids()], [1, 1, []], 'open, and not for a second yet');
+  watch[0].fn();
+  assert.deepEqual([ids(), JSON.parse(g.phone.kept[missed.cancelSeenKey('p1')])], [['m1'], []], 'on this phone it comes back until she closes it');
+  g.log.win.press(); await later();
+  assert.deepEqual([ids(), watch.map((w) => w.on)], [['m1', 'm1'], [false, true]], 'said as it is closed as well; the next one is watched');
+  // Another window took it off the screen: it is not before her, and when it is back it is watched anew.
+  g.log.win.lost();
+  assert.equal(watch[1].on, false);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.deepEqual([watch.length, watch[2].on], [3, true]);
+  watch[2].fn();
+  assert.deepEqual(ids(), ['m1', 'm1', 'm2']);
+  for (let n = 0; n < 2; n++) { g.log.win.press(); await later(); }
+  // "…and two more" names none of them.
+  assert.equal(g.log.alerts.at(-1)[1], say('cancelledMoreToo', { n: 2 }));
+  watch.at(-1).fn?.();
+  assert.deepEqual([...new Set(ids())], ['m1', 'm2', 'm3']);
+  // Another account came in meanwhile: nothing is said in its name.
+  const other = global_({ kept: { [missed.cancelSeenKey('p1')]: '[]' }, hold: true, looks });
+  await other.her(snap([rows[0]]));
+  other.auth.currentUser = { uid: 'p2' };
+  watch.at(-1).fn();
+  assert.deepEqual(other.log.said, []);
+});
+
+test('the app in front for a second, and not less: in the background it is before nobody', async () => {
+  const phone = { currentState: 'active', heard: new Set(), addEventListener: (_e, fn) => { phone.heard.add(fn); return { remove: () => phone.heard.delete(fn) }; } };
+  const go = (s) => { phone.currentState = s; [...phone.heard].forEach((f) => f(s)); };
+  const { whenInFront } = loadLib('lib/inFront.ts', { 'react-native': { AppState: phone } });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let n = 0;
+  const count = () => { n += 1; };
+  whenInFront(count, 30);
+  assert.equal(n, 0);
+  await wait(50);
+  assert.deepEqual([n, phone.heard.size], [1, 0], 'once, and it listens no more');
+  go('background');
+  whenInFront(count, 30);
+  await wait(50);
+  assert.equal(n, 1, 'behind');
+  go('active'); await wait(10); go('inactive'); await wait(40);
+  assert.equal(n, 1, 'passed by');
+  go('active'); await wait(50);
+  assert.deepEqual([n, phone.heard.size], [2, 0]);
+  const stop = whenInFront(count, 30);
+  stop(); await wait(50);
+  assert.deepEqual([n, phone.heard.size], [2, 0], 'its window was closed');
+});
+
+test('a client has the window of a cancellation before him: the server is told of it, of each visit, and anew when it says that the job went out again', () => {
+  const src = cut(home, "  const cancelledUp = windowUp === 'cancelled'", '}, [cancelledUp, cancelledSaysBack]);', 'the window of a cancellation');
+  const R = miniReact();
+  const said = [], watch = [];
+  const draw = (o) => R.flush(() => run(src, { ...R.hooks, useEffect: R.hooks.useEffect, windowUp: null, cancelledPopup: null, cancelledBack: false, seriesBack: false, cancelReadReport: missed.cancelReadReport, CANCEL_SEEN_MS: missed.CANCEL_SEEN_MS,
+    notify: async (e) => { said.push(e.ids.join()); }, whenInFront: (fn, ms) => { assert.equal(ms, 1000); const w = { fn, on: true }; watch.push(w); return () => { w.on = false; }; }, ...o }));
+  const one = { id: 'b1' };
+  draw({ cancelledPopup: one });
+  draw({ cancelledPopup: one, windowUp: 'review' });
+  assert.equal(watch.length, 0, 'it waits for its turn: not on screen');
+  draw({ cancelledPopup: one, windowUp: 'cancelled' });
+  draw({ cancelledPopup: { ...one }, windowUp: 'cancelled' });
+  assert.equal(watch.length, 1);
+  watch[0].fn();
+  assert.deepEqual(said, ['b1']);
+  draw({ cancelledPopup: one, windowUp: 'cancelled', cancelledBack: true });
+  assert.deepEqual(watch.map((w) => w.on), [false, true]);
+  watch[1].fn();
+  assert.deepEqual(said, ['b1', 'b1'], 'it says more now');
+  draw({ cancelledPopup: null, windowUp: null });
+  assert.equal(watch[1].on, false);
+  draw({ cancelledPopup: { id: 'series:k', seriesGroup: [{ id: 'v1' }, { id: 'v2' }] }, windowUp: 'cancelled' });
+  watch[2].fn();
+  assert.deepEqual(said, ['b1', 'b1', 'v1,v2']);
+  // Its turn is not enough: the phone says it is on the screen (useWindowQueue).
+  assert.match(home, /up: shown !== null && onScreen === shown \? shown : null/);
 });
 
 test('a client read of a cancellation: the server is told by whichever button closed the window, of a regular cleaning each visit', async () => {

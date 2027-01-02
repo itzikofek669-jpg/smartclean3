@@ -1010,3 +1010,23 @@ test('the booking form: a regular cleaning says the client may become an employe
   }
   assert.match(recurringSeries.EMPLOYER_INFO_URL, /^https:\/\/www\.btl\.gov\.il\//);
 });
+
+// ── "From now on": the visits that stay where they are ──────────────────────
+// Ofek, 2.1.2027: one that would land on another cleaning of the client's stays at its old
+// hour, as one that lands on a job of hers does, and both sides read which, and whose hour it is.
+test('a regular cleaning moved "from now on": each side reads which visits stay, and by whose other cleaning', () => {
+  const series = (r) => booking({ id: 's1-s2', recurring: 'weekly', seriesId: 's1', seriesIndex: 2, reschedule: request({ scope: 'forward', n: 7, ...r }) });
+  const lines = (r, forCleaner) => said(card(series(r), forCleaner, { pick: 'RescheduleRequest', props: { visit: series(r), name: forCleaner ? 'יואב' : 'דנה' } }).tree()).replace(/[\u2066-\u2069\u200e\u200f]/g, '');
+  const mine = (dates) => trNowMod.trNow('rsSkipMe', { dates, name: 'דנה' }), other = (dates, name) => trNowMod.trNow('rsSkip', { dates, name });
+  const clean = (s) => s.replace(/[\u2066-\u2069\u200e\u200f]/g, '');
+  const r = { skip: ['2027-01-14', '2027-01-21'], skipHis: ['2027-01-14'] };
+  const her = lines(r, true), him = lines(r, false);
+  assert.ok(her.includes(clean(mine('21/1'))) && her.includes(clean(other('14/1', 'יואב'))), her);
+  assert.ok(him.includes(clean(mine('14/1'))) && him.includes(clean(other('21/1', 'דנה'))), him);
+  // As the server before this one writes it: all of them hers.
+  const old = { skip: ['2027-01-21'] };
+  assert.ok(lines(old, true).includes(clean(mine('21/1'))) && !lines(old, true).includes(clean(other('21/1', 'יואב'))));
+  assert.ok(lines(old, false).includes(clean(other('21/1', 'דנה'))));
+  // None, and a move of one visit alone.
+  for (const none of [{}, { skip: [] }, { scope: 'one', skip: ['2027-01-14'], skipHis: ['2027-01-14'] }]) for (const c of [true, false]) assert.doesNotMatch(lines(none, c), /14\/1|21\/1/);
+});

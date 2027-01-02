@@ -27,7 +27,7 @@ function rig({ cancelled = null, booking = null, focused = true, waits = [], det
   const P = { focused, waits, details, intent };
   const R = miniReact();
   const src = `
-    ${cut(home, 'const WINDOW_RETRY_MS = 1500;', '\n  return { shown, onShow };\n}', 'the window queue')}
+    ${cut(home, 'const WINDOW_RETRY_MS = 1500;', '\n  return { shown, up: shown !== null && onScreen === shown ? shown : null, onShow };\n}', 'the window queue')}
     function Home() {
       const homeFocused = P.focused, screenCovered = false, blocked = false;
       const [cancelledPopup, setCancelledPopup] = useState(P.cancelled), [booking, setBooking] = useState(P.booking), [drawer, setDrawer] = useState(false);
@@ -41,7 +41,7 @@ function rig({ cancelled = null, booking = null, focused = true, waits = [], det
       ${cut(home, 'const [nextSheet, setNextSheet] = ', 'setNextSheet({ at: Date.now(), open });', 'the ask')}
       const [extensionWaits, setExtensionWaits] = useState(false), [partWindowUp, setPartWindowUp] = useState(false);
       ${cut(home, 'const otherSheetUp = ', ';', 'home\'s other sheets')}
-      ${cut(home, 'const { shown: shownWindow, onShow: windowShown } = useWindowQueue([', 'soft: otherSheetUp });', 'the queue')}
+      ${cut(home, 'const { shown: shownWindow, up: windowUp, onShow: windowShown } = useWindowQueue([', 'soft: otherSheetUp });', 'the queue')}
       ${cut(home, "useEffect(() => {\n    if (shownWindow !== 'sheet' || !nextSheet) return;", 'homeFocused, screenCovered, windowShown]);', 'its turn')}
       ${cut(home, "useEffect(() => {\n    if (!link) return;", 'booking, cleanersLoaded]);', "a personal link's")}
       ${cut(home, 'const bookAgain = async (', '\n  };\n', '"order again"')}

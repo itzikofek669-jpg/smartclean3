@@ -19,8 +19,9 @@ import * as statusChange from '../.tsbuild/statusChange.mjs';
 import { within } from '../.tsbuild/within.mjs';
 import { busyFieldsOf, claimUpdate, isBoardJobOfferable, requestsItDeclines } from '../.tsbuild/bookingActions.mjs';
 import { isUrgentRequestLive } from '../.tsbuild/urgentRequest.mjs';
+import translations from '../.tsbuild/translations.mjs';
 import { cut } from './miniReact.mjs';
-import { compileTsx, hoursLib, loadLib, parts } from './drawn.mjs';
+import { clashLib, compileTsx, hoursLib, loadLib, parts } from './drawn.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const { jobPhotosOf } = loadLib('lib/JobPhotos.tsx', { react: {}, 'react-native': parts(), 'react-native-safe-area-context': {}, 'expo-image': {}, './trNow': {}, './logError': {}, 'expo-image-picker': {}, 'expo-image-manipulator': {}, './jobPhotoRoom': {}, './LanguageContext': {}, './afterJob': {} });
@@ -185,7 +186,8 @@ test('the next visit waits for its address and for her days: a line that falls r
 });
 
 /** lib/jobExtension on that database. */
-const more = (d, told, looks) => loadLib('lib/jobExtension.ts', {
+const more = (d, told, looks, his = async () => []) => loadLib('lib/jobExtension.ts', {
+  './clientClash': { clashOfMoreTime: his, HoursHeldError: class extends Error { constructor(clash) { super('HOURS_HELD'); this.name = 'HoursHeldError'; this.clash = clash; } } },
   'firebase/firestore': d, './firebase': { db: {}, auth: { currentUser: { uid: 'p' } } }, './bookingsAround': { myBookingsAround: async () => [] }, './crossing': crossing,
   './bookingActions': { occupiesCleanerTime: () => true }, './bookingSlot': bookingSlot, './bookingAmount': bookingAmount, './notify': { notify: async (e) => { told.push(e.event); } },
   './ownSave': ownSave(looks), './statusChange': quick, './within': { within },
@@ -212,6 +214,36 @@ test('"more time" and its answer: saved and the answer lost is said as saved, an
     if (gone) await x.answerExtension('j', shown, true);
     assert.deepEqual([told, d.wrote.length, d.docs['bookings/j'].hours, d.docs['bookings/j'].extResult.status], [['extension_requested', 'extension_answered'], 2, 4, 'approved'], is);
   }
+});
+
+test('"more time" that runs into another cleaning of his own: not approved, told to nobody, and "no" is free to him (Ofek, 2.1.2027)', async () => {
+  const line = { is: 'ok' }, told = [], asked = { hours: 1, at: '2026-12-24T08:00:00.000Z', total: 320 };
+  const d = db_({ 'bookings/j': working({ extRequest: asked }) }, line);
+  const seen = [];
+  const x = more(d, told, undefined, async (b, n) => { seen.push([b.id, b.clientUid, b.hours, n]); return [{ id: 'z' }]; });
+  const shown = bookingAmount.pendingExtension(d.docs['bookings/j']);
+  assert.equal(await said(x.answerExtension('j', shown, true)), 'HoursHeldError');
+  assert.deepEqual([seen, told, d.docs['bookings/j'].hours, !!d.docs['bookings/j'].extRequest], [[['j', 'c', 3, 1]], [], 3, true]);
+  await x.answerExtension('j', shown, false);
+  assert.deepEqual([seen.length, told, d.docs['bookings/j'].extResult.status], [1, ['extension_answered'], 'declined'], 'of a "no" nothing is asked');
+
+  // Which cleaning it is, in every language, by the file both products have.
+  const rows = { bookings: [], urgentRequests: [] };
+  const api = { collection: (_db, name) => name, where: (...w) => w, query: (name) => name, getDocs: async (name) => ({ docs: rows[name].map((r) => ({ id: r.id, data: () => r })) }) };
+  const c = await clashLib(api);
+  const b = { id: 'j', clientUid: 'c', bookingDate: '2030-01-09', startTime: '10:00', hours: 3 };
+  const other = (o) => ({ id: 'z', clientUid: 'c', cleanerId: 'q', status: 'confirmed', bookingDate: '2030-01-09', startTime: '13:30', hours: 2, ...o });
+  for (const [why, list, n] of [['runs into it', [other()], 1], ['ends as it begins', [other({ startTime: '14:00' })], 0], ['called off', [other({ status: 'cancelled' })], 0], ['itself', [other({ id: 'j', startTime: '10:00' })], 0],
+    ['over it already, as it is', [other({ startTime: '12:00' })], 0], ['one over it already, and another one', [other({ startTime: '12:00', hours: 1 }), other({ id: 'y' })], 1]]) {
+    rows.bookings = list;
+    assert.equal((await c.clashOfMoreTime(b, 1)).length, n, why);
+  }
+  const line_ = c.moreTimeClashText(await c.clashOfMoreTime(b, 1));
+  assert.match(line_.replace(/[\u2066-\u2069\u200e\u200f]/g, ''), /^יש לך ניקיון אחר: .*13:30.*אי אפשר לאשר את הזמן הנוסף\.$/);
+  for (const [lang, t] of Object.entries(translations)) assert.ok(t.extOwnJob.includes('{when}'), lang);
+  // And the card says it: the phone's own alert, in its place among the other refusals.
+  const card = read('lib/JobExtensionUI.tsx');
+  assert.match(card, /err instanceof HoursHeldError\) \{\s*(?:\/\/[^\n]*\n\s*)*Alert\.alert\([^;]*moreTimeClashText\(err\.clash\)/);
 });
 
 test('"more time" on a line that is down: other hours, a client who has answered, and another answer than the one that landed', async () => {

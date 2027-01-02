@@ -1,5 +1,6 @@
 import { deleteField, doc, getDocFromServer, getDocsFromServer, runTransaction, type Transaction } from 'firebase/firestore';
 import { myBookingsAround } from './bookingsAround';
+import { clashOfMoreTime, HoursHeldError } from './clientClash';
 import { whenCrossed } from './crossing';
 import { auth, db } from './firebase';
 import { occupiesCleanerTime } from './bookingActions';
@@ -156,7 +157,8 @@ export async function withdrawExtension(bookingId: string): Promise<boolean> {
  * The client approves or declines the request she was shown. Throws
  * ExtensionChangedError when it is no longer the one standing — withdrawn,
  * or withdrawn and asked again for other hours, which is a new question —
- * and ExtensionOverlapError when approving would run into her next job.
+ * and ExtensionOverlapError when approving would run into her next job, or
+ * HoursHeldError into another cleaning of the client's own (Ofek, 2.1.2027).
  */
 export async function answerExtension(bookingId: string, shown: ExtensionRequest, approve: boolean): Promise<void> {
   const ref = doc(db, 'bookings', bookingId);
@@ -173,6 +175,8 @@ export async function answerExtension(bookingId: string, shown: ExtensionRequest
     // refused here too, as when she asked (ExtensionOverlapError).
     const next = approve ? await nextJobAtApproval(tx, cur, shown.hours) : null;
     if (next) throw new ExtensionOverlapError(next);
+    const his = approve ? await clashOfMoreTime({ ...cur, id: bookingId }, shown.hours) : [];
+    if (his.length) throw new HoursHeldError(his);
     const write = approve ? extensionApproval(cur, now) : extensionDecline(cur, now);
     if (!write) throw new ExtensionChangedError();
     tx.update(ref, { ...write, extRequest: deleteField() });

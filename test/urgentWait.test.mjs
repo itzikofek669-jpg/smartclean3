@@ -305,7 +305,7 @@ test('the home screen: the same request, the same words, and the row\'s button o
   // window of the queue from the moment it is taken — the first in line, so
   // the review, "book again" and the help wait behind it. Behind it alone: the
   // two others a client presses for, rating and paying (23.12.2026)…
-  const queue = home.indexOf('const { shown: shownWindow, onShow: windowShown } = useWindowQueue([');
+  const queue = home.indexOf('const { shown: shownWindow, up: windowUp, onShow: windowShown } = useWindowQueue([');
   assert.ok(queue > 0);
   assert.match(home.slice(queue, queue + 1200), /useWindowQueue\(\[\s*(?:\/\/[^\n]*\n\s*)*\['urgentWait', !!urgentAsk\],\s*(?:\/\/[^\n]*\n\s*)*\['jobForm', !!jobForm\],\s*(?:\/\/[^\n]*\n\s*)*\['review', !!rateAsked && !!pendingReviewBooking\],\s*\['pay', !!payFor\],\s*\['urgent', !!urgentPopupReq && !screenCovered\],/);
   assert.equal(home.split("['urgentWait',").length - 1, 1);
@@ -377,7 +377,7 @@ function homeRig({ role = 'client', visitor = false, knows = null, mount = true 
   const R = miniReact();
   const useFocusEffect = (cb) => R.hooks.useEffect(() => (P.focused ? cb() : undefined), [cb, P.focused]);
   const src = `
-    ${cut(home, 'const WINDOW_RETRY_MS = 1500;', '\n  return { shown, onShow };\n}', 'the window queue')}
+    ${cut(home, 'const WINDOW_RETRY_MS = 1500;', '\n  return { shown, up: shown !== null && onScreen === shown ? shown : null, onShow };\n}', 'the window queue')}
     function Home() {
       const visitor = P.visitor, myRole = P.role, screenCovered = P.covered;
       ${cut(home, 'const [homeFocused, setHomeFocused] = useState(true);', '}, []));', 'home in front')}
@@ -390,13 +390,13 @@ function homeRig({ role = 'client', visitor = false, knows = null, mount = true 
       const readUrgentWait = (uid, id) => P.read(id);
       ${cut(home, 'const [urgentAsk, setUrgentAsk] = useState<{ at: number; id: string; read: boolean } | null>(null);', '}, [urgentAsk]);', 'the ask')}
       ${cut(home, "useEffect(() => {\n    if (!urgentAsk || urgentAsk.read || myRole !== 'client') return;", '}, [urgentAsk, myRole]);', 'the read')}
-      const jobForm = null, nextSheet = null, extensionWaits = false, urgentPopupReq = null, newBookingModal = null, confirmedPopup = null, cancelledPopup = null, rebookOffer = null, boardHelpOpen = false;
+      const jobForm = null, nextSheet = null, extensionWaits = false, urgentPopupReq = null, newBookingModal = null, confirmedPopup = null, cancelledPopup = null, cancelledBack = false, seriesBack = false, rebookOffer = null, boardHelpOpen = false;
       const booking = null, profile = null, chatWith = null, a11yOpen = false, filterVisible = false, freeSheetOpen = false,
         quickRebookOpen = false, reportOpen = false, postJobOpen = false, whenCalOpen = false, enlargedPhoto = null, guestAsk = null, partWindowUp = false;
       const showMandatoryReview = P.review, drawer = P.drawer;
       const rateAsked = false, pendingReviewBooking = null, payFor = null;
       ${cut(home, 'const otherSheetUp = ', ';', 'home\'s other sheets')}
-      ${cut(home, 'const { shown: shownWindow, onShow: windowShown } = useWindowQueue([', '}, [shownWindow, urgentAsk, urgentWaiting, urgentRequestId, otherSheetUp, homeFocused, screenCovered, windowShown]);', 'the queue and the ask\'s turn')}
+      ${cut(home, 'const { shown: shownWindow, up: windowUp, onShow: windowShown } = useWindowQueue([', '}, [shownWindow, urgentAsk, urgentWaiting, urgentRequestId, otherSheetUp, homeFocused, screenCovered, windowShown]);', 'the queue and the ask\'s turn')}
       return { urgentStill, urgentEnded, shownWindow, windowsBusy: shownWindow !== null || !!urgentAsk, windowShown, urgentAsk, urgentOpen, setUrgentOpen, urgentWaiting, setUrgentWaiting, urgentRequestId, urgentSendingNow };
     }
     return Home;`;

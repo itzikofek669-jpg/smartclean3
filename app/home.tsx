@@ -127,7 +127,8 @@ import { lookUpStreet, lookUpTown, ownPlace } from '../lib/townLookup';
 import { emptyBoardReason, filterBoard, nearestCity } from '../lib/jobSearch';
 import { EmptyBoard } from '../lib/EmptyBoard';
 import { notify } from '../lib/notify';
-import { cancelReadReport } from '../lib/missedCancels';
+import { CANCEL_SEEN_MS, cancelReadReport } from '../lib/missedCancels';
+import { whenInFront } from '../lib/inFront';
 import { SeriesPreview, SeriesDateChips, seriesHeadline } from '../lib/SeriesUI';
 import { askToRemind } from '../lib/dayBeforeReminder';
 import { isRecurring } from '../lib/recurringSeries';
@@ -5284,7 +5285,7 @@ function useWindowQueue(
   wants: ReadonlyArray<readonly [string, boolean]>,
   hold: { hard: boolean; soft: boolean },
   gap = 500,
-): { shown: string | null; onShow: (name: string) => void } {
+): { shown: string | null; up: string | null; onShow: (name: string) => void } {
   const [active, setActive] = useState<string | null>(null);
   const [settled, setSettled] = useState(true);
   const [onScreen, setOnScreen] = useState<string | null>(null);
@@ -5326,7 +5327,8 @@ function useWindowQueue(
     return () => clearTimeout(t);
   }, [shown, onScreen]);
   const onShow = useCallback((name: string) => setOnScreen(name), []);
-  return { shown, onShow };
+  // `up`: the phone says it is really on screen, and not only its turn.
+  return { shown, up: shown !== null && onScreen === shown ? shown : null, onShow };
 }
 
 /** A provider's document as her card and her profile have it: the list's, and the one a personal link names. */
@@ -7454,8 +7456,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // By id: an action that finishes after the client already moved on (OK
   // pressed while it ran) must not close the next window in line.
   const dropCancelled = (id?: string) => setCancelledPopup((cur: any) => (cur && id && cur.id !== id ? cur : null));
-  // Read, by whichever button closed the window: "find me another provider" too. The
-  // server is told, and does not ring about it in the morning (2.1.2027).
+  // The server hears that it was read, and does not ring about it in the morning
+  // (2.1.2027): once the window was open before him (below), and as it is closed —
+  // by whichever button, "find me another provider" too.
   const readCancelled = (ids: any[]) => {
     markCancelledSeen(ids);
     const report = cancelReadReport(ids);
@@ -8916,7 +8919,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     setUrgentPopupReq(null); setNewBookingModal(null); setRebookOffer(null);
     setPendingReviewBooking(null); setShowMandatoryReview(false); setRateAsked(false); setIsBlocked(false);
   }, [blocked, urgentPopupReq, newBookingModal, rebookOffer, showMandatoryReview, rateAsked, isBlocked]);
-  const { shown: shownWindow, onShow: windowShown } = useWindowQueue([
+  const { shown: shownWindow, up: windowUp, onShow: windowShown } = useWindowQueue([
     // The bookings' row asked for the urgent window (urgentAsk, 23.12.2026).
     // First: the client pressed a button for it, and whatever opens by itself
     // — the review, "book again", the help — waits behind it. It wants from
@@ -8944,6 +8947,18 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
     // More time, asked by the provider (lib/JobExtensionUI).
     ['extension', extensionWaits],
   ], { hard: !homeFocused || screenCovered, soft: otherSheetUp });
+  // The window of a cancellation, open before him with the app in front: read, whether he
+  // closes it or not (2.1.2027). Anew when it says more: the job went out again.
+  const cancelledUp = windowUp === 'cancelled' && cancelledPopup
+    ? (Array.isArray(cancelledPopup.seriesGroup) ? cancelledPopup.seriesGroup.map((v: any) => v.id) : [cancelledPopup.id]).join(',') : '';
+  const cancelledSaysBack = cancelledBack || seriesBack;
+  useEffect(() => {
+    if (!cancelledUp) return;
+    return whenInFront(() => {
+      const report = cancelReadReport(cancelledUp.split(','));
+      if (report) void notify(report);
+    }, CANCEL_SEEN_MS);
+  }, [cancelledUp, cancelledSaysBack]);
   // The ask's turn in the queue: no window of the queue is up or sliding away,
   // home is the screen in front with no gate over it, and no other sheet of
   // home was up when the turn began. Only now may the urgent window open —

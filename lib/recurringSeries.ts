@@ -190,6 +190,17 @@ export function forwardKeeps(
   return kept;
 }
 
+/**
+ * The visits that stay where they are in a move asked for "from now on", by whose hour is
+ * taken there: the provider's, or the client's own by another cleaning (`his`; worker/notify.js
+ * reschedulePlan, 2.1.2027). `skip` has all of them, as a build before that reads it.
+ */
+export function staysFor(r: { scope?: unknown; skip?: unknown; skipHis?: unknown } | null | undefined): { his: boolean; dates: string[] }[] {
+  const list = (x: unknown) => (r?.scope === 'forward' && Array.isArray(x) ? x.map(String) : []);
+  const his = list(r?.skipHis);
+  return [{ his: false, dates: list(r?.skip).filter((d) => !his.includes(d)) }, { his: true, dates: his }].filter((g) => g.dates.length > 0);
+}
+
 /** YYYY-MM-DD as DD/MM — how the visits are listed. */
 export function shortDate(date: string): string {
   const m = ISO_DAY.exec(String(date ?? ''));

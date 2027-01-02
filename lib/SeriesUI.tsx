@@ -12,7 +12,7 @@ import { notify } from './notify';
 import { BTN, BTN_SM, BTN_SM_TEXT } from './buttonStyles';
 import { everyDate, DIARY_BLOCK_NAME, type DiaryEntry } from './workDiary';
 import {
-  EMPLOYER_INFO_URL, SERIES_AHEAD, isRecurring, seriesDate, seriesDates, seriesClashes, forwardKeeps, minutesOfTime, shortDate, type BusyWindow,
+  EMPLOYER_INFO_URL, SERIES_AHEAD, isRecurring, seriesDate, seriesDates, seriesClashes, forwardKeeps, staysFor, minutesOfTime, shortDate, type BusyWindow,
 } from './recurringSeries';
 import { busyWindowsOn } from './cleanerTraits';
 import { hoursToMoveTo, movedHour, openingMove, rescheduleDays, withinWorkingHours, slotsExcept, type DayChoice, type MoveFrom } from './reschedulePick';
@@ -965,11 +965,11 @@ export function RescheduleRequest({ visit, visits, forCleaner, name, single }: {
         <T style={{ fontSize: 12.5, color: C.textSub, textAlign: 'center' }}>{trNow('rsYouAsked', { when: visitLabel(String(r.askedDate), String(r.askedTime || '')) })}</T>
       )}
       {/* The visits that stay where they are — the one who approves sees them too (review 18.12.2026). */}
-      {r.scope === 'forward' && Array.isArray(r.skip) && r.skip.length > 0 && (
-        <T style={{ fontSize: 12.5, fontWeight: '700', color: '#B45309', textAlign: 'center', lineHeight: 18 }}>
-          {trNow(forCleaner ? 'rsSkipMe' : 'rsSkip', { dates: r.skip.map((d: string) => shortDate(String(d))).join(', '), name })}
+      {staysFor(r).map(({ his, dates }) => (
+        <T key={String(his)} style={{ fontSize: 12.5, fontWeight: '700', color: '#B45309', textAlign: 'center', lineHeight: 18 }}>
+          {trNow(his === forCleaner ? 'rsSkip' : 'rsSkipMe', { dates: dates.map(shortDate).join(', '), name })}
         </T>
-      )}
+      ))}
       {asked && !mine && <T style={{ fontSize: 12.5, color: C.textSub, textAlign: 'center', lineHeight: 18 }}>{trNow(forCleaner ? 'rqCounterSub' : 'rqOffersSub')}</T>}
       {mine ? (
         <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => { void answer(false); }} style={{ paddingVertical: 6 }}>
