@@ -288,29 +288,46 @@ export function isOnShiftNow(
 }
 
 /**
- * When one who never set her hours may be rung: from eight to ten at night, and not on
- * Shabbat, Friday at three to Saturday at nine (Ofek, 2.1.2027; worker/notify.js
- * UNSAID_WEEK, which has the last word). Of ringing alone: she is listed and booked as ever.
+ * The hours no alert rings in, a client's or a provider's (Ofek, 2.1.2027): every
+ * night from 20:00 to 08:00, and from Friday at 16:00 to Sunday at 08:00. `now` is
+ * Israel's wall clock (lib/urgentRequest israelNow). The notify server holds the same
+ * hours and has the last word; of a Saturday's cleaning see ringsNow.
  */
-function unsaidRings(now: Date): boolean {
-  const h = now.getHours() + now.getMinutes() / 60;
+export function quietHours(now: Date): boolean {
   const day = now.getDay();
-  return h >= (day === 6 ? 21 : 8) && h < (day === 5 ? 15 : 22);
+  const h = now.getHours();
+  return day === 6 || h < 8 || h >= (day === 5 ? 16 : 20);
 }
 
 /**
- * May a push ring this provider now? Inside the hours she set for today — or at
- * any hour, if she allowed alerts outside her working hours in her profile
- * (`pushOffHours`, Ofek 29.11.2026). What both products ask before ringing her
- * about urgent work; the notify server asks the same (worker/notify.js ringsNow).
+ * NOT DECIDED YET (Ofek was asked on 2.1.2027): is a provider who allowed alerts
+ * outside her working hours (`pushOffHours`) rung in the quiet hours as well?
+ * true: at any hour, as it was before them. false: she is kept quiet too.
+ */
+const SWITCH_BEATS_QUIET = true;
+
+/**
+ * May a push ring this provider now, about a job on weekday `jobDay` (0 is Sunday)?
+ * Not in the quiet hours. By day inside the hours she set for today, or at any hour if
+ * she allowed alerts outside them in her profile (`pushOffHours`, Ofek 29.11.2026).
+ *
+ * A job on a Saturday rings only one who works on Saturdays — who never set her hours
+ * is not one — and of it alone she is rung on Friday evening and on Saturday too, by
+ * her own hours (Ofek, 2.1.2027).
+ *
+ * What both products ask before ringing her about urgent work, which at night rings
+ * nobody whatever this says (lib/urgentRequest urgentPushQuiet).
  */
 export function ringsNow(
   c: { availability?: unknown; availabilitySet?: unknown; pushOffHours?: unknown } | null | undefined,
   now: Date = new Date(),
+  jobDay?: number,
 ): boolean {
-  if (c?.pushOffHours === true) return true;
-  if (workingHoursVerdict(c?.availability, now.getDay(), now.getHours(), 0, c?.availabilitySet === true).verdict === 'unset') return unsaidRings(now);
-  return isOnShiftNow(true, c?.availability, c?.availabilitySet === true, now);
+  const saturday = jobDay === 6;
+  if (saturday && !workDaysFromAvailability(c?.availability).includes(6)) return false;
+  const quiet = quietHours(now) && !saturday;
+  if (c?.pushOffHours === true && (SWITCH_BEATS_QUIET || !quiet)) return true;
+  return !quiet && isOnShiftNow(true, c?.availability, c?.availabilitySet === true, now);
 }
 
 /** Minutes from midnight of one day; `s < e`, and `e` may run past 1440. */

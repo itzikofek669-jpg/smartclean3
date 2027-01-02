@@ -84,8 +84,9 @@ export function urgentReach(
   const [y, m, d] = slot.dateStr.split('-').map(Number);
   const day = new Date(y, (m || 1) - 1, d || 1).getDay();
   // A day or an hour she does not work, and — unless she allowed alerts at any
-  // hour — while she is off duty right now (5.11 and 29.11.2026).
+  // hour — while she is off duty right now (5.11 and 29.11.2026), at night and on
+  // Shabbat; of a Saturday's job, by her Saturdays (2.1.2027).
   if (!worksAt(her.availability, day, hourOfTime(slot.startTime), hoursOf(slot.hours), her.availabilitySet === true)) return 'board';
-  if (!ringsNow(her, now)) return 'board';
+  if (!ringsNow(her, now, day)) return 'board';
   return 'ring';
 }

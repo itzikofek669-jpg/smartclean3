@@ -106,6 +106,28 @@ test('the day of the job, not today: a request for tomorrow', () => {
   assert.equal(reach({ busySlots: [{ date: '2026-11-05', s: 840, e: 960 }] }, 5, friday), 'ring', 'at work today, not tomorrow');
 });
 
+// Ofek, 2.1.2027: nobody is rung from Friday 16:00 to Sunday 08:00, but about a cleaning on a
+// Saturday, by it and only one who works on Saturdays. The 6th of November is a Friday.
+test('Friday evening and Shabbat: the board alone, but of a Saturday\'s job for one who works on Saturdays', () => {
+  const on = { active: true, start: 8, end: 20 };
+  const everyDay = { availabilitySet: true, availability: Object.fromEntries(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].map((d) => [d, on])) };
+  const notSaturday = { ...everyDay, availability: { ...everyDay.availability, sat: { ...on, active: false } } };
+  const never = {};
+  const [FRI, SAT, SUN] = ['2026-11-06', '2026-11-07', '2026-11-08'];
+  for (const [her, sent, job, start, said] of [
+    [everyDay, [6, 15, 55], FRI, '18:00', 'ring'], [never, [6, 15, 55], FRI, '18:00', 'ring'],
+    [everyDay, [6, 16, 5], FRI, '18:00', 'board'], [never, [6, 16, 5], FRI, '18:00', 'board'],
+    [everyDay, [6, 12, 0], SAT, '10:00', 'ring'], [notSaturday, [6, 12, 0], SAT, '10:00', 'board'], [never, [6, 12, 0], SAT, '10:00', 'board'],
+    [everyDay, [6, 16, 5], SAT, '10:00', 'ring'], [notSaturday, [6, 16, 5], SAT, '10:00', 'board'], [never, [6, 16, 5], SAT, '10:00', 'board'],
+    [everyDay, [7, 11, 0], SAT, '14:00', 'ring'], [never, [7, 11, 0], SAT, '14:00', 'board'],
+    [everyDay, [7, 11, 0], SUN, '13:30', 'board'], [never, [7, 11, 0], SUN, '13:30', 'board'],
+    [everyDay, [8, 8, 0], SUN, '13:30', 'ring'], [never, [8, 8, 0], SUN, '13:30', 'ring'],
+  ]) {
+    const [d, h, m] = sent;
+    assert.equal(urgentReach(her, 5, { ...SLOT, dateStr: job, startTime: start }, new Date(2026, 10, d, h, m)), said, `${JSON.stringify(sent)} for ${job} ${start}: ${Object.keys(her.availability ?? {}).length} days`);
+  }
+});
+
 // ── A town the table does not list, by its name (lib/townLookup) ──
 const withFetch = async (answers, fn) => {
   const real = globalThis.fetch; const asked = [];

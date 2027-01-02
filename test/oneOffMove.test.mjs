@@ -572,7 +572,7 @@ function phone({ optedOut = false, permission = 'granted' } = {}) {
     'react-native': { Platform: { OS: 'android' } },
     'expo-constants': { __esModule: true, default: { expoConfig: { extra: { eas: { projectId: 'p' } } } } },
     './firebase': { auth: { get currentUser() { return state.uid ? { uid: state.uid } : null; }, set currentUser(u) { state.uid = u?.uid ?? ''; } }, db: {} },
-    './addressText': addressText, './trNow': trNowMod,
+    './addressText': addressText, './trNow': trNowMod, './translations': { __esModule: true, default: translations },
     './logError': { logError: (where, err) => errors.push(err) },
     './pushTokenStore': { clearPhoneToken: async () => {}, keepPhoneToken: async () => {}, tokenPutHere: async () => '' },
     './phoneUnlink': { leftOn: async () => {}, unlinkPhone: async () => {}, phoneIsMine: async () => {} },
@@ -604,34 +604,62 @@ test('the reminder: under the booking’s own identifier, 10:00 the day before, 
   await assert.rejects(() => p.scheduleNotificationAsync({ content: {}, trigger: { date: new Date(2026, 11, 29, 10) } }), /`type` or `channelId`/);
 });
 
-// Ofek, Saturday 2.1.2027, at 10:03, of a cleaning on Sunday at 13:30: "why are there pushes on Shabbat".
-test('the reminder of a Sunday\'s cleaning is not on Shabbat: at nine in the evening, as it is out', async () => {
-  const when = (p) => p.pending.get('daybefore-b1')?.trigger.timestamp;
-  for (const [bookingDate, rings] of [
-    ['2027-01-03', at(2027, 0, 2, 21, 0)], ['2026-12-27', at(2026, 11, 26, 21, 0)],
-    ['2027-01-02', at(2027, 0, 1, 10, 0)], ['2027-01-01', at(2026, 11, 31, 10, 0)], ['2027-01-04', at(2027, 0, 3, 10, 0)],
+/** What it says, "tomorrow" or "today", in the language given. */
+const says = (lang, day, { name = 'דנה', time, address = HOME }) => {
+  const t = (key) => translations[lang][`reminder${day}${key}`];
+  return { title: t('Title').replace('{name}', name), body: t('Body').replace('{time}', time).replace('{address}', addressText.addressText(address, lang)) };
+};
+const shown = (p, id = 'b1') => { const n = p.pending.get(`daybefore-${id}`); return n && { at: n.trigger.timestamp, title: n.content.title, body: n.content.body }; };
+
+// Ofek, Saturday 2.1.2027, at 10:03, of a cleaning on Sunday at 13:30: "why are there pushes on Shabbat". Then: one on
+// Sunday from six to eight in the morning is told on Saturday at 20, one from nine on that Sunday at 8 in the morning.
+test('a Sunday\'s cleaning: before nine, on Saturday at 20:00, "tomorrow"; from nine on, that Sunday at 08:00, "today"; another day\'s, at ten the day before', async () => {
+  for (const [bookingDate, startTime, day, rings] of [
+    // Itzhak and Keren.
+    ['2027-01-03', '13:30', 'Today', at(2027, 0, 3, 8, 0)],
+    ['2027-01-03', '09:00', 'Today', at(2027, 0, 3, 8, 0)], ['2027-01-03', '20:00', 'Today', at(2027, 0, 3, 8, 0)],
+    ['2027-01-03', '06:00', 'Tomorrow', at(2027, 0, 2, 20, 0)], ['2027-01-03', '08:00', 'Tomorrow', at(2027, 0, 2, 20, 0)],
+    ['2027-01-03', '8:30', 'Tomorrow', at(2027, 0, 2, 20, 0)], ['2026-12-27', '08:59', 'Tomorrow', at(2026, 11, 26, 20, 0)],
+    // A Saturday's on Friday at ten, a Friday's on Thursday, a Monday's on Sunday, at whatever hour they are.
+    ['2027-01-02', '11:00', 'Tomorrow', at(2027, 0, 1, 10, 0)], ['2027-01-01', '08:00', 'Tomorrow', at(2026, 11, 31, 10, 0)],
+    ['2027-01-04', '07:00', 'Tomorrow', at(2027, 0, 3, 10, 0)], ['2027-01-04', '15:00', 'Tomorrow', at(2027, 0, 3, 10, 0)],
+  ]) for (const lang of Object.keys(translations)) {
+    const p = phone();
+    setTrLang(lang);
+    await tell(p, { bookingDate, startTime });
+    assert.deepEqual(p.errors, []);
+    assert.deepEqual(shown(p), { at: rings, ...says(lang, day, { time: startTime }) }, `${bookingDate} ${startTime} ${lang}`);
+  }
+  assert.equal(says('he', 'Today', { time: '13:30' }).title, 'ניקיון היום — דנה');
+  assert.equal(says('he', 'Tomorrow', { time: '08:00' }).title, 'ניקיון מחר — דנה');
+  // Approved on Shabbat: there is still a reminder to come.
+  for (const [now, startTime, rings] of [[at(2027, 0, 2, 19, 59), '08:00', at(2027, 0, 2, 20, 0)], [at(2027, 0, 2, 20, 0), '08:00', undefined], [at(2027, 0, 2, 22, 0), '13:30', at(2027, 0, 3, 8, 0)], [at(2027, 0, 3, 8, 0), '13:30', undefined]]) {
+    const p = phone();
+    clock.now = now;
+    await tell(p, { bookingDate: '2027-01-03', startTime });
+    assert.equal(shown(p)?.at, rings, `${startTime} at ${new Date(now)}`);
+  }
+});
+
+test('a reminder that an older build set for ten or for nine in the evening on Shabbat is set again, once; any other is left alone', async () => {
+  /** As the builds before set it: `rings` was not written before 2.1.2027. */
+  const older = (bookingDate, startTime, rang, rings) => ({ identifier: 'daybefore-b1', trigger: { type: 'date', timestamp: rang },
+    content: { ...says('he', 'Tomorrow', { time: startTime }), data: { type: 'day_before', bookingId: 'b1', bookingDate, startTime, name: 'דנה', address: HOME, ...(rings ? { rings } : {}) } } });
+  const [TEN, NINE] = [at(2027, 0, 2, 10, 0), at(2027, 0, 2, 21, 0)];
+  for (const [bookingDate, startTime, rang, rings, day, now] of [
+    ['2027-01-03', '13:30', TEN, undefined, 'Today', at(2027, 0, 3, 8, 0)], ['2027-01-03', '13:30', NINE, NINE, 'Today', at(2027, 0, 3, 8, 0)],
+    ['2027-01-03', '07:00', TEN, undefined, 'Tomorrow', at(2027, 0, 2, 20, 0)], ['2027-01-03', '07:00', NINE, NINE, 'Tomorrow', at(2027, 0, 2, 20, 0)],
+    ['2026-12-30', '07:00', at(2026, 11, 29, 10, 0), undefined, 'Tomorrow', null], ['2026-12-30', '13:30', at(2026, 11, 29, 10, 0), at(2026, 11, 29, 10, 0), 'Tomorrow', null],
   ]) {
     const p = phone();
-    await tell(p, { bookingDate });
-    assert.deepEqual(p.errors, []);
-    assert.equal(when(p), rings, bookingDate);
-  }
-  // Approved on Shabbat, after ten in the morning: there is still a reminder to come.
-  const late = phone();
-  clock.now = at(2026, 11, 26, 15, 0);
-  await tell(late, { bookingDate: '2026-12-27' });
-  assert.equal(when(late), at(2026, 11, 26, 21, 0));
-  // One that an older build set for ten on Shabbat is set again; on another day it is left alone.
-  for (const [bookingDate, was, now] of [['2027-01-03', at(2027, 0, 2, 10, 0), at(2027, 0, 2, 21, 0)], ['2026-12-30', at(2026, 11, 29, 10, 0), at(2026, 11, 29, 10, 0)]]) {
-    const p = phone();
-    p.pending.set('daybefore-b1', { identifier: 'daybefore-b1', trigger: { type: 'date', timestamp: was },
-      content: { title: 'x', body: 'y', data: { type: 'day_before', bookingId: 'b1', bookingDate, startTime: '10:00', name: 'דנה', address: HOME } } });
-    await tell(p, { bookingDate });
-    assert.equal(when(p), now, bookingDate);
-    assert.equal(p.did.filter((x) => x === 'set daybefore-b1').length, was === now ? 0 : 1, bookingDate);
+    p.pending.set('daybefore-b1', older(bookingDate, startTime, rang, rings));
+    await tell(p, { bookingDate, startTime });
+    const what = `${bookingDate} ${startTime} ${rings ? 'nine' : 'ten'}`;
+    assert.deepEqual(shown(p), { at: now ?? rang, ...says('he', day, { time: startTime }) }, what);
     // And the new one stands at the next look.
-    await tell(p, { bookingDate });
-    assert.equal(p.did.filter((x) => x === 'set daybefore-b1').length, was === now ? 0 : 1, 'once');
+    await tell(p, { bookingDate, startTime });
+    assert.equal(p.did.filter((x) => x === 'set daybefore-b1').length, now ? 1 : 0, what);
+    assert.deepEqual(p.errors, []);
   }
 });
 
@@ -672,9 +700,9 @@ test('an approved move takes the reminder along, with the new hour', async () =>
   await tell(p, { bookingDate: '2027-01-03', startTime: '14:30' });
   assert.equal(p.pending.size, 1);
   const { content, trigger } = p.pending.get('daybefore-b1');
-  assert.equal(trigger.timestamp, at(2027, 0, 2, 21, 0));
-  assert.equal(content.body, trNow('reminderTomorrowBody', { time: '14:30', address: HOME }));
-  assert.equal(content.title, trNow('reminderTomorrowTitle', { name: 'דנה' }));
+  assert.equal(trigger.timestamp, at(2027, 0, 3, 8, 0));
+  assert.equal(content.body, trNow('reminderTodayBody', { time: '14:30', address: HOME }));
+  assert.equal(content.title, trNow('reminderTodayTitle', { name: 'דנה' }));
   assert.ok(!p.did.includes('ask permission'), 'nobody pressed anything: the system is not asked');
   // Only the hour: the same morning, the new hour in it.
   await tell(p, { bookingDate: '2027-01-03', startTime: '16:00' });
@@ -821,6 +849,36 @@ test('the app closed: the push of a cancellation or of an approved move takes th
   // An ordinary confirmation, a decline, a chat: nothing of the reminder's.
   for (const data of [{ type: 'booking_confirmed', bookingId: 'b1' }, { type: 'message', bookingId: 'b1', moved: 'b1 2027-02-01', startTime: '09:00' }]) await t.push(data);
   assert.equal(p.pending.get('daybefore-b1').trigger.timestamp, at(2027, 0, 4, 10, 0));
+});
+
+test('the app closed: an approved move to a Sunday and away from one changes the day it says, in its own language', async () => {
+  const [SUNDAY, TUESDAY] = ['2027-01-10', '2027-01-05'];
+  for (const lang of Object.keys(translations)) {
+    const p = phone();
+    setTrLang(lang);
+    await tell(p, { bookingDate: TUESDAY });
+    setTrLang(lang === 'he' ? 'en' : 'he');   // a fresh start in the background: the screen's language has not been read
+    p.state.profile = false;
+    for (const [bookingDate, startTime, day, rings] of [
+      [SUNDAY, '13:30', 'Today', at(2027, 0, 10, 8, 0)], [SUNDAY, '07:00', 'Tomorrow', at(2027, 0, 9, 20, 0)], [SUNDAY, '09:00', 'Today', at(2027, 0, 10, 8, 0)],
+      [TUESDAY, '13:30', 'Tomorrow', at(2027, 0, 4, 10, 0)], ['2027-01-09', '13:30', 'Tomorrow', at(2027, 0, 8, 10, 0)],
+    ]) {
+      await p.moveDayBefore({ bookingId: 'b1', bookingDate, startTime });
+      assert.deepEqual(shown(p), { at: rings, ...says(lang, day, { time: startTime }) }, `${lang} ${bookingDate} ${startTime}`);
+    }
+    assert.deepEqual(p.errors, []);
+  }
+  // One that the last build set of a Sunday's, "tomorrow", and that was never looked at since: by its new day as well.
+  const p = phone();
+  p.pending.set('daybefore-b1', { identifier: 'daybefore-b1', trigger: { type: 'date', timestamp: at(2027, 0, 2, 21, 0) },
+    content: { ...says('ru', 'Tomorrow', { time: '13:30' }), data: { type: 'day_before', bookingId: 'b1', bookingDate: '2027-01-03', startTime: '13:30', name: 'דנה', address: HOME, rings: at(2027, 0, 2, 21, 0) } } });
+  await p.moveDayBefore({ bookingId: 'b1', bookingDate: SUNDAY, startTime: '13:30' });
+  assert.deepEqual(shown(p), { at: at(2027, 0, 10, 8, 0), ...says('ru', 'Today', { time: '13:30' }) });
+  // With words nobody knows any more: the app's language, and the right day.
+  p.pending.get('daybefore-b1').content.title = '?';
+  await p.moveDayBefore({ bookingId: 'b1', bookingDate: TUESDAY, startTime: '13:30' });
+  assert.deepEqual(shown(p), { at: at(2027, 0, 4, 10, 0), ...says('he', 'Tomorrow', { time: '13:30' }) });
+  assert.deepEqual(p.errors, []);
 });
 
 test('what a move’s push may say: bookings and days that read as such, and nothing else', () => {

@@ -3,13 +3,16 @@ import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { addressText } from './addressText';
 import { trLang, trNow } from './trNow';
+import translations, { type Lang } from './translations';
 import { logError } from './logError';
 
 /**
  * "Cleaning tomorrow — <name>": the reminder a client's own phone rings at
  * 10:00 on the day before a cleaning both sides have agreed to. Of a Sunday's that
- * is Shabbat: at nine in the evening, as it is out (Ofek, 2.1.2027: "why are there
- * pushes on Shabbat"). The server does the same for the website (worker/notify.js tellDayBefore).
+ * is Shabbat, when nothing rings (Ofek, 2.1.2027): one that starts before nine is
+ * spoken of on Saturday at 20:00, and any other on Sunday itself at 08:00, as
+ * "cleaning today". The server does the same for the website, and for the provider on
+ * every device (worker/notify.js).
  *
  * It was set the moment the client ordered, and never touched again: "cleaning
  * tomorrow" rang for a request nobody had answered, and a cleaning given
@@ -32,17 +35,29 @@ interface Agreed { id?: unknown; bookingDate?: unknown; startTime?: unknown; cle
 
 export const dayBeforeId = (bookingId: string) => `daybefore-${bookingId}`;
 
-/** `hour` o'clock on the day before; null when the date cannot be read. */
-function eveAt(bookingDate: string, hour: number): Date | null {
+/** When it rings, and whether the cleaning is that same day; null when the date cannot be read. */
+function ringOf(bookingDate: string, startTime: string): { at: Date; today: boolean } | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(bookingDate);
-  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) - 1, hour, 0, 0, 0) : null;
+  if (!m) return null;
+  const on = (daysBefore: number, hour: number) => new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) - daysBefore, hour, 0, 0, 0);
+  if (on(0, 0).getDay() !== 0) return { at: on(1, 10), today: false };
+  return parseInt(startTime, 10) < 9 ? { at: on(1, 20), today: false } : { at: on(0, 8), today: true };
 }
-/** 10:00 on the day before, and 21:00 when that is a Saturday. */
-function ringsAt(bookingDate: string): Date | null {
-  const ten = eveAt(bookingDate, 10);
-  return ten?.getDay() === 6 ? eveAt(bookingDate, 21) : ten;
+const stillToRing = (bookingDate: string, startTime: string) => (ringOf(bookingDate, startTime)?.at.getTime() ?? 0) > Date.now();
+
+/** Its words in `lang`; with no address to say, the hour alone. */
+function wordsOf(lang: Lang, today: boolean, r: Pick<DayBefore, 'name' | 'startTime' | 'address'>): { title: string; body: string } {
+  const say = (key: string, vars: Record<string, string>) => Object.entries(vars)
+    .reduce((text, [k, v]) => text.split(`{${k}}`).join(v), String((translations as any)[lang][key]));
+  const which = today ? 'reminderToday' : 'reminderTomorrow';
+  return {
+    title: say(`${which}Title`, { name: r.name }),
+    body: say(`${which}Body`, { time: r.startTime, address: addressText(r.address, lang) }).replace(/\s*·\s*$/, ''),
+  };
 }
-const stillToRing = (bookingDate: string) => (ringsAt(bookingDate)?.getTime() ?? 0) > Date.now();
+/** The language a reminder was set in, read off its title. */
+const langOf = (title: unknown, r: DayBefore) => (Object.keys(translations) as Lang[])
+  .find(l => [false, true].some(today => wordsOf(l, today, r).title === title));
 
 // One at a time, in the order asked for: a booking moved twice in a row must
 // end on the last of the two, whichever answer comes back first.
@@ -62,27 +77,26 @@ async function alertsOn(): Promise<boolean> {
   return !!me && me.data()?.pushOptOut !== true;
 }
 
-/** This booking's reminder with these words, in place of any it has. */
-async function put(r: DayBefore, title: string, body: string): Promise<void> {
+/** This booking's reminder, in `lang`, in place of any it has. */
+async function put(r: DayBefore, lang: Lang): Promise<void> {
   const identifier = dayBeforeId(r.id);
   await Notifications.cancelScheduledNotificationAsync(identifier);
-  const at = ringsAt(r.bookingDate);
-  if (!at || !stillToRing(r.bookingDate)) return;
+  const ring = ringOf(r.bookingDate, r.startTime);
+  if (!ring || !stillToRing(r.bookingDate, r.startTime)) return;
   // Never the system's question from here: nobody pressed anything.
   if ((await Notifications.getPermissionsAsync()).status !== 'granted') return;
   await Notifications.scheduleNotificationAsync({
     identifier,
     content: {
-      title,
-      body,
+      ...wordsOf(lang, ring.today, r),
       sound: true,
-      data: { type: 'day_before', bookingId: r.id, bookingDate: r.bookingDate, startTime: r.startTime, name: r.name, address: r.address, rings: at.getTime() },
+      data: { type: 'day_before', bookingId: r.id, bookingDate: r.bookingDate, startTime: r.startTime, name: r.name, address: r.address, rings: ring.at.getTime() },
     },
     // With its type: a trigger that says only `date` is refused by
     // expo-notifications (scheduleNotificationAsync parseTrigger), and the
     // empty catch around the old call hid that no reminder was ever set.
     // The channel is the app's own on Android (lib/notifChannels).
-    trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: 'default' },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: ring.at, channelId: 'default' },
   });
 }
 
@@ -112,23 +126,22 @@ function settle(): Promise<void> {
     for (const [id, now] of Array.from(told)) {
       const has = set.get(dayBeforeId(id));
       const was = (has?.content?.data ?? {}) as Partial<DayBefore>;
-      // One set before 2.1.2027 does not say when it rings: at ten, on a Saturday too.
+      const ring = now && ringOf(now.bookingDate, now.startTime);
+      // One set before 2.1.2027 does not say when it rings (at ten, on a Saturday too),
+      // and a Sunday's set on that day says Saturday at nine: both are set again.
       const stands = !!has && !!now && was.bookingDate === now.bookingDate && was.startTime === now.startTime
-        && (was.rings ?? eveAt(now.bookingDate, 10)?.getTime()) === ringsAt(now.bookingDate)?.getTime();
+        && (was.rings === undefined ? ring?.at.getHours() === 10 : was.rings === ring?.at.getTime());
       if (has && !stands) await Notifications.cancelScheduledNotificationAsync(dayBeforeId(id));
       if (!now) told.delete(id);
       // Set already, or its hour has gone. One set without its address (it
       // could not be read then) is looked at again.
-      else if (!(stands && was.address) && stillToRing(now.bookingDate)) due.push({ id, now, was });
+      else if (!(stands && was.address) && stillToRing(now.bookingDate, now.startTime)) due.push({ id, now, was });
     }
     if (!due.length || !(await alertsOn())) return;
     for (const { id, now, was } of due) {
       const address = was.address || await now.address;
       const name = now.name || trNow('providerWord');
-      await put({ id, bookingDate: now.bookingDate, startTime: now.startTime, name, address },
-        trNow('reminderTomorrowTitle', { name }),
-        // No address to say: the hour alone.
-        trNow('reminderTomorrowBody', { time: now.startTime, address: addressText(address, trLang()) }).replace(/\s*·\s*$/, ''));
+      await put({ id, bookingDate: now.bookingDate, startTime: now.startTime, name, address }, trLang());
     }
   });
 }
@@ -141,7 +154,7 @@ export function followDayBefore(b: Agreed, full: Promise<{ address?: unknown }>)
   const address = full.then(f => String(f?.address ?? ''), () => '');
   const bookingDate = String(b.bookingDate ?? '');
   const startTime = String(b.startTime ?? '').trim();
-  if (!b.id || !startTime || !ringsAt(bookingDate)) return Promise.resolve();
+  if (!b.id || !startTime || !ringOf(bookingDate, startTime)) return Promise.resolve();
   told.set(String(b.id), { bookingDate, startTime, name: String(b.cleanerName ?? ''), address });
   news = true;
   return settle();
@@ -162,9 +175,10 @@ export function restoreDayBefore(): Promise<void> {
 
 /**
  * An approved move, told by its push while the app is closed (lib/calendarTask):
- * the reminder this phone has rings for the new day, in the words it was set
- * with — the language and the account are not known in that moment. A phone with
- * none gets none here; the app sets it when it is next open.
+ * the reminder this phone has rings for the new day, in the language it was set
+ * in — the app's language and the account are not known in that moment — and says
+ * "today" or "tomorrow" by its new day. A phone with none gets none here; the app
+ * sets it when it is next open.
  */
 export function moveDayBefore(m: { bookingId: string; bookingDate: string; startTime: string }): Promise<void> {
   // The app may be alive behind another one, its listener asleep: what it last
@@ -175,10 +189,8 @@ export function moveDayBefore(m: { bookingId: string; bookingDate: string; start
     const has = (await Notifications.getAllScheduledNotificationsAsync()).find(n => n.identifier === dayBeforeId(m.bookingId));
     const was = (has?.content?.data ?? {}) as Partial<DayBefore>;
     if (!has || !was.startTime || (was.bookingDate === m.bookingDate && was.startTime === m.startTime)) return;
-    await put({ id: m.bookingId, bookingDate: m.bookingDate, startTime: m.startTime, name: String(was.name || ''), address: String(was.address || '') },
-      String(has.content.title ?? ''),
-      // The hour comes before the address in every language.
-      String(has.content.body ?? '').replace(was.startTime, m.startTime));
+    const r = { id: m.bookingId, bookingDate: m.bookingDate, startTime: m.startTime, name: String(was.name || ''), address: String(was.address || '') };
+    await put(r, langOf(has.content.title, r) ?? trLang());
   });
 }
 
