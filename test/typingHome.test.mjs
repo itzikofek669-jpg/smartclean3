@@ -35,7 +35,7 @@ const flat = (style) => Object.assign({}, ...[style].flat(Infinity).filter(Boole
 
 /** What every one of them asks of the phone. */
 const phone = (hooks, s) => ({
-  ...PARTS, ...hooks, useTyping: s.hook(hooks), typingWord, isDemoId: chatName.isDemoId, TEXT, trNow, chatLine, auth: { currentUser: { uid: 'me' } }, db: {},
+  ...PARTS, ...hooks, useTyping: s.hook(hooks), typingWord, isDemoId: chatName.isDemoId, TEXT, trNow, chatLine, auth: { currentUser: { uid: 'me' } }, isAdminEmail: () => false, db: {},
   useLanguage: () => ({ t: he, lang: 'he', isRTL: true }), useChatBlock: () => s.block, useStickToEnd: () => ({}), useVoicePlayer: () => ({ playingId: null, play() {} }), isRtlNow: () => true,
   chatImageUri: () => '', CHAT_BTN: {}, CHAT_FIELD_RADIUS: 1, CHAT_TIME_ON_COLOR: {}, TRANSLATE_LAST: 5,
   collection: (_db, ...p) => p.join('/'), doc: (_db, ...p) => p.join('/'), arrayUnion: (x) => x, setDoc: async () => {}, getDoc: async () => ({ data: () => null }), threadNames: () => ({}), notify: async () => {},

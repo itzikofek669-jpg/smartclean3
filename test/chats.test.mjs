@@ -377,8 +377,8 @@ function bookingChat({ block = 'none', side = null, ...props }) {
   const plays = [];
   const rig = mount((hooks) => screenPart(src, 'InlineBookingChat', {
     TEXT,
-    ...hooks, ...Object.fromEntries(['T', 'View', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ChatText', 'ChatGone', 'ListNotLoaded', 'ChatPhotoViewer', 'PhotoNote', 'ChatBlockedLine', 'ChatNote'].map((k) => [k, k])),
-    ...QUIET, useChatBlock: () => block, useLanguage: () => ({ t: he, isRTL: true }), useStickToEnd: () => ({}), useVoicePlayer: (id) => ({ playingId: plays.at(-1) ?? null, play: (m, k) => plays.push(k), id }),
+    ...hooks, isAdminEmail, ...Object.fromEntries(['T', 'View', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ChatText', 'ChatGone', 'ListNotLoaded', 'ChatPhotoViewer', 'PhotoNote', 'ChatBlockedLine', 'ChatNote'].map((k) => [k, k])),
+    ...QUIET, auth: signedIn.auth, useChatBlock: () => block, useLanguage: () => ({ t: he, isRTL: true }), useStickToEnd: () => ({}), useVoicePlayer: (id) => ({ playingId: plays.at(-1) ?? null, play: (m, k) => plays.push(k), id }),
     trNow, trLang: () => 'he', isRtlNow: () => true, chatLine, chatImageUri: (m) => m.imageBase64, CHAT_BTN: {}, CHAT_FIELD_RADIUS: 1, CHAT_TIME_ON_COLOR: {}, TRANSLATE_LAST: 5,
   }), { open: true, chatId: 'me_x', messages: [], text: '', clientUid: 'me', who: 'דנה', accentColor: 'a', bgColor: 'b', borderColor: 'c', load: 'ready', onAgain() {}, side, ...props });
   const all = (type) => rig.all().filter((e) => e.type === type);
@@ -428,7 +428,7 @@ test('the line for a list that did not load: the words, and "try again"', () => 
 function chatWindow(load, messages = [], rows = messages, block = 'none', gone = false, more = {}) {
   const src = cut(read('app/home.tsx'), 'function ChatModal({', '\n}\n', 'the chat window');
   return mount((hooks) => screenPart(src, 'ChatModal', {
-    ...windowParts, ...hooks, ...Object.fromEntries(['T', 'View', 'Modal', 'StatusBar', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ChatText', 'ChatGone', 'ListNotLoaded', 'ChatPhotoViewer', 'PhotoNote', 'BitCard', 'NoteToast', 'HeaderButton', 'ChatMore', 'ChatBlockedLine', 'ChatNote'].map((k) => [k, k])),
+    ...windowParts, ...hooks, isAdminEmail, ...Object.fromEntries(['T', 'View', 'Modal', 'StatusBar', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ChatText', 'ChatGone', 'ListNotLoaded', 'ChatPhotoViewer', 'PhotoNote', 'BitCard', 'NoteToast', 'HeaderButton', 'ChatMore', 'ChatBlockedLine', 'ChatNote'].map((k) => [k, k])),
     ...QUIET, useChatBlock: () => block, useLanguage: () => ({ t: he }), useAppColors: () => colors, createS: styles, useSafeAreaInsets: () => ({ top: 0, bottom: 0 }), Keyboard: { addListener: () => ({ remove() {} }) }, Platform: { OS: 'ios' },
     auth: signedIn.auth, useStickToEnd: () => ({}), useVoicePlayer: () => ({ playingId: null, play() {} }), useHoldToRecord: () => ({ recording: more.recording === true }), useChatMessages: () => ({ messages, load, again() {}, gone, side: more.side ?? null }),
     useBitCards: () => ({ rows, jobOf() {}, sheet: null }), setActiveChat() {}, onCloseChats: () => () => {}, trNow, isRtlNow: () => true, chatLine, chatImageUri: (m) => m.imageBase64, TRANSLATE_LAST: 5, CHAT_TIME_ON_COLOR: {},

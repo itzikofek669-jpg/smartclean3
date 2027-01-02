@@ -8,7 +8,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as chatHours from '../.tsbuild/chatHours.mjs';
-import * as quietHours from '../.tsbuild/quietHours.mjs';
 import * as urgentRequest from '../.tsbuild/urgentRequest.mjs';
 import translations from '../.tsbuild/translations.mjs';
 import { onEveryClock } from './clocks.mjs';
@@ -38,9 +37,11 @@ function onPhone(ctx, now, make, props) {
     later: (to) => { ctx.mock.timers.setTime(il(to)); fronts.forEach((fn) => fn('active')); return itself(); },
   });
 }
+/** Before anything of a note is measured. (A part inside a part is drawn here anew each time; what is measured has a test of its own.) */
+const UNMEASURED = { __esModule: true, default: {}, useRef: (current) => ({ current }), useState: (v) => [v, () => {}] };
 const language = (lang = 'he', textScale = 1, screen = { width: 390, fontScale: 1 }) => {
   const words = { T: 'T', useAppColors: () => C, useLanguage: () => ({ t: translations[lang], textScale }) };
-  return { './LanguageContext': words, './Sentences': loadLib('lib/Sentences.tsx', { react: { __esModule: true, default: {} }, 'react-native': new Proxy(parts(), { get: (all, name) => (name === 'useWindowDimensions' ? () => screen : all[name]) }), './LanguageContext': words }) };
+  return { './LanguageContext': words, './Sentences': loadLib('lib/Sentences.tsx', { react: UNMEASURED, 'react-native': new Proxy(parts(), { get: (all, name) => (name === 'useWindowDimensions' ? () => screen : all[name]) }), './LanguageContext': words }) };
 };
 
 /** The note. `told`: the client's bookings as the app has them, undefined while the server has not answered. */
@@ -52,7 +53,7 @@ function note(ctx, now, { told, toldTo = 'me', lang, scale, screen, ...props }) 
     return loadLib('lib/ChatNote.tsx', {
       react: { __esModule: true, default: {}, memo: (f) => f, ...hooks }, ...language(lang, scale, screen), './chatHours': chatHours, './urgentRequest': urgentRequest, './useCleaningsWith': store, './useNow': useNow,
     }).ChatNote;
-  }, { mine: 'client', side: null, otherUid: 'x', ...props });
+  }, { mine: 'client', side: null, otherUid: 'x', wrote: true, ...props });
   return Object.assign(rig, { tell: (rows, uid = 'me') => { store.tellCleanings(uid, rows); return rig.draw().said(); } });
 }
 const week = (days, start, end) => Object.fromEntries(days.map((d) => [d, { active: true, start, end }]));
@@ -146,7 +147,7 @@ test('its look: small, muted and centred in the white bar, a sentence to a line 
   assert.deepEqual([box.style.backgroundColor, box.style.marginBottom, box.style.zIndex], [C.white, -1, 1], 'the white of the writing line, over its border');
   assert.equal(box.accessibilityLabel, waits('מחר ב-08:00'), 'read aloud as one');
   for (const { style: s, ...l } of lines) {
-    assert.deepEqual([s.fontSize, s.textAlign, s.color, l.numberOfLines], [12, 'center', C.textSub, undefined], 'and whole, however long');
+    assert.deepEqual([s.fontSize >= 9 && s.fontSize <= 12, s.textAlign, s.color, l.numberOfLines], [true, 'center', C.textSub, undefined], 'and whole, however long');
     assert.ok(contrast(s.color, box.style.backgroundColor) >= 4.5);
     assert.ok(l.maxFontSizeMultiplier <= 1.3, 'at a phone\'s largest letters the writing line would go under the keyboard');
   }
@@ -159,14 +160,29 @@ test('its look: small, muted and centred in the white bar, a sentence to a line 
 test('on one line: a little smaller where it is a little too long, and never in letters nobody reads', (ctx) => {
   // Ofek, 2.1.2027: "תראה לי שיהיה בשורה אחת".
   const size = (now, screen, more = {}) => note(ctx, now, { mine: 'cleaner', side: CLIENT, screen, ...more }).all().find((e) => e.type === 'T').props.style.fontSize;
-  for (const width of [375, 390, 412]) for (const now of ['2027-04-22T12:00', '2027-10-01T17:00']) { const s = size(now, { width, fontScale: 1 }); assert.ok(s >= 10 && s <= 12, `${width} ${now}: ${s}`); }
-  assert.ok(size('2027-04-22T12:00', { width: 375, fontScale: 1 }) < 12);
+  for (const width of [360, 375, 390, 412]) { const s = size('2027-04-22T12:00', { width, fontScale: 1 }); assert.ok(s >= 9 && s < 12, `${width}: ${s}`); }
   assert.equal(size('2027-01-05T12:00', { width: 360, fontScale: 1 }), 12, 'a short one is as it was');
   assert.equal(size('2027-04-22T12:00', { width: 1024, fontScale: 1 }), 12);
   // Larger letters asked for on the phone, or in the app: two lines, in those.
   assert.equal(size('2027-04-22T12:00', { width: 390, fontScale: 1.3 }), 12);
   assert.equal(size('2027-04-22T12:00', { width: 390, fontScale: 1 }, { scale: 1.3 }), 12);
   assert.equal(size('2027-04-22T12:00', { width: 390, fontScale: 1 }, { lang: 'ru' }), 12);
+});
+
+test('on one line by the letters this phone has: once they are drawn they are measured, and it settles', () => {
+  const text = feast('מחר ב-08:00', 'המנקה'), [one, two] = text.split(/(?<=\.) /);
+  // `em`: how wide a letter is beside its height; a sentence is never wider than the screen.
+  for (const [em, width, scale, fontScale, lines] of [[0.45, 412, 1, 1, 1], [0.52, 412, 1, 1, 1], [0.56, 412, 1, 1, 1], [0.52, 360, 1, 1, 1], [0.45, 390, 1, 1, 1], [0.66, 360, 1, 1, 2], [0.52, 390, 1.3, 1, 2], [0.52, 390, 1, 1.3, 2], [0.52, 800, 1.3, 1.3, 1]]) {
+    const rig = mount((hooks) => loadLib('lib/Sentences.tsx', { react: { __esModule: true, default: {}, ...hooks },
+      'react-native': { View: 'View', useWindowDimensions: () => ({ width, fontScale }) }, './LanguageContext': { T: 'T', useLanguage: () => ({ textScale: scale }) } }).Sentences, { text, size: 13, letters: {}, style: {} }).draw();
+    const wide = (e) => Math.min(width - 16, e.props.children.length * em * e.props.style.fontSize * scale * fontScale);
+    const ts = () => rig.all().filter((e) => e.type === 'T');
+    for (let n = 0; n < 6; n++) { ts().forEach((e) => e.props.onLayout({ nativeEvent: { layout: { width: wide(e) } } })); if (!rig.dirty) break; rig.draw(); assert.ok(n < 4, 'it settles'); }
+    assert.deepEqual(ts().map((e) => e.props.children), [one, two]);
+    const size = ts()[0].props.style.fontSize, fits = ts().reduce((sum, e) => sum + wide(e), 0) + 4 <= width - 16;
+    assert.deepEqual([fits, size >= 9 && size <= 13], [lines === 1, true], `${em} ${width} ${scale} ${fontScale}: ${size}`);
+    if (lines === 2) assert.equal(size, 13, 'two lines are in its own size');
+  }
 });
 
 test('in every language, and with no slot left open', (ctx) => {
@@ -184,12 +200,13 @@ test('in every language, and with no slot left open', (ctx) => {
 // ── The strip of the home screen ─────────────────────────────────────────────
 
 const strip = (ctx, now, lang, scale, who = 'client') => onPhone(ctx, now, (hooks, useNow) => loadLib('lib/HolidayStrip.tsx', {
-  react: { __esModule: true, default: {} }, ...language(lang, scale), './quietHours': quietHours, './urgentRequest': urgentRequest, './useNow': useNow,
+  react: { __esModule: true, default: {} }, ...language(lang, scale), './chatHours': chatHours, './urgentRequest': urgentRequest, './useNow': useNow,
 }).HolidayStrip, { who });
 
 test('the strip: from the eve at 16:00 to 20:00 on the holiday, by itself, and with nothing to press', (ctx) => {
   const says = (when, other = 'המנקה') => `חג, אין התראות עד ${when}. אפשר להגיב כאן, ${other} יראה כשייכנס לאתר`;
-  assert.equal(strip(ctx, '2027-04-22T12:00', 'he', 1, 'cleaner').said(), says('מחר ב-08:00', 'הלקוח'), 'a provider reads about the client');
+  assert.deepEqual([her([...WEEK, 'fri'], 8, 16), her(WEEK, 9, 18), {}].map((who) => strip(ctx, '2027-04-22T12:00', 'he', 1, who).said()),
+    ['מחר ב-08:00', 'יום ראשון ב-09:00', 'מחר ב-08:00'].map((when) => says(when, 'הלקוח')), 'a provider reads about the client, and when a line to her rings again');
   const s = strip(ctx, '2027-04-21T15:59:30');
   assert.deepEqual([s.all().length, s.seconds(30), s.later('2027-04-22T12:00'), s.later('2027-04-22T19:59:30')], [0, says('יום שישי ב-08:00'), says('מחר ב-08:00'), says('מחר ב-08:00')]);
   assert.equal(s.all().some((e) => e.props.onPress), false);
@@ -207,12 +224,16 @@ test('the strip: from the eve at 16:00 to 20:00 on the holiday, by itself, and w
 test('the strip on the home screen: first under the header, of a client and of a provider; not to a visitor, to one who is blocked, or before it is known who', () => {
   const home = read('app/home.tsx');
   const body = cut(home, '<View style={[s.body, { paddingBottom: insets.bottom }]}>', '<View style={[s.mapWrap,', 'under the header').replace(/<View style=\{\[s\.mapWrap,$/, '<Map /></>)}</View>');
-  const drawn = (props) => [...elements(screenPart(`const Body = () => (${body});`, 'Body', {
+  const HOURS = { availability: week(WEEK, 9, 18), availabilitySet: true, pushOffHours: false };
+  const all = (props) => [...elements(screenPart(`const Body = () => (${body});`, 'Body', {
     View: 'View', T: 'T', TouchableOpacity: 'TouchableOpacity', BlockedStrip: 'BlockedStrip', HolidayStrip: 'HolidayStrip', Map: 'Map',
-    s: {}, insets: { bottom: 0 }, t: he, trNow: (k) => he[k], router: {}, blocked: false, visitor: false, myPlaceUnknown: true, myPriceMissing: false, ...props,
-  })())].map((e) => e.type).filter((x) => ['HolidayStrip', 'TouchableOpacity', 'BlockedStrip', 'Map'].includes(x));
+    s: {}, insets: { bottom: 0 }, t: he, trNow: (k) => he[k], router: {}, blocked: false, visitor: false, myPlaceUnknown: true, myPriceMissing: false, myFreeDoc: HOURS, ...props,
+  })())];
+  const drawn = (props) => all(props).map((e) => e.type).filter((x) => ['HolidayStrip', 'TouchableOpacity', 'BlockedStrip', 'Map'].includes(x));
   assert.deepEqual(drawn({ myRole: 'client' }), ['HolidayStrip', 'Map']);
   assert.deepEqual(drawn({ myRole: 'cleaner' }), ['HolidayStrip', 'TouchableOpacity', 'Map'], 'and then what is missing in her profile');
+  assert.deepEqual([{ myRole: 'client' }, { myRole: 'cleaner' }, { myRole: 'cleaner', myFreeDoc: null }].map((p) => all(p).find((e) => e.type === 'HolidayStrip').props.who), ['client', HOURS, {}], 'a provider by her own hours');
+  assert.match(home, /setMyFreeDoc\(\{[^}]*pushOffHours: data\.pushOffHours \}\)/);
   assert.deepEqual(drawn({ myRole: null }), ['Map']);
   assert.deepEqual(drawn({ myRole: null, visitor: true }), ['Map']);
   for (const myRole of ['client', 'cleaner']) assert.deepEqual(drawn({ myRole, blocked: true }), ['BlockedStrip']);

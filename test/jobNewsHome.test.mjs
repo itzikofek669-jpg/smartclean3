@@ -386,8 +386,8 @@ test('the note of the quiet hours, in the three forms: under the day and hour, o
   const NOON = new Date(2027, 0, 5, 12, 0), late = { availabilitySet: true, availability: { tue: { active: true, start: 9, end: 22 } } };
   assert.deepEqual([seen({ day: '2027-01-06' }, NIGHT), seen({ day: '2027-01-06' }, NOON), seen({ day: '' }, NIGHT)], [he.quietNoteJob, '', he.quietNoteJob]);
   assert.deepEqual([seen({ day: '2027-01-06', her: {} }, NIGHT), seen({ day: '2027-01-06', her: late }, NIGHT), seen({ day: '2027-01-06', her: {} }, NOON)], [he.quietNoteOrder, '', '']);
-  // On a holiday: that it is one, and until when, whatever hours she set.
-  assert.deepEqual([seen({ day: '2027-04-25' }, HOLIDAY), seen({ day: '' }, HOLIDAY), seen({ day: '2027-04-25', her: {} }, HOLIDAY), seen({ day: '2027-04-22', her: late }, HOLIDAY)], [FEAST.board, FEAST.board, FEAST.order, FEAST.order]);
+  // On a holiday: that it is one, and until when; of one provider, by her own hours.
+  assert.deepEqual([seen({ day: '2027-04-25' }, HOLIDAY), seen({ day: '' }, HOLIDAY), seen({ day: '2027-04-25', her: {} }, HOLIDAY), seen({ day: '2027-04-22', her: late }, HOLIDAY)], [FEAST.board, FEAST.board, FEAST.order, FEAST.order.replace('מחר ב-08:00', 'יום שלישי ב-09:00')]);
   // Where it stands: once in each form, right after the row of the day and the hour.
   for (const [name, from, to, tag] of [
     ['another date', 'function PostJobModal(', '\n}\n', "<QuietNote day={dayMissing ? '' : dateStr} />"],
