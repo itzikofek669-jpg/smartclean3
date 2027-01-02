@@ -121,6 +121,7 @@ export const SHARED = [
   // an urgent request's alert at night (30.12.2026).
   { name: 'jobNews',        app: 'lib/jobNews.ts',        web: 'src/lib/jobNews.ts' },
   { name: 'urgentNight',    app: 'lib/urgentNight.ts',    web: 'src/lib/urgentNight.ts' },
+  { name: 'holidays',       app: 'lib/holidays.ts',       web: 'src/lib/holidays.ts' },
   // Her bookings that can hold hours on a day (21.12.2026): that day's and the
   // day either side, as the same two-equality query on both products.
   { name: 'bookingsAround', app: 'lib/bookingsAround.ts', web: 'src/lib/bookingsAround.ts' },
