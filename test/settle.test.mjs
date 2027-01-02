@@ -201,33 +201,38 @@ test('the banner through a job’s life', () => {
   assert.equal(one({ replacedBy: 'b2', status: 'cancelled' }, il('14:00')), null);
 });
 
-// Ofek, 1.1.2027: a cleaning of 27.12 was still on his home screen on 1.1.
-test('the banner goes at midnight of the day the job ended, paid and rated or not', () => {
+// Ofek, 1.1.2027: a cleaning of 27.12 was still on his home screen on 1.1. And on 2.1.2027: "do not hide
+// the banner as the cleaning ends; the first time he comes in after it he can still pay and rate, and then
+// move to the next" — "the day after as well". When he has come in, and for how long: lib/bannerTurn, below.
+test('the banner: a cleaning that is over stays for his first time in, whatever the day, and never after it', () => {
   const next = '2028-01-06';
-  const shown = (o, at) => one(o, at)?.stage ?? null;
+  const shown = (o, at, had = false) => ban.bannerJob([job(o)], at, () => had)?.stage ?? null;
   const ends = (hhmm, day) => il(hhmm, day).toISOString();
   for (const o of [{}, { status: 'active' }, { status: 'done' }, { status: 'done', finishedAt: ends('12:40') }, { status: 'done', finishedAt: ends('14:30'), cleanerRating: 5 }, { payAskedBy: 'c1', payAskedWith: 'bit', payAskedAt: ends('13:10'), payAskedAmount: 240 }]) {
-    assert.ok(shown(o, il('23:59')), JSON.stringify(o));
-    assert.equal(shown(o, il('00:00', next)), null, `at midnight: ${JSON.stringify(o)}`);
-    assert.equal(shown(o, il('12:00', '2028-01-10')), null, `five days later: ${JSON.stringify(o)}`);
+    for (const [at, day] of [['13:30'], ['23:59'], ['00:00', next], ['09:00', next], ['12:00', '2028-01-10'], ['13:00', '2028-02-04']]) {
+      assert.ok(shown(o, il(at, day)), `${at} ${day}: ${JSON.stringify(o)}`);
+      assert.equal(shown(o, il(at, day), true), null, `had its turn, ${at} ${day}: ${JSON.stringify(o)}`);
+    }
+    assert.equal(shown(o, il('13:01', '2028-02-04')), null, 'thirty days, as all that asks by itself');
   }
-  // Begun yesterday and ended after midnight: of the day it ended.
+  // Begun yesterday and ended after midnight: it says so.
   const night = { startTime: '22:00' };
-  assert.deepEqual([shown(night, il('00:30', next)), shown(night, il('01:00', next)), shown(night, il('23:59', next)), shown(night, il('00:00', '2028-01-07'))], ['booked', 'over', 'over', null]);
-  assert.equal(ban.bannerDay(job(night), il('09:00', next)), 'yesterday', 'and it says so');
-  // Its work ran late, over midnight; closed early, before it.
-  const late = { startTime: '20:00', status: 'done', finishedAt: ends('00:20', next) };
-  assert.deepEqual([shown(late, il('00:20', next)), shown(late, il('23:59', next)), shown(late, il('00:00', '2028-01-07'))], ['finished', 'finished', null]);
-  const early = { ...night, status: 'done', finishedAt: ends('23:40') };
-  assert.deepEqual([shown(early, il('23:59')), shown(early, il('00:00', next))], ['finished', null]);
-  // Closed days later: it ended on its own day, and does not come back.
-  assert.equal(shown({ status: 'done', finishedAt: ends('09:00', '2028-01-10') }, il('09:01', '2028-01-10')), null);
+  assert.deepEqual([shown(night, il('00:30', next)), shown(night, il('01:00', next))], ['booked', 'over']);
+  assert.equal(ban.bannerDay(job(night), il('09:00', next)), 'yesterday');
   // Closed days ahead, by a build of hers from before the lock: nothing ended yet; from its own end, as any.
   const ahead = { status: 'done', finishedAt: ends('11:00', '2028-01-01') };
-  assert.deepEqual([shown(ahead, il('11:01', '2028-01-01')), shown(ahead, il('13:00')), shown(ahead, il('00:00', next))], [null, 'finished', null]);
-  // On the day the clock is moved on (24.3.2028), by the calendar and not by 24 hours.
-  const march = { bookingDate: '2028-03-23', startTime: '20:00', status: 'done', finishedAt: '2028-03-23T21:30:00.000Z' };
-  assert.deepEqual([shown(march, new Date('2028-03-23T21:59:00Z')), shown(march, new Date('2028-03-24T09:00:00Z'))], ['finished', null]);
+  assert.equal(shown(ahead, il('13:00')), 'finished');
+  // Its turn is its own: nothing of one that has not ended is hidden by it.
+  for (const o of [{ bookingDate: next }, { status: 'active', startTime: '14:00' }]) assert.ok(shown(o, il('14:30'), true), JSON.stringify(o));
+});
+
+test('the banner: one from before this rule goes at the end of its own day, as it did', () => {
+  const before = new Date(Date.parse(`${ban.ONCE_FROM}T00:00:00Z`) - 864e5).toISOString().slice(0, 10);
+  const shown = (day, at) => ban.bannerJob([job({ bookingDate: day, status: 'done' })], il(...at))?.stage ?? null;
+  assert.match(ban.ONCE_FROM, /^2027-\d\d-\d\d$/);
+  assert.deepEqual([shown(before, ['23:59', before]), shown(before, ['00:00', ban.ONCE_FROM]), shown(ban.ONCE_FROM, ['23:59', ban.ONCE_FROM])], ['finished', null, 'finished']);
+  const later = new Date(Date.parse(`${ban.ONCE_FROM}T00:00:00Z`) + 2 * 864e5).toISOString().slice(0, 10);
+  assert.deepEqual([shown(before, ['12:00', later]), shown(ban.ONCE_FROM, ['12:00', later])], [null, 'finished']);
 });
 
 // 24.12.2026: a request paid with Bit left "₪240" in the chat the moment it was sent,
@@ -273,7 +278,7 @@ test('old jobs never greet anyone; thirty days, then history only', () => {
   assert.equal(ban.payOffered(job({ status: 'done' }), il('14:00', '2028-03-01')), true, 'its own card still takes the payment');
 });
 
-test('several jobs: the one going on, then the last that ended today, then the nearest booked', () => {
+test('several jobs: the one going on, then the last that is over, then the nearest booked', () => {
   const now = il('15:00');
   const list = [
     job({ id: 'far', bookingDate: '2028-01-09' }),
@@ -286,22 +291,24 @@ test('several jobs: the one going on, then the last that ended today, then the n
   ];
   const order = [];
   for (let left = list, j; (j = ban.bannerJob(left, now)); left = left.filter((b) => b.id !== j.b.id)) order.push(j.b.id);
-  // Yesterday's waits in the history alone; of a regular cleaning, its next visit.
-  assert.deepEqual(order, ['now', 'noon', 'morning', 's1', 'far', 's2']);
-  // Both done: at once the next one.
-  const paid = list.filter((b) => b.id !== 'now').map((b) => (['noon', 'morning'].includes(b.id) ? { ...b, paymentStatus: 'paid', cleanerRating: 5 } : b));
-  assert.equal(ban.bannerJob(paid, now).b.id, 's1');
+  assert.deepEqual(order, ['now', 'noon', 'morning', 'yday', 's1', 'far', 's2']);
+  // The last of them paid and rated, or its turn over: at once the next one booked, and none of those before it.
+  const quiet = list.filter((b) => b.id !== 'now');
+  assert.equal(ban.bannerJob(quiet.map((b) => (b.id === 'noon' ? { ...b, paymentStatus: 'paid', cleanerRating: 5 } : b)), now).b.id, 's1');
+  assert.equal(ban.bannerJob(quiet, now, (id) => id === 'noon').b.id, 's1');
+  // Those before it had theirs: that says nothing of the last.
+  assert.equal(ban.bannerJob(quiet, now, (id) => id !== 'noon').b.id, 'noon');
   assert.equal(ban.bannerJob([], now), null);
   assert.equal(ban.bannerJob(null, now), null);
 });
 
-// Ofek, 1.1.2027: what he did not pay or rate that day stays on its card in the history.
-test('from the next day on both are on its own card: a day, five and 29 days later, closed by her or not, asked for or not', () => {
+// Ofek, 1.1.2027: what he did not pay or rate stays on its card in the history.
+test('once it had its turn both are on its own card: a day, five and 29 days later, closed by her or not, asked for or not', () => {
   const asks = { payAskedBy: 'c1', payAskedWith: 'bit', payAskedAt: il('13:10').toISOString(), payAskedAmount: 240 };
   for (const day of ['2028-01-06', '2028-01-10', '2028-02-03']) for (const closed of [{ status: 'done', finishedAt: il('13:00').toISOString() }, { status: 'done' }, { status: 'confirmed' }, { status: 'onway' }, { status: 'active' }]) for (const asked of [{}, asks]) {
     const b = job({ ...closed, ...asked });
     const at = il('09:00', day), say = `${day} ${JSON.stringify(closed)} ${Object.keys(asked).length}`;
-    assert.equal(ban.bannerJob([b], at), null, say);
+    assert.equal(ban.bannerJob([b], at, () => true), null, say);
     assert.deepEqual([ban.payOffered(b, at), slot.canRateNow(b, at)], [true, true], say);
     assert.equal(!!pay.askedNow(b), !!asked.payAskedBy, say);
   }
@@ -335,37 +342,37 @@ test('"did it not take place?" on its card: only where nobody pressed anything, 
   assert.deepEqual([may({}, il('09:00', '2028-01-06')), may({}, il('13:00', '2028-02-04')), may({}, il('13:01', '2028-02-04'))], [true, true, false]);
 });
 
-test('one that went on past midnight is of the day its work ended: it does not go, to come back with her "finished"', () => {
-  const next = '2028-01-06';
+test('one that went on past midnight, from before the rule of one turn: it does not go, to come back with her "finished"', () => {
+  const [day, next, after] = ['2026-12-30', '2026-12-31', '2027-01-01']; // (until ONCE_FROM)
   const at = (hhmm) => il(hhmm, next).toISOString();
   const hour = (d) => `${d.toLocaleDateString('en-GB', { day: '2-digit', timeZone: 'Asia/Jerusalem' })} ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })}`;
   // Booked 20:00 to 23:00. What is on the banner, minute by minute, until the day after.
   const walk = (start, ...news) => {
     const seen = [];
-    for (let t = il('19:00').getTime(); t <= il('12:00', '2028-01-07').getTime(); t += 60000) {
+    for (let t = il('19:00', day).getTime(); t <= il('12:00', after).getTime(); t += 60000) {
       const now = new Date(t);
-      const b = Object.assign({ startTime: '20:00' }, start, ...news.filter(([from]) => il(...from) <= now).map(([, o]) => o));
+      const b = Object.assign({ bookingDate: day, startTime: '20:00' }, start, ...news.filter(([from]) => il(...from) <= now).map(([, o]) => o));
       const stage = one(b, now)?.stage ?? '-';
       if (stage !== seen.at(-1)?.[1]) seen.push([hour(now), stage]);
     }
     return seen.map((x) => x.join(' ')).slice(1);
   };
-  const late = [['22:30'], { status: 'active', startedAt: il('22:30').toISOString() }];
-  const onTime = [['20:00'], { status: 'active', startedAt: il('20:00').toISOString() }];
+  const late = [['22:30', day], { status: 'active', startedAt: il('22:30', day).toISOString() }];
+  const onTime = [['20:00', day], { status: 'active', startedAt: il('20:00', day).toISOString() }];
   const byItself = [['02:00', next], { status: 'done', autoClosed: true }]; // the client's phone (closesByItself)
   // Begun late: until 01:30. Closed by her, by the phone, or by nobody.
   for (const end of [[['01:40', next], { status: 'done', finishedAt: at('01:40') }], byItself, [['02:20', next], { status: 'done', finishedAt: at('02:20') }]]) {
-    const shut = `06 ${end[0][0]} finished`;
-    assert.deepEqual(walk({}, late, end), ['05 22:30 active', '06 01:30 over', shut, '07 00:00 -'], shut);
+    const shut = `31 ${end[0][0]} finished`;
+    assert.deepEqual(walk({}, late, end), ['30 22:30 active', '31 01:30 over', shut, '01 00:00 -'], shut);
   }
-  assert.deepEqual(walk({}, late), ['05 22:30 active', '06 01:30 over', '07 00:00 -']);
+  assert.deepEqual(walk({}, late), ['30 22:30 active', '31 01:30 over', '01 00:00 -']);
   // More time, asked for and never answered: it waits for three hours after the end.
-  const more = [['22:50'], { extRequest: { hours: 1 } }];
-  assert.deepEqual(walk({}, onTime, more), ['05 20:00 active', '06 02:00 over', '07 00:00 -']);
-  assert.deepEqual(walk({}, onTime, more, byItself), ['05 20:00 active', '06 02:00 finished', '07 00:00 -']);
+  const more = [['22:50', day], { extRequest: { hours: 1 } }];
+  assert.deepEqual(walk({}, onTime, more), ['30 20:00 active', '31 02:00 over', '01 00:00 -']);
+  assert.deepEqual(walk({}, onTime, more, byItself), ['30 20:00 active', '31 02:00 finished', '01 00:00 -']);
   // On time, or "started" pressed on it the next morning: over at 23:00, and gone at midnight.
-  assert.deepEqual(walk({}, onTime), ['05 20:00 active', '05 23:00 over', '06 00:00 -']);
-  assert.deepEqual(walk({}, [['09:00', next], { status: 'active', startedAt: at('09:00') }]), ['05 23:00 over', '06 00:00 -']);
+  assert.deepEqual(walk({}, onTime), ['30 20:00 active', '30 23:00 over', '31 00:00 -']);
+  assert.deepEqual(walk({}, [['09:00', next], { status: 'active', startedAt: at('09:00') }]), ['30 23:00 over', '31 00:00 -']);
 });
 test('the popup: the latest one over, once put off not again, never one rated in the banner', () => {
   const now = il('17:00');

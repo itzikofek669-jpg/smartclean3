@@ -1,8 +1,8 @@
 /**
  * The client's banner on the home screen (Ofek, 23.12.2026): the cleaning that
- * was booked, with "pay" and "rate" on it. One, and until the end of its own day
- * (Ofek, 1.1.2027): what was not paid or rated by then is on the booking's card
- * in the history. And which finished job the rating window opens on by itself.
+ * was booked, with "pay" and "rate" on it. One; over, until he has come in once
+ * after it (Ofek, 2.1.2027; lib/bannerTurn): what was not paid or rated by then is on
+ * the booking's card in the history. And which finished job the rating window opens on by itself.
  *
  * SHARED: byte-identical in the app (lib/jobBanner.ts) and on the website
  * (src/lib/jobBanner.ts). Pure: no Firebase, no React.
@@ -23,6 +23,12 @@ import { amountDue, canPayNow, payDone, type PaidFields } from './payWays';
 export const SETTLE_FROM = '2026-12-24';
 /** …by the window that opens by itself, for this many days after the job. Later only on its card in the history, where both still work. */
 export const SETTLE_DAYS = 30;
+/**
+ * From this day on a cleaning that is over waits on the banner for his first time in,
+ * whatever the day (2.1.2027), and as many days as above. One from before it goes at the
+ * end of its own day, as it did: it was on the banner then, and does not come back.
+ */
+export const ONCE_FROM = '2027-01-02';
 /** How long after the job her payment details are still given, from the history (worker/notify.js keeps the same number). */
 export const PAY_DAYS = 90;
 
@@ -91,17 +97,19 @@ function endedToday(b: BannerFields, now: Date): boolean {
 
 /**
  * The one job on the client's banner, or null (Ofek, 1.1.2027: "only for the first
- * coming booking, and not to stay once it has passed").
+ * coming booking, and not to stay once it has passed"; 2.1.2027: but for his first time
+ * in after it, to pay and to rate).
  *
- * What is happening now; then one that ended today, while payment or rating is open
- * (the latest); then the nearest one booked. It goes at midnight, or at once when both
- * are done. Until then it stood until the client did both, with the others under it.
+ * What is happening now; then the latest that is over, while payment or rating is open and
+ * it has not had its turn (`hadTurn`, by the booking's id: lib/bannerTurn); then the nearest
+ * one booked. Both done, it goes at once. Of those that are over it is the latest or none:
+ * the one before it does not come up in its place.
  * Not here: a request nobody approved yet, a cancelled job, one the
  * client said never took place, one whose provider deleted her account. A
  * `replacedBy` on a live job is no reason: an edit cancels the old job in the
  * same write (lib/bookingOrigin), and any other mark hid a real cleaning.
  */
-export function bannerJob<B extends BannerFields>(bookings: readonly B[] | null | undefined, now: Date = new Date()): BannerJob<B> | null {
+export function bannerJob<B extends BannerFields>(bookings: readonly B[] | null | undefined, now: Date = new Date(), hadTurn: (id: string) => boolean = () => false): BannerJob<B> | null {
   const rows: { job: BannerJob<B>; group: 0 | 1 | 2; at: number }[] = [];
   for (const b of bookings ?? []) {
     if (!b || !b.cleanerId || b.clientNoShowAt || b.cleanerName === GONE_NAME) continue;
@@ -111,12 +119,15 @@ export function bannerJob<B extends BannerFields>(bookings: readonly B[] | null 
     const ended = stage === 'over' || stage === 'finished';
     const pay: StepState = payDone(b) ? 'done' : canPayNow(b, now) ? 'now' : 'later';
     const rate: StepState = Number(b.cleanerRating) > 0 ? 'done' : canRateNow(b, now) ? 'now' : 'later';
-    if (ended && ((pay === 'done' && rate === 'done') || !endedToday(b, now))) continue;
     const begun = stage !== 'booked' || (minutesPastStart(b, now) ?? -1) >= 0;
     rows.push({ job: { b, stage, pay, rate }, group: ended ? 1 : begun ? 0 : 2, at: ended ? past : -past });
   }
   rows.sort((x, y) => x.group - y.group || x.at - y.at || String(x.job.b.id ?? '').localeCompare(String(y.job.b.id ?? '')));
-  return rows[0]?.job ?? null;
+  // (Sorted: of those that are over the first is the latest.)
+  const last = rows.find((x) => x.group === 1)?.job;
+  const asks = !!last && !(last.pay === 'done' && last.rate === 'done') && !hadTurn(String(last.b.id ?? ''))
+    && (String(last.b.bookingDate) >= ONCE_FROM ? inSettleWindow(last.b, now) : endedToday(last.b, now));
+  return rows.find((x) => x.group !== 1 || (asks && x.job === last))?.job ?? null;
 }
 
 /**

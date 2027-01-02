@@ -140,6 +140,7 @@ const SHARED_PAIRS = [
   // The client's banner: pay, rate, and their words (23.12.2026).
   ['lib/payWays.ts', 'src/lib/payWays.ts'],
   ['lib/jobBanner.ts', 'src/lib/jobBanner.ts'],
+  ['lib/bannerTurn.ts', 'src/lib/bannerTurn.ts'],
   // A first name until approval, and what closes after a cleaning (24.12.2026).
   ['lib/firstName.ts', 'src/lib/firstName.ts'],
   ['lib/profileSplit.ts', 'src/lib/profileSplit.ts'],

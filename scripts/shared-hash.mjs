@@ -143,6 +143,8 @@ export const SHARED = [
   // the ways and the links (worker/notify.js payDetails).
   { name: 'payWays',        app: 'lib/payWays.ts',        web: 'src/lib/payWays.ts' },
   { name: 'jobBanner',      app: 'lib/jobBanner.ts',      web: 'src/lib/jobBanner.ts' },
+  // How long a cleaning that is over stays on it (2.1.2027).
+  { name: 'bannerTurn',     app: 'lib/bannerTurn.ts',     web: 'src/lib/bannerTurn.ts' },
   { name: 'bitLine',        app: 'lib/bitLine.ts',        web: 'src/lib/bitLine.ts' },
   { name: 'jobPhotoRoom',   app: 'lib/jobPhotoRoom.ts',   web: 'src/lib/jobPhotoRoom.ts' },
   { name: 'rateAsk',        app: 'lib/rateAsk.ts',        web: 'src/lib/rateAsk.ts' },

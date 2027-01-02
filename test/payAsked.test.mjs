@@ -40,6 +40,8 @@ const bannerLib = (lang, over = {}) => loadLib('lib/ClientJobBanner.tsx', {
   // The card is drawn in place: of what it keeps, a press is asked about below, on real hooks.
   react: { __esModule: true, default: {}, useState: (x) => [typeof x === 'function' ? x() : x, () => {}], useMemo: (fn) => fn(), ...over.hooks },
   'react-native': parts({ StyleSheet: { create: (x) => x }, useWindowDimensions: () => ({ width: 390, fontScale: 1, ...over.phone }) }), './bookingSlot': bookingSlot, './jobBanner': jobBanner,
+  // How long it stays is asked about in test/bannerTurn.test.mjs; here each is drawn as he comes in.
+  '@react-native-async-storage/async-storage': { __esModule: true, default: {} }, './useAppShown': { useAppShown: () => true }, './bannerTurn': { useBannerTurn: ({ bookings, now }) => jobBanner.bannerJob(bookings, now) },
   './cityNames': { cityNamesFor: () => ({}) }, './jobUtils': { formatJobDate: String, stripEmoji: String }, './LanguageContext': { ...language(lang), useLanguage: () => ({ ...language(lang).useLanguage(), textScale: over.textScale ?? 1 }) },
   './payWays': payWays, './settleWords': { settleWords },
 });

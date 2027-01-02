@@ -1,27 +1,37 @@
 /**
  * The client's own card at the head of the home screen (Ofek, 23.12.2026): the
  * cleaning that was booked, with "pay" and "rate" on it. Before the job both
- * are grey and say when they open. Three low rows, one card or none, and gone at
- * the end of the job's own day, paid and rated or not (Ofek, 1.1.2027): from then on
- * both are on the booking's card in the history. Which job it is and what is open
+ * are grey and say when they open. Three low rows, one card or none. Over, it stays
+ * for his first time in after it, two minutes, and then the next one is here (Ofek,
+ * 2.1.2027; lib/bannerTurn): from then on both are on the booking's card in the
+ * history. Which job it is and what is open
  * is decided in lib/jobBanner.ts; here it is only drawn. The website's is
  * components/JobBanner.tsx, with the same props and words; here the file cannot
  * be called that: on a Mac './JobBanner' and './jobBanner' are one name.
  */
-import React, { useMemo, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { useState } from 'react';
 import { Pressable, StyleSheet, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { useBannerTurn, type TurnStore } from './bannerTurn';
 import { bookingHours, daysFromToday, notOverYet } from './bookingSlot';
 import { cityNamesFor } from './cityNames';
-import { bannerDay, bannerJob, type BannerJob, type StepState } from './jobBanner';
+import { bannerDay, type BannerJob, type StepState } from './jobBanner';
 import { formatJobDate, stripEmoji } from './jobUtils';
 import { T, useLanguage } from './LanguageContext';
 import { amountDue } from './payWays';
 import { settleWords } from './settleWords';
+import { useAppShown } from './useAppShown';
 
 export interface JobBannerProps {
+  /** Whose they are: what had its turn on the banner is kept by it (lib/bannerTurn). */
+  who: string;
   bookings: readonly any[];
   now: Date;
   lang: string;
+  /** Is the home screen the one in front? */
+  front: boolean;
+  /** Is the payment or the rating open? */
+  busy: boolean;
   onPay: (b: any) => void;
   onRate: (b: any) => void;
   onOpen: (b: any, section: 'active' | 'history') => void;
@@ -37,7 +47,7 @@ export function sectionOf(b: any, now: Date): 'active' | 'history' {
   return days !== null && days < 0 && !notOverYet(b, now) ? 'history' : 'active';
 }
 
-function BannerCard({ job, now, lang, onPay, onRate, onOpen }: Omit<JobBannerProps, 'bookings'> & { job: BannerJob<any> }) {
+function BannerCard({ job, now, lang, onPay, onRate, onOpen }: Omit<JobBannerProps, 'who' | 'bookings' | 'front' | 'busy'> & { job: BannerJob<any> }) {
   const { t, isRTL, textScale } = useLanguage();
   const { width, fontScale } = useWindowDimensions();
   const w = settleWords(lang);
@@ -110,9 +120,15 @@ function BannerCard({ job, now, lang, onPay, onRate, onOpen }: Omit<JobBannerPro
   );
 }
 
-export function JobBanner({ bookings, now, lang, ...on }: JobBannerProps) {
+const turns: TurnStore = {
+  read: (who) => AsyncStorage.getItem(`bannerTurns_${who}`),
+  write: (who, text) => AsyncStorage.setItem(`bannerTurns_${who}`, text),
+};
+
+export function JobBanner({ who, bookings, now, lang, front, busy, ...on }: JobBannerProps) {
+  const shown = useAppShown();
   // One reading of the clock for everything on the card.
-  const job = useMemo(() => bannerJob(bookings, now), [bookings, now]);
+  const job = useBannerTurn({ who, bookings, now, inFront: front && shown, busy, store: turns });
   if (!job) return null;
   return (
     <View style={{ marginBottom: 8 }}>

@@ -10484,13 +10484,16 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           ) : whenCard && (
             <>
               {/* The cleaning that was booked, with "pay" and "rate" on it: first in
-                  the list, until the end of its day. A client's alone, and once his
+                  the list, until he has come in once after it. A client's alone, and once his
                   bookings are in. */}
               {myRole === 'client' && !visitor && !!clientDocs && !!auth.currentUser && (
                 <JobBanner
+                  who={auth.currentUser.uid}
                   bookings={clientDocs}
                   now={minute}
                   lang={lang}
+                  front={homeFocused && !screenCovered}
+                  busy={!!payFor || showMandatoryReview}
                   onPay={setPayFor}
                   onRate={openRating}
                   onOpen={(_, section) => router.push({ pathname: '/profile', params: { section } })}
