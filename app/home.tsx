@@ -4260,7 +4260,7 @@ function BookingModal({ cleaner: listed, visible, onClose, onBookingCreated, pre
                 <TimeWheelPicker compact accent={C.blue} value={startHour} onChange={by((h: number) => { setStartHour(h); setSaidHour(h); })} minHour={clockMin} maxHour={clockMax} />
               </View>
             </View>
-            <QuietNote day={pickedDay} her={cleaner} />
+            <QuietNote day={pickedDay} at={`${Math.floor(startHour)}:00`} her={cleaner} />
             <CalendarPicker
               visible={showDatePicker}
               value={bookingDate}

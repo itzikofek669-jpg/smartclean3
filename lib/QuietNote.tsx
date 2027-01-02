@@ -12,9 +12,9 @@ import { useNow } from './useNow';
  * scrolls with the form: in the foot, at large text, it left a sixth of the screen for the
  * form (31.12.2026). As the website's components/QuietNote.
  */
-export function QuietNote({ day, her }: { day: string; her?: Parameters<typeof quietNoteKey>[2] }) {
+export function QuietNote({ day, at, her }: { day: string; at?: string; her?: Parameters<typeof quietNoteKey>[2] }) {
   const { t, textScale } = useLanguage();
-  const key = quietNoteKey({ dateStr: day }, israelNow(new Date(useNow())), her);
+  const key = quietNoteKey({ dateStr: day, startTime: at }, israelNow(new Date(useNow())), her);
   if (!key) return null;
   return (
     <View style={{ backgroundColor: '#EEF2FF', borderWidth: 1, borderColor: '#C7D2FE', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 }}>

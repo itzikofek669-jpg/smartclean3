@@ -87,6 +87,6 @@ export function urgentReach(
   // right now, unless she allowed alerts then, and at night and on Shabbat but in hours
   // she set herself (5.11 and 29.11.2026, 2.1.2027).
   if (!worksAt(her.availability, day, hourOfTime(slot.startTime), hoursOf(slot.hours), her.availabilitySet === true)) return 'board';
-  if (!ringsNow(her, now, slot.dateStr)) return 'board';
+  if (!ringsNow(her, now, slot.dateStr, slot.startTime)) return 'board';
   return 'ring';
 }

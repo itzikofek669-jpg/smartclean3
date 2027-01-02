@@ -112,6 +112,7 @@ test('Friday evening and Shabbat: the board alone, but of that evening\'s and th
   const on = { active: true, start: 8, end: 20 };
   const everyDay = { availabilitySet: true, availability: Object.fromEntries(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].map((d) => [d, on])) };
   const notSaturday = { ...everyDay, availability: { ...everyDay.availability, sat: { ...on, active: false } } };
+  const late = { ...everyDay, availability: { ...everyDay.availability, sat: { ...on, end: 22 } } };
   const never = {};
   const [FRI, SAT, SUN] = ['2026-11-06', '2026-11-07', '2026-11-08'];
   for (const [her, sent, job, start, said] of [
@@ -120,6 +121,8 @@ test('Friday evening and Shabbat: the board alone, but of that evening\'s and th
     [everyDay, [6, 12, 0], SAT, '10:00', 'ring'], [notSaturday, [6, 12, 0], SAT, '10:00', 'board'], [never, [6, 12, 0], SAT, '10:00', 'board'],
     [everyDay, [6, 16, 5], SAT, '10:00', 'ring'], [notSaturday, [6, 16, 5], SAT, '10:00', 'board'], [never, [6, 16, 5], SAT, '10:00', 'board'],
     [everyDay, [7, 11, 0], SAT, '14:00', 'ring'], [never, [7, 11, 0], SAT, '14:00', 'board'],
+    // A Sunday's before nine, from Saturday at 20:00, in hours she set for it.
+    [late, [7, 19, 55], SUN, '08:00', 'board'], [late, [7, 20, 5], SUN, '08:00', 'ring'], [late, [7, 20, 5], SUN, '09:00', 'board'], [everyDay, [7, 20, 5], SUN, '08:00', 'board'], [never, [7, 20, 5], SUN, '08:00', 'board'],
     [everyDay, [7, 11, 0], SUN, '13:30', 'board'], [never, [7, 11, 0], SUN, '13:30', 'board'],
     [everyDay, [8, 8, 0], SUN, '13:30', 'ring'], [never, [8, 8, 0], SUN, '13:30', 'ring'],
   ]) {

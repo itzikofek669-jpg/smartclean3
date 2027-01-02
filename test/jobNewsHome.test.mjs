@@ -386,7 +386,7 @@ test('the note of the quiet hours, in the three forms: under the day and hour, o
   // Where it stands: once in each form, right after the row of the day and the hour.
   for (const [name, from, to, tag] of [
     ['another date', 'function PostJobModal(', '\n}\n', "<QuietNote day={dayMissing ? '' : dateStr} />"],
-    ['one provider', 'function BookingModal(', '\n}\n', '<QuietNote day={pickedDay} her={cleaner} />'],
+    ['one provider', 'function BookingModal(', '\n}\n', '<QuietNote day={pickedDay} at={`${Math.floor(startHour)}:00`} her={cleaner} />'],
   ]) {
     const form = cut(home, from, to, name), note = form.indexOf(tag);
     assert.ok(note > 0 && form.split('<QuietNote ').length === 2, name);

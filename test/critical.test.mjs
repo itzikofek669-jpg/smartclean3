@@ -2332,6 +2332,13 @@ test('from Friday at 16:00 to Sunday, of that Saturday\'s work and that evening\
   }
   assert.equal(ringsNow(hers, on('fri', 15, 59), SUNDAY), true, 'until four it is a day as any other');
   for (const [d, h] of [['fri', 17], ['sat', 12]]) assert.equal(ringsNow(allowed, on(d, h), SUNDAY), false, `the switch, ${d} ${h}`);
+  // "A new order for a Sunday before 09:00 goes to her on Saturday at 20:00 if she set Saturday as a working day."
+  for (const [d, h, m, start, job, rung] of [
+    ['sat', 19, 59, '08:30', SUNDAY, false], ['sat', 20, 0, '08:30', SUNDAY, true], ['sat', 22, 59, '07:00', SUNDAY, true], ['sat', 23, 0, '07:00', SUNDAY, false],
+    ['sat', 20, 30, '09:00', SUNDAY, false], ['sat', 20, 30, undefined, SUNDAY, false], ['sat', 20, 30, '08:00', dateOf('mon', 1), false], ['fri', 20, 30, '08:00', SUNDAY, false],
+  ]) assert.equal(ringsNow(hers, on(d, h, m), job, start), rung, `${d} ${h}:${m}, of ${job} ${start}`);
+  assert.deepEqual([20, 21].map((h) => ringsNow(allowed, on('sat', h), SUNDAY, '08:00')), [true, false], 'the switch, of one who set Saturday');
+  assert.equal(ringsNow(sets(DAYS.slice(0, 6), 6, 23, { pushOffHours: true }), on('sat', 20, 30), SUNDAY, '08:00'), false, 'who did not set Saturday');
   // Held in one constant, for it is the reading of his words that may change.
   const js = readFileSync(new URL('../.tsbuild/cleanerTraits.mjs', import.meta.url), 'utf8');
   const open = js.replace('const SATURDAY_OTHER_DAYS = false;', 'const SATURDAY_OTHER_DAYS = true;');

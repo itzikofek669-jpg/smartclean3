@@ -41,7 +41,7 @@ export function quietNoteKey(
   const today = now.getDay();
   const goesOut = (today === 5 && h >= 16 && h < 20 && daysAhead(date, now) === 1) || (today === 6 && h >= 8 && h < 20 && daysAhead(date, now) === 0);
   if (her === undefined) return goesOut ? null : 'quietNoteJob';
-  if (ringsNow(her, now, date) || (goesOut && workDaysFromAvailability(her?.availability).includes(6))) return null;
+  if (ringsNow(her, now, date, slot?.startTime) || (goesOut && workDaysFromAvailability(her?.availability).includes(6))) return null;
   return 'quietNoteOrder';
 }
 
