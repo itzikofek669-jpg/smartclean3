@@ -127,6 +127,7 @@ import { lookUpStreet, lookUpTown, ownPlace } from '../lib/townLookup';
 import { emptyBoardReason, filterBoard, nearestCity } from '../lib/jobSearch';
 import { EmptyBoard } from '../lib/EmptyBoard';
 import { notify } from '../lib/notify';
+import { cancelReadReport } from '../lib/missedCancels';
 import { SeriesPreview, SeriesDateChips, seriesHeadline } from '../lib/SeriesUI';
 import { askToRemind } from '../lib/dayBeforeReminder';
 import { isRecurring } from '../lib/recurringSeries';
@@ -7455,8 +7456,12 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   const dropCancelled = (id?: string) => setCancelledPopup((cur: any) => (cur && id && cur.id !== id ? cur : null));
   const closeCancelledPopup = () => {
     const id = cancelledPopup?.id;
-    markCancelledSeen(Array.isArray(cancelledPopup?.seriesGroup) ? cancelledPopup.seriesGroup.map((v: any) => v.id) : id);
+    const ids = Array.isArray(cancelledPopup?.seriesGroup) ? cancelledPopup.seriesGroup.map((v: any) => v.id) : [id];
+    markCancelledSeen(ids);
     dropCancelled(id);
+    // At night the server is told, and does not ring about it in the morning (2.1.2027).
+    const report = cancelReadReport(ids);
+    if (report) void notify(report);
   };
   // The address of a direct or urgent booking is in private/details, and the
   // popup is fed a raw snapshot.

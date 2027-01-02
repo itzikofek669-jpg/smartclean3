@@ -134,8 +134,8 @@ test('the place of the home is asked for in the address\'s own town', () => {
 // ── The bookings the whole app listens to (app/_layout.tsx) ─────────────────
 
 /** `hold`: a window stays on screen until the test presses its button (log.win); else it is pressed at once. */
-function global_({ kept = {}, hold = false, unsent = [] } = {}) {
-  const log = { dropped: [], alerts: [], added: [], removed: [], errors: [] };
+function global_({ kept = {}, hold = false, unsent = [], now } = {}) {
+  const log = { said: [], dropped: [], alerts: [], added: [], removed: [], errors: [] };
   const phone = store(kept);
   const lists = {};
   let signed;
@@ -143,6 +143,7 @@ function global_({ kept = {}, hold = false, unsent = [] } = {}) {
   const timers = [];
   const leave = run(cut(layout, 'let unsubClient: (() => void) | undefined;', 'return () => { offGranted(); backInFront.remove(); unsubAuth(); unsubClient?.(); unsubCleaner?.(); };', 'the bookings'), {
     auth, db: {}, SecureStore: phone, logError: (w, e) => log.errors.push([w, String(e?.message ?? e)]), trNow: say, listAnswer, shapeJob, ...missed,
+    cancelReadReport: (ids) => missed.cancelReadReport(ids, now ? new Date(now) : undefined), notify: async (e) => { log.said.push(e); },
     Alert: { alert: (title, body, buttons, options) => { log.alerts.push([title, body]); log.win = { press: buttons[0].onPress, lost: options.onDismiss }; if (!hold) buttons[0].onPress(); } }, formatCancelDate: (x) => x,
     alertQueue: (show) => alertQueue(show, 5),
     AppState: { addEventListener: () => ({ remove: () => {} }) }, neverSent: async () => unsent, dropUnsent: async (id) => { log.dropped.push(id); },
@@ -191,6 +192,42 @@ test('called off while her app was closed, its hour still ahead: told on opening
   await fresh.her(snap(rows));
   assert.deepEqual(fresh.log.alerts, []);
   assert.ok(fresh.phone.kept[key]);
+});
+
+test('a cancellation read at night: the server is told once its window was closed, of what it named alone; by day it is not', async () => {
+  // "If one side came in at night or on a Saturday and saw it was called off, there is no need to send the push."
+  const kept = { [missed.cancelSeenKey('p1')]: '[]' };
+  const rows = [1, 2, 3, 4, 5].map((n) => off(`m${n}`, { bookingDate: day(n), clientUid: `c${n}` }));
+  const one = (...ids) => ({ event: 'cancel_seen', bookingId: ids[0], ids });
+  for (const [now, night] of [['2027-01-05T20:30:00Z', true], ['2027-01-09T10:00:00Z', true], ['2027-01-05T10:00:00Z', false]]) {
+    const g = global_({ kept: { ...kept }, hold: true, now });
+    await g.her(snap(rows));
+    assert.deepEqual(g.log.said, [], 'on the screen, not yet read');
+    g.log.win.press(); await later();
+    assert.deepEqual(g.log.said, night ? [one('m1')] : [], now);
+    g.log.win.lost(); await later();
+    assert.equal(g.log.said.length, night ? 1 : 0, 'taken off the screen by another window');
+    // The line that says how many more there are names none of them.
+    const all = global_({ kept: { ...kept }, now });
+    await all.her(snap(rows));
+    assert.equal(all.log.alerts.at(-1)[1], say('cancelledMoreToo', { n: 2 }));
+    assert.deepEqual(all.log.said, night ? [one('m1'), one('m2'), one('m3')] : [], now);
+    const series = global_({ kept: { ...kept }, now });
+    await series.her(snap([off('v1', { seriesCancel: 'k' }), off('v2', { seriesCancel: 'k', bookingDate: day(9) })]));
+    assert.deepEqual(series.log.said, night ? [one('v1', 'v2')] : [], now);
+  }
+});
+
+test('a client closes the window of a cancellation at night: the server is told, of a regular cleaning each visit', () => {
+  const src = cut(home, 'const closeCancelledPopup = () => {', '\n  };\n', 'closing it');
+  for (const [cancelledPopup, ids] of [[{ id: 'b1' }, ['b1']], [{ id: 'series:k', seriesGroup: [{ id: 'v1' }, { id: 'v2' }] }, ['v1', 'v2']]]) {
+    for (const night of [true, false]) {
+      const log = { seen: [], dropped: [], said: [] };
+      run(`${src} closeCancelledPopup();`, { cancelledPopup, markCancelledSeen: (x) => log.seen.push(x), dropCancelled: (x) => log.dropped.push(x), notify: async (e) => { log.said.push(e); },
+        cancelReadReport: (x) => missed.cancelReadReport(x, new Date(night ? '2027-01-05T20:30:00Z' : '2027-01-05T10:00:00Z')) });
+      assert.deepEqual(log, { seen: [ids], dropped: [cancelledPopup.id], said: night ? [{ event: 'cancel_seen', bookingId: ids[0], ids }] : [] });
+    }
+  }
 });
 
 test('several called off: one window after the other, and each is told only once its own was closed (Android shows one at a time)', async () => {
