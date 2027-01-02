@@ -57,12 +57,13 @@ export interface QuietNoteTexts extends MomentTexts { quietNoteOrder: string; qu
 
 /**
  * The note itself, ready to be shown. Of a request to whoever it suits `her` is undefined, as in
- * quietNoteKey; of one provider the alerts come back as her own hours have it. "Nobody was rung, for it is the quiet hours" (lib/urgentRequest
+ * quietNoteKey; of one provider the alerts
+ * come back as her own hours have it, for the day and hour that are asked for (`slot`). "Nobody was rung, for it is the quiet hours" (lib/urgentRequest
  * urgentAlertOutcome) is 'quietNoteJob', and in a holiday's silence says the holiday too.
  */
-export function quietNoteText(key: QuietNoteKey, t: QuietNoteTexts, now: Date = israelNow(), her?: RingHours | null): string {
+export function quietNoteText(key: QuietNoteKey, t: QuietNoteTexts, now: Date = israelNow(), her?: RingHours | null, slot?: NightSlot): string {
   if (key !== 'quietNoteHoliday' && !holidayNow(now)) return t[key];
-  return (her === undefined ? t.quietNoteHolidayJob : t.quietNoteHoliday).replace('{until}', momentWords(alertsBackTo(her, now), now, t, true));
+  return (her === undefined ? t.quietNoteHolidayJob : t.quietNoteHoliday).replace('{until}', momentWords(alertsBackTo(her, now, slot?.dateStr ? { bookingDate: slot.dateStr, startTime: slot.startTime } : undefined), now, t, true));
 }
 
 /**

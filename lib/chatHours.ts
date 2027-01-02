@@ -42,30 +42,44 @@ const SUN = 0, FRI = 5, SAT = 6;
 interface Start extends Moment { asked: boolean }
 const before = (a: Moment, day: number, hour: number): boolean => a.day < day || (a.day === day && a.hour < hour);
 
-/** Does a line that is written at `since` ring at `at`? `starts`: when the cleanings of the two start; `met`: they know each other (chatHours). */
-function rings(at: Moment, since: Moment, who: ChatReader, starts: readonly Start[], met: boolean): boolean {
-  const t = new Date(1970, 0, 1 + at.day, Math.floor(at.hour), Math.round((at.hour % 1) * 60));
+const wallOf = (at: Moment): Date => new Date(1970, 0, 1 + at.day, Math.floor(at.hour), Math.round((at.hour % 1) * 60));
+
+/** Does a line that is written at `since` ring at `at`, as far as can be told `now`? `starts`: when the cleanings of the two start; `met`: they know each other (chatHours). */
+function rings(at: Moment, since: Moment, now: Moment, who: ChatReader, starts: readonly Start[], met: boolean): boolean {
+  const t = wallOf(at);
   if (who === 'client') return !quietHours(t);
   if (!met && (at.hour >= NIGHT_FROM || at.hour < NIGHT_UNTIL)) return false;
   const d = weekdayOfDay(at.day);
   // Of today, and on a Friday and a Saturday until that Sunday. (A request that nobody answered
   // is none any more once its hour has come.)
   const near = starts.filter((s) => s.day >= at.day && s.day <= at.day + (d === FRI ? 2 : d === SAT ? 1 : 0)
-    && !(s.asked && before(since, s.day, s.hour) && !before(at, s.day, s.hour)));
+    && !(s.asked && before(now, s.day, s.hour) && !before(at, s.day, s.hour)));
   const weekend = d === SAT || (d === FRI && at.hour >= 16);
-  if (ringsNow(who, t) && (!weekend || near.length > 0)) return true;
+  return (ringsNow(who, t) && (!weekend || near.length > 0)) || afterSaturday(at, since, who, near);
+}
+/**
+ * One who works on Saturdays, and what came when her hours of that day were over: of a cleaning
+ * of the next morning before nine, at 20:00; of one on that Sunday, on it at 08:00.
+ */
+function afterSaturday(at: Moment, since: Moment, who: RingHours, near: readonly Start[]): boolean {
+  const t = wallOf(at), d = weekdayOfDay(at.day);
   if (holidayNow(t) || !workDaysFromAvailability(who.availability).includes(SAT)) return false;
-  // One who works on Saturdays, and a line that came when her hours of that day were over: of a
-  // cleaning of the next morning before nine, at 20:00; of one on that Sunday, on it at 08:00.
   if ((d === SAT || isHoliday(at.day)) && at.hour >= 20 && at.hour < 21) return before(since, at.day, 20) && near.some((s) => s.day === at.day + 1 && s.hour < 9);
   return d === SUN && !quietHours(t) && before(since, at.day, 8) && near.some((s) => s.day === at.day);
 }
 
+const momentAt = (now: Date): Moment => ({ day: dayNumber(now), hour: now.getHours() + now.getMinutes() / 60 });
+/** When it starts; none when that cannot be read. */
+const startOf = (c: ChatCleaning, now: Date): Start[] => [{ day: dayNumber(now) + daysAhead(c.bookingDate, now), hour: hourOfTime(String(c.startTime ?? '')), asked: c.status === 'pending' }]
+  .filter((s) => Number.isFinite(s.day) && s.hour < 24);
+/** One on every morning that is looked at. */
+const everyMorning = (from: Moment): Start[] => Array.from({ length: DAYS + 3 }, (_, n) => ({ day: from.day + n, hour: 8, asked: false }));
+
 /** The first moment after `from`, of those at which ringing may begin or end, that `is` true of. */
-function firstAfter(from: Moment, who: ChatReader, is: (m: Moment) => boolean): Moment | null {
+function firstAfter(from: Moment, who: ChatReader, starts: readonly Start[], is: (m: Moment) => boolean): Moment | null {
   for (let day = from.day; day <= from.day + DAYS; day++) {
     const hers = who === 'client' ? null : workingHoursVerdict(who.availability, weekdayOfDay(day), 0, 0, who.availabilitySet === true);
-    const hours = [...new Set([0, NIGHT_UNTIL, 16, 20, SWITCH_UNTIL, NIGHT_FROM, hers?.start ?? 0, hers?.end ?? 0])].sort((a, b) => a - b);
+    const hours = [...new Set([0, NIGHT_UNTIL, 16, 20, SWITCH_UNTIL, NIGHT_FROM, hers?.start ?? 0, hers?.end ?? 0, ...starts.filter((s) => s.asked && s.day === day).map((s) => s.hour)])].sort((a, b) => a - b);
     for (const hour of hours) {
       const m = hour < 24 ? { day, hour } : { day: day + 1, hour: hour - 24 };
       if (before(from, m.day, m.hour) && is(m)) return m;
@@ -83,18 +97,16 @@ function firstAfter(from: Moment, who: ChatReader, is: (m: Moment) => boolean): 
  */
 export function chatHours(now: Date, who: ChatReader | null | undefined, cleanings: readonly ChatCleaning[] | null | undefined, met: boolean | null = true): ChatHours | null {
   if (!who) return null;
-  const from: Moment = { day: dayNumber(now), hour: now.getHours() + now.getMinutes() / 60 };
+  const from = momentAt(now);
   const of = (starts: readonly Start[], known: boolean): ChatHours | null => {
-    if (!rings(from, from, who, starts, known)) return { rings: false, next: firstAfter(from, who, (m) => rings(m, from, who, starts, known)), holiday: holidayNow(now) };
-    const until = firstAfter(from, who, (m) => !rings(m, m, who, starts, known));
+    if (!rings(from, from, from, who, starts, known)) return { rings: false, next: firstAfter(from, who, starts, (m) => rings(m, from, from, who, starts, known)), holiday: holidayNow(now) };
+    const until = firstAfter(from, who, starts, (m) => !rings(m, m, from, who, starts, known));
     return until && { rings: true, until };
   };
   // Not read: what is so with none of them and with one on every morning is so with whatever there is.
   const sets: Start[][] = cleanings || who === 'client'
-    ? [(cleanings ?? []).filter((c) => STANDS.includes(c.status))
-      .map((c) => ({ day: from.day + daysAhead(c.bookingDate, now), hour: hourOfTime(String(c.startTime ?? '')), asked: c.status === 'pending' }))
-      .filter((s) => Number.isFinite(s.day) && s.hour < 24)]
-    : [[], Array.from({ length: DAYS + 3 }, (_, n) => ({ day: from.day + n, hour: 8, asked: false }))];
+    ? [(cleanings ?? []).filter((c) => STANDS.includes(c.status)).flatMap((c) => startOf(c, now))]
+    : [[], everyMorning(from)];
   const answers = sets.flatMap((starts) => (met === null ? [true, false] : [met]).map((known) => of(starts, known)));
   return answers.every((x) => JSON.stringify(x) === JSON.stringify(answers[0])) ? answers[0] : null;
 }
@@ -104,10 +116,16 @@ export function metBefore(wrote: boolean | null, cleanings: readonly ChatCleanin
   return wrote || (cleanings && cleanings.length > 0) ? true : cleanings && wrote === false ? false : null;
 }
 
-/** When the alerts of `who` come back after the holiday that `now` is in the silence of: of a provider, as her own hours have it. */
-export function alertsBackTo(who: ChatReader | null | undefined, now: Date): Moment {
-  const it = who && who !== 'client' ? chatHours(now, who, []) : null;
-  return (it && !it.rings && it.next) || alertsBack(now);
+/**
+ * When the alerts of `who` come back after the holiday that `now` is in the silence of: of a
+ * provider, as her own hours have it. `order`: about an order to her, for that day and hour;
+ * without it, the first that any may ring her, of a Saturday she works on too.
+ */
+export function alertsBackTo(who: ChatReader | null | undefined, now: Date, order?: ChatCleaning): Moment {
+  if (!who || who === 'client') return alertsBack(now);
+  const from = momentAt(now), starts = order ? startOf(order, now) : everyMorning(from);
+  const is = (m: Moment) => afterSaturday(m, from, who, starts) || (order ? ringsNow(who, wallOf(m), String(order.bookingDate)) : rings(m, from, from, who, starts, true));
+  return firstAfter(from, who, [], is) ?? alertsBack(now);
 }
 
 /**

@@ -16,11 +16,11 @@ import { useNow } from './useNow';
 export function QuietNote({ day, at, her }: { day: string; at?: string; her?: Parameters<typeof quietNoteKey>[2] }) {
   const { t, textScale } = useLanguage();
   const now = israelNow(new Date(useNow()));
-  const key = quietNoteKey({ dateStr: day, startTime: at }, now, her);
+  const slot = { dateStr: day, startTime: at }, key = quietNoteKey(slot, now, her);
   if (!key) return null;
   return (
     <View style={{ backgroundColor: '#EEF2FF', borderWidth: 1, borderColor: '#C7D2FE', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 }}>
-      <T style={{ fontSize: 13, color: '#3730A3', lineHeight: 20 * textScale, textAlign: 'right' }}>{quietNoteText(key, t as any, now, her)}</T>
+      <T style={{ fontSize: 13, color: '#3730A3', lineHeight: 20 * textScale, textAlign: 'right' }}>{quietNoteText(key, t as any, now, her, slot)}</T>
     </View>
   );
 }

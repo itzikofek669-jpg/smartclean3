@@ -170,12 +170,14 @@ test('on one line: a little smaller where it is a little too long, and never in 
 });
 
 test('on one line by the letters this phone has: once they are drawn they are measured, and it settles', () => {
+  const shown = (size, scale) => (scale === 1 ? size : Math.round(size * scale));
   const text = feast('מחר ב-08:00', 'המנקה'), [one, two] = text.split(/(?<=\.) /);
-  // `em`: how wide a letter is beside its height; a sentence is never wider than the screen.
+  // `em`: how wide a letter is beside its height; a sentence is never wider than the screen. T rounds the
+  // size where the app's text is larger, and some phones' letters are wider when they are small (`more`).
   for (const [em, width, scale, fontScale, lines] of [[0.45, 412, 1, 1, 1], [0.52, 412, 1, 1, 1], [0.56, 412, 1, 1, 1], [0.52, 360, 1, 1, 1], [0.45, 390, 1, 1, 1], [0.66, 360, 1, 1, 2], [0.52, 390, 1.3, 1, 2], [0.52, 390, 1, 1.3, 2], [0.52, 800, 1.3, 1.3, 1]]) {
     const rig = mount((hooks) => loadLib('lib/Sentences.tsx', { react: { __esModule: true, default: {}, ...hooks },
       'react-native': { View: 'View', useWindowDimensions: () => ({ width, fontScale }) }, './LanguageContext': { T: 'T', useLanguage: () => ({ textScale: scale }) } }).Sentences, { text, size: 13, letters: {}, style: {} }).draw();
-    const wide = (e) => Math.min(width - 16, e.props.children.length * em * e.props.style.fontSize * scale * fontScale);
+    const wide = (e) => Math.min(width - 16, e.props.children.length * em * shown(e.props.style.fontSize, scale) * fontScale);
     const ts = () => rig.all().filter((e) => e.type === 'T');
     for (let n = 0; n < 6; n++) { ts().forEach((e) => e.props.onLayout({ nativeEvent: { layout: { width: wide(e) } } })); if (!rig.dirty) break; rig.draw(); assert.ok(n < 4, 'it settles'); }
     assert.deepEqual(ts().map((e) => e.props.children), [one, two]);
@@ -183,6 +185,23 @@ test('on one line by the letters this phone has: once they are drawn they are me
     assert.deepEqual([fits, size >= 9 && size <= 13], [lines === 1, true], `${em} ${width} ${scale} ${fontScale}: ${size}`);
     if (lines === 2) assert.equal(size, 13, 'two lines are in its own size');
   }
+  // Whatever the phone, the text and the sizes: a few times at the most, and then it stands.
+  let most = 0;
+  for (const words of [text, feast('יום שישי ב-08:00', 'הלקוח'), waits('היום ב-08:00'), until('20:00')]) for (const size of [12, 13]) for (const width of [360, 375, 393, 402, 412, 430, 440]) for (const scale of [1, 1.15, 1.3]) for (const fontScale of [1, 1.118, 1.3]) for (const em of [0.44, 0.48, 0.52, 0.57]) for (const more of [0, 0.05]) {
+    const rig = mount((hooks) => loadLib('lib/Sentences.tsx', { react: { __esModule: true, default: {}, ...hooks },
+      'react-native': { View: 'View', useWindowDimensions: () => ({ width, fontScale }) }, './LanguageContext': { T: 'T', useLanguage: () => ({ textScale: scale }) } }).Sentences, { text: words, size, letters: {}, style: {} }).draw();
+    const wide = (e) => Math.min(width - 16, e.props.children.length * em * (1 + (more * (size - e.props.style.fontSize)) / 4) * shown(e.props.style.fontSize, scale) * fontScale);
+    let n = 0;
+    for (;; n++) {
+      assert.ok(n < 12, `${words} ${width} ${scale} ${fontScale} ${em} ${more}: it goes on`);
+      const was = rig.all().find((e) => e.type === 'T').props.style.fontSize;
+      rig.all().filter((e) => e.type === 'T').forEach((e) => e.props.onLayout({ nativeEvent: { layout: { width: wide(e) } } }));
+      if (rig.dirty) rig.draw();
+      if (rig.all().find((e) => e.type === 'T').props.style.fontSize === was) break;
+    }
+    most = Math.max(most, n);
+  }
+  assert.ok(most <= 6, `${most} times`);
 });
 
 test('in every language, and with no slot left open', (ctx) => {

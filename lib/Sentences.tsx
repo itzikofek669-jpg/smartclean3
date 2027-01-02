@@ -36,8 +36,13 @@ export function Sentences({ text, size, letters, style, hidden = false, status =
     if (seen.current.what !== what) seen.current = { what, wide: [] };
     seen.current.wide[i] = w / letter;
     const all = parts.map((_, n) => seen.current.wide[n] ?? 0), sum = all.reduce((a, b) => a + b, 0);
-    // (A hair's breadth more or less, as the size is rounded, changes nothing.)
-    if (all.every((x) => x > 0) && !(measured.what === what && Math.abs(measured.wide - sum) < sum / 100)) setMeasured({ what, wide: sum });
+    if (!all.every((x) => x > 0)) return;
+    // Once measured it only gets smaller, and so it settles: the sizes are rounded, and a phone's
+    // letters are wider beside their height when they are small. Two lines stay two lines. A
+    // sentence that fills the line has more of it than is seen.
+    const is = all.some((x) => x * letter > width - EDGES) ? Math.max(sum, wide) * 1.1 : sum;
+    if (measured.what !== what) setMeasured({ what, wide: is });
+    else if (is > measured.wide) setMeasured({ what, wide: Math.max(is, measured.wide * 1.03) });
   };
   return (
     <View accessible accessibilityLabel={text} accessibilityLiveRegion={status ? 'polite' : 'none'} accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
