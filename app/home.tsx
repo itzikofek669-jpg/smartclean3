@@ -7454,14 +7454,17 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // By id: an action that finishes after the client already moved on (OK
   // pressed while it ran) must not close the next window in line.
   const dropCancelled = (id?: string) => setCancelledPopup((cur: any) => (cur && id && cur.id !== id ? cur : null));
-  const closeCancelledPopup = () => {
-    const id = cancelledPopup?.id;
-    const ids = Array.isArray(cancelledPopup?.seriesGroup) ? cancelledPopup.seriesGroup.map((v: any) => v.id) : [id];
+  // Read, by whichever button closed the window: "find me another provider" too. The
+  // server is told, and does not ring about it in the morning (2.1.2027).
+  const readCancelled = (ids: any[]) => {
     markCancelledSeen(ids);
-    dropCancelled(id);
-    // The server is told, and does not ring about it in the morning (2.1.2027).
     const report = cancelReadReport(ids);
     if (report) void notify(report);
+  };
+  const closeCancelledPopup = () => {
+    const id = cancelledPopup?.id;
+    readCancelled(Array.isArray(cancelledPopup?.seriesGroup) ? cancelledPopup.seriesGroup.map((v: any) => v.id) : [id]);
+    dropCancelled(id);
   };
   // The address of a direct or urgent booking is in private/details, and the
   // popup is fed a raw snapshot.
@@ -7625,7 +7628,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           if (why) { Alert.alert('', trNow(why)); return; }
         }
       }
-      markCancelledSeen(g.seriesGroup.map((v: any) => v.id));
+      readCancelled(g.seriesGroup.map((v: any) => v.id));
       dropCancelled(g.id);
       if (failed && !posted) Alert.alert(t.error, (t as any).repostErrMsg ?? 'הפרסום מחדש נכשל — נסה/י שוב');
       else if (posted) Alert.alert('', (t as any).replaceOkMsg ?? 'ההזמנה פורסמה — נותני שירות באזור שלך יראו אותה');
@@ -7650,7 +7653,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       // Put back by the server a moment before: the window says "posted again" by itself.
       if (got === 'server') return;
       if (got !== 'posted' && got !== 'passed') { Alert.alert('', clashText(got)); return; }
-      markCancelledSeen(b?.id);
+      readCancelled([b?.id]);
       dropCancelled(b?.id);
       // אם השעה כבר עברה אין טעם לפרסם — הלקוח יבחר מועד חדש בעצמו, ב"ניקיון בזמן שלך".
       if (got === 'passed') { void openSameJob(b); return; }
