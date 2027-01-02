@@ -1783,7 +1783,7 @@ test('a second cleaning on hours already asked for is a clash, not only the same
   assert.equal(sameDayOverlap('', 2, '', 2), false);
 });
 
-test('no urgent push at night: phones ring 08:00–20:00 only, the request is posted at any hour', () => {
+test('night, for the row of the card: 20:00 to 08:00; and what is said when nobody is rung because of the hour', () => {
   assert.equal(URGENT_PUSH_FIRST_HOUR, 8);
   assert.equal(URGENT_PUSH_LAST_HOUR, 20);
   const at = (h, m = 0) => new Date(2026, 10, 5, h, m);   // local time, as on the phone
@@ -2263,75 +2263,113 @@ test('a push rings her inside her hours — or at any hour if she allowed it (Of
   assert.equal(ringsNow(her(), at(1, 19)), false, 'after her day');
   assert.equal(ringsNow(her(), at(2, 10)), false, 'a day she does not work');
   assert.equal(ringsNow(her({ pushOffHours: true }), at(1, 19)), true, 'allowed: after her day');
-  assert.equal(ringsNow(her({ pushOffHours: true }), at(2, 3)), true, 'allowed: a day off, at night');
+  assert.equal(ringsNow(her({ pushOffHours: true }), at(2, 12)), true, 'allowed: a day off');
+  assert.equal(ringsNow(her({ pushOffHours: true }), at(2, 3)), false, 'nor is that at night (2.1.2027)');
   // Only `true` allows it — not a string a broken write left, nor a missing field.
   assert.equal(ringsNow(her({ pushOffHours: 'true' }), at(1, 19)), false);
   assert.equal(ringsNow(null, at(1, 10)), true, 'no profile read: as never having set hours');
-  // Who never set her hours (Ofek, 2.1.2027): not at night, and not on Shabbat. [weekday, hour, rung]; the 1st is a Sunday.
-  for (const [day, hour, rung] of [[1, 7, false], [1, 8, true], [1, 19, true], [1, 20, false], [1, 21, false], [1, 22, false], [1, 3, false], [5, 14, true], [5, 15, true], [5, 16, false], [5, 23, false], [6, 8, false], [6, 12, false], [6, 20, false], [6, 21, false], [6, 22, false], [0, 7, false], [0, 8, true]]) {
+  // Who never set her hours (Ofek, 2.1.2027): not at night, and not on Shabbat; with the switch until 21:00 on a weekday
+  // evening, and on Shabbat not either, for she did not set Saturday. [weekday, hour, rung, rung with the switch]; the 1st is a Sunday.
+  for (const [day, hour, rung, allowed] of [
+    [1, 3, false, false], [1, 7, false, false], [1, 8, true, true], [1, 19, true, true], [1, 20, false, true], [1, 21, false, false], [1, 22, false, false],
+    [5, 7, false, false], [5, 14, true, true], [5, 15, true, true], [5, 16, false, false], [5, 20, false, false], [5, 23, false, false],
+    [6, 8, false, false], [6, 12, false, false], [6, 20, false, false], [6, 21, false, false], [6, 22, false, false], [0, 7, false, false], [0, 8, true, true],
+  ]) {
     for (const hers of [{}, { availability: {} }, { availability: { sun: { active: false, start: 9, end: 18 } } }]) assert.equal(ringsNow(hers, at(day + 1, hour)), rung, `${day} ${hour} ${JSON.stringify(hers)}`);
-    assert.equal(ringsNow({ pushOffHours: true }, at(day + 1, hour)), true);
+    assert.equal(ringsNow({ pushOffHours: true }, at(day + 1, hour)), allowed, `${day} ${hour}, with the switch`);
     assert.equal(ringsNow({ availability: {}, availabilitySet: true }, at(day + 1, hour)), false, 'every day switched off');
   }
 });
 
-// Ofek, 2.1.2027: "no pushes on Friday from 16 until Sunday at 8 in the morning… none from 20 in the evening to 8 in the morning".
+// Ofek, 2.1.2027: "no pushes on Friday from 16 until Sunday at 8 in the morning… none from 20 in the evening to 8 in the
+// morning"; "if a provider set that she works until 22, 23 at night, I have no problem that she gets a push… only if she set it
+// beforehand. All the others get no push after 20".
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-/** One who works on these days, from six in the morning to eleven at night. */
-const allDay = (...days) => ({ availabilitySet: true, availability: Object.fromEntries(days.map((d) => [d, { active: true, start: 6, end: 23 }])) });
-/** A weekday of November 2026, `sun` the 1st, at an hour and a minute. */
+/** One who set these hours on these days, and no other day. */
+const sets = (days, start, end, more = {}) => ({ availabilitySet: true, availability: Object.fromEntries(days.map((d) => [d, { active: true, start, end }])), ...more });
+/** A weekday of November 2026, `sun` the 1st, at an hour and a minute; and its date, `week` weeks later. */
 const on = (day, h, m = 0) => new Date(2026, 10, 1 + DAYS.indexOf(day), h, m);
+const dateOf = (day, week = 0) => `2026-11-${String(1 + DAYS.indexOf(day) + 7 * week).padStart(2, '0')}`;
+const SUNDAY = dateOf('sun', 1);   // the one after that Saturday
 
-test('no alert from 20:00 to 08:00, nor from Friday 16:00 to Sunday 08:00, whatever hours she set', () => {
-  const week = allDay(...DAYS);
-  for (const [day, h, m, quiet] of [
+test('the quiet hours: 20:00 to 08:00, and Friday 16:00 to Sunday 08:00; whoever set no such hours is not rung in them', () => {
+  const day = sets(DAYS, 8, 18), none = {};
+  for (const [d, h, m, quiet] of [
     ['sun', 0, 0, true], ['sun', 7, 59, true], ['sun', 8, 0, false], ['sun', 19, 59, false], ['sun', 20, 0, true], ['sun', 23, 59, true],
     ['mon', 7, 59, true], ['mon', 8, 0, false], ['thu', 19, 59, false], ['thu', 20, 0, true],
     ['fri', 7, 59, true], ['fri', 8, 0, false], ['fri', 15, 59, false], ['fri', 16, 0, true], ['fri', 19, 0, true], ['fri', 23, 0, true],
     ['sat', 0, 0, true], ['sat', 8, 0, true], ['sat', 12, 0, true], ['sat', 19, 59, true], ['sat', 20, 0, true], ['sat', 21, 0, true], ['sat', 23, 59, true],
   ]) {
-    const what = `${day} ${h}:${m}`;
-    assert.equal(quietHours(on(day, h, m)), quiet, what);
-    assert.equal(ringsNow(week, on(day, h, m)), !quiet, what);
-    for (const job of [0, 1, 2, 3, 4, 5]) assert.equal(ringsNow(week, on(day, h, m), job), !quiet, `${what}, a job of weekday ${job}`);
+    const what = `${d} ${h}:${m}`;
+    assert.equal(quietHours(on(d, h, m)), quiet, what);
+    assert.equal(ringsNow(none, on(d, h, m)), !quiet, what);
+    if (h >= 18 || h < 8) assert.equal(ringsNow(day, on(d, h, m)), false, `${what}, past her day`);
   }
 });
 
-test('a job on a Saturday rings only one who works on Saturdays, and her on Friday evening and on Saturday too', () => {
-  const SAT = 6;
-  const hers = allDay('fri', 'sat');
-  for (const [day, h] of [['fri', 15], ['fri', 17], ['sat', 9], ['sat', 13], ['sat', 19]]) {
-    assert.equal(ringsNow(hers, on(day, h), SAT), true, `${day} ${h}`);
-    assert.equal(ringsNow({ availability: { fri: true, sat: true } }, on(day, 10), SAT), true, 'the oldest way a day is stored');
-    // Of that job alone.
-    assert.equal(ringsNow(hers, on(day, h), 0), h === 15, `${day} ${h}, a job on Sunday`);
+test('hours she set herself let work through in the quiet hours: until they end, and from when they begin', () => {
+  const week = DAYS.slice(0, 5);
+  const [until22, until23, from6] = [sets(week, 9, 22), sets(week, 9, 23), sets(week, 6, 14)];
+  // "Ordered at 21:00 for 07:00, she set until 22:00 → at once, else nobody."
+  for (const [her, d, h, m, rung] of [
+    [until22, 'mon', 21, 0, true], [until22, 'mon', 21, 59, true], [until22, 'mon', 22, 0, false], [until23, 'mon', 22, 59, true], [until23, 'mon', 23, 0, false],
+    [until22, 'mon', 7, 59, false], [from6, 'mon', 5, 59, false], [from6, 'mon', 6, 0, true], [from6, 'mon', 7, 30, true], [from6, 'mon', 20, 30, false],
+    [sets(week, 9, 18), 'mon', 21, 0, false], [{}, 'mon', 21, 0, false],
+    // A day she did not switch on has none.
+    [sets(['sun'], 9, 23), 'mon', 21, 0, false], [{ availabilitySet: true, availability: { mon: { active: false, start: 9, end: 23 } } }, 'mon', 21, 0, false],
+  ]) for (const job of [undefined, dateOf('tue')]) assert.equal(ringsNow(her, on(d, h, m), job), rung, `${d} ${h}:${m} ${JSON.stringify(her.availability)}`);
+  // "Asked on Friday 16:30 for 19:00, she set Friday until 20:00 → at once."
+  const friday = sets(['fri'], 9, 20);
+  for (const [h, m, rung] of [[15, 59, true], [16, 0, true], [16, 30, true], [19, 59, true], [20, 0, false]]) assert.equal(ringsNow(friday, on('fri', h, m), dateOf('fri')), rung, `Friday ${h}:${m}`);
+  assert.equal(ringsNow(sets(['fri'], 9, 14), on('fri', 16, 30), dateOf('fri')), false);
+});
+
+test('from Friday at 16:00 to Sunday, of that Saturday\'s work and that evening\'s alone: "only if the work is on Saturday!"', async () => {
+  const hers = sets(['fri', 'sat'], 6, 23), allowed = sets(['sat'], 9, 14, { pushOffHours: true });
+  for (const [d, h] of [['fri', 17], ['fri', 22], ['sat', 7], ['sat', 12], ['sat', 20], ['sat', 22]]) {
+    assert.equal(ringsNow(hers, on(d, h), dateOf('sat')), true, `${d} ${h}`);
+    for (const other of [SUNDAY, dateOf('mon', 1), dateOf('fri', 1), dateOf('sat', 1)]) assert.equal(ringsNow(hers, on(d, h), other), false, `${d} ${h}, of ${other}`);
   }
-  // Who does not work on Saturdays, and who never set her hours: at no hour of the week, allowed or not.
-  for (const other of [allDay('sun', 'mon', 'tue', 'wed', 'thu', 'fri'), {}, null, { availability: {} }, { availability: {}, availabilitySet: true }]) {
-    for (const day of DAYS) for (const h of [9, 12, 17, 21]) for (const pushOffHours of [false, true]) {
-      assert.equal(ringsNow(other && { ...other, pushOffHours }, on(day, h), SAT), false, `${day} ${h} ${JSON.stringify(other)}`);
+  assert.equal(ringsNow(hers, on('fri', 15, 59), SUNDAY), true, 'until four it is a day as any other');
+  for (const [d, h] of [['fri', 17], ['sat', 12]]) assert.equal(ringsNow(allowed, on(d, h), SUNDAY), false, `the switch, ${d} ${h}`);
+  // Held in one constant, for it is the reading of his words that may change.
+  const js = readFileSync(new URL('../.tsbuild/cleanerTraits.mjs', import.meta.url), 'utf8');
+  const open = js.replace('const SATURDAY_OTHER_DAYS = false;', 'const SATURDAY_OTHER_DAYS = true;');
+  assert.notEqual(open, js);
+  const other = await import(`data:text/javascript;base64,${Buffer.from(open).toString('base64')}`);
+  for (const [d, h] of [['fri', 17], ['sat', 12]]) assert.equal(other.ringsNow(hers, on(d, h), SUNDAY), true, `${d} ${h}`);
+});
+
+test('a job on a Saturday rings only one who set Saturday, and her from the hour she begins', () => {
+  const SAT = dateOf('sat');
+  // Who did not: at no hour of the week, allowed or not.
+  for (const other of [sets(DAYS.slice(0, 6), 6, 23), {}, null, { availability: {} }, { availability: {}, availabilitySet: true }]) {
+    for (const d of DAYS) for (const h of [9, 12, 17, 21]) for (const pushOffHours of [false, true]) {
+      assert.equal(ringsNow(other && { ...other, pushOffHours }, on(d, h), SAT), false, `${d} ${h} ${JSON.stringify(other)}`);
     }
   }
-  // By her own hours, as on any day: not before her Saturday begins, nor on a Friday she is off.
-  const mornings = { availabilitySet: true, availability: { sat: { active: true, start: 9, end: 14 } } };
-  for (const [day, h, rung] of [['fri', 17, false], ['sat', 8, false], ['sat', 9, true], ['sat', 13, true], ['sat', 14, false]]) assert.equal(ringsNow(mornings, on(day, h), SAT), rung, `${day} ${h}`);
-  assert.equal(ringsNow({ ...mornings, pushOffHours: true }, on('fri', 17), SAT), true, 'allowed outside them');
+  // "She set Saturday from 09:00 → 09:00", and on a Friday she is off not at all.
+  const mornings = sets(['sat'], 9, 14);
+  for (const [d, h, m, rung] of [['fri', 10, 0, false], ['fri', 17, 0, false], ['sat', 8, 0, false], ['sat', 8, 59, false], ['sat', 9, 0, true], ['sat', 13, 59, true], ['sat', 14, 0, false]]) {
+    assert.equal(ringsNow(mornings, on(d, h, m), SAT), rung, `${d} ${h}:${m}`);
+  }
+  // "Ordered on Friday 21:00 for Saturday 11:00: she set Friday until 22:00 → at once."
+  const both = { availabilitySet: true, availability: { fri: { active: true, start: 9, end: 22 }, sat: { active: true, start: 9, end: 14 } } };
+  assert.deepEqual([21, 22].map((h) => ringsNow(both, on('fri', h), SAT)), [true, false]);
+  assert.equal(ringsNow({ availability: { fri: true, sat: true } }, on('fri', 10), SAT), true, 'the oldest way a day is stored');
 });
 
-// Not decided yet, so both answers are held: the code as it is, and as it would be with the one word changed.
-test('one who allowed alerts at any hour: in the quiet hours too as until now, or not, by SWITCH_BEATS_QUIET alone', async () => {
-  const js = readFileSync(new URL('../.tsbuild/cleanerTraits.mjs', import.meta.url), 'utf8');
-  const other = js.replace('const SWITCH_BEATS_QUIET = true;', 'const SWITCH_BEATS_QUIET = false;');
-  assert.notEqual(other, js, 'as today until he answers');
-  const no = await import(`data:text/javascript;base64,${Buffer.from(other).toString('base64')}`);
-  const her = { ...allDay('sat'), pushOffHours: true };
-  for (const [day, h, job, kept] of [
-    ['mon', 3, 1, false], ['mon', 21, 2, false], ['fri', 17, 0, false], ['sat', 12, 0, false],   // quiet hours
-    ['mon', 8, 1, true], ['mon', 19, 2, true], ['fri', 15, 0, true],                             // by day, on days she is off
-    ['fri', 17, 6, true], ['sat', 12, 6, true],                                                  // a Saturday's
+test('the switch "alerts outside my hours": by day at any hour, a weekday evening until 21:00, and Shabbat only for one who set Saturday', () => {
+  const off = sets([], 0, 0, { pushOffHours: true }), works = sets(['sat'], 9, 14, { pushOffHours: true });
+  for (const [d, h, m, without, withSaturday] of [
+    ['mon', 7, 59, false, false], ['mon', 8, 0, true, true], ['mon', 19, 59, true, true], ['mon', 20, 0, true, true], ['mon', 20, 59, true, true], ['mon', 21, 0, false, false], ['mon', 23, 0, false, false],
+    ['thu', 20, 30, true, true], ['fri', 7, 30, false, false], ['fri', 15, 59, true, true],
+    ['fri', 16, 0, false, true], ['fri', 20, 59, false, true], ['fri', 21, 0, false, false],
+    ['sat', 0, 30, false, false], ['sat', 7, 59, false, false], ['sat', 8, 0, false, true], ['sat', 20, 59, false, true], ['sat', 21, 0, false, false], ['sun', 7, 59, false, false],
   ]) {
-    assert.equal(ringsNow(her, on(day, h), job), true, `${day} ${h}: as today`);
-    assert.equal(no.ringsNow(her, on(day, h), job), kept, `${day} ${h}: kept quiet`);
+    assert.equal(ringsNow(off, on(d, h, m)), without, `${d} ${h}:${m}`);
+    assert.equal(ringsNow(works, on(d, h, m)), withSaturday, `${d} ${h}:${m}, who set Saturday`);
+    if (d === 'sat' || d === 'fri') assert.equal(ringsNow(works, on(d, h, m), dateOf('sat')), withSaturday, `${d} ${h}:${m}, of that Saturday`);
   }
 });
 

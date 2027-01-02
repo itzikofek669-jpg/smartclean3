@@ -5984,17 +5984,26 @@ const ADDED: Record<string, Record<string, string>> = {
     hi: 'सेवा प्रदाताओं के फ़ोन पर अलर्ट नहीं भेजा जा सका। अनुरोध उनके बोर्ड पर दिख रहा है।',
     uk: 'Не вдалося надіслати сповіщення на телефони виконавців. Запит видно в них на дошці.',
   },
-  // 20:00–08:00: an urgent request is posted and rings no phone until 08:00, and each provider's
-  // from her own first hour (lib/urgentRequest urgentRingsInMorning). Read before it is sent and
-  // after. One that starts before 09:00 rings nobody: urgentAlertQuietEarly.
-  urgentAlertQuietHours: {
-    he: 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה מופיעה בלוח גם בלילה, ומ-08:00 נשלחת התראה למי שפנוי ומתאים, בשעות העבודה שלו.',
-    en: 'No alerts are sent between 20:00 and 08:00. The request shows on the board at night too, and from 08:00 an alert goes to the service providers who are free and suitable, during their working hours.',
-    ru: 'С 20:00 до 08:00 уведомления не отправляются. Запрос виден на доске и ночью, а с 08:00 уведомление получают свободные исполнители, которым он подходит, — в свои рабочие часы.',
-    ar: 'بين الساعة 20:00 و08:00 لا تُرسل تنبيهات. يظهر الطلب في اللوحة ليلًا أيضًا، وابتداءً من الساعة 08:00 يُرسل تنبيه إلى مقدمي الخدمة المتاحين والمناسبين، خلال ساعات عملهم.',
-    fr: 'Entre 20h00 et 08h00, aucune alerte n’est envoyée. La demande est visible au tableau même la nuit et, à partir de 08h00, une alerte est envoyée aux prestataires disponibles à qui la demande convient, pendant leurs heures de travail.',
-    hi: 'रात 20:00 से सुबह 08:00 तक अलर्ट नहीं भेजे जाते। अनुरोध रात में भी बोर्ड पर दिखता है, और सुबह 08:00 बजे से खाली और उपयुक्त सेवा प्रदाताओं को उनके काम के घंटों में अलर्ट भेजा जाता है।',
-    uk: 'З 20:00 до 08:00 сповіщення не надсилаються. Запит видно на дошці й уночі, а з 08:00 сповіщення отримують вільні виконавці, яким він підходить, — у свій робочий час.',
+  // The quiet hours (Ofek, 2.1.2027; the Hebrew is his, word for word): under the day and hour
+  // of the three forms, once an urgent request is sent and nobody was rung, and on its card
+  // (lib/urgentNight quietNoteKey). …Order: to one provider. …Job: to whoever it suits.
+  quietNoteOrder: {
+    he: 'בין 20:00 ל-08:00, ומשישי ב-16:00 עד ראשון ב-08:00, לא נשלחות התראות. נותן השירות יראה את ההזמנה ברשימת ההזמנות שלו.',
+    en: 'Between 20:00 and 08:00, and from Friday at 16:00 until Sunday at 08:00, no alerts are sent. The service provider will see the booking in their list of bookings.',
+    ru: 'С 20:00 до 08:00, а также с 16:00 пятницы до 08:00 воскресенья уведомления не отправляются. Исполнитель увидит заказ в своём списке заказов.',
+    ar: 'بين الساعة 20:00 و08:00، ومن الجمعة الساعة 16:00 حتى الأحد الساعة 08:00، لا تُرسل تنبيهات. سيرى مقدم الخدمة الحجز في قائمة حجوزاته.',
+    fr: 'Entre 20h00 et 08h00, et du vendredi à 16h00 au dimanche à 08h00, aucune alerte n’est envoyée. Le prestataire verra la réservation dans sa liste de réservations.',
+    hi: 'रात 20:00 से सुबह 08:00 तक, और शुक्रवार 16:00 से रविवार सुबह 08:00 तक, अलर्ट नहीं भेजे जाते। सेवा प्रदाता बुकिंग को अपनी बुकिंग सूची में देखेंगे।',
+    uk: 'З 20:00 до 08:00, а також із 16:00 п’ятниці до 08:00 неділі сповіщення не надсилаються. Виконавець побачить замовлення у своєму списку замовлень.',
+  },
+  quietNoteJob: {
+    he: 'בין 20:00 ל-08:00, ומשישי ב-16:00 עד ראשון ב-08:00, לא נשלחות התראות. העבודה מופיעה אצל נותני השירות בלוח, באתר ובאפליקציה.',
+    en: 'Between 20:00 and 08:00, and from Friday at 16:00 until Sunday at 08:00, no alerts are sent. The job shows on the service providers’ board, on the website and in the app.',
+    ru: 'С 20:00 до 08:00, а также с 16:00 пятницы до 08:00 воскресенья уведомления не отправляются. Заказ виден исполнителям на доске, на сайте и в приложении.',
+    ar: 'بين الساعة 20:00 و08:00، ومن الجمعة الساعة 16:00 حتى الأحد الساعة 08:00، لا تُرسل تنبيهات. يظهر العمل لدى مقدمي الخدمة في اللوحة، على الموقع وفي التطبيق.',
+    fr: 'Entre 20h00 et 08h00, et du vendredi à 16h00 au dimanche à 08h00, aucune alerte n’est envoyée. La mission apparaît sur le tableau des prestataires, sur le site et dans l’application.',
+    hi: 'रात 20:00 से सुबह 08:00 तक, और शुक्रवार 16:00 से रविवार सुबह 08:00 तक, अलर्ट नहीं भेजे जाते। काम सेवा प्रदाताओं को बोर्ड पर, वेबसाइट और ऐप में दिखता है।',
+    uk: 'З 20:00 до 08:00, а також із 16:00 п’ятниці до 08:00 неділі сповіщення не надсилаються. Замовлення видно виконавцям на дошці, на сайті та в застосунку.',
   },
   // A provider in the middle of a job right now: the book button, instead of "unavailable".
   busyNowBtn: { he: 'תפוס כרגע', en: 'Busy right now', ru: 'Сейчас занят(а)', ar: 'مشغول الآن', fr: 'Occupé(e) en ce moment', hi: 'अभी व्यस्त', uk: 'Зараз зайнято' },
@@ -8725,8 +8734,8 @@ const JOB_NOBODY_TEXT: Record<string, string> = {
 for (const L of Object.keys(JOB_NOBODY_TEXT)) if ((translations as any)[L]) (translations as any)[L].jobNobodyTook = JOB_NOBODY_TEXT[L];
 
 // Ordering in fewer presses, and what a client is told on the way (30.12.2026): a visitor's
-// window and the page a confirmed email opens; a request sent at night, which rings from 08:00
-// when it starts at 09:00 or later (…Early: one that starts before, and rings nobody); what is
+// window and the page a confirmed email opens; the purple row at night, of a request that starts before
+// 09:00 (…Early); what is
 // usual to pay (lib/usualPrice writes the amounts in); a provider with no reviews; an empty list.
 const ORDER_EASY_TEXT: Record<string, Record<string, string>> = {
   he: {
@@ -8734,7 +8743,6 @@ const ORDER_EASY_TEXT: Record<string, Record<string, string>> = {
     emailConfirmedTitle: 'המייל אושר',
     emailConfirmedSub: 'אפשר לחזור לאפליקציה, או להיכנס כאן ולהמשיך',
     whenUrgentRowQuietEarly: 'בין {from} ל-{to} בלי התראות, הבקשה מופיעה בלוח',
-    urgentAlertQuietEarly: 'בין 20:00 ל-08:00 לא נשלחות התראות לנותני השירות. הבקשה מופיעה אצלם בלוח באתר ובאפליקציה.',
     usualPriceNear: 'באזור שלך מבקשים בדרך כלל ₪{lo}–₪{hi} לשעה',
     usualPriceNearOne: 'באזור שלך מבקשים בדרך כלל ₪{p} לשעה',
     usualPriceAll: 'נותני השירות כאן מבקשים בדרך כלל ₪{lo}–₪{hi} לשעה',
@@ -8749,7 +8757,6 @@ const ORDER_EASY_TEXT: Record<string, Record<string, string>> = {
     emailConfirmedTitle: 'Email confirmed',
     emailConfirmedSub: 'You can go back to the app, or sign in here and continue',
     whenUrgentRowQuietEarly: 'No alerts between {from} and {to}; the request shows on the board',
-    urgentAlertQuietEarly: 'Between 20:00 and 08:00 no alerts are sent to service providers. The request appears on their board, on the website and in the app.',
     usualPriceNear: 'Providers in your area usually ask ₪{lo}–₪{hi} an hour',
     usualPriceNearOne: 'Providers in your area usually ask ₪{p} an hour',
     usualPriceAll: 'Providers here usually ask ₪{lo}–₪{hi} an hour',
@@ -8764,7 +8771,6 @@ const ORDER_EASY_TEXT: Record<string, Record<string, string>> = {
     emailConfirmedTitle: 'Почта подтверждена',
     emailConfirmedSub: 'Можно вернуться в приложение или войти здесь и продолжить',
     whenUrgentRowQuietEarly: 'С {from} до {to} без уведомлений, запрос виден на доске',
-    urgentAlertQuietEarly: 'С 20:00 до 08:00 уведомления исполнителям не отправляются. Запрос виден у них на доске на сайте и в приложении.',
     usualPriceNear: 'В вашем районе обычно просят ₪{lo}–₪{hi} в час',
     usualPriceNearOne: 'В вашем районе обычно просят ₪{p} в час',
     usualPriceAll: 'Исполнители здесь обычно просят ₪{lo}–₪{hi} в час',
@@ -8779,7 +8785,6 @@ const ORDER_EASY_TEXT: Record<string, Record<string, string>> = {
     emailConfirmedTitle: 'تم تأكيد البريد الإلكتروني',
     emailConfirmedSub: 'يمكنك العودة إلى التطبيق، أو تسجيل الدخول هنا والمتابعة',
     whenUrgentRowQuietEarly: 'لا إشعارات بين {from} و{to}، ويظهر الطلب في اللوحة',
-    urgentAlertQuietEarly: 'بين الساعة 20:00 و08:00 لا تُرسل تنبيهات إلى مقدمي الخدمة. الطلب يظهر في لوحتهم على الموقع وفي التطبيق.',
     usualPriceNear: 'في منطقتك يطلبون عادةً ₪{lo}–₪{hi} للساعة',
     usualPriceNearOne: 'في منطقتك يطلبون عادةً ₪{p} للساعة',
     usualPriceAll: 'مقدمو الخدمة هنا يطلبون عادةً ₪{lo}–₪{hi} للساعة',
@@ -8794,7 +8799,6 @@ const ORDER_EASY_TEXT: Record<string, Record<string, string>> = {
     emailConfirmedTitle: 'E-mail confirmé',
     emailConfirmedSub: 'Vous pouvez revenir à l’application, ou vous connecter ici et continuer',
     whenUrgentRowQuietEarly: 'Pas d’alertes entre {from} et {to}, la demande s’affiche au tableau',
-    urgentAlertQuietEarly: 'Entre 20h00 et 08h00, aucune alerte n’est envoyée aux prestataires. La demande apparaît sur leur tableau, sur le site et dans l’application.',
     usualPriceNear: 'Dans votre secteur, on demande en général ₪{lo}–₪{hi} de l’heure',
     usualPriceNearOne: 'Dans votre secteur, on demande en général ₪{p} de l’heure',
     usualPriceAll: 'Les prestataires ici demandent en général ₪{lo}–₪{hi} de l’heure',
@@ -8809,7 +8813,6 @@ const ORDER_EASY_TEXT: Record<string, Record<string, string>> = {
     emailConfirmedTitle: 'ईमेल की पुष्टि हो गई',
     emailConfirmedSub: 'आप ऐप पर लौट सकते हैं, या यहाँ लॉगिन करके आगे बढ़ सकते हैं',
     whenUrgentRowQuietEarly: '{from} से {to} तक सूचना नहीं जाती, अनुरोध बोर्ड पर दिखता है',
-    urgentAlertQuietEarly: 'रात 20:00 से सुबह 08:00 तक सेवा प्रदाताओं को अलर्ट नहीं भेजे जाते। अनुरोध वेबसाइट और ऐप में उनके बोर्ड पर दिखता है।',
     usualPriceNear: 'आपके इलाके में आम दर ₪{lo}–₪{hi} प्रति घंटा है',
     usualPriceNearOne: 'आपके इलाके में आम दर ₪{p} प्रति घंटा है',
     usualPriceAll: 'यहाँ के सेवा प्रदाता आम तौर पर ₪{lo}–₪{hi} प्रति घंटा लेते हैं',
@@ -8824,7 +8827,6 @@ const ORDER_EASY_TEXT: Record<string, Record<string, string>> = {
     emailConfirmedTitle: 'Пошту підтверджено',
     emailConfirmedSub: 'Можна повернутися в застосунок або увійти тут і продовжити',
     whenUrgentRowQuietEarly: 'З {from} до {to} без сповіщень, запит видно на дошці',
-    urgentAlertQuietEarly: 'З 20:00 до 08:00 сповіщення виконавцям не надсилаються. Запит видно в них на дошці на сайті та в застосунку.',
     usualPriceNear: 'У вашому районі зазвичай просять ₪{lo}–₪{hi} за годину',
     usualPriceNearOne: 'У вашому районі зазвичай просять ₪{p} за годину',
     usualPriceAll: 'Виконавці тут зазвичай просять ₪{lo}–₪{hi} за годину',

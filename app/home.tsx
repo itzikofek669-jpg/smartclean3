@@ -147,7 +147,7 @@ import {
 import { phonePlace } from '../lib/phonePlace';
 import { busyUntilNow, compareCleaners, compareJobs, fixPlace, holdOff, holdReach, isAvailableNow, PLACE_WAIT_MS, rotationRank } from '../lib/displayOrder';
 import { useEntry } from '../lib/useEntry';
-import { isUrgentRequestLive, releasedByMe, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, hourOfTime, urgentEditContext, urgentPushPlan, urgentAlertedAfter, urgentAlertOutcome, urgentPushQuiet, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, israelNow, urgentExpiresAt, expiryOf, slotOf, urgentBackOut } from '../lib/urgentRequest';
+import { isUrgentRequestLive, releasedByMe, URGENT_FIRST_START_HOUR, URGENT_LAST_START_HOUR, urgentStartAllowed, urgentTodayClosed, urgentFirstSlot, hourOfTime, urgentEditContext, urgentPushPlan, urgentAlertedAfter, urgentAlertOutcome, URGENT_PUSH_FIRST_HOUR, URGENT_PUSH_LAST_HOUR, israelNow, urgentExpiresAt, expiryOf, slotOf, urgentBackOut } from '../lib/urgentRequest';
 import { canRateNow, startsLater, startDateOf, clashesWith } from '../lib/bookingSlot';
 import { clashText, clashingRequests, clientHeldAround, HoursHeldError, OffElsewhereError, postComesOff, postOnly, PostStaysError, postSwapText, sendInPlaceOf, urgentOnly, type HeldRequest } from '../lib/clientClash';
 import { busyFieldsOf, occupiesCleanerTime, pendingSlotMissed, pendingSlotExpired, expiryUpdate, rejectionUpdate, isBoardJobOfferable, busySlotOf, heldRequests, declinedByCleaner } from '../lib/bookingActions';
@@ -175,7 +175,8 @@ import { listAnswer } from '../lib/listAnswer';
 import { onUrgentNews, takeUrgentNews } from '../lib/urgentNews';
 import { onJobAsk, takeJobAsk } from '../lib/jobNewsAsk';
 import { jobAgainForm, jobNewsOf, jobNotes, jobNotesSaved, jobStanding, type JobNews } from '../lib/jobNews';
-import { nightFormKey, nightRowKey, nightSentKey, nightWaitKey, type NightSlot } from '../lib/urgentNight';
+import { nightRowKey, quietNoteKey, quietWaitKey } from '../lib/urgentNight';
+import { QuietNote } from '../lib/QuietNote';
 import { homeAsk } from '../lib/homePlace';
 import { noRoleState, ROLE_WAIT_MS } from '../lib/noRole';
 import { handedBack, heldGone, heldJobs, isBackOnBoard, type HeldJob } from '../lib/heldReleased';
@@ -2560,6 +2561,8 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
             </View>
           </View>
 
+          <QuietNote day={dayMissing ? '' : dateStr} />
+
           {/* המודעות שהלקוח כבר פרסם ועוד לא נלקחו — עם ✏️ לכל אחת. בלי זה
               כפתור העריכה היה רק בכרטיס ההזמנה בפרופיל, ומי שחזר לכאן כדי
               לתקן מודעה מצא טופס ריק. שורה אחת שנפתחת, כדי לא לדחוף את הטופס. */}
@@ -4257,6 +4260,7 @@ function BookingModal({ cleaner: listed, visible, onClose, onBookingCreated, pre
                 <TimeWheelPicker compact accent={C.blue} value={startHour} onChange={by((h: number) => { setStartHour(h); setSaidHour(h); })} minHour={clockMin} maxHour={clockMax} />
               </View>
             </View>
+            <QuietNote day={pickedDay} her={cleaner} />
             <CalendarPicker
               visible={showDatePicker}
               value={bookingDate}
@@ -5387,6 +5391,8 @@ function toCleaner(d: { id: string; data(): any }) {
     availability:     data.availability      || {},
     // She set her days herself: a week with none on means not bookable.
     availabilitySet:  data.availabilitySet === true,
+    // …and lets alerts through outside them: whether an order rings her now (lib/urgentNight).
+    pushOffHours:     data.pushOffHours === true,
     // The rest of what the service-details card reads. These were simply
     // missing from this mapping, so the mobility, range and languages
     // rows had nothing to render and silently dropped out -- while the
@@ -6469,7 +6475,6 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   useEffect(() => {
     if (urgentOpen && urgentHour < urgentMinHour) setUrgentHour(urgentMinHour);
   }, [urgentOpen, urgentDate]);
-  const urgentNight = nightFormKey({ dateStr: urgentDay > ymdOf(israelNow()) ? urgentDay : ymdOf(israelNow()), startTime: hhOf(urgentHour) }, israelNow(new Date(nowMs)), urgentEditing && !!urgentEdit.current?.rung);
   // The kinds he sent last, a regular cleaning on a first order (lib/orderMemory, 30.12.2026).
   // Of the kinds, the address and the price, as of the rooms below, only what was said in this
   // form is kept: undefined is nothing yet, and what is remembered stands, however late it comes.
@@ -6570,22 +6575,21 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // מוצג בכרטיס ההמתנה — קודם המסך אמר "נשלחה" ולא אמר דבר על ההתראה, וכשאף
   // טלפון לא צלצל (כי אף אחד לא עובד בשעה הזאת, למשל) זה נראה כמו תקלה.
   const [urgentAlertInfo, setUrgentAlertInfo] = useState<{ id: string; asked: number; sent: number | null; skipped: number; before: number; quiet?: boolean } | null>(null);
-  const urgentAlertText = (outcome: NonNullable<ReturnType<typeof urgentAlertOutcome>>, sent: number | null, slot: NightSlot) => {
+  const urgentAlertText = (outcome: NonNullable<ReturnType<typeof urgentAlertOutcome>>, sent: number | null) => {
     const tt = t as any;
     return outcome === 'sent' ? String(tt.urgentAlertSent ?? 'התראה נשלחה לנותני שירות: {n}').replace('{n}', String(sent ?? 0))
       : outcome === 'edited' ? (tt.urgentAlertEdited ?? 'הבקשה עודכנה. מי שכבר קיבל התראה רואה את השינוי, בלי התראה נוספת.')
       : outcome === 'off-hours' ? (tt.urgentAlertOffHours ?? 'לא נשלחה התראה לטלפון, כי נותני השירות באזור תפוסים, מבקשים מחיר גבוה יותר, לא עובדים בשעה שביקשת או כרגע, או לא מציעים את סוג הניקיון שביקשת. הבקשה מופיעה בלוח.')
       : outcome === 'no-device' ? (tt.urgentAlertNoDevice ?? 'לנותני השירות שנמצאו אין התראות פעילות בטלפון. הבקשה מופיעה אצלם בלוח.')
-      // By the hour asked for: at 08:00, or not at all (lib/urgentNight).
-      : outcome === 'quiet-hours' ? (tt[nightSentKey(slot)] ?? 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה מופיעה בלוח גם בלילה, ומ-08:00 נשלחת התראה למי שפנוי ומתאים, בשעות העבודה שלו.')
+      : outcome === 'quiet-hours' ? trNow('quietNoteJob')
       : (tt.urgentAlertFailed ?? 'לא הצלחנו לשלוח התראה לטלפונים של נותני השירות. הבקשה מופיעה אצלם בלוח.');
   };
   // The card with this line sits inside the sheet that sending closes, so when
   // no phone was rung the client is told outright — a moment later, once the
   // sheet has gone.
-  const announceUrgentAlert = (outcome: ReturnType<typeof urgentAlertOutcome>, slot: NightSlot) => {
+  const announceUrgentAlert = (outcome: ReturnType<typeof urgentAlertOutcome>) => {
     if (outcome !== 'off-hours' && outcome !== 'failed' && outcome !== 'no-device' && outcome !== 'quiet-hours') return;
-    setTimeout(() => Alert.alert('', urgentAlertText(outcome, 0, slot)), 600);
+    setTimeout(() => Alert.alert('', urgentAlertText(outcome, 0)), 600);
   };
   const urgentSheetOpen = useRef(false);
   useEffect(() => {
@@ -7198,9 +7202,10 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
 
         // בעריכה: רק מי שעוד לא קיבל התראה על הבקשה הזאת (lib/urgentRequest).
         const plan = urgentPushPlan(ring, editCtx, 500);
-        // בין 20:00 ל-08:00 לא מצלצלים לאף אחד (lib/urgentRequest urgentPushQuiet):
-        // הבקשה כבר בלוח של כל המנקים, וזה הכל. השרת מחזיק באותו קו לפי שעון ישראל.
-        const quiet = urgentPushQuiet(israelNow());
+        // בשעות השקטות מצלצל רק מי שהגדיר/ה שעות כאלה (lib/cleanerTraits ringsNow, בתוך
+        // urgentReach). כשאין למי — הבקשה בלוח, וזה מה שנאמר (lib/urgentNight, 2.1.2027).
+        const hush = quietNoteKey(slot, nowIL) !== null;
+        const quiet = hush && plan.push.length === 0;
         const reqDoc = doc(db,'urgentRequests', id);
         // מי שכבר קיבל התראה בגרסאות הקודמות נרשם מיד; מי שמקבל עכשיו — רק
         // אחרי שהשרת אישר שצלצל למישהו. פוש שנכשל לא "התריע" לאף אחד, ועריכה
@@ -7212,16 +7217,17 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         } catch (err) { logError('home:urgentNotified', err); }
         const alertedBefore = still;
         setUrgentAlertInfo({ id, asked: plan.push.length, sent: null, skipped: 0, before: alertedBefore, quiet });
-        if (notified.length > 0) announceUrgentAlert(urgentAlertOutcome(plan.push.length, null, alertedBefore, 0, quiet), slot);
+        if (notified.length > 0) announceUrgentAlert(urgentAlertOutcome(plan.push.length, null, alertedBefore, 0, quiet));
         // הפוש עצמו — דרך שרת ההתראות, רק למי שעובד/ת ביום ובשעות האלה.
-        // השרת קורא את הבקשה, בודק שהיא פתוחה ובחלון 07–22, ושהנמענים מנקים —
-        // ובין 20:00 ל-08:00 (שעון ישראל) לא שולח, ועונה quiet.
+        // השרת קורא את הבקשה, בודק שהיא פתוחה ובחלון 07–22, ושהנמענים מנקים,
+        // ומחזיק באותן שעות לפי שעון ישראל: כשלא צלצל לאיש בגללן הוא עונה quiet.
         // הוא מקבל עד 500 נמענים בבקשה (MAX_URGENT_RECIPIENTS ב-worker/notify.js).
         // לא ממתינים לו: הלקוח לא מחכה שטלפונים יצלצלו.
-        if (plan.push.length && !quiet) {
+        if (plan.push.length) {
           void notify({ event: 'urgent', requestId: id, recipients: plan.push })
             .then(r => {
-              const q = !!r.quiet;   // the server's clock had already passed 20:00
+              // By the server's clock it is the quiet hours, or whoever was asked for is off by now.
+              const q = !!r.quiet || (!!r.offHours && hush);
               // The server left everyone out as off duty right now: no phone to ring.
               const asked = r.offHours ? 0 : r.asked ?? plan.push.length;
               // The nearest are all at work, and the others are asked within a quarter of an hour
@@ -7229,7 +7235,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               const asking = r.note === 'asking';
               const sent = asking ? null : r.sent;
               setUrgentAlertInfo(cur => (cur && cur.id === id ? { ...cur, asked, sent, skipped: r.skipped, quiet: q } : cur));
-              announceUrgentAlert(urgentAlertOutcome(asked, sent, alertedBefore, r.skipped, q), slot);
+              announceUrgentAlert(urgentAlertOutcome(asked, sent, alertedBefore, r.skipped, q));
               return !asking && r.sent > 0 ? updateDoc(reqDoc, { pushedCleaners: urgentAlertedAfter(plan, editCtx, r.sent, r.reached) }) : undefined;
             })
             .catch(err => logError('home:urgentPushed', err));
@@ -7248,7 +7254,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         // The request is out, but who to ring was never worked out: say that
         // no alert went, instead of a waiting card that implies one did.
         setUrgentAlertInfo(cur => (cur && cur.id === id ? cur : { id, asked: 1, sent: 0, skipped: 0, before: 0 }));
-        announceUrgentAlert('failed', r);
+        announceUrgentAlert('failed');
       }
 
       setUrgentEditing(false);
@@ -7513,10 +7519,9 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // back there whole, so there is nothing to post a visit at a time (24.12.2026).
   const seriesBack = Array.isArray(cancelledPopup?.seriesGroup) && cancelledPopup.seriesGroup.some((v: any) => !!boardBack[v.id]);
   const cancelledUrgentOut = cancelledBack && !!cancelledReqId && cancelledOut === true;
-  // At night nobody is rung about it before the morning, and the server's alert says so
-  // (worker/notify.js urgentAgain, 31.12.2026): here too, as in the form.
+  // In the quiet hours the note of the form is said of it too (lib/urgentNight).
   const cancelledNight = cancelledUrgentOut
-    ? nightFormKey({ dateStr: String(cancelledPopup.bookingDate ?? ''), startTime: cancelledPopup.startTime }, israelNow(new Date(nowMs))) : null;
+    ? quietNoteKey({ dateStr: String(cancelledPopup.bookingDate ?? ''), startTime: cancelledPopup.startTime }, israelNow(new Date(nowMs))) : null;
   const canCancelPosting = cancelledBack && (!!cancelledBackEntry?.open || cancelledUrgentOut);
   // The management called it off, not the provider (24.12.2026): said so.
   const cancelledByAdmin = cancelledPopup?.cancelledBy === 'admin'
@@ -9184,13 +9189,11 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         // בקשה שהלקוח ערך היא אותה בקשה עם פרטים אחרים: מי שכבר קיבל/ה עליה
         // התראה רואה את השינוי בלוח, בלי חלון מסך-מלא נוסף.
         if (uid && Array.isArray(r.alertedBefore) && r.alertedBefore.includes(uid)) return false;
-        // 20:00–08:00: no push, and so no full-screen window either — the request
-        // is on her board, where she sees it (lib/urgentRequest urgentPushQuiet).
-        if (urgentPushQuiet(israelNow())) return false;
         const start = hourOfTime(r.startTime);
         if (Number.isFinite(start) && !urgentStartAllowed(start)) return false;
         // Range, price, the kinds of cleaning she offers, hours, and the hours she is at
-        // work or blocked in her diary — the push's own test (lib/urgentReach).
+        // work or blocked in her diary — the push's own test (lib/urgentReach). At night and
+        // on Shabbat too: no push, and so no window either, but in hours she set herself.
         const at = getJobCoords(r);
         const km = at && me.coords ? getDistanceKm(me.coords.lat, me.coords.lng, at.lat, at.lng) : null;
         return urgentReach(me, km, { dateStr: String(r.dateStr ?? ''), startTime: String(r.startTime ?? ''), hours: Number(r.hours) || 2, maxPrice: Number(r.maxPrice || 0), services: r.serviceType }, israelNow()) === 'ring';
@@ -11425,15 +11428,16 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                   // Also when nothing is held of the sending: the app was closed since, or it suited nobody.
                   const info = rang > (said?.sent ?? 0) ? { before: 0, skipped: 0, ...said, sent: rang, asked: Math.max(said?.asked ?? 0, rang), quiet: false } : said;
                   const outcome = info ? urgentAlertOutcome(info.asked, info.sent, info.before, info.skipped, info.quiet) : null;
-                  // Sent at night: by the request itself, so it is said after the app was
-                  // closed too, and "at 08:00" not after 08:00 (lib/urgentNight).
-                  if (!info || !outcome || outcome === 'quiet-hours') {
+                  // The server is still at it, or others are to be asked: nothing is known yet.
+                  if (info && !outcome) return null;
+                  // Sent in the quiet hours: by the request itself, so it is said after the app
+                  // was closed too, and not once they are over (lib/urgentNight).
+                  if (!info || outcome === 'quiet-hours') {
                     const slot = urgentWaitSlot?.id === urgentRequestId ? urgentWaitSlot : null;
-                    const night = urgentStill || !slot ? null
-                      : nightWaitKey(slot) ?? (outcome && urgentPushQuiet(israelNow()) ? nightSentKey(slot) : null);
+                    const night = urgentStill || !slot ? null : quietWaitKey(slot, new Date(nowMs)) ?? (outcome ? quietNoteKey(slot, israelNow(new Date(nowMs))) : null);
                     return night && <T style={{ fontSize: 13, fontWeight: '700', lineHeight: 19, textAlign: 'center', color: '#3730A3' }}>{trNow(night)}</T>;
                   }
-                  const text = urgentAlertText(outcome, info.sent, {});
+                  const text = urgentAlertText(outcome!, info.sent);
                   const good = outcome === 'sent' || outcome === 'edited';
                   return (
                     <T style={{ fontSize: 13, fontWeight: '700', lineHeight: 19, textAlign: 'center', color: good ? '#065F46' : '#B45309' }}>{text}</T>
@@ -11554,17 +11558,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                     <HoursWheelPicker compact value={urgentHours} onChange={urgentBy(setUrgentHours)} values={[1,2,3,4,5,6,7,8,9,10,11,12]} />
                   </View>
                 </View>
-                {/* 20:00–08:00: the request goes on the boards, and no phone rings for it
-                    before 08:00; whether one does then goes by the hour chosen (lib/urgentNight).
-                    Under that hour and scrolling with the form: in the foot, at large text, it
-                    left a sixth of the screen for the form (31.12.2026). */}
-                {!!urgentNight && (
-                  <View style={{ backgroundColor: '#EEF2FF', borderWidth: 1, borderColor: '#C7D2FE', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 }}>
-                    <T style={{ fontSize: 13, color: '#3730A3', lineHeight: 20 * textScale }}>
-                      {(t as any)[urgentNight] ?? 'בין 20:00 ל-08:00 לא שולחים התראות. הבקשה מופיעה בלוח גם בלילה, ומ-08:00 נשלחת התראה למי שפנוי ומתאים, בשעות העבודה שלו.'}
-                    </T>
-                  </View>
-                )}
+                {/* Not over the correction of one that somebody was rung for already. */}
+                {!(urgentEditing && urgentEdit.current?.rung) && <QuietNote day={urgentDay > ymdOf(israelNow()) ? urgentDay : ymdOf(israelNow())} />}
 
                 {/* המחיר לשעה שהלקוח ישלם — שולח רק למנקים בטווח */}
                 <View style={{ gap: 6 }}>

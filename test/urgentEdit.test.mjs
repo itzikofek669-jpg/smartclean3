@@ -108,7 +108,7 @@ function ownSaveLib(looks) {
 }
 
 /** The client's home, as far as the urgent request goes, with `docs` on the server; or `on` the server of another phone of his. */
-async function screen(docs, { looks = '[]', on, last = { ...LAST }, answer = null, reach = 'ring' } = {}) {
+async function screen(docs, { looks = '[]', on, last = { ...LAST }, answer = null, reach = 'ring', night = false } = {}) {
   const S = on ?? server({ 'users/c': { name: 'אבי' }, 'users/p1': { role: 'cleaner' }, 'users/p2': { role: 'cleaner' }, 'users/p3': { role: 'cleaner' }, ...docs });
   const R = miniReact();
   // `asks`: "leave without saving?", as many times as it was asked; he leaves, unless `stays` (lib/leaveAsk).
@@ -129,12 +129,12 @@ async function screen(docs, { looks = '[]', on, last = { ...LAST }, answer = nul
         window: urgentOpen ? (${cut(home, '<AppWindow visible={urgentOpen} onRequestClose={askCloseUrgent} color={C.bluePale}>', '\n      </AppWindow>', 'the window')}) : null };
     }
     return Home;`;
-  const tags = ['AppWindow', 'View', 'HeaderButton', 'T', 'WindowKeys', 'ScrollView', 'TouchableOpacity', 'RoomsRow', 'TimeWheelPicker', 'HoursWheelPicker', 'AddressAutocomplete', 'JobPhotosField', 'JobPhotosNote', 'TextInput', 'ActivityIndicator'];
+  const tags = ['QuietNote', 'AppWindow', 'View', 'HeaderButton', 'T', 'WindowKeys', 'ScrollView', 'TouchableOpacity', 'RoomsRow', 'TimeWheelPicker', 'HoursWheelPicker', 'AddressAutocomplete', 'JobPhotosField', 'JobPhotosNote', 'TextInput', 'ActivityIndicator'];
   const env = {
     h, ...Object.fromEntries(tags.map((x) => [x, x])), ...R.hooks, useFieldOnTop: keys.useFieldOnTop, ...loadLib('lib/leaveAsk.ts', { react: R.hooks, './trNow': { trNow: (k) => he[k] }, 'react-native': { Alert: { alert: (title, _m, buttons) => {
       assert.equal(title, he.leaveAsk); log.asks += 1; buttons.find((b) => b.text === (log.stays ? he.stayBtn : he.leaveBtn)).onPress?.();
     } } } }), useFocusEffect: (cb) => R.hooks.useEffect(cb, [cb]), React: { useMemo: (f) => f() },
-    ...S.api, ...await clashLib(S.api, (w) => log.errors.push(w)), ...urgentRequest, ...rooms, urgentPushQuiet: () => false, nightFormKey: (_slot, _now, rung) => { log.wasRung = rung; return null; }, nightWaitKey: () => null, nightSentKey: () => 'urgentAlertQuietHours', hhOf: String, ...ownSaveLib(looks), withSlowNotice, within, SAVE_WAIT_MS: WAIT, notSavedText: statusChange.notSavedText,
+    ...S.api, ...await clashLib(S.api, (w) => log.errors.push(w)), ...urgentRequest, ...rooms, quietNoteKey: () => (night ? 'quietNoteJob' : null), quietWaitKey: () => (night ? 'quietNoteJob' : null), hhOf: String, ...ownSaveLib(looks), withSlowNotice, within, SAVE_WAIT_MS: WAIT, notSavedText: statusChange.notSavedText,
     db: {}, auth: { currentUser: { uid: 'c' } }, urgentDetailsRef: (id) => S.api.doc({}, 'urgentRequests', id, 'private', 'details'),
     daysAround, jobTotal, firstNameOf, ymdOf: ymd, cityFromAddress, CITY_COORDS, countWords, limitWords, stripEmoji,
     logError: (w) => log.errors.push(w), t: { ...he, types: {} }, trNow: (k) => he[k], trLang: () => 'he', Alert: { alert: (_t, m) => log.said.push(m) },
@@ -230,14 +230,15 @@ test('✏️ reads the request into the form, and writes nothing', async () => {
   const rig = await editing();
   assert.deepEqual(rig.form, [10, 3, '3', ADDRESS, 1, 'יש חתול']);
   assert.deepEqual([rig.S.wrote, rig.boards, rig.log.said, rig.log.errors], [[], ['r 10:00'], [], []]);
-  // Somebody was rung for it, and is not rung again: at night the form promises no alert (lib/urgentNight).
-  assert.equal(rig.log.wasRung, true);
-  await rig.press(CLOSE);
-  assert.equal(rig.log.wasRung, false, 'a new request is another matter');
+  // Somebody was rung for it, and is not rung again: the note of the quiet hours has no place here (lib/QuietNote).
+  const note = (it) => it.all().filter((e) => e.type === 'QuietNote').map((e) => e.props);
+  assert.deepEqual(note(rig), []);
+  await rig.press(CLOSE); await rig.open(); await rig.press(`+ ${he.urgentAnother}`);
+  assert.deepEqual(note(rig).map((x) => Object.keys(x).filter((k) => x[k] !== undefined)), [['day']], 'a new request is another matter, and of no one provider');
   rig.leave();
-  for (const [more, was] of [[{ pushedCleaners: [] }, false], [{ pushedCleaners: [], alertedBefore: ['p1'] }, true]]) {
+  for (const [more, was] of [[{ pushedCleaners: [] }, 1], [{ pushedCleaners: [], alertedBefore: ['p1'] }, 0]]) {
     const other = await editing(more);
-    assert.equal(other.log.wasRung, was, JSON.stringify(more));
+    assert.equal(note(other).length, was, JSON.stringify(more));
     other.leave();
   }
 });
@@ -295,7 +296,7 @@ test('closing the form in any way: the main screen, no message, and the request 
 });
 
 test('the nearest are all at work and the others are asked soon: nothing is said, and nobody is counted as rung', async () => {
-  const ALERTS = [he.urgentAlertOffHours, he.urgentAlertNoDevice, he.urgentAlertFailed, he.urgentAlertQuietHours];
+  const ALERTS = [he.urgentAlertOffHours, he.urgentAlertNoDevice, he.urgentAlertFailed, he.quietNoteJob];
   // [the server's answer, whether he hears of it, whom the request names as rung]
   for (const [what, answer, heard, rung] of [
     ['asking', { sent: 2, asked: 2, skipped: 0, reached: [], note: 'asking' }, false, undefined],
@@ -315,6 +316,32 @@ test('the nearest are all at work and the others are asked soon: nothing is said
     await rig.open();
     const card = rig.all().filter((e) => e.type === 'T').map((e) => String([e.props.children].flat().join('')));
     assert.equal(card.includes(he.urgentAlertSent.replace('{n}', '2')), what === 'rung', `${what}: ${card.join(' | ')}`);
+    rig.leave();
+  }
+});
+
+// Ofek, 2.1.2027: a provider who set that she works until 22:00 or 23:00 is rung at night too. Until then nobody was
+// asked for, and he was told that no alerts go out whatever became of it.
+test('at night: whoever set such hours is rung, and he is told what became of it; with none of them, the note', async () => {
+  const none = { sent: 0, asked: 0, skipped: 0, reached: [] };
+  for (const [what, reach, answer, asked, told, card] of [
+    ['she set hours until 22:00', 'ring', null, 1, null, he.urgentAlertSent.replace('{n}', '3')],
+    ['nobody set such hours', 'board', null, 0, he.quietNoteJob, he.quietNoteJob],
+    ['her hours ended while it was sent', 'ring', { ...none, note: 'off_hours', offHours: true }, 1, he.quietNoteJob, he.quietNoteJob],
+    ['a server that rings nobody at night', 'ring', { ...none, note: 'quiet-hours', quiet: true }, 1, he.quietNoteJob, he.quietNoteJob],
+    ['her alerts are off', 'ring', { ...none, asked: 3, skipped: 3 }, 1, he.urgentAlertNoDevice, he.urgentAlertNoDevice],
+    ['the server was not reached', 'ring', { ...none, asked: 3 }, 1, he.urgentAlertFailed, he.urgentAlertFailed],
+    ['the others are asked within a quarter of an hour', 'ring', { ...none, sent: 2, asked: 2, note: 'asking' }, 1, null, null],
+  ]) {
+    const rig = await editing({ pushedCleaners: [] }, { night: true, reach, answer });
+    await rig.hour(12);
+    await rig.press(SEND);
+    await rig.later(700);
+    const ALL = [he.urgentAlertOffHours, he.urgentAlertNoDevice, he.urgentAlertFailed, he.quietNoteJob];
+    assert.deepEqual([rig.log.rung.length, rig.log.said.filter((x) => ALL.includes(x)), rig.log.errors], [asked, told ? [told] : [], []], what);
+    await rig.open();
+    const seen = rig.all().filter((e) => e.type === 'T').map((e) => String([e.props.children].flat().join('')));
+    assert.deepEqual(seen.filter((x) => [...ALL, he.urgentAlertSent.replace('{n}', '3')].includes(x)), card ? [card] : [], what);
     rig.leave();
   }
 });

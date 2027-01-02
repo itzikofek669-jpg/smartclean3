@@ -40,8 +40,9 @@ test('the texts are there in all seven languages, with what they name', () => {
 // ── Its own urgent request is the only thing in the way ─────────────────────
 
 const day = '2027-01-05';
-const later_ = new Date(Date.now() + 86400000).toISOString();
-const openReq = (more = {}) => ({ clientUid: 'c', status: 'open', dateStr: day, startTime: '10:00', hours: 2, expiresAt: later_, createdAt: new Date().toISOString(), ...more });
+/** Whatever day the tests run on, it is the day before: what holds his hours is asked by the clock itself (lib/clientClash). */
+const dayBefore = (ctx) => ctx.mock.timers.enable({ apis: ['Date'], now: new Date(2027, 0, 4, 12, 0) });
+const openReq = (more = {}) => ({ clientUid: 'c', status: 'open', dateStr: day, startTime: '10:00', hours: 2, expiresAt: new Date(Date.now() + 86400000).toISOString(), createdAt: new Date().toISOString(), ...more });
 
 async function clash({ bookings = [], urgent = [], press = 1, stands = 0 } = {}) {
   const log = { asked: [], said: [] };
@@ -63,7 +64,8 @@ async function clash({ bookings = [], urgent = [], press = 1, stands = 0 } = {})
   return { insteadOf: got?.insteadOf ?? null, locked: env.bookingLock.current, ...log, ...(got?.insteadOfPost && { post: got.insteadOfPost }) };
 }
 
-test('only his own urgent request is in the way: asked, and it makes way for the booking', async () => {
+test('only his own urgent request is in the way: asked, and it makes way for the booking', async (ctx) => {
+  dayBefore(ctx);
   const one = { id: 'u1', ...openReq() };
   const yes = await clash({ urgent: [one] });
   assert.deepEqual(yes, { insteadOf: ['u1'], locked: true, asked: ['הבקשה הדחופה תבוטל והניקיון יוזמן אצל שרה.'], said: [] });
@@ -85,7 +87,8 @@ test('only his own urgent request is in the way: asked, and it makes way for the
 
 // 31.12.2026: the server told him to take the job off the board and choose a provider from the
 // list, and the form refused him there because of that very job. The website: test/providerSide.
-test('only his own job on the board is in the way: the way out is offered, by its name', async () => {
+test('only his own job on the board is in the way: the way out is offered, by its name', async (ctx) => {
+  dayBefore(ctx);
   const post = { id: 'p1', clientUid: 'c', bookingDate: day, startTime: '11:00', hours: 2, status: 'pending', open: true, cleanerId: '' };
   const said = 'יש לך מודעה בלוח לשעות האלה: \u20665/1\u2069 \u206611:00\u2060–\u206013:00\u2069. אפשר לבטל אותה ולהזמין את שרה, לערוך אותה או לבחור שעה אחרת.';
   assert.deepEqual(await clash({ bookings: [post] }), { insteadOf: [], locked: true, asked: [said], said: [], post: 'p1' });
@@ -101,7 +104,8 @@ test('only his own job on the board is in the way: the way out is offered, by it
 });
 
 // 31.12.2026: a "yes" after the hour had come called the job off, and booked an hour that was gone.
-test('the hour came while the question stood open: said, and nothing is called off or booked', async () => {
+test('the hour came while the question stood open: said, and nothing is called off or booked', async (ctx) => {
+  dayBefore(ctx);
   const post = { id: 'p1', clientUid: 'c', bookingDate: day, startTime: '11:00', hours: 2, status: 'pending', open: true, cleanerId: '' };
   for (const what of [{ bookings: [post] }, { urgent: [{ id: 'u1', ...openReq() }] }]) {
     const late = await clash({ ...what, stands: 91 });

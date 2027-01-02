@@ -355,7 +355,7 @@ test('a request sent at night rings in the morning only for a start at 09:00 or 
 test('every new word is there in the seven languages, with the slots it is filled by', () => {
   const slots = {
     guestAskTitle: '', guestAskHave: '', emailConfirmedTitle: '', emailConfirmedSub: '', newTag: '', noReviewsYet: '', emptyListTitle: '', emptyListSub: '', freeLine: '',
-    whenUrgentRowQuiet: '{to}', whenUrgentRowQuietEarly: '{from}{to}', urgentAlertQuietHours: '', urgentAlertQuietEarly: '', jobNobodyTook: '',
+    whenUrgentRowQuiet: '{to}', whenUrgentRowQuietEarly: '{from}{to}', quietNoteOrder: '', quietNoteJob: '', jobNobodyTook: '',
     usualPriceNear: '{hi}{lo}', usualPriceNearOne: '{p}', usualPriceAll: '{hi}{lo}', usualPriceAllOne: '{p}',
   };
   for (const l of LANGS) for (const [key, has] of Object.entries(slots)) {
@@ -364,16 +364,18 @@ test('every new word is there in the seven languages, with the slots it is fille
     assert.equal((said.match(/\{\w+\}/g) ?? []).sort().join(''), has, `${l}.${key}`);
     if (l !== 'he') assert.doesNotMatch(said, /[\u0590-\u05FF]/, `${l}.${key} is in Hebrew`);
   }
-  // What rings in the morning says when; what does not promises nothing.
-  for (const l of LANGS) assert.notEqual(words[l].urgentAlertQuietHours, words[l].urgentAlertQuietEarly, l);
-  // Read before the request is sent and after it (30.12.2026): it is not "on the board already", and the alert is still to come.
-  for (const [l, already] of Object.entries({ he: 'כבר', en: 'already', ru: 'уже', ar: 'بالفعل', fr: 'déjà', hi: 'चुक', uk: 'вже' })) {
-    assert.ok(!words[l].urgentAlertQuietHours.includes(already), `${l}: ${words[l].urgentAlertQuietHours}`);
-    assert.equal(words[l].urgentAlertQuietHours.match(/08(:|h)00/g).length, 2, `${l}: until when, and when it rings`);
+  // The note of the quiet hours (2.1.2027), in Ofek's own words, and the same four hours in every language.
+  const QUIET = 'בין 20:00 ל-08:00, ומשישי ב-16:00 עד ראשון ב-08:00, לא נשלחות התראות. ';
+  assert.equal(words.he.quietNoteOrder, `${QUIET}נותן השירות יראה את ההזמנה ברשימת ההזמנות שלו.`);
+  assert.equal(words.he.quietNoteJob, `${QUIET}העבודה מופיעה אצל נותני השירות בלוח, באתר ובאפליקציה.`);
+  for (const l of LANGS) for (const key of ['quietNoteOrder', 'quietNoteJob']) {
+    assert.deepEqual(words[l][key].match(/\d\d(?=:00|h00)/g), ['20', '08', '16', '08'], `${l}.${key}`);
+    // Read before it is sent and after it: nothing is "on the board already".
+    assert.ok(!words[l][key].includes({ he: 'כבר', en: 'already', ru: 'уже', ar: 'بالفعل', fr: 'déjà', hi: 'चुक', uk: 'вже' }[l]), `${l}: ${words[l][key]}`);
+    assert.ok(!('urgentAlertQuietHours' in words[l]) && !('urgentAlertQuietEarly' in words[l]), 'in place of the two before it');
   }
-  // Nobody promises that all are rung, or at eight: whoever is free and suits it, in her own hours (30.12.2026).
-  for (const [l, free, hours] of [['he', 'פנוי', 'בשעות העבודה שלו'], ['en', 'free', 'their working hours'], ['ru', 'свободные', 'рабочие часы'], ['ar', 'المتاحين', 'ساعات عملهم'], ['fr', 'disponibles', 'leurs heures de travail'], ['hi', 'खाली', 'काम के घंटों'], ['uk', 'вільні', 'робочий час']]) {
-    assert.ok(words[l].urgentAlertQuietHours.includes(free) && words[l].urgentAlertQuietHours.includes(hours), words[l].urgentAlertQuietHours);
+  // Why no phone rang by day.
+  for (const l of LANGS) {
     // Busy is one of the reasons that no phone rang, and the other two stand by it.
     assert.ok(words[l].urgentAlertOffHours.includes({ he: 'תפוסים', en: 'busy', ru: 'заняты', ar: 'مشغولون', fr: 'pris', hi: 'व्यस्त', uk: 'зайняті' }[l]), words[l].urgentAlertOffHours);
     // So is a price below what they ask (31.12.2026): he was not told that a higher one would ring them.

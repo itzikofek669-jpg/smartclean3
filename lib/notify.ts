@@ -130,8 +130,8 @@ export async function notify(e: NotifyEvent): Promise<{ sent: number; skipped: n
       return { ...none, status: res.status, ...(typeof why === 'string' ? { why } : {}) };
     }
     const body = await read(res);
-    // `quiet`: an urgent request sent between 20:00 and 08:00 Israel time —
-    // the server rang nobody on purpose (lib/urgentRequest urgentPushQuiet).
+    // `quiet`: nobody was rung for an urgent request because of the hour, by the server's
+    // own clock (lib/urgentNight).
     // `offHours`: everyone asked for is off duty right now, so nobody was rung.
     // `reached`: for an urgent request, who the server actually rang; `asked`:
     // how many it meant to — those asked for, less the busy, far or off duty.

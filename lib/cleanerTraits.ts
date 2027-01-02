@@ -288,10 +288,10 @@ export function isOnShiftNow(
 }
 
 /**
- * The hours no alert rings in, a client's or a provider's (Ofek, 2.1.2027): every
- * night from 20:00 to 08:00, and from Friday at 16:00 to Sunday at 08:00. `now` is
- * Israel's wall clock (lib/urgentRequest israelNow). The notify server holds the same
- * hours and has the last word; of a Saturday's cleaning see ringsNow.
+ * The quiet hours (Ofek, 2.1.2027): every night from 20:00 to 08:00, and from Friday at
+ * 16:00 to Sunday at 08:00. What rings in them all the same is the rule of ringsNow, for a
+ * provider. `now` is Israel's wall clock (lib/urgentRequest israelNow). The notify server
+ * holds the same hours and has the last word.
  */
 export function quietHours(now: Date): boolean {
   const day = now.getDay();
@@ -299,35 +299,54 @@ export function quietHours(now: Date): boolean {
   return day === 6 || h < 8 || h >= (day === 5 ? 16 : 20);
 }
 
-/**
- * NOT DECIDED YET (Ofek was asked on 2.1.2027): is a provider who allowed alerts
- * outside her working hours (`pushOffHours`) rung in the quiet hours as well?
- * true: at any hour, as it was before them. false: she is kept quiet too.
- */
-const SWITCH_BEATS_QUIET = true;
+/** The switch "alerts outside my working hours" (`pushOffHours`) lets them through in the evening until this hour, and never later (Ofek, 2.1.2027). */
+const SWITCH_UNTIL = 21;
 
 /**
- * May a push ring this provider now, about a job on weekday `jobDay` (0 is Sunday)?
- * Not in the quiet hours. By day inside the hours she set for today, or at any hour if
- * she allowed alerts outside them in her profile (`pushOffHours`, Ofek 29.11.2026).
+ * May an order or a request about another day ring her from Friday at 16:00 until Sunday at
+ * 08:00, in hours she set or by the switch? Ofek, 2.1.2027: "only if the work is on
+ * Saturday!" Of that Saturday's work, and of that same Friday evening's, she is rung then.
+ */
+const SATURDAY_OTHER_DAYS = false;
+
+/** How many days after the day of `now` a date (YYYY-MM-DD) is; NaN when it cannot be read. */
+export function daysAhead(date: unknown, now: Date): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date ?? ''));
+  return m ? (Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000 : NaN;
+}
+
+/**
+ * May a push ring this provider now, about a job on `jobDate` (YYYY-MM-DD; none: about no
+ * job)? By Ofek's rule of 2.1.2027, `now` on Israel's wall clock:
  *
- * A job on a Saturday rings only one who works on Saturdays — who never set her hours
- * is not one — and of it alone she is rung on Friday evening and on Saturday too, by
- * her own hours (Ofek, 2.1.2027).
+ *   By day, inside the hours of today, or at any hour with the switch (`pushOffHours`).
+ *   In the quiet hours (quietHours), inside the hours she set for today: until 22:00 or
+ *   23:00, from 06:00, Friday until 20:00, Saturday. With the switch, in the evening until
+ *   21:00; on Friday from 16:00 and on Saturday from 08:00 only if she set Saturday too.
+ *   From Friday at 16:00 to Sunday, of no other day's job (SATURDAY_OTHER_DAYS).
+ *   A job on a Saturday, at no hour to one who did not set Saturday.
  *
- * What both products ask before ringing her about urgent work, which at night rings
- * nobody whatever this says (lib/urgentRequest urgentPushQuiet).
+ * Who never set her hours has none in the quiet hours, and is on by day as ever. What both
+ * products ask before ringing her about urgent work (lib/urgentReach), and before they say
+ * that an order will ring nobody now (lib/urgentNight). The server holds the same.
  */
 export function ringsNow(
   c: { availability?: unknown; availabilitySet?: unknown; pushOffHours?: unknown } | null | undefined,
   now: Date = new Date(),
-  jobDay?: number,
+  jobDate?: string,
 ): boolean {
-  const saturday = jobDay === 6;
-  if (saturday && !workDaysFromAvailability(c?.availability).includes(6)) return false;
-  const quiet = quietHours(now) && !saturday;
-  if (c?.pushOffHours === true && (SWITCH_BEATS_QUIET || !quiet)) return true;
-  return !quiet && isOnShiftNow(true, c?.availability, c?.availabilitySet === true, now);
+  const today = now.getDay();
+  const h = now.getHours() + now.getMinutes() / 60;
+  const set: number[] = workDaysFromAvailability(c?.availability);
+  const ahead = jobDate === undefined ? NaN : daysAhead(jobDate, now);
+  if (Number.isFinite(ahead) && (((today + ahead) % 7) + 7) % 7 === 6 && !set.includes(6)) return false;
+  const inHers = isOnShiftNow(true, c?.availability, c?.availabilitySet === true, now);
+  const anyHour = c?.pushOffHours === true;
+  if (!quietHours(now)) return inHers || anyHour;
+  const shabbat = today === 6 || (today === 5 && h >= 16);
+  if (shabbat && !SATURDAY_OTHER_DAYS && jobDate !== undefined && ahead !== 0 && !(today === 5 && ahead === 1)) return false;
+  if (inHers && set.includes(today)) return true;
+  return anyHour && h >= 8 && h < SWITCH_UNTIL && (!shabbat || set.includes(6));
 }
 
 /** Minutes from midnight of one day; `s < e`, and `e` may run past 1440. */

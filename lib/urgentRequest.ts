@@ -203,32 +203,25 @@ export function urgentTodayClosed(now: Date = israelNow(), leadMinutes = 0): boo
   return urgentFirstSlot(now, leadMinutes) > URGENT_LAST_START_HOUR;
 }
 
-// ── When an urgent request may ring a phone ───────────────────────────────────
+// ── At night ─────────────────────────────────────────────────────────────────
 //
-// Ofek, 5.11.2026: no pushes at night. A client may send an urgent request at
-// any hour and it reaches the cleaners' boards at once — a cleaner who looks
-// after 20:00 sees it there — but between 20:00 and 08:00 nobody's phone is
-// rung for it. This is the hour the request is SENT, not the hour the cleaning
-// starts (that is URGENT_FIRST/LAST_START_HOUR above).
+// An urgent request may be sent at any hour and reaches the boards at once. Whose
+// phone rings for it, in the evening and on Shabbat too, is the provider's own hours'
+// to say since 2.1.2027 (lib/cleanerTraits ringsNow): nobody is rung between 20:00 and
+// 08:00 but inside hours she set herself, or by her switch until 21:00. Until then
+// nobody was, whatever they had set (Ofek, 5.11.2026). What its client is told of it in
+// the form and after it is lib/urgentNight's.
 //
-// Since 30.12.2026 one that is sent at night rings in the morning: at 08:00 the
-// notification server rings whoever it suits, when the request is still open and
-// starts at 09:00 or later (urgentRingsInMorning below). It used to ring nobody
-// at all, ever. One that starts before that is on the boards alone, as it was.
-//
-// The app's full-screen pop-up follows the push, as it does for every other
-// rule here. The notification server enforces the same window in Israel time
-// (worker/notify.js), which holds back every build that sends through it (206
-// on). Builds before 206 sent to Expo directly and are only held back once
-// direct Expo sends are shut (push lockdown, phase D).
+// What is left here speaks of the night alone, for the line of the "when" card's purple
+// row (lib/urgentNight nightRowKey).
 
-/** First hour an urgent request may ring cleaners, local time. 8 = 08:00. */
+/** The night is over at this hour, local time. 8 = 08:00. */
 export const URGENT_PUSH_FIRST_HOUR = 8;
 
-/** Urgent requests ring cleaners until this hour, local time — 20:00 itself is quiet. */
+/** …and begins at this one — 20:00 itself is quiet. */
 export const URGENT_PUSH_LAST_HOUR = 20;
 
-/** Is it the quiet part of the day, when an urgent request rings no phone? */
+/** Is it night, from 20:00 to 08:00? Not whether anybody is rung: lib/cleanerTraits ringsNow. */
 export function urgentPushQuiet(now: Date = israelNow()): boolean {
   const h = now.getHours() + now.getMinutes() / 60;
   return !(h >= URGENT_PUSH_FIRST_HOUR && h < URGENT_PUSH_LAST_HOUR);
@@ -243,8 +236,7 @@ export const URGENT_MORNING_FIRST_START = 9;
  * evening it is sent in — it is on the boards alone. By day the answer is no: it
  * rings as it is sent. `now` is Israel's wall clock (israelNow), as above.
  *
- * What is said to the client goes by it, on the "when" card, in the form and on
- * the card of the request that waits: there by the moment it was sent.
+ * What the "when" card says to the client goes by it.
  */
 export function urgentRingsInMorning(slot: Pick<ExpirableRequest, 'dateStr' | 'startTime'>, now: Date = israelNow()): boolean {
   if (!urgentPushQuiet(now)) return false;
@@ -266,7 +258,7 @@ export const URGENT_TTL_MS = 2 * 60 * 60 * 1000;
  * hour the cleaning was asked for (Ofek, 5.11.2026), by day and at night alike.
  *
  * It used to be two hours from sending, whatever was asked. A request sent at
- * 22:00 for 09:00 — which rings no phone at night (urgentPushQuiet) — was gone
+ * 22:00 for 09:00 — which rang no phone at night — was gone
  * from every board by midnight, before any cleaner woke up to look; and one sent
  * at 10:00 for 18:00 was gone at noon, though nobody had taken it and there was
  * still time. Now it waits on the boards, and the client's waiting card with it,
@@ -375,16 +367,17 @@ export function urgentAlertedAfter(
  *                 or has switched them off (`skipped` covers them all).
  *   'failed'    — phones should have rung and none did, for any other reason
  *                 (the server could not be reached, or refused).
- *   'quiet-hours' — sent between 20:00 and 08:00 (urgentPushQuiet): it is on
- *                 the cleaners' boards, and no phone rings at night. Whether
- *                 one will in the morning is urgentRingsInMorning.
+ *   'quiet-hours' — nobody was rung because it is the quiet hours: it is on the
+ *                 cleaners' boards, and the note says so (lib/urgentNight
+ *                 quietNoteKey). Who set hours that late is rung all the same, and
+ *                 then it is 'sent', or whatever became of it.
  *   null        — not known yet.
  *
  * `asked` is how many cleaners the server was asked to ring now, `skipped`
  * how many of them it reported having no device to ring, `alertedBefore`
  * how many were rung for earlier versions of the request (0 for one that is
- * not an edit), and `quiet` whether it went out in the quiet hours — by this
- * device's clock, or because the server said so.
+ * not an edit), and `quiet` whether nobody was to be rung because of the hour —
+ * by this device's clock, or because the server said so.
  */
 export function urgentAlertOutcome(
   asked: number,

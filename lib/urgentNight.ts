@@ -1,63 +1,68 @@
 /**
- * What is said of the alert of an urgent request at night (30.12.2026): between
- * 20:00 and 08:00 nobody is rung, and one that starts at 09:00 or later rings
- * from 08:00 on, each provider once her own day begins (lib/urgentRequest
- * urgentRingsInMorning). So the words go by the hour chosen. Each answer is a
- * key of the dictionary, null by day.
+ * What a client is told of the alerts in the quiet hours: every night from 20:00 to 08:00,
+ * and from Friday at 16:00 to Sunday at 08:00 (lib/cleanerTraits quietHours). Each answer
+ * is a key of the dictionary, or null when there is nothing to say.
  *
  * SHARED: byte-identical in the app (lib/urgentNight.ts) and on the website
  * (src/lib/urgentNight.ts). Pure: no Firebase, no React.
  */
+import { daysAhead, quietHours, ringsNow, workDaysFromAvailability } from './cleanerTraits';
 import { israelNow, urgentPushQuiet, urgentRingsInMorning } from './urgentRequest';
 
 export interface NightSlot { dateStr?: string; startTime?: string }
 
-/** The line of the "when" card's purple row. `now` is Israel's wall clock (israelNow), here and below. */
+/** The line of the "when" card's purple row, from 20:00 to 08:00. `now` is Israel's wall clock (israelNow), here and below. */
 export function nightRowKey(slot: NightSlot, now: Date = israelNow()): 'whenUrgentRowQuiet' | 'whenUrgentRowQuietEarly' | null {
   if (!urgentPushQuiet(now)) return null;
   return urgentRingsInMorning(slot, now) ? 'whenUrgentRowQuiet' : 'whenUrgentRowQuietEarly';
 }
 
-export type NightAlertKey = 'urgentAlertQuietHours' | 'urgentAlertQuietEarly';
+/** …Order: to one provider, who sees it in her list. …Job: to whoever it suits, on the board. */
+export type QuietNoteKey = 'quietNoteOrder' | 'quietNoteJob';
 
 /**
- * The line of the form, before it is sent. None over the correction of a request
- * that somebody was rung for already (`rung`), as on its card (nightWaitKey):
- * they are not rung again.
+ * The note that no alerts are sent now (Ofek, 2.1.2027; his words): under the day and hour
+ * of a form, once an urgent request is sent and nobody was rung, and on its card.
+ *
+ *   • Only in the quiet hours.
+ *   • Not of a cleaning on a Saturday while alerts about it go out: that Friday from 16:00
+ *     to 20:00, and that Saturday from 08:00 to 20:00.
+ *   • Of an order to one provider (`her`), only when she would not be rung at this moment;
+ *     to one who did not set that she works on Saturdays no alert about a Saturday goes out.
  */
-export function nightFormKey(slot: NightSlot, now: Date = israelNow(), rung = false): NightAlertKey | null {
-  if (rung || !urgentPushQuiet(now)) return null;
-  return urgentRingsInMorning(slot, now) ? 'urgentAlertQuietHours' : 'urgentAlertQuietEarly';
+export function quietNoteKey(
+  slot: NightSlot | null | undefined,
+  now: Date = israelNow(),
+  her?: Parameters<typeof ringsNow>[0],
+): QuietNoteKey | null {
+  if (!quietHours(now)) return null;
+  const date = String(slot?.dateStr ?? '');
+  const h = now.getHours();
+  const today = now.getDay();
+  const goesOut = (today === 5 && h >= 16 && h < 20 && daysAhead(date, now) === 1) || (today === 6 && h >= 8 && h < 20 && daysAhead(date, now) === 0);
+  if (her === undefined) return goesOut ? null : 'quietNoteJob';
+  if (ringsNow(her, now, date) || (goesOut && workDaysFromAvailability(her?.availability).includes(6))) return null;
+  return 'quietNoteOrder';
 }
 
 /**
- * What is said once it went out in the quiet hours (urgentAlertOutcome
- * 'quiet-hours'). The server may say so with this device's clock a little behind
- * it or ahead, still by day: then it is the end of the day nearer to it.
+ * The note on the card of a request that waits: of one that was sent in the quiet hours,
+ * until they are over — in the morning whoever it suits is rung. Not of a corrected one
+ * that somebody was rung for already.
  */
-export function nightSentKey(slot: NightSlot, now: Date = israelNow()): NightAlertKey {
-  let at = now;
-  if (!urgentPushQuiet(at)) {
-    at = new Date(now);
-    if (now.getHours() < 14) at.setHours(7, 59, 0, 0); else at.setHours(20, 0, 0, 0);
-  }
-  return nightFormKey(slot, at) ?? 'urgentAlertQuietEarly';
-}
-
-/**
- * The line of the card of a request that waits, by the moment it was sent. "From
- * 08:00 an alert goes out" is said until then and not after; that nobody is rung
- * for it, for as long as it waits. Not of a corrected one that somebody was rung
- * for already.
- */
-export function nightWaitKey(
+export function quietWaitKey(
   r: NightSlot & { createdAt?: unknown; alertedBefore?: unknown } | null | undefined,
   now: Date = new Date(),
-): NightAlertKey | null {
+): QuietNoteKey | null {
   const sentMs = Date.parse(String(r?.createdAt ?? ''));
   if (!r || !Number.isFinite(sentMs)) return null;
   if (Array.isArray(r.alertedBefore) && r.alertedBefore.length) return null;
-  const key = nightFormKey(r, israelNow(new Date(sentMs)));
-  if (key !== 'urgentAlertQuietHours') return key;
-  return urgentPushQuiet(israelNow(now)) && now.getTime() - sentMs < 13 * 3600_000 ? key : null;
+  const at = israelNow(now);
+  // Since it was sent, at each eight in the morning: the quiet ends at no other hour.
+  let then = israelNow(new Date(sentMs));
+  do {
+    if (!quietNoteKey(r, then)) return null;
+    then = new Date(then.getFullYear(), then.getMonth(), then.getDate() + (then.getHours() < 8 ? 0 : 1), 8);
+  } while (then <= at);
+  return quietNoteKey(r, at);
 }

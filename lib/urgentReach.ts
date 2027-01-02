@@ -83,10 +83,10 @@ export function urgentReach(
   if (!offersKinds(her, slot.services)) return 'board';
   const [y, m, d] = slot.dateStr.split('-').map(Number);
   const day = new Date(y, (m || 1) - 1, d || 1).getDay();
-  // A day or an hour she does not work, and — unless she allowed alerts at any
-  // hour — while she is off duty right now (5.11 and 29.11.2026), at night and on
-  // Shabbat; of a Saturday's job, by her Saturdays (2.1.2027).
+  // A day or an hour she does not work, and while her phone is to be quiet: off duty
+  // right now, unless she allowed alerts then, and at night and on Shabbat but in hours
+  // she set herself (5.11 and 29.11.2026, 2.1.2027).
   if (!worksAt(her.availability, day, hourOfTime(slot.startTime), hoursOf(slot.hours), her.availabilitySet === true)) return 'board';
-  if (!ringsNow(her, now, day)) return 'board';
+  if (!ringsNow(her, now, slot.dateStr)) return 'board';
   return 'ring';
 }

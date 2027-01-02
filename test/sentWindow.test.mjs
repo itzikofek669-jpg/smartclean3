@@ -282,7 +282,7 @@ test('nobody could be rung when it was sent, and the server rang two later: the 
   const jsx = cut(home, '{/* What became of the alert: how many phones rang, or why none did. */}\n', '})()}', 'the line of the card');
   const says = (d, info) => wordsOf([...elements(screenPart(`const Line = () => (<View>${jsx}</View>);`, 'Line', {
     View: 'View', T: 'T', urgentAlertInfo: { id: 'r1', asked: 3, sent: 0, skipped: 3, before: 0, quiet: false, ...info }, urgentRequestId: 'r1', urgentWaitSlot: heard({ status: 'open', ...d }), urgentStill: false,
-    urgentAlertOutcome: urgentRequest.urgentAlertOutcome, urgentPushQuiet: () => false, israelNow: () => new Date(), nightWaitKey: () => null, nightSentKey: () => null, trNow, urgentAlertText: (o, n) => `${o} ${n}`,
+    urgentAlertOutcome: urgentRequest.urgentAlertOutcome, israelNow: () => new Date(), nowMs: 0, quietWaitKey: () => null, quietNoteKey: () => null, trNow, urgentAlertText: (o, n) => `${o} ${n}`,
   })())].filter((e) => e.type === 'T'));
   const atFirst = says({});
   assert.doesNotMatch(atFirst, /^sent/);

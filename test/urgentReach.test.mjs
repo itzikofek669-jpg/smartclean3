@@ -106,9 +106,9 @@ test('the day of the job, not today: a request for tomorrow', () => {
   assert.equal(reach({ busySlots: [{ date: '2026-11-05', s: 840, e: 960 }] }, 5, friday), 'ring', 'at work today, not tomorrow');
 });
 
-// Ofek, 2.1.2027: nobody is rung from Friday 16:00 to Sunday 08:00, but about a cleaning on a
-// Saturday, by it and only one who works on Saturdays. The 6th of November is a Friday.
-test('Friday evening and Shabbat: the board alone, but of a Saturday\'s job for one who works on Saturdays', () => {
+// Ofek, 2.1.2027: nobody is rung from Friday 16:00 to Sunday 08:00, but in hours she set herself,
+// about that Friday evening and that Saturday alone. The 6th of November is a Friday.
+test('Friday evening and Shabbat: the board alone, but of that evening\'s and that Saturday\'s job for one who set such hours', () => {
   const on = { active: true, start: 8, end: 20 };
   const everyDay = { availabilitySet: true, availability: Object.fromEntries(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].map((d) => [d, on])) };
   const notSaturday = { ...everyDay, availability: { ...everyDay.availability, sat: { ...on, active: false } } };
@@ -116,7 +116,7 @@ test('Friday evening and Shabbat: the board alone, but of a Saturday\'s job for 
   const [FRI, SAT, SUN] = ['2026-11-06', '2026-11-07', '2026-11-08'];
   for (const [her, sent, job, start, said] of [
     [everyDay, [6, 15, 55], FRI, '18:00', 'ring'], [never, [6, 15, 55], FRI, '18:00', 'ring'],
-    [everyDay, [6, 16, 5], FRI, '18:00', 'board'], [never, [6, 16, 5], FRI, '18:00', 'board'],
+    [everyDay, [6, 16, 5], FRI, '18:00', 'ring'], [never, [6, 16, 5], FRI, '18:00', 'board'],
     [everyDay, [6, 12, 0], SAT, '10:00', 'ring'], [notSaturday, [6, 12, 0], SAT, '10:00', 'board'], [never, [6, 12, 0], SAT, '10:00', 'board'],
     [everyDay, [6, 16, 5], SAT, '10:00', 'ring'], [notSaturday, [6, 16, 5], SAT, '10:00', 'board'], [never, [6, 16, 5], SAT, '10:00', 'board'],
     [everyDay, [7, 11, 0], SAT, '14:00', 'ring'], [never, [7, 11, 0], SAT, '14:00', 'board'],

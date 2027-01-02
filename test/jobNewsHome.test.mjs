@@ -10,6 +10,7 @@ import { askJob, onJobAsk, takeJobAsk, JOB_ASK_MS } from '../.tsbuild/jobNewsAsk
 import * as jobNews from '../.tsbuild/jobNews.mjs';
 import * as urgentNight from '../.tsbuild/urgentNight.mjs';
 import * as urgentRequest from '../.tsbuild/urgentRequest.mjs';
+import { ringsNow } from '../.tsbuild/cleanerTraits.mjs';
 import * as rooms from '../.tsbuild/rooms.mjs';
 import * as orderMemory from '../.tsbuild/orderMemory.mjs';
 import { addressParts, addressWhole } from '../.tsbuild/addressLine.mjs';
@@ -243,7 +244,7 @@ test('the board: her job is marked and in view once it is there; gone, that is s
 function form(editJob, { clash = [], openJobs = [his({ id: 'other' })], ...given } = {}) {
   const log = { said: [], wrote: [], told: [], posted: [], kept: [], closed: 0, placed: [] };
   const names = parts();
-  const tags = Object.fromEntries(['View', 'ScrollView', 'TouchableOpacity', 'TextInput', 'T', 'HeaderButton', 'TimeWheelPicker', 'HoursWheelPicker', 'RoomsRow', 'RecurBox', 'SeriesPreview', 'JobPhotosField', 'JobPhotosNote', 'CalendarPicker', 'ActivityIndicator', 'AddressAutocomplete', 'WaitingJobs', 'UsualPriceLine'].map((x) => [x, x]));
+  const tags = Object.fromEntries(['View', 'ScrollView', 'TouchableOpacity', 'TextInput', 'T', 'HeaderButton', 'TimeWheelPicker', 'HoursWheelPicker', 'RoomsRow', 'RecurBox', 'SeriesPreview', 'JobPhotosField', 'JobPhotosNote', 'QuietNote', 'CalendarPicker', 'ActivityIndicator', 'AddressAutocomplete', 'WaitingJobs', 'UsualPriceLine'].map((x) => [x, x]));
   const src = cut(home, 'function PostJobModal({', '\n}\n', 'the form');
   const rig = mount((hooks) => screenPart(src, 'PostJobModal', {
     ...names, ...tags, ...hooks, useLayoutEffect: hooks.useEffect, useFieldOnTop: keyboard(hooks).useFieldOnTop, useLeaveAsk: () => ({ by: (f) => f, leave: (f) => f() }), ...windowParts, ...rooms, ...jobNews, ...urgentRequest, ...bookingAmount, datePickStart, cityFromAddress, firstNameOf, CITY_COORDS, countWords, limitWords, stripEmoji,
@@ -366,54 +367,65 @@ test('every way a job goes up on the board tells the server', () => {
 const NIGHT = new Date(2027, 0, 5, 21, 0), MORNING = new Date(2027, 0, 6, 8, 5);
 const at = (startTime) => ({ dateStr: '2027-01-06', startTime });
 
-test('the row of the card and the form: by the hour chosen', () => {
+test('the row of the card: by the hour chosen', () => {
   const row = (h, now = NIGHT) => screenPart(cut(home, 'const whenNight = ', ';\n', 'the row'), 'whenNight', {
     ...urgentNight, whenUrgent: true, whenPick: { ymd: '2027-01-06' }, whenHour: h, hhOf: (x) => `${String(Math.floor(x)).padStart(2, '0')}:${x % 1 ? '30' : '00'}`, israelNow: () => now, nowMs: 0,
   });
   assert.deepEqual([row(9), row(8.5), row(10, new Date(2027, 0, 5, 12, 0))], ['whenUrgentRowQuiet', 'whenUrgentRowQuietEarly', null]);
   assert.match(home, /\{whenNight \? String\(tw\[whenNight\] \?\? '[^']+'\)\s*\.replace\('\{from\}', hhOf\(URGENT_PUSH_LAST_HOUR\)\)\.replace\('\{to\}', hhOf\(URGENT_PUSH_FIRST_HOUR\)\)/);
-  const hint = (h, urgentDay, now = NIGHT, edit = null) => screenPart(cut(home, 'const urgentNight = ', ';\n', 'the form'), 'urgentNight', {
-    ...urgentNight, urgentEditing: !!edit, urgentEdit: { current: edit }, urgentDay, urgentHour: h, hhOf: (x) => `${String(Math.floor(x)).padStart(2, '0')}:${x % 1 ? '30' : '00'}`, ymdOf: ymd, israelNow: () => now, nowMs: 0,
-  });
-  assert.deepEqual([hint(9, '2027-01-06'), hint(8, '2027-01-06'), hint(22, '2027-01-05'), hint(22, '')], ['urgentAlertQuietHours', 'urgentAlertQuietEarly', 'urgentAlertQuietEarly', 'urgentAlertQuietEarly']);
-  assert.equal(hint(9, '2027-01-06', new Date(2027, 0, 5, 12, 0)), null);
-  assert.deepEqual([hint(9, '2027-01-06', NIGHT, { rung: true }), hint(9, '2027-01-06', NIGHT, { rung: false })], [null, 'urgentAlertQuietHours'], 'the correction of one that somebody was rung for');
 });
 
-test('one its provider gave up at night: the window says that it is out again, and that nobody is rung before eight', () => {
-  // The server's alert says so (worker/notify.js cancUrgMornBody); the window said only "has gone out again" (31.12.2026).
+test('the note of the quiet hours, in the three forms: under the day and hour, of the day that is chosen, and to one provider by her hours', () => {
+  const seen = (props, now) => mount((hooks) => loadLib('lib/QuietNote.tsx', {
+    react: hooks, 'react-native': { View: 'View' }, './LanguageContext': { T: 'T', useLanguage: () => ({ t: he, textScale: 1 }) },
+    './urgentNight': urgentNight, './urgentRequest': { israelNow: () => now }, './useNow': { useNow: () => 0 },
+  }).QuietNote, props).draw().texts().join('');
+  const NOON = new Date(2027, 0, 5, 12, 0), late = { availabilitySet: true, availability: { tue: { active: true, start: 9, end: 22 } } };
+  assert.deepEqual([seen({ day: '2027-01-06' }, NIGHT), seen({ day: '2027-01-06' }, NOON), seen({ day: '' }, NIGHT)], [he.quietNoteJob, '', he.quietNoteJob]);
+  assert.deepEqual([seen({ day: '2027-01-06', her: {} }, NIGHT), seen({ day: '2027-01-06', her: late }, NIGHT), seen({ day: '2027-01-06', her: {} }, NOON)], [he.quietNoteOrder, '', '']);
+  // Where it stands: once in each form, right after the row of the day and the hour.
+  for (const [name, from, to, tag] of [
+    ['another date', 'function PostJobModal(', '\n}\n', "<QuietNote day={dayMissing ? '' : dateStr} />"],
+    ['one provider', 'function BookingModal(', '\n}\n', '<QuietNote day={pickedDay} her={cleaner} />'],
+  ]) {
+    const form = cut(home, from, to, name), note = form.indexOf(tag);
+    assert.ok(note > 0 && form.split('<QuietNote ').length === 2, name);
+    assert.match(form.slice(0, note), /<(HoursWheelPicker|TimeWheelPicker) [^\n]+\/>\n\s+<\/View>\n\s+<\/View>\n\s+$/, name);
+    assert.ok(note < form.indexOf('<RoomsRow'), name);
+  }
+  // Her card carries the switch: without it an order at 20:30 was said to ring nobody, and rang her.
+  const { toCleaner } = screenPart(cut(home, 'function toCleaner(', '\n}\n', 'her card'), '{ toCleaner }', { shapeCleaner: docShape.shapeCleaner, getCoordsForCleaner: () => ({}), trNow: (k) => he[k], isAvailableNow: () => true, payWaysOf: () => [], normalizeLanguages: (x) => x, resolvePhoto: () => '' });
+  const card = (data) => toCleaner({ id: 'p1', data: () => data });
+  assert.deepEqual([card({ pushOffHours: true }), card({}), card({ pushOffHours: 'true' })].map((x) => ringsNow(x, new Date(2027, 0, 5, 20, 30))), [true, false, false]);
+});
+
+test('one its provider gave up at night: the window says that it is out again, and that no alerts are sent now', () => {
   const src = `${cut(home, 'const cancelledNight = ', ' : null;\n', 'the rule')}\nconst Lines = () => (<View>${cut(home, '{!!cancelledNight && <T', '</T>}', 'the line')}</View>);`;
   const says = (startTime, now, out = true) => wordsOf([...elements(screenPart(src, 'Lines', {
     ...urgentNight, View: 'View', T: 'T', C: {}, textScale: 1, trNow: (k) => he[k], nowMs: 0, israelNow: () => now, cancelledUrgentOut: out, cancelledPopup: { bookingDate: '2027-01-06', startTime },
   })())].filter((e) => e.type === 'T'));
-  assert.deepEqual([says('10:00', NIGHT), says('08:30', NIGHT), says('10:00', MORNING), says('10:00', NIGHT, false)], [he.urgentAlertQuietHours, he.urgentAlertQuietEarly, '', '']);
+  assert.deepEqual([says('10:00', NIGHT), says('08:30', NIGHT), says('10:00', MORNING), says('10:00', NIGHT, false)], [he.quietNoteJob, he.quietNoteJob, '', '']);
 });
 
 test('what is said once it is sent, and on the card that waits', () => {
-  const say = (outcome, slot, now = NIGHT) => screenPart(cut(home, 'const urgentAlertText = (', '\n  };\n', 'the words'), 'urgentAlertText', {
-    ...urgentNight, nightSentKey: (s) => urgentNight.nightSentKey(s, now), t: he, tt: he, trNow: (k) => he[k],
-  })(outcome, 0, slot);
-  assert.deepEqual([say('quiet-hours', at('10:00')), say('quiet-hours', at('08:00'))], [he.urgentAlertQuietHours, he.urgentAlertQuietEarly]);
-  assert.equal(say('off-hours', at('10:00')), he.urgentAlertOffHours);
+  const say = (outcome) => screenPart(cut(home, 'const urgentAlertText = (', '\n  };\n', 'the words'), 'urgentAlertText', {
+    t: he, tt: he, trNow: (k) => he[k],
+  })(outcome, 0);
+  assert.deepEqual([say('quiet-hours'), say('off-hours')], [he.quietNoteJob, he.urgentAlertOffHours]);
   // The card, from its own lines.
   const jsx = cut(home, '{/* What became of the alert: how many phones rang, or why none did. */}\n', '})()}', 'the line of the card');
   const card = (startTime, now, { info = null, still = false, more = {} } = {}) => {
-    const wall = (d = now) => new Date(d);
     const r = { id: 'r1', ...at(startTime), createdAt: NIGHT.toISOString(), alertedBefore: [], ...more };
     const out = screenPart(`const Line = () => (<View>${jsx}</View>);`, 'Line', {
       View: 'View', T: 'T', urgentAlertInfo: info && { id: 'r1', asked: 1, sent: 0, skipped: 0, before: 0, quiet: false, ...info }, urgentRequestId: 'r1', urgentWaitSlot: r, urgentStill: still,
-      urgentAlertOutcome: urgentRequest.urgentAlertOutcome, urgentPushQuiet: urgentRequest.urgentPushQuiet, israelNow: () => wall(), urgentAlertText: (o) => `text of ${o}`,
-      nightWaitKey: (x) => urgentNight.nightWaitKey(x, now), nightSentKey: (x) => urgentNight.nightSentKey(x, now), trNow: (k) => he[k],
+      urgentAlertOutcome: urgentRequest.urgentAlertOutcome, ...urgentNight, nowMs: now.getTime(), israelNow: (d) => d, urgentAlertText: (o) => `text of ${o}`, trNow: (k) => he[k],
     });
     return wordsOf([...elements(out())].filter((e) => e.type === 'T'));
   };
   const quiet = { info: { quiet: true } };
   // Just sent, and after the app was closed and opened again.
   for (const o of [quiet, {}]) {
-    assert.equal(card('10:00', NIGHT, o), he.urgentAlertQuietHours);
-    assert.equal(card('08:30', NIGHT, o), he.urgentAlertQuietEarly);
-    assert.equal(card('10:00', MORNING, o), '', '"at 08:00" is not said at 08:05');
-    assert.equal(card('08:30', MORNING, o), he.urgentAlertQuietEarly);
+    for (const start of ['10:00', '08:30']) assert.deepEqual([card(start, NIGHT, o), card(start, MORNING, o)], [he.quietNoteJob, ''], `${start}: until the quiet hours are over`);
   }
   assert.equal(card('10:00', NIGHT, { ...quiet, still: true }), '', 'opened by "nobody has taken it yet"');
   assert.equal(card('10:00', NIGHT, { more: { createdAt: new Date(2027, 0, 5, 12, 0).toISOString() } }), '', 'sent by day');
