@@ -295,9 +295,9 @@ test('several jobs: the one going on, then the last that is over, then the neare
   // The last of them paid and rated, or its turn over: at once the next one booked, and none of those before it.
   const quiet = list.filter((b) => b.id !== 'now');
   assert.equal(ban.bannerJob(quiet.map((b) => (b.id === 'noon' ? { ...b, paymentStatus: 'paid', cleanerRating: 5 } : b)), now).b.id, 's1');
-  assert.equal(ban.bannerJob(quiet, now, (id) => id === 'noon').b.id, 's1');
+  assert.equal(ban.bannerJob(quiet, now, (b) => b.id === 'noon').b.id, 's1');
   // Those before it had theirs: that says nothing of the last.
-  assert.equal(ban.bannerJob(quiet, now, (id) => id !== 'noon').b.id, 'noon');
+  assert.equal(ban.bannerJob(quiet, now, (b) => b.id !== 'noon').b.id, 'noon');
   assert.equal(ban.bannerJob([], now), null);
   assert.equal(ban.bannerJob(null, now), null);
 });

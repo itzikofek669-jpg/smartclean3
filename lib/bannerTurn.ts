@@ -11,6 +11,7 @@ import { bannerJob, type BannerFields, type BannerJob } from './jobBanner';
  * middle of paying or rating it waits for him, and he has two minutes more as he is back.
  * Paid and rated, it goes at once (bannerJob). What was left waits on its card in the history.
  * One that ended before his eyes has not had that first time yet: it starts with the next.
+ * A moment does not count as either: he is there once he has been for a few seconds.
  *
  * Kept on the device, by the account: on another one of his it has a turn of its own.
  *
@@ -19,7 +20,18 @@ import { bannerJob, type BannerFields, type BannerJob } from './jobBanner';
  */
 export const TURN_MS = 2 * 60_000;
 
-/** By the booking's id: when its turn began; or one of the two below. */
+/** He came in, or saw it going on: not for the moment before a chat opens over it, nor by what was on the screen until the news came. */
+const SEEN_MS = 4_000;
+/** So long the device has to say what it kept; then, as with nothing kept. */
+const READ_MS = 1_000;
+
+/**
+ * A turn is of one end. Booked for three hours it was over at twelve and had its turn; then she
+ * asked for one more, or only then began: it ends again, and he is to pay and rate after that.
+ */
+export const turnKey = (b: BannerFields): string => `${b.id ?? ''}:${Number(b.hours) || 0}${b.startedAt ? ':s' : ''}`;
+
+/** By turnKey: when its turn began; or one of the two below. */
 export type Turns = Readonly<Record<string, number>>;
 /** It had its turn. */
 export const OVER = 0;
@@ -60,20 +72,24 @@ export function useBannerTurn<B extends BannerFields>({ who, bookings, now, inFr
   const [kept, setKept] = useState<{ who: string; at: Turns } | null>(null);
   useEffect(() => {
     let here = true;
+    // What he did while it was not known yet stays.
+    const know = (raw: unknown) => { if (here) setKept((k) => ({ who, at: { ...readTurns(raw, Date.now()), ...(k?.who === who ? k.at : {}) } })); };
+    const late = setTimeout(() => know(null), READ_MS);
     void (async () => {
       let raw: unknown = null;
       try { raw = await store.read(who); } catch { /* as with nothing kept */ }
-      if (here) setKept({ who, at: readTurns(raw, Date.now()) });
+      clearTimeout(late);
+      know(raw);
     })();
-    return () => { here = false; };
+    return () => { here = false; clearTimeout(late); };
   }, [who, store]);
   const at = kept && kept.who === who ? kept.at : null;
 
-  const put = useCallback((id: string, v: number) => {
+  const put = useCallback((key: string, v: number) => {
     setKept((k) => {
-      if (!k || k.who !== who || k.at[id] === v) return k;
-      const { [id]: _was, ...others } = k.at;
-      return { who, at: Object.fromEntries([...Object.entries(others), [id, v]].slice(-KEPT)) };
+      if (!k || k.who !== who || k.at[key] === v) return k;
+      const { [key]: _was, ...others } = k.at;
+      return { who, at: Object.fromEntries([...Object.entries(others), [key, v]].slice(-KEPT)) };
     });
   }, [who]);
   const wrote = useRef<Turns | null>(null);
@@ -85,25 +101,27 @@ export function useBannerTurn<B extends BannerFields>({ who, bookings, now, inFr
     try { void Promise.resolve(store.write(who, JSON.stringify(at))).catch(() => {}); } catch { /* not kept: one more turn another time */ }
   }, [at, who, store]);
 
-  const job = useMemo(() => (at ? bannerJob(bookings, now, (id) => at[id] === OVER) : null), [at, bookings, now]);
-  const id = String(job?.b.id ?? '');
+  const job = useMemo(() => (at ? bannerJob(bookings, now, (b) => at[turnKey(b)] === OVER) : null), [at, bookings, now]);
+  const key = job ? turnKey(job.b) : '';
   const ended = job?.stage === 'over' || job?.stage === 'finished';
-  const turn = at && id ? at[id] : undefined;
+  const turn = at && key ? at[key] : undefined;
 
   // Those he saw before they were over, since he came in.
   const watched = useRef(new Set<string>());
   useEffect(() => {
     if (!inFront) { watched.current.clear(); return; }
-    if (!id) return;
-    if (!ended) { watched.current.add(id); return; }
-    if (busy) { put(id, WAITS); return; }
-    if (turn === undefined && watched.current.has(id)) return;
-    if (turn === undefined || turn === WAITS) { put(id, Date.now()); return; }
-    const left = turnLeft(turn, Date.now());
-    if (!left) { put(id, OVER); return; }
-    const timer = setTimeout(() => put(id, OVER), left);
+    if (!key) return;
+    if (ended && busy) { put(key, WAITS); return; }
+    if (ended && turn === undefined && watched.current.has(key)) return;
+    const began = ended && turn !== undefined && turn !== WAITS;
+    const left = began ? turnLeft(turn, Date.now()) : SEEN_MS;
+    if (!left) { put(key, OVER); return; }
+    const timer = setTimeout(() => {
+      if (!ended) watched.current.add(key);
+      else put(key, began ? OVER : Date.now() - SEEN_MS);
+    }, left);
     return () => clearTimeout(timer);
-  }, [inFront, id, ended, busy, turn, put]);
+  }, [inFront, key, ended, busy, turn, put]);
 
   return job;
 }

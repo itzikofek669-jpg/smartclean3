@@ -93,7 +93,7 @@ test('over at twelve, the next at four: his first time in shows the one that is 
 test('he looks and leaves: the next time he comes in the next one is there', async () => {
   const d = device(il('13:00'));
   let app = await d.open([job(), AFTERNOON]);
-  assert.equal(await app.look(), 'b1');
+  assert.equal(await app.wait(5_000), 'b1');
   assert.equal(await app.away(30 * MIN), 'b2', 'the app was left open');
   const e = device(il('13:00'));
   app = await e.open([job(), AFTERNOON]);
@@ -184,7 +184,7 @@ test('each account on a device by itself; what was kept is broken, or cannot be 
   assert.equal(await app.set({ who: 'u2' }), 'b1', 'another account');
   assert.equal(await app.set({ who: 'u1' }), 'b2');
   assert.deepEqual([...d.kept.keys()].sort(), ['u1', 'u2']);
-  for (const raw of ['', '{', '[]', 'null', '7', '{"b1":"x"}', '{"b1":-5}', '{"b1":null}']) {
+  for (const raw of ['', '{', '[]', 'null', '7', '{"b1:3":"x"}', '{"b1:3":-5}', '{"b1:3":null}']) {
     app = await device(il('13:00'), new Map([['u1', raw]])).open([job(), AFTERNOON]);
     assert.equal(await app.look(), 'b1', raw);
   }
@@ -194,7 +194,7 @@ test('each account on a device by itself; what was kept is broken, or cannot be 
   app = await broken.open([job(), AFTERNOON]);
   assert.equal(await app.look(), 'b1');
   assert.equal(await app.wait(2 * MIN + 1), 'b2');
-  app = await device(il('13:00'), new Map([['u1', JSON.stringify({ b1: il('18:00') })]])).open([job(), AFTERNOON]);
+  app = await device(il('13:00'), new Map([['u1', JSON.stringify({ 'b1:3': il('18:00') })]])).open([job(), AFTERNOON]);
   assert.equal(await app.wait(1), 'b2', 'a turn that began "later": it had one');
 });
 
@@ -205,5 +205,48 @@ test('what is kept does not grow: the last forty', async () => {
   await app.wait(3 * MIN);
   const kept = Object.entries(JSON.parse(d.kept.get('u1')));
   assert.equal(kept.length, 40);
-  assert.deepEqual(kept.at(-1), ['b1', 0]);
+  assert.deepEqual(kept.at(-1), ['b1:3', 0]);
+});
+
+test('over by its booked hours and then it went on: it ends again, and he sees it after that', async () => {
+  // He looked just past twelve and it had its turn. Then she asked for one more hour and he approved; or only then began.
+  for (const [was, later, back] of [
+    [{ status: 'active', startedAt: 'x' }, { status: 'done', startedAt: 'x', hours: 4, finishedAt: new Date(il('13:00')).toISOString() }, '13:30'],
+    [{}, { status: 'done', startedAt: 'x', finishedAt: new Date(il('15:00')).toISOString() }, '15:10'],
+  ]) for (const closed of [true, false]) {
+    const d = device(il('12:01'));
+    let app = await d.open([job(was), LATER]);
+    assert.equal(await app.look(), 'b1');
+    assert.equal(await app.wait(2 * MIN + 1), 'b3', 'its turn');
+    if (closed) { app.close(); d.to(il(back)); app = await d.open([job(later), LATER]); }
+    else { await app.away(il(back) - il('12:03')); await app.set({ bookings: [job(later), LATER] }); }
+    assert.equal(await app.look(), 'b1', `${back} ${closed}`);
+    assert.equal(await app.wait(2 * MIN + 1), 'b3');
+    app.close();
+  }
+});
+
+test('a moment on the home screen, before the chat of a push opens over it, is not his first time in', async () => {
+  const app = await device(il('13:00')).open([job(), LATER]);
+  await app.wait(1_500);
+  assert.equal(await app.away(5 * MIN), 'b1', 'back: it is there');
+  assert.equal(await app.wait(MIN), 'b1');
+  assert.equal(await app.wait(MIN + 1), 'b3', 'two minutes from now');
+});
+
+test('what was on the screen until the news came is not "it ended before his eyes"', async () => {
+  // He comes back, and for a second the saved copy still says that she is at it.
+  const app = await device(il('11:40')).open([job({ status: 'active', startedAt: 'x' }), LATER]);
+  await app.wait(1_000);
+  await app.set({ bookings: [job({ status: 'done', startedAt: 'x', finishedAt: new Date(il('11:30')).toISOString() }), LATER] });
+  assert.equal(await app.wait(MIN), 'b1');
+  assert.equal(await app.wait(MIN + 1), 'b3');
+});
+
+test('a device that never answers what it kept: the next cleaning is there all the same', async () => {
+  const d = device(il('13:00'));
+  d.store.read = () => new Promise(() => {});
+  const app = await d.open([LATER]);
+  assert.equal(await app.look(), null, 'not known yet');
+  assert.equal(await app.wait(1_000), 'b3');
 });

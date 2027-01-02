@@ -101,7 +101,7 @@ function endedToday(b: BannerFields, now: Date): boolean {
  * in after it, to pay and to rate).
  *
  * What is happening now; then the latest that is over, while payment or rating is open and
- * it has not had its turn (`hadTurn`, by the booking's id: lib/bannerTurn); then the nearest
+ * it has not had its turn (`hadTurn`: lib/bannerTurn); then the nearest
  * one booked. Both done, it goes at once. Of those that are over it is the latest or none:
  * the one before it does not come up in its place.
  * Not here: a request nobody approved yet, a cancelled job, one the
@@ -109,7 +109,7 @@ function endedToday(b: BannerFields, now: Date): boolean {
  * `replacedBy` on a live job is no reason: an edit cancels the old job in the
  * same write (lib/bookingOrigin), and any other mark hid a real cleaning.
  */
-export function bannerJob<B extends BannerFields>(bookings: readonly B[] | null | undefined, now: Date = new Date(), hadTurn: (id: string) => boolean = () => false): BannerJob<B> | null {
+export function bannerJob<B extends BannerFields>(bookings: readonly B[] | null | undefined, now: Date = new Date(), hadTurn: (b: B) => boolean = () => false): BannerJob<B> | null {
   const rows: { job: BannerJob<B>; group: 0 | 1 | 2; at: number }[] = [];
   for (const b of bookings ?? []) {
     if (!b || !b.cleanerId || b.clientNoShowAt || b.cleanerName === GONE_NAME) continue;
@@ -125,7 +125,7 @@ export function bannerJob<B extends BannerFields>(bookings: readonly B[] | null 
   rows.sort((x, y) => x.group - y.group || x.at - y.at || String(x.job.b.id ?? '').localeCompare(String(y.job.b.id ?? '')));
   // (Sorted: of those that are over the first is the latest.)
   const last = rows.find((x) => x.group === 1)?.job;
-  const asks = !!last && !(last.pay === 'done' && last.rate === 'done') && !hadTurn(String(last.b.id ?? ''))
+  const asks = !!last && !(last.pay === 'done' && last.rate === 'done') && !hadTurn(last.b)
     && (String(last.b.bookingDate) >= ONCE_FROM ? inSettleWindow(last.b, now) : endedToday(last.b, now));
   return rows.find((x) => x.group !== 1 || (asks && x.job === last))?.job ?? null;
 }
