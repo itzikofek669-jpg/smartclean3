@@ -288,6 +288,17 @@ export function isOnShiftNow(
 }
 
 /**
+ * When one who never set her hours may be rung: from eight to ten at night, and not on
+ * Shabbat, Friday at three to Saturday at nine (Ofek, 2.1.2027; worker/notify.js
+ * UNSAID_WEEK, which has the last word). Of ringing alone: she is listed and booked as ever.
+ */
+function unsaidRings(now: Date): boolean {
+  const h = now.getHours() + now.getMinutes() / 60;
+  const day = now.getDay();
+  return h >= (day === 6 ? 21 : 8) && h < (day === 5 ? 15 : 22);
+}
+
+/**
  * May a push ring this provider now? Inside the hours she set for today — or at
  * any hour, if she allowed alerts outside her working hours in her profile
  * (`pushOffHours`, Ofek 29.11.2026). What both products ask before ringing her
@@ -298,6 +309,7 @@ export function ringsNow(
   now: Date = new Date(),
 ): boolean {
   if (c?.pushOffHours === true) return true;
+  if (workingHoursVerdict(c?.availability, now.getDay(), now.getHours(), 0, c?.availabilitySet === true).verdict === 'unset') return unsaidRings(now);
   return isOnShiftNow(true, c?.availability, c?.availabilitySet === true, now);
 }
 

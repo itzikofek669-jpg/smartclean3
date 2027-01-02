@@ -2267,6 +2267,12 @@ test('a push rings her inside her hours — or at any hour if she allowed it (Of
   // Only `true` allows it — not a string a broken write left, nor a missing field.
   assert.equal(ringsNow(her({ pushOffHours: 'true' }), at(1, 19)), false);
   assert.equal(ringsNow(null, at(1, 10)), true, 'no profile read: as never having set hours');
+  // Who never set her hours (Ofek, 2.1.2027): not at night, and not on Shabbat. [weekday, hour, rung]; the 1st is a Sunday.
+  for (const [day, hour, rung] of [[1, 7, false], [1, 8, true], [1, 21, true], [1, 22, false], [1, 3, false], [5, 14, true], [5, 15, false], [5, 23, false], [6, 8, false], [6, 12, false], [6, 20, false], [6, 21, true], [6, 22, false], [0, 7, false], [0, 8, true]]) {
+    for (const hers of [{}, { availability: {} }, { availability: { sun: { active: false, start: 9, end: 18 } } }]) assert.equal(ringsNow(hers, at(day + 1, hour)), rung, `${day} ${hour} ${JSON.stringify(hers)}`);
+    assert.equal(ringsNow({ pushOffHours: true }, at(day + 1, hour)), true);
+    assert.equal(ringsNow({ availability: {}, availabilitySet: true }, at(day + 1, hour)), false, 'every day switched off');
+  }
 });
 
 test('the phone never wipes the website\'s browser token from the shared private document', () => {
