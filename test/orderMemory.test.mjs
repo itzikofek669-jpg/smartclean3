@@ -380,8 +380,9 @@ test('every new word is there in the seven languages, with the slots it is fille
     assert.ok(words[l].urgentAlertOffHours.includes({ he: 'תפוסים', en: 'busy', ru: 'заняты', ar: 'مشغولون', fr: 'pris', hi: 'व्यस्त', uk: 'зайняті' }[l]), words[l].urgentAlertOffHours);
     // So is a price below what they ask (31.12.2026): he was not told that a higher one would ring them.
     assert.ok(words[l].urgentAlertOffHours.includes({ he: 'מחיר גבוה יותר', en: 'a higher price', ru: 'более высокую цену', ar: 'سعرًا أعلى', fr: 'un prix plus élevé', hi: 'ज़्यादा कीमत', uk: 'вищу ціну' }[l]), words[l].urgentAlertOffHours);
-    // The provider's setting: jobs on the board follow her hours as well, and are not rung at night either.
-    assert.equal(words[l].offHoursHint.split({ he: 'בלוח', en: 'on the board', ru: 'на доске', ar: 'على اللوحة', fr: 'sur le tableau', hi: 'बोर्ड', uk: 'на дошці' }[l]).length, 3, words[l].offHoursHint);
+    // The provider's setting: jobs on the board follow her hours as well. Allowed: until nine in the evening, and no more "at any hour" (Ofek, 2.1.2027).
+    assert.match(words[l].offHoursHint, /21[:h]00/);
+    assert.equal(words[l].offHoursHint.split({ he: 'בלוח', en: 'on the board', ru: 'на доске', ar: 'على اللوحة', fr: 'sur le tableau', hi: 'बोर्ड', uk: 'на дошці' }[l]).length, 2, words[l].offHoursHint);
     // An edited job is another one: hers has changed, or is gone.
     assert.ok(words[l].openJobGone.includes({ he: 'השתנתה או', en: 'changed or', ru: 'изменился, или', ar: 'تغيّر العمل أو', fr: 'changé ou', hi: 'बदल गया है या', uk: 'змінилося, або' }[l]), words[l].openJobGone);
   }

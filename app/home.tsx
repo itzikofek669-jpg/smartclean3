@@ -9926,7 +9926,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
               {tw.whenUrgentRow ?? 'ניקיון דחוף: בקשה אחת לכולם'}
             </T>
             <T style={{ color: 'rgba(255,255,255,0.92)', fontSize: 12, marginTop: 1, textAlign: 'center' }}>
-              {whenNight ? String(tw[whenNight] ?? 'בלילה לא מצלצלים. ההתראות נשלחות מ-{to}')
+              {whenNight ? String(tw[whenNight] ?? 'בלילה מצלצלים רק למי שעובד אז. לשאר מ-{to}')
                     .replace('{from}', hhOf(URGENT_PUSH_LAST_HOUR)).replace('{to}', hhOf(URGENT_PUSH_FIRST_HOUR))
                 : (tw.whenUrgentRowSub ?? 'הראשון שמאשר מתאם איתך בצ\'אט')}
             </T>
