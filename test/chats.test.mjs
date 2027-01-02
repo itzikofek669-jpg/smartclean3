@@ -968,7 +968,7 @@ function diary(users = {}, now = () => Date.now()) {
     const Alert = { alert: (...a) => alerts.push(a) };
     return loadLib('app/diary.tsx', {
       react, 'react-native': parts({ Alert, Platform: { OS: 'ios' }, PixelRatio: { getFontScale: () => 1 } }), 'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
-      'expo-router': { useRouter: () => ({ push() {}, back() {} }), useLocalSearchParams: () => ({}) }, 'firebase/firestore': d.firestore, '../lib/firebase': signedIn,
+      'expo-router': { useRouter: () => ({ push() {}, back() {} }), useLocalSearchParams: () => ({}) }, 'firebase/firestore': d.firestore, '../lib/firebase': signedIn, '../lib/herHours': { closingHours: () => {} },
       '../lib/HeaderButton': { __esModule: true, default: 'HeaderButton' }, '../lib/HeaderClock': { __esModule: true, default: 'HeaderClock' }, '../lib/DirTextInput': { __esModule: true, default: 'TextInput' }, '../lib/logError': { logError() {} },
       '../lib/listLoad': listLoad, '../lib/ListNotLoaded': { ListNotLoaded: 'ListNotLoaded' }, '../lib/sendOrSay': sendOrSay(Alert),
       '../lib/LanguageContext': { T: 'T', useLanguage: () => ({ t: he, lang: 'he', textScale: 1 }), useAppColors: () => colors }, '../lib/trNow': { trNow, pinDirection: (x) => x, trLang: () => 'he' },

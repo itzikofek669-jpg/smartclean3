@@ -156,6 +156,16 @@ test('every press that gives her an approved job takes the hours with it, in bot
     .flatMap((t) => [...t.matchAll(/(?:toStatus\(b|press\(\{ \.\.\.b, id: b\.id! \}), \{ status: 'confirmed' \}[\s\S]*?(?=\n\s*(?:if|\.catch|const|await))/g)].map(([x]) => x));
   assert.equal(approvals.length, 3, 'the page and the chat of the app, and the page of the website');
   for (const x of approvals) assert.match(x, /takeHours\(tx,/, x);
+  // More time is hers from the moment she asks, and hours she closes are closed: both are written
+  // on her document too, so an approval under way is run again (2.1.2027).
+  for (const more of [app('lib/jobExtension.ts'), site('src/lib/jobExtension.ts')]) {
+    const t = code(more), ask = t.slice(t.indexOf('export async function requestExtension'), t.indexOf('export async function withdrawExtension'));
+    assert.match(ask, /await tx\.get\(hers\)[\s\S]*?await nextJobInTheWay\([\s\S]*?tx\.update\(ref, \{ extRequest: req,[\s\S]*?tx\.update\(hers, \{ hoursAt: Date\.now\(\) \}\)/, 'her document, her bookings, and both writes');
+  }
+  for (const diary of [app('app/diary.tsx'), site('src/pages/Diary.tsx')]) {
+    assert.equal(count(diary, /closingHours\(batch, uid\);\s*await sendOrSay\(batch\.commit\(\)/g), 2, 'a new block and one that moved');
+    assert.doesNotMatch(code(diary), /updateDoc\(doc\(db, 'users', uid, 'diary', form\.id\), \{ \.\.\.entry/);
+  }
   // Her yes to another time is the server's to write (worker/notify.js reschedule_answer).
   for (const s of [app('lib/SeriesUI.tsx'), site('src/components/SeriesUI.tsx')]) {
     assert.match(s, /notify\(\{ event: 'reschedule_answer', bookingId: (?:visit\.id|String\(visit\.id\)), ok,/);

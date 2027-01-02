@@ -237,7 +237,8 @@ test("every check of her own hours in the app reads the day either side", () => 
   // within the hours the extension adds (lib/bookingSlot extensionRunsInto,
   // test/clientChecks.test.mjs; 21.12.2026).
   const ext = read(path.join(APP, 'lib/jobExtension.ts'));
-  assert.match(ext, /myBookingsAround\(uid, b\.bookingDate\)/);
+  // In the transaction that writes the request, from the server, after her own document (2.1.2027).
+  assert.match(ext, /myBookingsAround\(uid, b\.bookingDate, getDocsFromServer\)/);
   assert.match(ext, /return extensionRunsInto\(job, extra, others\)\?\.at \?\? null;/);
 });
 
@@ -266,7 +267,7 @@ test('the website reads the day either side too, through the same file', crossRe
   for (const rel of ['src/lib/cleanerActions.ts', 'src/lib/jobExtension.ts']) {
     const src = read(path.join(SITE, rel));
     assert.doesNotMatch(src, ONE_DAY_READ, `${rel} still reads her bookings on one date alone`);
-    assert.match(src, rel.endsWith('cleanerActions.ts') ? /takeHours\(tx, uid, / : /myBookingsAround\(uid, b\.bookingDate\)/, `${rel} does not read through myBookingsAround`);
+    assert.match(src, rel.endsWith('cleanerActions.ts') ? /takeHours\(tx, uid, / : /myBookingsAround\(uid, b\.bookingDate, getDocsFromServer\)/, `${rel} does not read through myBookingsAround`);
   }
   const ext = read(path.join(SITE, 'src/lib/jobExtension.ts'));
   assert.match(ext, /return extensionRunsInto\(job, extra, others\)\?\.at \?\? null;/);

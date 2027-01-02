@@ -1,4 +1,4 @@
-import { collection, doc, getDocsFromServer, type Transaction } from 'firebase/firestore';
+import { collection, doc, getDocsFromServer, type Transaction, type WriteBatch } from 'firebase/firestore';
 import { bookingWallWindow, busySlotOf, occupiesCleanerTime } from './bookingActions';
 import { windowWithAskedHours } from './bookingAmount';
 import type { DayWindow } from './bookingSlot';
@@ -101,4 +101,14 @@ export async function takeHours(tx: Transaction, uid: string, job: Row & { id: s
   // `hoursAt`: a write that changes nothing does not move the document's version, and where this very
   // hour still stood there (a cleaning just called off) a second job of it went through (1.1.2027).
   return () => { if (write) tx.update(ref, { ...write, hoursAt: Date.now() }); };
+}
+
+/**
+ * In the same write as hours she closes in her diary. An approval reads the diary
+ * and then writes: a block saved from her other device in between was not seen, and
+ * the cleaning was approved over it (2.1.2027). Her document changing with the block
+ * has the approval under way run again, and it finds the hours closed.
+ */
+export function closingHours(batch: WriteBatch, uid: string): void {
+  batch.update(doc(db, 'users', uid), { hoursAt: Date.now() });
 }

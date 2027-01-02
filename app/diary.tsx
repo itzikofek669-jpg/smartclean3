@@ -28,6 +28,7 @@ import {
   collection, query, where, onSnapshot, doc, updateDoc, deleteDoc, writeBatch,
 } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
+import { closingHours } from '../lib/herHours';
 import HeaderButton from '../lib/HeaderButton';
 import TextInput from '../lib/DirTextInput';
 import { useUnsaved } from '../lib/unsaved';
@@ -284,7 +285,10 @@ export default function DiaryScreen() {
       if (problem) { setFormError(problemText(problem)); return; }
       setSaving(true);
       try {
-        await sendOrSay(updateDoc(doc(db, 'users', uid, 'diary', form.id), { ...entry, updatedAt: new Date().toISOString() } as any));
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'users', uid, 'diary', form.id), { ...entry, updatedAt: new Date().toISOString() } as any);
+        closingHours(batch, uid);
+        await sendOrSay(batch.commit());
         closeIt();
       } catch (err) { logError('diary:save', err); sayFailed(); }
       finally { setSaving(false); }
@@ -308,6 +312,7 @@ export default function DiaryScreen() {
           // Under the dash name, so builds from before 9.12 still publish its hours (lib/workDiary).
           batch.set(refs[i + k], { ...entry, clientName: DIARY_BLOCK_NAME, createdAt: now, updatedAt: now });
         });
+        closingHours(batch, uid);
         await sendOrSay(batch.commit());
         written = Math.min(plan.entries.length, i + 400);
       }

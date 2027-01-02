@@ -1,4 +1,4 @@
-import { deleteField, doc, getDoc, getDocFromServer, runTransaction } from 'firebase/firestore';
+import { deleteField, doc, getDocFromServer, getDocsFromServer, runTransaction, type Transaction } from 'firebase/firestore';
 import { myBookingsAround } from './bookingsAround';
 import { whenCrossed } from './crossing';
 import { auth, db } from './firebase';
@@ -52,14 +52,15 @@ export class ExtensionOverlapError extends Error {
  * extension adds, and only jobs from this one's start on (lib/bookingSlot
  * extensionRunsInto): a job the evening before that ran into this one's first
  * hour refused every extension (review 21.12.2026).
+ *
+ * `b`: the job as the transaction that writes the request has it, and her
+ * bookings from the server, read after her own document (2.1.2027, below).
  */
-async function nextJobInTheWay(bookingId: string, extra: number): Promise<string | null> {
-  const uid = auth.currentUser?.uid;
-  const b: any = (await getDoc(doc(db, 'bookings', bookingId))).data();
+async function nextJobInTheWay(uid: string | undefined, bookingId: string, b: any, extra: number): Promise<string | null> {
   const job = b ? bookingBusyWindow(b) : null;
   if (!uid || !job) return null;
   // The day either side too: a job tonight can run into tomorrow morning.
-  const mine = await myBookingsAround(uid, b.bookingDate);
+  const mine = await myBookingsAround(uid, b.bookingDate, getDocsFromServer);
   const others: (DayWindow & { at: string })[] = [];
   for (const d of mine) {
     const x: any = { ...d.data(), id: d.id };
@@ -77,13 +78,14 @@ async function nextJobInTheWay(bookingId: string, extra: number): Promise<string
  * bookings, so this reads the hours she publishes on her profile (busySlots,
  * which every client already reads when booking her): her approved work, not
  * the hours she blocked herself (lib/bookingSlot extensionBlockedAt). The hour
- * of the first in the way, or null.
+ * of the first in the way, or null. Read in the transaction that approves, so a
+ * job that reaches her hours before it is written has it asked again (2.1.2027).
  */
-async function nextJobAtApproval(b: any, extra: number): Promise<string | null> {
+async function nextJobAtApproval(tx: Transaction, b: any, extra: number): Promise<string | null> {
   const job = b ? bookingBusyWindow(b) : null;
   if (!job || typeof b?.cleanerId !== 'string' || !b.cleanerId) return null;
-  // Not readable (offline): approved as before, not refused over a read.
-  const her = await getDoc(doc(db, 'users', b.cleanerId)).then((x) => x.data(), () => undefined);
+  // Not readable: approved as before, not refused over a read.
+  const her = await tx.get(doc(db, 'users', b.cleanerId)).then((x) => x.data(), () => undefined);
   return extensionBlockedAt(job, extra, her?.busySlots);
 }
 
@@ -93,11 +95,22 @@ const unsureAsk = new Map<string, { at: string; hours: number; answered: string 
 /** Pressed again within this long, it is the same question. */
 const SAME_ASK_MS = 3 * 60_000;
 
-/** The provider asks for `extra` more hours. Throws ExtensionOverlapError when her next job is in the way. False when it may not be asked (any more). */
+/**
+ * The provider asks for `extra` more hours. Throws ExtensionOverlapError when her
+ * next job is in the way. False when it may not be asked (any more).
+ *
+ * The hours she asks for are hers from here on (lib/bookingAmount
+ * windowWithAskedHours), so this is a taking of hours like an approval, and is
+ * tied to her own document the same way (lib/herHours takeHours): it reads the
+ * document, then her bookings, and writes on it. Asked on the site in the instant
+ * her next job was approved on her phone, neither saw the other, the client said
+ * yes, and she was due in two homes at one hour (9 of 183 in the check of
+ * 2.1.2027). Now the database runs the later of the two again, and it finds out.
+ */
 export async function requestExtension(bookingId: string, extra: number): Promise<boolean> {
-  const next = await within(SAVE_WAIT_MS, nextJobInTheWay(bookingId, extra));
-  if (next) throw new ExtensionOverlapError(next);
   const ref = doc(db, 'bookings', bookingId);
+  const uid = auth.currentUser?.uid;
+  const hers = uid ? doc(db, 'users', uid) : null;
   const now = new Date();
   const mark = (at: unknown) => `more|${bookingId}|${at}`;
   const work = whenCrossed(() => runTransaction(db, async (tx): Promise<Asked | null> => {
@@ -111,9 +124,13 @@ export async function requestExtension(bookingId: string, extra: number): Promis
     if (last && now.getTime() - Date.parse(last.at) < SAME_ASK_MS && !cur?.extRequest && cur?.extResult && cur.extResult.at !== last.answered) return { mark: mark(last.at), asked: last.hours === extra };
     const req = cur ? extensionRequestOf(cur, extra, now) : null;
     if (!req) return null;
+    const her = hers && (await tx.get(hers)).data();
+    const next = await nextJobInTheWay(uid, bookingId, cur, extra);
+    if (next) throw new ExtensionOverlapError(next);
     // The last answer goes with a new request: a "declined" left under a fresh
     // question would read as the answer to it.
     tx.update(ref, { extRequest: req, ...(cur?.extResult ? { extResult: deleteField() } : {}) });
+    if (her) tx.update(hers, { hoursAt: Date.now() });
     markSent(mark(req.at));
     unsureAsk.set(bookingId, { at: req.at, hours: extra, answered: String(cur?.extResult?.at ?? '') });
     return { mark: mark(req.at), asked: true };
@@ -143,14 +160,6 @@ export async function withdrawExtension(bookingId: string): Promise<boolean> {
  */
 export async function answerExtension(bookingId: string, shown: ExtensionRequest, approve: boolean): Promise<void> {
   const ref = doc(db, 'bookings', bookingId);
-  // Her next job may have come in since she asked: then the extra hours are
-  // refused here too, as when she asked (ExtensionOverlapError).
-  // Not once it is approved: the hours are on the job by then, and pressed again
-  // it would be asked about them a second time.
-  if (approve) {
-    const at = await within(SAVE_WAIT_MS, getDoc(ref).then((x) => (sameExtension(pendingExtension(x.data()), shown) ? nextJobAtApproval(x.data(), shown.hours) : null)));
-    if (at) throw new ExtensionOverlapError(at);
-  }
   const now = new Date();
   const mark = (at: unknown) => `answer|${bookingId}|${at}`;
   // Again when the job changed in between: then it reads that the question is
@@ -160,6 +169,10 @@ export async function answerExtension(bookingId: string, shown: ExtensionRequest
     // Answered by this press, or by the one before it that no answer came to.
     if (cur?.extResult && isOwnMark(mark(cur.extResult.at))) return { mark: mark(cur.extResult.at), status: cur.extResult.status };
     if (!cur || !sameExtension(pendingExtension(cur), shown)) throw new ExtensionChangedError();
+    // Her next job may have come in since she asked: then the extra hours are
+    // refused here too, as when she asked (ExtensionOverlapError).
+    const next = approve ? await nextJobAtApproval(tx, cur, shown.hours) : null;
+    if (next) throw new ExtensionOverlapError(next);
     const write = approve ? extensionApproval(cur, now) : extensionDecline(cur, now);
     if (!write) throw new ExtensionChangedError();
     tx.update(ref, { ...write, extRequest: deleteField() });
