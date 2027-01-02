@@ -119,12 +119,16 @@ export function metBefore(wrote: boolean | null, cleanings: readonly ChatCleanin
 /**
  * When the alerts of `who` come back after the holiday that `now` is in the silence of: of a
  * provider, as her own hours have it. `order`: about an order to her, for that day and hour;
- * without it, the first that any may ring her, of a Saturday she works on too.
+ * without it, the first that an order or a line of a chat may ring her, of a Saturday she works
+ * on too. (One of her cleanings that is called off may ring before it.)
  */
 export function alertsBackTo(who: ChatReader | null | undefined, now: Date, order?: ChatCleaning): Moment {
   if (!who || who === 'client') return alertsBack(now);
   const from = momentAt(now), starts = order ? startOf(order, now) : everyMorning(from);
-  const is = (m: Moment) => afterSaturday(m, from, who, starts) || (order ? ringsNow(who, wallOf(m), String(order.bookingDate)) : rings(m, from, from, who, starts, true));
+  const is = (m: Moment) => (order
+    // (At 20:00 an order is told on a Saturday alone, and a line of a chat on any holiday.)
+    ? ringsNow(who, wallOf(m), String(order.bookingDate)) || ((m.hour < 20 || weekdayOfDay(m.day) === SAT) && afterSaturday(m, from, who, starts))
+    : rings(m, from, from, who, starts, true) || afterSaturday(m, from, who, starts));
   return firstAfter(from, who, [], is) ?? alertsBack(now);
 }
 

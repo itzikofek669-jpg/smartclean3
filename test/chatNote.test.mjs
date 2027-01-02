@@ -202,6 +202,16 @@ test('on one line by the letters this phone has: once they are drawn they are me
     most = Math.max(most, n);
   }
   assert.ok(most <= 6, `${most} times`);
+  // One that got onto its line stays on it: a hair wider there than it was measured, it went back to two.
+  const narrow = mount((hooks) => loadLib('lib/Sentences.tsx', { react: { __esModule: true, default: {}, ...hooks },
+    'react-native': { View: 'View', useWindowDimensions: () => ({ width: 375, fontScale: 1 }) }, './LanguageContext': { T: 'T', useLanguage: () => ({ textScale: 1 }) } }).Sentences, { text, size: 13, letters: {}, style: {} }).draw();
+  const size = () => narrow.all().find((e) => e.type === 'T').props.style.fontSize;
+  const lay = (em) => { narrow.all().filter((e) => e.type === 'T').forEach((e) => e.props.onLayout({ nativeEvent: { layout: { width: e.props.children.length * em * size() } } })); if (narrow.dirty) narrow.draw(); };
+  lay(0.558);
+  const was = size();
+  assert.ok(was >= 9 && was < 9.4, String(was));
+  lay(0.5583);
+  assert.equal(size(), was);
 });
 
 test('in every language, and with no slot left open', (ctx) => {

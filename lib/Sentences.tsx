@@ -37,12 +37,12 @@ export function Sentences({ text, size, letters, style, hidden = false, status =
     seen.current.wide[i] = w / letter;
     const all = parts.map((_, n) => seen.current.wide[n] ?? 0), sum = all.reduce((a, b) => a + b, 0);
     if (!all.every((x) => x > 0)) return;
-    // Once measured it only gets smaller, and so it settles: the sizes are rounded, and a phone's
+    // Once measured it only gets smaller, where it did not fit, and so it settles: the sizes are rounded, and a phone's
     // letters are wider beside their height when they are small. Two lines stay two lines. A
     // sentence that fills the line has more of it than is seen.
     const is = all.some((x) => x * letter > width - EDGES) ? Math.max(sum, wide) * 1.1 : sum;
     if (measured.what !== what) setMeasured({ what, wide: is });
-    else if (is > measured.wide) setMeasured({ what, wide: Math.max(is, measured.wide * 1.03) });
+    else if (is > measured.wide && sum * letter > width - EDGES - (parts.length - 1) * GAP + 1) setMeasured({ what, wide: Math.max(is, measured.wide * 1.03) });
   };
   return (
     <View accessible accessibilityLabel={text} accessibilityLiveRegion={status ? 'polite' : 'none'} accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
