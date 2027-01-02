@@ -43,6 +43,7 @@ import { tellApproved } from '../lib/tellApproved';
 import { approveAsk, declineAsk } from '../lib/declineAsk';
 import { knownChatName, readChatName } from '../lib/chatNames';
 import { resolveRole, type Role } from '../lib/resolveRole';
+import { isAdminEmail } from '../lib/authRoute';
 import { roomsOf, roomsWords } from '../lib/rooms';
 import { settleWords } from '../lib/settleWords';
 // Firebase Storage לא נדרש — תמונות ואודיו נשמרים כ-base64 ב-Firestore
@@ -76,6 +77,7 @@ import { useLanguage, T, useAppColors, AppColors } from '../lib/LanguageContext'
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
 import { ChatField } from '../lib/ChatField';
+import { ChatNote } from '../lib/ChatNote';
 import { BlockedList, ChatBlockedLine, ChatMore, useChatBlock } from '../lib/ChatSafety';
 import { BTN, BTN_SM } from '../lib/buttonStyles';
 import { TEXT } from '../lib/textColors';
@@ -147,7 +149,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
   // The other side by name, as the header writes it.
   const who                           = String(title || (t as any).defaultUserName || 'משתמש');
   // Live, with the chat they belong to (lib/useChatMessages).
-  const { shownId, messages, load, again, gone } = useChatMessages(visible ? chatId : '', who,
+  const { shownId, messages, load, again, gone, side } = useChatMessages(visible ? chatId : '', who,
     () => { setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100); });
   // What is being typed belongs to the chat on screen: another conversation
   // opens on an empty line (24.12.2026).
@@ -184,14 +186,15 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
   const [deciding, setDeciding] = useState(false);
   // The cleaner's own days and hours, to say when a job waiting on her falls
   // outside them — one sent from a build older than that check, or her hours
-  // changed since (lib/cleanerTraits).
-  const [myHours, setMyHours] = useState<{ availability?: unknown; set: boolean } | null>(null);
+  // changed since (lib/cleanerTraits). And which side of a cleaning this account is on,
+  // for the note over the writing line (lib/ChatNote).
+  const [myHours, setMyHours] = useState<{ availability?: unknown; set: boolean; role: Role | null } | null>(null);
 
   useEffect(() => {
     const myUid = auth.currentUser?.uid;
     if (!visible || !myUid || !otherUid) return;
     getDoc(doc(db, 'users', myUid))
-      .then(s => setMyHours({ availability: s.data()?.availability, set: s.data()?.availabilitySet === true }))
+      .then(s => setMyHours({ availability: s.data()?.availability, set: s.data()?.availabilitySet === true, role: resolveRole({ exists: s.exists(), data: s.data() }) }))
       .catch(err => logError('messages:myHours', err));
     const unsub = onSnapshot(
       query(collection(db, 'bookings'), where('cleanerId', '==', myUid)),
@@ -802,7 +805,8 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
                 }
               </TouchableOpacity>}
             </View>
-          ) : blocked ? <BlockedStrip onOpen={onAside} /> : gone ? <View style={{ backgroundColor: C.white }}><ChatGone /></View> : block !== 'none' ? <ChatBlockedLine otherUid={otherUid} mine={block === 'mine'} onSaid={setNote} /> : (
+          ) : blocked ? <BlockedStrip onOpen={onAside} /> : gone ? <View style={{ backgroundColor: C.white }}><ChatGone /></View> : block !== 'none' ? <ChatBlockedLine otherUid={otherUid} mine={block === 'mine'} onSaid={setNote} /> : (<>
+            <ChatNote mine={isAdminEmail(auth.currentUser?.email) ? null : myHours?.role ?? null} side={side} otherUid={otherUid} covered={voice.recording} shrinks />
             <View style={cs.inputRow}>
               {voice.recording && (
                 <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
@@ -827,7 +831,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
                 recording={voice.recording}
               />
             </View>
-          )}
+          </>)}
         </WindowKeys>
         {bits.sheet}
         <NoteToast text={note} onGone={() => setNote('')} />

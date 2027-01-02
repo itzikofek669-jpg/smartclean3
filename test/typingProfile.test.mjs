@@ -44,7 +44,9 @@ const SCREEN = `function Screen({ blocked }: any) {
     ${cut(profile, '<AppWindow kind="fullScreen" visible={chatOpen}', '</AppWindow>', 'the chat window')}
   </>;
 }`;
-const NAMES = ['T', 'View', 'SafeAreaView', 'StatusBar', 'KeyboardAvoidingView', 'ScrollView', 'FlatList', 'TouchableOpacity', 'ActivityIndicator', 'Image', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'ChatText', 'IncomingText', 'ChatGone', 'ChatMore', 'ChatBlockedLine', 'ChatPhotoViewer', 'PhotoNote', 'BitCard', 'BlockedStrip', 'BookingPhotos', 'ListNotLoaded', 'NoteToast', 'HeaderButton', 'SeriesApproveBox', 'OneOffMove'];
+/** The other side's account, as lib/useChatMessages gives it. */
+const CLIENT = { role: 'client' };
+const NAMES = ['T', 'View', 'SafeAreaView', 'StatusBar', 'KeyboardAvoidingView', 'ScrollView', 'FlatList', 'TouchableOpacity', 'ActivityIndicator', 'Image', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'ChatText', 'IncomingText', 'ChatGone', 'ChatMore', 'ChatBlockedLine', 'ChatNote', 'ChatPhotoViewer', 'PhotoNote', 'BitCard', 'BlockedStrip', 'BookingPhotos', 'ListNotLoaded', 'NoteToast', 'HeaderButton', 'SeriesApproveBox', 'OneOffMove'];
 
 const m = (id, fromUid, more) => ({ id, fromUid, text: `הודעה ${id}`, createdAt: '2026-12-30T11:00:00Z', ...more });
 const THREADS = { me_x: [m('1', 'x'), m('2', 'me')], me_y: [m('1', 'y')] };
@@ -79,7 +81,7 @@ function screen(ctx, { threads = THREADS, blocked = false, block = {}, gone = fa
       uid: 'me', userName: 'רותי כהן', t: he, lang: 'he', C: NORMAL, TEXT, s: styles, insets: { top: 47, bottom: 34 }, BTN: {}, Platform: { OS: 'ios' }, NO_MESSAGES: [], TRANSLATE_LAST: 5, CHAT_TIME_ON_COLOR: {},
       Keyboard: { addListener: (e, fn) => { s.keyboard[e] = fn; return { remove() {} }; } }, Alert: { alert: (...a) => s.said.push(a) }, router: { push: (x) => s.went.push(x) },
       // The last chat stays in a window that slides away, as lib/useChatMessages keeps it.
-      useChatMessages: (id) => { const last = hooks.useRef(''); if (id) last.current = id; const shownId = id || last.current; return { shownId, messages: s.threads[shownId] ?? [], load: s.load, gone, again() {} }; },
+      useChatMessages: (id) => { const last = hooks.useRef(''); if (id) last.current = id; const shownId = id || last.current; return { shownId, messages: s.threads[shownId] ?? [], load: s.load, gone, side: gone ? null : CLIENT, again() {} }; },
       useBitCards: (rows) => ({ rows, jobOf() {} }), useStickToEnd: () => ({}), useVoicePlayer: () => ({ playingId: null, play() {} }), useHoldToRecord: () => ({ recording: false }),
       useChatBlock: (who) => block[who] ?? 'none', useIsFocused: () => s.front, setActiveChat() {}, getActiveChat: () => null, onCloseChats: () => () => {}, toEnd() {},
       firstNameOf, chatLine, trNow, trLang: () => 'he', isRtlNow: () => true, notify: async () => {}, threadNames: () => ({}), logError() {}, notSavedText: () => '',
@@ -152,7 +154,7 @@ both('nothing moves with the word: its line is there without it, and nothing els
     assert.ok(at > 0, 'the line');
     const look = (e) => JSON.stringify([e.type, e.props.style, e.type === 'T' ? wordsOf(e) : '', e.props.value]);
     // Its own words are the words of what holds it as well.
-    return { line: all[at], before: all[at - 1], after: all[at + 1], rest: all.toSpliced(at, 1).map(look) };
+    return { line: all[at], before: all[at - 1], after: all[at + 1], next: all[at + 2], rest: all.toSpliced(at, 1).map(look) };
   };
   s.hears(null);
   const off = drawn();
@@ -166,8 +168,11 @@ both('nothing moves with the word: its line is there without it, and nothing els
   assert.deepEqual([fontSize, fontWeight], [13, '700']);
   assert.ok(height >= lineHeight * on.line.props.maxFontSizeMultiplier, `${height} for a line of ${lineHeight}`);
   if (approval) {
-    assert.equal(off.after.props.style.borderTopWidth, 1, 'right above the writing line');
-    assert.equal([...elements(off.after)].some((e) => e.type === 'ChatField'), true);
+    // Until when a message rings is said between the two (lib/ChatNote).
+    assert.equal(off.after.type, 'ChatNote');
+    assert.deepEqual([off.after.props.mine, off.after.props.side, off.after.props.otherUid, off.after.props.covered, off.after.props.shrinks], ['cleaner', CLIENT, 'x', false, false]);
+    assert.equal(off.next.props.style.borderTopWidth, 1, 'right above the writing line');
+    assert.equal([...elements(off.next)].some((e) => e.type === 'ChatField'), true);
     for (const c of [NORMAL, HIGH]) {
       const line = stylesOf(c).pendingTyping;
       assert.ok(contrast(line.color, line.backgroundColor) >= 4.5);

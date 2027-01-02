@@ -162,7 +162,7 @@ export function start(p, uid, { src = 'lib/calendarSync.ts', layout = 'app/_layo
       onAuthStateChanged: (_a, f) => { signed = f; return () => {}; },
       collection: () => 'bookings', where: (f) => f, query: (_c, f) => f,
       onSnapshot: (field, a, b) => { lists[field] = typeof a === 'function' ? a : b; return () => { delete lists[field]; }; },
-      fetchDetailsWhenReadable: details, followDayBefore: async () => {}, dropDayBefore: async () => {}, tellBlocks() {},
+      fetchDetailsWhenReadable: details, followDayBefore: async () => {}, dropDayBefore: async () => {}, tellBlocks() {}, tellCleanings() {},
     };
     new Function(...Object.keys(env), js)(...Object.values(env));
     signed(auth.currentUser);

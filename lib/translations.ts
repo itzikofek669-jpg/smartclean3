@@ -6005,6 +6005,75 @@ const ADDED: Record<string, Record<string, string>> = {
     hi: 'रात 20:00 से सुबह 08:00 तक, और शुक्रवार 16:00 से रविवार सुबह 08:00 तक, अलर्ट नहीं भेजे जाते। काम सेवा प्रदाताओं को बोर्ड पर, वेबसाइट और ऐप में दिखता है।',
     uk: 'З 20:00 до 08:00, а також із 16:00 п’ятниці до 08:00 неділі сповіщення не надсилаються. Замовлення видно виконавцям на дошці, на сайті та в застосунку.',
   },
+  // A holiday (Ofek, 2.1.2027: "אפשר בחגים עבריים לציין שחג ולכן אין פושים אך עדין ניתן לראות
+  // ולהגיב בכניסה לאתר או אפליקציה"). In the place of the two above, to one provider and on the
+  // board (lib/urgentNight quietNoteText); and the strip on the home screen (lib/quietHours
+  // holidayStrip). {until}: momentUntil, below.
+  quietNoteHoliday: {
+    he: 'חג, ולכן אין התראות עד {until}. הבקשה תחכה ברשימה',
+    en: 'It’s a holiday, so no alerts until {until}. The request will wait in the list',
+    ru: 'Праздник, уведомления возобновятся {until}. Запрос будет ждать в списке',
+    ar: 'عطلة عيد، وتعود التنبيهات {until}. سينتظر الطلب في القائمة',
+    fr: 'C’est fête, les alertes reprennent {until}. La demande attendra dans la liste',
+    hi: 'त्योहार है, इसलिए अलर्ट {until} से ही आएँगे। अनुरोध सूची में रहेगा',
+    uk: 'Свято, сповіщення відновляться {until}. Запит чекатиме у списку',
+  },
+  quietNoteHolidayJob: {
+    he: 'חג, ולכן אין התראות עד {until}. הבקשה מופיעה בלוח',
+    en: 'It’s a holiday, so no alerts until {until}. The request shows on the board',
+    ru: 'Праздник, уведомления возобновятся {until}. Запрос виден на доске',
+    ar: 'عطلة عيد، وتعود التنبيهات {until}. يظهر الطلب في اللوحة',
+    fr: 'C’est fête, les alertes reprennent {until}. La demande s’affiche au tableau',
+    hi: 'त्योहार है, इसलिए अलर्ट {until} से ही आएँगे। अनुरोध बोर्ड पर दिखता है',
+    uk: 'Свято, сповіщення відновляться {until}. Запит видно на дошці',
+  },
+  holidayStrip: {
+    he: 'חג, ולכן אין התראות עד {until}. אפשר לראות ולהגיב כאן, באתר או באפליקציה',
+    en: 'It’s a holiday, so no alerts until {until}. You can read and reply here, on the website or in the app',
+    ru: 'Праздник, уведомления возобновятся {until}. Читать и отвечать можно здесь, на сайте или в приложении',
+    ar: 'عطلة عيد، وتعود التنبيهات {until}. يمكنك القراءة والرد هنا، على الموقع أو في التطبيق',
+    fr: 'C’est fête, les alertes reprennent {until}. Vous pouvez lire et répondre ici, sur le site ou dans l’application',
+    hi: 'त्योहार है, इसलिए अलर्ट {until} से ही आएँगे। आप यहाँ, वेबसाइट या ऐप में पढ़ और जवाब दे सकते हैं',
+    uk: 'Свято, сповіщення відновляться {until}. Читати й відповідати можна тут, на сайті чи в застосунку',
+  },
+  // Under a chat between a client and a provider, each about the other: until when a message rings,
+  // and when it will (lib/chatHours chatNote). {when}: momentOn, below.
+  chatRingsUntil: {
+    he: 'אפשר לשלוח הודעות עם התראה עד {time}',
+    en: 'Messages arrive with an alert until {time}',
+    ru: 'Сообщения приходят с уведомлением до {time}',
+    ar: 'تصل الرسائل مع تنبيه حتى الساعة {time}',
+    fr: 'Les messages arrivent avec une alerte jusqu’à {time}',
+    hi: '{time} बजे तक संदेश अलर्ट के साथ पहुँचते हैं',
+    uk: 'Повідомлення надходять зі сповіщенням до {time}',
+  },
+  chatQuietNow: {
+    he: 'עכשיו אין התראות על הודעות.',
+    en: 'No alerts for messages right now.',
+    ru: 'Сейчас сообщения приходят без уведомлений.',
+    ar: 'لا تُرسل تنبيهات عن الرسائل الآن.',
+    fr: 'Pas d’alerte pour les messages en ce moment.',
+    hi: 'अभी संदेशों के अलर्ट नहीं भेजे जाते।',
+    uk: 'Зараз повідомлення надходять без сповіщень.',
+  },
+  chatQuietNext: {
+    he: 'עכשיו אין התראות על הודעות. הודעה שתישלח תגיע עם התראה {when}',
+    en: 'No alerts for messages right now. A message you send will arrive with an alert {when}',
+    ru: 'Сейчас сообщения приходят без уведомлений. Уведомление о вашем сообщении придёт {when}',
+    ar: 'لا تُرسل تنبيهات عن الرسائل الآن. سيصل التنبيه عن رسالتك {when}',
+    fr: 'Pas d’alerte pour les messages en ce moment. L’alerte de votre message partira {when}',
+    hi: 'अभी संदेशों के अलर्ट नहीं भेजे जाते। आपके संदेश का अलर्ट {when} पहुँचेगा',
+    uk: 'Зараз повідомлення надходять без сповіщень. Сповіщення про ваше повідомлення надійде {when}',
+  },
+  chatHoliday: {
+    he: 'חג, ולכן אין התראות עד {until}. אפשר לראות ולהגיב כאן',
+    en: 'It’s a holiday, so no alerts until {until}. You can read and reply here',
+    ru: 'Праздник, уведомления возобновятся {until}. Читать и отвечать можно здесь',
+    ar: 'عطلة عيد، وتعود التنبيهات {until}. يمكنك القراءة والرد هنا',
+    fr: 'C’est fête, les alertes reprennent {until}. Vous pouvez lire et répondre ici',
+    hi: 'त्योहार है, इसलिए अलर्ट {until} से ही आएँगे। आप यहाँ पढ़ और जवाब दे सकते हैं',
+    uk: 'Свято, сповіщення відновляться {until}. Читати й відповідати можна тут',
+  },
   // A provider in the middle of a job right now: the book button, instead of "unavailable".
   busyNowBtn: { he: 'תפוס כרגע', en: 'Busy right now', ru: 'Сейчас занят(а)', ar: 'مشغول الآن', fr: 'Occupé(e) en ce moment', hi: 'अभी व्यस्त', uk: 'Зараз зайнято' },
   urgentAlertNoDevice: {
@@ -6121,6 +6190,44 @@ for (const [key, byLang] of Object.entries(ADDED)) {
     if (d && d[key] == null) d[key] = text;
   }
 }
+
+// A day and an hour inside a sentence (lib/quietHours momentWords): today, tomorrow, and any other
+// by its day of the week, from Sunday on. `momentUntil`: the same days as they stand in the texts of
+// a holiday — in Hebrew and in English after "until"; where it is not said, as in momentOn.
+const MOMENT: Record<string, { momentToday: string; momentTomorrow: string; momentOn: string[]; momentUntil?: string[] }> = {
+  he: {
+    momentToday: 'היום ב-{time}', momentTomorrow: 'מחר ב-{time}',
+    momentOn: ['ביום ראשון ב-{time}', 'ביום שני ב-{time}', 'ביום שלישי ב-{time}', 'ביום רביעי ב-{time}', 'ביום חמישי ב-{time}', 'ביום שישי ב-{time}', 'בשבת ב-{time}'],
+    momentUntil: ['יום ראשון ב-{time}', 'יום שני ב-{time}', 'יום שלישי ב-{time}', 'יום רביעי ב-{time}', 'יום חמישי ב-{time}', 'יום שישי ב-{time}', 'שבת ב-{time}'],
+  },
+  en: {
+    momentToday: 'today at {time}', momentTomorrow: 'tomorrow at {time}',
+    momentOn: ['on Sunday at {time}', 'on Monday at {time}', 'on Tuesday at {time}', 'on Wednesday at {time}', 'on Thursday at {time}', 'on Friday at {time}', 'on Saturday at {time}'],
+    momentUntil: ['Sunday at {time}', 'Monday at {time}', 'Tuesday at {time}', 'Wednesday at {time}', 'Thursday at {time}', 'Friday at {time}', 'Saturday at {time}'],
+  },
+  ru: {
+    momentToday: 'сегодня в {time}', momentTomorrow: 'завтра в {time}',
+    momentOn: ['в воскресенье в {time}', 'в понедельник в {time}', 'во вторник в {time}', 'в среду в {time}', 'в четверг в {time}', 'в пятницу в {time}', 'в субботу в {time}'],
+  },
+  ar: {
+    momentToday: 'اليوم الساعة {time}', momentTomorrow: 'غدًا الساعة {time}',
+    momentOn: ['يوم الأحد الساعة {time}', 'يوم الاثنين الساعة {time}', 'يوم الثلاثاء الساعة {time}', 'يوم الأربعاء الساعة {time}', 'يوم الخميس الساعة {time}', 'يوم الجمعة الساعة {time}', 'يوم السبت الساعة {time}'],
+  },
+  fr: {
+    momentToday: 'aujourd’hui à {time}', momentTomorrow: 'demain à {time}',
+    momentOn: ['dimanche à {time}', 'lundi à {time}', 'mardi à {time}', 'mercredi à {time}', 'jeudi à {time}', 'vendredi à {time}', 'samedi à {time}'],
+  },
+  hi: {
+    momentToday: 'आज {time} बजे', momentTomorrow: 'कल {time} बजे',
+    momentOn: ['रविवार को {time} बजे', 'सोमवार को {time} बजे', 'मंगलवार को {time} बजे', 'बुधवार को {time} बजे', 'गुरुवार को {time} बजे', 'शुक्रवार को {time} बजे', 'शनिवार को {time} बजे'],
+    momentUntil: ['रविवार {time} बजे', 'सोमवार {time} बजे', 'मंगलवार {time} बजे', 'बुधवार {time} बजे', 'गुरुवार {time} बजे', 'शुक्रवार {time} बजे', 'शनिवार {time} बजे'],
+  },
+  uk: {
+    momentToday: 'сьогодні о {time}', momentTomorrow: 'завтра о {time}',
+    momentOn: ['у неділю о {time}', 'у понеділок о {time}', 'у вівторок о {time}', 'у середу о {time}', 'у четвер о {time}', 'у п’ятницю о {time}', 'у суботу о {time}'],
+  },
+};
+for (const L of Object.keys(MOMENT)) if ((translations as any)[L]) Object.assign((translations as any)[L], { momentUntil: MOMENT[L].momentOn, ...MOMENT[L] });
 
 // Ukrainian was generated from the web app's dictionary (lib/ukData), and a key
 // of the same name does not always say the same thing there: the web's

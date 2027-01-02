@@ -38,7 +38,8 @@ import { matchJob, jobOnBoard, jobCityOf, nearestCity, filterBoard, emptyBoardRe
 import { urgentForHer } from '../.tsbuild/urgentForHer.mjs';
 import { normText, resolvePlace, searchHints, textMatches, servesPlace, searchCleaners, servicesAsked } from '../.tsbuild/search.mjs';
 import { CITY_NAMES, cityNamesFor } from '../.tsbuild/cityNames.mjs';
-import { workingHoursVerdict, workDaysFromAvailability, normalizeAvailability, worksAt, bookableStarts, freeStretches, busyWindowsOn, isOnShiftNow, quietHours, ringsNow } from '../.tsbuild/cleanerTraits.mjs';
+import { workingHoursVerdict, workDaysFromAvailability, normalizeAvailability, worksAt, bookableStarts, freeStretches, busyWindowsOn, isOnShiftNow } from '../.tsbuild/cleanerTraits.mjs';
+import { quietHours, ringsNow } from '../.tsbuild/quietHours.mjs';
 import { declinedByCleaner, claimUpdate, rejectionUpdate, rejectionReleasesToBoard, awaitsMyApproval, occupiesCleanerTime, busyWindowOf, busyFieldsOf, pendingSlotMissed, isBoardJobOfferable, pendingSlotExpired, expiryUpdate } from '../.tsbuild/bookingActions.mjs';
 
 // Every case here is a bug that reached a real user. They are regression tests,
@@ -2336,7 +2337,8 @@ test('from Friday at 16:00 to Sunday, of that Saturday\'s work and that evening\
   assert.deepEqual([on('sat', 5, 59), on('sat', 6), on('sat', 22, 59), on('sat', 23)].map((t) => ringsNow(hers, t, SUNDAY)), [false, true, true, false], 'in the hours she set for that Saturday');
   assert.equal(ringsNow(sets(DAYS.slice(0, 6), 6, 23, { pushOffHours: true }), on('sat', 20, 30), SUNDAY), false, 'who did not set Saturday');
   // Held in one constant, for it is the reading of his words that may change.
-  const js = readFileSync(new URL('../.tsbuild/cleanerTraits.mjs', import.meta.url), 'utf8');
+  const built = new URL('../.tsbuild/quietHours.mjs', import.meta.url);
+  const js = readFileSync(built, 'utf8').replace(/from '(\.\/\w+\.mjs)'/g, (_, f) => `from '${new URL(f, built)}'`);
   const open = js.replace('const SATURDAY_OTHER_DAYS = false;', 'const SATURDAY_OTHER_DAYS = true;');
   assert.notEqual(open, js);
   const other = await import(`data:text/javascript;base64,${Buffer.from(open).toString('base64')}`);

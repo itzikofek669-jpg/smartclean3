@@ -3,6 +3,8 @@ import { addressText } from '../lib/addressText';
 import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
 import { ChatField } from '../lib/ChatField';
+import { ChatNote } from '../lib/ChatNote';
+import type { ChatSide } from '../lib/chatNames';
 import { ChatBlockedLine, ChatMore, useChatBlock } from '../lib/ChatSafety';
 import { blockWith } from '../lib/chatBlock';
 import { useBlocks } from '../lib/useBlocks';
@@ -177,8 +179,9 @@ import { listAnswer } from '../lib/listAnswer';
 import { onUrgentNews, takeUrgentNews } from '../lib/urgentNews';
 import { onJobAsk, takeJobAsk } from '../lib/jobNewsAsk';
 import { jobAgainForm, jobNewsOf, jobNotes, jobNotesSaved, jobStanding, type JobNews } from '../lib/jobNews';
-import { nightRowKey, quietNoteKey, quietWaitKey } from '../lib/urgentNight';
+import { nightRowKey, quietNoteKey, quietNoteText, quietWaitKey } from '../lib/urgentNight';
 import { QuietNote } from '../lib/QuietNote';
+import { HolidayStrip } from '../lib/HolidayStrip';
 import { homeAsk } from '../lib/homePlace';
 import { noRoleState, ROLE_WAIT_MS } from '../lib/noRole';
 import { handedBack, heldGone, heldJobs, isBackOnBoard, type HeldJob } from '../lib/heldReleased';
@@ -2825,7 +2828,7 @@ function HoursWheelPicker({ value, onChange, values, compact, accent }: { value:
 }
 
 // ─── InlineBookingChat — צ'אט מוטבע במסך המתנה / אישור ─────────────────────
-function InlineBookingChat({ open, onToggle, otherUid, chatId, messages, text, onChangeText, onSend, scrollRef, clientUid, who, accentColor, bgColor, borderColor, onSendImage, onStartRecording, onStopRecording, isRecording, recordingClock, load, onAgain, gone }: {
+function InlineBookingChat({ open, onToggle, otherUid, chatId, messages, text, onChangeText, onSend, scrollRef, clientUid, who, accentColor, bgColor, borderColor, onSendImage, onStartRecording, onStopRecording, isRecording, recordingClock, load, onAgain, gone, side }: {
   open: boolean;
   onToggle: () => void;
   otherUid: string;
@@ -2836,6 +2839,8 @@ function InlineBookingChat({ open, onToggle, otherUid, chatId, messages, text, o
   onAgain: () => void;
   /** The provider's account was deleted: nobody to write to. */
   gone?: boolean;
+  /** Her account, once it was read (lib/useChatMessages). */
+  side: ChatSide | null;
   text: string;
   onChangeText: (v: string) => void;
   onSend: () => void;
@@ -2982,6 +2987,7 @@ function InlineBookingChat({ open, onToggle, otherUid, chatId, messages, text, o
                 <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#DC2626', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {recordingClock}</T>
               </View>
             )}
+            <ChatNote mine="client" side={side} otherUid={otherUid} />
             <View style={{ flexDirection: 'row', gap: 6, padding: 10, borderTopWidth: 1, borderColor: '#F3F4F6', alignItems: 'center' }}>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn}
                 style={[CHAT_BTN, { backgroundColor: accentColor, opacity: text.trim() ? 1 : 0.5 }]}
@@ -4026,6 +4032,7 @@ function BookingModal({ cleaner: listed, visible, onClose, onBookingCreated, pre
               load={inlineChat.load}
               onAgain={inlineChat.again}
               gone={inlineChat.gone}
+              side={inlineChat.side}
               text={inlineChatText}
               onChangeText={setInlineChatText}
               onSend={sendInlineChat}
@@ -4142,6 +4149,7 @@ function BookingModal({ cleaner: listed, visible, onClose, onBookingCreated, pre
               load={inlineChat.load}
               onAgain={inlineChat.again}
               gone={inlineChat.gone}
+              side={inlineChat.side}
               text={inlineChatText}
               onChangeText={setInlineChatText}
               onSend={sendInlineChat}
@@ -4562,7 +4570,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
     ? [clientUid, cleaner.uid || cleaner.id].sort().join('_')
     : '';
   const who = String(cleaner?.name || trNow('providerWord'));
-  const { messages, load, again, gone } = useChatMessages(visible ? chatId : '', who,
+  const { messages, load, again, gone, side } = useChatMessages(visible ? chatId : '', who,
     () => { setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100); });
   const bits = useBitCards(messages, visible ? chatId : '', setNote);
   const { playingId, play } = useVoicePlayer(visible ? chatId : '');
@@ -4779,6 +4787,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
               );
             })}
           </ScrollView>
+          {!gone && block === 'none' && <ChatNote mine="client" side={side} otherUid={partner} covered={voice.recording} shrinks />}
           <View style={{ backgroundColor: C.white, paddingBottom: kbOpen ? 6 : insets.bottom }}>
             {gone ? <ChatGone /> : block !== 'none' ? <ChatBlockedLine otherUid={String(cleaner.uid || cleaner.id)} mine={block === 'mine'} onSaid={setNote} /> : <View style={[s.chatRow, { paddingVertical: 8 }]}>
               {voice.recording && (
@@ -6584,7 +6593,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       : outcome === 'edited' ? (tt.urgentAlertEdited ?? 'הבקשה עודכנה. מי שכבר קיבל התראה רואה את השינוי, בלי התראה נוספת.')
       : outcome === 'off-hours' ? (tt.urgentAlertOffHours ?? 'לא נשלחה התראה לטלפון, כי נותני השירות באזור תפוסים, מבקשים מחיר גבוה יותר, לא עובדים בשעה שביקשת או כרגע, או לא מציעים את סוג הניקיון שביקשת. הבקשה מופיעה בלוח.')
       : outcome === 'no-device' ? (tt.urgentAlertNoDevice ?? 'לנותני השירות שנמצאו אין התראות פעילות בטלפון. הבקשה מופיעה אצלם בלוח.')
-      : outcome === 'quiet-hours' ? trNow('quietNoteJob')
+      : outcome === 'quiet-hours' ? quietNoteText('quietNoteJob', tt)
       : (tt.urgentAlertFailed ?? 'לא הצלחנו לשלוח התראה לטלפונים של נותני השירות. הבקשה מופיעה אצלם בלוח.');
   };
   // The card with this line sits inside the sheet that sending closes, so when
@@ -7205,7 +7214,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
 
         // בעריכה: רק מי שעוד לא קיבל התראה על הבקשה הזאת (lib/urgentRequest).
         const plan = urgentPushPlan(ring, editCtx, 500);
-        // בשעות השקטות מצלצל רק מי שהגדיר/ה שעות כאלה (lib/cleanerTraits ringsNow, בתוך
+        // בשעות השקטות מצלצל רק מי שהגדיר/ה שעות כאלה (lib/quietHours ringsNow, בתוך
         // urgentReach). כשאין למי — הבקשה בלוח, וזה מה שנאמר (lib/urgentNight, 2.1.2027).
         const hush = quietNoteKey(slot, nowIL) !== null;
         const quiet = hush && plan.push.length === 0;
@@ -10308,6 +10317,8 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       <View style={[s.body, { paddingBottom: insets.bottom }]}>
         {/* Blocked: this in place of the map, the list and what asks her to fill in her profile. */}
         {blocked ? <BlockedStrip /> : (<>
+        {/* Signed in, and may read and reply: not to a visitor, nor to one the management blocked. */}
+        {!visitor && !!myRole && <HolidayStrip />}
         {/* A provider nothing places — no saved position, no town the table
             lists — is not rung for an urgent cleaning (Ofek, 22.12.2026). She
             is told so here, and the banner opens her profile, where the
@@ -11277,7 +11288,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                       ? ((t as any).repostedTakenSub ?? 'נותן שירות אחר כבר לקח אותה.')
                       : ((t as any).repostedSub ?? 'נותני שירות אחרים באזור יכולים לקחת אותה עכשיו — אין צורך לעשות דבר.')}
                   </T>}
-                  {!!cancelledNight && <T style={{ fontSize: 14, fontWeight: '600', color: C.textDark, lineHeight: 21 * textScale, marginTop: 3, textAlign: 'right' }}>{trNow(cancelledNight)}</T>}
+                  {!!cancelledNight && <T style={{ fontSize: 14, fontWeight: '600', color: C.textDark, lineHeight: 21 * textScale, marginTop: 3, textAlign: 'right' }}>{quietNoteText(cancelledNight, t as any, israelNow(new Date(nowMs)))}</T>}
                 </View>
               </View>
             )}
@@ -11459,7 +11470,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                   if (!info || outcome === 'quiet-hours') {
                     const slot = urgentWaitSlot?.id === urgentRequestId ? urgentWaitSlot : null;
                     const night = urgentStill || !slot ? null : quietWaitKey(slot, new Date(nowMs)) ?? (outcome ? quietNoteKey(slot, israelNow(new Date(nowMs))) : null);
-                    return night && <T style={{ fontSize: 13, fontWeight: '700', lineHeight: 19, textAlign: 'center', color: '#3730A3' }}>{trNow(night)}</T>;
+                    return night && <T style={{ fontSize: 13, fontWeight: '700', lineHeight: 19, textAlign: 'center', color: '#3730A3' }}>{quietNoteText(night, t as any, israelNow(new Date(nowMs)))}</T>;
                   }
                   const text = urgentAlertText(outcome!, info.sent);
                   const good = outcome === 'sent' || outcome === 'edited';

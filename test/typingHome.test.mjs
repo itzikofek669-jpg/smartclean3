@@ -24,7 +24,7 @@ const trNow = (k) => he[k] ?? k;
 const NOW = Date.parse('2026-12-30T12:00:00Z');
 const WORD = 'מקליד…';
 const SAID = [{ id: '1', fromUid: 'x', text: 'שלום' }, { id: '2', fromUid: 'me', text: 'היי' }];
-const PARTS = Object.fromEntries(['T', 'View', 'StatusBar', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ChatText', 'ChatGone', 'ListNotLoaded', 'ChatPhotoViewer', 'PhotoNote', 'BitCard', 'NoteToast', 'HeaderButton', 'ChatMore', 'ChatBlockedLine'].map((k) => [k, k]));
+const PARTS = Object.fromEntries(['T', 'View', 'StatusBar', 'ScrollView', 'TouchableOpacity', 'Image', 'KeyboardAvoidingView', 'ActivityIndicator', 'ChatField', 'ChatIcon', 'ChatPlayIcon', 'ChatWaiting', 'ChatTime', 'IncomingText', 'ChatText', 'ChatGone', 'ListNotLoaded', 'ChatPhotoViewer', 'PhotoNote', 'BitCard', 'NoteToast', 'HeaderButton', 'ChatMore', 'ChatBlockedLine', 'ChatNote'].map((k) => [k, k]));
 
 /** The screen's own colours and styles, as numbers. */
 const palettes = ['NORMAL_COLORS', 'HC_COLORS'].map((n) => screenPart(cut(read('lib/LanguageContext.tsx'), `const ${n}: AppColors = {`, '\n};\n', n), n, { TEXT }));
@@ -277,7 +277,9 @@ test('the booking\'s chat: a line right over the box, on the reading side, twelv
     const at = all.indexOf(w.line());
     const line = flat(w.line().props.style);
     assert.equal(all[at - 1].type, 'View');
-    assert.ok(all[at + 1].type === 'View' && [all[at + 1].props.children].flat().some((e) => e?.type === 'ChatField'), 'the box is next');
+    // Until when a message rings is said between the two (lib/ChatNote).
+    assert.equal(all[at + 1].type, 'ChatNote');
+    assert.ok(all[at + 2].type === 'View' && [all[at + 2].props.children].flat().some((e) => e?.type === 'ChatField'), 'the box is next');
     const body = all.find((e) => e.type === 'View' && [e.props.children].flat().some((x) => x?.type === 'ScrollView'));
     const messages = all.find((e) => e.type === 'ScrollView').props.contentContainerStyle;
     assert.deepEqual([line.fontSize, line.fontWeight, line.textAlign, line.backgroundColor], [13, '700', 'right', body.props.style.backgroundColor]);
