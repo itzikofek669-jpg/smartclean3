@@ -34,6 +34,6 @@ export const ChatNote = memo(function ChatNote({ mine, side, otherUid, covered =
   const note = chatNote(now, who, useCleaningsWith(otherUid), t as any);
   return note && (
     <Sentences text={note} size={12} letters={{ color: C.textSub, fontWeight: '500' }} hidden={covered}
-      style={{ paddingHorizontal: 12, paddingTop: 6, backgroundColor: C.white, borderTopWidth: 1, borderColor: C.blueBorder, marginBottom: -1, zIndex: 1, opacity: covered ? 0 : 1, flexShrink: shrinks ? 1 : 0, overflow: 'hidden' }} />
+      style={{ paddingHorizontal: 8, paddingTop: 6, backgroundColor: C.white, borderTopWidth: 1, borderColor: C.blueBorder, marginBottom: -1, zIndex: 1, opacity: covered ? 0 : 1, flexShrink: shrinks ? 1 : 0, overflow: 'hidden' }} />
   );
 });

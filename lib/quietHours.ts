@@ -120,11 +120,14 @@ export function alertsBack(now: Date): Moment {
 /** A text of a holiday, with when the alerts come back in the place of {until}. */
 export const withAlertsBack = (text: string, now: Date, t: MomentTexts): string => text.replace('{until}', momentWords(alertsBack(now), now, t, true));
 
+/** What a client reads on a holiday, and what a provider does: each about the other (lib/translations). */
+export interface HolidayTexts extends MomentTexts { holidayClient: string; holidayProvider: string }
+
 /**
  * The strip on the home screen, of a client and of a provider, in a holiday's silence; null at
  * any other time. Ofek, 2.1.2027: "אפשר בחגים עבריים לציין שחג ולכן אין פושים אך עדין ניתן
  * לראות ולהגיב בכניסה לאתר או אפליקציה".
  */
-export function holidayStrip(now: Date, t: MomentTexts & { holidayStrip: string }): string | null {
-  return holidayNow(now) ? withAlertsBack(t.holidayStrip, now, t) : null;
+export function holidayStrip(now: Date, who: 'client' | 'cleaner', t: HolidayTexts): string | null {
+  return holidayNow(now) ? withAlertsBack(who === 'client' ? t.holidayClient : t.holidayProvider, now, t) : null;
 }

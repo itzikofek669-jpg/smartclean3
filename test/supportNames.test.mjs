@@ -137,7 +137,7 @@ test('what is promised: she is seen while "not available", and nobody here holds
   for (const ask of ['לקוח ביטל', 'לבטל הזמנה', 'צור קשר', 'שלח מייל', 'תלונה', 'הזמנה עבודה', 'קשקוש']) own(bot(ask, 'cleaner'));
   // The money is between the two, as the terms have it (6.1, 6.2, 6.3, 6.5).
   for (const text of [bot('החזר כספי', 'client'), bot('החזר כספי', 'client', active), bot('רוצה לבטל', 'client', active)]) {
-    for (const says of [/הכסף לא עובר דרך A&M Clean/, /עד 24 שעות לפני המועד — לא משלם, ומה ששילם מראש מוחזר לו במלואו/, /מאוחר יותר, או לא היה במקום בלי להודיע — מה ששולם מראש לא מוחזר/, /נותן השירות ביטל או לא הגיע — הלקוח לא משלם/, /חוק הגנת הצרכן/]) assert.match(text, says);
+    for (const says of [/הכסף לא עובר דרך A&M Clean/, /עד 24 שעות לפני המועד — לא משלם ומה ששילם מראש מוחזר לו במלואו/, /מאוחר יותר, או לא היה במקום בלי להודיע — מה ששולם מראש לא מוחזר/, /נותן השירות ביטל או לא הגיע — הלקוח לא משלם/, /חוק הגנת הצרכן/]) assert.match(text, says);
   }
   assert.match(bot('רוצה לבטל', 'client', active), /בהזמנה עם [^\n]+ ב-[^\n]+, לוחצים "בטל הזמנה"/);
   const his = bot('לקוח ביטל', 'cleaner');
@@ -199,7 +199,7 @@ test('support: a vacation goes in the diary, by its button\'s own name, and the 
   assert.doesNotMatch(text, /כדי לא להופיע ללקוחות/);
   const answer = text.match(/text: '(לצאת לחופשה[^\n]*)',/)[1];
   for (const button of [translations.he.diaryTitle, translations.he.diaryAddBlockBtn]) assert.ok(answer.includes(`"${button}"`), button);
-  assert.match(answer, /רואים אתכם ברשימה, ואי אפשר להזמין אתכם להיום\. לימים אחרים אפשר/);
+  assert.match(answer, /רואים אתכם ברשימה ואי אפשר להזמין אתכם להיום\. לימים אחרים אפשר/);
 });
 
 // Decision 31 (24.12.2026): one name and one address, for every reader.
@@ -257,7 +257,7 @@ test('accessibility: the window in the app ends with whom to write to and the st
 // provider what to file (24.12.2026). What it says stands without the new terms, which
 // wait for a lawyer: no clause, and not "not an intermediary" (25.12.2026).
 const DUES_ASK = ['ביטוח לאומי', 'מי משלם לי ביטוח לאומי?', 'אתם מעסיקים אותי?', 'צריך להוציא קבלות?', 'מי אחראי להפרשות לפנסיה?', 'צריך לשלם מס הכנסה?', 'חשבונית'];
-const DUES_SAYS = /A&M Clean אינה מעסיקה את נותני השירות, ואינה מחשבת, מנכה או משלמת[^]*כל צד אחראי לחובות שלו מול הביטוח הלאומי ורשויות המס/;
+const DUES_SAYS = /A&M Clean אינה מעסיקה את נותני השירות ואינה מחשבת, מנכה או משלמת[^]*כל צד אחראי לחובות שלו מול הביטוח הלאומי ורשויות המס/;
 const ONLY_IN_NEW_TERMS = /מתווכת|תיק עצמאי|סעיף \d|intermediary|self-employed|посредник|самозанят|وسيط|عامل مستقل|intermédiaire|indépendant|मध्यस्थ|स्वरोज़गार|посередник|самозайнят/;
 test('tax, National Insurance, employment: one answer, in Hebrew and in the six other languages, and nothing that only the new terms say', async () => {
   for (const role of ['client', 'cleaner']) {

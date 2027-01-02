@@ -75,10 +75,10 @@ export default function ProvidersPreview() {
   const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
   const why: { icon: React.ComponentProps<typeof MaterialIcons>['name']; title: string; sub: string }[] = [
-    { icon: 'cleaning-services', title: tw.provWhy1Title ?? 'ניקיונות באזור שלך', sub: tw.provWhy1Sub ?? 'עבודות מחכות בלוח, ולוקחים רק מה שמתאים' },
+    { icon: 'cleaning-services', title: tw.provWhy1Title ?? 'ניקיונות באזור שלך', sub: tw.provWhy1Sub ?? 'עבודות מחכות בלוח ולוקחים רק מה שמתאים' },
     { icon: 'notifications-active', title: tw.provWhy2Title ?? 'התראה על ניקיון דחוף', sub: tw.provWhy2Sub ?? 'כשלקוח באזור שלך צריך היום או מחר ניקיון מסוג שמתאים לך' },
     { icon: 'event-available', title: tw.provWhy3Title ?? 'המחיר והשעות שלך', sub: tw.provWhy3Sub ?? 'וכל עבודה נכנסת ליומן עבודה מסודר' },
-    { icon: 'star', title: tw.provWhy4Title ?? 'לקוחות מוצאים אותך', sub: tw.provWhy4Sub ?? 'במפה, וכל ביקורת טובה מחזקת את הדירוג' },
+    { icon: 'star', title: tw.provWhy4Title ?? 'לקוחות מוצאים אותך', sub: tw.provWhy4Sub ?? 'במפה וכל ביקורת טובה מחזקת את הדירוג' },
   ];
 
   return (
@@ -231,7 +231,7 @@ export default function ProvidersPreview() {
               ))}
             </View>
             <T style={{ backgroundColor: '#D1FAE5', borderWidth: 1.5, borderColor: '#6EE7B7', color: '#065F46', fontSize: 15, fontWeight: '800', borderRadius: 12, padding: 12, textAlign: 'center', marginBottom: 14, overflow: 'hidden' }}>
-              {tw.provFreeLine ?? 'ההרשמה בחינם, וכל התשלום עובר אליך'}
+              {tw.provFreeLine ?? 'ההרשמה בחינם וכל התשלום עובר אליך'}
             </T>
             <View style={{ flexDirection: 'row-reverse', gap: 12 }}>
               <TouchableOpacity

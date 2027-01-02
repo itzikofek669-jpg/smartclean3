@@ -116,7 +116,7 @@ export default function LocationGate() {
       </T>
       <T style={[s.body, { color: C.textSub }, col]}>
         {tt.locationLockBody
-          || 'נותני שירות ולקוחות רואים זה את זה לפי מרחק, ולכן חשבון נותן שירות צריך כתובת בפרופיל או גישה למיקום. עד אז החשבון יישאר נעול.'}
+          || 'נותני שירות ולקוחות רואים זה את זה לפי מרחק ולכן חשבון נותן שירות צריך כתובת בפרופיל או גישה למיקום. עד אז החשבון יישאר נעול.'}
       </T>
       <TouchableOpacity style={[s.btn, { backgroundColor: C.blue }]} onPress={ask}>
         <T style={s.btnText}>{tt.locationLockRecheck || 'הפעלתי — בדקו שוב'}</T>

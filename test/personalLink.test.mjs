@@ -63,7 +63,7 @@ test('the four texts, in the seven languages', async () => {
   assert.equal(d.he.myLinkTitle, 'הקישור האישי שלי');
   assert.equal(d.he.myLinkSub, 'לקוחות שפותחים אותו מזמינים ישר אצלך');
   assert.equal(d.he.myLinkSend, 'שליחה');
-  assert.equal(d.he.myLinkMsg, 'היי, מעכשיו אפשר להזמין אצלי ניקיון מהקישור הזה. בוחרים יום ושעה, והבקשה מגיעה ישר אליי:');
+  assert.equal(d.he.myLinkMsg, 'היי, מעכשיו אפשר להזמין אצלי ניקיון מהקישור הזה. בוחרים יום ושעה והבקשה מגיעה ישר אליי:');
   for (const k of ['myLinkTitle', 'myLinkSub', 'myLinkSend', 'myLinkMsg']) {
     assert.equal(new Set(LANGS.map((L) => d[L][k])).size, LANGS.length, `${k}: one language wears another's text`);
     // One form for a man and a woman.

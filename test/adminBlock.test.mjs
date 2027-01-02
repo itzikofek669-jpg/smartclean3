@@ -239,7 +239,7 @@ test('deleting an account: the server is asked, and what came of it is said in o
   const said = async (answer) => { const a = loadAdminActions({ answer }); const r = await a.deleteUser('x'); assert.deepEqual(a.log, [['notify', { event: 'admin_delete', uid: 'x' }]]); return [r.state, adminBlock.deletedText(r)]; };
   assert.deepEqual(await said({ ok: true, cancelled: 0, wiped: true }), ['wiped', 'החשבון נמחק.']);
   assert.deepEqual(await said({ ok: true, cancelled: 3 }), ['closing', 'החשבון נסגר, ו-3 ניקיונות בוטלו. הפרטים האישיים יימחקו תוך חצי שעה.']);
-  assert.deepEqual(await said({ ok: true, cancelled: 1 }), ['closing', 'החשבון נסגר, וניקיון אחד בוטל. הפרטים האישיים יימחקו תוך חצי שעה.']);
+  assert.deepEqual(await said({ ok: true, cancelled: 1 }), ['closing', 'החשבון נסגר וניקיון אחד בוטל. הפרטים האישיים יימחקו תוך חצי שעה.']);
   assert.deepEqual(await said({ ok: true, cancelled: 0 }), ['closing', 'החשבון נסגר. הפרטים האישיים יימחקו תוך חצי שעה.']);
   assert.deepEqual(await said({ ok: false, status: 409, why: 'working' }), ['working', 'יש עכשיו ניקיון שמתקיים. אפשר למחוק אחרי שיסתיים.']);
   assert.deepEqual(await said({ ok: false, status: 409, why: 'admin' }), ['admin', 'אי אפשר למחוק חשבון ניהול.']);
@@ -254,7 +254,7 @@ test('the window before a deletion: how many cleanings go with it; not closed wh
   assert.deepEqual([w.text, w.labels()], ['blockCountFailed', ['tryAgainBtn', 'cancel']]);
   up = true;
   await w.press('tryAgainBtn');
-  assert.deepEqual([w.text, w.labels()], ['ל-דנה יש 2 ניקיונות קרובים. הם יבוטלו, והצד השני יקבל הודעה. למחוק? אי אפשר לבטל.', ['מחיקה', 'cancel']]);
+  assert.deepEqual([w.text, w.labels()], ['ל-דנה יש 2 ניקיונות קרובים. הם יבוטלו והצד השני יקבל הודעה. למחוק? אי אפשר לבטל.', ['מחיקה', 'cancel']]);
   await w.press('מחיקה');
   assert.deepEqual(w.labels(), [], 'nothing to press while it is done');
   go(); await w.settle();
@@ -262,8 +262,8 @@ test('the window before a deletion: how many cleanings go with it; not closed wh
   await w.press('tryAgainBtn');
   go(); await w.settle();
   assert.deepEqual([w.text, w.labels(), did], ['החשבון נסגר, ו-2 ניקיונות בוטלו. הפרטים האישיים יימחקו תוך חצי שעה.', ['closeBtn'], ['x', 'x']]);
-  assert.equal(adminBlock.deleteAskText('דנה', 1), 'ל-דנה יש ניקיון קרוב אחד. הוא יבוטל, והצד השני יקבל הודעה. למחוק? אי אפשר לבטל.');
-  assert.equal(adminBlock.deleteAskText('דנה', 0), 'למחוק את דנה? הפרטים האישיים יימחקו, ואי אפשר יהיה להיכנס לחשבון. אי אפשר לבטל.');
+  assert.equal(adminBlock.deleteAskText('דנה', 1), 'ל-דנה יש ניקיון קרוב אחד. הוא יבוטל והצד השני יקבל הודעה. למחוק? אי אפשר לבטל.');
+  assert.equal(adminBlock.deleteAskText('דנה', 0), 'למחוק את דנה? הפרטים האישיים יימחקו ואי אפשר יהיה להיכנס לחשבון. אי אפשר לבטל.');
   // The screen: no write of its own any more.
   const admin = read('app/admin.tsx');
   assert.doesNotMatch(admin, /writeBatch|'bans'|'phoneIndex'/);

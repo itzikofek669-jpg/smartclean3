@@ -4449,7 +4449,7 @@ export default function ProfileScreen() {
                   </T>
                 </View>
                 <T style={{ fontSize: 12, color: C.textSub, textAlign: 'right', marginBottom: 12 }}>
-                  {(t as any).calHint ?? 'הזמנות מאושרות נוספות ליומן המכשיר עם תזכורת שעה לפני, ויורדות ממנו בביטול.'}
+                  {(t as any).calHint ?? 'הזמנות מאושרות נוספות ליומן המכשיר עם תזכורת שעה לפני ויורדות ממנו בביטול.'}
                 </T>
                 {!calGranted && (
                   <TouchableOpacity

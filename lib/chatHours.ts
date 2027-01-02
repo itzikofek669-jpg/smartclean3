@@ -16,7 +16,7 @@
  */
 import { workDaysFromAvailability, workingHoursVerdict } from './cleanerTraits';
 import { isHoliday } from './holidays';
-import { SWITCH_UNTIL, clockOf, dayNumber, daysAhead, holidayNow, momentWords, quietHours, ringsNow, weekdayOfDay, type Moment, type MomentTexts, type RingHours } from './quietHours';
+import { SWITCH_UNTIL, clockOf, dayNumber, daysAhead, holidayNow, momentWords, quietHours, ringsNow, weekdayOfDay, type Moment, type HolidayTexts, type RingHours } from './quietHours';
 import { hourOfTime } from './urgentRequest';
 
 /** Whoever reads the line: a client, or a provider by her profile. */
@@ -89,7 +89,7 @@ export function chatHours(now: Date, who: ChatReader | null | undefined, cleanin
 }
 
 /** The texts of the note (lib/translations chatRingsUntil and those after it). */
-export interface ChatHoursTexts extends MomentTexts { chatRingsUntil: string; chatQuietNow: string; chatQuietNext: string; chatHoliday: string }
+export interface ChatHoursTexts extends HolidayTexts { chatRingsUntil: string; chatQuietNow: string; chatQuietNext: string }
 
 /** The note at the bottom of the chat, ready to be shown; null: nothing is said (chatHours). */
 export function chatNote(now: Date, who: ChatReader | null | undefined, cleanings: readonly ChatCleaning[] | null | undefined, t: ChatHoursTexts): string | null {
@@ -97,5 +97,6 @@ export function chatNote(now: Date, who: ChatReader | null | undefined, cleaning
   if (!it) return null;
   if (it.rings) return t.chatRingsUntil.replace('{time}', clockOf(it.until.hour));
   if (!it.next) return t.chatQuietNow;
-  return it.holiday ? t.chatHoliday.replace('{until}', momentWords(it.next, now, t, true)) : t.chatQuietNext.replace('{when}', momentWords(it.next, now, t));
+  // (Whom it is about is the other side: of a client, a provider reads it.)
+  return it.holiday ? (who === 'client' ? t.holidayProvider : t.holidayClient).replace('{until}', momentWords(it.next, now, t, true)) : t.chatQuietNext.replace('{when}', momentWords(it.next, now, t));
 }

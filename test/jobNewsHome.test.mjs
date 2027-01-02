@@ -368,7 +368,7 @@ const NIGHT = new Date(2027, 0, 5, 21, 0), MORNING = new Date(2027, 0, 6, 8, 5);
 const at = (startTime) => ({ dateStr: '2027-01-06', startTime });
 // Passover, on a Thursday; and what is said on it (2.1.2027).
 const HOLIDAY = new Date(2027, 3, 22, 12, 0);
-const FEAST = { order: 'חג, ולכן אין התראות עד מחר ב-08:00. הבקשה תחכה ברשימה', board: 'חג, ולכן אין התראות עד מחר ב-08:00. הבקשה מופיעה בלוח' };
+const FEAST = { order: 'חג, אין התראות עד מחר ב-08:00. הבקשה תחכה ברשימה', board: 'חג, אין התראות עד מחר ב-08:00. הבקשה מופיעה בלוח' };
 
 test('the row of the card: by the hour chosen', () => {
   const row = (h, now = NIGHT) => screenPart(cut(home, 'const whenNight = ', ';\n', 'the row'), 'whenNight', {

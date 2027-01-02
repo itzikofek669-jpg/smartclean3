@@ -198,7 +198,7 @@ export default function FreeSlotSheet({ visible, onClose, uid, mine }: {
               <HeaderButton label={t.closeBtn || 'סגור'} onDark={false} onPress={close} />
             </View>
             <T style={{ fontSize: 13, color: C.textSub, textAlign: 'right', lineHeight: 20 }}>
-              {tt.freeSheetExplain ?? 'לקוחות באזור יראו שהתפנה לך מקום השבוע, ויוכלו להזמין אותך ישר לשעה הזאת.'}
+              {tt.freeSheetExplain ?? 'לקוחות באזור יראו שהתפנה לך מקום השבוע ויוכלו להזמין אותך ישר לשעה הזאת.'}
             </T>
 
             {Array.from({ length: FREE_SLOT_MAX }, (_, n) => spot(n))}

@@ -25,9 +25,9 @@ export function deletedOf(r: { ok?: boolean; status?: number; why?: string; canc
 
 /** The question before it, with how many cleanings are still ahead, and the answer after it. */
 export function deleteAskText(name: string, n: number): string {
-  return n === 0 ? `למחוק את ${name}? הפרטים האישיים יימחקו, ואי אפשר יהיה להיכנס לחשבון. אי אפשר לבטל.`
-    : n === 1 ? `ל-${name} יש ניקיון קרוב אחד. הוא יבוטל, והצד השני יקבל הודעה. למחוק? אי אפשר לבטל.`
-    : `ל-${name} יש ${n} ניקיונות קרובים. הם יבוטלו, והצד השני יקבל הודעה. למחוק? אי אפשר לבטל.`;
+  return n === 0 ? `למחוק את ${name}? הפרטים האישיים יימחקו ואי אפשר יהיה להיכנס לחשבון. אי אפשר לבטל.`
+    : n === 1 ? `ל-${name} יש ניקיון קרוב אחד. הוא יבוטל והצד השני יקבל הודעה. למחוק? אי אפשר לבטל.`
+    : `ל-${name} יש ${n} ניקיונות קרובים. הם יבוטלו והצד השני יקבל הודעה. למחוק? אי אפשר לבטל.`;
 }
 
 export function deletedText({ state, cancelled }: Deleted): string {
@@ -35,7 +35,7 @@ export function deletedText({ state, cancelled }: Deleted): string {
   if (state === 'working') return 'יש עכשיו ניקיון שמתקיים. אפשר למחוק אחרי שיסתיים.';
   if (state === 'admin') return 'אי אפשר למחוק חשבון ניהול.';
   if (state === 'failed') return 'המחיקה לא הושלמה. אפשר ללחוץ שוב.';
-  const off = cancelled === 0 ? '' : cancelled === 1 ? ', וניקיון אחד בוטל' : `, ו-${cancelled} ניקיונות בוטלו`;
+  const off = cancelled === 0 ? '' : cancelled === 1 ? ' וניקיון אחד בוטל' : `, ו-${cancelled} ניקיונות בוטלו`;
   return `החשבון נסגר${off}. הפרטים האישיים יימחקו תוך חצי שעה.`;
 }
 

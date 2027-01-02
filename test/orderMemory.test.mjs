@@ -365,7 +365,7 @@ test('every new word is there in the seven languages, with the slots it is fille
     if (l !== 'he') assert.doesNotMatch(said, /[\u0590-\u05FF]/, `${l}.${key} is in Hebrew`);
   }
   // The note of the quiet hours (2.1.2027), in Ofek's own words, and the same four hours in every language.
-  const QUIET = 'בין 20:00 ל-08:00, ומשישי ב-16:00 עד ראשון ב-08:00, לא נשלחות התראות. ';
+  const QUIET = 'בין 20:00 ל-08:00 ומשישי ב-16:00 עד ראשון ב-08:00, לא נשלחות התראות. ';
   assert.equal(words.he.quietNoteOrder, `${QUIET}נותן השירות יראה את ההזמנה ברשימת ההזמנות שלו.`);
   assert.equal(words.he.quietNoteJob, `${QUIET}העבודה מופיעה אצל נותני השירות בלוח, באתר ובאפליקציה.`);
   for (const l of LANGS) for (const key of ['quietNoteOrder', 'quietNoteJob']) {

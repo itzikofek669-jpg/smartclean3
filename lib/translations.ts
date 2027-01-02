@@ -23,7 +23,7 @@ const he = {
   budgetPerHourLabel: 'תקציב לשעה (₪, לא חובה)',
   calBlockedMsg: 'ההרשאה חסומה במכשיר. יש לאפשר אותה בהגדרות המערכת עבור האפליקציה.',
   calEnableBtn: 'אפשר סנכרון יומן',
-  calHint: 'הזמנות מאושרות נוספות ליומן המכשיר עם תזכורת שעה לפני, ויורדות ממנו בביטול.',
+  calHint: 'הזמנות מאושרות נוספות ליומן המכשיר עם תזכורת שעה לפני ויורדות ממנו בביטול.',
   calSectionTitle: 'סנכרון עם היומן',
   chatBeforeBtn: 'צ\'אט עם הלקוח',
   claimJobBtn: 'קח את העבודה',
@@ -89,7 +89,7 @@ const he = {
   locationLockNoAddress: 'לא נמצאה כתובת בפרופיל שלך. הוסיפו כתובת בפרופיל והחשבון ייפתח — או אשרו מיקום בהגדרות.',
   // ── Location gate (cleaners) ──────────────────────────────────────────
   locationLockTitle: 'נדרשת הרשאת מיקום',
-  locationLockBody: 'נותני שירות ולקוחות רואים זה את זה לפי מרחק, ולכן חשבון נותן שירות צריך כתובת בפרופיל או גישה למיקום. עד אז החשבון יישאר נעול.',
+  locationLockBody: 'נותני שירות ולקוחות רואים זה את זה לפי מרחק ולכן חשבון נותן שירות צריך כתובת בפרופיל או גישה למיקום. עד אז החשבון יישאר נעול.',
   locationLockRecheck: 'הפעלתי — בדקו שוב',
   locationLockOpenSettings: 'פתיחת ההגדרות',
   // ── Email verification (registration) ─────────────────────────────────
@@ -467,7 +467,7 @@ const he = {
   onboarding1Title: 'ברוכים הבאים ל-A&M Clean',
   onboarding1Sub:   'מוצאים נותן שירות ניקיון לפי אזור, מחיר ודירוג',
   onboarding2Title: 'הזמנה ישירה',
-  onboarding2Sub:   'בוחרים שירות, תאריך ושעה, ונותן השירות מאשר',
+  onboarding2Sub:   'בוחרים שירות, תאריך ושעה ונותן השירות מאשר',
   onboarding3Title: 'נותני שירות מדורגים ומאומתים',
   onboarding3Sub:   'כותבים אותם לקוחות שהזמינו ניקיון',
   onboardingSkip:   'דלג',
@@ -736,10 +736,10 @@ const he = {
   aptLabel: 'מספר דירה',
   regErrAddress: 'יש להזין כתובת מלאה',
   locationRequiredTitle: 'נדרשת הרשאת מיקום',
-  locationRequiredMsg:  'האפליקציה מציגה לקוחות ונותני שירות לפי מרחק, ולכן ההרשמה דורשת גישה למיקום. אפשר לאשר עכשיו, או לשנות בהגדרות המכשיר ולנסות שוב.',
+  locationRequiredMsg:  'האפליקציה מציגה לקוחות ונותני שירות לפי מרחק ולכן ההרשמה דורשת גישה למיקום. אפשר לאשר עכשיו, או לשנות בהגדרות המכשיר ולנסות שוב.',
   locationFailedTitle:  'לא הצלחנו לקבוע מיקום',
   locationFailedMsg:    'בדוק/י שהמיקום מופעל במכשיר ונסה/י שוב.',
-  addressPrivateNote: 'הכתובת המלאה, עם הקומה והדירה, מוצגת רק לנותן השירות שסוגרים איתו עבודה, ועד 3 ימים אחרי הניקיון.',
+  addressPrivateNote: 'הכתובת המלאה, עם הקומה והדירה, מוצגת רק לנותן השירות שסוגרים איתו עבודה ועד 3 ימים אחרי הניקיון.',
   myLocationBtn: 'המיקום שלי',
   clientWord: 'לקוח',
   floorPh: 'קומה *',
@@ -4933,11 +4933,11 @@ const CANCELLED_POPUP: Record<string, { title: string; base: string; sub: string
     title: 'ההזמנה בוטלה',
     base: 'נותן השירות ביטל את ההזמנה.',
     sub: 'נותן השירות ביטל את ההזמנה. אפשר לפרסם אותה מחדש ונותני שירות אחרים באזור יוכלו לקחת אותה.',
-    reposted: 'נותן השירות ביטל את ההזמנה. היא פורסמה מחדש, ונותני שירות אחרים באזור יוכלו לקחת אותה.',
+    reposted: 'נותן השירות ביטל את ההזמנה. היא פורסמה מחדש ונותני שירות אחרים באזור יוכלו לקחת אותה.',
     plain: 'נותן השירות ביטל את ההזמנה. אפשר להזמין נותן שירות אחר.',
     rejTitle: 'ההזמנה נדחתה',
     rejBase: 'נותן השירות דחה את ההזמנה.',
-    rejReposted: 'נותן השירות דחה את ההזמנה. היא פורסמה מחדש, ונותני שירות אחרים באזור יוכלו לקחת אותה.',
+    rejReposted: 'נותן השירות דחה את ההזמנה. היא פורסמה מחדש ונותני שירות אחרים באזור יוכלו לקחת אותה.',
     rejPlain: 'נותן השירות דחה את ההזמנה. אפשר להזמין נותן שירות אחר.',
     repost: 'פרסם מחדש וחפש נותן שירות אחר',
     ok: 'ההזמנה פורסמה מחדש — נותני שירות באזור שלך יראו אותה',
@@ -5510,7 +5510,7 @@ for (const L of Object.keys(DIARY_LEVEL)) Object.assign((translations as any)[L]
 const FREE_SLOTS: Record<string, Record<string, string>> = {
   he: {
     freeBtn: "התפנה לי מקום",
-    freeSheetExplain: "לקוחות באזור יראו שהתפנה לך מקום השבוע, ויוכלו להזמין אותך ישר לשעה הזאת.",
+    freeSheetExplain: "לקוחות באזור יראו שהתפנה לך מקום השבוע ויוכלו להזמין אותך ישר לשעה הזאת.",
     freeAddAnother: "מקום פנוי נוסף",
     freeLimitNote: "אפשר לפרסם עד 2 מקומות. כשמקום נתפס, מתבטל או שהשעה עוברת — אפשר לפרסם מקום חדש.",
     freePublish: "פרסום מקום {n}",
@@ -5851,7 +5851,7 @@ const ADDED: Record<string, Record<string, string>> = {
   saveChangesBtn: { he: 'שמור שינויים', en: 'Save changes', ru: 'Сохранить изменения', ar: 'حفظ التغييرات', fr: 'Enregistrer', hi: 'बदलाव सहेजें', uk: 'Зберегти зміни' },
   jobEditedOk: { he: 'המודעה עודכנה.', en: 'Your listing was updated.', ru: 'Объявление обновлено.', ar: 'تم تحديث الإعلان.', fr: 'Votre annonce a été mise à jour.', hi: 'आपका विज्ञापन अपडेट हो गया।', uk: 'Оголошення оновлено.' },
   jobEditTakenMsg: {
-    he: "נותן שירות כבר לקח את העבודה, ולכן אי אפשר לערוך אותה. אפשר לדבר איתו בצ'אט או לבטל את ההזמנה.",
+    he: "נותן שירות כבר לקח את העבודה ולכן אי אפשר לערוך אותה. אפשר לדבר איתו בצ'אט או לבטל את ההזמנה.",
     en: 'A service provider has already taken this job, so it can no longer be edited. You can chat with them or cancel the booking.',
     ru: 'Исполнитель уже взял этот заказ, поэтому объявление нельзя изменить. Вы можете написать ему в чат или отменить заказ.',
     ar: 'لقد أخذ مقدم خدمة هذا العمل بالفعل، لذا لا يمكن تعديله. يمكنك مراسلته أو إلغاء الحجز.',
@@ -5887,13 +5887,13 @@ const ADDED: Record<string, Record<string, string>> = {
   cleanersWord: { he: "נותני שירות", en: "service providers", ru: "исполнителей", ar: "مقدمي خدمة", fr: "prestataires", hi: "सेवा प्रदाता", uk: "виконавців" },
   noCleanersInFilter: { he: "אין נותני שירות בסינון הנוכחי", en: "No service providers match this filter", ru: "Нет исполнителей по этому фильтру", ar: "لا يوجد مقدمو خدمة بهذا الفلتر", fr: "Aucun prestataire pour ce filtre", hi: "इस फ़िल्टर में कोई सेवा प्रदाता नहीं", uk: "Немає виконавців за цим фільтром" },
   showLabel: { he: "הצג", en: "Show", ru: "Показать", ar: "عرض", fr: "Afficher", hi: "दिखाएं", uk: "Показати" },
-  jobEditPastMsg: { he: 'הזמן של המודעה הזאת כבר עבר, ולכן אי אפשר לערוך אותה. אפשר לפרסם מודעה חדשה.', en: 'This listing\'s time has already passed, so it can no longer be edited. You can post a new one.', ru: 'Время этого объявления уже прошло, его нельзя изменить. Можно опубликовать новое.', ar: 'انتهى وقت هذا الإعلان، لذا لا يمكن تعديله. يمكنك نشر إعلان جديد.', fr: 'L’heure de cette annonce est passée, elle ne peut plus être modifiée. Vous pouvez en publier une nouvelle.', hi: 'इस विज्ञापन का समय निकल चुका है, इसलिए इसे संपादित नहीं किया जा सकता। आप नया विज्ञापन पोस्ट कर सकते हैं।', uk: 'Час цього оголошення вже минув, тому його не можна змінити. Можна опублікувати нове.' },
+  jobEditPastMsg: { he: 'הזמן של המודעה הזאת כבר עבר ולכן אי אפשר לערוך אותה. אפשר לפרסם מודעה חדשה.', en: 'This listing\'s time has already passed, so it can no longer be edited. You can post a new one.', ru: 'Время этого объявления уже прошло, его нельзя изменить. Можно опубликовать новое.', ar: 'انتهى وقت هذا الإعلان، لذا لا يمكن تعديله. يمكنك نشر إعلان جديد.', fr: 'L’heure de cette annonce est passée, elle ne peut plus être modifiée. Vous pouvez en publier une nouvelle.', hi: 'इस विज्ञापन का समय निकल चुका है, इसलिए इसे संपादित नहीं किया जा सकता। आप नया विज्ञापन पोस्ट कर सकते हैं।', uk: 'Час цього оголошення вже минув, тому його не можна змінити. Можна опублікувати нове.' },
   withCleanerLabel: { he: "עם", en: "with", ru: "с", ar: "مع", fr: "avec", hi: "साथ में:", uk: "з" },
   requestSentToast: { he: 'הבקשה נשלחה', en: 'Request sent', ru: 'Запрос отправлен', ar: 'تم إرسال الطلب', fr: 'Demande envoyée', hi: 'अनुरोध भेजा गया', uk: 'Запит надіслано' },
   postAnotherJob: { he: 'פרסום עבודה נוספת', en: 'Post another job', ru: 'Опубликовать ещё один заказ', ar: 'نشر عمل آخر', fr: 'Publier une autre mission', hi: 'एक और काम पोस्ट करें', uk: 'Опублікувати ще одну роботу' },
   urgentEditBtn: { he: 'עריכת הבקשה', en: 'Edit request', ru: 'Изменить запрос', ar: 'تعديل الطلب', fr: 'Modifier la demande', hi: 'अनुरोध संपादित करें', uk: 'Змінити запит' },
   urgentEditTakenMsg: {
-    he: 'נותן שירות כבר לקח את הבקשה, ולכן אי אפשר לערוך אותה.',
+    he: 'נותן שירות כבר לקח את הבקשה ולכן אי אפשר לערוך אותה.',
     en: 'A service provider has already taken this request, so it can no longer be edited.',
     ru: 'Исполнитель уже взял этот запрос, поэтому его нельзя изменить.',
     ar: 'لقد أخذ مقدم خدمة هذا الطلب بالفعل، لذا لا يمكن تعديله.',
@@ -5988,7 +5988,7 @@ const ADDED: Record<string, Record<string, string>> = {
   // of the three forms, once an urgent request is sent and nobody was rung, and on its card
   // (lib/urgentNight quietNoteKey). …Order: to one provider. …Job: to whoever it suits.
   quietNoteOrder: {
-    he: 'בין 20:00 ל-08:00, ומשישי ב-16:00 עד ראשון ב-08:00, לא נשלחות התראות. נותן השירות יראה את ההזמנה ברשימת ההזמנות שלו.',
+    he: 'בין 20:00 ל-08:00 ומשישי ב-16:00 עד ראשון ב-08:00, לא נשלחות התראות. נותן השירות יראה את ההזמנה ברשימת ההזמנות שלו.',
     en: 'Between 20:00 and 08:00, and from Friday at 16:00 until Sunday at 08:00, no alerts are sent. The service provider will see the booking in their list of bookings.',
     ru: 'С 20:00 до 08:00, а также с 16:00 пятницы до 08:00 воскресенья уведомления не отправляются. Исполнитель увидит заказ в своём списке заказов.',
     ar: 'بين الساعة 20:00 و08:00، ومن الجمعة الساعة 16:00 حتى الأحد الساعة 08:00، لا تُرسل تنبيهات. سيرى مقدم الخدمة الحجز في قائمة حجوزاته.',
@@ -5997,7 +5997,7 @@ const ADDED: Record<string, Record<string, string>> = {
     uk: 'З 20:00 до 08:00, а також із 16:00 п’ятниці до 08:00 неділі сповіщення не надсилаються. Виконавець побачить замовлення у своєму списку замовлень.',
   },
   quietNoteJob: {
-    he: 'בין 20:00 ל-08:00, ומשישי ב-16:00 עד ראשון ב-08:00, לא נשלחות התראות. העבודה מופיעה אצל נותני השירות בלוח, באתר ובאפליקציה.',
+    he: 'בין 20:00 ל-08:00 ומשישי ב-16:00 עד ראשון ב-08:00, לא נשלחות התראות. העבודה מופיעה אצל נותני השירות בלוח, באתר ובאפליקציה.',
     en: 'Between 20:00 and 08:00, and from Friday at 16:00 until Sunday at 08:00, no alerts are sent. The job shows on the service providers’ board, on the website and in the app.',
     ru: 'С 20:00 до 08:00, а также с 16:00 пятницы до 08:00 воскресенья уведомления не отправляются. Заказ виден исполнителям на доске, на сайте и в приложении.',
     ar: 'بين الساعة 20:00 و08:00، ومن الجمعة الساعة 16:00 حتى الأحد الساعة 08:00، لا تُرسل تنبيهات. يظهر العمل لدى مقدمي الخدمة في اللوحة، على الموقع وفي التطبيق.',
@@ -6007,10 +6007,10 @@ const ADDED: Record<string, Record<string, string>> = {
   },
   // A holiday (Ofek, 2.1.2027: "אפשר בחגים עבריים לציין שחג ולכן אין פושים אך עדין ניתן לראות
   // ולהגיב בכניסה לאתר או אפליקציה"). In the place of the two above, to one provider and on the
-  // board (lib/urgentNight quietNoteText); and the strip on the home screen (lib/quietHours
+  // board (lib/urgentNight quietNoteText); and, below, the strip on the home screen (lib/quietHours
   // holidayStrip). {until}: momentUntil, below.
   quietNoteHoliday: {
-    he: 'חג, ולכן אין התראות עד {until}. הבקשה תחכה ברשימה',
+    he: 'חג, אין התראות עד {until}. הבקשה תחכה ברשימה',
     en: 'It’s a holiday, so no alerts until {until}. The request will wait in the list',
     ru: 'Праздник, уведомления возобновятся {until}. Запрос будет ждать в списке',
     ar: 'عطلة عيد، وتعود التنبيهات {until}. سينتظر الطلب في القائمة',
@@ -6019,7 +6019,7 @@ const ADDED: Record<string, Record<string, string>> = {
     uk: 'Свято, сповіщення відновляться {until}. Запит чекатиме у списку',
   },
   quietNoteHolidayJob: {
-    he: 'חג, ולכן אין התראות עד {until}. הבקשה מופיעה בלוח',
+    he: 'חג, אין התראות עד {until}. הבקשה מופיעה בלוח',
     en: 'It’s a holiday, so no alerts until {until}. The request shows on the board',
     ru: 'Праздник, уведомления возобновятся {until}. Запрос виден на доске',
     ar: 'عطلة عيد، وتعود التنبيهات {until}. يظهر الطلب في اللوحة',
@@ -6027,14 +6027,25 @@ const ADDED: Record<string, Record<string, string>> = {
     hi: 'त्योहार है, इसलिए अलर्ट {until} से ही आएँगे। अनुरोध बोर्ड पर दिखता है',
     uk: 'Свято, сповіщення відновляться {until}. Запит видно на дошці',
   },
-  holidayStrip: {
-    he: 'חג, ולכן אין התראות עד {until}. אפשר לראות ולהגיב כאן, באתר או באפליקציה',
-    en: 'It’s a holiday, so no alerts until {until}. You can read and reply here, on the website or in the app',
-    ru: 'Праздник, уведомления возобновятся {until}. Читать и отвечать можно здесь, на сайте или в приложении',
-    ar: 'عطلة عيد، وتعود التنبيهات {until}. يمكنك القراءة والرد هنا، على الموقع أو في التطبيق',
-    fr: 'C’est fête, les alertes reprennent {until}. Vous pouvez lire et répondre ici, sur le site ou dans l’application',
-    hi: 'त्योहार है, इसलिए अलर्ट {until} से ही आएँगे। आप यहाँ, वेबसाइट या ऐप में पढ़ और जवाब दे सकते हैं',
-    uk: 'Свято, сповіщення відновляться {until}. Читати й відповідати можна тут, на сайті чи в застосунку',
+  // The same words on the home screen and at the bottom of a chat, each side about the other
+  // (Ofek, 2.1.2027: "אפשר להגיב כאן המנקה או הלקוח (תלוי אם זה פרופיל מנקה או לקוח) יראה כשיכנס לאתר").
+  holidayClient: {
+    he: 'חג, אין התראות עד {until}. אפשר להגיב כאן, המנקה יראה כשייכנס לאתר',
+    en: 'Holiday: no alerts until {until}. You can reply here, the provider will see it on the website',
+    ru: 'Праздник, уведомления возобновятся {until}. Можно ответить здесь, исполнитель увидит на сайте',
+    ar: 'عطلة عيد، تعود التنبيهات {until}. يمكنك الرد هنا، سيراه مقدم الخدمة عند دخوله الموقع',
+    fr: 'C’est fête, les alertes reprennent {until}. Répondez ici, le prestataire le verra sur le site',
+    hi: 'त्योहार है, अलर्ट {until} से आएँगे। यहाँ जवाब दें, सेवा प्रदाता वेबसाइट पर देख लेगा',
+    uk: 'Свято, сповіщення відновляться {until}. Можна відповісти тут, виконавець побачить на сайті',
+  },
+  holidayProvider: {
+    he: 'חג, אין התראות עד {until}. אפשר להגיב כאן, הלקוח יראה כשייכנס לאתר',
+    en: 'Holiday: no alerts until {until}. You can reply here, the client will see it on the website',
+    ru: 'Праздник, уведомления возобновятся {until}. Можно ответить здесь, клиент увидит на сайте',
+    ar: 'عطلة عيد، تعود التنبيهات {until}. يمكنك الرد هنا، سيراه العميل عند دخوله الموقع',
+    fr: 'C’est fête, les alertes reprennent {until}. Répondez ici, le client le verra sur le site',
+    hi: 'त्योहार है, अलर्ट {until} से आएँगे। यहाँ जवाब दें, ग्राहक वेबसाइट पर देख लेगा',
+    uk: 'Свято, сповіщення відновляться {until}. Можна відповісти тут, клієнт побачить на сайті',
   },
   // Under a chat between a client and a provider, each about the other: until when a message rings,
   // and when it will (lib/chatHours chatNote). {when}: momentOn, below.
@@ -6064,15 +6075,6 @@ const ADDED: Record<string, Record<string, string>> = {
     fr: 'Pas d’alerte pour les messages en ce moment. L’alerte de votre message partira {when}',
     hi: 'अभी संदेशों के अलर्ट नहीं भेजे जाते। आपके संदेश का अलर्ट {when} पहुँचेगा',
     uk: 'Зараз повідомлення надходять без сповіщень. Сповіщення про ваше повідомлення надійде {when}',
-  },
-  chatHoliday: {
-    he: 'חג, ולכן אין התראות עד {until}. אפשר לראות ולהגיב כאן',
-    en: 'It’s a holiday, so no alerts until {until}. You can read and reply here',
-    ru: 'Праздник, уведомления возобновятся {until}. Читать и отвечать можно здесь',
-    ar: 'عطلة عيد، وتعود التنبيهات {until}. يمكنك القراءة والرد هنا',
-    fr: 'C’est fête, les alertes reprennent {until}. Vous pouvez lire et répondre ici',
-    hi: 'त्योहार है, इसलिए अलर्ट {until} से ही आएँगे। आप यहाँ पढ़ और जवाब दे सकते हैं',
-    uk: 'Свято, сповіщення відновляться {until}. Читати й відповідати можна тут',
   },
   // A provider in the middle of a job right now: the book button, instead of "unavailable".
   busyNowBtn: { he: 'תפוס כרגע', en: 'Busy right now', ru: 'Сейчас занят(а)', ar: 'مشغول الآن', fr: 'Occupé(e) en ce moment', hi: 'अभी व्यस्त', uk: 'Зараз зайнято' },
@@ -6766,7 +6768,7 @@ const ALERT_WORDS: Record<string, Record<string, string>> = {
     notifOnBtn: 'הפעלה', notifOffBtn: 'כיבוי',
     offHoursTitle: 'התראות מחוץ לשעות העבודה', offHoursOn: 'מאושר', offHoursOff: 'מבוטל',
     offHoursAllow: 'אישור', offHoursDeny: 'ביטול',
-    offHoursHint: 'כשמבוטל, הזמנות חדשות, הודעות צ׳אט, ובקשות דחופות ועבודות חדשות בלוח מסוגי הניקיון שסימנת, מגיעות בפוש רק בשעות העבודה שהגדרת. כשמאושר, תקבל/י התראות גם מחוץ לשעות העבודה שלך, עד 21:00. בשבת רק אם הגדרת שאת/ה עובד/ת בשבת. אם ניקיון של אותו לילה בוטל ברגע האחרון, תגיע התראה גם בלילה.',
+    offHoursHint: 'כשמבוטל, הזמנות חדשות, הודעות צ׳אט ובקשות דחופות ועבודות חדשות בלוח מסוגי הניקיון שסימנת, מגיעות בפוש רק בשעות העבודה שהגדרת. כשמאושר, תקבל/י התראות גם מחוץ לשעות העבודה שלך, עד 21:00. בשבת רק אם הגדרת שאת/ה עובד/ת בשבת. אם ניקיון של אותו לילה בוטל ברגע האחרון, תגיע התראה גם בלילה.',
   },
   en: {
     notifOffCancelNote: 'Even when off, you are alerted if a booking of yours is cancelled. At night and on weekends it may arrive only in the morning.',
@@ -6868,7 +6870,7 @@ export default translations;
 // Deleting an account (Ofek, 2.12.2026; the App Store requires it): the
 // profile's button, its two confirmations and what the server answers.
 const DELETE_ACCOUNT_EXTRA: Record<string, Record<string, string>> = {
-  he: { deleteAccountBtn: 'מחיקת חשבון', deleteAccountTitle: 'למחוק את החשבון?', deleteAccountMsg: 'הפרופיל, הפרטים האישיים, התמונות והחשבון יימחקו לצמיתות. מההזמנות שכבר היו יוסרו השם, הטלפון, הכתובת והעיר. ההודעות ששלחת בצ׳אט יישארו אצל הצד השני, אלא אם נמחקו אצלו.', deleteAccountSure: 'בטוח? אי אפשר לבטל את זה.', deleteAccountYes: 'מחק לצמיתות', deleteAccountDone: 'החשבון נמחק.', deleteAccountActive: 'יש לך הזמנה שעוד לא התקיימה. בטל אותה קודם, ואז אפשר למחוק את החשבון.', deleteAccountFailed: 'המחיקה לא הצליחה. בדוק את החיבור ונסה שוב.' },
+  he: { deleteAccountBtn: 'מחיקת חשבון', deleteAccountTitle: 'למחוק את החשבון?', deleteAccountMsg: 'הפרופיל, הפרטים האישיים, התמונות והחשבון יימחקו לצמיתות. מההזמנות שכבר היו יוסרו השם, הטלפון, הכתובת והעיר. ההודעות ששלחת בצ׳אט יישארו אצל הצד השני, אלא אם נמחקו אצלו.', deleteAccountSure: 'בטוח? אי אפשר לבטל את זה.', deleteAccountYes: 'מחק לצמיתות', deleteAccountDone: 'החשבון נמחק.', deleteAccountActive: 'יש לך הזמנה שעוד לא התקיימה. בטל אותה קודם ואז אפשר למחוק את החשבון.', deleteAccountFailed: 'המחיקה לא הצליחה. בדוק את החיבור ונסה שוב.' },
   en: { deleteAccountBtn: 'Delete account', deleteAccountTitle: 'Delete your account?', deleteAccountMsg: 'Your profile, personal details, photos and account will be deleted for good. Your name, phone, address and town will be removed from past bookings. Messages you sent stay with the other side, unless they deleted them.', deleteAccountSure: 'Are you sure? This cannot be undone.', deleteAccountYes: 'Delete permanently', deleteAccountDone: 'Your account has been deleted.', deleteAccountActive: 'You have a booking that has not taken place yet. Cancel it first, then you can delete your account.', deleteAccountFailed: 'Deletion failed. Check your connection and try again.' },
   ru: { deleteAccountBtn: 'Удалить аккаунт', deleteAccountTitle: 'Удалить аккаунт?', deleteAccountMsg: 'Профиль, личные данные, фото и аккаунт будут удалены навсегда. Имя, телефон, адрес и город будут удалены из прошлых заказов. Отправленные вами сообщения останутся у другой стороны, если она их не удалила.', deleteAccountSure: 'Вы уверены? Это нельзя отменить.', deleteAccountYes: 'Удалить навсегда', deleteAccountDone: 'Аккаунт удалён.', deleteAccountActive: 'У вас есть заказ, который ещё не состоялся. Сначала отмените его, затем можно удалить аккаунт.', deleteAccountFailed: 'Не удалось удалить. Проверьте подключение и попробуйте снова.' },
   ar: { deleteAccountBtn: 'حذف الحساب', deleteAccountTitle: 'حذف حسابك؟', deleteAccountMsg: 'سيتم حذف ملفك الشخصي وبياناتك الشخصية وصورك وحسابك نهائيًا. سيُزال اسمك وهاتفك وعنوانك ومدينتك من الحجوزات السابقة. الرسائل التي أرسلتها تبقى لدى الطرف الآخر، إلا إذا حذفها.', deleteAccountSure: 'هل أنت متأكد؟ لا يمكن التراجع عن ذلك.', deleteAccountYes: 'حذف نهائيًا', deleteAccountDone: 'تم حذف حسابك.', deleteAccountActive: 'لديك حجز لم يتم بعد. ألغِه أولًا، ثم يمكنك حذف حسابك.', deleteAccountFailed: 'فشل الحذف. تحقق من الاتصال وحاول مرة أخرى.' },
@@ -6914,7 +6916,7 @@ for (const L of Object.keys(UX_REVIEW_EXTRA)) {
 // Hold-to-record (lib/useHoldToRecord, 9.12.2026): a tap says how it works, and
 // a recorder that will not start says so instead of doing nothing.
 const VOICE_HOLD_EXTRA: Record<string, Record<string, string>> = {
-  he: { holdToRecord: 'החזק את המיקרופון לחוץ כדי להקליט, ושחרר כדי לשלוח', recordStartError: 'לא ניתן להתחיל הקלטה. ייתכן שאפליקציה אחרת משתמשת במיקרופון' },
+  he: { holdToRecord: 'החזק את המיקרופון לחוץ כדי להקליט ושחרר כדי לשלוח', recordStartError: 'לא ניתן להתחיל הקלטה. ייתכן שאפליקציה אחרת משתמשת במיקרופון' },
   en: { holdToRecord: 'Hold the mic to record, release to send', recordStartError: "Couldn't start recording. Another app may be using the microphone" },
   ru: { holdToRecord: 'Удерживайте микрофон, чтобы записать, и отпустите, чтобы отправить', recordStartError: 'Не удалось начать запись. Возможно, микрофон занят другим приложением' },
   ar: { holdToRecord: 'اضغط مطولاً على الميكروفون للتسجيل، وارفع إصبعك للإرسال', recordStartError: 'تعذّر بدء التسجيل. ربما يستخدم تطبيق آخر الميكروفون' },
@@ -6976,7 +6978,7 @@ const DIARY_CAL_EXTRA: Record<string, Record<string, string>> = {
     diaryViewDay: 'יום', diaryViewWeek: 'שבוע', diaryViewMonth: 'חודש',
     diaryAddBlockBtn: 'חסימת שעות לעבודה פרטית',
     diaryAddHint: 'רק אתה רואה את החסימות. בשעות האלה לקוחות לא יוכלו להזמין אותך.',
-    diaryFormExplain: 'רק אתה רואה את החסימות. בשעות האלה לקוחות לא יוכלו להזמין אותך, והכל נרשם לך ביומן.',
+    diaryFormExplain: 'רק אתה רואה את החסימות. בשעות האלה לקוחות לא יוכלו להזמין אותך והכל נרשם לך ביומן.',
     diaryBlockN: 'חסימה {n}', diaryAddAnother: 'הוספת חסימה נוספת', diaryUntil: 'עד', diaryRemoveBlock: 'הסרת החסימה',
     diaryDaysLabel: 'באילו ימים', diaryHoursRange: 'שעות',
     diarySaveCount: 'שמירה · {n} חסימות', diarySaveOneBlock: 'שמירה · חסימה אחת',
@@ -7115,7 +7117,7 @@ for (const L of Object.keys(BOARD_BACK)) {
 // A regular cleaning as a series approved once (lib/recurringSeries, 17.12.2026):
 // the form's dates, the provider's approval, the list, calling visits off.
 const SERIES_TEXT: Record<string, Record<string, string | string[]>> = {
-  he: {"serOneGone": "ביקור אחד בוטל", "serNGone": "{n} ביקורים בוטלו", "serWhoCancelled": "{name} ביטל/ה:", "serFreedSub": "השעות האלה פנויות שוב להזמנות. שאר הביקורים בסדרה נשארים כרגיל.", "serDoneMsg": "הביקורים בוטלו", "serNoneToCancel": "אין ביקורים קבועים שאפשר לבטל", "serPickOne": "סמנו לפחות ביקור אחד", "serDays": ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"], "serWeekly": "כל יום {day} · {time}", "serMonthly": "פעם בחודש, ביום {day} · {time}", "serNext": "הביקורים הבאים:", "serLater": "בהמשך:", "serCalAll": "הוסף את כל הביקורים ליומן", "calAddBtn": "הוסף ליומן", "serExplain": "נותן השירות מאשר פעם אחת, וכל הביקורים נקבעים מראש לשניכם. הסדרה ממשיכה לבד אחרי כל ניקיון. אפשר לבטל ביקור אחד, כמה ביקורים או את כל הסדרה.", "serTitle": "ניקיון קבוע", "serBadge": "קבוע", "serApproveSub": "באישור יישמרו ביומן העבודה שלך הביקורים הבאים ({n}), והשעות ייחסמו ללקוחות אחרים.", "serClash": "ב-{dates} יש לך כבר עבודה בשעות האלה. הביקורים האלה לא ייקבעו.", "serApproveBtn": "אשר את כל הסדרה", "serWith": "ניקיון קבוע עם {name}", "serMore": "ועוד {n}", "serHide": "הסתר", "serCancelBtn": "ביטול ביקורים", "serSheetTitle": "אילו ביקורים לבטל?", "serCancelOne": "בטל ביקור אחד", "serCancelN": "בטל {n} ביקורים", "serCancelAll": "בטל את כל הסדרה", "serAllConfirm": "לבטל את כל הביקורים הבאים? הניקיון הקבוע יסתיים.", "serKeepQ": "מה לעשות עם השעות האלה?", "serKeepYes": "להשאיר חסום, אני לא זמין/ה", "serKeepYesSub": "יישמר ביומן העבודה כחסימה. אפשר לשחרר אותה משם בכל רגע.", "serKeepNo": "לפנות להזמנות אחרות", "serKeepNoSub": "לקוחות אחרים יוכלו להזמין אותך בשעות האלה.", "serFailed": "הביטול לא הצליח. בדקו את החיבור ונסו שוב.", "serGoneTitle": "{name} לא יוכל/תוכל להגיע", "serGoneSub": "הביקורים האלה לא יתקיימו. שאר הביקורים בסדרה נשארים כרגיל.", "serReplaceBtn": "מצאו לי נותן שירות אחר לתאריכים האלה", "serConfirmedSub": "כל הביקורים הבאים נקבעו, ואפשר לראות ולבטל אותם ברשימת ההזמנות.", "serEndedFreedSub": "הניקיון הקבוע הסתיים, והשעות האלה פנויות שוב להזמנות.", "serEndedGoneSub": "הניקיון הקבוע הסתיים, והביקורים האלה לא יתקיימו."},
+  he: {"serOneGone": "ביקור אחד בוטל", "serNGone": "{n} ביקורים בוטלו", "serWhoCancelled": "{name} ביטל/ה:", "serFreedSub": "השעות האלה פנויות שוב להזמנות. שאר הביקורים בסדרה נשארים כרגיל.", "serDoneMsg": "הביקורים בוטלו", "serNoneToCancel": "אין ביקורים קבועים שאפשר לבטל", "serPickOne": "סמנו לפחות ביקור אחד", "serDays": ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"], "serWeekly": "כל יום {day} · {time}", "serMonthly": "פעם בחודש, ביום {day} · {time}", "serNext": "הביקורים הבאים:", "serLater": "בהמשך:", "serCalAll": "הוסף את כל הביקורים ליומן", "calAddBtn": "הוסף ליומן", "serExplain": "נותן השירות מאשר פעם אחת וכל הביקורים נקבעים מראש לשניכם. הסדרה ממשיכה לבד אחרי כל ניקיון. אפשר לבטל ביקור אחד, כמה ביקורים או את כל הסדרה.", "serTitle": "ניקיון קבוע", "serBadge": "קבוע", "serApproveSub": "באישור יישמרו ביומן העבודה שלך הביקורים הבאים ({n}) והשעות ייחסמו ללקוחות אחרים.", "serClash": "ב-{dates} יש לך כבר עבודה בשעות האלה. הביקורים האלה לא ייקבעו.", "serApproveBtn": "אשר את כל הסדרה", "serWith": "ניקיון קבוע עם {name}", "serMore": "ועוד {n}", "serHide": "הסתר", "serCancelBtn": "ביטול ביקורים", "serSheetTitle": "אילו ביקורים לבטל?", "serCancelOne": "בטל ביקור אחד", "serCancelN": "בטל {n} ביקורים", "serCancelAll": "בטל את כל הסדרה", "serAllConfirm": "לבטל את כל הביקורים הבאים? הניקיון הקבוע יסתיים.", "serKeepQ": "מה לעשות עם השעות האלה?", "serKeepYes": "להשאיר חסום, אני לא זמין/ה", "serKeepYesSub": "יישמר ביומן העבודה כחסימה. אפשר לשחרר אותה משם בכל רגע.", "serKeepNo": "לפנות להזמנות אחרות", "serKeepNoSub": "לקוחות אחרים יוכלו להזמין אותך בשעות האלה.", "serFailed": "הביטול לא הצליח. בדקו את החיבור ונסו שוב.", "serGoneTitle": "{name} לא יוכל/תוכל להגיע", "serGoneSub": "הביקורים האלה לא יתקיימו. שאר הביקורים בסדרה נשארים כרגיל.", "serReplaceBtn": "מצאו לי נותן שירות אחר לתאריכים האלה", "serConfirmedSub": "כל הביקורים הבאים נקבעו ואפשר לראות ולבטל אותם ברשימת ההזמנות.", "serEndedFreedSub": "הניקיון הקבוע הסתיים והשעות האלה פנויות שוב להזמנות.", "serEndedGoneSub": "הניקיון הקבוע הסתיים והביקורים האלה לא יתקיימו."},
   en: {"serOneGone": "1 visit was cancelled", "serNGone": "{n} visits were cancelled", "serWhoCancelled": "{name} cancelled:", "serFreedSub": "These hours are open for bookings again. The rest of the series stays as it was.", "serDoneMsg": "The visits were cancelled", "serNoneToCancel": "There are no regular visits left to cancel", "serPickOne": "Tick at least one visit", "serDays": ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], "serWeekly": "Every {day} · {time}", "serMonthly": "Monthly, on a {day} · {time}", "serNext": "Next visits:", "serLater": "Further visits:", "serCalAll": "Add all visits to calendar", "calAddBtn": "Add to calendar", "serExplain": "The provider approves once, and every visit is booked ahead for both of you. The series carries on by itself after each cleaning. You can cancel one visit, several, or the whole series.", "serTitle": "Regular cleaning", "serBadge": "Regular", "serApproveSub": "Approving saves the upcoming visits ({n}) in your work diary and blocks those hours for other clients.", "serClash": "You already have work at these hours on {dates}. Those visits won't be booked.", "serApproveBtn": "Approve the whole series", "serWith": "Regular cleaning with {name}", "serMore": "+{n} more", "serHide": "Hide", "serCancelBtn": "Cancel visits", "serSheetTitle": "Which visits to cancel?", "serCancelOne": "Cancel 1 visit", "serCancelN": "Cancel {n} visits", "serCancelAll": "Cancel the whole series", "serAllConfirm": "Cancel all upcoming visits? The regular cleaning will end.", "serKeepQ": "What should happen to these hours?", "serKeepYes": "Keep them blocked, I'm not available", "serKeepYesSub": "Saved in your work diary as a block. You can release it there at any time.", "serKeepNo": "Free them for other bookings", "serKeepNoSub": "Other clients will be able to book you at these hours.", "serFailed": "The cancellation didn't go through. Check your connection and try again.", "serGoneTitle": "{name} can't come", "serGoneSub": "These visits won't take place. The rest of the series stays as it was.", "serReplaceBtn": "Find me another provider for these dates", "serConfirmedSub": "All the upcoming visits are booked. You can see and cancel them in your bookings.", "serEndedFreedSub": "The regular cleaning has ended, and these hours are open for bookings again.", "serEndedGoneSub": "The regular cleaning has ended, and these visits won't take place."},
   ru: {"serOneGone": "1 визит отменён", "serNGone": "Отменено визитов: {n}", "serWhoCancelled": "{name} отменил(а):", "serFreedSub": "Эти часы снова открыты для заказов. Остальные визиты серии остаются в силе.", "serDoneMsg": "Визиты отменены", "serNoneToCancel": "Нет регулярных визитов для отмены", "serPickOne": "Отметьте хотя бы один визит", "serDays": ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"], "serWeekly": "Еженедельно, {day} · {time}", "serMonthly": "Ежемесячно, {day} · {time}", "serNext": "Следующие визиты:", "serLater": "Далее:", "serCalAll": "Добавить все визиты в календарь", "calAddBtn": "Добавить в календарь", "serExplain": "Исполнитель подтверждает один раз, и все визиты назначаются заранее для вас обоих. Серия продолжается сама после каждой уборки. Можно отменить один визит, несколько или всю серию.", "serTitle": "Регулярная уборка", "serBadge": "Регулярно", "serApproveSub": "После подтверждения следующие визиты ({n}) сохранятся в вашем рабочем дневнике, а эти часы будут закрыты для других клиентов.", "serClash": "На {dates} у вас уже есть работа в эти часы. Эти визиты не будут назначены.", "serApproveBtn": "Подтвердить всю серию", "serWith": "Регулярная уборка с {name}", "serMore": "и ещё {n}", "serHide": "Скрыть", "serCancelBtn": "Отменить визиты", "serSheetTitle": "Какие визиты отменить?", "serCancelOne": "Отменить 1 визит", "serCancelN": "Отменить визиты: {n}", "serCancelAll": "Отменить всю серию", "serAllConfirm": "Отменить все предстоящие визиты? Регулярная уборка закончится.", "serKeepQ": "Что сделать с этими часами?", "serKeepYes": "Оставить закрытыми, я не работаю в это время", "serKeepYesSub": "Сохранится в рабочем дневнике как блокировка. Её можно снять там в любой момент.", "serKeepNo": "Освободить для других заказов", "serKeepNoSub": "Другие клиенты смогут заказать вас на эти часы.", "serFailed": "Отмена не удалась. Проверьте подключение и попробуйте снова.", "serGoneTitle": "{name} не сможет прийти", "serGoneSub": "Эти визиты не состоятся. Остальные визиты серии остаются в силе.", "serReplaceBtn": "Найдите мне другого исполнителя на эти даты", "serConfirmedSub": "Все следующие визиты назначены. Посмотреть и отменить их можно в списке заказов.", "serEndedFreedSub": "Регулярная уборка завершена, и эти часы снова открыты для заказов.", "serEndedGoneSub": "Регулярная уборка завершена, эти визиты не состоятся."},
   ar: {"serOneGone": "أُلغيت زيارة واحدة", "serNGone": "أُلغيت {n} زيارات", "serWhoCancelled": "ألغى {name}:", "serFreedSub": "هذه الساعات متاحة للحجز من جديد. تبقى بقية زيارات السلسلة كما هي.", "serDoneMsg": "أُلغيت الزيارات", "serNoneToCancel": "لا توجد زيارات دورية يمكن إلغاؤها", "serPickOne": "حدّد زيارة واحدة على الأقل", "serDays": ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"], "serWeekly": "كل يوم {day} · {time}", "serMonthly": "شهريًا، يوم {day} · {time}", "serNext": "الزيارات التالية:", "serLater": "لاحقًا:", "serCalAll": "أضف كل الزيارات إلى التقويم", "calAddBtn": "أضف إلى التقويم", "serExplain": "يوافق مقدم الخدمة مرة واحدة، وتُحجز كل الزيارات مسبقًا لكليكما. تستمر السلسلة تلقائيًا بعد كل تنظيف. يمكن إلغاء زيارة واحدة أو عدة زيارات أو السلسلة كلها.", "serTitle": "تنظيف دوري", "serBadge": "دوري", "serApproveSub": "عند الموافقة تُحفظ الزيارات التالية ({n}) في دفتر عملك، وتُحجب هذه الساعات عن عملاء آخرين.", "serClash": "لديك عمل بالفعل في هذه الساعات في {dates}. لن تُحجز هذه الزيارات.", "serApproveBtn": "الموافقة على السلسلة كلها", "serWith": "تنظيف دوري مع {name}", "serMore": "و{n} أخرى", "serHide": "إخفاء", "serCancelBtn": "إلغاء زيارات", "serSheetTitle": "أي زيارات تريد إلغاءها؟", "serCancelOne": "إلغاء زيارة واحدة", "serCancelN": "إلغاء {n} زيارات", "serCancelAll": "إلغاء السلسلة كلها", "serAllConfirm": "إلغاء كل الزيارات القادمة؟ سينتهي التنظيف الدوري.", "serKeepQ": "ماذا نفعل بهذه الساعات؟", "serKeepYes": "إبقاؤها محجوبة، لست متاحًا", "serKeepYesSub": "تُحفظ في دفتر عملك كحجب. يمكنك إلغاؤه من هناك في أي وقت.", "serKeepNo": "إتاحتها لحجوزات أخرى", "serKeepNoSub": "سيتمكن عملاء آخرون من حجزك في هذه الساعات.", "serFailed": "لم ينجح الإلغاء. تحقق من الاتصال وحاول مرة أخرى.", "serGoneTitle": "لن يتمكن {name} من الحضور", "serGoneSub": "لن تتم هذه الزيارات. تبقى بقية زيارات السلسلة كما هي.", "serReplaceBtn": "ابحث لي عن مقدم خدمة آخر لهذه التواريخ", "serConfirmedSub": "تم حجز جميع الزيارات القادمة، ويمكنك رؤيتها وإلغاؤها في قائمة الحجوزات.", "serEndedFreedSub": "انتهى التنظيف الدوري، وهذه الساعات متاحة للحجز من جديد.", "serEndedGoneSub": "انتهى التنظيف الدوري، ولن تتم هذه الزيارات."},
@@ -7169,7 +7171,7 @@ for (const L of Object.keys(BOOKING_MORE_TEXT)) Object.assign((translations as a
 // A new time for a visit of a regular cleaning (17.12.2026): asked by either
 // side, approved by the other (lib/reschedulePick, worker reschedule_ask).
 const RESCHED_TEXT: Record<string, Record<string, string>> = {
-  he: {"rsBtn": "שינוי מועד", "rsWhichVisit": "איזה ביקור?", "rsOnlyThisSub": "שאר הביקורים נשארים במועד הרגיל", "rsFwdWeekly": "מעכשיו, כל שבוע", "rsFwdMonthly": "מעכשיו, כל חודש", "rsFwdSub": "הביקור הזה וכל הביקורים שאחריו עוברים למועד החדש", "rsBusy": "תפוס", "rsDayOff": "לא עובד", "rsNoFree": "אין שעה פנויה ביום הזה", "rsSkip": "ב-{dates} {name} לא פנוי/ה בשעה הזאת, ולכן הביקורים האלה יישארו במועד הרגיל.", "rsSkipMe": "ב-{dates} את/ה לא פנוי/ה בשעה הזאת, ולכן הביקורים האלה יישארו במועד הרגיל.", "rsWaiting": "ממתין לאישור {name}", "rsWithdraw": "ביטול הבקשה", "rsAsks": "{name} מבקש/ת להחליף מועד", "rsApprove": "אישור", "rsDecline": "לא מתאים לי", "rsFromNow": "מעכשיו כל פעם", "rsTaken": "השעה הזאת כבר תפוסה. בחרו שעה אחרת.", "rsFailed": "לא הצלחנו לשלוח. בדקו את החיבור ונסו שוב.", "rsChanged": "משהו בביקור השתנה בינתיים. נסו שוב.", "rsGone": "המועד שהתבקש כבר לא פנוי. הביקור נשאר במועד הרגיל.", "rsMovedOk": "המועד עודכן", "rsNoneAhead": "אין ביקור קרוב שאפשר להזיז", "rsThisVisit": "רק הביקור הזה", "rsNewDay": "יום חדש", "rsNewHour": "שעה חדשה", "rsSendFor": "שליחה ל{name} לאישור", "rsSameTime": "זה המועד הנוכחי. בחרו יום או שעה אחרים.", "rsCounter": "להציע מועד אחר", "rsTheyAsked": "{name} ביקש/ה: {when}", "rsOffers": "{name} מציע/ה מועד אחר", "rsYouAsked": "ביקשת: {when}", "rsSameAsked": "זה המועד ש{name} ביקש/ה. אפשר לסגור ולאשר אותו, או לבחור מועד אחר.", "rsChangedOne": "משהו בהזמנה השתנה בינתיים. נסו שוב.", "rsGoneOne": "המועד שהתבקש כבר לא פנוי. הניקיון נשאר במועד שנקבע."},
+  he: {"rsBtn": "שינוי מועד", "rsWhichVisit": "איזה ביקור?", "rsOnlyThisSub": "שאר הביקורים נשארים במועד הרגיל", "rsFwdWeekly": "מעכשיו, כל שבוע", "rsFwdMonthly": "מעכשיו, כל חודש", "rsFwdSub": "הביקור הזה וכל הביקורים שאחריו עוברים למועד החדש", "rsBusy": "תפוס", "rsDayOff": "לא עובד", "rsNoFree": "אין שעה פנויה ביום הזה", "rsSkip": "ב-{dates} {name} לא פנוי/ה בשעה הזאת ולכן הביקורים האלה יישארו במועד הרגיל.", "rsSkipMe": "ב-{dates} את/ה לא פנוי/ה בשעה הזאת ולכן הביקורים האלה יישארו במועד הרגיל.", "rsWaiting": "ממתין לאישור {name}", "rsWithdraw": "ביטול הבקשה", "rsAsks": "{name} מבקש/ת להחליף מועד", "rsApprove": "אישור", "rsDecline": "לא מתאים לי", "rsFromNow": "מעכשיו כל פעם", "rsTaken": "השעה הזאת כבר תפוסה. בחרו שעה אחרת.", "rsFailed": "לא הצלחנו לשלוח. בדקו את החיבור ונסו שוב.", "rsChanged": "משהו בביקור השתנה בינתיים. נסו שוב.", "rsGone": "המועד שהתבקש כבר לא פנוי. הביקור נשאר במועד הרגיל.", "rsMovedOk": "המועד עודכן", "rsNoneAhead": "אין ביקור קרוב שאפשר להזיז", "rsThisVisit": "רק הביקור הזה", "rsNewDay": "יום חדש", "rsNewHour": "שעה חדשה", "rsSendFor": "שליחה ל{name} לאישור", "rsSameTime": "זה המועד הנוכחי. בחרו יום או שעה אחרים.", "rsCounter": "להציע מועד אחר", "rsTheyAsked": "{name} ביקש/ה: {when}", "rsOffers": "{name} מציע/ה מועד אחר", "rsYouAsked": "ביקשת: {when}", "rsSameAsked": "זה המועד ש{name} ביקש/ה. אפשר לסגור ולאשר אותו, או לבחור מועד אחר.", "rsChangedOne": "משהו בהזמנה השתנה בינתיים. נסו שוב.", "rsGoneOne": "המועד שהתבקש כבר לא פנוי. הניקיון נשאר במועד שנקבע."},
   en: {"rsBtn": "Change time", "rsWhichVisit": "Which visit?", "rsOnlyThisSub": "The other visits stay at the usual time", "rsFwdWeekly": "From now on, every week", "rsFwdMonthly": "From now on, every month", "rsFwdSub": "This visit and every visit after it move to the new time", "rsBusy": "Busy", "rsDayOff": "Not working", "rsNoFree": "No free time on this day", "rsSkip": "On {dates} {name} is not available at that time, so those visits stay at the usual time.", "rsSkipMe": "On {dates} you are not available at that time, so those visits stay at the usual time.", "rsWaiting": "Waiting for {name} to approve", "rsWithdraw": "Cancel request", "rsAsks": "{name} asks to change the time", "rsApprove": "Approve", "rsDecline": "Doesn't suit me", "rsFromNow": "from now on, every time", "rsTaken": "That time is already taken. Pick another.", "rsFailed": "Couldn't send. Check your connection and try again.", "rsChanged": "This visit changed in the meantime. Please try again.", "rsGone": "The requested time is no longer free. The visit stays at the usual time.", "rsMovedOk": "The time was updated", "rsNoneAhead": "No upcoming visit to move", "rsThisVisit": "Only this visit", "rsNewDay": "New day", "rsNewHour": "New time", "rsSendFor": "Send to {name} for approval", "rsSameTime": "That’s the current time. Pick another day or time.", "rsCounter": "Offer another time", "rsTheyAsked": "{name} asked for: {when}", "rsOffers": "{name} offers another time", "rsYouAsked": "You asked for: {when}", "rsSameAsked": "This is the time {name} asked for. Close and approve it, or choose another.", "rsChangedOne": "This booking changed in the meantime. Please try again.", "rsGoneOne": "The requested time is no longer free. The cleaning stays at the time it was booked for."},
   ru: {"rsBtn": "Изменить время", "rsWhichVisit": "Какой визит?", "rsOnlyThisSub": "Остальные визиты остаются в обычное время", "rsFwdWeekly": "С этого момента, каждую неделю", "rsFwdMonthly": "С этого момента, каждый месяц", "rsFwdSub": "Этот и все следующие визиты переносятся на новое время", "rsBusy": "Занято", "rsDayOff": "Не работает", "rsNoFree": "В этот день нет свободного времени", "rsSkip": "{dates}: {name} занят(а) в это время, поэтому эти визиты останутся в обычное время.", "rsSkipMe": "{dates}: вы уже заняты в это время, поэтому эти визиты останутся в обычное время.", "rsWaiting": "Ожидает подтверждения {name}", "rsWithdraw": "Отменить запрос", "rsAsks": "{name} просит изменить время", "rsApprove": "Подтвердить", "rsDecline": "Мне не подходит", "rsFromNow": "теперь каждый раз", "rsTaken": "Это время уже занято. Выберите другое.", "rsFailed": "Не удалось отправить. Проверьте подключение и попробуйте снова.", "rsChanged": "Пока вы отвечали, визит изменился. Попробуйте ещё раз.", "rsGone": "Запрошенное время уже занято. Визит остаётся в обычное время.", "rsMovedOk": "Время обновлено", "rsNoneAhead": "Нет ближайших визитов для переноса", "rsThisVisit": "Только этот визит", "rsNewDay": "Новый день", "rsNewHour": "Новое время", "rsSendFor": "Отправить на подтверждение · {name}", "rsSameTime": "Это текущее время. Выберите другой день или время.", "rsCounter": "Предложить другое время", "rsTheyAsked": "{name} просит: {when}", "rsOffers": "{name} предлагает другое время", "rsYouAsked": "Вы просили: {when}", "rsSameAsked": "Это время, о котором просит {name}. Закройте окно и подтвердите его или выберите другое.", "rsChangedOne": "Заказ тем временем изменился. Попробуйте ещё раз.", "rsGoneOne": "Запрошенное время уже занято. Уборка остаётся в назначенное время."},
   ar: {"rsBtn": "تغيير الموعد", "rsWhichVisit": "أي زيارة؟", "rsOnlyThisSub": "تبقى باقي الزيارات في موعدها المعتاد", "rsFwdWeekly": "من الآن، كل أسبوع", "rsFwdMonthly": "من الآن، كل شهر", "rsFwdSub": "تنتقل هذه الزيارة وكل ما بعدها إلى الموعد الجديد", "rsBusy": "مشغول", "rsDayOff": "لا يعمل", "rsNoFree": "لا يوجد وقت متاح في هذا اليوم", "rsSkip": "في {dates} يكون {name} مشغولًا في هذا الوقت، لذا تبقى هذه الزيارات في موعدها المعتاد.", "rsSkipMe": "في {dates} أنت مشغول بالفعل في هذا الوقت، لذا تبقى هذه الزيارات في موعدها المعتاد.", "rsWaiting": "بانتظار موافقة {name}", "rsWithdraw": "إلغاء الطلب", "rsAsks": "يطلب {name} تغيير الموعد", "rsApprove": "موافقة", "rsDecline": "لا يناسبني", "rsFromNow": "من الآن في كل مرة", "rsTaken": "هذا الوقت محجوز بالفعل. اختر وقتًا آخر.", "rsFailed": "تعذّر الإرسال. تحقق من الاتصال وحاول مجددًا.", "rsChanged": "تغيّر شيء في هذه الزيارة في الأثناء. حاول مرة أخرى.", "rsGone": "الموعد المطلوب لم يعد متاحًا. تبقى الزيارة في موعدها المعتاد.", "rsMovedOk": "تم تحديث الموعد", "rsNoneAhead": "لا توجد زيارة قادمة يمكن نقلها", "rsThisVisit": "هذه الزيارة فقط", "rsNewDay": "اليوم الجديد", "rsNewHour": "الساعة الجديدة", "rsSendFor": "إرسال إلى {name} للموافقة", "rsSameTime": "هذا هو الموعد الحالي. اختر يومًا آخر أو ساعة أخرى.", "rsCounter": "اقتراح موعد آخر", "rsTheyAsked": "طلب {name}: {when}", "rsOffers": "يقترح {name} موعدًا آخر", "rsYouAsked": "طلبت: {when}", "rsSameAsked": "هذا هو الموعد الذي طلبه {name}. أغلق النافذة ووافق عليه، أو اختر موعدًا آخر.", "rsChangedOne": "تغيّر شيء في هذا الحجز في الأثناء. حاول مرة أخرى.", "rsGoneOne": "الموعد المطلوب لم يعد متاحًا. يبقى التنظيف في موعده المحدد."},
@@ -7195,12 +7197,12 @@ const BOOKING_DECISIONS_TEXT: Record<string, Record<string, string>> = {
     rqCounterSub: "אישור סוגר את ההזמנה למועד הזה.",
     rqGone: "המועד הזה כבר תפוס. הבקשה נשארת למועד המקורי.",
     rqChatLine: "הצעה למועד אחר: {date} בשעה {time}.\nהתשובה בכרטיס ההזמנה, תחת \"הזמנות פעילות\". אם אין שם כפתור אישור, צריך לעדכן את האפליקציה.",
-    boardClaimConfirm: "לקחת את העבודה הזו? ההזמנה תאושר מיד ותעבור אל \"הזמנות פעילות\", והלקוח יקבל הודעה. הכתובת המלאה תופיע אצלך בהזמנה.",
-    takeDeclines: "יש אצלך בקשה בלי תשובה לאותן שעות: {who}. היא תידחה, והלקוח יקבל הודעה.",
+    boardClaimConfirm: "לקחת את העבודה הזו? ההזמנה תאושר מיד ותעבור אל \"הזמנות פעילות\" והלקוח יקבל הודעה. הכתובת המלאה תופיע אצלך בהזמנה.",
+    takeDeclines: "יש אצלך בקשה בלי תשובה לאותן שעות: {who}. היא תידחה והלקוח יקבל הודעה.",
     takeJobTitle: "לקחת את העבודה הזו?",
     takeJobNote: "ההזמנה תאושר מיד ותעבור אל \"הזמנות פעילות\". הלקוח יקבל הודעה.",
     cancelToBoardMsg: "העבודה תחזור ללוח והלקוח יקבל הודעה. זה נחשב ביטול של הזמנה מאושרת.",
-    serBackOnBoard: "הניקיון הקבוע חזר ללוח, ונותני שירות אחרים יכולים לקחת אותו.",
+    serBackOnBoard: "הניקיון הקבוע חזר ללוח ונותני שירות אחרים יכולים לקחת אותו.",
   },
   en: {
     clashBooking: "You already have a cleaning at these hours: {when}. You can choose another time.",
@@ -7332,7 +7334,7 @@ const WHEN_CARD: Record<string, Record<string, string>> = {
     whenUrgentRow: 'ניקיון דחוף: בקשה אחת לכולם', whenUrgentRowSub: 'הראשון שמאשר מתאם איתך בצ\'אט',
     whenUrgentRowQuiet: 'בלילה מצלצלים רק למי שעובד אז. לשאר מ-{to}',
     whenPostRow: 'ניקיון בזמן שלך: בקשה אחת לכולם', whenPostRowSub: 'מי שלוקח את העבודה מתאם איתך בצ\'אט',
-    whenToAll: 'בוחרים יום, והבקשה נשלחת לכל נותני השירות באזור שלך', whenPickSelf: 'רוצים לבחור מנקה בעצמכם?', whenPickHow: 'כולם כאן למטה, וניתן להיעזר במפה ובסינון',
+    whenToAll: 'בוחרים יום והבקשה נשלחת לכל נותני השירות באזור שלך', whenPickSelf: 'רוצים לבחור מנקה בעצמכם?', whenPickHow: 'כולם כאן למטה, ניתן להיעזר במפה ובסינון',
     whenListLine: 'או לבחור מהרשימה מי שפנוי {day} בין {from} ל-{to}',
     whenNobody: 'אין כרגע מי שפנוי באזור שלך {day} ב-{at}',
     whenNobodySub: 'אפשר לשנות שעה, או לשלוח בקשה לכולם ומי שיתפנה ייקח',
@@ -7345,7 +7347,7 @@ const WHEN_CARD: Record<string, Record<string, string>> = {
     helpUrgentHead: 'ניקיון דחוף – להיום או מחר:',
     helpUrgentBody: 'הבקשה נשלחת לכל נותני השירות הזמינים באזור והראשון שמאשר מתאם איתכם בצ\'אט.',
     helpOtherHead: 'ניקיון בזמן אחר – לתאריך אחר:',
-    helpOtherBody: 'מפרסמים את העבודה לכל נותני השירות באזור שלך בלי לבחור מנקה ספציפי מראש, ומי שמאשר מתאם איתכם בצ\'אט.',
+    helpOtherBody: 'מפרסמים את העבודה לכל נותני השירות באזור שלך בלי לבחור מנקה ספציפי מראש ומי שמאשר מתאם איתכם בצ\'אט.',
     helpListHead: 'נותני השירות ברשימה –',
     helpListBody: 'בכל כרטיס מופיעים מחיר לשעה, עיר, סוגי ניקיון שנותן השירות מציע ונקודה ירוקה לזמינות.',
     helpListMore: 'אפשר לפתוח צ\'אט לתיאום ולהזמין אותו ישירות.',
@@ -7526,7 +7528,7 @@ for (const L of Object.keys(WHEN_CARD)) Object.assign((translations as any)[L], 
 const HELP_WINDOW: Record<string, Record<string, string>> = {
   he: {
     helpFormTitle: 'בטופס ההזמנה',
-    helpForm: 'שואלים כמה חדרים יש בבית, ומספר השעות מתמלא לבד (אפשר לשנות). בפרסום עבודה ובהזמנה ישירה בוחרים גם פעם אחת או ניקיון קבוע: אותו נותן שירות כל שבוע או כל חודש, באותו יום ובאותה שעה.',
+    helpForm: 'שואלים כמה חדרים יש בבית ומספר השעות מתמלא לבד (אפשר לשנות). בפרסום עבודה ובהזמנה ישירה בוחרים גם פעם אחת או ניקיון קבוע: אותו נותן שירות כל שבוע או כל חודש, באותו יום ובאותה שעה.',
     roomsLegend: 'על העבודה כתוב כמה חדרים יש בבית, לפי מה שהלקוח בחר.',
     seriesLegend: 'עבודה שכתוב עליה "כל שבוע" או "כל חודש" היא ניקיון קבוע: מי שלוקח אותה מקבל את כל הביקורים.',
   },
@@ -7604,14 +7606,14 @@ const GUEST_HOME_TEXTS: Record<string, Record<string, string>> = {
     provJoinTitle: 'הרשמה כנותן שירות',
     provJoinSub: 'למה כדאי להירשם',
     provWhy1Title: 'ניקיונות באזור שלך',
-    provWhy1Sub: 'עבודות מחכות בלוח, ולוקחים רק מה שמתאים',
+    provWhy1Sub: 'עבודות מחכות בלוח ולוקחים רק מה שמתאים',
     provWhy2Title: 'התראה על ניקיון דחוף',
     provWhy2Sub: 'כשלקוח באזור שלך צריך היום או מחר ניקיון מסוג שמתאים לך',
     provWhy3Title: 'המחיר והשעות שלך',
     provWhy3Sub: 'וכל עבודה נכנסת ליומן עבודה מסודר',
     provWhy4Title: 'לקוחות מוצאים אותך',
-    provWhy4Sub: 'במפה, וכל ביקורת טובה מחזקת את הדירוג',
-    provFreeLine: 'ההרשמה בחינם, וכל התשלום עובר אליך',
+    provWhy4Sub: 'במפה וכל ביקורת טובה מחזקת את הדירוג',
+    provFreeLine: 'ההרשמה בחינם וכל התשלום עובר אליך',
     provContinueBtn: 'המשך להרשמה',
     provSampleNames: 'מיכל א.|שירן ד.|אבי ג.|נועה ל.',
   },
@@ -7792,7 +7794,7 @@ for (const L of Object.keys(DAY_NOT_YET_TEXT)) if ((translations as any)[L]) Obj
 // provider's card that opens the reviews (Ofek, 23.12.2026; lib/MyReviews in
 // the app, components/MyReviews on the website). The same words on both.
 const REVIEWS_TEXT: Record<string, Record<string, string>> = {
-  he: { noReviewsYet: 'אין ביקורות עדיין', reviewsNoText: 'הדירוג ניתן בלי ביקורת כתובה', myReviewsTitle: 'הדירוג והביקורות שלי', myReviewsCount: 'ביקורות: {n}', myReviewsShow: 'לצפייה', myReviewsNone: 'אין ביקורות עדיין. אחרי ניקיון שהסתיים הלקוח יכול לדרג, והביקורת תופיע כאן.', reviewsLoading: 'טוען ביקורות…', reviewsFailed: 'לא הצלחנו לטעון את הביקורות', a11yOpenReviews: 'דירוג {rating}, ביקורות: {n}. לחיצה פותחת את הביקורות' },
+  he: { noReviewsYet: 'אין ביקורות עדיין', reviewsNoText: 'הדירוג ניתן בלי ביקורת כתובה', myReviewsTitle: 'הדירוג והביקורות שלי', myReviewsCount: 'ביקורות: {n}', myReviewsShow: 'לצפייה', myReviewsNone: 'אין ביקורות עדיין. אחרי ניקיון שהסתיים הלקוח יכול לדרג והביקורת תופיע כאן.', reviewsLoading: 'טוען ביקורות…', reviewsFailed: 'לא הצלחנו לטעון את הביקורות', a11yOpenReviews: 'דירוג {rating}, ביקורות: {n}. לחיצה פותחת את הביקורות' },
   en: { noReviewsYet: 'No reviews yet', reviewsNoText: 'Rated without a written review', myReviewsTitle: 'My rating and reviews', myReviewsCount: 'Reviews: {n}', myReviewsShow: 'View', myReviewsNone: 'No reviews yet. After a finished cleaning the client can leave a rating, and the review will appear here.', reviewsLoading: 'Loading reviews…', reviewsFailed: 'We could not load the reviews', a11yOpenReviews: 'Rating {rating}, reviews: {n}. Press to open the reviews' },
   ru: { noReviewsYet: 'Отзывов пока нет', reviewsNoText: 'Оценка без письменного отзыва', myReviewsTitle: 'Мой рейтинг и отзывы', myReviewsCount: 'Отзывы: {n}', myReviewsShow: 'Смотреть', myReviewsNone: 'Отзывов пока нет. После завершённой уборки клиент может поставить оценку, и отзыв появится здесь.', reviewsLoading: 'Загрузка отзывов…', reviewsFailed: 'Не удалось загрузить отзывы', a11yOpenReviews: 'Рейтинг {rating}, отзывы: {n}. Нажмите, чтобы открыть отзывы' },
   ar: { noReviewsYet: 'لا تقييمات حتى الآن', reviewsNoText: 'تقييم بدون تعليق مكتوب', myReviewsTitle: 'تقييمي وتقييمات العملاء', myReviewsCount: 'التقييمات: {n}', myReviewsShow: 'عرض', myReviewsNone: 'لا توجد تقييمات بعد. بعد انتهاء التنظيف يمكن للعميل أن يقيّم، وسيظهر التقييم هنا.', reviewsLoading: 'جارٍ تحميل التقييمات…', reviewsFailed: 'تعذّر تحميل التقييمات', a11yOpenReviews: 'التقييم {rating}، عدد التقييمات: {n}. اضغط لفتح التقييمات' },
@@ -8146,9 +8148,9 @@ const NO_ANSWER_TEXT: Record<string, Record<string, string>> = {
   he: {
     reqExpired: "לא התקבלה תשובה בזמן",
     reqNoAnswer: "נותן השירות עוד לא ענה.",
-    reqReplaceAsk: "הבקשה לנותן השירות תבוטל, והניקיון יפורסם לנותני שירות אחרים באזור לאותה שעה. מהכתובת רואים בלוח רק את העיר — את הכתובת המלאה יקבל רק מי שייקח את העבודה.",
+    reqReplaceAsk: "הבקשה לנותן השירות תבוטל והניקיון יפורסם לנותני שירות אחרים באזור לאותה שעה. מהכתובת רואים בלוח רק את העיר — את הכתובת המלאה יקבל רק מי שייקח את העבודה.",
     replaceExplain: "אפשר לפרסם את הניקיון לנותני שירות אחרים באזור לאותה שעה. מהכתובת רואים בלוח רק את העיר — את הכתובת המלאה יקבל רק מי שייקח את העבודה.",
-    heldReleased: "עבר הזמן לאישור, והעבודה חזרה ללוח.",
+    heldReleased: "עבר הזמן לאישור והעבודה חזרה ללוח.",
     urgentBackOut: "הבקשה יצאה שוב לנותני שירות אחרים באזור.",
     urgentMyRequest: "לבקשה שלי",
     urgentStillNobody: "עוד אין מי שלקח את הניקיון. אפשר לשנות שעה או מחיר, או לבחור נותן שירות מהרשימה.",
@@ -8291,7 +8293,7 @@ for (const L of Object.keys(NO_ANSWER_TEXT)) if ((translations as any)[L]) Objec
 // website only.
 const NOT_THERE_YET: Record<string, Record<string, string>> = {
   he: {
-    bookNoNet: "אין חיבור לאינטרנט. השאירו את האפליקציה פתוחה, וההזמנה תישלח כשהחיבור יחזור.",
+    bookNoNet: "אין חיבור לאינטרנט. השאירו את האפליקציה פתוחה וההזמנה תישלח כשהחיבור יחזור.",
     noProfile: "לחשבון הזה אין פרופיל. אפשר לפנות לתמיכה, או להתנתק ולהיכנס עם חשבון אחר.",
     cityStreetPh: "הקלד עיר ורחוב…",
     profileMissing: "לא הצלחנו לטעון את הפרופיל שלך. בדקו את החיבור ונסו שוב, או התנתקו והתחברו מחדש.",
@@ -8342,12 +8344,12 @@ const NOT_SENT_TEXT: Record<string, Record<string, string>> = {
     urgentSwapAsk: "הבקשה הדחופה תבוטל והניקיון יוזמן אצל {name}.",
     postSwapAsk: "יש לך מודעה בלוח לשעות האלה: {when}. אפשר לבטל אותה ולהזמין את {name}, לערוך אותה או לבחור שעה אחרת.",
     postSwapBtn: "לבטל את המודעה ולהזמין",
-    postSwapTaken: "נותן שירות כבר לקח את העבודה מהלוח. היא לא בוטלה, וההזמנה הזאת לא נשלחה.",
+    postSwapTaken: "נותן שירות כבר לקח את העבודה מהלוח. היא לא בוטלה וההזמנה הזאת לא נשלחה.",
     bookStillSending: "ההזמנה הקודמת עדיין נשלחת. אפשר לנסות שוב בעוד רגע.",
     bookNeverSent: "ההזמנה אצל {name} לתאריך {date} בשעה {time} לא נשלחה. אפשר להזמין שוב.",
     postNeverSent: "הפרסום לתאריך {date} בשעה {time} לא נשלח. אפשר לפרסם שוב.",
-    placeByDevice: "לא הצלחנו לבדוק את הכתובת במפה, והמקום שלך נקבע לפי המיקום הנוכחי. כדאי לבדוק את הכתובת בפרופיל.",
-    placeNotChecked: "לא הצלחנו לבדוק את הכתובת במפה עכשיו, והמקום שלך במפה הוא עדיין הקודם. אפשר לשמור שוב מאוחר יותר.",
+    placeByDevice: "לא הצלחנו לבדוק את הכתובת במפה והמקום שלך נקבע לפי המיקום הנוכחי. כדאי לבדוק את הכתובת בפרופיל.",
+    placeNotChecked: "לא הצלחנו לבדוק את הכתובת במפה עכשיו והמקום שלך במפה הוא עדיין הקודם. אפשר לשמור שוב מאוחר יותר.",
     noProfileFinish: "אם ההרשמה נקטעה באמצע, אפשר להתנתק ולהירשם שוב עם אותו אימייל ואותה סיסמה.",
   },
   en: {
@@ -8436,7 +8438,7 @@ for (const L of Object.keys(NOT_SENT_TEXT)) if ((translations as any)[L]) Object
 const NOT_LOADED_TEXT: Record<string, { listNotLoaded: string; saveNoNet: string; firstMsgPrompt: string }> = {
   he: {
     listNotLoaded: 'לא הצלחנו לטעון. כדאי לבדוק את החיבור ולנסות שוב.',
-    saveNoNet: 'אין חיבור לאינטרנט. כדאי להשאיר את המסך הזה פתוח, והשמירה תושלם כשהחיבור יחזור.',
+    saveNoNet: 'אין חיבור לאינטרנט. כדאי להשאיר את המסך הזה פתוח והשמירה תושלם כשהחיבור יחזור.',
     firstMsgPrompt: 'אפשר לשלוח את ההודעה הראשונה',
   },
   en: {
@@ -8491,7 +8493,7 @@ for (const L of Object.keys(PHONE_CALENDAR_TEXT)) {
 // Screens (24.12.2026): what is asked before typed text is thrown away, the name on
 // a job nobody took yet, and who wrote a message, for a screen reader.
 const SCREENS_TEXT: Record<string, Record<string, string>> = {
-  he: { leaveAsk: 'לצאת בלי לשמור?', leaveBtn: 'לצאת', stayBtn: 'להישאר', waitsProvider: 'מחכה לנותן שירות', a11yYou: 'ממך', pressToRecord: 'לחיצה אחת מתחילה להקליט, ולחיצה נוספת שולחת' },
+  he: { leaveAsk: 'לצאת בלי לשמור?', leaveBtn: 'לצאת', stayBtn: 'להישאר', waitsProvider: 'מחכה לנותן שירות', a11yYou: 'ממך', pressToRecord: 'לחיצה אחת מתחילה להקליט ולחיצה נוספת שולחת' },
   en: { leaveAsk: 'Leave without saving?', leaveBtn: 'Leave', stayBtn: 'Stay', waitsProvider: 'Waiting for a provider', a11yYou: 'You', pressToRecord: 'One press starts recording, another press sends it' },
   ru: { leaveAsk: 'Выйти без сохранения?', leaveBtn: 'Выйти', stayBtn: 'Остаться', waitsProvider: 'Ждёт исполнителя', a11yYou: 'Вы', pressToRecord: 'Одно нажатие начинает запись, ещё одно — отправляет' },
   ar: { leaveAsk: 'الخروج بدون حفظ؟', leaveBtn: 'خروج', stayBtn: 'البقاء', waitsProvider: 'بانتظار مقدّم خدمة', a11yYou: 'أنت', pressToRecord: 'ضغطة واحدة تبدأ التسجيل، وضغطة أخرى ترسله' },
@@ -8535,7 +8537,7 @@ const SAFETY_TEXT: Record<string, Record<string, string>> = {
     chatUnblocked: "החסימה בוטלה.", chatUnblockFailed: "החסימה לא בוטלה. אפשר לנסות שוב.",
     chatBlockedMine: "השיחה חסומה. אפשר לכתוב שוב אחרי ביטול החסימה.", chatBlockedOther: "אי אפשר לשלוח הודעות בשיחה הזאת.",
     chatBlockedList: "חסומים ({n})",
-    payAskNoted: "הבקשה סומנה בהזמנה, והלקוח רואה אותה שם.",
+    payAskNoted: "הבקשה סומנה בהזמנה והלקוח רואה אותה שם.",
     bookBlockedPair: "אי אפשר לשלוח הזמנה לנותן השירות הזה.", boardBlockedPair: "אי אפשר לקחת את העבודה הזאת.",
   },
   en: {
@@ -8856,7 +8858,7 @@ const ORDER_EASY_TEXT: Record<string, Record<string, string>> = {
     usualPriceAllOne: 'נותני השירות כאן מבקשים בדרך כלל ₪{p} לשעה',
     newTag: 'חדש',
     emptyListTitle: 'אין כרגע נותני שירות ברשימה',
-    emptyListSub: 'אפשר לשלוח למעלה בקשה אחת לכולם, ומי שמתאים יוכל לענות',
+    emptyListSub: 'אפשר לשלוח למעלה בקשה אחת לכולם ומי שמתאים יוכל לענות',
     freeLine: 'בלי עמלה, בלי מנוי',
   },
   en: {
@@ -9014,7 +9016,7 @@ const MY_LINK_TEXT: Record<string, Record<string, string>> = {
     myLinkTitle: 'הקישור האישי שלי',
     myLinkSub: 'לקוחות שפותחים אותו מזמינים ישר אצלך',
     myLinkSend: 'שליחה',
-    myLinkMsg: 'היי, מעכשיו אפשר להזמין אצלי ניקיון מהקישור הזה. בוחרים יום ושעה, והבקשה מגיעה ישר אליי:',
+    myLinkMsg: 'היי, מעכשיו אפשר להזמין אצלי ניקיון מהקישור הזה. בוחרים יום ושעה והבקשה מגיעה ישר אליי:',
   },
   en: {
     myLinkTitle: 'My personal link',

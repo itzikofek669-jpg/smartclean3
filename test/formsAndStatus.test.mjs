@@ -732,7 +732,7 @@ test('an urgent job and a board post: the price per hour that will be paid, not 
   const urgent = [...others.matchAll(/^  urgent(?:App)?: \{\n([\s\S]*?)\n  \},/gm)].map((m) => m[1]);
   assert.ok(urgent.length >= 2);
   for (const said of urgent) assert.doesNotMatch(said, MOST);
-  assert.match(at('../app/support.tsx', '../src/lib/supportBot.ts'), /ואת המחיר לשעה שתשלמו, ושולחים/);
+  assert.match(at('../app/support.tsx', '../src/lib/supportBot.ts'), /ואת המחיר לשעה שתשלמו ושולחים/);
 });
 
 test('one client\'s many requests do not close a provider\'s calendar: the first three hold their hours', () => {

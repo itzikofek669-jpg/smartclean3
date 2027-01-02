@@ -376,7 +376,7 @@ export default function AdminScreen() {
   const toCheck = bookings.filter(noShowToCheck);
   const handleNoShow = (id: string, happened: boolean) => {
     Alert.alert('', happened
-      ? 'לסמן שהניקיון התקיים? הוא נשאר בספירה, והלקוח יוכל שוב לשלם ולדרג.'
+      ? 'לסמן שהניקיון התקיים? הוא נשאר בספירה והלקוח יוכל שוב לשלם ולדרג.'
       : 'לסמן שהניקיון לא התקיים? הוא יירד מההכנסות ומהספירה.', [
       { text: 'ביטול', style: 'cancel' },
       { text: happened ? 'התקיים' : 'לא התקיים', onPress: async () => {
@@ -949,7 +949,7 @@ export default function AdminScreen() {
               </View>
               <T style={[s.fieldLabel, { color: C.sub, fontWeight: '400' }]}>
                 נשמר על המכשיר הזה בלבד ולא משפיע על אף משתמש אחר. נותני השירות האלה
-                נושאים שמות ודירוגים מומצאים, ולכן הם כבויים כברירת מחדל — הזמנה
+                נושאים שמות ודירוגים מומצאים ולכן הם כבויים כברירת מחדל — הזמנה
                 וצ׳אט מסרבים להם בכל מצב. השינוי נכנס לתוקף בכניסה הבאה למסך הבית.
               </T>
             </View>

@@ -213,7 +213,7 @@ test('the oldest app allowed: nothing is saved before what is stored was read, a
   const field = (rig) => rig.all().find((e) => e.type === 'TextInput').props;
   let rig = open();
   await rig.answered(); await rig.answered();
-  assert.ok(rig.says('מה ששמור לא נטען, ולכן אי אפשר לשמור כאן כרגע.'), rig.texts().join(' | '));
+  assert.ok(rig.says('מה ששמור לא נטען ולכן אי אפשר לשמור כאן כרגע.'), rig.texts().join(' | '));
   assert.deepEqual([rig.button('שמירה').props.disabled, field(rig).editable], [true, false]);
   rig.button('שמירה').props.onPress();
   assert.deepEqual([wrote, asked], [[], []]);

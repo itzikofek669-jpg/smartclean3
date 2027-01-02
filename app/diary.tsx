@@ -849,7 +849,7 @@ export default function DiaryScreen() {
                   </T>
                   <View style={{ backgroundColor: C.blueLight, borderRadius: 12, padding: 10 }}>
                     <T style={{ fontSize: 13, color: C.textDark, textAlign: 'right', lineHeight: 20 }}>
-                      {tt.diaryFormExplain ?? 'רק אתה רואה את החסימות. בשעות האלה לקוחות לא יוכלו להזמין אותך, והכל נרשם לך ביומן.'}
+                      {tt.diaryFormExplain ?? 'רק אתה רואה את החסימות. בשעות האלה לקוחות לא יוכלו להזמין אותך והכל נרשם לך ביומן.'}
                     </T>
                   </View>
 

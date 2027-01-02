@@ -38,19 +38,19 @@ function onPhone(ctx, now, make, props) {
     later: (to) => { ctx.mock.timers.setTime(il(to)); fronts.forEach((fn) => fn('active')); return itself(); },
   });
 }
-const language = (lang = 'he', textScale = 1) => {
+const language = (lang = 'he', textScale = 1, screen = { width: 390, fontScale: 1 }) => {
   const words = { T: 'T', useAppColors: () => C, useLanguage: () => ({ t: translations[lang], textScale }) };
-  return { './LanguageContext': words, './Sentences': loadLib('lib/Sentences.tsx', { react: { __esModule: true, default: {} }, 'react-native': parts(), './LanguageContext': words }) };
+  return { './LanguageContext': words, './Sentences': loadLib('lib/Sentences.tsx', { react: { __esModule: true, default: {} }, 'react-native': new Proxy(parts(), { get: (all, name) => (name === 'useWindowDimensions' ? () => screen : all[name]) }), './LanguageContext': words }) };
 };
 
 /** The note. `told`: the client's bookings as the app has them, undefined while the server has not answered. */
-function note(ctx, now, { told, toldTo = 'me', lang, scale, ...props }) {
+function note(ctx, now, { told, toldTo = 'me', lang, scale, screen, ...props }) {
   let store;
   const rig = onPhone(ctx, now, (hooks, useNow) => {
     store = loadLib('lib/useCleaningsWith.ts', { react: hooks, './firebase': { auth: { currentUser: { uid: 'me' } } } });
     if (told) store.tellCleanings(toldTo, told);
     return loadLib('lib/ChatNote.tsx', {
-      react: { __esModule: true, default: {}, memo: (f) => f, ...hooks }, ...language(lang, scale), './chatHours': chatHours, './urgentRequest': urgentRequest, './useCleaningsWith': store, './useNow': useNow,
+      react: { __esModule: true, default: {}, memo: (f) => f, ...hooks }, ...language(lang, scale, screen), './chatHours': chatHours, './urgentRequest': urgentRequest, './useCleaningsWith': store, './useNow': useNow,
     }).ChatNote;
   }, { mine: 'client', side: null, otherUid: 'x', ...props });
   return Object.assign(rig, { tell: (rows, uid = 'me') => { store.tellCleanings(uid, rows); return rig.draw().said(); } });
@@ -61,7 +61,7 @@ const WEEK = ['sun', 'mon', 'tue', 'wed', 'thu'];
 const CLIENT = { role: 'client' };
 const until = (h) => `אפשר לשלוח הודעות עם התראה עד ${h}`;
 const waits = (when) => `עכשיו אין התראות על הודעות. הודעה שתישלח תגיע עם התראה ${when}`;
-const feast = (when) => `חג, ולכן אין התראות עד ${when}. אפשר לראות ולהגיב כאן`;
+const feast = (when, other) => `חג, אין התראות עד ${when}. אפשר להגיב כאן, ${other} יראה כשייכנס לאתר`;
 
 test('each side reads about the other: a client by day, a provider by the hours she set', (ctx) => {
   // A Tuesday, a Friday and a Saturday in January.
@@ -122,10 +122,10 @@ test('it follows the clock: on the minute, over a holiday and out of it, and whe
     [{ side: EVER }, 'מחר ב-20:00', until('23:00')],
   ]) {
     const x = note(ctx, '2027-04-21T15:59:30', who);
-    assert.deepEqual([x.said(), x.seconds(30)], [until('16:00'), feast(back)]);
+    assert.deepEqual([x.said(), x.seconds(30)], [until('16:00'), feast(back, who.mine ? 'הלקוח' : 'המנקה')]);
     x.leave();
     const y = note(ctx, '2027-04-22T19:59:30', who);
-    assert.match(y.said(), /^חג, ולכן אין התראות עד /);
+    assert.match(y.said(), /^חג, אין התראות עד /);
     assert.equal(y.seconds(30), after, 'it is over');
     y.leave();
   }
@@ -134,7 +134,7 @@ test('it follows the clock: on the minute, over a holiday and out of it, and whe
 test('by Israel\'s clock, whatever the phone\'s', async (ctx) => {
   await onEveryClock(() => {
     assert.equal(note(ctx, '2027-01-05T12:00', { side: her(WEEK, 9, 18) }).said(), until('18:00'));
-    assert.equal(note(ctx, '2027-04-22T12:00', { mine: 'cleaner', side: CLIENT }).said(), feast('מחר ב-08:00'));
+    assert.equal(note(ctx, '2027-04-22T12:00', { mine: 'cleaner', side: CLIENT }).said(), feast('מחר ב-08:00', 'הלקוח'));
   });
 });
 
@@ -156,6 +156,19 @@ test('its look: small, muted and centred in the white bar, a sentence to a line 
   assert.deepEqual([over.style.opacity, over.style.flexShrink, over.accessibilityElementsHidden, over.importantForAccessibility], [0, 1, true, 'no-hide-descendants']);
 });
 
+test('on one line: a little smaller where it is a little too long, and never in letters nobody reads', (ctx) => {
+  // Ofek, 2.1.2027: "תראה לי שיהיה בשורה אחת".
+  const size = (now, screen, more = {}) => note(ctx, now, { mine: 'cleaner', side: CLIENT, screen, ...more }).all().find((e) => e.type === 'T').props.style.fontSize;
+  for (const width of [375, 390, 412]) for (const now of ['2027-04-22T12:00', '2027-10-01T17:00']) { const s = size(now, { width, fontScale: 1 }); assert.ok(s >= 10 && s <= 12, `${width} ${now}: ${s}`); }
+  assert.ok(size('2027-04-22T12:00', { width: 375, fontScale: 1 }) < 12);
+  assert.equal(size('2027-01-05T12:00', { width: 360, fontScale: 1 }), 12, 'a short one is as it was');
+  assert.equal(size('2027-04-22T12:00', { width: 1024, fontScale: 1 }), 12);
+  // Larger letters asked for on the phone, or in the app: two lines, in those.
+  assert.equal(size('2027-04-22T12:00', { width: 390, fontScale: 1.3 }), 12);
+  assert.equal(size('2027-04-22T12:00', { width: 390, fontScale: 1 }, { scale: 1.3 }), 12);
+  assert.equal(size('2027-04-22T12:00', { width: 390, fontScale: 1 }, { lang: 'ru' }), 12);
+});
+
 test('in every language, and with no slot left open', (ctx) => {
   for (const lang of ['he', 'en', 'ru', 'ar', 'fr', 'hi', 'uk']) {
     const say = (now, props) => note(ctx, now, { lang, ...props }).said();
@@ -170,12 +183,13 @@ test('in every language, and with no slot left open', (ctx) => {
 
 // ── The strip of the home screen ─────────────────────────────────────────────
 
-const strip = (ctx, now, lang, scale) => onPhone(ctx, now, (hooks, useNow) => loadLib('lib/HolidayStrip.tsx', {
+const strip = (ctx, now, lang, scale, who = 'client') => onPhone(ctx, now, (hooks, useNow) => loadLib('lib/HolidayStrip.tsx', {
   react: { __esModule: true, default: {} }, ...language(lang, scale), './quietHours': quietHours, './urgentRequest': urgentRequest, './useNow': useNow,
-}).HolidayStrip, {});
+}).HolidayStrip, { who });
 
 test('the strip: from the eve at 16:00 to 20:00 on the holiday, by itself, and with nothing to press', (ctx) => {
-  const says = (when) => `חג, ולכן אין התראות עד ${when}. אפשר לראות ולהגיב כאן, באתר או באפליקציה`;
+  const says = (when, other = 'המנקה') => `חג, אין התראות עד ${when}. אפשר להגיב כאן, ${other} יראה כשייכנס לאתר`;
+  assert.equal(strip(ctx, '2027-04-22T12:00', 'he', 1, 'cleaner').said(), says('מחר ב-08:00', 'הלקוח'), 'a provider reads about the client');
   const s = strip(ctx, '2027-04-21T15:59:30');
   assert.deepEqual([s.all().length, s.seconds(30), s.later('2027-04-22T12:00'), s.later('2027-04-22T19:59:30')], [0, says('יום שישי ב-08:00'), says('מחר ב-08:00'), says('מחר ב-08:00')]);
   assert.equal(s.all().some((e) => e.props.onPress), false);

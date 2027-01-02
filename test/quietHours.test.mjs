@@ -47,11 +47,11 @@ test('when the alerts come back: at 08:00 of the next day that is neither a Satu
 });
 
 test('the strip of the home screen: in the silence alone, with when the alerts come back', () => {
-  const says = (until) => `חג, ולכן אין התראות עד ${until}. אפשר לראות ולהגיב כאן, באתר או באפליקציה`;
+  const says = (until, other) => `חג, אין התראות עד ${until}. אפשר להגיב כאן, ${other} יראה כשייכנס לאתר`;
   for (const [when, until] of [
     ['21.4 15:59', null], ['21.4 16', 'יום שישי ב-08:00'], ['22.4 12', 'מחר ב-08:00'], ['22.4 20', null], ['23.4 3', null],
     ['10.6 17', 'יום ראשון ב-08:00'], ['1.10 16', 'יום שני ב-08:00'], ['5.1 21', null], ['9.1 12', null],
-  ]) assert.equal(holidayStrip(at(when), he), until && says(until), when);
+  ]) for (const [who, other] of [['client', 'המנקה'], ['cleaner', 'הלקוח']]) assert.equal(holidayStrip(at(when), who, he), until && says(until, other), `${who} ${when}`);
 });
 
 test('the note of a form, and of a request that waits, on a holiday: whoever it is for, and a Saturday\'s too', () => {
@@ -61,7 +61,7 @@ test('the note of a form, and of a request that waits, on a holiday: whoever it 
   assert.deepEqual([quietNoteKey(on('2027-10-16'), at('15.10 17')), quietNoteKey(on('2027-01-09'), at('8.1 17'))], ['quietNoteHoliday', null]);
   assert.deepEqual([quietNoteKey(on('2027-04-23'), at('22.4 20')), quietNoteKey(on('2027-04-23'), at('22.4 20'), EVER), quietNoteKey(on('2027-04-25'), at('23.4 9'))], ['quietNoteJob', null, null]);
   const say = (key, when, her) => quietNoteText(key, he, at(when), her);
-  const HOLIDAY = 'חג, ולכן אין התראות עד מחר ב-08:00. ';
+  const HOLIDAY = 'חג, אין התראות עד מחר ב-08:00. ';
   assert.deepEqual([say('quietNoteHoliday', '22.4 12', {}), say('quietNoteHoliday', '22.4 12', null), say('quietNoteHoliday', '22.4 12')], [`${HOLIDAY}הבקשה תחכה ברשימה`, `${HOLIDAY}הבקשה תחכה ברשימה`, `${HOLIDAY}הבקשה מופיעה בלוח`]);
   // "Nobody was rung, for it is the quiet hours", as a request is sent: the holiday, when it is one.
   assert.deepEqual([say('quietNoteJob', '22.4 12'), say('quietNoteJob', '20.4 21'), say('quietNoteOrder', '20.4 21', {})], [`${HOLIDAY}הבקשה מופיעה בלוח`, he.quietNoteJob, he.quietNoteOrder]);
@@ -84,7 +84,7 @@ test('under the chat: until when a message rings the other side, when it will, o
   const says = (when, who, cleanings = []) => chatNote(at(when), who, cleanings, he);
   const until = (t) => `אפשר לשלוח הודעות עם התראה עד ${t}`;
   const next = (when) => `עכשיו אין התראות על הודעות. הודעה שתישלח תגיע עם התראה ${when}`;
-  const holiday = (t) => `חג, ולכן אין התראות עד ${t}. אפשר לראות ולהגיב כאן`;
+  const holiday = (t, other = 'המנקה') => `חג, אין התראות עד ${t}. אפשר להגיב כאן, ${other} יראה כשייכנס לאתר`;
   const five = DAYS.slice(0, 5);
   const [plain, late, early, weekends] = [sets(five, 9, 18), sets(five, 9, 23), sets(five, 6, 14), sets([...five, 'fri', 'sat'], 9, 21)];
   // In January: Tuesday the 5th, Friday the 8th, Sunday the 10th.
@@ -95,7 +95,7 @@ test('under the chat: until when a message rings the other side, when it will, o
     ['5.1 12', {}, until('20:00')], ['5.1 21', {}, next('מחר ב-08:00')],
     ['8.1 17', weekends, next('ביום ראשון ב-09:00')],
     ['5.1 12', sets([], 0, 0), he.chatQuietNow],
-    ['21.4 12', 'client', until('16:00')], ['21.4 12', late, until('16:00')], ['21.4 17', 'client', holiday('יום שישי ב-08:00')], ['22.4 12', 'client', holiday('מחר ב-08:00')],
+    ['21.4 12', 'client', until('16:00')], ['21.4 12', late, until('16:00')], ['21.4 17', 'client', holiday('יום שישי ב-08:00', 'הלקוח')], ['22.4 12', 'client', holiday('מחר ב-08:00', 'הלקוח')],
     ['22.4 12', late, holiday('היום ב-20:00')], ['22.4 12', plain, holiday('יום ראשון ב-09:00')], ['22.4 21', late, until('23:00')], ['22.4 21', 'client', next('מחר ב-08:00')],
     ['22.4 12', sets([], 0, 0), he.chatQuietNow],
   ]) assert.equal(says(when, who), note, `${when} ${JSON.stringify(who)}`);
@@ -117,7 +117,7 @@ test('under the chat nothing is said while it is not known: her profile, or on t
 });
 
 test('the words of all of it are there in the seven languages, each with its slot, and a moment is said whole', () => {
-  const slots = { quietNoteHoliday: '{until}', quietNoteHolidayJob: '{until}', holidayStrip: '{until}', chatRingsUntil: '{time}', chatQuietNow: '', chatQuietNext: '{when}', chatHoliday: '{until}', momentToday: '{time}', momentTomorrow: '{time}' };
+  const slots = { quietNoteHoliday: '{until}', quietNoteHolidayJob: '{until}', holidayClient: '{until}', holidayProvider: '{until}', chatRingsUntil: '{time}', chatQuietNow: '', chatQuietNext: '{when}', momentToday: '{time}', momentTomorrow: '{time}' };
   const whole = (l, said, what) => {
     assert.ok(said.trim() && !/[{}]|undefined/.test(said), `${l} ${what}: ${said}`);
     if (l !== 'he') assert.doesNotMatch(said, /[\u0590-\u05FF]/, `${l} ${what} is in Hebrew`);
@@ -131,7 +131,7 @@ test('the words of all of it are there in the seven languages, each with its slo
       for (const [d, x] of t[key].entries()) assert.ok(x.toLowerCase().replace(/’/g, "'").includes(t.dayNames[d].toLowerCase().slice(0, 4)), `${l}.${key}: ${x}`);
     }
     for (const when of ['21.4 17', '22.4 12', '10.6 17', '1.10 17']) {
-      whole(l, holidayStrip(at(when), t), 'the strip');
+      for (const who of ['client', 'cleaner']) whole(l, holidayStrip(at(when), who, t), 'the strip');
       for (const her of [undefined, {}]) whole(l, quietNoteText('quietNoteHoliday', t, at(when), her), 'the note');
     }
     for (const when of ['5.1 12', '5.1 21', '6.1 3', '8.1 17', '22.4 12']) whole(l, chatNote(at(when), 'client', [], t), when);

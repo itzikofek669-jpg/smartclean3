@@ -2455,7 +2455,7 @@ function PostJobModal({ visible, onClose, onPosted, editJob, openJobs, onEditJob
       setSvcOpen(true); setTried(false);
     } catch (err: any) {
       if (err?.message === 'JOB_TAKEN') {
-        if (visibleRef.current) Alert.alert('', (t as any).jobEditTakenMsg ?? 'נותן שירות כבר לקח את העבודה, ולכן אי אפשר לערוך אותה. אפשר לדבר איתו בצ\'אט או לבטל את ההזמנה.');
+        if (visibleRef.current) Alert.alert('', (t as any).jobEditTakenMsg ?? 'נותן שירות כבר לקח את העבודה ולכן אי אפשר לערוך אותה. אפשר לדבר איתו בצ\'אט או לבטל את ההזמנה.');
         onClose();
         return;
       }
@@ -6223,7 +6223,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       closePostJob();
       // Once the form's sheet has slid away: an Alert raised under a closing
       // sheet can be dropped on iOS.
-      setTimeout(() => Alert.alert('', (t as any).jobEditTakenMsg ?? 'נותן שירות כבר לקח את העבודה, ולכן אי אפשר לערוך אותה. אפשר לדבר איתו בצ\'אט או לבטל את ההזמנה.'), 600);
+      setTimeout(() => Alert.alert('', (t as any).jobEditTakenMsg ?? 'נותן שירות כבר לקח את העבודה ולכן אי אפשר לערוך אותה. אפשר לדבר איתו בצ\'אט או לבטל את ההזמנה.'), 600);
     }, err => logError('home:editJobWatch', err));
     return unsub;
   }, [postJobOpen, editJob?.id]);
@@ -6277,7 +6277,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       throw err;
     }
   };
-  const sayJobTaken = () => Alert.alert('', (t as any).jobEditTakenMsg ?? 'נותן שירות כבר לקח את העבודה, ולכן אי אפשר לערוך אותה. אפשר לדבר איתו בצ\'אט או לבטל את ההזמנה.');
+  const sayJobTaken = () => Alert.alert('', (t as any).jobEditTakenMsg ?? 'נותן שירות כבר לקח את העבודה ולכן אי אפשר לערוך אותה. אפשר לדבר איתו בצ\'אט או לבטל את ההזמנה.');
   const openEditJob = async (id: string, fromForm = false) => {
     // One at a time: a second tap on ✏️ ran the whole thing twice, and the
     // second run re-keyed the form the first had just opened.
@@ -7120,7 +7120,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       if (!taken) logError('home:urgentSend', err);
       const why = notSavedText(err);
       if (!noNews()) Alert.alert(taken || why ? '' : t.error, taken
-        ? ((t as any).urgentEditTakenMsg ?? 'נותן שירות כבר לקח את הבקשה, ולכן אי אפשר לערוך אותה.')
+        ? ((t as any).urgentEditTakenMsg ?? 'נותן שירות כבר לקח את הבקשה ולכן אי אפשר לערוך אותה.')
         : why ? trNow(why) : (t as any).errUrgentSendFailed ?? 'שגיאה בשליחת הבקשה');
     } finally {
       urgentSendingNow.current = false;
@@ -9842,7 +9842,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
           {/* On a dark strip, so that it is not lost in the blue (Ofek, 1.1.2027). */}
           <View style={{ backgroundColor: '#0B2F57', borderRadius: 9, paddingVertical: 6, paddingHorizontal: 10, marginHorizontal: -8 }}>
             {/* One line where it nearly is one: its last word stood alone on a second (1.1.2027). */}
-            <T {...(['he', 'ar'].includes(lang) && textScale * PixelRatio.getFontScale() <= 1.1 ? { numberOfLines: 1, adjustsFontSizeToFit: true, minimumFontScale: 0.8 } : {})} style={{ fontSize: 14, fontWeight: '700', color: '#fff', textAlign: 'right' }}>{tw.whenToAll ?? 'בוחרים יום, והבקשה נשלחת לכל נותני השירות באזור שלך'}</T>
+            <T {...(['he', 'ar'].includes(lang) && textScale * PixelRatio.getFontScale() <= 1.1 ? { numberOfLines: 1, adjustsFontSizeToFit: true, minimumFontScale: 0.8 } : {})} style={{ fontSize: 14, fontWeight: '700', color: '#fff', textAlign: 'right' }}>{tw.whenToAll ?? 'בוחרים יום והבקשה נשלחת לכל נותני השירות באזור שלך'}</T>
           </View>
           {/* A visitor's alone (30.12.2026): what it costs, before he asks. */}
           {visitor && <T style={{ fontSize: 12.5, fontWeight: '600', color: '#fff', textAlign: 'right' }}>{tw.freeLine ?? 'בלי עמלה, בלי מנוי'}</T>}
@@ -9991,7 +9991,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
       {!whenOn && filtered.length > 0 && (
         <View style={{ marginTop: 6, marginBottom: 3, marginHorizontal: 4 }}>
           <T style={{ fontSize: 16.5, fontWeight: '800', color: '#0B2545', textAlign: 'center' }}>{tw.whenPickSelf ?? 'רוצים לבחור מנקה בעצמכם?'}</T>
-          <T style={{ fontSize: 13.5, fontWeight: '600', color: '#0B2545', textAlign: 'center' }}>{tw.whenPickHow ?? 'כולם כאן למטה, וניתן להיעזר במפה ובסינון'}</T>
+          <T style={{ fontSize: 13.5, fontWeight: '600', color: '#0B2545', textAlign: 'center' }}>{tw.whenPickHow ?? 'כולם כאן למטה, ניתן להיעזר במפה ובסינון'}</T>
         </View>
       )}
 
@@ -10318,7 +10318,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         {/* Blocked: this in place of the map, the list and what asks her to fill in her profile. */}
         {blocked ? <BlockedStrip /> : (<>
         {/* Signed in, and may read and reply: not to a visitor, nor to one the management blocked. */}
-        {!visitor && !!myRole && <HolidayStrip />}
+        {!visitor && !!myRole && <HolidayStrip who={myRole === 'client' ? 'client' : 'cleaner'} />}
         {/* A provider nothing places — no saved position, no town the table
             lists — is not rung for an urgent cleaning (Ofek, 22.12.2026). She
             is told so here, and the banner opens her profile, where the
@@ -10568,7 +10568,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
             // is on the list, and the card above still reaches everybody (30.12.2026).
             <View style={{ alignItems: 'center', marginTop: 40, paddingHorizontal: 16, gap: 6 }}>
               <T style={{ fontSize: 17, fontWeight: '800', color: C.textDark, textAlign: 'center' }}>{(t as any).emptyListTitle ?? 'אין כרגע נותני שירות ברשימה'}</T>
-              {!urgentWaitShown && <T style={{ fontSize: 14, color: C.textSub, textAlign: 'center', lineHeight: 20 }}>{(t as any).emptyListSub ?? 'אפשר לשלוח למעלה בקשה אחת לכולם, ומי שמתאים יוכל לענות'}</T>}
+              {!urgentWaitShown && <T style={{ fontSize: 14, color: C.textSub, textAlign: 'center', lineHeight: 20 }}>{(t as any).emptyListSub ?? 'אפשר לשלוח למעלה בקשה אחת לכולם ומי שמתאים יוכל לענות'}</T>}
             </View>
           ) : (
             <View style={{ alignItems: 'center', marginTop: 40, paddingHorizontal: 16 }}>
@@ -10842,7 +10842,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
                       has no such row for a visitor. */}
                   {([
                     ['#6D28D9', (t as any).helpUrgentHead ?? 'ניקיון דחוף – להיום או מחר:', (t as any).helpUrgentBody ?? 'הבקשה נשלחת לכל נותני השירות הזמינים באזור והראשון שמאשר מתאם איתכם בצ\'אט.'],
-                    [C.blue, (t as any).helpOtherHead ?? 'ניקיון בזמן אחר – לתאריך אחר:', (t as any).helpOtherBody ?? 'מפרסמים את העבודה לכל נותני השירות באזור שלך בלי לבחור מנקה ספציפי מראש, ומי שמאשר מתאם איתכם בצ\'אט.'],
+                    [C.blue, (t as any).helpOtherHead ?? 'ניקיון בזמן אחר – לתאריך אחר:', (t as any).helpOtherBody ?? 'מפרסמים את העבודה לכל נותני השירות באזור שלך בלי לבחור מנקה ספציפי מראש ומי שמאשר מתאם איתכם בצ\'אט.'],
                     ['#047857', (t as any).helpListHead ?? 'נותני השירות ברשימה –', `${(t as any).helpListBody ?? 'בכל כרטיס מופיעים מחיר לשעה, עיר, סוגי ניקיון שנותן השירות מציע ונקודה ירוקה לזמינות.'}\n${(t as any).helpListMore ?? 'אפשר לפתוח צ\'אט לתיאום ולהזמין אותו ישירות.'}`],
                     ...(visitor ? [] : [[FREE_TEAL_TEXT, `${(t as any).freeFilterShort ?? 'פנויים השבוע'} –`, `${(t as any).freeFilterExplain ?? 'ב"סינון" מסמנים "פנויים השבוע" ורואים רק נותני שירות באזור שלך שהתפנה להם מקום השבוע. לוחצים על הכרטיס ומזמינים ישר לשעה הפנויה.'}`] as [string, string, string]]),
                     [C.textDark, (t as any).helpPayHead ?? 'תשלום –', (t as any).helpPayBody ?? 'ישירות לנותן השירות באחת הדרכים שמופיעות בכרטיס שלו.'],
