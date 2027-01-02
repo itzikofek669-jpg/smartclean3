@@ -4,6 +4,7 @@ import HeaderButton, { CHAT_BTN, CHAT_FIELD_RADIUS } from '../lib/HeaderButton';
 import { ChatIcon, ChatPlayIcon } from '../lib/ChatIcon';
 import { ChatField } from '../lib/ChatField';
 import { ChatNote } from '../lib/ChatNote';
+import { isAdminEmail } from '../lib/authRoute';
 import type { ChatSide } from '../lib/chatNames';
 import { ChatBlockedLine, ChatMore, useChatBlock } from '../lib/ChatSafety';
 import { blockWith } from '../lib/chatBlock';
@@ -2987,7 +2988,7 @@ function InlineBookingChat({ open, onToggle, otherUid, chatId, messages, text, o
                 <T style={{ color: '#fff', fontWeight: '800', fontSize: 13, backgroundColor: '#DC2626', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' }}>{t.recordingAudio} {recordingClock}</T>
               </View>
             )}
-            <ChatNote mine="client" side={side} otherUid={otherUid} />
+            <ChatNote mine={isAdminEmail(auth.currentUser?.email) ? null : 'client'} side={side} otherUid={otherUid} wrote={messages.some(m => m.fromUid === otherUid) || (load === 'ready' ? false : null)} />
             <View style={{ flexDirection: 'row', gap: 6, padding: 10, borderTopWidth: 1, borderColor: '#F3F4F6', alignItems: 'center' }}>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={(t as any).sendBtn}
                 style={[CHAT_BTN, { backgroundColor: accentColor, opacity: text.trim() ? 1 : 0.5 }]}
@@ -4787,7 +4788,7 @@ function ChatModal({ cleaner, visible, onClose }: any) {
               );
             })}
           </ScrollView>
-          {!gone && block === 'none' && <ChatNote mine="client" side={side} otherUid={partner} covered={voice.recording} shrinks />}
+          {!gone && block === 'none' && <ChatNote mine={isAdminEmail(auth.currentUser?.email) ? null : 'client'} side={side} otherUid={partner} wrote={messages.some(m => m.fromUid === partner) || (load === 'ready' ? false : null)} covered={voice.recording} shrinks />}
           <View style={{ backgroundColor: C.white, paddingBottom: kbOpen ? 6 : insets.bottom }}>
             {gone ? <ChatGone /> : block !== 'none' ? <ChatBlockedLine otherUid={String(cleaner.uid || cleaner.id)} mine={block === 'mine'} onSaid={setNote} /> : <View style={[s.chatRow, { paddingVertical: 8 }]}>
               {voice.recording && (
@@ -5667,7 +5668,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
   // `exact`: from the "when" card — that day, hour and length as chosen.
   const [bookingPreset, setBookingPreset] = useState<{ date: string; s: number; e: number; exact?: boolean } | null>(null);
   const [freeSheetOpen, setFreeSheetOpen] = useState(false);
-  const [myFreeDoc, setMyFreeDoc] = useState<{ freeSlots?: unknown; busySlots?: unknown; pendingSlots?: unknown; availability?: unknown; availabilitySet?: unknown } | null>(null);
+  const [myFreeDoc, setMyFreeDoc] = useState<{ freeSlots?: unknown; busySlots?: unknown; pendingSlots?: unknown; availability?: unknown; availabilitySet?: unknown; pushOffHours?: unknown } | null>(null);
   const [freeOnly, setFreeOnly] = useState(false);
   // Hours a cleaner cancelled on this client, still ahead and not taken since
   // (lib/freeSlots cancelledOnClient) — whoever has room in them comes first.
@@ -8267,7 +8268,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         if (!role) return;                       // ראה lib/resolveRole
         setMyRole(role);
         setProfileHasBooked(data.hasBooked === true);
-        setMyFreeDoc({ freeSlots: data.freeSlots, busySlots: data.busySlots, pendingSlots: data.pendingSlots, availability: data.availability, availabilitySet: data.availabilitySet });
+        setMyFreeDoc({ freeSlots: data.freeSlots, busySlots: data.busySlots, pendingSlots: data.pendingSlots, availability: data.availability, availabilitySet: data.availabilitySet, pushOffHours: data.pushOffHours });
 
         // אלה נקראים בכל עדכון ולא רק בהקמה: עריכת המרחק או הכתובת בפרופיל
         // צריכה להשתקף בלוח העבודות מיד, בלי לצאת ולהיכנס למסך.
@@ -10318,7 +10319,7 @@ export default function HomeScreen({ visitor = false }: { visitor?: boolean } = 
         {/* Blocked: this in place of the map, the list and what asks her to fill in her profile. */}
         {blocked ? <BlockedStrip /> : (<>
         {/* Signed in, and may read and reply: not to a visitor, nor to one the management blocked. */}
-        {!visitor && !!myRole && <HolidayStrip who={myRole === 'client' ? 'client' : 'cleaner'} />}
+        {!visitor && !!myRole && <HolidayStrip who={myRole === 'client' ? 'client' : myFreeDoc ?? {}} />}
         {/* A provider nothing places — no saved position, no town the table
             lists — is not rung for an urgent cleaning (Ofek, 22.12.2026). She
             is told so here, and the banner opens her profile, where the

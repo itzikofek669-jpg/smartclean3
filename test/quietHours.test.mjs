@@ -7,8 +7,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { chatHours, chatNote } from '../.tsbuild/chatHours.mjs';
-import { alertsBack, clockOf, dayNumber, daysAhead, holidayNow, holidayStrip, momentWords, quietHours, ringsNow } from '../.tsbuild/quietHours.mjs';
+import { alertsBackTo, chatHours, chatNote, holidayStrip, metBefore } from '../.tsbuild/chatHours.mjs';
+import { alertsBack, clockOf, dayNumber, daysAhead, holidayNow, momentWords, quietHours, ringsNow } from '../.tsbuild/quietHours.mjs';
 import { nightRowKey, quietNoteKey, quietNoteText, quietWaitKey } from '../.tsbuild/urgentNight.mjs';
 import { urgentReach } from '../.tsbuild/urgentReach.mjs';
 import { dictionary } from '../scripts/shared-texts.mjs';
@@ -46,12 +46,14 @@ test('when the alerts come back: at 08:00 of the next day that is neither a Satu
   assert.deepEqual([daysAhead('2027-04-22', at('21.4 23')), daysAhead('2027-04-20', at('21.4 0')), daysAhead('מחר', at('21.4 0'))], [1, -1, NaN]);
 });
 
+/** One who works from eight on every day but a Saturday: her alerts come back with everybody's. */
+const EIGHT = { availabilitySet: true, availability: Object.fromEntries(['sun', 'mon', 'tue', 'wed', 'thu', 'fri'].map((d) => [d, { active: true, start: 8, end: 16 }])) };
 test('the strip of the home screen: in the silence alone, with when the alerts come back', () => {
   const says = (until, other) => `חג, אין התראות עד ${until}. אפשר להגיב כאן, ${other} יראה כשייכנס לאתר`;
   for (const [when, until] of [
     ['21.4 15:59', null], ['21.4 16', 'יום שישי ב-08:00'], ['22.4 12', 'מחר ב-08:00'], ['22.4 20', null], ['23.4 3', null],
     ['10.6 17', 'יום ראשון ב-08:00'], ['1.10 16', 'יום שני ב-08:00'], ['5.1 21', null], ['9.1 12', null],
-  ]) for (const [who, other] of [['client', 'המנקה'], ['cleaner', 'הלקוח']]) assert.equal(holidayStrip(at(when), who, he), until && says(until, other), `${who} ${when}`);
+  ]) for (const [who, other] of [['client', 'המנקה'], [EIGHT, 'הלקוח']]) assert.equal(holidayStrip(at(when), who, he), until && says(until, other), `${who} ${when}`);
 });
 
 test('the note of a form, and of a request that waits, on a holiday: whoever it is for, and a Saturday\'s too', () => {
@@ -131,7 +133,7 @@ test('the words of all of it are there in the seven languages, each with its slo
       for (const [d, x] of t[key].entries()) assert.ok(x.toLowerCase().replace(/’/g, "'").includes(t.dayNames[d].toLowerCase().slice(0, 4)), `${l}.${key}: ${x}`);
     }
     for (const when of ['21.4 17', '22.4 12', '10.6 17', '1.10 17']) {
-      for (const who of ['client', 'cleaner']) whole(l, holidayStrip(at(when), who, t), 'the strip');
+      for (const who of ['client', {}]) whole(l, holidayStrip(at(when), who, t), 'the strip');
       for (const her of [undefined, {}]) whole(l, quietNoteText('quietNoteHoliday', t, at(when), her), 'the note');
     }
     for (const when of ['5.1 12', '5.1 21', '6.1 3', '8.1 17', '22.4 12']) whole(l, chatNote(at(when), 'client', [], t), when);

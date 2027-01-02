@@ -3956,7 +3956,7 @@ export default function ProfileScreen() {
                 {blocked ? <BlockedStrip onOpen={() => setPendingConfirmBooking(null)} /> : pendingChat.gone ? <ChatGone /> : pendingBlock !== 'none' ? <ChatBlockedLine otherUid={pendingTo} mine={pendingBlock === 'mine'} /> : <>
                 {/* With the name while the keyboard is open: the booking's card, which has it, is hidden then. */}
                 <T accessibilityLiveRegion="polite" accessibilityElementsHidden={!pendingKeys.shown} numberOfLines={1} maxFontSizeMultiplier={1.2} style={s.pendingTyping}>{pendingKeys.shown ? `${keyboardOpen ? `\u2068${pendingConfirmBooking.clientName || t.clientWord}\u2069 · ` : ''}${typingWord(lang)}` : ''}</T>
-                <ChatNote mine="cleaner" side={pendingChat.side} otherUid={pendingTo} covered={cleanerVoice.recording} shrinks={keyboardOpen} />
+                <ChatNote mine="cleaner" side={pendingChat.side} otherUid={pendingTo} wrote={pendingChatMsgs.some(m => m.fromUid === pendingTo) || (pendingChat.load === 'ready' ? false : null)} covered={cleanerVoice.recording} shrinks={keyboardOpen} />
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.white, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 8, borderTopWidth: 1, borderTopColor: C.blueBorder }}>
                   {cleanerVoice.recording && (
                     <View style={{ position: 'absolute', top: -30, start: 0, end: 0, alignItems: 'center' }}>

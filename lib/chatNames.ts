@@ -30,7 +30,7 @@ export async function readChatName(uid: string, stored?: string): Promise<string
 }
 
 /** The other side's account, as it was when the chat was opened. Who they are, and when alerts ring them (lib/chatHours). */
-export interface ChatSide extends RingHours { role?: unknown }
+export interface ChatSide extends RingHours { role?: unknown; blocked?: unknown }
 
 /**
  * The account on the other side of this chat; 'gone' when it was deleted, and null when

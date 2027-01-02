@@ -806,7 +806,7 @@ function InlineChatModal({ chatId, otherUid, otherName, title, visible, onClose,
               </TouchableOpacity>}
             </View>
           ) : blocked ? <BlockedStrip onOpen={onAside} /> : gone ? <View style={{ backgroundColor: C.white }}><ChatGone /></View> : block !== 'none' ? <ChatBlockedLine otherUid={otherUid} mine={block === 'mine'} onSaid={setNote} /> : (<>
-            <ChatNote mine={isAdminEmail(auth.currentUser?.email) ? null : myHours?.role ?? null} side={side} otherUid={otherUid} covered={voice.recording} shrinks />
+            <ChatNote mine={isAdminEmail(auth.currentUser?.email) ? null : myHours?.role ?? null} side={side} otherUid={otherUid} wrote={messages.some(m => m.fromUid === otherUid) || (load === 'ready' ? false : null)} covered={voice.recording} shrinks />
             <View style={cs.inputRow}>
               {voice.recording && (
                 <View style={{ position: 'absolute', top: -34, start: 0, end: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>

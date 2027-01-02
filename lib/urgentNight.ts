@@ -6,8 +6,9 @@
  * SHARED: byte-identical in the app (lib/urgentNight.ts) and on the website
  * (src/lib/urgentNight.ts). Pure: no Firebase, no React.
  */
+import { alertsBackTo } from './chatHours';
 import { workDaysFromAvailability } from './cleanerTraits';
-import { daysAhead, holidayNow, quietHours, ringsNow, withAlertsBack, type MomentTexts, type RingHours } from './quietHours';
+import { daysAhead, holidayNow, quietHours, ringsNow, momentWords, type MomentTexts, type RingHours } from './quietHours';
 import { israelNow, urgentPushQuiet, urgentRingsInMorning } from './urgentRequest';
 
 export interface NightSlot { dateStr?: string; startTime?: string }
@@ -56,12 +57,12 @@ export interface QuietNoteTexts extends MomentTexts { quietNoteOrder: string; qu
 
 /**
  * The note itself, ready to be shown. Of a request to whoever it suits `her` is undefined, as in
- * quietNoteKey. "Nobody was rung, for it is the quiet hours" (lib/urgentRequest
+ * quietNoteKey; of one provider the alerts come back as her own hours have it. "Nobody was rung, for it is the quiet hours" (lib/urgentRequest
  * urgentAlertOutcome) is 'quietNoteJob', and in a holiday's silence says the holiday too.
  */
 export function quietNoteText(key: QuietNoteKey, t: QuietNoteTexts, now: Date = israelNow(), her?: RingHours | null): string {
   if (key !== 'quietNoteHoliday' && !holidayNow(now)) return t[key];
-  return withAlertsBack(her === undefined ? t.quietNoteHolidayJob : t.quietNoteHoliday, now, t);
+  return (her === undefined ? t.quietNoteHolidayJob : t.quietNoteHoliday).replace('{until}', momentWords(alertsBackTo(her, now), now, t, true));
 }
 
 /**
